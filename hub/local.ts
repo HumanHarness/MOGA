@@ -31,8 +31,21 @@ export function d1(file = ':memory:', before?: (db: DatabaseSync, migration: str
     first: async () => (db.prepare(sql).get(...(args as never[])) as object | undefined) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...(args as never[])) }),
     run: async () => db.prepare(sql).run(...(args as never[])),
+    now: () => db.prepare(sql).run(...(args as never[])),
   });
-  return { prepare: (sql) => stmt(sql), batch: async (s) => Promise.all(s.map((x) => x.run())) };
+  // all of a batch or none of it, as D1 does, with nothing else run in between
+  const batch = async (all: any[]) => {
+    db.exec('BEGIN');
+    try {
+      const done = all.map((s) => s.now());
+      db.exec('COMMIT');
+      return done;
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  };
+  return { prepare: (sql) => stmt(sql), batch };
 }
 
 export function r2(): RawR2 & { keys: () => string[]; raw: (k: string) => Uint8Array | undefined } {

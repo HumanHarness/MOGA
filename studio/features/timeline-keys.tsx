@@ -562,9 +562,15 @@ export function KeyPopover(props: { x: (t: number) => number }) {
   const one = () => new Set(keyPop() ? [keyPop()!.id] : []);
   // made again for each change: the holder keeps the one it was first held with, by its key
   const a = () => {
-    const k = key()!.k;
-    const t = key()!.t;
-    return keyAdapter(timelineComposition() ?? '', k.element, k.name, () => t, key()!.tsx);
+    const k = keyOf(keyPop()!.id);
+    // where the keyframe is as it is written, its clip moved since or not: nowhere once its values are gone
+    const at = () => {
+      const p = untracked(keyParams)[k.element];
+      const fps = untracked(rows)?.fps ?? p?.fps ?? 30;
+      const stop = p?.params.find((x) => x.name === k.name)?.stops?.find((s) => frameOf(s.t, fps) === k.frame);
+      return p && stop ? p.start + stop.t : undefined;
+    };
+    return keyAdapter(timelineComposition() ?? '', k.element, k.name, at, isTsx(k.element));
   };
   const v = () => {
     const x = key()!;

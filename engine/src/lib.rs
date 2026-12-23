@@ -1974,6 +1974,7 @@ impl Painter {
         }
         let mut layout = b.build(text);
         layout.break_all_lines(if s.wrap { s.w.map(|w| w as f32) } else { None });
+        unfaced(&layout, text, &mut self.no_glyph);
         let alignment = match s.align {
             Some("left") | Some("start") => Alignment::Left,
             Some("right") | Some("end") => Alignment::Right,
@@ -2516,21 +2517,6 @@ impl Painter {
                 let font = r.font();
                 let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
                 let run_brush = run.style().brush;
-                // a character no face in its family list has is shaped with the first face's .notdef (glyph 0)
-                if run.glyphs().any(|g| g.id == 0) {
-                    for c in r.visual_clusters() {
-                        if c.glyphs().any(|g| g.id == 0) {
-                            for ch in text[c.text_range()].chars() {
-                                if !ch.is_whitespace()
-                                    && !ch.is_control()
-                                    && !self.no_glyph.contains(ch)
-                                {
-                                    self.no_glyph.push(ch);
-                                }
-                            }
-                        }
-                    }
-                }
                 // each glyph's place in the text, for a split text's units
                 let starts: Vec<(usize, f32)> = if unit_of.is_empty()
                     && char_at.is_empty()
@@ -3320,6 +3306,42 @@ fn turned(path: &BezPath, cx: f64, cy: f64, a: f64, p: f64) -> BezPath {
     out
 }
 
+/// Adds to `out` each character of `text` that no face draws, once: shaped with a face's .notdef (glyph 0) when its
+/// family list has a face but none with that character, or in no glyph run at all when no face of its list (nor a
+/// fallback) is registered, which leaves it blank.
+fn unfaced(layout: &parley::Layout<Rgba>, text: &str, out: &mut String) {
+    let mut drawn = vec![false; text.len()];
+    for line in layout.lines() {
+        for item in line.items() {
+            let PositionedLayoutItem::GlyphRun(run) = item else {
+                continue;
+            };
+            for c in run.run().visual_clusters() {
+                // a ligature's later characters are clusters with no glyphs of their own: drawn by the first
+                if c.glyphs().all(|g| g.id != 0) {
+                    drawn[c.text_range()].fill(true);
+                }
+            }
+        }
+    }
+    for (i, ch) in text.char_indices() {
+        if !drawn[i] && !ch.is_whitespace() && !ch.is_control() && !unseen(ch) && !out.contains(ch)
+        {
+            out.push(ch);
+        }
+    }
+}
+
+/// A character that draws nothing in any font (Unicode's Default_Ignorable_Code_Point): direction marks, joiners,
+/// variation selectors. No face having it leaves nothing out.
+fn unseen(ch: char) -> bool {
+    matches!(ch,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+        | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fff8}'
+        | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
 /// A character's glyph in a face, and its advance at `size` px: none when the face has no glyph for it.
 fn glyph_of(data: &[u8], index: u32, c: char, size: f32, coords: &[i16]) -> Option<(u32, f32)> {
     let font = skrifa::FontRef::from_index(data, index).ok()?;
@@ -3814,6 +3836,14 @@ mod no_glyph_tests {
         .unwrap();
         p.paint(&comp.frame(0.0));
         assert_eq!(p.no_glyph(), "ᚠ");
+        // a mark that is never seen is not a missing character: direction marks, joiners, variation selectors
+        let marks = crate::format::compile("export default (<Composition id=\"t\" width={400} height={200} fps={10} duration={1}><Text id=\"hi\" text={\"😀\u{200e}\u{2060}😀\u{fe0f}\u{200d}\u{feff}\u{ad} \u{200b}\u{2066}ᚠ\u{2069}\"} size={40} font=\"sans\" /></Composition>);").comp.unwrap();
+        p.paint(&marks.frame(0.0));
+        assert_eq!(p.no_glyph(), "ᚠ");
+        // nor when there is no face at all
+        let mut bare = Painter::new(false);
+        bare.paint(&marks.frame(0.0));
+        assert_eq!(bare.no_glyph(), "😀ᚠ");
         // each frame says its own
         let none = crate::format::compile(r##"export default (<Composition id="t" width={400} height={200} fps={10} duration={1}><Text id="hi" text={"😀"} size={40} font="sans" /></Composition>);"##).comp.unwrap();
         p.paint(&none.frame(0.0));
