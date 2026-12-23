@@ -734,9 +734,9 @@ and runs its ops in a loop over a `switch`; there is no WGSL written per convers
   configuration, and `present_fs`, for a frame with a display view. A compiler inlines all of it into any shader that
   may call it, whatever the uniform says: on D3D12, whose compiled shaders are not kept from one start to the next, it
   was 1.8 s of the 2.6 s the renderer's shaders took DXC, on every start of every project (#2401). A project with a
-  configuration has `config_picture_fs` made on a thread of its own as it opens (`Renderer::expect_colour_config`),
-  the view's present is made with the first frame that has one, and the pipelines every film may need are made on a
-  thread each (`gpu/pipelines.rs`).
+  configuration has `config_picture_fs` made on a thread of its own there as it opens (`Renderer::expect_colour_config`),
+  the view's present is made with the first frame that has one, and on D3D12 the pipelines every film may need are made
+  on a thread each (`gpu/pipelines.rs`).
 - **Unfiltered reads.** Tables are read with `textureLoad` and interpolated in the shader (linear 1D, trilinear or
   tetrahedral 3D, a binary search for an inverted 1D table), as the CPU does, so the result does not depend on a
   device's filtering precision and float textures need no filterable feature.
