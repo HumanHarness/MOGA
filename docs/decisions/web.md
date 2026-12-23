@@ -103,6 +103,10 @@ engine's own CPU per frame on the 1,331-shape poster is about 5 ms in Chromium (
 Wasm threads are a candidate with an A/B (frame time on the poster and moga-promo against the single thread), with
 isolation's cost written next to it.
 
+A transcription is such work (_added 2026-12-23_; `web/src/speech-job.ts`). It ran in the engine worker on one thread; now
+up to four workers read its segments, each with the model loaded (about 1 GiB), within a heavy job's share of the cores
+and a quarter of the memory. On 4 cores, 507 s of speech took 103 s with one and 55 s with three, with as many words.
+
 ## 3. TSX in the browser: one Rust format crate, Wasm everywhere TypeScript runs
 
 <a id="tsx"></a>
