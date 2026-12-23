@@ -49,6 +49,8 @@ export type Overrides = Record<string, Record<string, unknown>>;
 type Change = [element: string, prop: string, value: unknown] | Overrides;
 export type PictureEdit = Pick<Adapter, 'key' | 'doc' | 'write' | 'drop' | 'undraw'> & {
   draw(v: unknown): Change | null;
+  /** A released draft now follows the pending write, including a write restored by cancelling a later drag. */
+  onSubmit?(): void;
   refresh?(): Promise<unknown>;
 };
 
@@ -69,6 +71,7 @@ export function pictures(stage: { run<T>(f: () => T): T; show(change: Change): v
         }),
       write: async (v) => stage.run(() => edit.write(v)),
       settle: async (written) => {
+        if (edit.onSubmit) stage.run(edit.onSubmit);
         // Apply rewinds a recording. Its last sample must not mask all the new keyframes.
         const drawn = owner === edit ? stage.run(() => stage.release(recording ? undefined : written)) : undefined;
         if (owner === edit) owner = undefined;

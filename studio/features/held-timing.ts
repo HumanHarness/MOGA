@@ -2,18 +2,19 @@
 // it is dragged the panel and preview show the trim. The playhead follows the edge only when enabled.
 // Letting go writes one trim_elements, against the version
 // the rows were read at, so a change made meanwhile elsewhere is refused and said, never written over. The rows keep the
-// dragged edge until they have read the trim back. Modelled in formal/timeline-held/TimelineHeld.tla.
+// dragged edge until they have read the trim back. Modelled in formal/timeline-held/TimelineHeld.tla, and what is
+// drawn once a move is let go in MoveHandover.tla.
 // A clip's body dragged moves it the same way (`move`): drawn over (and, in a track composition, onto the track under
 // the hand, or a new track on the line between two) while held, one move_elements when let go.
 // Design: docs/decisions/timeline.md#held.
 import { untracked } from 'nsh';
 import { edgePreview } from './timeline-edge-follow';
 import { refresh, tell } from '../store';
-import { here, scoped } from '../scope';
+import { here, scoped, scopedComputed } from '../scope';
 import { held, picture, type Adapter, type Overrides } from './held-stage';
 import { errorWords } from './error-words';
 import { writeOnRows } from './own-writes';
-import { landWithRows } from './timeline-rows';
+import { landWithRows, movesClips, rows, rowsOf } from './timeline-rows';
 
 /** A clip's edge being dragged: which clip and edge, where that edge was, and the version of the rows it was pressed on. */
 /** `ripple` (track compositions): what comes after moves with the edge (Ctrl/⌘ held, or the magnetic main track). */
@@ -115,35 +116,50 @@ export type MoveTo = {
   ripple?: boolean;
 };
 
-/** Where a clip is drawn while it is held or being written, from where the document has it; null: where it is. */
-export const moveDraft = scoped<({ element: string; members?: string[] } & MoveTo) | null>(null);
+type MoveDraft = { element: string; members?: string[] } & MoveTo;
+/** Where the rows have what a move of `m` moves: its row and start; in a layer composition also on which side of the row
+ * it goes to (`row`) it is. Not how many rows are above it: another may add one. */
+const placeOf = (m: MoveDraft, row: string | null) => {
+  const moved = [m.element, ...(m.members ?? [])];
+  const all = rows()?.rows ?? [];
+  const to = row === null ? -1 : all.findIndex((r) => r.id === row);
+  const at = all.flatMap((r, i) => r.clips.filter((c) => moved.includes(c.element)).map((c) => [r.id, c.element, c.start, to >= 0 && i < to]));
+  return JSON.stringify([rowsOf(), at]);
+};
+// A released move (`to`, the value written) is drawn from where the rows had it as it was let go (`from`), so rows that
+// have it elsewhere end it, even before the write is answered. Rows that changed something else leave it, as does a new
+// drag, which nothing but its own end clears; that drag given up shows the released move again, from the same place.
+const dragging = scoped<MoveDraft | null>(null);
+const submitted = scoped<{ to: MoveTo; draft: MoveDraft; row: string | null; from: string } | null>(null);
+/** Where a clip is drawn while it is held or being written, from where the rows have it; null: where it is. */
+export const moveDraft = scopedComputed(() => {
+  const s = submitted();
+  return dragging() ?? (s && placeOf(s.draft, s.row) === s.from ? s.draft : null);
+});
 
 const STAY: MoveTo = { by: 0, track: null, dy: 0 };
-const same = (a: MoveTo, b: MoveTo) =>
-  a.by === b.by &&
-  a.track === b.track &&
-  a.dy === b.dy &&
-  !!a.insert === !!b.insert &&
-  !!a.overwrite === !!b.overwrite &&
-  a.newTrack === b.newTrack &&
-  !!a.ripple === !!b.ripple;
 
 /** The `move` adapter: the clip drawn that far over (and onto that track) while held, one move_elements by whole frames
  * when let go, the rows keeping it there until they have read the move back. The playhead stays where it is. */
 export function moveHeld(d: MoveDrag): Adapter {
   const w = here();
-  const show = (to: MoveTo | null) =>
-    w.run(() => moveDraft.set(to === null ? null : { element: d.element, ...(d.members ? { members: d.members } : {}), ...to }));
-  const drop = (v: unknown) => {
-    const now = w.run(() => untracked(moveDraft));
-    if (now?.element === d.element && same(now, v as MoveTo)) show(null);
+  let shown: { to: MoveTo; draft: MoveDraft } | undefined;
+  const letGo = () => {
+    if (untracked(dragging) === shown?.draft) dragging.set(null);
   };
+  /** The write of `to` came back, whatever has been held since. */
+  const over = (to: MoveTo) =>
+    w.run(() => {
+      if (untracked(submitted)?.to === to) submitted.set(null);
+    });
   return picture({
     key: `move:${d.element}`,
     doc: () => STAY,
     draw: (to): Overrides => {
       const move = to as MoveTo;
-      show(move);
+      const draft = { element: d.element, ...(d.members ? { members: d.members } : {}), ...move };
+      shown = { to: move, draft };
+      dragging.set(draft);
       const by = frameOf(move.by, d.fps);
       return by || move.track || move.newTrack !== undefined
         ? {
@@ -161,10 +177,13 @@ export function moveHeld(d: MoveDrag): Adapter {
         : {};
     },
     write: (to) => {
-      const { by, track, insert, overwrite, newTrack, ripple } = to as MoveTo;
+      const move = to as MoveTo;
+      const { by, track, insert, overwrite, newTrack, ripple } = move;
       const frames = frameOf(by, d.fps);
       const fresh = d.tracks && newTrack !== undefined;
-      if (!frames && !track && !fresh) return Promise.resolve(true);
+      // these change the clips it lands on or leaves too
+      const changes = d.tracks && !!(insert || overwrite || ripple);
+      const moved = movesClips([d.element, ...(d.members ?? [])], changes, w);
       return writeOnRows(
         'move_elements',
         {
@@ -182,23 +201,38 @@ export function moveHeld(d: MoveDrag): Adapter {
         w,
       ).then(
         // `by` and `dy` are from where the rows had it: over rows that have the move they would move it again
-        () => (landWithRows(() => drop(to), w), true),
+        () => (landWithRows(() => (moved(), over(move)), w, changes), true),
         (e: unknown) => {
+          moved();
+          over(move);
           w.run(() => tell(errorWords(e)));
           return false;
         },
       );
     },
-    refresh,
-    drop,
-    undraw: () => {
-      show(null);
+    onSubmit: () => {
+      if (!shown || untracked(dragging) !== shown.draft) return;
+      const { to, draft } = shown;
+      // a drag given up over a move on its way: that move stays as it was let go, or lands with the rows
+      if (to !== STAY && untracked(submitted)?.to !== to) {
+        const row = d.tracks ? null : to.track;
+        submitted.set({ to, draft, row, from: untracked(() => placeOf(draft, row)) });
+      }
+      dragging.set(null);
     },
+    refresh,
+    drop: (to) => {
+      over(to as MoveTo);
+      letGo();
+    },
+    undraw: letGo,
   });
 }
 
-/** The clip moved under the hand: drawn, nothing written. */
-export const holdMove = (d: MoveDrag, to: MoveTo) => held().hold(moveHeld(d), to);
+/** The clip moved under the hand: drawn, nothing written. Back where the rows have it, it is not moved, whatever half or
+ * key says how it would land. */
+export const holdMove = (d: MoveDrag, to: MoveTo) =>
+  held().hold(moveHeld(d), !frameOf(to.by, d.fps) && !to.track && !(d.tracks && to.newTrack !== undefined) ? STAY : to);
 /** The clip let go: written once, when it moved a frame or more or onto another track. */
 export const dropMove = (d: MoveDrag) => held().commit(moveHeld(d).key);
 /** The drag given up: the clip stays. */

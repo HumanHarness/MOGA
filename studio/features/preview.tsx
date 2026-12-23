@@ -6,7 +6,7 @@ import { previewFormat } from './preview-format';
 import { DEFAULT_ICON } from '../ui/labels';
 import { cleanup, computed, createMotion, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { Button, IconButton } from '../ui/button';
-import { step } from '../shortcuts';
+import { step } from './undo-step';
 import { withKeys } from '../key-store';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';

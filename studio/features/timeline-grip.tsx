@@ -2,9 +2,10 @@
 // it, else on whole frames, never shorter than a frame; in a track composition Ctrl/⌘ held (or the magnetic main
 // track) ripples. With a clip's halves on (timeline-halves.tsx) each edge is two grips: the upper trims the clip alone,
 // the lower ripples, and Ctrl/⌘ turns one into the other. The playhead can follow the edge while it is held.
-import { cleanup, View, type GestureResponderEvent } from 'nsh';
+import { View, type GestureResponderEvent } from 'nsh';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
 import { bind } from '../scope';
+import { clipPress } from './timeline-clip-press';
 import { playhead, timelineComposition } from '../store';
 import { TRIM } from '../ui/cursors';
 import { togglesOne } from '../ui/held';
@@ -39,48 +40,53 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
     cancelEdge(drag);
     done();
   });
-  cleanup(cancel);
+  const press = clipPress({
+    grant: (e: GestureResponderEvent) => {
+      const r = rows();
+      if (!r) return;
+      x0 = inContent(e).pageX;
+      drag = {
+        composition: timelineComposition(),
+        element: c.element,
+        edge: props.edge,
+        at: props.edge === 'head' ? c.start : c.end,
+        fps: r.fps,
+        version: r.version,
+      };
+      preview.begin(drag, press.terminate);
+      // snap to the original playhead even when it follows the edge
+      moments = panelMoments({ playhead: playhead(), skipClip: c.element });
+    },
+    move: (e: GestureResponderEvent) => {
+      if (!drag) return;
+      const raw = drag.at + (inContent(e).pageX - x0) * props.per();
+      // caught by a moment near it, else on whole frames; never shorter than one
+      const near = snapNear(raw, moments, SNAP_PX * props.per());
+      snapLine.set(near);
+      const snapped = Math.round((near ?? raw) * drag.fps) / drag.fps;
+      const to = props.edge === 'head' ? Math.max(0, Math.min(c.end - f(), snapped)) : Math.max(c.start + f(), snapped);
+      // in a track composition, the lower half, Ctrl/⌘ held (or the upper half with it), the Ripple trim tool or the
+      // magnetic main track ripples: what comes after moves with the edge
+      const lower = props.half ? halfOf(props.half, togglesOne(e.modifiers)) === 'in' : togglesOne(e.modifiers);
+      drag.ripple = rows()?.layout === 'tracks' && (lower || toolNow() === 'ripple' || magneticOn(trackOfElement(c.element)));
+      holdEdge(drag, to);
+    },
+    release: () => {
+      if (drag) void dropEdge(drag);
+      done();
+    },
+    terminate: cancel,
+  });
   const f = () => 1 / (rows()?.fps ?? 30);
   return (
     <View
       class={`absolute ${props.half === 'over' ? 'top-0 h-1/2' : props.half === 'in' ? 'bottom-0 h-1/2' : 'top-0 bottom-0'} ${props.edge === 'head' ? 'left-0' : 'right-0'} ${props.half ? HALF_LOOK[props.half].hover : 'hover:bg-foreground/20'}`}
       style={{ width: GRIP, cursor: TRIM }}
       onStartShouldSetResponder={() => true}
-      onResponderGrant={(e: GestureResponderEvent) => {
-        const r = rows();
-        if (!r) return;
-        x0 = inContent(e).pageX;
-        drag = {
-          composition: timelineComposition(),
-          element: c.element,
-          edge: props.edge,
-          at: props.edge === 'head' ? c.start : c.end,
-          fps: r.fps,
-          version: r.version,
-        };
-        preview.begin(drag, cancel);
-        // snap to the original playhead even when it follows the edge
-        moments = panelMoments({ playhead: playhead(), skipClip: c.element });
-      }}
-      onResponderMove={(e: GestureResponderEvent) => {
-        if (!drag) return;
-        const raw = drag.at + (inContent(e).pageX - x0) * props.per();
-        // caught by a moment near it, else on whole frames; never shorter than one
-        const near = snapNear(raw, moments, SNAP_PX * props.per());
-        snapLine.set(near);
-        const snapped = Math.round((near ?? raw) * drag.fps) / drag.fps;
-        const to = props.edge === 'head' ? Math.max(0, Math.min(c.end - f(), snapped)) : Math.max(c.start + f(), snapped);
-        // in a track composition, the lower half, Ctrl/⌘ held (or the upper half with it), the Ripple trim tool or the
-        // magnetic main track ripples: what comes after moves with the edge
-        const lower = props.half ? halfOf(props.half, togglesOne(e.modifiers)) === 'in' : togglesOne(e.modifiers);
-        drag.ripple = rows()?.layout === 'tracks' && (lower || toolNow() === 'ripple' || magneticOn(trackOfElement(c.element)));
-        holdEdge(drag, to);
-      }}
-      onResponderRelease={() => {
-        if (drag) void dropEdge(drag);
-        done();
-      }}
-      onResponderTerminate={cancel}
+      onResponderGrant={press.grant}
+      onResponderMove={press.move}
+      onResponderRelease={press.release}
+      onResponderTerminate={press.terminate}
       testID={`timeline-${props.edge}${props.half === 'in' ? '-in' : ''}-${c.element}`}
     />
   );
