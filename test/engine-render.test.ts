@@ -349,7 +349,7 @@ test("a pill headline's dots take the schema's defaults and show in a transparen
   assert.equal(dots[1]!.attrs.opacity, '{0}');
 });
 
-test("with --live-components a page whose box grows is laid out at each frame's size, its w and h keyed (#1322)", async () => {
+test("a page whose box grows is laid out at each frame's size, its w and h keyed (#1322)", async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-size-'));
   fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
@@ -369,7 +369,7 @@ test("with --live-components a page whose box grows is laid out at each frame's 
   grow(film.elements);
   fs.writeFileSync(file, JSON.stringify(film));
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-size-out-'));
-  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out, '--live-components'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const page = element(fs.readFileSync(path.join(out, 'showcase.tsx'), 'utf8'), 'arrow-el');
   assert.equal(page.attrs.src, '"components/arrow-note/index.html"', 'an <Html> of the component page');
@@ -378,14 +378,14 @@ test("with --live-components a page whose box grows is laid out at each frame's 
   assert.match(page.attrs.h!, /^\{\[\{at: 0, value: 540\}.*value: 1080\}/);
 });
 
-test("with --live-components a project's own component is a page the engine draws live, its props as param: attributes", async () => {
+test("a project's own component is a page the engine draws live, its props as param: attributes", async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-'));
   fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
   // the project's own, not the pack's port
   fs.appendFileSync(path.join(dir, 'components/arrow-note/component.ts'), '\n// mine\n');
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-out-'));
-  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out, '--live-components'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const tsx = fs.readFileSync(path.join(out, 'showcase.tsx'), 'utf8');
   const page = element(tsx, 'arrow-el');

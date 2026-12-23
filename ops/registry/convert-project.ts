@@ -6,26 +6,23 @@
 // JSON files (and, once no composition is left in JSON, the JSON assets) are kept aside in archive/json/, and the whole is one change of the history, so undo puts it back. A
 // composition the result would not compile for changes nothing: the error says which and why.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { Context } from '../context.ts';
-import { runOperation, type Operation } from '../operation.ts';
+import type { Operation } from '../operation.ts';
 import { REPO, type Project } from '../project.ts';
 import { carried, collectText, saidIn } from '../../core/i18n.ts';
 import { sortedKeys } from '../../core/json-tables.ts';
 import type { Doc } from '../../core/types.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
-import { convertComposition, convertible, type Bake } from '../../engine/convert-core.ts';
+import { convertComposition, convertible } from '../../engine/convert-core.ts';
 import { nodeHost } from '../../engine/convert-host.ts';
-import { createContext } from '../context.ts';
 import { feedbackShape, idOfPath, pathOf, type FeedbackShape, type Look } from '../../core/feedback-targets.ts';
 import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { before2, formatOf, FORMAT, migrateTree, repath } from '../../core/tsx-migrate.ts';
-import { forgetMemos } from '../memo.ts';
 import { remoteWrites } from '../live-sync.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
@@ -173,34 +170,6 @@ function placed(text: string, from: string, dir: string, packs: Set<string>, pag
   );
 }
 
-/** Draws a part the engine does not draw yet as frames (engine/convert-core.ts Bake): its composition, in a project
- * of its own beside this one, through the stage, into the folder it names, with `done` written last. */
-async function bakeFrames(dir: string, b: Bake) {
-  // the web version's files have no links, and its stage draws no stills
-  if (os.platform() === ('browser' as string)) throw new Error('a part of it is drawn as frames, which only the desktop app or moga can convert');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-'));
-  const c = createContext(tmp, {});
-  try {
-    for (const e of fs.readdirSync(dir)) if (e !== 'compositions' && e !== 'out' && e !== 'history') fs.symlinkSync(path.resolve(dir, e), path.join(tmp, e));
-    fs.mkdirSync(path.join(tmp, 'compositions'));
-    fs.writeFileSync(path.join(tmp, 'compositions', 'bake.json'), JSON.stringify(b.composition));
-    fs.mkdirSync(b.into, { recursive: true });
-    for (let a = 0; a < b.frames; a += 500) {
-      const t = Array.from({ length: Math.min(500, b.frames - a) }, (_, k) => `${a + k}f`);
-      await runOperation('still', { composition: 'bake', t }, c);
-    }
-    for (let n = 0; n < b.frames; n++) {
-      const f = `f${String(n).padStart(5, '0')}.png`;
-      fs.renameSync(path.join(tmp, 'out/stills/bake', f), path.join(b.into, f));
-    }
-    fs.writeFileSync(path.join(b.into, 'done'), '');
-  } finally {
-    await c.renderer.close();
-    forgetMemos(tmp);
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
-}
-
 /** The JSON assets kept aside (archive/json/assets/), once no composition is left in JSON: the TSX holds what they
  * drew and nothing in TSX names an asset, so left in assets/ they would only open as tabs of their own. */
 function assetsAside(dir: string, write: (rel: string, data: Buffer) => void, before: Map<string, Buffer | null>) {
@@ -280,15 +249,12 @@ export async function convertProject(
         cwd: posix(dir),
         from: name,
         host: preview ? { ...host, read: (file) => (file === raw ? new TextEncoder().encode(JSON.stringify(preview)) : host.read(file)) } : host,
-        live: true,
         pageStyles: previewSource ? ((await previewSource.previewStyles?.()) ?? 'stage') : undefined,
         ...(i.theme ? { theme: i.theme } : {}),
       }).catch((e: unknown) => {
         throw new Error(`${name} could not be converted: ${e instanceof Error ? e.message : String(e)}`);
       });
-      if (preview && (r.bakes.length || r.missing.length))
-        throw new Error(`cannot preserve component preview ${name}: ${r.missing[0]?.why ?? 'requires baked frames'}`);
-      for (const b of r.bakes) await bakeFrames(dir, b);
+      if (preview && r.missing.length) throw new Error(`cannot preserve component preview ${name}: ${r.missing[0]!.why}`);
       const made: string[] = [];
       for (const [file, data] of r.files) {
         const rel = posix(path.relative(dir, path.resolve(file)));

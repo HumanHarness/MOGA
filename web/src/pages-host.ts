@@ -5,6 +5,7 @@
 // desktop, where CEF reads them from the project's folder.
 import { transfersPages, drawsPages, pageDrawer, pageUrl, type PageWanted, type PagesDrawn } from '../../runtime/engine-pages.ts';
 import { threeFiles } from '../../runtime/page-files.ts';
+import { mogaSheets } from '../../runtime/stage-fonts.ts';
 import { moving } from './rpc.ts';
 
 /** Where the page thread reads a project's files (web/src/serve.ts). */
@@ -22,7 +23,14 @@ export async function drawPagesHere(work: string, pages: PageWanted[], budget: n
   if (!drawsPages() && !transfersPages()) throw new Error(CANNOT_DRAW_PAGES);
   if (drawer?.work !== work) {
     drawer?.d.dispose();
-    drawer = { work, d: pageDrawer(pageUrl(base + PROJECT_FILES), shim, undefined, { three: threeFiles(location.href), fixed: true }) };
+    drawer = {
+      work,
+      d: pageDrawer(pageUrl(base + PROJECT_FILES), shim, undefined, {
+        three: threeFiles(location.href),
+        sheets: mogaSheets(new URL('/stage.html', location.href).href),
+        fixed: true,
+      }),
+    };
   }
   return drawer.d.draw(pages, budget);
 }

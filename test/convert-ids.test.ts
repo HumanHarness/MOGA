@@ -20,6 +20,6 @@ for (const [example, composition] of [
     const dir = path.join(tmp, example);
     fs.cpSync(path.join(REPO, 'examples', example), dir, { recursive: true });
     const out = path.join(dir, 'out', composition);
-    execFileSync(process.execPath, [path.join(REPO, 'engine/convert.ts'), dir, composition, '--out', out, '--live-components'], { cwd: REPO, stdio: 'pipe' });
+    execFileSync(process.execPath, [path.join(REPO, 'engine/convert.ts'), dir, composition, '--out', out], { cwd: REPO, stdio: 'pipe' });
     for (const f of fs.readdirSync(out).filter((f) => f.endsWith('.tsx'))) assert.doesNotThrow(() => parseTsx(fs.readFileSync(path.join(out, f), 'utf8')), f);
   });

@@ -8,6 +8,7 @@
 
 import { FAILED, framed, LATE, MARKER, pageDocument, PROJECT, type PageParts } from './page-document.ts';
 import { pageFiles, readPage } from './page-files.ts';
+import type { MogaSheets } from './stage-fonts.ts';
 
 /** A page the engine wants drawn: engine/src/outside/handed.rs `Wanted`, as a draw answers it. */
 export type PageWanted = {
@@ -217,6 +218,8 @@ export const unfinished = 'the page has not shown this frame yet';
 export type DrawerOptions = {
   /** Where the three.js MOGA ships is. */
   three?: string;
+  /** The style sheets MOGA ships (runtime/stage-fonts.ts mogaSheets). */
+  sheets?: MogaSheets;
   /** Answers the hash of a page's folder now, for a caller that keeps frames: each frame drawn says the one its page
    * was read from, and a page read from another is read again. */
   folder?: (src: string) => Promise<string | null>;
@@ -357,7 +360,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       // hash asked after could name the page read before them
       const folder = await o.folder?.(w.src).catch(() => undefined);
       if (signal.aborted) throw new Error(letGo);
-      const files = pageFiles({ read: local, three: o.three ?? '', own: own(), signal, web: o.web });
+      const files = pageFiles({ read: local, three: o.three ?? '', sheets: o.sheets, own: own(), signal, web: o.web });
       const page = await files.file(at);
       if (!page) throw new Error(`${w.src}: 404`);
       return { html: await page.blob.text(), from: page.url, files, folder };

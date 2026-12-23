@@ -2456,9 +2456,20 @@ fn straight(c: crate::Rgba) -> [u8; 4] {
     [un(c[0]), un(c[1]), un(c[2]), (a * 255.0).round() as u8]
 }
 
-/// Text a page parameter writes as a colour (a token, `transparent`, or a CSS colour), not as a string.
+/// Text a page parameter writes as a colour (a token, `transparent`, or a CSS colour), not as a string. A token begins
+/// it, `{name.of.one}`: JSON and a sentence with a brace in it are strings.
 fn looks_like_colour(s: &str) -> bool {
-    s.trim() == "transparent" || s.contains('{') || crate::color(s).is_some()
+    let s = s.trim();
+    let token = s
+        .strip_prefix('{')
+        .and_then(|s| s.split_once('}'))
+        .is_some_and(|(name, _)| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        });
+    s == "transparent" || token || crate::color(s).is_some()
 }
 
 /// A value computed from `t` (seconds). Plain arithmetic and a few pure functions, so a frame still depends on `t` alone.
@@ -8177,7 +8188,7 @@ impl Compiler<'_, '_> {
                 }))
             .then(|| {
                 let text = |t: &str| {
-                    if crate::color(t).is_some() || t.trim() == "transparent" || t.contains('{') {
+                    if looks_like_colour(t) {
                         Type::Color
                     } else {
                         Type::String
@@ -18225,6 +18236,19 @@ void main() {
                 .as_str(),
         );
         assert!(page_codes(&o, "main.tsx").is_empty(), "{:?}", o.diagnostics);
+    }
+
+    #[test]
+    fn a_page_parameter_with_a_brace_in_it_is_text_and_a_token_is_a_colour() {
+        for (text, colour) in [
+            (r#"{"rows":[{"at":1}]}"#, false),
+            (r#"[{"at":1}]"#, false),
+            ("Hello {name}", false),
+            ("{md.sys.color.primary}", true),
+            ("{no.such.token}", true),
+        ] {
+            assert_eq!(looks_like_colour(text), colour, "{text}");
+        }
     }
 
     #[test]

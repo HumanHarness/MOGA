@@ -346,3 +346,67 @@ test('every frame that shows a page someone wrote is sandboxed without an origin
   for (const dir of ['runtime', 'web/src', 'studio', 'ops', 'server']) walk(dir);
   assert.ok(made.includes('runtime/engine-pages.ts') && made.includes('runtime/page-document.ts'), String(made));
 });
+
+test("MOGA's faces reach a page file by file, as it shows their characters, before the frame that shows them", async (t) => {
+  const face = (script: string) => fs.readFileSync(path.join(REPO, `node_modules/@fontsource/roboto/files/roboto-${script}-400-normal.woff2`));
+  const rule = (src: string, range: string) => `@font-face{font-family:Roboto;font-weight:400;src:url(${src}) format("woff2");unicode-range:${range}}`;
+  const LATIN = 'U+0000-00FF',
+    GREEK = 'U+0370-03FF',
+    CYRILLIC = 'U+0400-045F';
+  const written = (script: string) => `data:font/woff2;base64,${face(script).toString('base64')}`;
+  // Latin until the second frame, then Cyrillic too
+  const body = (
+    style: string,
+  ) => `<!doctype html>${style}<style>body{margin:0;font:40px Roboto,monospace;color:#000;background:#fff}</style><body><p id=p>Wing</p>
+    <script>window.seek = (t) => { p.textContent = t < 0.02 ? 'Wing' : 'Жук Wing'; };</script>`;
+  const { page, s, can } = await open(t, {
+    // by the path MOGA had where the page was written
+    'far.html': body('<link rel=stylesheet href="../../opt/moga/node_modules/@fontsource/roboto/400.css">'),
+    'written.html': body(`<style>${rule(written('latin'), LATIN)}${rule(written('cyrillic'), CYRILLIC)}</style>`),
+    'none.html': body(''),
+    'latin.woff2': face('latin'),
+    'greek.woff2': face('greek'),
+    'cyrillic.woff2': face('cyrillic'),
+  });
+  if (!can) return;
+  const css = rule(`${s.url}project/latin.woff2`, LATIN) + rule(`${s.url}project/greek.woff2`, GREEK) + rule(`${s.url}project/cyrillic.woff2`, CYRILLIC);
+  const shots = (src: string, frames: number[]) =>
+    page.evaluate(
+      async ({ src, frames, shim, css }) => {
+        const d = pageDrawer((f) => new URL('project/' + f, document.baseURI).href, shim, undefined, {
+          sheets: async (name) => (name === '@fontsource/roboto/400.css' ? css : null),
+        });
+        const out: string[] = [];
+        for (const frame of frames) {
+          const state = { mode: 'export' };
+          const want = {
+            key: 'a',
+            src,
+            t: frame / 30,
+            frame,
+            fps: 30,
+            css: [200, 90] as [number, number],
+            scale: 1,
+            width: 200,
+            height: 90,
+            owed: true,
+            state,
+          };
+          const { drawn, errors } = await d.draw([want], 15_000);
+          if (!drawn[0]) throw new Error(errors[0]?.error);
+          const g = new OffscreenCanvas(200, 90).getContext('2d')!;
+          g.drawImage(drawn[0].bitmap, 0, 0);
+          const hash = await crypto.subtle.digest('SHA-256', g.getImageData(0, 0, 200, 90).data);
+          out.push([...new Uint8Array(hash)].join());
+        }
+        d.dispose();
+        return out;
+      },
+      { src, frames, shim, css },
+    );
+  const fonts = () => s.asked.filter((u) => u.endsWith('.woff2')).map((u) => path.basename(u));
+  const want = await shots('written.html', [0, 1]);
+  assert.deepEqual(await shots('far.html', [0, 1]), want);
+  assert.deepEqual(fonts(), ['latin.woff2', 'cyrillic.woff2']);
+  assert.notDeepEqual(await shots('none.html', [0, 1]), want);
+});

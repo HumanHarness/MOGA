@@ -27,6 +27,8 @@ export type PageParts = {
   addresses: Record<string, number>;
   /** the addresses that are modules, for the page's import map */
   modules: string[];
+  /** its faces on the web, by the address each has here, asked for once a character of its range is shown */
+  faces: Record<string, { family: string } & FontFaceDescriptors>;
   /** pictures, style sheets and other files its markup and CSS name that the project does not have */
   missing: string[];
 };
@@ -348,7 +350,35 @@ function realm(k: Kit) {
     }
   };
 
+  /** The faces whose file is asked for when a character of theirs is first shown. In its sheet each names a file that is
+   * no font, which the browser reads just then: the face it says it could not load is given its file here. */
+  const faces = new Map<string, [string, PageParts['faces'][string]]>();
+  const faceKey = (f: FontFace) => [f.family.replace(/^["']|["']$/g, ''), f.weight, f.style, f.stretch, f.unicodeRange].join('|');
+  const faced = (failed: FontFace) => {
+    const key = faceKey(failed),
+      found = faces.get(key);
+    if (!found) return;
+    faces.delete(key);
+    const [at, { family, ...of }] = found;
+    void during(
+      ask(at).then(async (url) => {
+        if (!url) return problem(`a font of its could not be read: ${decodeURIComponent(at.split('/.faces/')[1]!)}`);
+        d.fonts.add(await new RealFace(family, `url("${url}")`, of).load());
+      }),
+    );
+  };
+  /** Whether the text shown has its faces: laid out, none is loading and none was asked for. */
+  const lettered = async () => {
+    void d.body.offsetWidth;
+    if (d.fonts.status !== 'loading' && !pending) return true;
+    await d.fonts.ready;
+    // a face that failed says so in a task of its own
+    await next();
+    return false;
+  };
+
   const watch = () => {
+    d.fonts.addEventListener('loadingerror', (e) => (e as FontFaceSetLoadEvent).fontfaces.forEach(faced));
     d.addEventListener('securitypolicyviolation', (e) => {
       if (e.disposition !== 'enforce') return;
       const uri = e.blockedURI;
@@ -567,7 +597,7 @@ function realm(k: Kit) {
       for (;;) {
         if (gone()) return;
         const shown = clock.shown();
-        if (shown === m.frame + 1 && clock.frame() === m.frame && !pending) break;
+        if (shown === m.frame + 1 && clock.frame() === m.frame && !pending && (await lettered())) break;
         if (shown === k.FAILED) throw new Error(d.documentElement.dataset.mogaComponentError || said || `frame ${m.frame}: its seek or moga.onFrame failed`);
         if (shown === k.LATE) throw new Error(`frame ${m.frame}: moga.onFrame or a video did not settle`);
         await next();
@@ -595,6 +625,10 @@ function realm(k: Kit) {
       urls.push(urlOf(typeof f.body === 'string' ? new Blob([filled(f.body)], { type: f.type }) : f.body.slice(0, f.body.size, f.type)));
     for (const [address, i] of Object.entries(parts.addresses)) have.set(address, i < 0 ? null : urls[i]!);
     for (const address of parts.modules) imports[address] = have.get(address)!;
+    for (const [at, face] of Object.entries(parts.faces)) {
+      const { family, ...of } = face;
+      faces.set(faceKey(new RealFace(family, 'url(data:,)', of)), [at, face]);
+    }
     d.open();
     watch();
     loaded = new Promise((r) => addEventListener('load', () => r(), { once: true }));
