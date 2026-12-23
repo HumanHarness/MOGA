@@ -1,6 +1,7 @@
 # Handoff: PR [#2266](https://github.com/HumanHarness/MOGA/issues/2266), organization gifts, payments and deletion
 
-https://github.com/HumanHarness/MOGA/pull/2266 · branch `claude/org-gift` · base `feature/wgpu` · draft
+https://github.com/HumanHarness/MOGA/pull/2266 · branch `claude/org-gift` · base `feature/wgpu`
+**Merged on 23 December 2026 at 03:53 UTC and live on UAT.** The text below was written before that. Still to do: confirm that the backup in step 5 was taken (if not, D1 Time Travel can still reach a time before the merge), then steps 7 and 8.
 Pushed head: `a72cc515f`, on base `4b9c38275`. It passed the full pre-push hook. Nobody has reviewed it independently yet. **Do not merge the earlier heads** (`1344cbb43`, `261970238`): they can delete an organization somebody paid for.
 
 ## Goal

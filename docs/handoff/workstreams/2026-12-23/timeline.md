@@ -8,7 +8,7 @@ https://github.com/HumanHarness/MOGA/pull/2349, branch `fix/timeline-past-end-ha
 
 **Goal.** Clips dragged past the composition's end stay reachable, and the clip-halves setting (upper half overwrites, lower half inserts) is remembered. A released clip and its keyframes never flash back, are never drawn moved twice, and no value is written at a guessed time. Part of https://github.com/HumanHarness/MOGA/issues/2316.
 
-**State.** Draft, mergeable, review and CI passed. It waits only for the owner's word to merge.
+**State.** Merged on 23 December 2026. The follow-ups below remain.
 
 **What is verified.**
 

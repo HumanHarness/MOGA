@@ -153,7 +153,7 @@ while True:
 
 **https://github.com/HumanHarness/MOGA/issues/2396 Background ffmpeg starves.**
 
-- State: open. The first version is not on the remote. Commit `3078e78a0` is on the owner's Linux machine. Its last change replaces a type that failed type checking in `ops/power-throttling.ts`; types, lint and tests have not run since. After them comes the full pre-push check.
+- State: open. The first version is not on the remote. Commit `986be9bf1` is on the owner's Linux machine. In the full check all 3,943 tests passed, but the web build failed: `ops/log-store.ts` imports `throttled`, and the browser stand-in `web/src/ffmpeg.ts` does not have it. That is being fixed, then the branch is pushed again.
 - What it does: background ffmpeg runs below normal priority with Windows' power throttling off, through one helper shared with the speech process.
 - Measured on single commands: ffprobe median 32.57 s today, 0.38 s with that setting. The 4 s 720p encode went from 30.23 s to 1.30 s.
 - Next: the Windows checks listed in the issue. None has been done on the new code.
