@@ -11,15 +11,12 @@ import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
 import { joinedAs, LOG, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
+import { settle, tick, virtualClock, wait } from './live-room.ts';
 
-const tick = () => new Promise((r) => setTimeout(r, 5));
-async function settle() {
-  for (let i = 0; i < 20; i++) await tick();
-}
-/** Waits until cond holds, at most ms: a folder watcher (FSEvents on a Mac) can take far longer than a few ticks to
- * report a write while the whole suite runs at once. */
+virtualClock();
+/** Waits until cond holds, at most ms on the file's clock. */
 async function until(cond: () => boolean, ms = 5000) {
-  for (const end = performance.now() + ms; !cond() && performance.now() < end;) await tick();
+  for (let t = 0; !cond() && t < ms; t += 5) await tick();
 }
 /** How a copy hears of writes in its folder (ops/live-sync.ts writes.watch): an operation's signal, at once. */
 function watching(sync: LiveSync): () => void {
@@ -232,7 +229,7 @@ test('a copy cut off keeps its edits and sends them once back', async () => {
   assert.equal(one.status().state, 'offline');
   write(one, 'compositions/main.json', { ...comp, meta: { title: 'offline edit' } });
   // back after the first retry (1 s)
-  await new Promise((r) => setTimeout(r, 1300));
+  await wait(1300);
   await settle();
   assert.equal(one.status().state, 'live');
   assert.equal(read(two.dir, 'compositions/main.json').meta.title, 'offline edit');
@@ -245,7 +242,7 @@ test('a copy back after a while gets only what changed meanwhile, then its own e
   room.drop();
   await settle();
   // the other copy comes back first and changes one element three times; this copy changes another while away
-  await new Promise((r) => setTimeout(r, 1300));
+  await wait(1300);
   await settle();
   one.stop();
   for (const x of [7, 8, 9]) {
@@ -308,7 +305,7 @@ test('offline edits replay on the project as it is now; one to an element delete
   mine.scenes[0]!.layers[0]!.props.x = 50;
   mine.scenes[0]!.layers[1]!.props.x = 60;
   write(one, 'compositions/main.json', mine);
-  await new Promise((r) => setTimeout(r, 1300));
+  await wait(1300);
   await settle();
   const theirs = structuredClone(comp);
   theirs.scenes[0]!.layers.splice(1, 1);
@@ -345,7 +342,7 @@ test('an offline edit over a newer value another device set meanwhile wins, both
   const mine = structuredClone(comp);
   mine.scenes[0]!.layers[0]!.props.x = 50;
   write(one, 'compositions/main.json', mine);
-  await new Promise((r) => setTimeout(r, 1300));
+  await wait(1300);
   await settle();
   const theirs = structuredClone(comp);
   theirs.scenes[0]!.layers[0]!.props.x = 70;
@@ -388,11 +385,11 @@ test('a file changed outside MOGA (an editor, git) is sent, and what the room wr
   await until(() => read(two.dir, 'compositions/main.json').meta.title === 'saved in an editor', LOOK_MS + 2000);
   assert.equal(read(two.dir, 'compositions/main.json').meta.title, 'saved in an editor');
   // the second computer's look sees the room's write too: nothing goes back, so the revision stays
-  await new Promise((r) => setTimeout(r, LOOK_MS + 500));
+  await wait(LOOK_MS + 500);
   await settle();
   const rev = one.status().rev;
   assert.equal(two.status().rev, rev);
-  await new Promise((r) => setTimeout(r, 200));
+  await wait(200);
   await settle();
   assert.equal(one.status().rev, rev, 'no echo');
   stop.forEach((f) => f());
@@ -435,7 +432,7 @@ test("while a turn runs, the other copies show it: the person's message and the 
   write(one, 'chats/c1.json', at(0, ''));
   write(one, 'chats/c1.json', at(1, ''));
   write(one, 'chats/c1.json', at(2, '改好了'));
-  await new Promise((r) => setTimeout(r, 1200));
+  await wait(1200);
   await settle();
   const shown = two.asks.show(read(two.dir, 'chats/c1.json'));
   assert.deepEqual(
@@ -504,7 +501,7 @@ test("a message to a chat from another device runs on the chat's home device, on
       c.messages.push({ id: `u${ran.length}`, role: 'user', text: input.text }, { id: `a${ran.length}`, role: 'agent', text: `re: ${input.text}` });
       fs.writeFileSync(f, JSON.stringify(c, null, 2) + '\n');
       home.noteWrite(f);
-      await new Promise((r) => setTimeout(r, 30));
+      await wait(30);
       turn = false;
     },
   });

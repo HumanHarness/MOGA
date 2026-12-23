@@ -344,3 +344,26 @@ test('a TSX project of format 1.0 is written in 2.0 once: its clock groups gone,
   assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, undefined);
 });
+
+test('a project whose files are not read yet is not taken for one with nothing in JSON', async () => {
+  // the web version reads only a project's moga.json until an operation needs the rest; the start screen's operations
+  // come before that, and what they decided held for the whole visit (issue #2413)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-unread-'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'unread', format: '2.0', compositionFiles: true }));
+  let unread = true;
+  const ctx: Context = { ...createContext(dir, { opened: true }), unread: () => unread };
+  await registry.run('list_projects', {}, ctx);
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(
+    path.join(dir, 'compositions/card.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 320, height: 180, fps: 30, duration: 1 },
+      elements: [{ id: 'box', type: 'shape', props: { w: 20, h: 20, fill: '#fff' } }],
+    }),
+  );
+  unread = false;
+  await registry.run('info', {}, ctx);
+  assert.deepEqual(ls(dir, 'compositions'), ['card.tsx']);
+  assert.deepEqual(ls(dir, 'archive/json/compositions'), ['card.json']);
+});

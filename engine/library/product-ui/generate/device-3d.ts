@@ -9,6 +9,8 @@ import path from 'node:path';
 import { buildSync } from 'esbuild';
 import { PNG } from 'pngjs';
 
+// Review the next version on stdout only. Never replace the shipped HTML or TSX in this mode.
+const fixture = process.argv.includes('--capture-fixture');
 const REPO = path.resolve(import.meta.dirname, '../../../..');
 const STAGE = path.join(REPO, 'examples/product-ui/components/device-3d');
 const OUT = path.join(import.meta.dirname, '..');
@@ -92,6 +94,7 @@ moga.onFrame((t, p) => {
     src: (s) => s,
     wait: (w) => waits.push(w),
   });
+  ${fixture ? 'moga.present?.(el.g.canvas);' : ''}
   if (waits.length) return Promise.all(waits);
 });
 `;
@@ -120,7 +123,7 @@ const params = {
   enter: { type: 'string', default: 'turn', group: 'Motion' },
 };
 
-const page = `<!doctype html>
+const page = `<!doctype html>${fixture ? '<meta name="moga-capture" content="canvas-v1">' : ''}
 <!-- <device-3d> (examples/product-ui/components/device-3d), written by engine/library/product-ui/generate/device-3d.ts:
 a phone or a laptop in real 3D (three.js r170, MIT: examples/product-ui/components/device-3d/THREE-LICENSE.txt),
 modelled from rounded shapes, metal lit by a soft studio, glass that catches the light, and a screen showing one of the
@@ -130,7 +133,7 @@ example's screenshots. Do not edit: run the generator again. -->
 ${JSON.stringify({ params }, null, 2)}
 </script>
 <style>
-  html, body { margin: 0; background: transparent; overflow: hidden; }
+  html, body { ${fixture ? 'height: 100%; ' : ''}margin: 0; background: transparent; overflow: hidden; }
 </style>
 <body>
 <script>
@@ -139,7 +142,8 @@ ${js}
 </body>
 `;
 const html = path.join(OUT, 'pages/device-3d.html');
-fs.writeFileSync(html, page.replace(/[ \t]+$/gm, ''));
+if (fixture) process.stdout.write(page);
+else fs.writeFileSync(html, page.replace(/[ \t]+$/gm, ''));
 
 const tsx = `// <device-3d> (examples/product-ui/components/device-3d), written by generate/device-3d.ts: a phone or a laptop in
 // real 3D (three.js), turning in on its own as the laptop's lid opens, floating gently, its screen scrolling a
@@ -174,7 +178,7 @@ ${Object.keys(params)
 );
 `;
 const file = path.join(OUT, 'device-3d.tsx');
-fs.writeFileSync(file, tsx);
+if (!fixture) fs.writeFileSync(file, tsx);
 // laid out as every file of the repository is
 // the page is a minified bundle, left out of formatting (.oxfmtrc.json)
-execFileSync('npx', ['oxfmt', file], { stdio: 'inherit' });
+if (!fixture) execFileSync('npx', ['oxfmt', file], { stdio: 'inherit' });

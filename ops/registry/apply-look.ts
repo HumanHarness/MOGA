@@ -1,6 +1,6 @@
 // apply_look (#2438): one text's look, and the effects written on it, given to more texts at once, the way a slide
 // transition is set on one slide and applied to the rest. A look is every attribute of the text but its own words, its
-// time and its switches; its effects are attributes too (split, stagger, unit keyframes counted from its own start), so
+// clock, its switches and its parent; its effects are attributes too (split, stagger, unit keyframes counted from its own start), so
 // the same move fits each line. The scopes: the texts named, the texts beside it on its track (or in its group, in a
 // layer composition), every track of texts in its composition, every text in the project. One write: when any target
 // can't take it, nothing is written; a locked text is passed over, and the answer names it. Part of the operation registry (DP6).
@@ -15,10 +15,11 @@ import { readTsx, tsxCompositions, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
 import { ok } from './tsx-elements.ts';
 import { checked } from './tsx-ops.ts';
-import { switchOf } from '../../core/tsx-tracks.ts';
+import { LAYER_SWITCHES, switchOf } from '../../core/tsx-tracks.ts';
 
-/** What a text keeps as its own: its words, its time, its name and its switches. The rest is its look. */
-const OWN = new Set(['text', 'start', 'duration', 'name', 'locked', 'hidden', 'solo']);
+/** What a text keeps as its own: its words, its clock, its name, its switches and the layer it is parented to. The rest
+ * is its look. */
+const OWN = new Set<string>(['text', 'start', 'duration', 'speed', 'offset', 'time', 'name', 'parent', ...LAYER_SWITCHES]);
 const SCOPES = ['elements', 'track', 'tracks', 'project'] as const;
 type Scope = (typeof SCOPES)[number];
 
@@ -141,7 +142,7 @@ async function applyLook(ctx: Context, i: In) {
 export const APPLY_LOOK: Operation = rpcOperation('apply_look', {
   fr: 'FR4',
   description:
-    "Give one text's look to more texts, in one write and one undo step: every attribute but its words, time, name and switches (font, size, colour, place, and its effects: split, stagger and unit keyframes, counted from each text's own start), or only the attrs named. scope: elements (the texts named, the default), track (the texts on its track, or in its group in a layer composition), tracks (every track or group of only texts in its composition: its captions), project (every text in every composition; attrs required, so nothing is moved). dry: how many texts, and in which compositions, without writing. A locked text is refused when named and passed over (listed in locked) in a wider scope; when any text can't take it, nothing is written. Answers how many texts it reached and changed, by composition.",
+    "Give one text's look to more texts, in one write and one undo step: every attribute but its words, clock (start, duration, speed, offset, time), name, switches (off, solo, muted, locked, label) and parent (font, size, colour, place, and its effects: split, stagger and unit keyframes, counted from each text's own start), or only the attrs named. scope: elements (the texts named, the default), track (the texts on its track, or in its group in a layer composition), tracks (every track or group of only texts in its composition: its captions), project (every text in every composition; attrs required, so nothing is moved). dry: how many texts, and in which compositions, without writing. A locked text is refused when named and passed over (listed in locked) in a wider scope; when any text can't take it, nothing is written. Answers how many texts it reached and changed, by composition.",
   mutates: true,
   positional: ['composition', 'from'],
   run: applyLook,

@@ -112,3 +112,17 @@ test('the Studio names the composition by its file and the texts by their track'
   assert.equal(r.changed, 3);
   assert.equal(p.attrs('d1').font, p.attrs('c1').font);
 });
+
+test("each text keeps its own switches and parent: the source's are not given, the target's are not taken away", async () => {
+  const p = project(
+    OTHER,
+    FILM.replace('<Text id="c1" text="First"', '<Text id="c1" off={true} label="red" parent="c3" text="First"').replace(
+      '<Text id="c2" text="Second"',
+      '<Text id="c2" off={true} label="blue" text="Second"',
+    ),
+  );
+  await p.run('apply_look', { from: 'c1', scope: 'track' });
+  assert.equal(p.attrs('c2').size, p.attrs('c1').size, 'the look is given');
+  assert.deepEqual([p.attrs('c2').off, p.attrs('c2').label], ['{true}', '"blue"']);
+  assert.deepEqual([p.attrs('c3').off, p.attrs('c3').label, p.attrs('c3').parent], [undefined, undefined, undefined]);
+});

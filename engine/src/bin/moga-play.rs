@@ -436,6 +436,10 @@ impl App {
             }
             _ => r.gpu.draw(&prims, &view),
         }
+        // too much for one of the GPU's tables: nothing was drawn, and a benchmark of it would time nothing
+        if let Some(why) = r.gpu.refused_frame() {
+            return Err(why.to_owned());
+        }
         // a film frame counts as fresh when, at some draw while it was due, every page was at its time
         if !prims.outside.is_empty() {
             let fresh = r.gpu.outside_stale + r.gpu.outside_behind == stale_before;

@@ -14,7 +14,9 @@ import path from 'node:path';
 import { LiveSync } from '../ops/live-sync.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { freeId, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import { memoryRoom, project, rng, settle, snapshot, tick } from './live-room.ts';
+import { memoryRoom, project, rng, settle, snapshot, tick, virtualClock, wait } from './live-room.ts';
+
+virtualClock();
 
 const REPO = path.resolve(import.meta.dirname, '..');
 function engineTsx(): string[] {
@@ -168,7 +170,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       const [k, f] = [Number(key.split(' ')[0]), key.slice(key.indexOf(' ') + 1)];
       put(k, f, printTree(t));
     }
-    if (drops) await new Promise((res) => setTimeout(res, 2500));
+    if (drops) await wait(2500);
     for (let i = 0; i < 60; i++) await tick();
     for (const c of copies) await c.idle?.();
     await settle();
