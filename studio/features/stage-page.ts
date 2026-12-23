@@ -11,7 +11,7 @@ import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
 import { here, perScope, scoped, scopedComputed } from '../scope';
 import { activeTab, asset, composition, previewRevision, reference, tell, tsxOpen } from '../store';
-import { enginePreview, supportsNativePreview } from './preview-quality';
+import { enginePreview, MOTION_LEVELS, previewMotion, supportsNativePreview, type MotionLevel } from './preview-quality';
 import { handsDoc } from './stage-asks';
 import { base, inAppStage, WEB } from '../api';
 
@@ -75,6 +75,11 @@ export const stagePage = scopedComputed(() =>
     ? 'engine-stage'
     : 'stage',
 );
+
+/** The motion blur choices of the stage shown. The engine blurs a large layer as cheaply as a small one, so it has no
+ * `fast`: it draws the blur whole, as an export does, or leaves it out. */
+export const motionLevels = (): readonly MotionLevel[] => (stagePage() === 'engine-stage' ? ['full', 'off'] : MOTION_LEVELS);
+export const shownMotion = (): MotionLevel => (motionLevels().includes(previewMotion()) ? previewMotion() : 'full');
 
 /** Whether the stage's page fetches what it draws, asking the Studio where it cannot reach MOGA (the engine's page,
  * runtime/engine-stage.ts, the web version's too), rather than being handed its document. */

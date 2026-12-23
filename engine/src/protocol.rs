@@ -18,9 +18,10 @@
 //!                                              composition plays, on the film's clock (moga_format::sounds), as
 //!                                              `mix` takes it; null when none is loaded
 //!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
-//!   { op: "draw", at, scale? }                 → { items, glyphs }: drawn and shown on the host's surface; with `scale`
-//!                                              (under 1), drawn at that share of its pixels (a preview's resolution)
-//!   { op: "pixels", at, scale?, width?, ground? } → { width, height } + RGBA bytes, premultiplied, row by row; with
+//!   { op: "draw", at, scale?, still? }         → { items, glyphs }: drawn and shown on the host's surface; with `scale`
+//!                                              (under 1), drawn at that share of its pixels (a preview's resolution);
+//!                                              with `still`, without motion blur
+//!   { op: "pixels", at, scale?, still?, width?, ground? } → { width, height } + RGBA bytes, premultiplied, row by row; with
 //!                                              `width` (less than the frame's), shrunk on the GPU to that width and
 //!                                              its height in proportion before it is read (a cover, ops/covers.ts);
 //!                                              `ground: false` leaves the composition's background out (transparent)
@@ -75,7 +76,7 @@
 //!   { op: "baked", name, size } + a baked frame's file → {} + its `size` bytes of RGBA (crate::baked: MOG2 or the
 //!                                              layouts before it), or { miss: "corrupt" | "unreadable" }: the host drops
 //!                                              that file and bakes it again
-//!   { op: "key", at, stamp, scale? }           → { key, pages: { src: hash } }: the name a baked copy of frame `at` is kept under, 32 hex
+//!   { op: "key", at, stamp, scale?, still? }   → { key, pages: { src: hash } }: the name a baked copy of frame `at` is kept under, 32 hex
 //!                                              digits of an XXH3-128 over the engine's version, everything the frame
 //!                                              draws and `stamp`, the host's word for the project's files (their
 //!                                              revision); a frame whose key is kept draws as that file does.
@@ -129,8 +130,12 @@ const fn yes() -> bool {
     true
 }
 
-/// `frame` drawn at a preview's picked resolution, `scale` of its own pixels each way.
-fn draw_at(mut frame: Frame, scale: Option<f64>) -> Frame {
+/// `frame` as a preview's picked quality draws it: at `scale` of its own pixels each way, and `still`, without motion
+/// blur.
+fn draw_at(mut frame: Frame, scale: Option<f64>, still: bool) -> Frame {
+    if still {
+        frame.stop();
+    }
     if let Some(scale) = scale.filter(|s| *s > 0.0 && *s < 1.0)
         && frame.width > 0.0
         && frame.height > 0.0
@@ -256,12 +261,17 @@ pub enum Request {
         /// the preview's picked resolution, as a share of the composition's
         #[serde(default)]
         scale: Option<f64>,
+        /// the preview's motion blur is off
+        #[serde(default)]
+        still: bool,
     },
     Pixels {
         at: At,
         /// as `draw`'s: a frame the preview bakes. An export asks for none
         #[serde(default)]
         scale: Option<f64>,
+        #[serde(default)]
+        still: bool,
         #[serde(default)]
         width: Option<u32>,
         /// false: the composition's background left out, transparent there (an exported picture that keeps alpha)
@@ -388,6 +398,8 @@ pub enum Request {
         /// as `draw`'s
         #[serde(default)]
         scale: Option<f64>,
+        #[serde(default)]
+        still: bool,
     },
     Encode {
         name: String,
@@ -707,16 +719,19 @@ impl Session {
                 self.hidden = hidden;
                 json!({})
             }
-            Request::Draw { at, scale, .. } => {
-                return Ok(Step::Show(draw_at(self.frame_at(at)?, scale)));
+            Request::Draw {
+                at, scale, still, ..
+            } => {
+                return Ok(Step::Show(draw_at(self.frame_at(at)?, scale, still)));
             }
             Request::Pixels {
                 at,
                 scale,
+                still,
                 width,
                 ground,
             } => {
-                let mut frame = draw_at(self.frame_at(at)?, scale);
+                let mut frame = draw_at(self.frame_at(at)?, scale, still);
                 if !ground {
                     frame.ground = None;
                 }
@@ -895,8 +910,13 @@ impl Session {
                     } })),
                 });
             }
-            Request::Key { at, stamp, scale } => {
-                let frame = draw_at(self.frame_at(at)?, scale);
+            Request::Key {
+                at,
+                stamp,
+                scale,
+                still,
+            } => {
+                let frame = draw_at(self.frame_at(at)?, scale, still);
                 let mut pages = std::collections::BTreeMap::new();
                 let mut unhashed = std::collections::BTreeSet::new();
                 if has_pages(&self.comp()?.nodes) {
@@ -1050,7 +1070,8 @@ impl Session {
                         frame: at.frame + i,
                         rate: at.rate,
                     })?;
-                    let frame = draw_at(frame, scale);
+                    // which pages it lays out is the same with motion blur and without
+                    let frame = draw_at(frame, scale, false);
                     // only what the frame lays out: nothing is drawn, no page is asked for, and the clips of the
                     // frame the preview shows stay as they are
                     let prims = self.painter.layout_only(&frame);
@@ -1501,6 +1522,48 @@ mod tests {
         assert!(full.is_string());
         assert_ne!(key(json!(0.5)), full);
         assert_ne!(key(json!(0.5)), key(json!(0.25)));
+    }
+
+    /// Without motion blur a frame has a name of its own while something in it moves, and the same one where nothing does.
+    #[test]
+    fn a_still_frame_leaves_the_streaks_out() {
+        let film = r##"export default (
+  <Composition id="film" width={64} height={36} fps={30} duration={2}>
+    <Rect id="r" x={(t) => 60 * Math.min(t, 1)} y={18} w={10} h={10} fill="#fff" motionBlur={360} />
+  </Composition>
+);"##;
+        let mut s = Session::new(false);
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": film } }),
+        ));
+        let at = |frame: u32| json!({ "frame": frame, "rate": { "num": 30, "den": 1 } });
+        let mut streaks = |frame: u32, still: bool| match ask(
+            &mut s,
+            json!({ "op": "draw", "at": at(frame), "still": still }),
+        ) {
+            Ok(Step::Show(f)) => (f.flat_items().iter())
+                .filter(|i| {
+                    matches!(
+                        i,
+                        moga_format::scene::Item::Push {
+                            streak: Some(_),
+                            ..
+                        }
+                    )
+                })
+                .count(),
+            _ => panic!("a frame"),
+        };
+        assert_eq!((streaks(10, false), streaks(10, true)), (1, 0));
+        let mut key = |frame: u32, still: bool| {
+            done(ask(
+                &mut s,
+                json!({ "op": "key", "at": at(frame), "stamp": "", "still": still }),
+            ))["key"]
+                .clone()
+        };
+        assert_ne!(key(10, true), key(10, false));
     }
 
     #[test]

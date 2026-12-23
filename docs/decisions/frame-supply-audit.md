@@ -224,8 +224,8 @@ gives them.
 
 ### F15. Quality is in one cache's names and not the other's
 
-- **Closed** by #2407: a whole frame's name says it is a preview's. The motion blur level is not in it because the engine
-  does not read that setting (#2533).
+- **Closed** by #2407: a whole frame's name says it is a preview's. Motion blur turned off is in what the frame
+  draws, which names it (#2533).
 - Evidence (direct): a page frame's name has the CSS size, the scale and export or preview
   (`engine/src/outside/mod.rs:114,126`); a preview looks for an export's frame first and then its own
   (`engine/src/outside/handed.rs:258-262`), and an export for its own only. A whole frame's name on disk has width,
