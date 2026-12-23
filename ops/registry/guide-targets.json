@@ -869,6 +869,20 @@
       },
       "controls": ["notice-close", "error-notice-copy", "error-notice-download", "error-notice-close"],
       "keywords": ["notification", "toast", "通知", "弹窗", "日志"]
+    },
+    {
+      "id": "org-payment",
+      "panel": null,
+      "en": {
+        "title": "Paying for an organization",
+        "what": "When a charge failed and the organization stopped, change the card, or cancel the old subscription and pay again once it is over."
+      },
+      "zh": {
+        "title": "组织付款",
+        "what": "扣费失败、组织暂停后，更换付款方式，或者取消旧订阅，等它结束后再重新付款。"
+      },
+      "controls": ["org-earlier", "org-cancel", "org-portal"],
+      "keywords": ["seats", "card", "suspended", "席位", "换卡", "暂停", "重新付款"]
     }
   ],
   "targets": [
@@ -7823,11 +7837,8 @@
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
-      "label": {
-        "en": "Cancel renewal",
-        "zh": "取消续订"
-      },
-      "file": "studio/features/org-billing.tsx"
+      "file": "studio/features/org-billing.tsx",
+      "features": ["org-payment"]
     },
     {
       "id": "org-change-seats",
@@ -7857,6 +7868,18 @@
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/orgs.tsx"
+    },
+    {
+      "id": "org-earlier",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Fix payment",
+        "zh": "处理付款"
+      },
+      "file": "studio/features/orgs.tsx",
+      "features": ["org-payment"]
     },
     {
       "id": "org-invitation-*",
@@ -7925,7 +7948,8 @@
         "en": "Payment method",
         "zh": "付款方式"
       },
-      "file": "studio/features/org-billing.tsx"
+      "file": "studio/features/org-billing.tsx",
+      "features": ["org-payment"]
     },
     {
       "id": "org-remove-*",
@@ -16493,6 +16517,12 @@
       "id": "timeline-lanes",
       "panel": "timeline",
       "kind": "View",
+      "file": "studio/features/timeline-panel.tsx"
+    },
+    {
+      "id": "timeline-lanes-past-end",
+      "panel": "timeline",
+      "kind": "PastEndBand",
       "file": "studio/features/timeline-panel.tsx"
     },
     {
