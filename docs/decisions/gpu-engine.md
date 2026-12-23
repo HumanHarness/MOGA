@@ -379,6 +379,9 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
     clock shim, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
     A page that reads files outside its own folder is not followed there.
+  - **An edit reaches a page that is open** (#2550). A browser kept open shows the files it was opened from, so when a
+    page's files are others than it was opened with, it is closed and the next frame opens it again. The files are looked at again once a
+    frame is drawn: one drawn while they changed is not kept, as nobody can say which files it shows.
   - **A preview takes an export's frame** of the same size (the same frame, waited for), never the other way round:
     a page may draw less in a preview (`moga.mode`).
   - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a preview's late frames (only
