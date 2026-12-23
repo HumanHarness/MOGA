@@ -36,3 +36,12 @@ export type ElementHit = {
   /** Where it matched: its own field (props.fill), or one it takes from its asset (asset ctaButton: props.tag). */
   matched: string[];
 };
+
+/** Where a moment found by what is said in it is: a transcribed file's line (from transcript), a subtitle file's line
+ * (subtitle), each with the file's path in the project; or a caption a composition shows (caption), with the
+ * composition's name. start and end are seconds of that file, or on that composition's clock. */
+export type SaidMoment = { from: 'transcript' | 'subtitle' | 'caption'; file: string; start: number; end: number };
+
+/** A moment found by what is said in it (search kind said): the line, its ref (lookup opens it with the lines around it
+ * and where it is heard), and where it is. */
+export type SaidHit = { kind: 'said'; id: string; ref: string; title: string; address: string; detail?: string; moment: SaidMoment; score?: number };

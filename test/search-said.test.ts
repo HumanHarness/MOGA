@@ -36,6 +36,9 @@ test('a word said once is found as the moment it is said in, and that moment ope
   assert.match(hit!.title, /九十二度/);
   const [, from, to] = /@([\d.]+)-([\d.]+)$/.exec(hit!.ref)!.map(Number);
   assert.ok(from! >= 3 && from! < 6 && to! > from!, 'the second line, said from 3 s on');
+  // where the Studio opens it: the file, at the seconds its ref names
+  const { moment } = hit as unknown as { moment: { from: string; file: string; start: number; end: number } };
+  assert.deepEqual(moment, { from: 'transcript', file: 'media/coffee.webm', start: from, end: to });
   const open = (await p.run('lookup', { ref: hit!.ref })) as { detail: { said: string; before?: string; after?: string } };
   assert.match(open.detail.before!, /烧开/);
   assert.match(open.detail.after!, /滤杯/);
@@ -171,6 +174,7 @@ test('a caption on the timeline is found as the moment the composition shows it,
   const [hit, ...more] = await find('ninety-two');
   assert.equal(more.length, 0);
   assert.match(hit!.ref, /^composition:film\/captions@3(\.0)?-5(\.0)?$/, 'named by the composition, its track and the seconds on its clock');
+  assert.deepEqual((hit as unknown as { moment: unknown }).moment, { from: 'caption', file: 'film', start: 3, end: 5 }, 'opened in its composition then');
   const open = (await p.run('lookup', { ref: hit!.ref })) as { detail: { said: string; before?: string; after?: string } };
   assert.match(open.detail.before!, /Boil/);
   assert.match(open.detail.after!, /Pour/);

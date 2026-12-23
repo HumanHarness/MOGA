@@ -91,7 +91,7 @@ pub fn others(dir: &Path, own: u32, now_ms: u64) -> Vec<Holding> {
 }
 
 /// Whether process `pid` runs.
-fn alive(pid: u32) -> bool {
+pub(crate) fn alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
         // SAFETY: signal 0 only checks that the process exists and may be signalled; nothing is sent.
