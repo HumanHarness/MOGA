@@ -222,6 +222,9 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
   };
   const move = (e: GestureResponderEvent) => {
     if (!drag) return;
+    // the rows read again under the hand: it goes on from where they have it now, against their version
+    const r = rows();
+    if (r && r.version !== drag.version) Object.assign(drag, { start: from(), version: r.version, ahead: aheadOf(b().id) });
     const dx = inContent(e).pageX - x0;
     if (!moving && Math.abs(dx) < DRAG_PX) return;
     moving = true;

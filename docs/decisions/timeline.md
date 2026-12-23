@@ -177,7 +177,10 @@ before the rows have its last move goes on from where that move was let go, and 
 from there (`aheadOf` in `studio/features/held-timing.ts`, [#2457](https://github.com/HumanHarness/MOGA/issues/2457)).
 `move_elements` moves by an amount from where the rows have the clip, so it names as `own` only the moves of that clip it
 goes on from: any other edit that moved it since (a trim of its head, an insert before it, a move of it that was refused)
-still refuses it.
+still refuses it. The panel keeps a row's lane, each clip on it and each keyframe row under it while the row, the
+element or the value is there, and draws what changed in them in place (`studio/features/timeline-lane.tsx`,
+`timeline-key-rows.tsx`): rows read again while a clip is held go on with the hand, from where they have it now and
+against their version, and a value being typed keeps its field ([#2458](https://github.com/HumanHarness/MOGA/issues/2458)).
 `delete_keyframes` compares everything since `base`, the window's own edits included: a keyframe is named by its time,
 which an own move changed.
 

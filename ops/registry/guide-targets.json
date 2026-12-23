@@ -16247,7 +16247,7 @@
       "id": "timeline-clip-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-clip-*-*",
@@ -16259,13 +16259,13 @@
       "id": "timeline-clip-body-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-clip-head-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-clip-keys-*",
@@ -16277,7 +16277,7 @@
       "id": "timeline-clip-muted-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-col-*",
@@ -16664,7 +16664,7 @@
       "id": "timeline-row-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-ruler",
@@ -16722,7 +16722,7 @@
         "en": "Slip %{by} s",
         "zh": "滑动 %{by} 秒"
       },
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-snap",
