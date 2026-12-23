@@ -433,6 +433,7 @@ test/secrets.test.ts
 test/send-keys.test.ts
 test/separate-compositions.test.ts
 test/sequence.test.ts
+test/serve-leave-monkey.test.ts
 test/server-unblocked.test.ts
 test/settings-rpc.test.ts
 test/setup-nsh.test.ts
@@ -441,6 +442,7 @@ test/shape-tool-monkey.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
 test/shared-serve-monkey.test.ts
+test/shared-serve.test.ts
 test/sound-heard.test.ts
 test/sound-mux.test.ts
 test/source-covers.test.ts

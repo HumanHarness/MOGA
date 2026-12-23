@@ -30,14 +30,14 @@ pub(super) type Job<'a> = Box<dyn Fn() -> Vec<wgpu::RenderPipeline> + 'a>;
 /// 0.23 s). A thread that has called such a driver takes its locks as it ends, and NVIDIA's can hang there while
 /// another thread makes a device, so none are started for no gain.
 #[cfg(not(target_arch = "wasm32"))]
-fn on_threads(device: &wgpu::Device) -> bool {
+pub(super) fn on_threads(device: &wgpu::Device) -> bool {
     device.adapter_info().backend == wgpu::Backend::Dx12
 }
 
 /// Makes each job's pipelines in the jobs' order, at once where [`on_threads`].
 ///
 /// wgpu tells an error to the scopes of the thread it happens on. So a job refused on its thread is made again on this
-/// one, where the caller's scopes ([`super::Renderer::checked`]) or the device's handler hear of it as of any other.
+/// one, where the caller's scopes ([`super::Making`]) or the device's handler hear of it as of any other.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn made(device: &wgpu::Device, jobs: Vec<Job>) -> Vec<Vec<wgpu::RenderPipeline>> {
     if !on_threads(device) {

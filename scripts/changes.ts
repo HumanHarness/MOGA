@@ -160,6 +160,44 @@ export function reachesFormal(files: string[] | null, read: (f: string) => strin
     return files.some((f) => f.startsWith(`formal/${n}/`) || code.has(f)) || named.has(n) || (code.size === 0 && ui);
   });
 }
+
+/** Seconds a model's check took on a GitHub runner, for the ones that take more than FORMAL_SECONDS. A guess that is off only
+ * leaves the groups less even. */
+const SLOW_FORMAL: Record<string, number> = {
+  'frame-gesture': 240,
+  'timeline-tracks': 200,
+  billing: 185,
+  access: 150,
+  'frame-supply': 95,
+  tsx: 80,
+  'frame-disk': 50,
+  agent: 45,
+  stage: 40,
+  opfs: 35,
+  presence: 20,
+  'gpu-slots': 20,
+  'page-cache': 20,
+};
+const FORMAL_SECONDS = 10;
+/** How much checking one runner takes on: about what the longest model takes alone. */
+const GROUP_SECONDS = 240;
+/** The models CI checks on one runner, one after another. */
+export type FormalGroup = { name: string; models: string };
+/** The models a change reaches, dealt to as few runners as finish about when the longest model does. Most take seconds, less
+ * than their runner takes to start and install, and a runner each (85 for a change to ci.yml) held up every other
+ * pull request's jobs. bake-cache alone needs a browser, so it keeps a runner of its own. */
+export function formalGroups(models: string[]): FormalGroup[] {
+  const cost = (m: string) => SLOW_FORMAL[m] ?? FORMAL_SECONDS;
+  const rest = models.filter((m) => m !== 'bake-cache').sort((a, b) => cost(b) - cost(a));
+  const groups = Array.from({ length: Math.ceil(rest.reduce((n, m) => n + cost(m), 0) / GROUP_SECONDS) }, () => ({ models: [] as string[], seconds: 0 }));
+  for (const m of rest) {
+    const next = groups.reduce((a, b) => (b.seconds < a.seconds ? b : a));
+    next.models.push(m);
+    next.seconds += cost(m);
+  }
+  const named = groups.map((g, i) => ({ name: g.models.length === 1 ? g.models[0]! : `group ${i + 1}`, models: g.models.join(' ') }));
+  return models.includes('bake-cache') ? [{ name: 'bake-cache', models: 'bake-cache' }, ...named] : named;
+}
 const CODE_FILE = /\.(?:ts|tsx|mjs|js|rs|swift)$/;
 const readHere = (f: string) => {
   try {
@@ -177,6 +215,6 @@ if (import.meta.main) {
   if (files === null) console.error('Cannot compare revisions; running all CI checks.');
   const models = reachesFormal(files);
   console.log(
-    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(models.filter((model) => model !== 'sync'))}`,
+    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(formalGroups(models.filter((model) => model !== 'sync')))}`,
   );
 }
