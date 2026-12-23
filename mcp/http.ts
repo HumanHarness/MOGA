@@ -7,6 +7,9 @@ import { createMcpServer } from './server.ts';
 
 const sessions = new Map<string, { ctx: Context; serve(req: IncomingMessage, res: ServerResponse): Promise<void> }>();
 
+/** Agents connected now: a serve with one does not leave (server/shared-serve.ts). */
+export const sessionsOpen = () => sessions.size;
+
 export async function serveProjectMcp(ctx: Context, req: IncomingMessage, res: ServerResponse) {
   const id = req.headers['mcp-session-id'];
   if (id !== undefined) {
