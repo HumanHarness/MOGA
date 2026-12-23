@@ -64,6 +64,7 @@ export const ERROR_CODES = {
   'history/nothing_to_undo': [],
   'history/nothing_to_redo': [],
   'cloud/project_limit': ['max'],
+  'serve/updating': [],
   'web/worker_lost': [],
   'key/invalid_time': [],
   'key/life_range': ['attr'],

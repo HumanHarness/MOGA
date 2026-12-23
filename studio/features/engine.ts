@@ -1,12 +1,16 @@
 // MOGA itself, inside the desktop app. The Studio works on what `moga serve` serves; the released app carries that
 // server (Node, MOGA's bundled CLI and its packages, ffmpeg, moga-gpu and the CEF its <Html> pages draw with: engine/engine-<n>.tar.gz, slices of one archive under the 64 MiB an asset
-// may be, which `scripts/engine-build.ts` writes for each OS and architecture) and starts it when nothing answers at the server's address. The archive is
-// unpacked once per app version into the app's data directory, and the server runs through the person's login shell
-// so it finds what they installed (Claude Code, Codex) as it would in a terminal (PowerShell on Windows). It ends with the app.
+// may be, which `scripts/engine-build.ts` writes for each OS and architecture). One `moga serve` runs for a MOGA home
+// (docs/decisions/shared-serve.md#life): the app reads its file and uses it when it is no older than the app, whoever
+// started it, and otherwise has its own MOGA start one, or take over from the older one. The archive is unpacked once
+// per app version into the app's data directory, and the server runs through the person's login shell so it finds what
+// they installed (Claude Code, Codex) as it would in a terminal. It is not the app's child: it goes on for whoever else
+// uses it, and leaves with the app when nobody does, which it knows by the stream the app holds open (`stay`).
 // A build from source ships empty parts and starts nothing: run `pnpm serve` beside it.
-import { signal, Storage } from 'nsh';
-import { exists, mkdir, readdir, unlink, writeFile } from 'fs/promises';
-import proc, { run, spawn, type ChildProcess } from 'process';
+import { platform, signal, Storage } from 'nsh';
+import { exists, mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises';
+import { homedir } from 'os';
+import proc, { run } from 'process';
 import part0 from '../engine/engine-0.tar.gz?url';
 import part1 from '../engine/engine-1.tar.gz?url';
 import part2 from '../engine/engine-2.tar.gz?url';
@@ -21,7 +25,8 @@ import part10 from '../engine/engine-10.tar.gz?url';
 import part11 from '../engine/engine-11.tar.gz?url';
 import sizeUrl from '../engine/engine-size.txt?url';
 import { note } from '../log';
-import { server, WEB } from '../api';
+import { parseServe, sameServe, serves } from '../../core/serve-info.ts';
+import { server, SERVED, WEB } from '../api';
 import { VERSION } from './changelog';
 import { engineReady, inApp } from '../in-app';
 
@@ -30,15 +35,14 @@ export type EngineState = 'idle' | 'unpacking' | 'starting' | 'running' | 'faile
 export const engineState = signal<EngineState>('idle');
 export const engineProblem = signal('');
 /** What the lock's progress line shows while MOGA starts: the step (`files`: the app's parts written out; `unpack`:
- * tar; `boot`: the server starting), how far a countable step is (0..1, null when it can't be counted) and when the
+ * tar; `boot`: the server starting; `handover`: an older MOGA finishing its work first), how far a countable step is (0..1, null when it can't be counted) and when the
  * start began (ms, for the time it has taken). */
-export type EngineStep = 'files' | 'unpack' | 'boot';
+export type EngineStep = 'files' | 'unpack' | 'boot' | 'handover';
 export const engineStep = signal<{ step: EngineStep; value: number | null; first: boolean }>({ step: 'boot', value: null, first: false });
 export const engineSince = signal(0);
 
 const os = proc.platform;
 const join = (...p: string[]) => p.join(os === 'windows' ? '\\' : '/');
-let child: ChildProcess | null = null;
 
 const answers = async () => {
   try {
@@ -152,16 +156,65 @@ async function pruneEngines(keep: string) {
   }
 }
 
-/** The command that runs MOGA's server from the unpacked engine, through the person's login shell. */
-function command(dir: string, port: string): [string, string[]] {
-  const node = nodeIn(dir);
-  const cli = join(dir, 'moga', 'dist', 'moga.js');
-  const args = [cli, 'serve', '--port', port, '--desktop'];
-  if (os === 'windows')
-    return powershell(`& ${[node, ...args].map(ps).join(' ')}
-exit $LASTEXITCODE`);
-  const shell = os === 'macos' ? '/bin/zsh' : '/bin/bash';
-  return [shell, ['-lc', 'exec "$0" "$@"', node, ...args]];
+/** Has the unpacked engine start the home's serve, or find one that came up meanwhile, through the person's login shell;
+ * answers whether it was started. The starter ends once the serve answers, and the serve goes on without it. */
+async function startServe(dir: string): Promise<{ url: string; started: boolean }> {
+  const args = [join(dir, 'moga', 'dist', 'moga.js'), 'serve', '--background', '--desktop'];
+  const { Outside } = await import('moga-native');
+  const said = await (os === 'windows'
+    ? Outside.run(nodeIn(dir), args)
+    : Outside.run(os === 'macos' ? '/bin/zsh' : '/bin/bash', ['-lc', 'exec "$0" "$@"', nodeIn(dir), ...args]));
+  const up = /^MOGA (started|found) → (http:\/\/127\.0\.0\.1:\d+)\//m.exec(said);
+  if (!up) throw new Error(said || 'MOGA did not start');
+  return { url: up[2]!, started: up[1] === 'started' };
+}
+
+/** The serve that runs in this person's MOGA home, by the file it wrote and its own answer; `usable`: no older than the
+ * app. Null when none answers. */
+async function running(): Promise<{ url: string; usable: boolean } | null> {
+  try {
+    const info = parseServe(await readFile(join(homedir(), '.moga', 'serve.json'), 'utf8'));
+    if (!info) return null;
+    const said = parseServe(await (await fetch(`${info.url}/api/serve`)).text());
+    return said && sameServe(said, info) ? { url: said.url, usable: serves(said, VERSION) } : null;
+  } catch {
+    // no serve ever ran here, or the one that wrote the file is gone
+    return null;
+  }
+}
+
+let staying = '';
+/** Tells the serve at `url` that this app uses it: a stream held open until the app ends, however it ends. When the
+ * serve goes first (it died, or a newer MOGA took over), the app finds or starts the next one. */
+async function stay(url: string) {
+  if (staying === url) return;
+  staying = url;
+  try {
+    const reader = (await fetch(`${url}/api/serve/app`)).body!.getReader();
+    while (!(await reader.read()).done);
+  } catch {
+    // the connection broke: the serve is gone too
+  }
+  if (staying !== url) return;
+  staying = '';
+  note('warn', 'studio.engine.lost', { data: { url } });
+  await new Promise((r) => setTimeout(r, 500));
+  void ensureEngine();
+}
+
+/** The app works on the serve at `url` from now on. */
+function use(url: string): true {
+  server.set(url);
+  engineState.set('running');
+  void stay(url);
+  return true;
+}
+
+/** Looks once more for a serve someone started beside the app, where the app could start none itself. */
+export async function lookAgain(): Promise<void> {
+  if (WEB || SERVED || platform.os === 'web' || inApp() || engineState() === 'running' || starting) return;
+  const there = await running();
+  if (there?.usable) use(there.url);
 }
 
 /** On a phone MOGA starts in the app's web view (../in-app.ts): the lock shows it starting until the page says so. */
@@ -182,8 +235,8 @@ async function inAppStarted(): Promise<boolean> {
 }
 
 let starting: Promise<boolean> | null = null;
-/** Starts the app's own MOGA when nothing answers at the server's address and this app carries one. True once MOGA
- * answers (whoever started it). */
+/** Finds the serve of this computer, or starts the app's own MOGA when there is none and this app carries one. True once
+ * MOGA answers (whoever started it). */
 export function ensureEngine(): Promise<boolean> {
   return (starting ??= start().finally(() => (starting = null)));
 }
@@ -205,9 +258,14 @@ async function start(): Promise<boolean> {
     return false;
   }
   if (inApp()) return inAppStarted();
-  if (WEB || (await answers())) return true;
-  const port = new URL(server()).port || '8790';
-  if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(server())) return false;
+  if (WEB) return true;
+  // a browser's Studio is the page of the MOGA that serves it
+  if (SERVED || platform.os === 'web') return answers();
+  const there = await running();
+  // an address set by hand (Settings) that is another MOGA's is used while it answers
+  const byHand = await Storage.getItem('moga.server').catch(() => null);
+  if (byHand && byHand !== there?.url && (await answers())) return true;
+  if (there?.usable) return use(there.url);
   try {
     // the lock says MOGA is starting from now: reading the parts takes a moment
     engineSince.set(Date.now());
@@ -222,54 +280,12 @@ async function start(): Promise<boolean> {
     const dir = await unpack(total);
     engineStep.set({ step: 'boot', value: null, first: engineStep().first });
     engineState.set('starting');
-    const [cmd, args] = command(dir, port);
-    child?.kill();
-    child = spawn(cmd, args, { lines: true });
-    const tail: string[] = [];
-    // the server says when it listens ("MOGA → http://…"): asked before that, a refused connection costs ~2 s on Windows
-    let heard: () => void = () => {};
-    const listening = new Promise<void>((r) => (heard = r));
-    const keep = (line: string) => {
-      tail.push(line);
-      if (tail.length > 20) tail.shift();
-      const address = /^MOGA → (http:\/\/127\.0\.0\.1:\d+)\//.exec(line);
-      if (address) {
-        server.set(address[1]);
-        heard();
-      }
-    };
-    child.on('stdout', keep).on('stderr', keep);
-    child.on('exit', (e) => {
-      note('warn', 'studio.engine.exit', {
-        data: {
-          code: e.code ?? null,
-          signal: e.signal ?? null,
-          tail: tail.join('\n'),
-        },
-      });
-      child = null;
-      if (engineState() !== 'running') {
-        engineProblem.set(tail.slice(-6).join('\n') || `exit ${e.code ?? e.signal}`);
-        engineState.set('failed');
-      }
-    });
-    const until = Date.now() + 60_000;
-    while (child && Date.now() < until) {
-      await Promise.race([listening, new Promise((r) => setTimeout(r, 2000))]);
-      if (await answers()) {
-        engineState.set('running');
-        note('info', 'studio.engine.started', { data: { dir, ms: Date.now() - engineSince() } });
-        // after the start, so deleting never holds it up
-        void pruneEngines(dir).catch((e: Error) => note('warn', 'studio.engine.pruned', { msg: e.message }));
-        return true;
-      }
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    if (engineState() !== 'failed') {
-      engineProblem.set(tail.slice(-6).join('\n') || 'MOGA did not answer within a minute');
-      engineState.set('failed');
-    }
-    return false;
+    if (there) engineStep.set({ step: 'handover', value: null, first: engineStep().first });
+    const { url, started } = await startServe(dir);
+    note('info', 'studio.engine.started', { data: { dir, started, ms: Date.now() - engineSince() } });
+    // after the start, so deleting never holds it up; a serve found running may run from one of them
+    if (started) void pruneEngines(dir).catch((e: Error) => note('warn', 'studio.engine.pruned', { msg: e.message }));
+    return use(url);
   } catch (e) {
     engineProblem.set((e as Error).message);
     engineState.set('failed');

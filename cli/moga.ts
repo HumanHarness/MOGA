@@ -11,7 +11,9 @@ import { keepWatching, watchProject } from '../ops/project-watch.ts';
 import { runAsk } from '../agent/ask-turn.ts';
 import { keepNative } from '../ops/live-owner.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
-import { endPages } from '../server/pages.ts';
+import { shareServe, useServe } from './serve.ts';
+import { MOGA_VERSION } from '../core/extension-manifest.ts';
+import { takeOrFind, wantServe, type Held } from '../ops/shared-serve.ts';
 import { idOf, listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -139,22 +141,24 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     if (!process.env.MOGA_DENOISE && fs.existsSync(path.join(bin, `moga-denoise${exe}`))) process.env.MOGA_DENOISE = path.join(bin, `moga-denoise${exe}`);
     const cef = path.join(bin, '..', 'cef');
     if (!process.env.MOGA_CEF_PATH && fs.existsSync(path.join(cef, '.complete'))) process.env.MOGA_CEF_PATH = path.resolve(cef);
-    // it ends with the app, even one that quit without ending it (killed, crashed): an old MOGA left answering would
-    // serve the next version of the app
-    const parent = process.ppid;
-    // its page servers are told to stop first, so CEF's processes end with it (#1550)
-    const end = () => void endPages().finally(() => process.exit(0));
-    const watch = setInterval(() => {
-      try {
-        process.kill(parent, 0);
-        if (process.ppid === parent) return;
-      } catch {}
-      clearInterval(watch);
-      end();
-    }, 2000);
-    watch.unref();
   }
   const project = typeof flags.project === 'string' ? flags.project : undefined;
+  // one `moga serve` for a MOGA home (ops/shared-serve.ts): one that runs already is used, and an older one makes way
+  let held: Held | undefined;
+  if (cmd === 'serve') {
+    let told = 0;
+    const waiting = (jobs: number) => {
+      if (jobs && jobs !== told) console.log(`MOGA waits for ${jobs} job${jobs === 1 ? '' : 's'} in an older MOGA`);
+      told = jobs;
+    };
+    if (flags.background) {
+      const up = await wantServe(MOGA_VERSION, flags.desktop ? ['--desktop'] : [], waiting);
+      return console.log(`MOGA ${up.ours ? 'started' : 'found'} → ${up.url}/`);
+    }
+    const got = await takeOrFind(MOGA_VERSION, waiting);
+    if ('there' in got) return useServe(got.there, project ?? findProject() ?? undefined);
+    held = got.held;
+  }
   if (cmd === 'mcp') {
     const [chat, message] = typeof flags.by === 'string' ? flags.by.split(':') : [];
     return (await import('../mcp/server.ts')).serveStdio(project, chat && message ? { chat, message } : undefined, flags.lint === 'end');
@@ -186,15 +190,16 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
       return { handler: handlerFor(c), ctx: c };
     });
     const handler = withProjects(handlerFor(ctx), served.of);
-    const srv = await listen(handler, +(flags.port || 8790)).catch((e: NodeJS.ErrnoException) => {
-      if (flags.desktop && e.code === 'EADDRINUSE') return listen(handler, 0);
+    const opened = () => [ctx.project.dir, ...served.ids().map((id) => projectById(id).dir)].filter((d) => fs.existsSync(path.join(d, 'moga.json')));
+    const shared = shareServe(held!, opened, !!flags['leave-when-idle']);
+    const srv = await listen(shared.handler(handler), +(flags.port || 8790)).catch((e: NodeJS.ErrnoException) => {
+      if (!flags.port && e.code === 'EADDRINUSE') return listen(shared.handler(handler), 0);
       throw e;
     });
     const port = (srv.address() as { port: number }).port;
     base = `http://127.0.0.1:${port}`;
     ctx.renderer.baseUrl = base;
     openProject(ctx.project.dir);
-    const opened = () => [ctx.project.dir, ...served.ids().map((id) => projectById(id).dir)].filter((d) => fs.existsSync(path.join(d, 'moga.json')));
     // live sync: the app is the one copy of each synced project on this computer; it hears every process's edits, and
     // runs the messages other devices send to the chats started here (their Claude Code or Codex session is here)
     const askers = new Map<string, Context>();
@@ -224,7 +229,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     keepLive(opened);
     // auto sync: this project and every other one opened here, unless it is live
     keepSynced(() => opened().filter((d) => !isLive(d)));
-    console.log(`MOGA → http://127.0.0.1:${port}/  (${ctx.project.dir})`);
+    shared.up(srv, base);
+    console.log(`MOGA → ${base}/  (${ctx.project.dir})`);
     return;
   }
   const op = OPS[cmd];

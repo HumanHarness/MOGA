@@ -601,6 +601,16 @@ error.cloud_project_limit:
   de: 'Dein Tarif umfasst höchstens %{max} Cloud-Projekte'
   fr: 'Votre forfait permet de conserver au maximum %{max} projets cloud'
   pt: 'Seu plano permite manter no máximo %{max} projetos na nuvem'
+error.serve_updating:
+  en: 'MOGA is updating: try again in a moment'
+  zh: 'MOGA 正在更新，请稍后再试'
+  zh-Hant: 'MOGA 正在更新，請稍後再試'
+  ja: 'MOGA を更新しています。少し待ってからもう一度お試しください'
+  ko: 'MOGA를 업데이트하는 중입니다. 잠시 후 다시 시도하세요'
+  es: 'MOGA se está actualizando: inténtalo de nuevo en un momento'
+  de: 'MOGA wird aktualisiert: versuche es gleich noch einmal'
+  fr: 'MOGA se met à jour : réessayez dans un instant'
+  pt: 'O MOGA está sendo atualizado: tente de novo em instantes'
 error.web_worker_lost:
   en: 'MOGA stopped running in this tab: reload the page'
   zh: '当前标签页的 MOGA 已停止运行，请刷新页面'

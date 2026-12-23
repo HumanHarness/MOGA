@@ -687,7 +687,7 @@ The one part of MOGA on a device that lends memory, and later cores, decoder pla
 _Avoid_: daemon, service (nobody installs or starts it), scheduler, manager
 
 **Shared serve** (共用服务):
-The one `moga serve` on a device that runs every local agent's operations, renders and sync; `moga mcp` only forwards to it. Proposed in `docs/decisions/shared-serve.md`.
+The one `moga serve` on a device that runs every local agent's operations, renders and sync; `moga mcp` only forwards to it (forwarding is proposed; one serve for a MOGA home is built). `docs/decisions/shared-serve.md`.
 _Avoid_: backend, host process; broker (the part of it that only lends)
 
 **Outside change** (外部修改):

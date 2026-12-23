@@ -147,6 +147,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/projects.ts`
   - `core/project-info.ts`
   - `ops/home.ts`
+  - `ops/process-lock.ts`
+  - `ops/shared-serve.ts`
+  - `core/serve-info.ts`
   - `ops/memory.ts`
   - `ops/memory-pool.ts`
   - `ops/memory-ledger.ts`
