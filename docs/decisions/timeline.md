@@ -269,7 +269,8 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   frame changes once it is written.
 - **holding → writing.** Letting go sends the one operation with `base`. Letting go where it started writes nothing.
 - **holding → idle (cancel).** Escape, a pointer cancelled by the system, the window losing focus, or this copy
-  becoming a reader: nothing is written, and the timeline and the frame show the document again.
+  becoming a reader: nothing is written, and the timeline and the frame show the document again. A clip's move, trim
+  or slip hears Escape while it is held (`clipPress` in `studio/features/timeline-clip-press.ts`, [#2451](https://github.com/HumanHarness/MOGA/issues/2451)); the release after it is ignored.
 - **writing → settling → idle.** As §14: the stage keeps the tuned picture until it has loaded the write, so the old
   times never flash. A moved clip is drawn from where the rows had it when it was let go: rows that have it on another
   row or at another start, the first rows read after the write is answered, or its refusal end that at once. Rows

@@ -29,6 +29,8 @@ import {
   keyParams,
   keyPicked,
   keyShift,
+  keys,
+  pressKey,
   load,
   layersDrafts,
   loadSent,
@@ -595,5 +597,37 @@ test('a third move of a clip whose second was refused names neither as its own (
   while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(3));
   while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(3));
   await Promise.all([first, second, last]);
+  loadSent();
+});
+
+test('Escape while a clip is dragged puts it back, writes nothing, and the release after it is ignored (#2451)', async () => {
+  await open(1);
+  let dropped = 0;
+  const press = clipPress({
+    grant() {},
+    move: (by: number) => holdMove(drag, { by, track: null, dy: 0 }),
+    release: () => void (dropped++, dropMove(drag)),
+    terminate: () => cancelMove(drag),
+  } as never);
+  press.grant(undefined as never);
+  press.move(2 as never);
+  assert.equal(clipAt(), 3);
+  pressKey('escape');
+  assert.equal(clipAt(), 1);
+  press.move(3 as never);
+  press.release();
+  await turn();
+  assert.equal(dropped, 0);
+  assert.equal(calls.filter((c) => c.name === 'move_elements').length, 0);
+  assert.equal(clipAt(), 1);
+  // the next drag works, and Escape is not held for it once let go
+  press.grant(undefined as never);
+  press.move(1 as never);
+  press.release();
+  await answer('move_elements', {});
+  assert.equal(keys.has('escape'), false);
+  loadSent();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(2));
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(2));
   loadSent();
 });
