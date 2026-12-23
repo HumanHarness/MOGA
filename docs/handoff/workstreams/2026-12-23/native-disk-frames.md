@@ -61,6 +61,7 @@ It fails on two points: the first play skips about 7 frames more, and the second
 **Traps.**
 
 - `shim.js` changed, so every page frame already on disk is drawn again once.
+- **Combining this branch with https://github.com/HumanHarness/MOGA/pull/2475.** Here `engine/src/outside/shim.js` draws the frame number in the green channel of the marker cells; red holds the number of the request, which only CEF sends. #2475 reads red in `painted()` in `runtime/page-document.ts` (line 517 at `781054983`). Change `row[i]!` to `row[i + 1]!` there and leave the alpha check (`row[i + 3]`) as it is. Git reports a conflict in `runtime/engine-pages.ts`, where #2475's side is right for the old paint check, but it does not point at `page-document.ts`. Without that change every `<Html>` layer drawn this way on the web fails. `test/web-small-page.test.ts` and `test/web-engine-draw.test.ts` should catch it. This comes from reading the code and a trial merge; it was not run.
 - `split/disk` reverts commits that this branch applies again. Merge; do not rebase.
 
 ## 3. Measuring

@@ -22,7 +22,7 @@ Left from these:
 
 https://github.com/HumanHarness/MOGA/pull/2471, branch `fix/blend-fonts-displace`. It replaces #2061, #2027 and #2026: close those three when it merges.
 
-**State.** Draft at `19e2da471`, CI green. The review asked for one change before the merge: raise `cover-v2` to `cover-v3` in `ops/covers.ts`, because corrected blends change covers. Three small ones go with it: `--media` for `--check` in `ops/engine-render.ts`, `--test displace` in `ci.yml`, and tests. They are written and wait for the full pre-push check.
+**State.** Pushed at `aea26288f2be1ac90fd62b1fc6889904c3e56f95` with trunk `2de17877b` merged in. The full pre-push check passed (3,893 tests) and the review is complete. Ready to merge once CI is green.
 
 **What is verified.** 96 films drawn with trunk and with the PR: only layers with a Grade, a Blur or a filter Shader before Displace changed, from blank to drawn. All 19 blend modes match their names, stored values and formulas, on the desktop and in the browser.
 
@@ -37,7 +37,7 @@ https://github.com/HumanHarness/MOGA/pull/2471, branch `fix/blend-fonts-displace
 
 https://github.com/HumanHarness/MOGA/pull/2034 (grain; the owner wants the `<Noise>` effect kept), https://github.com/HumanHarness/MOGA/pull/2036, https://github.com/HumanHarness/MOGA/pull/2064.
 
-**State.** The authors' newest patches apply cleanly and give the same trees. Expected heads before merging trunk: #2034 `2d8335552`, #2036 `7d66bcda2`, #2064 `c0288f119`. Not on the remote yet: it waits for the full pre-push check on the push machine. Nobody has reviewed these versions.
+**State.** The authors' newest patches apply cleanly and give the same trees. #2036 has one more commit that moves `synced()` to `core/tsx-tree.ts`, because `core/sync-patch.ts` was over the limit of 800 lines. **#2034 has a failing test:** `tests/noise.rs:266: seed 5 size 1 pixel 231: 207 against 208.0` (tolerance 1.0), on an NVIDIA RTX 3060 Laptop under Linux, driver 595.112.07, with the default backend and with Vulkan. The cause is unknown and has to be found before the merge. The push check does not run this test; CI will. Not on the remote yet: it waits for the full pre-push check on the push machine. Nobody has reviewed these versions.
 
 **Left, in order.** 1) Review each new patch against the last review comment on its PR. 2) Compare the tree with the one the author gives. 3) Merge trunk. 4) Push through the full check. 5) Merge one at a time. #2064 needs the next free cache number.
 
