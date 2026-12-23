@@ -7,7 +7,7 @@
 //! Like a preview, it never waits: a page whose frame has not come shows the last one handed in (stale), and one
 //! never handed in shows nothing.
 
-use super::{Got, OutsideRenderer, Request};
+use super::{Got, OutsideRenderer, Request, Target};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -183,6 +183,70 @@ impl Handed {
         std::mem::take(&mut self.wanted)
     }
 
+    /// The pages a frame not drawn yet will want, from its `jobs`: what [`Handed::take_wanted`] says once a renderer
+    /// draws it, for a host whose renderer is still being made.
+    pub fn wants(&self, jobs: &[crate::OutsideJob], mode: super::Mode) -> Vec<Wanted> {
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        jobs.iter()
+            .map(|job| {
+                let n = seen.entry(job.src.as_str()).or_insert(0);
+                let key = format!("{}#{}", job.src, n);
+                *n += 1;
+                let request = Request {
+                    src: &job.src,
+                    t: job.t,
+                    fps: job.fps,
+                    css: job.css,
+                    scale: job.scale,
+                    params: &job.params,
+                    duration: job.duration,
+                    mode,
+                };
+                let come = self.held.get(&key).is_some_and(|h| {
+                    [h.width, h.height] == job.size && h.frame == frame_of(job.t, job.fps)
+                });
+                self.wanting(key, &request, job.size, !come)
+            })
+            .collect()
+    }
+
+    /// The page `key` as it is wanted for `request`.
+    fn wanting(
+        &self,
+        key: String,
+        request: &Request,
+        [width, height]: [u32; 2],
+        owed: bool,
+    ) -> Wanted {
+        let folder = self.folder_of(request.src);
+        let names = folder.map_or_else(Vec::new, |folder| {
+            let export = request.mode == super::Mode::Export;
+            let own = super::frame_name(request, folder, export);
+            if export || self.preview_pages {
+                vec![own]
+            } else {
+                vec![super::frame_name(request, folder, true), own]
+            }
+        });
+        Wanted {
+            key,
+            src: request.src.to_owned(),
+            t: request.t,
+            frame: frame_of(request.t, request.fps),
+            fps: request.fps,
+            css: request.css,
+            scale: request.scale,
+            width,
+            height,
+            params: request.params.to_vec(),
+            duration: request.duration,
+            state: super::page_state(request),
+            names,
+            folder: folder.map(|f| format!("{f:032x}")),
+            owed,
+        }
+    }
+
     /// The page frames `jobs` (one drawn frame's pages) would want, each in the requested mode and named
     /// as it is kept, for a host that bakes them ahead of being shown. Pages not kept (an http(s) src, or a folder not hashed yet) are left out. Keys are as a drawing gives
     /// them (`src#n`); nothing is held or wanted by this.
@@ -270,13 +334,15 @@ pub fn frame_of(t: f64, fps: f64) -> i64 {
 }
 
 impl OutsideRenderer for HandedRenderer {
-    fn frame(
-        &mut self,
-        _device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        request: &Request,
-        target: &wgpu::Texture,
-    ) -> Result<Got, String> {
+    fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
+        let Target::Texture {
+            queue,
+            texture: target,
+            ..
+        } = target
+        else {
+            return Err("a page handed in is drawn into a texture only".into());
+        };
         let mut h = self.0.borrow_mut();
         let preview;
         let request = if h.preview_pages {
@@ -289,19 +355,6 @@ impl OutsideRenderer for HandedRenderer {
             &preview
         } else {
             request
-        };
-        let folder = h.folder_of(request.src);
-        let names = match folder {
-            Some(folder) => {
-                let export = request.mode == super::Mode::Export;
-                let own = super::frame_name(request, folder, export);
-                if export || h.preview_pages {
-                    vec![own]
-                } else {
-                    vec![super::frame_name(request, folder, true), own]
-                }
-            }
-            _ => vec![],
         };
         // the first page of a frame: what the frame before wanted is gone (a host that did not take it missed it)
         if h.seen.is_empty() {
@@ -360,23 +413,8 @@ impl OutsideRenderer for HandedRenderer {
             // none yet, or one of another size (the element was resized): the texture keeps what it has
             _ => Got::Stale,
         };
-        h.wanted.push(Wanted {
-            key,
-            src: request.src.to_owned(),
-            t: request.t,
-            frame,
-            fps: request.fps,
-            css: request.css,
-            scale: request.scale,
-            width,
-            height,
-            params: request.params.to_vec(),
-            duration: request.duration,
-            state: super::page_state(request),
-            names,
-            folder: folder.map(|f| format!("{f:032x}")),
-            owed: got != Got::Fresh,
-        });
+        let wanted = h.wanting(key, request, [width, height], got != Got::Fresh);
+        h.wanted.push(wanted);
         Ok(got)
     }
 

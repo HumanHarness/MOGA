@@ -513,8 +513,10 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     frames. The clock shim is `engine/src/outside/shim.js`, so a browser page can inject the same file CEF does.
   - **The page server** is `moga-gpu --pages <project>`: the CEF outside renderer in `Mode::Preview`, as moga-play
     uses it, in a process of its own, never in the Studio server's. Each request names the wanted pages and a budget.
-    All the pages are asked, pumped together for the budget, then read back. Only frames that changed come back, with
-    the frame number, or -1 for an older frame from a late page.
+    All the pages are asked and pumped together for the budget. Only frames that changed come back, with
+    the frame number, or -1 for an older frame from a late page. It draws nothing itself, so it opens no GPU device: a
+    page's picture goes from CEF straight into memory (`outside::Target::Pixels`; an export's goes into a texture),
+    and on macOS CEF's IOSurface is read there. Until #2525 it had a device, only to copy each picture up and back.
   - **The relay** (`server/pages.ts`, `POST /api/pages`) starts one page server per project the first time a preview
     asks. It stops when the project closes or 30 seconds after the last outstanding request settles, matching
     the still engine's idle period. The next request starts a fresh relay with its own pipes. The disk cache
@@ -522,7 +524,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     one request at a time, and hands back what came. Playing never waits: it asks for the page's next frame, so the
     answer lands while the current frame shows. A still frame is drawn again when its pages land, and asks again
     while a page is loading.
-  - **Measured** (2026-12-14, M2 Pro, `fixture/outside/page.html`, 30 fps, budget 12 ms):
+  - **Measured** (2026-12-14, M2 Pro, `fixture/outside/page.html`, 30 fps, budget 12 ms, with the read back from the
+    GPU that is gone since):
 
     | where                                                   | frames on time      | copy cost (per frame)                       |
     | ------------------------------------------------------- | ------------------- | ------------------------------------------- |
@@ -542,6 +545,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     after each frame it draws with pages, one request at a time on a thread of its own, the next frame's pages while
     playing, the owed ones again (at most 100 times) while still. What comes is handed into its session (`outside`) and
     the frame drawn again. A frame with pages is not kept in its frame cache, since the page server keeps their frames.
+    On D3D12, whose shaders are compiled at every start, the first frame's pages are asked for and its clips opened
+    while the renderer is still being made on a thread of its own (`gpu::Making`); `loaded` is told once it can draw.
     A page the server cannot draw, or the server itself failing, is told as the engine page tells it (`unplayable`).
     The page server paints in software on Linux and Windows, so `<Html>` pages show on a machine with no GPU too.
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
