@@ -787,6 +787,7 @@ impl Making {
             let _ = send.send(made.unwrap_or_else(|_| {
                 Err(Refused {
                     message: "making its shaders panicked".into(),
+                    memory: false,
                 })
             }));
             done();
