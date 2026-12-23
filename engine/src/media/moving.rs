@@ -43,19 +43,35 @@ impl Media {
     pub(crate) fn proxies_changed(&mut self, src: Option<&str>) {
         let path = src.map(|s| self.path(s));
         let hit = |key: &&Stream| path.as_ref().is_none_or(|p| *p == self.path(&key.src));
-        let clips: Vec<Stream> = self.clips.keys().filter(hit).cloned().collect();
+        // one still opening may have chosen its file before the proxy was there
+        let open = self.clips.keys().chain(self.opening.keys());
+        let clips: Vec<Stream> = open.filter(hit).cloned().collect();
         // one whose choice may be out of date is opened again
-        if let Some((key, _)) = &self.moves.now
-            && clips.contains(key)
-        {
-            let (_, next) = self.moves.now.take().unwrap();
-            match next {
-                Next::Opening(opening) => self.opened_late(opening),
-                Next::Decoding(mut reader) => reader.stop(&mut self.retiring),
-            }
-        }
-        self.moves.waiting.retain(|k| !clips.contains(k));
+        self.forget_moves(|key| clips.contains(key));
         self.moves.waiting.extend(clips);
+    }
+
+    /// These clips move no more: they were closed, and open as they are to be when next wanted.
+    pub(super) fn forget_moves(&mut self, hit: impl Fn(&Stream) -> bool) {
+        self.moves.waiting.retain(|key| !hit(key));
+        if let Some((_, next)) = self.moves.now.take_if(|(key, _)| hit(key)) {
+            self.let_go(next);
+        }
+    }
+
+    /// The preview plays: a clip half moved starts over at the next rest, so none plays with two decoders.
+    pub fn play(&mut self) {
+        if let Some((key, next)) = self.moves.now.take() {
+            self.let_go(next);
+            self.moves.waiting.push(key);
+        }
+    }
+
+    fn let_go(&mut self, next: Next) {
+        match next {
+            Next::Opening(opening) => self.opened_late(opening),
+            Next::Decoding(mut reader) => reader.stop(&mut self.retiring),
+        }
     }
 
     /// A reader nobody waits for any more: let go once it has opened, on a thread that `Media` joins.
@@ -68,27 +84,34 @@ impl Media {
 
     /// The preview rests: takes the next step of moving clips ([`Media::proxies_changed`]). Whether a clip moved: the
     /// pictures of its old file can go. More is to come while [`Media::redraw_when_ready`] listens.
-    pub fn rest(&mut self) -> bool {
+    ///
+    /// `drawn` is whether the clips drew the frame shown (it was not found in the cache). While one of them still owes
+    /// its frame nothing moves: the reader it has now is the one asked for it, and the draw it wakes comes back here.
+    pub fn rest(&mut self, drawn: bool) -> bool {
+        if drawn && (self.timely.behind > 0 || self.timely.waiting > 0) {
+            return false;
+        }
         let mut moved = false;
         loop {
             let Some((key, next)) = self.moves.now.take() else {
-                let Some(key) = self.moves.waiting.pop() else {
+                // one still opening is looked at once it is open
+                let open = |key: &Stream| !self.opening.contains_key(key);
+                let Some(i) = self.moves.waiting.iter().rposition(open) else {
                     return moved;
                 };
+                let key = self.moves.waiting.swap_remove(i);
                 self.open_next(key);
                 continue;
             };
-            // closed, or opened again, since
+            // closed since, or it shows nothing now: looked at anew
             let Some(Ok(Clip {
                 decoder: Source::Ahead(old),
                 last: Some((index, _)),
                 ..
             })) = self.clips.get(&key)
             else {
-                match next {
-                    Next::Opening(opening) => self.opened_late(opening),
-                    Next::Decoding(mut reader) => reader.stop(&mut self.retiring),
-                }
+                self.let_go(next);
+                self.moves.waiting.push(key);
                 continue;
             };
             let index = *index;
@@ -134,9 +157,13 @@ impl Media {
         }
     }
 
-    /// Opens `key`'s clip again beside the one open. One that shows nothing yet has nothing to keep: it is closed, and
-    /// opens when it is wanted.
+    /// Opens `key`'s clip again beside the one open. One that shows nothing has nothing to keep: it is closed, and
+    /// opens when it is wanted. So is one that could not be opened: its proxy may be.
     fn open_next(&mut self, key: Stream) {
+        if let Some(Err(_)) = self.clips.get(&key) {
+            self.clips.remove(&key);
+            return;
+        }
         let Some(Ok(Clip {
             decoder: Source::Ahead(old),
             last,

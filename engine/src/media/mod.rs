@@ -53,8 +53,8 @@ mod inputs;
     not(target_os = "android")
 ))]
 pub mod libav;
-pub mod places;
 mod moving;
+pub mod places;
 mod proxy;
 pub mod staging;
 #[cfg(target_arch = "wasm32")]
@@ -1246,6 +1246,7 @@ impl Media {
     fn forget_all(&mut self) {
         self.clips.clear();
         self.opening.clear();
+        self.forget_moves(|_| true);
         self.pictures.clear();
         self.given.clear();
     }
@@ -1270,6 +1271,7 @@ impl Media {
         let hit = |s: &str| path_in(&root, s) == path;
         self.clips.retain(|key, _| !hit(&key.src));
         self.opening.retain(|key, _| !hit(&key.src));
+        self.forget_moves(|key| hit(&key.src));
         self.pictures.retain(|s, _| !hit(s));
         self.given.retain(|(s, _), _| !hit(s));
     }
@@ -1327,7 +1329,7 @@ impl Media {
         let before = self.project_colours.replace(read);
         let Some(before) = before else { return };
         let now = &self.project_colours.as_ref().unwrap().by_path;
-        let changed: std::collections::HashSet<&PathBuf> = before
+        let changed: std::collections::HashSet<PathBuf> = before
             .by_path
             .iter()
             .filter(|(p, c)| now.get(*p) != Some(*c))
@@ -1337,6 +1339,7 @@ impl Media {
                     .filter(|(p, c)| before.by_path.get(*p) != Some(*c))
                     .map(|(p, _)| p),
             )
+            .cloned()
             .collect();
         if changed.is_empty() {
             return;
@@ -1345,6 +1348,7 @@ impl Media {
         let hit = |src: &str| changed.contains(&path_in(&root, src));
         self.clips.retain(|key, _| !hit(&key.src));
         self.opening.retain(|key, _| !hit(&key.src));
+        self.forget_moves(|key| hit(&key.src));
         self.pictures.retain(|src, _| !hit(src));
     }
 

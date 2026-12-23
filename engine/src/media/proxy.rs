@@ -391,14 +391,14 @@ mod tests {
         let first = |m: &mut Media, src: &str| m.still(src, 1, 4.).unwrap().pixels[0];
         // rests until nothing is moving; whether a clip moved
         let rest = |m: &mut Media| {
-            let mut moved = m.rest();
+            let mut moved = m.rest(true);
             for _ in 0..500 {
                 assert!([1, 101].contains(&m.still(src, 1, 4.).unwrap().pixels[0]));
                 if !m.moving() {
                     return moved;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
-                moved |= m.rest();
+                moved |= m.rest(true);
             }
             panic!("still moving");
         };
@@ -410,8 +410,26 @@ mod tests {
         publish(&root, &key, 720, "h264", "libx264", 100, true);
         m.proxies_changed(Some(src));
         assert_eq!(first(&mut m, src), 1);
+        // a clip that owes the frame shown is left to give it: its reader is the one asked
+        m.timely.behind = 1;
+        assert!(!m.rest(true) && !m.moving());
+        // a play takes the clip on as it is, and it moves at the next rest
+        assert!(!m.rest(false) && m.moving());
+        m.play();
+        assert!(!m.moving());
+        m.timely.behind = 0;
         assert!(rest(&mut m));
         assert_eq!((first(&mut m, src), first(&mut m, other)), (101, 1));
+        // its original looked at (as for its colours) while it moves: the move does not put the proxy back
+        m.proxies_changed(Some(src));
+        assert!(!m.rest(true) && m.moving());
+        m.preview_original(src, true);
+        assert!(!m.moving());
+        assert_eq!(first(&mut m, src), 1);
+        assert!(!rest(&mut m));
+        assert_eq!(first(&mut m, src), 1);
+        m.preview_original(src, false);
+        assert_eq!(first(&mut m, src), 101);
         // the originals chosen: back again
         fs::write(
             root.join("out/footage/preview.json"),
