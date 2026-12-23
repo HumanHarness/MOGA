@@ -24,6 +24,7 @@ import { coded } from '../../core/error-code.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { previewTiming } from '../tsx-components.ts';
 import { addTrack, freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, trackId, unlocked } from '../../core/tsx-tracks.ts';
+import { OWN } from './apply-look.ts';
 
 type Item = { kind?: string; media?: string; composition?: string; package?: string };
 type Made = { tag: string; want: string; attrs: Record<string, unknown>; seconds: number | null; top?: { id: string; src: string } };
@@ -176,10 +177,8 @@ export async function tsxAddElements(
   };
 }
 
-/** What a caption is not: its words and its time. The rest is how it looks. */
-const ITS_OWN = new Set(['text', 'start', 'duration']);
-
-/** The look of the last text on track `track` that starts at or before `at`: every attribute but its words and time. */
+/** The look of the last text on track `track` that starts at or before `at`: every attribute but what is its own (its
+ * words, clock, name, switches and parent: apply-look.ts). */
 function lookBefore(tree: TsxTree, track: string, at: number): Record<string, string> {
   const startOf = (e: TsxEl) => {
     const v = e.attrs.start === undefined ? null : valueOf(e.attrs.start);
@@ -187,7 +186,7 @@ function lookBefore(tree: TsxTree, track: string, at: number): Record<string, st
   };
   const texts = (tree.root[0]?.children.find((c) => c.tag === 'Track' && c.id === track)?.children ?? []).filter((e) => e.tag === 'Text');
   const before = texts.filter((e) => startOf(e) <= at).sort((a, b) => startOf(b) - startOf(a))[0];
-  return before ? Object.fromEntries(Object.entries(before.attrs).filter(([a]) => !ITS_OWN.has(a))) : {};
+  return before ? Object.fromEntries(Object.entries(before.attrs).filter(([a]) => !OWN.has(a))) : {};
 }
 
 /** A shared layer of an imported layer package (ops/layer-package.ts): imported by its bare name, as a composition
