@@ -196,6 +196,7 @@ test('the shared picture adapter draws each move, waits for the saved frame and 
   const x = value('x', 10);
   const shown: unknown[] = [];
   const row = x.adapter();
+  let submitted = 0;
   const stage = pictures({
     run: (f) => f(),
     show: (change) => shown.push(change),
@@ -206,6 +207,7 @@ test('the shared picture adapter draws each move, waits for the saved frame and 
   });
   const a = stage.picture({
     ...row,
+    onSubmit: () => submitted++,
     draw: (v) => {
       row.draw(v);
       return { card: { x: v } };
@@ -218,6 +220,7 @@ test('the shared picture adapter draws each move, waits for the saved frame and 
     [11, 12, 13].map((n) => ({ card: { x: n } })),
   );
   const done = h.commit('x');
+  assert.equal(submitted, 1);
   await h.commit('x');
   assert.deepEqual(
     x.writes.map((w) => w.v),
@@ -235,6 +238,7 @@ test('the shared picture adapter draws each move, waits for the saved frame and 
   assert.equal(shown.at(-1), null);
   assert.equal(x.drawn, 13);
   assert.equal(x.writes.length, 1);
+  assert.equal(submitted, 1);
 });
 
 test('a refused earlier edit cannot clear another element under the hand', async () => {
