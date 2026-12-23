@@ -9,6 +9,8 @@
 //   POST /v1/webhooks/waffo                       verify the raw-body signature, environment, store, server-side order
 //                                                 binding and mapped product, then apply the event in the person's
 //                                                 space, each event once
+// What each payment took is compared with the price quoted (billing-amount.ts): one that is off is recorded and MOGA's
+// staff are told; the plan stays, and a person decides.
 // Cancelling, the portal and the webhook work whenever the config is complete, whatever the checkout switch says:
 // closing sales never stops what was sold. A full refund ends the plan at once and cancels the subscription at Waffo.
 // Plan changes, partial refunds and one-time periods are not handled here yet: their events are acknowledged and
@@ -18,6 +20,7 @@ import { randomBytes } from 'node:crypto';
 import { fail, json, now, type Env } from './base.ts';
 import { liveSubAsk, planAsk, type BillingInterval, type PaidPlan, type SubEvent } from './space.ts';
 import { whoIs } from './who.ts';
+import { readPayment, tellStaff, type Amounts } from './billing-amount.ts';
 import {
   CANCEL_PATH,
   CREATE_SESSION_PATH,
@@ -100,6 +103,9 @@ export function liveCheckoutOpen(env: Env, userId: string): boolean {
   return !allow || allow.split(',').some((s) => s.trim() === userId);
 }
 
+/** What a plan costs per period now, as Waffo writes an amount. */
+const priceOf = (plan: PaidPlan, interval: BillingInterval) => PERSONAL_OFFERS[plan][interval].usd.toFixed(2);
+
 /** Who asks, with this Hub's live config; refused when there is none or they are not a signed-in person. */
 async function payer(req: Request, env: Env) {
   if (req.method !== 'POST') return fail(405, 'method not allowed');
@@ -154,10 +160,10 @@ async function startCheckout(req: Request, env: Env): Promise<Response> {
   const expiresAt = r.data.expiresAt ?? null;
   const t = now();
   await env.DB.prepare(
-    `INSERT INTO billing_live_checkouts (external_id, user_id, env, store_id, plan, interval, product_id, currency, session_id, status, created_at, expires_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'USD', ?, 'pending', ?, ?, ?)`,
+    `INSERT INTO billing_live_checkouts (external_id, user_id, env, store_id, plan, interval, product_id, currency, session_id, status, created_at, expires_at, updated_at, price)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'USD', ?, 'pending', ?, ?, ?, ?)`,
   )
-    .bind(externalId, id, cfg.env, cfg.storeId, plan, interval, productId, sessionId, t, expiresAt, t)
+    .bind(externalId, id, cfg.env, cfg.storeId, plan, interval, productId, sessionId, t, expiresAt, t, priceOf(plan, interval))
     .run();
   return json(
     {
@@ -210,6 +216,8 @@ type Binding = {
   product_id: string;
   order_id: string | null;
   status: string;
+  /** what the checkout quoted per period */
+  price: string | null;
 };
 
 type Recorded = {
@@ -221,13 +229,29 @@ type Recorded = {
   userId: string | null;
   eventAt: string;
 };
-async function record(env: Env, mode: string, ev: Recorded, outcome: string) {
-  await env.DB.prepare(
-    `INSERT INTO billing_live_events (mode, store_id, event_type, event_id, order_id, external_id, user_id, event_at, received_at, outcome)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (mode, store_id, event_type, event_id) DO NOTHING`,
+/** Keeps an event and what became of it; false when it was kept before. */
+async function record(env: Env, mode: string, ev: Recorded, outcome: string, paid?: Amounts): Promise<boolean> {
+  const kept = await env.DB.prepare(
+    `INSERT INTO billing_live_events (mode, store_id, event_type, event_id, order_id, external_id, user_id, event_at, received_at, outcome, price, expected, charged)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (mode, store_id, event_type, event_id) DO NOTHING RETURNING event_id`,
   )
-    .bind(mode, ev.storeId, ev.eventType, ev.eventId, ev.orderId, ev.externalId, ev.userId, ev.eventAt, now(), outcome)
-    .run();
+    .bind(
+      mode,
+      ev.storeId,
+      ev.eventType,
+      ev.eventId,
+      ev.orderId,
+      ev.externalId,
+      ev.userId,
+      ev.eventAt,
+      now(),
+      outcome,
+      paid?.price ?? null,
+      paid?.expected ?? null,
+      paid?.charged ?? null,
+    )
+    .first();
+  return !!kept;
 }
 
 /** The events that move a subscription; plan_changed is not among them while changes are not sold here. */
@@ -253,6 +277,32 @@ export function isFullRefund(data: Record<string, unknown>): boolean {
   const got = amount(data.refundedAmount);
   const max = amount(data.originalChargedAmount);
   return Number.isFinite(got) && Number.isFinite(max) && max > 0 && got >= max;
+}
+
+/** What one charge took, for the first period or a renewal, against what its checkout quoted. It may come before the
+ * event that activates the subscription. An order of no checkout here is nobody's, as before: only a receipt. */
+async function checkPayment(env: Env, cfg: LiveConfig, ev: Recorded, data: Record<string, unknown>): Promise<string> {
+  const { results } = await env.DB.prepare(`SELECT * FROM billing_live_checkouts WHERE (external_id = ? OR order_id = ?) AND env = ? AND store_id = ?`)
+    .bind(ev.externalId, ev.orderId, cfg.env, cfg.storeId)
+    .all<Binding>();
+  const b = results.find((r) => r.external_id === ev.externalId) ?? results[0];
+  if (!b || !ev.orderId) {
+    await record(env, cfg.env, ev, 'ignored');
+    return 'ignored';
+  }
+  const kept = { ...ev, externalId: b.external_id, userId: b.user_id };
+  const { agrees, amounts } = readPayment(data, b.price ?? priceOf(b.plan, b.interval));
+  const outcome = agrees ? 'paid' : 'amount_mismatch';
+  if (!(await record(env, cfg.env, kept, outcome, amounts))) return 'duplicate';
+  if (!agrees)
+    await tellStaff(env, cfg.env, {
+      ...amounts,
+      orderId: ev.orderId,
+      paymentId: str(data.paymentId) || ev.eventId,
+      userId: b.user_id,
+      currency: str(data.currency) || null,
+    });
+  return outcome;
 }
 
 /** POST /v1/webhooks/waffo */
@@ -284,9 +334,11 @@ export async function receiveLiveWebhook(req: Request, env: Env): Promise<Respon
   const externalId = str(data.orderMerchantExternalId);
   const ev: Recorded = { storeId: cfg.storeId, eventType, eventId, orderId: orderId || null, externalId: externalId || null, userId: null, eventAt };
 
+  if (eventType === 'subscription.payment_succeeded') return json({ ok: true, outcome: await checkPayment(env, cfg, ev, data) }, 200, 'no-store');
+
   // a full refund ends the plan now, as a cancel would at the period's end
   const refunded = eventType === 'refund.succeeded' && isFullRefund(data);
-  // receipts (order.completed, payments) say nothing new about the subscription: acknowledged and recorded
+  // other receipts (order.completed) say nothing new about the subscription: acknowledged and recorded
   if (!APPLIED.has(eventType) && !refunded) {
     const outcome = UNHANDLED.test(eventType) ? 'unhandled' : 'ignored';
     await record(env, cfg.env, ev, outcome);
