@@ -1,7 +1,6 @@
 # Shared serve: one `moga serve` for every local agent
 
-Status: **proposed** (2026-12-22). Nothing here is built, and no product code is written before this is reviewed
-(#2410). The direction was agreed by a person on 2026-12-22: local agents on a device share one `moga serve`,
+Status: **being built** (#2410): steps 1 to 3 of [§12](#steps) are, each said there as built; the rest is proposed. The direction was agreed by a person on 2026-12-22: local agents on a device share one `moga serve`,
 `moga mcp` stays the command an agent starts and only forwards, and the shared `moga serve` notices a project file
 changed without MOGA. What is still a person's to choose is in [§10](#decisions).
 
@@ -12,7 +11,7 @@ own, and the rest of the serve is one of its clients (settled 2026-12-23, [why](
 
 ## 1. Today
 
-Read in source at `621b8a58f` (`feature/wgpu`); nothing was run.
+Read in source at `621b8a58f` (`feature/wgpu`), before any of it was built; nothing was run.
 
 | What                                             | How it is                                                                                                                                                                                                                                                                                            | Where                                                                                             |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -90,10 +89,10 @@ seeing a change hangs on a Studio being connected or a room being joined (FR1.11
 
 <a id="life"></a>
 
-Model: `formal/shared-serve/Serve.tla` (`OneServe`, `TwoServes`).
+Models: `formal/shared-serve/Serve.tla` (`OneServe`, `TwoServes`); `Leave.tla` for finding, starting and leaving.
 
-**One for a MOGA home.** A serve holds a lock the system releases when the process ends (`<home>/serve.lock`, as
-the broker holds its own), and writes beside it `<home>/serve.json`: its pid, when it started, where it listens,
+**One for a MOGA home.** A serve holds a lock the system releases when the process ends (`<home>/serve/serve.lock`, as
+the broker holds its own), and writes beside it `<home>/serve/serve.json`: its pid, when it started, where it listens,
 its version and the versions of the forwarding protocol it speaks. Only the holder of the lock writes that file. A
 process that wants a serve reads the file and connects; if nothing answers and the lock can be taken, there is no
 serve, and it starts one and waits for the file. Of two started at once, one takes the lock and the other leaves
@@ -181,9 +180,8 @@ A serve can die, and a connection can close while both ends live. What holds:
 6. **An operation cut off between its writes.** An operation that writes several files notes each file's content
    before its first write (`ops/history.ts:361-382`) and puts its own writes back if it fails. A serve that dies
    in the middle leaves some files written and no commit. The serve that starts next finds the note under the lock
-   and puts them back, since the call was not answered and will be sent again. **Whether today's note survives a
-   death, or lives only in memory, was not checked**; if it is in memory, keeping it on disk is part of step 3 of
-   [§12](#steps).
+   and puts them back, since the call was not answered and will be sent again. Today's note
+   lives only in memory (checked 2026-12-23); keeping it on disk is part of step 5 of [§12](#steps).
 
 **May `moga mcp` do the work itself when no serve can be had?** Today it always does. Options:
 
@@ -538,7 +536,7 @@ can be why it is running.
 ### 11.1 The models
 
 `formal/shared-serve/`, run by `pnpm verify:shared-serve` (`node formal/shared-serve/check.mjs`). TLC from
-`tla2tools` 1.7.4, Java 21, `-Xmx1g`, two cores, 2026-12-22, Windows 11: exit 0, **all seventeen configurations gave what was expected**. `Watch` changed with
+`tla2tools` 1.7.4, Java 21, `-Xmx1g`, two cores, 2026-12-22, Windows 11: exit 0, **all seventeen configurations there were then gave what was expected**. `Watch` changed with
 step 2 as built (only a Studio chat's agent can be named); all seventeen again gave what was expected on 2026-12-23
 (Linux, four cores), and its table below is of that run.
 
@@ -555,6 +553,17 @@ connecting, sending, making and answering.
 | `AnswerFirst` | `CommitFirst` | `Truthful` violated     | 17     |
 | `OneProject`  | `PerSession`  | `OwnProject` violated   | 23     |
 | `ByCurrent`   | `Carried`     | `RightProject` violated | 227    |
+
+**`Leave`**: two programs that want a serve, up to two that leave and one that dies at any step, so up to eight
+started. Safety `TypeOK`, `OneServe`, `NoneDropped` (a serve that leaves drops no request it took), `FileTrue` (while a
+serve answers, the file is its own); liveness `Served` (every program is in the end answered). Run 2026-12-23 (Linux,
+four cores) with the step 3 code, which it describes.
+
+| Configuration   | Switch off | Result                 | States |
+| --------------- | ---------- | ---------------------- | ------ |
+| `Leave`         | none       | no error               | 18,095 |
+| `LeaveTwoSteps` | `OneStep`  | `NoneDropped` violated | 306    |
+| `LockFirst`     | `LockLast` | `OneServe` violated    | 116    |
 
 **`Watch`**: one file, two agents writing it with their own tools in two steps each (a Studio chat's,
 whose writes MOGA sees and names, and one outside, which nobody names), each write leaving a content that parses
@@ -642,19 +651,19 @@ implementation; it is specified by the acceptance list of #2410 and **was not wr
 
 ### 11.3 From requirement to check
 
-| Requirement                    | Rule                                         | Model                                                           | Monkey                                                                     | Gap                                                                                          |
-| ------------------------------ | -------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| FR6.6.1 there once             | `OneServe`                                   | `Serve`; `TwoServes`                                            | guard `oneLock`; `race`                                                    | leaving when idle against a forwarder arriving: said in [§3](#life), in no model             |
-| FR6.6.2 its own place          | `OwnProject`, `RightProject`                 | `Serve`; `OneProject`, `ByCurrent`                              | guards `perSession`, `carried`                                             | the shared renderer's count of users: no model                                               |
-| FR6.6.3 not lost, not twice    | `AppliedOnce`, `Truthful`, `Done`            | `Serve`; `SentAgain`, `AnswerFirst`                             | guards `byId`, `commitFirst`; `crash`, `cut`                               | an operation cut off between its writes (rule 6): **no model**, and today's code not checked |
-| FR6.6.4 the door, versions     | —                                            | —                                                               | —                                                                          | **nothing checks it**; versions are in the broker's monkey only as a pattern                 |
-| FR6.6.5 work beside            | —                                            | —                                                               | —                                                                          | **no model**; `test/server-unblocked.test.ts` widened is the check, a measurement            |
-| FR1.11 every change known      | `Caught`                                     | `Watch`; `NotifyOnly`, `NoStartLook`, `DropBroken`, `StaleLock` | guards `poll`, `startLook`, `keepBroken`, `lockBound`; `Caught` at the end | many files at once, a removal, a rename: **no model**; the lock's ten seconds are one look   |
-| FR1.11.1 only when complete    | `NeverHalf`, `Sound`                         | `Watch`; `TakeHalf`, `ShowBroken`                               | guards `settled`, `parses`                                                 | settled is one bit; settling times are measurements                                          |
-| FR1.11.2 the same content      | `Recorded`                                   | `Watch`; `SeparateReads`                                        | guard `oneSource`                                                          | the frames' part (names by content) is [frame-supply.md](./frame-supply.md)'s `CacheSound`   |
-| FR1.11.3 named when known      | `Honest`                                     | `Watch`; `NextCallerClaims`                                     | guard `noGuess`; `name`                                                    | —                                                                                            |
-| FR1.11.4 never replaced unseen | `NoSilentOverwrite`; `Kept` **not** promised | `Watch`; `BlindWrite`; `EveryWrite`                             | guard `compare`                                                            | the instant between comparing and renaming: cannot be closed, [§7.6](#bounds)                |
-| FR17.1 in the room             | —                                            | `formal/sync` (unchanged)                                       | `send` gives the room what was recorded                                    | a room joined by a serve an agent started: nothing new to model, a product test when built   |
+| Requirement                    | Rule                                         | Model                                                           | Monkey                                                                     | Gap                                                                                                                                                |
+| ------------------------------ | -------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FR6.6.1 there once             | `OneServe`, `NoneDropped`, `Served`          | `Serve`, `Leave`; `TwoServes`, `LockFirst`, `LeaveTwoSteps`     | guard `oneLock`; `race`                                                    | the time it waits before it leaves, and the handover: `test/shared-serve.test.ts` and, from a seed, `test/serve-leave-monkey.test.ts`, in no model |
+| FR6.6.2 its own place          | `OwnProject`, `RightProject`                 | `Serve`; `OneProject`, `ByCurrent`                              | guards `perSession`, `carried`                                             | the shared renderer's count of users: no model                                                                                                     |
+| FR6.6.3 not lost, not twice    | `AppliedOnce`, `Truthful`, `Done`            | `Serve`; `SentAgain`, `AnswerFirst`                             | guards `byId`, `commitFirst`; `crash`, `cut`                               | an operation cut off between its writes (rule 6): **no model**; step 5                                                                             |
+| FR6.6.4 the door, versions     | —                                            | —                                                               | —                                                                          | **nothing checks it**; versions are in the broker's monkey only as a pattern                                                                       |
+| FR6.6.5 work beside            | —                                            | —                                                               | —                                                                          | **no model**; `test/server-unblocked.test.ts` widened is the check, a measurement                                                                  |
+| FR1.11 every change known      | `Caught`                                     | `Watch`; `NotifyOnly`, `NoStartLook`, `DropBroken`, `StaleLock` | guards `poll`, `startLook`, `keepBroken`, `lockBound`; `Caught` at the end | many files at once, a removal, a rename: **no model**; the lock's ten seconds are one look                                                         |
+| FR1.11.1 only when complete    | `NeverHalf`, `Sound`                         | `Watch`; `TakeHalf`, `ShowBroken`                               | guards `settled`, `parses`                                                 | settled is one bit; settling times are measurements                                                                                                |
+| FR1.11.2 the same content      | `Recorded`                                   | `Watch`; `SeparateReads`                                        | guard `oneSource`                                                          | the frames' part (names by content) is [frame-supply.md](./frame-supply.md)'s `CacheSound`                                                         |
+| FR1.11.3 named when known      | `Honest`                                     | `Watch`; `NextCallerClaims`                                     | guard `noGuess`; `name`                                                    | —                                                                                                                                                  |
+| FR1.11.4 never replaced unseen | `NoSilentOverwrite`; `Kept` **not** promised | `Watch`; `BlindWrite`; `EveryWrite`                             | guard `compare`                                                            | the instant between comparing and renaming: cannot be closed, [§7.6](#bounds)                                                                      |
+| FR17.1 in the room             | —                                            | `formal/sync` (unchanged)                                       | `send` gives the room what was recorded                                    | a room joined by a serve an agent started: nothing new to model, a product test when built                                                         |
 
 ## 12. Getting there
 
@@ -667,9 +676,9 @@ needs one that is found and is nobody's child; steps 4 and 5 come after it. Each
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
 | 1    | **The watch** in today's `moga serve`: one look per open project from `live-stamps.ts`, given to the preview's events, the history and live sync; broken versions kept from the preview and the room; the bound on a git lock; the comparison at start | S2, S6; FR1.11, FR1.11.1–2 |
 | 2    | **Named or outside**: a Studio chat's tool calls name what they wrote; an outside agent's direct edits are outside; the next caller no longer takes everything; compare before replace                                                                 | S1; FR1.11.3–4             |
-| 3    | **Finding**: the lock and `serve.json`; a serve that is nobody's child; the app finds it by the file and checks its version; an operation's note on disk if it is not                                                                                  | S5; FR6.6.1                |
+| 3    | **Finding**: the lock and `serve.json`; a serve that is nobody's child; the app finds it by the file and checks its version                                                                                                                            | S5; FR6.6.1                |
 | 4    | **The door and sessions**: the channel, the secret, a session's own project, shared project state with a count                                                                                                                                         | S3; FR6.6.2, FR6.6.4       |
-| 5    | **Calls by id** in the history; **`moga mcp` forwards**; coming back after a loss                                                                                                                                                                      | FR6.6.3                    |
+| 5    | **Calls by id** in the history; **`moga mcp` forwards**; coming back after a loss; an operation's note on disk ([§4](#loss) rule 6)                                                                                                                    | FR6.6.3                    |
 | 6    | **Work beside**: no `spawnSync` on the serving thread, a turn per session, the widened test                                                                                                                                                            | S4; FR6.6.5                |
 | 6a   | **The tray** ([§3](#tray)): closing the last window while an export, an agent or a room needs the serve unloads the interface and keeps the work; after step 3                                                                                         | —                          |
 | 7    | **The record**: FR6.6, FR1.11, FR17.1 into `design/axioms.json`; `sync.md` brought up to date                                                                                                                                                          | —                          |
@@ -702,6 +711,35 @@ file with the same content are in one commit, not shown as a rename.
   notes have news for it.
 
 In a room, a change sent before it is named reaches the other copies as made outside, and stays so there.
+
+**Step 3 as built** (2026-12-23, #2501): one serve for a MOGA home, found by its file and nobody's child.
+
+- **Held and found** (`ops/shared-serve.ts`): `serve.lock` is a lock of the kind live sync takes for a folder (`ops/process-lock.ts`,
+  a SQLite reservation the system drops with the process); `serve.json` is written once the serve listens. They lie in a
+  folder of their own because NSH lets an app read folders, not single files, and the home also holds the Hub's session. Whoever reads it asks
+  the address (`GET /api/serve`) and takes the answer only from the pid and start time the file names, so another
+  program on that port is not taken for a serve. None of this knows the broker, which can use the same lock.
+- **Started**: `moga serve --background` finds the serve or starts one in a session of its own (on Windows with a hidden
+  console of its own), waits until it answers, prints the address and ends. The app runs that through `moga-native`
+  (`Outside`), because on Windows all that NSH's `process.spawn` starts is in a job that ends with the app.
+  The serve gets no output of its starter's to hold, or whoever reads the app's would wait for the serve to end; it
+  writes `<home>/serve/serve.log` itself once it has the lock, so those that lost it leave the log alone.
+- **A `moga serve` typed in a terminal** is the home's serve if there is none, runs in that terminal and stays until it is
+  stopped: a person is using it. With one running, it opens its project there, prints the address, and ends.
+- **The app** says it is there by a stream it holds open (`GET /api/serve/app`), not by a message when it quits: the
+  stream also ends when the app is killed. The serve says something on it every 15 seconds, because on
+  macOS the app's `fetch` gives up on an answer that has been silent for a minute (NSURLSession's default). When the serve goes first, the app finds or starts the next one. An address
+  set by hand in Settings is used as it is while it answers.
+- **Leaving** (`server/shared-serve.ts`): what is unsent counts only while the room can still take it, not when the room
+  refused it, is only read, or was given up after ten minutes offline ([sync.md](./sync.md#reconnect)); it is found
+  again at the next start.
+- **Handing over** (`POST /api/serve/handover`, from a newer version only): the old serve takes no new job, ends after
+  the calls and jobs it has, and the new one starts. The app says that it waits for an older MOGA.
+
+Not in it: putting back an operation cut off between its writes ([§4](#loss) rule 6). The note of what it wrote is in
+memory only, so today what it wrote stays and is recorded as made outside MOGA, as
+[sync.md](./sync.md) decided for a crash (#2046). That is right while nobody sends the call again. It must change
+with step 5, where the forwarder does, so it is moved there.
 
 Steps 1 and 2 need no shared serve and are worth having by themselves: they are what "the server notices a direct
 edit" asks, for the serve there is today. Steps 3–5 are the sharing. A `moga mcp` of a version before step 5 goes
