@@ -158,10 +158,12 @@ pub struct FrameCache {
     #[cfg(not(target_arch = "wasm32"))]
     reuse_cost: Option<std::time::Duration>,
     #[cfg(not(target_arch = "wasm32"))]
-    last_read: Option<i64>,
-    /// what the drawing thread's share of the last frame read back was
+    last_reuse: Option<std::time::Duration>,
     #[cfg(not(target_arch = "wasm32"))]
-    upload_cost: std::time::Duration,
+    last_read: Option<i64>,
+    /// how long the last sampled read took from its pixels to the end of its GPU work ([`disk::Disk::sample`])
+    #[cfg(not(target_arch = "wasm32"))]
+    landing: std::time::Duration,
     /// when the frame about to be drawn was begun ([`FrameCache::time_redraw`])
     #[cfg(not(target_arch = "wasm32"))]
     began: Option<std::time::Instant>,
@@ -202,9 +204,11 @@ impl FrameCache {
             #[cfg(not(target_arch = "wasm32"))]
             reuse_cost: None,
             #[cfg(not(target_arch = "wasm32"))]
+            last_reuse: None,
+            #[cfg(not(target_arch = "wasm32"))]
             last_read: None,
             #[cfg(not(target_arch = "wasm32"))]
-            upload_cost: std::time::Duration::ZERO,
+            landing: std::time::Duration::ZERO,
             #[cfg(not(target_arch = "wasm32"))]
             began: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -333,6 +337,14 @@ impl FrameCache {
         self.simple = Some((film, cost, previous.min(cost)));
     }
 
+    /// What reading a frame back cost. As for draws, one slow sample alone changes nothing: the GPU may have been
+    /// given a heavy frame just before.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn note_reuse(&mut self, cost: std::time::Duration) {
+        let previous = self.last_reuse.replace(cost).unwrap_or(cost);
+        self.reuse_cost = Some(previous.min(cost));
+    }
+
     /// A draw with unmeasured decoder work ends a run of simple draws.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn end_simple_draws(&mut self) {
@@ -358,7 +370,7 @@ impl FrameCache {
     /// Takes in what the last frame drawn cost, and has one file read back when none was for [`REFRESH`] frames: the
     /// cost of a read is known before the film first comes round, and follows the disk as it changes.
     #[cfg(not(target_arch = "wasm32"))]
-    fn weigh(&mut self) {
+    fn weigh(&mut self, gpu: &Renderer) {
         let Some(d) = &mut self.disk else {
             return;
         };
@@ -378,10 +390,10 @@ impl FrameCache {
         let known = self.kept.iter().find_map(|(&key, k)| {
             let t = &k.texture;
             let size = (t.width(), t.height(), t.format());
-            d.confirmed(key, size).then_some((key, size))
+            d.confirmed(key, size).then_some((key, t))
         });
-        if let Some((key, size)) = known {
-            d.want(key, None, self.edit, size);
+        if let Some((key, texture)) = known {
+            d.sample(gpu, key, self.edit, texture);
         }
     }
 
@@ -472,7 +484,7 @@ impl FrameCache {
     /// still stands as it did when they were asked for. A host calls it once a frame, before it shows one.
     pub fn tend(&mut self, gpu: &Renderer) {
         self.look();
-        self.weigh();
+        self.weigh(gpu);
         let Some(d) = &mut self.disk else {
             return;
         };
@@ -495,12 +507,17 @@ impl FrameCache {
                 continue;
             };
             let Some(place) = l.place else {
-                // read back to check it, or to know what a read costs ([`FrameCache::weigh`])
-                self.last_read = self.window.map(|(head, _)| head);
-                self.reuse_cost = Some(l.latency + self.upload_cost);
+                // read to check it, or to know what a read costs ([`FrameCache::weigh`])
+                if let Some(landing) = l.landing {
+                    // the first is taken twice, so that one slow sample decides nothing there either
+                    if self.last_reuse.is_some() {
+                        self.last_read = self.window.map(|(head, _)| head);
+                    }
+                    self.landing = landing;
+                    self.note_reuse(l.latency + landing);
+                }
                 continue;
             };
-            let (width, height, format) = l.size;
             if l.edit != self.edit || self.kept.contains_key(&l.key) {
                 continue;
             }
@@ -527,22 +544,12 @@ impl FrameCache {
                 d.retry_paused(l);
                 continue;
             }
-            let texture = new_texture(gpu, width, height, format);
-            gpu.queue.write_texture(
-                texture.as_image_copy(),
-                &px,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: None,
-                },
-                texture.size(),
-            );
+            let texture = self.texture(gpu, l.size);
+            disk::upload(&gpu.queue, &texture, &px);
             drop(px);
             drop(l.reservation);
             self.last_read = Some(place.film);
-            self.upload_cost = upload.elapsed();
-            self.reuse_cost = Some(l.latency + self.upload_cost);
+            self.note_reuse(l.latency + upload.elapsed().max(self.landing));
             self.disk.as_mut().unwrap().stats.uploaded += 1;
             let charge = self.ledger.charge(Class::Later, bytes);
             self.places.insert(place.at, (place.film, l.key));
@@ -586,6 +593,7 @@ impl FrameCache {
             d.retry.clear();
             self.redraw.clear();
             self.reuse_cost = None;
+            self.last_reuse = None;
         }
         self.kept.clear();
         self.places.clear();
@@ -790,10 +798,7 @@ impl FrameCache {
             }
             return false;
         }
-        let texture = match self.spare.take() {
-            Some(t) if t.width() == width && t.height() == height && t.format() == format => t,
-            _ => new_texture(gpu, width, height, format),
-        };
+        let texture = self.texture(gpu, (width, height, format));
         let pages_late = gpu.outside_stale + gpu.outside_behind;
         gpu.draw(prims, &texture.create_view(&Default::default()));
         // a frame the GPU could not hold was not drawn (`Renderer::refused_frame`): the texture holds an older one,
@@ -865,7 +870,7 @@ impl FrameCache {
             // shows next what it showed longest ago, so letting that go first gave back each frame just before it
             // came round again, and the second round of a film found almost none of the first's (BEAR-PC)
             if !self.evict(|k| k.edit != edit, false)
-                && !self.rotate()
+                && self.rotate().is_none()
                 && !self.evict(|_| true, true)
             {
                 break;
@@ -923,7 +928,8 @@ impl FrameCache {
                     || (k.texture.width(), k.texture.height(), k.texture.format()) != size
             };
             if self.full == Some(size) || !self.evict(stale, false) {
-                if rotate && self.rotate() {
+                if rotate && let Some(texture) = self.rotate() {
+                    self.spare = Some(texture);
                     continue;
                 }
                 self.full = Some(size);
@@ -934,9 +940,21 @@ impl FrameCache {
         true
     }
 
+    /// A texture for a frame to keep: the one the frame it replaces was in, or a new one, 33 MB to clear at 4K.
+    fn texture(
+        &mut self,
+        gpu: &Renderer,
+        (width, height, format): (u32, u32, wgpu::TextureFormat),
+    ) -> wgpu::Texture {
+        match self.spare.take() {
+            Some(t) if t.width() == width && t.height() == height && t.format() == format => t,
+            _ => new_texture(gpu, width, height, format),
+        }
+    }
+
     /// Pressure and new arrivals use the same order. Evicting the most
     /// recent upload here would request it again on every playback tick.
-    fn rotate(&mut self) -> bool {
+    fn rotate(&mut self) -> Option<wgpu::Texture> {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(d) = &self.disk {
             let victim = self
@@ -961,11 +979,12 @@ impl FrameCache {
                 })
                 .map(|(&key, _)| key);
             if let Some(key) = victim {
+                let texture = self.kept.get(&key).map(|k| k.texture.clone());
                 self.remove(key);
-                return true;
+                return texture;
             }
         }
-        false
+        None
     }
 
     /// Lets go of the least recently shown frame of those `may` allows, or the most recently shown when `last`;

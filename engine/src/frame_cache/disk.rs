@@ -203,12 +203,58 @@ struct Read {
     edit: u128,
     name: String,
     size: (u32, u32, wgpu::TextureFormat),
+    sample: Option<Sample>,
+}
+
+/// Where a frame read for its cost alone goes ([`Disk::sample`]): the texture it is kept in, which holds the same
+/// pixels already.
+struct Sample {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    texture: wgpu::Texture,
+}
+
+impl Sample {
+    /// Uploads `px` and waits for the GPU, as showing the frame would. How long it took, None when the GPU hangs.
+    /// The GPU ends what it was given before first: a heavy frame being drawn is no part of what a read costs.
+    fn land(&self, px: &[u8]) -> Option<Duration> {
+        let finish = || {
+            self.device
+                .poll(wgpu::PollType::Wait {
+                    submission_index: self.queue.submit([]),
+                    timeout: Some(Duration::from_secs(5)),
+                })
+                .ok()
+        };
+        finish()?;
+        let start = Instant::now();
+        upload(&self.queue, &self.texture, px);
+        finish()?;
+        Some(start.elapsed())
+    }
+}
+
+/// Writes a frame's pixels, four bytes each, to its texture.
+pub(super) fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, px: &[u8]) {
+    queue.write_texture(
+        texture.as_image_copy(),
+        px,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(texture.width() * 4),
+            rows_per_image: None,
+        },
+        texture.size(),
+    );
 }
 
 /// A frame read: what was asked, and its pixels when the store had it whole.
 pub(crate) struct Loaded {
     pub reservation: Charge,
+    /// from the file to its pixels
     pub latency: Duration,
+    /// what the upload and its GPU work took after that: for a sample only
+    pub landing: Option<Duration>,
     epoch: usize,
     pub key: u128,
     /// see [`Read::kept`]
@@ -390,8 +436,10 @@ impl Disk {
             .spawn(move || {
                 while let Ok((r, reservation)) = read_rx.recv() {
                     let start = Instant::now();
+                    let mut decoded = None;
                     let (w, h, _) = r.size;
                     let raw = u64::from(w) * u64::from(h) * 4;
+                    let mut landing = None;
                     let px = (current.load(Ordering::Acquire) == r.epoch)
                         .then(|| store.limited(&r.name, reservation.bytes() - raw))
                         .flatten()
@@ -401,6 +449,8 @@ impl Disk {
                             }
                             let pixels =
                                 crate::baked::decode_bands(&r.name, &bytes, raw as usize).ok()?;
+                            decoded = Some(start.elapsed());
+                            landing = r.sample.as_ref().and_then(|s| s.land(&pixels));
                             // A verification consumes its decoded buffer on this worker.
                             // Only a display read hands pixels to the render thread.
                             Some(if r.place.is_some() {
@@ -411,7 +461,8 @@ impl Disk {
                         });
                     let loaded = Loaded {
                         reservation,
-                        latency: start.elapsed(),
+                        latency: decoded.unwrap_or_default(),
+                        landing,
                         epoch: r.epoch,
                         key: r.key,
                         kept: r.kept,
@@ -600,6 +651,35 @@ impl Disk {
         edit: u128,
         size: (u32, u32, wgpu::TextureFormat),
     ) {
+        self.ask(key, place, edit, size, None);
+    }
+
+    /// Reads the frame kept under `key` in `texture` back once more, for what a read costs up to the end of its GPU
+    /// work. On the reader's thread, so the drawing thread pays for none of it.
+    pub fn sample(
+        &mut self,
+        gpu: &crate::gpu::Renderer,
+        key: u128,
+        edit: u128,
+        texture: &wgpu::Texture,
+    ) {
+        let size = (texture.width(), texture.height(), texture.format());
+        let sample = Sample {
+            device: gpu.device.clone(),
+            queue: gpu.queue.clone(),
+            texture: texture.clone(),
+        };
+        self.ask(key, None, edit, size, Some(sample));
+    }
+
+    fn ask(
+        &mut self,
+        key: u128,
+        place: Option<Place>,
+        edit: u128,
+        size: (u32, u32, wgpu::TextureFormat),
+        sample: Option<Sample>,
+    ) {
         if !Self::takes(size.2) {
             return;
         }
@@ -627,6 +707,7 @@ impl Disk {
             edit,
             name,
             size,
+            sample,
         };
         self.queue.push_back(read);
         self.dispatch();
@@ -727,6 +808,7 @@ impl Disk {
                 edit: loaded.edit,
                 name: loaded.name,
                 size: loaded.size,
+                sample: None,
             });
         }
     }

@@ -851,6 +851,42 @@ fn only_a_frame_dearer_to_draw_than_to_read_is_written_or_takes_a_place() {
     }
 }
 
+/// A frame that takes another's place is drawn, or read, into its texture; short of memory, a frame let go gives its
+/// texture back.
+#[test]
+fn a_frame_takes_the_texture_of_the_one_it_replaces() {
+    let store = Arc::new(TestStore::default());
+    let mut c = with_disk(&store);
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let red = frame("#ff0000", None);
+    c.ledger
+        .set_budget(12 * 512 * HEADROOM / (HEADROOM - 1) + 1);
+    let mut seen: Vec<wgpu::Texture> = vec![];
+    for film in 0..12 {
+        c.playhead(film, film);
+        let place = Place {
+            at: film as u64,
+            film,
+        };
+        at_place(&mut c, &mut gpu, &mut painter, &red, place);
+        while c.stats().disk.pending_writes > 0 {
+            c.disk.as_mut().unwrap().wait_for_write();
+        }
+        let texture = c.kept[&c.place_key(place)].texture.clone();
+        if !seen.contains(&texture) {
+            seen.push(texture);
+        }
+    }
+    assert!(c.stats().evicted > 0);
+    assert_eq!(seen.len(), c.stats().frames);
+    let budget = c.ledger.budget();
+    c.ledger.set_budget(budget / 4);
+    c.give_way();
+    assert!(c.stats().frames < seen.len());
+    assert!(c.spare.is_none());
+}
+
 /// A write put off is dropped once its frame turns out cheap to draw, so a view at rest does not come back for it.
 #[test]
 fn a_write_put_off_is_dropped_when_the_frame_is_cheap() {
