@@ -12,6 +12,8 @@
 // line of summary; lookup returns one in full.
 import { tsxDefinition } from './tsx-components.ts';
 import { tsxNames, tsxSummary } from './tsx-list.ts';
+import { compileTsx } from './tsx-compile.ts';
+import type { PlacedSound } from '../core/sound-track.ts';
 import { filePath } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +34,7 @@ import { listSites } from './sites.ts';
 import { codebases, summarize } from './codebases.ts';
 import { cardOf, getDocument, readDocument } from './documents.ts';
 
-import { clock, moment, MOMENT } from './search-said.ts';
+import { clock, moment, MOMENT, usesOf } from './search-said.ts';
 import { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
 import { coded } from '../core/error-code.ts';
 export { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
@@ -246,6 +248,27 @@ export const describeAll = (ctx: RefScope, refs: string[]): (RefBrief & { gone?:
       return { ref: r, kind: (k < 0 ? r : r.slice(0, k)) as RefKind, id: k < 0 ? '' : r.slice(k + 1), title: r, gone: true as const };
     }
   });
+
+/** One ref in full, as lookup answers it. A line of a transcript also says where it is heard: heard, each composition
+ * and clip whose sound plays it and its seconds there; not_heard when every composition was read and none plays it;
+ * unchecked, the compositions that could not be read to say. A subtitle file's line says none of these: a subtitle file
+ * is not a sound, and nothing says which clip its lines go with. */
+export async function lookup(ctx: RefScope, ref: string, max?: number): Promise<RefBrief & { detail: unknown }> {
+  const r = open(ctx, ref, max);
+  const at = r.kind === 'media' && r.id ? moment(ctx.project.dir, r.id) : null;
+  if (!at || at.said.from !== 'transcript') return r;
+  const sounds = async (name: string) => {
+    const s = await compileTsx(ctx.project.dir, `compositions/${name}.tsx`);
+    if (!s.composition) throw new Error(`does not compile: ${s.diagnostics.map((d) => d.message).join('; ')}`);
+    return (s.composition as { sounds?: PlacedSound[] }).sounds ?? [];
+  };
+  const u = await usesOf(ctx.project.dir, at.said, at.line, tsxNames(ctx.project), sounds);
+  const where = {
+    ...(u.heard.length ? { heard: u.heard } : u.unchecked.length ? {} : { not_heard: true }),
+    ...(u.unchecked.length ? { unchecked: u.unchecked } : {}),
+  };
+  return { ...r, detail: { ...(r.detail as object), ...where } };
+}
 
 /** One ref in full: what lookup returns. Text is capped at max characters, saying how much was left out. */
 export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detail: unknown } {
