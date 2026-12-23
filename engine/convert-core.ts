@@ -2788,10 +2788,13 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
    * An <m3e-icon-button> from basics: its face a rounded Rect (the corner and colours toggled `selected` of the way,
    * squished by `pressed`), its border inside the face, and the Lucide icon's strokes as Paths in the middle.
    */
-  /** The project's own <m3e-icon-button> code (its sizes, colours and icons), when it has it. */
+  /** The code MOGA's <m3e-…> components share (their sizes, colours and icons): each carries a copy of its own, so a
+   * project with any one of them has it. */
   const iconButtonKit = await (async () => {
-    const lib = path.resolve(dir!, 'components/m3e-icon-button');
-    if (!fs.existsSync(path.join(lib, 'm3e.ts'))) return null;
+    const tags = (host.list(path.resolve(dir!, 'components')) ?? []).filter((e) => e.dir && e.name.startsWith('m3e-')).map((e) => e.name);
+    const tag = tags.sort().find((t) => isOfficial('sample', t) && fs.existsSync(path.resolve(dir!, 'components', t, 'm3e.ts')));
+    if (!tag) return null;
+    const lib = path.resolve(dir!, 'components', tag);
     const m3e = await host.importModule(path.join(lib, 'm3e.ts'));
     const icons = await host.importModule(path.join(lib, 'icons.ts'));
     return { m3e, ICONS: icons.ICONS, ALIASES: icons.ALIASES };
@@ -2803,7 +2806,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     const why = (s: string) => w.missing.push({ id: l.id, why: s });
     if (!iconButtonKit) return why('component <m3e-icon-button> (its files are not in the project)');
     const { m3e, ICONS, ALIASES } = iconButtonKit;
-    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+    const defaults = schemaDefaults('m3e-icon-button');
+    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
     const size = (String(a(n0, 'size') ?? 's') as string) in m3e.SIZES ? String(a(n0, 'size') ?? 's') : 's';
     const S = m3e.SIZES[size];
     const variant = String(a(n0, 'variant') ?? 'filled'),
@@ -2834,10 +2838,9 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       depth + 1,
       `<Rect id="face" w={${wd}} h={${S.h}} ${[radius, fill, border, border ? `strokeWidth={${S.outline}}` : ''].filter(Boolean).join(' ')} />`,
     );
-    const name = String(a(n0, 'icon') ?? '');
+    const name = String(a(n0, 'icon') ?? 'heart');
     const nodes = ICONS[name] ?? ICONS[ALIASES[name] ?? ''];
-    if (!nodes) why(`m3e-icon-button icon "${name}" not found`);
-    else {
+    if (nodes) {
       const fg = colorAttr('stroke', ends('fg'), n0, n1, fps, t0);
       const sw = S.icon >= 32 ? 2.25 : 2;
       w.line(depth + 1, `<Group id="icon" scale={${num(S.icon / 24)}}>`);
@@ -2851,11 +2854,12 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     w.line(depth, '</Group>');
   }
 
-  /** Lucide icon strokes as Paths in a `size` box from (x, y), in `stroke` (an attribute), as the kit's icon() draws them. */
+  /** Lucide icon strokes as Paths in a `size` box from (x, y), in `stroke` (an attribute), as the kit's icon() draws
+   * them: a name it does not have draws nothing. */
   function iconPaths(w: Writer, depth: number, id: string, name: string, x: number, y: number, size: number, stroke: string, why: (s: string) => void) {
     const { ICONS, ALIASES } = iconButtonKit!;
     const nodes = ICONS[name] ?? ICONS[ALIASES[name] ?? ''];
-    if (!nodes) return why(`icon "${name}" not found`);
+    if (!nodes) return;
     w.line(depth, `<Group id=${attr_(id)} x={${num(x)}} y={${num(y)}} scale={${num(size / 24)}}>`);
     (nodes as [string, Record<string, string>][]).forEach(([tag, at], i) => {
       const d = iconPath(tag, at);
@@ -2876,7 +2880,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       fps = c.meta.fps;
     const why = (s: string) => w.missing.push({ id: l.id, why: s });
     if (!iconButtonKit) return why('component <m3e-text-field> (its kit is not in the project)');
-    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+    const defaults = schemaDefaults('m3e-text-field');
+    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
     const clamp = (v: number) => Math.max(0, Math.min(1, v));
     const lerp = (x: number, y: number, k: number) => x + (y - x) * k;
     const filled = a(n0, 'variant') === 'filled';
@@ -2956,7 +2961,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       fps = c.meta.fps;
     const why = (s: string) => w.missing.push({ id: l.id, why: s });
     if (!iconButtonKit) return why('component <m3e-chip> (its kit is not in the project)');
-    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+    const defaults = schemaDefaults('m3e-chip');
+    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
     const clamp = (v: number) => Math.max(0, Math.min(1, v));
     const kind = String(a(n0, 'kind') ?? 'assist'),
       label = String(a(n0, 'label') ?? ''),
@@ -3028,7 +3034,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       fps = c.meta.fps;
     const why = (s: string) => w.missing.push({ id: l.id, why: s });
     if (!iconButtonKit) return why('component <m3e-list> (its kit is not in the project)');
-    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+    const defaults = schemaDefaults('m3e-list');
+    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
     const clamp = (v: number) => Math.max(0, Math.min(1, v));
     const lerp = (x: number, y: number, k: number) => x + (y - x) * k;
     const items = (
@@ -3172,7 +3179,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     const why = (s: string) => w.missing.push({ id: l.id, why: s });
     if (!iconButtonKit) return why('component <m3e-button> (its kit is not in the project)');
     const { m3e } = iconButtonKit;
-    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+    const defaults = schemaDefaults('m3e-button');
+    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
     const size = String(a(n0, 'size') ?? 's') in m3e.SIZES ? String(a(n0, 'size') ?? 's') : 's';
     const S = m3e.SIZES[size];
     const variant = String(a(n0, 'variant') ?? 'filled'),

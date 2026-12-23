@@ -90,6 +90,7 @@ test/convert-core.test.ts
 test/convert-grade.test.ts
 test/convert-ids.test.ts
 test/convert-live.test.ts
+test/convert-m3e.test.ts
 test/convert-monkey.test.ts
 test/convert-packaged.test.ts
 test/convert-pages.test.ts
