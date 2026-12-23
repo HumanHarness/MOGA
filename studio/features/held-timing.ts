@@ -219,7 +219,11 @@ export function moveHeld(d: MoveDrag): Adapter {
             ...(d.version && chain?.length ? { own: chain } : {}),
           },
           w,
-        ).then((r) => [...(chain ?? []), ...(r?.version ? [r.version] : [])]);
+        ).then((r) => {
+          // every write answers the commit it made (own-writes.ts)
+          const version = (r as { version?: string } | null)?.version;
+          return [...(chain ?? []), ...(version ? [version] : [])];
+        });
       };
       const sent = ahead ? ahead.written.then(send) : send(null);
       const own = aheads(w);
@@ -236,7 +240,7 @@ export function moveHeld(d: MoveDrag): Adapter {
       );
       const mine: Ahead = { to: move, written };
       own.set(d.element, mine);
-      return written;
+      return written.then((chain) => chain !== null);
     },
     onSubmit: () => {
       if (!shown || untracked(dragging) !== shown.draft) return;
