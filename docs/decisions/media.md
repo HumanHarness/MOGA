@@ -557,6 +557,21 @@ after it answers with its model loaded, for the next of several files; that memo
 whatever needs it ends the process. Whole, that recording went from 9.9 to 11.0 s to 6.5 to 7.8 s, and a 7 s clip after
 another from 2.3 to 3.1 s to 0.6 to 1.3 s; the process peaked at 1.9 GiB with two readers.
 
+<a id="speech-accuracy"></a>
+**A word's time is about 50 ms late, against a forced aligner (#1871).** The first 40 FLEURS test sentences of each
+language, joined with 0.6 s between them, were transcribed whole by `transcribe` and their words compared with Montreal
+Forced Aligner 3.4.5's alignment of the reference text (an aligner's boundaries, not times marked by hand). Of the
+aligner's words 788 of 874 English, 777 of 829 Chinese and 722 of 761 Japanese were found. A word starts late by
+50 to 54 ms on average in all three, 56 to 60 ms in median absolute error, with 90 % within 122 to 138 ms and 96 to 99 %
+within 200 ms; it ends late by 66 to 76 ms, 89 to 93 % within 200 ms. The lateness is CTC's: a piece is emitted a row or
+so after it begins. The whole pipeline (VAD, segments, margins) costs about a point against reading each sentence
+alone: en 11.8 % against 10.5 % WER, zh 12.7 % against 11.7 % CER, ja 8.8 % against 7.7 % (NFKC, punctuation removed,
+numbers as written, so not comparable with #1860's figures). The sentences were first brought to one peak level: 29 of
+the 40 English recordings peak under −30 dBFS, the VAD scores them 0, and as recorded 75.9 % of the English was wrong
+(#2444). `scripts/bench-speech.ts` measures speed on a machine, the desktop's operation or the web version in a
+Playwright browser; the team's machines are yet to be measured with it. Playwright's own Firefox 162 and WebKit 27.2
+have no WebGPU adapter, so the web version does not start in them: Safari and Firefox are measured in their releases.
+
 <a id="captions"></a>
 **Captions are made from a cut, as ordinary texts.** `add_captions` takes the sounds a composition plays (the compiled
 list, each with its file, its start and the map from its time to the file's), and puts every word of their transcripts
