@@ -186,6 +186,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/json-tables.ts`
   - `core/sync-ask.ts`
   - `core/sync-index.ts`
+  - `core/sync-beside.ts`
   - `core/sync-presence.ts`
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
@@ -644,6 +645,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-options.ts`
   - `ops/live-over.ts`
   - `ops/live-undo.ts`
+  - `ops/live-beside.ts`
   - `ops/live-keep.ts`
   - `ops/live-keep-error.ts`
   - `ops/live-turn.ts`

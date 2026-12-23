@@ -78,24 +78,26 @@ function save(dir: string, t: Table) {
 /** A file's fingerprint without reading all of a long video: its size and the first and last megabyte. */
 export function fingerprint(f: string): { bytes: number; hash: string } {
   const bytes = fs.statSync(f).size;
-  const h = crypto.createHash('sha256');
   const fd = fs.openSync(f, 'r');
   try {
-    const n = Math.min(bytes, 1 << 20);
-    const buf = Buffer.alloc(n);
-    fs.readSync(fd, buf, 0, n, 0);
-    h.update(buf);
-    if (bytes > n) {
-      const m = Math.min(bytes - n, 1 << 20);
-      const tail = Buffer.alloc(m);
-      fs.readSync(fd, tail, 0, m, bytes - m);
-      h.update(tail);
-    }
+    return printed(bytes, (from, n) => {
+      const buf = Buffer.alloc(n);
+      fs.readSync(fd, buf, 0, n, from);
+      return buf;
+    });
   } finally {
     fs.closeSync(fd);
   }
+}
+function printed(bytes: number, read: (from: number, n: number) => Buffer) {
+  const h = crypto.createHash('sha256');
+  const n = Math.min(bytes, 1 << 20);
+  h.update(read(0, n));
+  const m = Math.min(bytes - n, 1 << 20);
+  if (m) h.update(read(bytes - m, m));
   return { bytes, hash: h.digest('hex').slice(0, 16) };
 }
+const printOf = (from: string | Buffer) => (typeof from === 'string' ? fingerprint(from) : printed(from.length, (at, n) => from.subarray(at, at + n)));
 
 const abs = (dir: string, p: string) => (path.isAbsolute(p) ? p : path.join(dir, p));
 /** How a project names a file: media/… inside it, the absolute path outside. */
@@ -148,6 +150,15 @@ function idAt(t: Table, r: string): string | undefined {
     byPath.set(t, m);
   }
   return m.get(r);
+}
+
+/** Whether the project has another file at this path whose bytes are not here (another copy's, still on its way): put
+ * there, `from` would be taken for that file. from: what is to go there. */
+export function awaited(dir: string, p: string, from: string | Buffer): boolean {
+  const e = entryAt(dir, rel(dir, p));
+  if (!e || fs.existsSync(abs(dir, e.path))) return false;
+  const print = printOf(from);
+  return print.bytes !== e.bytes || print.hash !== e.hash;
 }
 
 /** The id of the file at p (media/x.webp, /media/x.webp or an absolute path), given one if it has none; undefined

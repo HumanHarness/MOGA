@@ -28,8 +28,9 @@ export type Seg = string;
 export type Change =
   /** Sets the value at path (an empty path is the whole file, which makes it). add: the item is new to an id-keyed
    * array of a TSX tree; when another item already has its id (another copy added one meanwhile), it goes in beside it
-   * under a free id (`<id>-2`…) instead of over it (docs/decisions/tsx-format.md#recommend). */
-  | { file: string; path: Seg[]; value: unknown; add?: true; born?: number; merge?: Merge; curve?: unknown; onto?: Onto }
+   * under a free id (`<id>-2`…) instead of over it (docs/decisions/tsx-format.md#recommend). fresh: the
+   * files or folders it puts where nothing was (core/sync-beside.ts). */
+  | { file: string; path: Seg[]; value: unknown; add?: true; born?: number; merge?: Merge; curve?: unknown; onto?: Onto; fresh?: string[] }
   /** Removes the value at path (an empty path removes the file); empty: only when it is an array with nothing left in
    * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). */
   | { file: string; path: Seg[]; del: true; empty?: true; born?: number; merge?: Merge; onto?: Onto }

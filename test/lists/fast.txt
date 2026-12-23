@@ -423,6 +423,7 @@ test/room-share.test.ts
 test/room-upgrade.test.ts
 test/rpc-child.test.ts
 test/said-clusters.test.ts
+test/same-path.test.ts
 test/sample-package.test.ts
 test/sampler.test.ts
 test/scale-lock.test.ts

@@ -1,17 +1,18 @@
 // Random work on the library of one project from three devices (#1812, #1802): files brought in, folders made, renamed
-// and removed, items filed and tagged, while links hold, drop and restart. What each device added and nobody took away
-// must be on every device once they meet, against a record kept apart from the project's files; so must a copy that
-// joins cold. The operations are the real ones (ops/registry), the room is in memory.
+// and removed, items filed and tagged, while links hold, drop and restart. Files and folders share a few names, so two
+// devices often put different ones at one path at once. What each device added and nobody took away must be on every
+// device once they meet, every file with its own bytes, against a record kept apart from the project's files; so must
+// a copy that joins cold. The operations are the real ones (ops/registry), the room is in memory.
 //   LIBRARY_SEEDS=40 LIBRARY_STEPS=60 node --import ./test/home.ts --test test/library-monkey.test.ts
 //   LIBRARY_SEED=7 LIBRARY_TRACE=1 node --import ./test/home.ts --test test/library-monkey.test.ts
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { filed, folders, tagged } from '../ops/organize.ts';
 import { mediaTable } from '../ops/media-ids.ts';
-import { member, ready, until } from './collaboration-member.ts';
+import { member, memoryMedia, ready, until } from './collaboration-member.ts';
 import { memoryRoom, rng, tick, ticking, virtualClock } from './live-room.ts';
 
 virtualClock();
@@ -25,14 +26,17 @@ for (const seed of seeds)
     const random = rng(seed);
     const pick = <T>(list: readonly T[]): T | undefined => list[Math.floor(random() * list.length)];
     const trace: string[] = [];
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-library-'));
+    t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
     const room = memoryRoom('owner', seed % 2 ? undefined : 4, 'org_team');
-    const people = [member(t, room, 'A', true)];
+    const media = memoryMedia();
+    const people = [member(t, room, 'A', true, { media })];
     await ready(room, people, 1);
-    for (const name of ['B', 'C']) people.push(member(t, room, name));
+    for (const name of ['B', 'C']) people.push(member(t, room, name, false, { media }));
     await ready(room, people, 1);
 
     // what must be there: each file's id and hash, each tag, each folder nobody renamed or removed
-    const files = new Map<string, { path: string; sha: string }>();
+    const files = new Map<string, string>();
     const tags = new Map<string, string>();
     const made = new Set<string>();
     const held = new Set<number>();
@@ -42,17 +46,33 @@ for (const seed of seeds)
       const m = people[k]!;
       const p = m.ctx.project;
       const x = random();
-      const item = pick([...files.values()].filter((f) => Object.values(mediaTable(m.dir)).some((e) => e.path === f.path)));
+      const table = mediaTable(m.dir);
+      const id = pick([...files.keys()].filter((id) => table[id]));
+      const item = id === undefined ? undefined : table[id];
       const here = pick(folders(p));
       if (x < 0.3) {
-        const bytes = Buffer.from(`file ${seed} ${++n}`);
+        const text = `file ${seed} ${++n}`;
+        const name = random() < 0.6 ? pick(['logo', 'clip', 'logo-2'])! : `f${n}`;
+        const folderToo = random() < 0.25;
+        const place = path.join(p.dir, 'media', folderToo ? name : `${name}.glb`);
+        if (fs.existsSync(place)) return `${m.name} nothing`; // refused: a person picks another name
+        if (folderToo) {
+          // a model with its texture: they stay together, whoever else brings in a folder of that name
+          const from = path.join(outside, String(n), name);
+          fs.mkdirSync(from, { recursive: true });
+          for (const part of ['model.gltf', 'skin.png']) fs.writeFileSync(path.join(from, part), `${part} of ${text}`);
+          await m.run('import_file', { path: from });
+          const now = Object.entries(mediaTable(m.dir));
+          for (const part of ['model.gltf', 'skin.png']) files.set(now.find(([, e]) => e.path === `media/${name}/${part}`)![0], `${part} of ${text}`);
+          return `${m.name} import folder ${name}: ${text}`;
+        }
         const folder = random() < 0.6 ? (random() < 0.5 ? '反馈' : here) : undefined;
-        const got = (await m.run('import_file', { name: `f${n}.glb`, data: bytes.toString('base64'), ...(folder ? { folder } : {}) })) as {
+        const got = (await m.run('import_file', { name: `${name}.glb`, data: Buffer.from(text).toString('base64'), ...(folder ? { folder } : {}) })) as {
           id: string;
           path: string;
         };
-        files.set(got.id, { path: got.path, sha: crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16) });
-        return `${m.name} import ${got.path} in ${folder ?? '-'}`;
+        files.set(got.id, text);
+        return `${m.name} import ${got.path} in ${folder ?? '-'}: ${text}`;
       }
       if (x < 0.5) {
         const folder = here && random() < 0.4 ? `${here}/d${++n}` : `d${++n}`;
@@ -79,7 +99,7 @@ for (const seed of seeds)
         return `${m.name} file ${item.path} in ${here ?? 'the top'}`;
       }
       const key = `media:${item.path}`;
-      const mine = [...tags].filter(([, at]) => at === key).map(([tag]) => tag);
+      const mine = [...tags].filter(([, at]) => at === id).map(([tag]) => tag);
       if (mine.length >= 4 || (mine.length && random() < 0.4)) {
         // only one its own copy has: a tag is taken off by a person who sees it
         const tag = mine.find((x) => tagged(p)[key]?.includes(x));
@@ -90,7 +110,7 @@ for (const seed of seeds)
       }
       const tag = `t${++n}`;
       await m.run('tag', { items, add: [tag] });
-      tags.set(tag, key);
+      tags.set(tag, id!);
       return `${m.name} tag ${item.path} ${tag}`;
     };
 
@@ -112,7 +132,14 @@ for (const seed of seeds)
           for (const h of held) people[h]!.hold(false);
           held.clear();
           room.drop();
-        } else trace.push(await ticking(work(k))); // an operation may wait for the project's lock on the file's own clock
+        } else
+          trace.push(
+            // an operation may wait for the project's lock on the file's own clock, and another device's change come first
+            await ticking(work(k)).catch((e: Error) => {
+              assert.match(e.message, /^folder .* not found$|exists already/);
+              return `${people[k]!.name} refused: ${e.message}`;
+            }),
+          );
         for (let i = Math.floor(random() * 6); i > 0; i--) await tick();
       }
       for (const m of people) m.hold(false);
@@ -122,9 +149,10 @@ for (const seed of seeds)
         const calm = people.every((m) => m.sync.state === 'live' && m.sync.status().rev === room.saved.rev && !m.sync.status().pending && !m.up.length);
         return (still = calm ? still + 1 : 0) > 60;
       });
-      const cold = member(t, room, 'D');
+      const cold = member(t, room, 'D', false, { media });
       const all = [...people, cold];
       await ready(room, all, room.saved.rev);
+      await Promise.all(all.map((m) => ticking(m.sync.idle())));
 
       for (const m of all) {
         const p = m.ctx.project;
@@ -133,14 +161,19 @@ for (const seed of seeds)
           assert.equal(read(m.dir), read(cold.dir), `${m.name} ${f}`);
         }
         const table = mediaTable(m.dir);
-        for (const [id, f] of files) {
-          assert.equal(table[id]?.path, f.path, `${m.name}: ${id} names its file`);
-          assert.equal(table[id]?.hash, f.sha, `${m.name}: ${id} is the file brought in`);
+        const at = (id: string) => table[id]?.path ?? '';
+        for (const [id, text] of files) {
+          const file = path.join(m.dir, at(id));
+          assert.equal(at(id) && fs.existsSync(file) && fs.readFileSync(file, 'utf8'), text, `${m.name}: ${id} (${at(id)}) is the file brought in`);
+          if (at(id).endsWith('/skin.png')) {
+            const model = path.join(path.dirname(file), 'model.gltf');
+            assert.equal(fs.readFileSync(model, 'utf8'), text.replace('skin.png', 'model.gltf'), `${m.name}: ${at(id)} is with its model`);
+          }
         }
         const list = new Set(folders(p));
         for (const f of made) assert.ok(list.has(f), `${m.name}: folder ${f}, which nobody renamed or removed`);
         for (const [item, f] of Object.entries(filed(p))) assert.ok(list.has(f), `${m.name}: ${item} is filed in ${f}, which is listed`);
-        for (const [tag, item] of tags) assert.ok(tagged(p)[item]?.includes(tag), `${m.name}: ${item} keeps the tag ${tag}`);
+        for (const [tag, id] of tags) assert.ok(tagged(p)[`media:${at(id)}`]?.includes(tag), `${m.name}: ${id} (${at(id)}) keeps the tag ${tag}`);
       }
     } catch (e) {
       console.error(`replay: LIBRARY_SEED=${seed} LIBRARY_STEPS=${steps} node --import ./test/home.ts --test test/library-monkey.test.ts\n${trace.join('\n')}`);
