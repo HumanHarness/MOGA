@@ -846,6 +846,18 @@ struct Ahead {
     events: Vec<(&'static str, JsonValue)>,
 }
 
+impl Ahead {
+    /// What was held, for the Studio: now that the film is drawn, or without its `loaded` when the device refused the
+    /// renderer, so that nothing takes the cover off.
+    fn told(&mut self, refused: bool) -> Vec<(&'static str, JsonValue)> {
+        let mut events = std::mem::take(self).events;
+        if refused {
+            events.retain(|(name, _)| *name != "loaded");
+        }
+        events
+    }
+}
+
 /// The `moga/stage` renderer.
 #[derive(Default)]
 pub struct Stage {
@@ -1797,7 +1809,7 @@ impl GpuRenderer for Stage {
                 return;
             };
             self.making = None;
-            let mut waited = std::mem::take(&mut self.ahead).events;
+            let waited = self.ahead.told(made.is_err());
             match made {
                 Ok(renderer) => {
                     open(&self.shelf).layers = Some(renderer.layer_shed());
@@ -1807,7 +1819,6 @@ impl GpuRenderer for Stage {
                 Err(refused) => {
                     log::error!("moga-stage: the device refused the renderer: {refused}");
                     let message = format!("the GPU could not set up the preview: {refused}");
-                    waited.retain(|(name, _)| *name != "loaded");
                     events.push(("error", json!({ "message": message })));
                     self.refused = Some((format, message));
                 }
@@ -2364,6 +2375,99 @@ mod tests {
         stage.ahead.events.extend(held);
         stage.set_prop("load", None);
         assert_eq!(stage.ahead.events, [("answer", json!({ "id": 1 }))]);
+    }
+
+    /// Films loaded, switched and let go of, and asks made, in any order while the renderer is being made
+    /// (formal/stage-ready): once it is there, each ask taken is answered once, and only films still wanted are told as
+    /// loaded, the last one compiled among them.
+    #[test]
+    fn stage_ready_monkey() {
+        let compiled = || {
+            let body = json!({"entry":"film.tsx","files":{"film.tsx":r#"export default <Composition id="film" width={40} height={40} fps={30} duration={8}/>;"#}});
+            Box::new(compile(&body.to_string()).unwrap().0)
+        };
+        for seed in 1..=200u32 {
+            let mut random = seed.wrapping_mul(0x9e37_79b9) | 1;
+            let mut roll = |n: u32| {
+                random ^= random << 13;
+                random ^= random >> 17;
+                random ^= random << 5;
+                random % n
+            };
+            let mut stage = Stage::default();
+            let (mut reply, mut requests) = (None, None);
+            // the films asked for of the project shown, whether the last is compiled, and the asks the stage has taken
+            let (mut load, mut wanted, mut ready) = (0u64, vec![], false);
+            let (mut asks, mut taken) = (vec![], 0u64);
+            for _ in 0..roll(24) + 1 {
+                match roll(6) {
+                    0 | 1 => {
+                        if stage.loader.is_none() {
+                            let ((asks, asked), (send, answers)) = (channel(), channel());
+                            stage.loader = Some(Loader { asks, answers });
+                            (reply, requests) = (Some(send), Some(asked));
+                        }
+                        load += 1;
+                        let origin = format!("project-{}", roll(2));
+                        if origin != stage.origin {
+                            wanted.clear();
+                        }
+                        stage.set_prop("load", Some(&json!(format!("{load} film"))));
+                        let send = reply.as_ref().unwrap();
+                        send.send((load, Fetched::Loading(None, origin))).unwrap();
+                        wanted.push(load);
+                        ready = false;
+                    }
+                    2 | 3 if load > 0 && stage.loader.is_some() => {
+                        // a superseded film's answer may still come: it is not the stage's
+                        let of = load - u64::from(roll(3) == 0);
+                        let send = reply.as_ref().unwrap();
+                        send.send((of, Fetched::Compiled(of, compiled()))).unwrap();
+                        ready |= of == load;
+                    }
+                    4 => {
+                        asks.push(json!({ "id": asks.len() + 1, "ask": { "op": "meta" } }));
+                        stage.set_prop("asks", Some(&json!(asks)));
+                    }
+                    5 if roll(3) == 0 => {
+                        stage.set_prop("load", None);
+                        wanted.clear();
+                        ready = false;
+                    }
+                    _ => {}
+                }
+                // a frame while the renderer is being made, as `render` takes it
+                let mut events = vec![];
+                stage.take_loaded(&mut events);
+                stage.answer(&mut events);
+                stage.get_ready((40, 40), &mut events);
+                stage.ahead.events.append(&mut events);
+                if stage.shown.is_some() {
+                    taken = asks.len() as u64;
+                }
+            }
+            drop(requests);
+            let refused = roll(4) == 0;
+            let told = stage.ahead.told(refused);
+            let numbers = |kind: &str, field: &str| -> Vec<u64> {
+                (told.iter().filter(|(name, _)| *name == kind))
+                    .map(|(_, data)| data[field].as_u64().unwrap())
+                    .collect()
+            };
+            let answers: Vec<u64> = (1..=taken).collect();
+            assert_eq!(numbers("answer", "id"), answers, "seed {seed}: {told:?}");
+            let loaded = numbers("loaded", "seq");
+            assert!(
+                loaded.iter().all(|n| wanted.contains(n)),
+                "seed {seed}: {told:?}"
+            );
+            assert_eq!(
+                loaded.contains(&load),
+                ready && !refused,
+                "seed {seed}: {told:?}"
+            );
+            assert!(stage.ahead.events.is_empty());
+        }
     }
 
     #[test]
