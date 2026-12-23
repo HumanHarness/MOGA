@@ -8,7 +8,9 @@ import { createHash } from 'node:crypto';
 import { Room, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { applyFor } from '../hub/room-apply.ts';
 import { LiveSync, type Agreed } from '../ops/live-sync.ts';
-import { memoryRoom, project, settle } from './live-room.ts';
+import { memoryRoom, project, settle, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const file = 'compositions/main.tsx';
 const old = 'compositions/main.json';
