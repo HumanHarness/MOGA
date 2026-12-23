@@ -90,6 +90,8 @@ function index(els: TsxElement[], duration: number) {
   const shared = new Set<string>();
   const walk = (list: TsxElement[], parent: string, prefix: string, at: number, until: number | undefined) => {
     for (const el of list) {
+      // a copy drawn as another layer's matte
+      if (el.effectPass) continue;
       const id = el.id;
       const path = prefix + id;
       if (el.effectPicture) {

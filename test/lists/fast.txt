@@ -534,6 +534,7 @@ test/tsx-languages.test.ts
 test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
+test/tsx-matte.test.ts
 test/tsx-migrate.test.ts
 test/tsx-move-base.test.ts
 test/tsx-move-origin.test.ts

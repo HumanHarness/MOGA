@@ -579,12 +579,16 @@ pub struct Node {
     pub(crate) effect_pass: bool,
     /// The group an effect puts the picture it takes in, written nowhere: what it holds is still selected and edited.
     pub(crate) effect_picture: bool,
+    /// a `<Layer>` or a component placed: one layer, where a `<Group>` only folds the rows of those it holds
+    pub(crate) whole: bool,
     pub kind: Kind,
     pub props: Props,
     pub children: Vec<Node>,
     /// the layer it follows (`parent`), with the one that follows in turn: resolved once the composition is read
     pub parent: Option<Arc<Node>>,
     pub motion_path: Option<Arc<Node>>,
+    /// the picture it is seen through (`matte`), from when it is found until it is laid under it (`matte::laid`)
+    pub(crate) matte: Option<Arc<Node>>,
     /// its outline, kept when nothing under it moves (see `still`)
     pub memo: Memo,
 }
@@ -595,6 +599,7 @@ mod cameras;
 mod controls;
 mod follow;
 mod layout;
+mod matte;
 mod motion;
 mod motion_path;
 mod particle_forces;
@@ -1593,8 +1598,10 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         children,
         parent: None,
         motion_path: None,
+        matte: None,
         effect_pass: false,
         effect_picture: false,
+        whole: false,
         memo: Memo::default(),
     }
 }
@@ -4107,6 +4114,10 @@ const PLACE: &[Spec] = &[
     // follows another layer of its container (by id), as After Effects' parenting: placed in its space, turned and
     // scaled with it; never its opacity, time or effects (docs/decisions/camera.md, point 6)
     p("parent", Type::String, false, None),
+    // seen only where another layer of its container is drawn (After Effects' track matte), after its own effects and
+    // transform: that layer's alpha, its light (`luma`), or where it is not drawn (`inverse`)
+    p("matte", Type::Reference, false, None),
+    p("matteMode", Type::Mask, false, None),
     // the timeline's layer switches (docs/decisions/tsx-format.md#switches): not drawn nor heard, with what is in it;
     // while any element is solo, only what is solo, in one, or holds one is drawn and heard; its sound silenced; kept
     // from edits (the operations'); its label colour. Not a layer's node's: its layer's (`switch-on-node`)
@@ -6325,6 +6336,7 @@ impl Compiler<'_, '_> {
         self.settle(&mut nodes, num("width", 1920.0));
         self.check_measures(&nodes);
         drop_broken(&mut nodes, &self.broken);
+        self.find_mattes(&mut nodes);
         let solo = nodes.iter().any(holds_solo);
         if self.tracks.is_some() {
             nodes.iter_mut().for_each(track_volume);
@@ -6333,6 +6345,7 @@ impl Compiler<'_, '_> {
         if self.tracks.is_some() {
             nodes = unfold_tracks(nodes);
         }
+        matte::laid(&mut nodes);
         Some(Comp {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
@@ -6659,8 +6672,10 @@ impl Compiler<'_, '_> {
             children: vec![template?],
             parent: None,
             motion_path: None,
+            matte: None,
             effect_pass: false,
             effect_picture: false,
+            whole: false,
             memo: Memo::default(),
         })
     }
@@ -6826,8 +6841,10 @@ impl Compiler<'_, '_> {
             children: clips.into_iter().map(|(_, n)| n).collect(),
             parent: None,
             motion_path: None,
+            matte: None,
             effect_pass: false,
             effect_picture: false,
+            whole: false,
             memo: Memo::default(),
         })
     }
@@ -7277,8 +7294,10 @@ impl Compiler<'_, '_> {
             children,
             parent: None,
             motion_path: None,
+            matte: None,
             effect_pass: false,
             effect_picture: false,
+            whole: tag == "Layer",
             memo: Memo::default(),
         })
     }
@@ -7858,8 +7877,10 @@ impl Compiler<'_, '_> {
             props: own,
             parent: None,
             motion_path: None,
+            matte: None,
             effect_pass: false,
             effect_picture: false,
+            whole: true,
             memo: Memo::default(),
         })
     }
@@ -8115,6 +8136,20 @@ impl Compiler<'_, '_> {
             };
             // the layer switches are a layer's, or any element's drawn on the clock: never a layer's node's
             let param = extra.iter().any(|s| s.name == name);
+            if matches!(name.as_str(), "matte" | "matteMode")
+                && !param
+                && let Some(layer) = self.layer.clone()
+            {
+                self.error(
+                    "matte-on-node",
+                    &format!("a layer's node has no matte: `{name}` goes on its layer `{layer}`"),
+                    a.name.span(),
+                    Some(&el),
+                    Some(&name),
+                    Some(format!("write `{name}` on <Layer> `{layer}`")),
+                );
+                continue;
+            }
             if SWITCHES.contains(&name.as_str())
                 && !param
                 && let Some(layer) = self.layer.clone()
@@ -8364,7 +8399,7 @@ impl Compiler<'_, '_> {
         }
         // where a reference to a sibling is written, for what `settle` finds wrong with it
         self.check_motion(&props, e.opening_element.span, id.as_deref());
-        for name in ["parent", "focusOn", "follow", "motionPath"] {
+        for name in ["parent", "focusOn", "follow", "motionPath", "matte"] {
             if let Some(Param::Fixed(Value::Str(_))) = props.get(name) {
                 let span = e.opening_element.attributes.iter().find_map(|a| match a {
                     JSXAttributeItem::Attribute(a) if attr_name(a) == name => Some(a.span),
@@ -12852,8 +12887,10 @@ impl Comp {
             children.push(Node {
                 parent: None,
                 motion_path: None,
+                matte: None,
                 effect_pass: false,
                 effect_picture: false,
+                whole: false,
                 memo: Memo::default(),
                 id: "ground".into(),
                 kind: Kind::Rect,
@@ -12885,8 +12922,10 @@ impl Comp {
             body: vec![Node {
                 parent: None,
                 motion_path: None,
+                matte: None,
                 effect_pass: false,
                 effect_picture: false,
+                whole: false,
                 memo: Memo::default(),
                 id: self.id,
                 kind: Kind::Group,
@@ -12903,8 +12942,10 @@ impl Node {
         Node {
             parent: None,
             motion_path: None,
+            matte: None,
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            whole: self.whole,
             memo: Memo::default(),
             id: format!("{prefix}/{}", self.id),
             kind: self.kind,
@@ -12929,7 +12970,7 @@ impl Node {
         match v {
             // Settle resolves references among the qualified ids of this instance.
             Param::Fixed(Value::Str(id))
-                if (matches!(k, "parent" | "motionPath")
+                if (matches!(k, "parent" | "motionPath" | "matte")
                     || (self.kind == Kind::Camera && matches!(k, "focusOn" | "follow")))
                     && !id.is_empty() =>
             {
@@ -13053,8 +13094,10 @@ impl Node {
         Node {
             parent: None,
             motion_path: None,
+            matte: None,
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            whole: self.whole,
             memo: Memo::default(),
             id: format!("{}-{n}", self.id),
             kind: self.kind,
@@ -13064,7 +13107,7 @@ impl Node {
                 .map(|(k, v)| {
                     let v = match v {
                         Param::Fixed(Value::Str(id))
-                            if (*k == "motionPath"
+                            if (matches!(*k, "motionPath" | "matte")
                                 || (self.kind == Kind::Camera
                                     && matches!(*k, "focusOn" | "follow")))
                                 && own.contains(id) =>
@@ -16018,9 +16061,16 @@ fn contents(
             continue;
         }
         // what is kept on the frame is the camera's: a viewpoint leaves it out
-        if !c.drawn(inner) || (view.is_some() && c.fixed()) {
+        if !c.drawn(inner) || !c.matted().drawn(inner) || (view.is_some() && c.matted().fixed()) {
             continue;
         }
+        // a mask is drawn before everything it shows, wherever its depth is
+        if masked && n == 0 {
+            order.push((n, c, None));
+            keys.push((0, i64::MIN, n, 0));
+            continue;
+        }
+        let c = c.matted();
         let inner = c.view(inner, flat);
         let deep = inner.cam.is_some() && whole;
         let class = if !deep {
@@ -16034,7 +16084,10 @@ fn contents(
         };
         any |= class > 0;
         let key = |d: Option<f64>| (d.unwrap_or(0.0) * 100.0).round() as i64;
-        match c.line(inner).filter(|_| deep && !(masked && n == 0)) {
+        match c
+            .line(inner)
+            .filter(|_| deep && std::ptr::eq(c, &children[n]))
+        {
             Some((line, at)) => {
                 any = true;
                 for (p, d) in line.piece_depths(at).into_iter().enumerate() {
@@ -16045,7 +16098,7 @@ fn contents(
             None => {
                 let d = c.depth(inner);
                 any |= d.is_some();
-                order.push((n, c, None));
+                order.push((n, &children[n], None));
                 keys.push((class, key(d), n, 0));
             }
         }
@@ -16107,6 +16160,10 @@ fn contents(
             }),
             displace: None,
         });
+    }
+    // a mask not drawn now lets nothing through (`inverse`: everything), rather than leaving what follows to be it
+    if masked && !order.iter().any(|(n, ..)| *n == 0) {
+        items.push(Item::MaskEnd);
     }
     for (n, ch, piece) in order {
         // a lens of its own: the container has no camera with perspective, and it is switched into depth (`view`)
