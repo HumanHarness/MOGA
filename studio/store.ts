@@ -41,6 +41,7 @@ import { frontAfter } from './features/tabs-gone';
 import { editOrigin, readIdentity, tsxEvent, tsxFormat, tsxState } from './features/tsx-open';
 import { leaveFront } from './features/frame-owner';
 export { tsxOpen } from './features/tsx-open';
+import { latestRead } from './features/latest-read';
 import { loadRows } from './features/timeline-rows';
 import { keepMessages } from './features/chat-keep';
 import { showChat } from './features/hub-view';
@@ -298,8 +299,10 @@ export async function switchProject(id: string) {
 
 /** Reads what is open again. `after`: the number of the last request the open TSX tab had sent when the change was
  * heard (tsx-phase.ts `reread`), so a read it sent since is not sent twice; `tsx: false`: nothing the tab reads
- * changed, so it is not read again. */
-export async function refresh(opts: { after?: number; tsx?: false } = {}) {
+ * changed, so it is not read again. One a newer refresh overtakes is done when the newer is: an edit's draft waits for it. */
+export const refresh = (opts: { after?: number; tsx?: false } = {}) => refreshes().read(() => readOpen(opts));
+const refreshes = perScope(() => latestRead());
+async function readOpen(opts: { after?: number; tsx?: false }) {
   const s = here();
   // the file may have changed (live sync, an agent, undo): read again, after any edit in flight
   if (activeTab()?.kind === 'tsx' && opts.tsx !== false) tsxEvent({ type: 'reread', ...(opts.after !== undefined ? { after: opts.after } : {}) }, s);

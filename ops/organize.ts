@@ -137,12 +137,16 @@ export function tag(p: Project, items: Item[], change: { set?: unknown; add?: un
 /** Every item filed in a folder or any folder below it. */
 export function itemsIn(p: Project, f: string): Item[] {
   const a = folderPath(f);
-  return Object.entries(load(p).items)
-    .filter(([, v]) => v === a || v.startsWith(a + '/'))
-    .map(([k]) => ({
-      kind: k.slice(0, k.indexOf(':')) as Kind,
-      name: k.slice(k.indexOf(':') + 1),
-    }));
+  return (
+    Object.entries(load(p).items)
+      .filter(([, v]) => v === a || v.startsWith(a + '/'))
+      .map(([k]) => ({
+        kind: k.slice(0, k.indexOf(':')) as Kind,
+        name: k.slice(k.indexOf(':') + 1),
+      }))
+      // an older project may have filed a kind the library no longer has (a website)
+      .filter((i) => KINDS.includes(i.kind))
+  );
 }
 
 /** An item that got a new name (a media file moved on disk, a composition renamed) stays in its folder with its tags. */

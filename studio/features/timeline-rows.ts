@@ -63,6 +63,10 @@ function shownElements(s: Picked, all = rows()?.rows ?? []): string[] {
 }
 
 // Store refreshes and in-place TSX writes can overlap. Both read the same panel and supersede its earlier requests.
+/** What else changes in the batch that shows new rows, given the rows shown before them (timeline-follow.ts). */
+const followers: ((before: TimelineRows | null, after: TimelineRows | null) => void)[] = [];
+export const onRows = (f: (before: TimelineRows | null, after: TimelineRows | null) => void) => void followers.push(f);
+
 const reads = perScope(() => ({
   order: latestRead(),
   picked: null as Picked,
@@ -186,8 +190,10 @@ async function readRows(name: string, current: () => boolean, newest: () => bool
         // nothing is written at a time worked out from where they were.
         const gone = moved.some((m) => m.values) ? Object.keys(all).filter((id) => !by.own.has(id) && !Object.hasOwn(read, id)) : [];
         for (const id of gone) delete all[id];
+        const before = untracked(rows);
         rowsOf.set(name);
         rows.set(r);
+        for (const f of followers) f(before, r);
         if (gone.length || Object.keys(by.out).length || Object.keys(read).length) keyParams.set(all);
         const picked = untracked(keyPicked);
         const kept = [...picked].filter((id) => !gone.includes(keyOf(id).element));

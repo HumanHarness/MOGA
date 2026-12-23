@@ -1,7 +1,7 @@
 // A track composition's clip halves on the web target (docs/decisions/timeline.md#halves), as Avid's Smart Tool: on by
 // default under MOGA's and 剪映's keys, each clip shows its upper half tinted red and its lower half amber under the pointer, with a mark of that colour
-// at its end. A drag by shot-b's upper half 1 s earlier lands over shot-a, trimming it (move_elements overwrite); a drag by shot-a's lower
-// half to shot-b's end takes it out and splices it in there, so the two trade places (insert and ripple); shot-a's tail
+// at its end. A drag by shot-b's upper half 1 s earlier lands over shot-a, trimming it (move_elements overwrite); a drag by shot-b's lower
+// half 1 s later is a plain move (#2461): it lands there and its gap stays, shot-a untouched; shot-a's tail
 // dragged by its lower half 1 s earlier ripples shot-b with it (trim_elements ripple). One undo puts each back. With the
 // halves off (Settings › 快捷键), a clip is one whole again. Pictures land in out/studio-nsh/timeline-halves-*.png.
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
@@ -52,7 +52,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`timeline-halves-before-${colorScheme}`));
   }, 120000);
 
-  test(`without a preset, a clip's upper half overwrites, its lower half inserts and ripples (${colorScheme})`, async () => {
+  test(`without a preset, a clip's upper half overwrites, its lower half moves it plainly (${colorScheme})`, async () => {
     const app = await open('../App.tsx', { locale: 'zh-CN', width: 1600, height: 1000, colorScheme, network: 'live', storage: STORAGE });
     await openTimeline(app, 'cut');
     const a0 = app.layout('id:timeline-clip-v1/shot-a')!;
@@ -79,13 +79,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-b')!.x, b0.x), { timeout: 5000 });
     await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-a')!.width, a0.width), { timeout: 5000 });
 
-    // shot-a (0 to 3 s) by its lower half to shot-b's end: taken out and spliced in there, the two trade places
-    await app.drag('id:timeline-clip-in-v1/shot-a', { x: 2 * b0.width, y: 0 });
-    await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-b')!.x, a0.x), { timeout: 5000 });
-    expect(near(app.layout('id:timeline-clip-v1/shot-a')!.x, b0.x)).toBe(true);
-    await app.screenshot(out(`timeline-halves-insert-${colorScheme}`));
+    // shot-b (3 to 6 s) by its lower half 1 s later: a plain move (#2461), it lands at 4 s, the second it left stays empty
+    // and shot-a is untouched (before, it was taken out and spliced in, closing the gap behind it)
+    await app.drag('id:timeline-clip-in-v1/shot-b', { x: perSecond, y: 0 });
+    await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-b')!.x, b0.x + perSecond), { timeout: 5000 });
+    expect(near(app.layout('id:timeline-clip-v1/shot-a')!.width, a0.width)).toBe(true);
+    await app.screenshot(out(`timeline-halves-move-${colorScheme}`));
     await app.keyboard.press('mod+z');
-    await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-a')!.x, a0.x), { timeout: 5000 });
+    await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-b')!.x, b0.x), { timeout: 5000 });
 
     // shot-a's tail by its lower half 1 s earlier: shot-b comes back with it, no gap opens
     await app.drag('id:timeline-tail-in-v1/shot-a', { x: -perSecond, y: 0 });

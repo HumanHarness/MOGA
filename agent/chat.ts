@@ -27,7 +27,7 @@ import { filePath } from '../ops/media-ids.ts';
 import { mediaLines } from './media-lines.ts';
 import { describedLine, descriptionOf, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
-import { documentRef, GUIDE, siteRef } from './ref-material.ts';
+import { documentRef, GUIDE } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
@@ -35,7 +35,7 @@ import { timeTurn } from '../ops/usage.ts';
 import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { findElement, migrate } from '../core/core.ts';
-import type { Ref } from '../core/chat-ref.ts';
+import { CHAT_REF_KINDS, type Ref } from '../core/chat-ref.ts';
 export type { Ref } from '../core/chat-ref.ts';
 import type { Doc, Layer } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
@@ -275,16 +275,16 @@ export class Chats {
   }
 
   /** The words the engine gets for one message: the skill it invokes (agent/note-asks.ts), what was quoted and mentioned, then the text.
-   * brief: an earlier message replayed as history, where a skill, a site or a layer's fields once said are only named
+   * brief: an earlier message replayed as history, where a skill or a layer's fields once said are only named
    * (they were for that turn; the model reads what is current from the latest message and its tools).
    * now: what to say of the composition the person is on instead of its whole index (an api conversation that has
    * the index already gets only what changed since; '' says nothing). */
   compose(c: Chat, m: Message, brief = false, now?: string): string {
     const parts: string[] = [];
     const asks = noteAsks(this.project, m.quotes);
-    for (const skill of m.skill ? [m.skill] : asks.skills.length ? asks.skills : m.refs?.some((r) => r.kind === 'site') ? ['site-promo'] : []) {
+    for (const skill of m.skill ? [m.skill] : asks.skills) {
       const s = this.skills().find((x) => x.name === skill);
-      if (!s && m.skill) throw new Error(`unknown skill "/${m.skill}"`);
+      if (!s && m.skill && !brief) throw new Error(`unknown skill "/${m.skill}"`);
       if (s) parts.push(brief ? `<skill name="${s.name}"/>` : `<skill name="${s.name}">\n${s.body}\n</skill>`);
     }
     if (!brief) parts.push(...asks.look, ...this.guide(c, m));
@@ -424,6 +424,8 @@ export class Chats {
   /** One @-mention as the agent reads it (compose, and its chip's hover): what it is, and what is known about it (its
    * judged examples first); brief, only named. */
   refPart(r: Ref, composition?: string, brief = false): string {
+    // an older conversation may mention a kind MOGA no longer has (a website): only the words are left
+    if (!CHAT_REF_KINDS.includes(r.kind)) return `@${r.label ?? r.id}`;
     if (brief) return `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>`;
     const tag = r.focus ? 'looking-at' : 'mention';
     const esc = (x: string) => x.replace(/"/g, "'");
@@ -478,8 +480,6 @@ export class Chats {
         const folder = fs.statSync(f).isDirectory();
         return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
       }
-      // the person's material: a website for its look, a document to read
-      if (r.kind === 'site') return siteRef(this.project.dir, r.id, tag);
       if (r.kind === 'document') return documentRef(this.project.dir, r.id, tag);
       if (r.kind === 'token') {
         // one of the project's own design tokens: layers take it by its ref, and changing it changes every one of them
@@ -771,9 +771,9 @@ export class Chats {
           });
         })
         .finally(async () => {
-          // what the agent changed with its own tools since its last operation is this turn's (history.settleLocked); history
-          // that cannot be written does not end the turn badly, the next change records it
-          await versions.settleLocked(this.project, { kind: 'agent', surface: 'mcp', by: { chat: c.id, message: reply.id } }, write).catch(() => {});
+          // what it wrote with its own file tools is recorded as it writes (TurnInput.wrote); anything else changed is
+          // nobody's known. History that cannot be written does not end the turn badly, the next change records it
+          await versions.checkpointLocked(this.project, write).catch(() => {});
           this.running.delete(c.id);
           this.held.end(c);
           stopWorking(here);

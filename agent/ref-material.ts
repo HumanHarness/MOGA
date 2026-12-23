@@ -1,49 +1,8 @@
-// What a message says of the person's material when they point at it: a website taken for its look, and a document
-// brought to read (a PDF, a Word file, notes). Split from chat.ts.
-import path from 'node:path';
-import { getSite, siteTokens } from '../ops/sites.ts';
+// What a message says of the person's material when they point at it: a document brought to read (a PDF, a
+// Word file, notes). Split from chat.ts.
 import { cardOf, readDocument } from '../ops/documents.ts';
 
 const esc = (x: string) => x.replace(/"/g, "'");
-
-export function siteRef(dir: string, id: string, tag: string): string {
-  // a website to make a promo of: its pictures (to look at, and to show: src is what an image element takes), its
-  // parts with their words, and the values it uses, so the film shows what it says in its own look
-  const w = getSite(dir, id);
-  const st = w.style;
-  const tokens = siteTokens(w) as Record<string, { $value: string; $extensions?: { dark: string } }>;
-  const size = (k: string) => (k === 'full' && w.full ? ` w="${w.full.w}" h="${w.full.h}"` : k === 'full' ? '' : ' w="1440" h="900"');
-  // with the page's own elements kept, the pictures are only to look at: the film is built from the elements
-  const live = (w.parts ?? []).length > 0;
-  const shots = Object.entries(w.shots).map(
-    ([k, v]) => `\n  <picture theme="${k}" path="${esc(path.join(dir, v))}"${live ? '' : ` src="/${esc(v)}"`}${size(k)}/>`,
-  );
-  const sections = live
-    ? (w.parts ?? []).map(
-        (x) =>
-          `\n  <part html="${esc(x.html)}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text.slice(0, 300))}${x.elements
-            .map(
-              (e) => `\n    <element kind="${e.kind}" html="${esc(e.html)}" x="${e.x}" y="${e.y}" w="${e.w}" h="${e.h}">${esc(e.text.slice(0, 120))}</element>`,
-            )
-            .join('')}\n  </part>`,
-      )
-    : (w.sections ?? []).map((x) => `\n  <section src="/${esc(x.shot)}" y="${x.y}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text)}</section>`);
-  return `<${tag} kind="site" name="${w.name}" url="${esc(w.url)}" title="${esc(w.title)}">
-  <description>${esc(st.description)}</description>${shots.join('')}${sections.join('')}
-  <colors>${st.colors.map((c) => `${c.as} ${c.color} ${Math.round(c.share * 100)}%`).join('; ')}</colors>
-  <fonts${w.fonts ? ' loaded="true"' : ''}>${st.fonts.map((f) => `${f.family} ${Math.round(f.share * 100)}%`).join('; ')}</fonts>
-  <radii>${st.radii.map((x) => `${x.radius} ×${x.count}`).join('; ')}</radii>${
-    Object.keys(tokens).length
-      ? `\n  <tokens>${Object.entries(tokens)
-          .slice(0, 60)
-          .map(([k, t]) => `{site.${w.name}.${k}} ${t.$value}${t.$extensions ? ` / dark ${t.$extensions.dark}` : ''}`)
-          .join('; ')}</tokens>`
-      : ''
-  }
-  <headings>${esc(st.headings.join(' | '))}</headings>
-  <buttons>${esc(st.buttons.join(' | '))}</buttons>
-</${tag}>`;
-}
 
 /**
  * A document: what it is and its outline with pages, then the whole of it when it is short, else its opening and how to
@@ -74,7 +33,6 @@ Citing. In a reply, point at what you changed or mean with a mention, in the for
 /** How to treat a kind of thing once the person points at one. */
 export const GUIDE = {
   reference: `Reference videos carry marks: the seconds and region worth copying (good) or to avoid (bad); use look with reference, and recreate exactly the marked stretch and region.`,
-  site: `A <mention kind="site"> is a website to make a promo of (the site-promo skill), rebuilt from its own elements (an html element takes a <part> or <element> html) and words, its fonts usable by name when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already project tokens ({site.<name>.*}, light and dark): colour with those refs (a colour is one string; there is no {light, dark} object).`,
   rule: `Inspect a rule with search by ref. Only change a project rule when asked. Recheck with lint.`,
 };
 

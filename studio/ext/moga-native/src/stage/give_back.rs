@@ -33,6 +33,7 @@ impl Rig {
         ))
         .comp;
         stage.shown = Some(Loaded {
+            config: false,
             session,
             rate: RateIn { num: 30, den: 1 },
             tracks: false,

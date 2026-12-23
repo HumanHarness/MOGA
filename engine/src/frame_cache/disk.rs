@@ -497,12 +497,14 @@ impl Disk {
 fn encode(w: &mut Write, timeout: Duration) -> Option<Vec<u8>> {
     // Share the export readback limit across the submission and its callback. Drop joins this worker.
     let start = Instant::now();
-    w.device
-        .poll(wgpu::PollType::Wait {
+    crate::gpu::poll(
+        &w.device,
+        wgpu::PollType::Wait {
             submission_index: w.submitted.clone(),
             timeout: Some(timeout),
-        })
-        .ok()?;
+        },
+    )
+    .ok()?;
     // Another thread polling the device may have taken the callback but not run it yet.
     if !w
         .done

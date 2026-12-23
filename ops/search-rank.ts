@@ -1,5 +1,5 @@
 // What search finds and in which order (FR1): the hits of the library's kinds that are not compositions or media (tokens,
-// components, skills, websites, documents, codebases), and the ranking of every hit against the words asked. A word
+// components, skills, documents, codebases), and the ranking of every hit against the words asked. A word
 // matches as itself or as a word of its editing group (search-words.ts); when nothing holds every word whole, what holds
 // most of them comes back, a run of Chinese read as the words in it. A word in a name or title counts for more than one
 // in the detail, and that more than one inside (a composition's element text) or in a folder; the library's things come
@@ -9,7 +9,6 @@ import { codebases } from './codebases.ts';
 import { matching, partly } from './search-index.ts';
 import { textScore } from './search-text.ts';
 import { alternatives, colourWords, pieces } from './search-words.ts';
-import { listSites } from './sites.ts';
 import { listDocuments, wordsOf } from './documents.ts';
 import * as tokens from './tokens.ts';
 
@@ -28,7 +27,19 @@ export type Hit = {
   words?: string[];
 };
 
-/** Tokens by id, name and value (a colour also by its hue), components, skills, websites and codebases, of the kinds
+/** The ref a hit is opened with (lookup) and named by on a change (basis). */
+export const refOf = (h: Hit) =>
+  h.kind === 'example'
+    ? `feedback:${h.id}`
+    : h.kind === 'composition'
+      ? `composition:${h.id}`
+      : h.kind === 'reference' || h.kind === 'media'
+        ? `${h.kind}:${h.id}`
+        : h.kind === 'said' && !h.address.startsWith('media:')
+          ? `composition:${h.id}`
+          : h.address;
+
+/** Tokens by id, name and value (a colour also by its hue), components, skills and codebases, of the kinds
  * wanted. said: what describe wrote of a ref, its one line and its words. */
 export function libraryHits(
   ctx: { project: Project; chats: { skills(): { name: string; description?: string }[] } },
@@ -59,13 +70,6 @@ export function libraryHits(
       title: '/' + k.name,
       address: `skill:${k.name}`,
       detail: k.description ?? '',
-    })),
-    ...(want('site') ? listSites(ctx.project.dir) : []).map((w) => ({
-      kind: 'site',
-      id: w.name,
-      title: w.title || w.name,
-      address: `site:${w.name}`,
-      detail: w.url,
     })),
     // a document by its title and outline, and by every word in it
     ...(want('document') ? listDocuments(ctx.project.dir) : []).map((d) => ({
@@ -121,7 +125,7 @@ export async function rank(scope: string, all: Hit[], terms: string[], fieldsOf:
   const whole = await matching(scope, docs, alts);
   const part =
     terms.length && !whole.size
-      ? partly(
+      ? await partly(
           scope,
           docs,
           terms.map((t) => pieces(t).map(alternatives)),

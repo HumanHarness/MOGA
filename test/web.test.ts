@@ -36,8 +36,8 @@ test('the relay forwards the key and the body to the provider, and nothing else'
 });
 
 test('pages come from the assets, and www goes to the apex', async () => {
-  assert.equal(await (await worker.fetch(new Request('https://trymoga.app/'), { ASSETS: assets, BROWSER: {} as never })).text(), 'asset');
-  const www = await worker.fetch(new Request('https://www.trymoga.app/a?b=1'), { ASSETS: assets, BROWSER: {} as never });
+  assert.equal(await (await worker.fetch(new Request('https://trymoga.app/'), { ASSETS: assets })).text(), 'asset');
+  const www = await worker.fetch(new Request('https://www.trymoga.app/a?b=1'), { ASSETS: assets });
   assert.equal(www.status, 301);
   assert.equal(www.headers.get('location'), 'https://trymoga.app/a?b=1');
 });
@@ -49,21 +49,9 @@ test('the stage and engine pages are marked no-transform, so Cloudflare adds no 
         headers: { 'content-type': 'text/html', 'cache-control': 'public, max-age=0, must-revalidate', 'x-path': new URL(req.url).pathname },
       }),
   };
-  const get = async (p: string) =>
-    (await worker.fetch(new Request(`https://app.trymoga.app${p}`), { ASSETS: html, BROWSER: {} as never })).headers.get('cache-control');
+  const get = async (p: string) => (await worker.fetch(new Request(`https://app.trymoga.app${p}`), { ASSETS: html })).headers.get('cache-control');
   for (const p of ['/stage', '/stage.html', '/engine', '/engine.html']) assert.equal(await get(p), 'public, max-age=0, must-revalidate, no-transform', p);
   for (const p of ['/', '/index.html', '/stages']) assert.equal(await get(p), 'public, max-age=0, must-revalidate', p);
-});
-
-test('capture opens only http(s) sites, only for pages on its own origin', async () => {
-  const post = (body: unknown, origin = 'https://trymoga.app') =>
-    worker.fetch(new Request('https://trymoga.app/capture', { method: 'POST', headers: { origin }, body: JSON.stringify(body) }), {
-      ASSETS: assets,
-      BROWSER: {} as never,
-    });
-  assert.equal((await post({ url: 'https://news.ycombinator.com/' }, 'https://evil.example')).status, 403);
-  assert.equal((await post({ url: 'file:///etc/passwd' })).status, 400);
-  assert.equal((await post({ url: 'not a url' })).status, 400);
 });
 
 test('every provider a page cannot call has a relay to its own URL', async () => {
@@ -173,7 +161,7 @@ test("a public link (/s/<token>) is the Studio's own page, its scripts loaded fr
 
 test('MOGA calls that miss the tab are answered at the edge, and a missed analytics report counts as sent so it cannot loop', async () => {
   let looked = 0;
-  const env = { ASSETS: { fetch: async () => (looked++, new Response('not found', { status: 404 })) }, BROWSER: {} as never };
+  const env = { ASSETS: { fetch: async () => (looked++, new Response('not found', { status: 404 })) } };
   const call = (p: string) => worker.fetch(new Request(`https://app.trymoga.app${p}`, { method: 'POST', body: '{}' }), env);
   for (const p of ['/api/ops/track', '/p/p0123456789/api/ops/track']) {
     const r = await call(p);
@@ -196,7 +184,6 @@ test('the Worker runs first only on the paths it answers, so the rest of the tab
   const routed = (p: string) => first.some((r) => (r.endsWith('/*') ? p.startsWith(r.slice(0, -1)) : p === r));
   for (const p of [
     '/relay/anthropic/messages',
-    '/capture',
     '/api/ops/track',
     '/p/p0123456789/api/ops/track',
     `/s/sh_${'a'.repeat(22)}`,
@@ -214,7 +201,7 @@ test('the Worker runs first only on the paths it answers, so the rest of the tab
 });
 
 test('an event stream that misses the tab is held open, so an old tab does not ask for it again every second', async () => {
-  const env = { ASSETS: { fetch: async () => new Response('', { status: 404 }) }, BROWSER: {} as never };
+  const env = { ASSETS: { fetch: async () => new Response('', { status: 404 }) } };
   const r = await worker.fetch(new Request('https://app.trymoga.app/p/p0123456789/api/events'), env);
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('content-type'), 'text/event-stream');
@@ -237,7 +224,6 @@ test('a file this version lacks is never kept by the browser: for seconds after 
           headers: { 'cache-control': 'public, max-age=31536000, immutable' },
         }),
     },
-    BROWSER: {} as never,
   };
   const res = await worker.fetch(new Request('https://app.trymoga.app/assets/boot-gone.js'), env);
   assert.equal(res.status, 404);
@@ -250,7 +236,6 @@ test('a file this version lacks is never kept by the browser: for seconds after 
           headers: { 'cache-control': 'public, max-age=31536000, immutable' },
         }),
     },
-    BROWSER: {} as never,
   };
   assert.equal(
     (await worker.fetch(new Request('https://app.trymoga.app/assets/boot-here.js'), there)).headers.get('cache-control'),

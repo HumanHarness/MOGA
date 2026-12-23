@@ -139,6 +139,7 @@
     "ajv": "^8.20.0",
     "altcha-lib": "2.10.0",
     "effect": "4.2.1",
+    "es-module-lexer": "^3.0.6",
     "esbuild": "0.28.2",
     "fflate": "0.8.4",
     "hash-wasm": "^4.13.0",
@@ -157,7 +158,6 @@
   "devDependencies": {
     "@ai-sdk/anthropic": "4.0.120",
     "@ai-sdk/openai": "4.0.134",
-    "@cloudflare/puppeteer": "2.0.1",
     "@material/material-color-utilities": "0.4.0",
     "@noble/ciphers": "2.5.0",
     "@types/node": "^26.6.12",

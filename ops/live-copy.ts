@@ -26,7 +26,7 @@ import { ANSWER_MS } from './live-answer.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles } from './live-files.ts';
 import { uploadChanges } from './live-upload.ts';
-import { FileStamps } from './live-stamps.ts';
+import { FileStamps, type Stamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
 import { moving, refused, roomErrorCode, spaceFull, Writes } from './live-report.ts';
 import { Arrived, Unread } from './live-unread.ts';
@@ -58,7 +58,7 @@ export class LiveSync {
   /** True while this copy writes what the room sent, so those writes are not sent back. */ private writing = false;
   /** Everything this copy does with the files, one after another: what the room says, what is sent. */
   private chain: Promise<void> = Promise.resolve();
-  private stamps = new FileStamps(() => [this.dir, this.localPaths()]);
+  private readonly stamps: Stamps;
   /** a file gone from disk by design (a lazy copy's file left in the cloud, one still on its way), not removed here */
   private byDesign = (f: string) => this.away.has(f) || this.fetching.has(f);
   /** the room's `retry` answers in a row */ private refusals = 0;
@@ -102,6 +102,7 @@ export class LiveSync {
     this.dir = dir;
     this.room = room;
     this.o = o;
+    this.stamps = o.stamps?.((rel) => this.carries(rel)) ?? new FileStamps(() => [this.dir, this.localPaths()]);
     this.steps = new SyncSteps(room);
     // the files this copy brings in get ids no other copy can give (media-ids.ts)
     if (!o.share) namesWithCopies(dir);

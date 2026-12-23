@@ -61,6 +61,7 @@ class Retired extends Error {}
 function start(dir: string, memory: string[]): Engine {
   const p: ChildProcessByStdio<Writable, Readable, Readable> = spawn(engineBinary(), ['--serve', '--media', dir, ...memory], {
     stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
   });
   const waiting: ((a: Answer | Error) => void)[] = [];
   let err = '';
@@ -97,6 +98,8 @@ function start(dir: string, memory: string[]): Engine {
       }
       const said = JSON.parse(json.toString()) as Answer['json'];
       json = null;
+      // its GPU was lost or refused a frame (gpu::LOST, gpu::REFUSED) and it is ending: the next still starts another, on a new device
+      if (said?.lost) retire();
       waiting.shift()?.({ json: said, bytes: part });
       if (!waiting.length) hold(false);
     }),

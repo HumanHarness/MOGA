@@ -16,7 +16,7 @@ import { dialogBox } from '../ui/dialog';
 import { rpc, WEB, type Timeline } from '../api';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { RenderedVideo } from '../../core/render-rpc.ts';
-import { composition, info, mode, playhead, selection, shownComposition, tabs, tellError, timeline } from '../store';
+import { composition, info, mode, playhead, selection, shownComposition, tabs, tell, tellError, timeline } from '../store';
 import { tabComposition } from './history-list';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
@@ -425,6 +425,7 @@ async function runEntry(e: Entry): Promise<Entry> {
       const out = r?.out;
       if (!out) throw new Error(tr('notify.export_failed'));
       await w.run(() => deliverExport(out));
+      if (r?.missing?.length) w.run(() => tell(tr('notify.export_missing', { files: r.missing!.join(', ') })));
       p({
         status: 'done',
         done: j.total,

@@ -12,11 +12,11 @@
 import { untracked } from 'nsh';
 import { tidyShift, type Depth, type Handle, type Vec } from '../../core/axis-handles.ts';
 import { tidyTurn, type AxisSpace, type Ring } from '../../core/axis-rings.ts';
-import { rpc } from '../api';
 import { refresh, tell } from '../store';
 import { here, scoped } from '../scope';
 import { held, picture, type Adapter } from './held-stage';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 
 const KEY = 'axis-handle';
 
@@ -63,7 +63,7 @@ export function axisHeld(d: AxisDrag): Adapter {
       const c = change(d, v as AxisMove);
       const input = c?.input;
       if (!c || !Object.keys(Object.values(input!)[0] as object).length) return Promise.resolve(true);
-      return rpc(
+      return writeOnRows(
         'transform_elements',
         { composition: d.composition, elements: [d.element], at: d.at, ...input, ...(d.version ? { base: d.version } : {}) },
         w,

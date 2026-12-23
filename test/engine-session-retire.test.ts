@@ -83,6 +83,31 @@ test('exit retires a process before close even with a queued still', { skip, tim
   }
 });
 
+test('an engine whose GPU was lost is not asked again: the next still draws with a new one', { skip, timeout: 30000 }, async (t) => {
+  const { children, still, draw } = project(t);
+  await still(120);
+  const old = children[0]!;
+  const stream = old.stdout!;
+  const emit = stream.emit.bind(stream);
+  const json = Buffer.from(JSON.stringify({ error: 'the GPU stopped drawing', lost: true }));
+  const answer = Buffer.alloc(json.length + 8);
+  answer.writeUInt32LE(json.length);
+  json.copy(answer, 4);
+  let said = false;
+  // it says so and is still alive: what it answers is what lets go of it, not its exit
+  t.mock.method(stream, 'emit', (name: string, ...args: unknown[]) => {
+    if (name !== 'data') return emit(name, ...args);
+    if (said) return true;
+    said = true;
+    return emit('data', answer);
+  });
+  await assert.rejects(Effect.runPromise(draw(160)), /the GPU stopped drawing/);
+  assert.equal(old.exitCode, null);
+  await still(180);
+  assert.equal(children.length, 2);
+  old.kill('SIGKILL');
+});
+
 function breakPipe(t: TestContext, child: ChildProcess) {
   const input = child.stdin!;
   t.mock.method(

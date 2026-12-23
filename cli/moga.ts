@@ -7,6 +7,7 @@ import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { createContext } from '../ops/context.ts';
 import { asks, host as liveHost, isLive, keepLive } from '../ops/live-sync.ts';
+import { keepWatching, watchProject } from '../ops/project-watch.ts';
 import { runAsk } from '../agent/ask-turn.ts';
 import { keepNative } from '../ops/live-owner.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
@@ -217,6 +218,9 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     asks.stop = (dir, chat) => void askerOf(dir).chats.stop(chat);
     // this computer's one copy of each project keeps who it is to its room across a restart (sync.md#reconnect)
     liveHost.keep = keepNative;
+    // what a program outside MOGA writes in any of them is found and recorded, with or without a Studio or a room
+    liveHost.watch = watchProject;
+    keepWatching(opened);
     keepLive(opened);
     // auto sync: this project and every other one opened here, unless it is live
     keepSynced(() => opened().filter((d) => !isLive(d)));

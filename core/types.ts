@@ -159,7 +159,7 @@ export type Asset = {
  * clicks: this layer is a pointer that presses the named layer; its hotspot ([0, 0] top-left, the tip of an arrow,
  * to [1, 1]) must be inside that layer's box when the layer is pressed.
  * rect layers take fill, radius, and stroke (a colour) with strokeWidth (px) for an outline: a ring is a square rect with radius half its size.
- * html layers take src (a /sites/<name>/html/... piece of a captured page: its own markup, styles and fonts), w (scales
+ * html layers take src (a /sites/<name>/html/... piece of a page an older project captured: its own markup, styles and fonts), w (scales
  * it, keeping its proportions), h (crops it) and build (seconds: from then its blocks enter one after another, each
  * rising 24 px and fading in over 0.5 s, buildGap s apart, 0.12 by default), so a page part assembles itself.
  * on: this layer is pinned to the named layer's edge or corner (a badge on an avatar): it may overlap it, but may hang

@@ -29,6 +29,7 @@ import {
   dropMove,
   dropSlip,
   edgeDraft,
+  aheadOf,
   holdMove,
   holdSlip,
   moveDraft,
@@ -37,13 +38,14 @@ import {
   type MoveTo,
   type SlipDrag,
 } from './held-timing';
-import { iconOfClip, iconOfRow, isFolder, labelOfClip, labelOfRow, lookOfRow } from './timeline-looks';
+import { clipWords, iconOfClip, iconOfRow, isFolder, labelOfClip, labelOfRow, lookOfRow } from './timeline-looks';
 import { KEY_ROW, KeyChip, keyItemsOf, KeyPopover, keyRowOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
 import { PastEndBand, WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { keyedElements, opened, pickedClip, rows, type RowEdit } from './timeline-rows';
+import './timeline-follow';
 import { ClipKeyChip, LANE, PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
 import { hasFader, TrackFader } from './timeline-track-volume';
@@ -627,7 +629,9 @@ function Clip(props: {
       return;
     }
     const target = r && !props.locked ? moveTarget(timelineComposition()) : null;
-    drag = r && target ? { ...target, element: c.element, start: c.start, fps: r.fps, version: r.version, tracks: r.layout === 'tracks' } : null;
+    // taken again before the rows have its last move: it goes on from where that one was let go (#2457)
+    const ahead = aheadOf(c.element, w);
+    drag = r && target ? { ...target, element: c.element, start: c.start, fps: r.fps, version: r.version, tracks: r.layout === 'tracks', ahead } : null;
     moments = drag ? panelMoments({ playhead: playhead(), skipClip: c.element }) : [];
   };
   const move = (e: GestureResponderEvent) => {
@@ -640,18 +644,19 @@ function Clip(props: {
     }
     if (!drag) return;
     const dx = inContent(e).pageX - x0;
-    const dy = inContent(e).pageY - y0;
-    if (!moving && Math.abs(dx) < DRAG_PX && Math.abs(dy) < DRAG_PX) return;
+    const pulled = inContent(e).pageY - y0;
+    if (!moving && Math.abs(dx) < DRAG_PX && Math.abs(pulled) < DRAG_PX) return;
     moving = true;
-    const raw = dx * props.per();
+    const dy = pulled + (drag.ahead?.to.dy ?? 0);
+    const raw = dx * props.per() + (drag.ahead?.to.by ?? 0);
     const reach = SNAP_PX * props.per();
     const head = snapNear(c.start + raw, moments, reach);
     const tail = snapNear(c.end + raw, moments, reach);
     const by =
       head !== null && (tail === null || Math.abs(head - c.start - raw) <= Math.abs(tail - c.end - raw)) ? head - c.start : tail !== null ? tail - c.end : raw;
     snapLine.set(head !== null && by === head - c.start ? head : tail !== null && by === tail - c.end ? tail : null);
-    // whole frames, never before the composition's start; a half pressed (timeline-halves.tsx) overwrites or inserts, else
-    // Ctrl/⌘ inserts, or it stops against the clip it runs into, never covering one (a gap too small for it: it stays)
+    // whole frames, never before the composition's start; Ctrl/⌘ inserts, the upper half (timeline-halves.tsx) overwrites,
+    // else it stops against the clip it runs into, never covering one (a gap too small for it: it stays)
     const to = props.trackAt(dy);
     // onto a new track: it is empty, so nothing stops it; off the magnetic main track, the gap it leaves closes
     if (to.newTrack !== undefined)
@@ -663,16 +668,14 @@ function Clip(props: {
     // with the magnetic main track on, what lands on track 1 always inserts (timeline-gaps.ts)
     const { half, insert } = landing(drag.tracks ? pressed : null, togglesOne(e.modifiers), drag.tracks && magneticOn(to.track ?? props.row));
     let at = Math.max(0, c.start + Math.round(by * drag.fps) / drag.fps);
-    if (half === 'in' && (to.track ?? props.row) === props.row && at > c.start && at < c.end) at = c.start; // back in its own stretch: stays
     if (drag.tracks && !insert && half !== 'over') {
       const others = (rows()?.rows.find((r) => r.id === (to.track ?? props.row))?.clips ?? []).filter((x) => x.element !== c.element);
       const stop = stopAtNeighbours(at, c.end - c.start, others, drag.fps);
       if (stop === null) return holdMove(drag, { by: 0, track: null, dy: 0 });
       at = stop;
     }
-    // off the magnetic main track onto another, the gap it leaves closes
-    const leaves = drag.tracks && !!to.track && to.track !== props.row && magneticOn(props.row);
-    holdMove(drag, { by: at - c.start, ...to, insert, overwrite: half === 'over' && !insert, ripple: leaves || half === 'in' });
+    // the gap it leaves closes only on the magnetic main track; elsewhere it stays, and no other track moves (#2461)
+    holdMove(drag, { by: at - c.start, ...to, insert, overwrite: half === 'over', ripple: drag.tracks && magneticOn(props.row) });
   };
   const release = () => {
     if (tooled) pressWithTool(tooled.tool, c.element, props.row, tooled.at, shiftHeld, w);
@@ -746,6 +749,8 @@ function Clip(props: {
       onResponderMove={press.move}
       onResponderRelease={press.release}
       onResponderTerminate={press.terminate}
+      accessibilityLabel={clipWords(c, props.track)}
+      accessibilityState={{ selected: picked() }}
       testID={`timeline-clip-${c.element}`}
     >
       <If

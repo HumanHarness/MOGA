@@ -12,6 +12,7 @@ import type { LibraryRow } from '../../core/library.ts';
 import type { FrameEdit } from '../../core/node-places.ts';
 import { BRANCH_OPERATIONS } from './branches.ts';
 import { CONVERT_PROJECT } from './convert-project.ts';
+import { APPLY_LOOK } from './apply-look.ts';
 import { CAPTION_OPERATIONS } from './captions.ts';
 import { TRACK_CUT_OPERATIONS } from './tsx-cut.ts';
 import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
@@ -82,6 +83,7 @@ export const TSX_OPERATIONS: Operation[] = [
   ...BRANCH_OPERATIONS,
   ...TRACK_CUT_OPERATIONS,
   ...CAPTION_OPERATIONS,
+  APPLY_LOOK,
   {
     name: 'read_tsx',
     fr: 'FR4',

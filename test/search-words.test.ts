@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { alternatives, colourWords, joinPhrases, pieces } from '../ops/search-words.ts';
+import { matching, partly } from '../ops/search-index.ts';
 
 test('a word is read as any word of its group, a run of Chinese as its words, a colour by its hue', () => {
   assert.ok(alternatives('开场').includes('片头') && alternatives('开场').includes('intro'));
@@ -14,4 +15,20 @@ test('a word is read as any word of its group, a run of Chinese as its words, a 
   assert.ok(colourWords('#0b57d0').includes('blue'));
   assert.ok(colourWords('#1b1b1f').includes('black'));
   assert.deepEqual(colourWords('12px'), []);
+});
+
+test('the index follows each change: a changed name is found by its new words only, a removed one not at all', async () => {
+  const docs = [
+    { key: 'a', fields: ['先把水烧到九十二度'] },
+    { key: 'b', fields: ['磨豆子'] },
+    { key: 'c', fields: ['opening title'] },
+  ];
+  assert.deepEqual([...(await matching('t', docs, [['水烧到']]))], ['a']);
+  const later = [{ key: 'a', fields: ['倒进滤杯'] }, docs[1]!];
+  assert.deepEqual([...(await matching('t', later, [['水烧到']]))], []);
+  assert.deepEqual([...(await matching('t', later, [['滤杯']]))], ['a']);
+  assert.deepEqual([...(await matching('t', later, [['opening']]))], []);
+  // by pinyin, and in part, from the same rows
+  assert.deepEqual([...(await matching('t', later, [['modouzi']]))], ['b']);
+  assert.deepEqual([...(await partly('t', later, [[['滤杯'], ['opening']]]))], [['a', 0.5]]);
 });

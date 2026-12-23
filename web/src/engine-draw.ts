@@ -58,6 +58,14 @@ let unplayable: Extract<PlayEvent, { moga: 'unplayable' }>[] = [];
 /** The work now (a still or a video), whose `<Html>` pages the page draws; what went wrong drawing them. */
 let work = '';
 let pageErrors: string[] = [];
+/** The files its pages name that the project does not have: it is drawn without them, and says so. */
+const missing = new Set<string>();
+const without = () => (missing.size ? { missing: [...missing].sort() } : {});
+function heard(e: PlayEvent) {
+  if (e.moga !== 'unplayable') return;
+  if (e.missing) for (const file of e.missing) missing.add(file);
+  else unplayable.push(e);
+}
 /** The page's pages, drawn for this work: by the page around this worker, or here when MOGA runs in the page itself. */
 const drawPages: DrawPages = async (pages, budget, shim) => {
   const r = hasPage()
@@ -92,7 +100,7 @@ function open(): Promise<EngineServer> {
     mediabunnyFrom(() => import('mediabunny'));
     try {
       const pages = (await pagesDrawable().catch(() => false)) ? 'canvas' : 'none';
-      return await serveEngine(undefined, (e) => e.moga === 'unplayable' && unplayable.push(e), { pages, files, wasm: await engineBuild?.load() }, drawPages);
+      return await serveEngine(undefined, heard, { pages, files, wasm: await engineBuild?.load() }, drawPages);
     } catch (e) {
       const why = (e as Error)?.message ?? String(e);
       if (/WebGPU/.test(why)) throw new Error('this browser cannot draw a TSX composition (it has no WebGPU): use Chrome or Edge, or the desktop app');
@@ -170,6 +178,7 @@ async function loaded(project: string, rel: string): Promise<{ e: EngineServer; 
   dir = project;
   unplayable = [];
   pageErrors = [];
+  missing.clear();
   work = `${project}|${rel}|${Date.now()}`;
   const src = sourceFiles(path.join(project, rel));
   const chars = sourceChars(src.files);
@@ -236,7 +245,7 @@ export function engineStills(
       drewAll(rel);
       const file = path.join(o.outDir, `f${String(frame).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
       fs.writeFileSync(file, Buffer.from(await png(a.bytes, got.width, got.height)));
-      out.push({ frame, t: (frame * meta.rate.den) / meta.rate.num, file });
+      out.push({ frame, t: (frame * meta.rate.den) / meta.rate.num, file, ...without() });
     }
     return out;
   });
@@ -342,6 +351,7 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
       rendered: film.frames,
       cached: 0,
       seconds: +((performance.now() - t0) / 1000).toFixed(1),
+      ...without(),
       ...(film.sound && { sound: soundReport(film.sound) }),
     };
   });

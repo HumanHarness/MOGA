@@ -39,7 +39,7 @@ const INSTEAD: Record<string, string> = {
   ...Object.fromEntries(
     (
       'browse list_assets list_compositions list_tokens list_motion list_packages list_styles list_notes list_examples list_references ' +
-      'missing_references list_media find_media list_codebases list_sites list_templates list_presets list_features hub_search hub_outdated used_in'
+      'missing_references list_media find_media list_codebases list_templates list_presets list_features hub_search hub_outdated used_in'
     )
       .split(' ')
       .map((n) => [n, 'search']),
