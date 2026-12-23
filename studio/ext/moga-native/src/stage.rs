@@ -1138,7 +1138,10 @@ impl Stage {
         }) else {
             return;
         };
-        let sizes = Sizes::of((frame.width, frame.height), view, self.placed, self.scale);
+        let sizes = Sizes {
+            still: self.still,
+            ..Sizes::of((frame.width, frame.height), view, self.placed, self.scale)
+        };
         lay_out(&mut frame, sizes, self.placed);
         session.painter.set_stamp(&self.stamp);
         // each time: the view, a tune or what is hidden may have changed the pages since
