@@ -26,7 +26,7 @@ const KEPT = 50;
 const mine = perScope(() => ({ going: null as Promise<unknown> | null, own: [] as string[] }));
 
 /** Writes an edit, once this window's earlier ones were answered (at once when none is on its way). */
-export function writeOnRows<N extends Based>(name: N, input: RpcInput<N>, w: Win = here()): Promise<RpcResults[N]> {
+export function writeOnRows<N extends Based>(name: N, input: RpcInput<N> & object, w: Win = here()): Promise<RpcResults[N]> {
   const m = mine(w);
   const at = base.of(w)();
   const current = stillInProject(w);
