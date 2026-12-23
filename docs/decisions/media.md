@@ -569,7 +569,8 @@ alone: en 11.8 % against 10.5 % WER, zh 12.7 % against 11.7 % CER, ja 8.8 % agai
 numbers as written, so not comparable with #1860's figures). The sentences were first brought to one peak level: 29 of
 the 40 English recordings peak under −30 dBFS, the VAD scores them 0, and as recorded 75.9 % of the English was wrong
 (#2444). `scripts/bench-speech.ts` measures speed on a machine, the desktop's operation or the web version in a
-Playwright browser; the team's machines are yet to be measured with it. Playwright's own Firefox 162 and WebKit 27.2
+Playwright browser. The Mac mini and the Dell G15 are yet to be measured with it (both were busy with other work when
+tried) and the MacBook Air was not available. Playwright's own Firefox 162 and WebKit 27.2
 have no WebGPU adapter, so the web version does not start in them: Safari and Firefox are measured in their releases.
 
 <a id="captions"></a>
