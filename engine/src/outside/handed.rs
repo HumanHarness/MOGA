@@ -204,6 +204,19 @@ impl Handed {
         }
     }
 
+    /// Whether a picture of the page `key` is held, of whatever frame.
+    pub fn has(&self, key: &str) -> bool {
+        self.held.contains_key(key)
+    }
+
+    /// Every page is owed again, and shows what it has until then: the host learned more of the pages' files than it
+    /// knew when these pictures were asked for, and nothing says they are of those.
+    pub fn owe_all(&mut self) {
+        for held in self.held.values_mut() {
+            held.frame = -1;
+        }
+    }
+
     /// The folder hash of the page `src`, for a page whose frames may be kept.
     pub fn folder_of(&self, src: &str) -> Option<u128> {
         super::kept(src)

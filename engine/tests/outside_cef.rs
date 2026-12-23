@@ -671,6 +671,35 @@ fn a_page_slower_than_the_film_still_moves() {
     assert!(shown.is_sorted(), "{shown:?}");
 }
 
+/// A page that has drawn nothing yet sends nothing: its picture is empty, and shown it is a flash.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_sends_nothing_until_it_has_drawn() {
+    let mut server = Server::new("empty");
+    // page.html is opaque; asked for under a key, then another (a placement that comes), each new to the server
+    for n in 0..3 {
+        let page = [placed("page.html", n, 3, &[])];
+        let mut asks = 0;
+        loop {
+            // no time to draw in: the page loads, and goes on, between the answers
+            let (json, bytes) = server.ask(1, &page);
+            assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+            let sent = json["pages"].as_array().unwrap();
+            assert_eq!(sent.is_empty(), bytes.is_empty(), "{json}");
+            assert!(
+                bytes.chunks_exact(4).all(|p| p[3] == 255),
+                "placement {n} was sent empty after {asks} asks"
+            );
+            if sent.first().is_some_and(|p| p["frame"] == 3) {
+                break;
+            }
+            asks += 1;
+            assert!(asks < 5000, "placement {n} never drew");
+        }
+        assert!(n > 0 || asks > 0, "a page that takes no ask to load");
+    }
+}
+
 /// Frames kept (`--page-cache`, engine/src/outside/cache.rs): a second export of the same film draws no page and gives
 /// the same bytes; the page's files edited, it draws them all again.
 #[test]

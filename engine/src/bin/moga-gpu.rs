@@ -1490,7 +1490,8 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     }
     struct Page {
         pixels: Pixels,
-        sent: bool,
+        /// a picture came into `pixels` in this ask
+        moved: bool,
     }
     use moga_gpu::outside::cef::Cef;
     let base = project.to_owned();
@@ -1573,15 +1574,17 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                     w.key.clone(),
                     Page {
                         pixels: Pixels::new(size.0, size.1),
-                        sent: false,
+                        moved: false,
                     },
                 );
             }
         }
 
         for w in &ask.pages {
-            let target = Target::Pixels(held[&w.key].pixels.clone());
-            let _ = cef.frame(&page_request(w), &target);
+            let page = held.get_mut(&w.key).unwrap();
+            let target = Target::Pixels(page.pixels.clone());
+            // a picture that landed since the last ask is told of here, once: it is sent back below with those of the pump
+            page.moved = matches!(cef.frame(&page_request(w), &target), Ok(Got::Behind));
         }
         cef.pump(std::time::Duration::from_secs_f64(
             ask.budget.max(0.0) / 1000.0,
@@ -1594,16 +1597,14 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             let got = cef.frame(&page_request(w), &target);
             let changed = match &got {
                 Ok(Got::Fresh | Got::Behind) => true,
-                Ok(Got::Stale) => false,
+                Ok(Got::Stale) => page.moved,
                 Err(e) => {
                     errors.push(serde_json::json!({ "key": w.key, "error": e }));
                     false
                 }
             };
-            if !changed && page.sent {
-                continue;
-            }
-            if !changed && got.is_err() {
+            // nothing new, or nothing at all yet: a picture never drawn is empty, and would show over the page's last one
+            if !changed {
                 continue;
             }
             let began = std::time::Instant::now();
@@ -1619,7 +1620,6 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                 "offset": offset,
                 "len": bytes.len() - offset,
             }));
-            page.sent = true;
         }
         cef.end_frame();
         put(

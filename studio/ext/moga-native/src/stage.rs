@@ -43,7 +43,7 @@
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -308,8 +308,39 @@ impl Loader {
                 // the stamp of those files told last
                 let mut stamped = String::new();
                 let mut project = None;
+                // the load whose pages' folders were still being hashed when it was drawn, and when to ask again
+                let mut late: Option<(u64, Duration)> = None;
                 // ends once the stage lets its loader go
-                while let Ok(first) = asked.recv() {
+                loop {
+                    let first = match late {
+                        None => match asked.recv() {
+                            Ok(first) => first,
+                            Err(_) => return,
+                        },
+                        Some((seq, wait)) => match asked.recv_timeout(wait) {
+                            Ok(first) => first,
+                            Err(RecvTimeoutError::Disconnected) => return,
+                            Err(RecvTimeoutError::Timeout) => {
+                                let Some(origin) = &project else {
+                                    late = None;
+                                    continue;
+                                };
+                                let now = stamp(origin, named.as_deref(), &plan);
+                                late = now.late.then(|| (seq, (wait * 2).min(FOLDERS_MOST)));
+                                if now.stamp != stamped {
+                                    stamped = now.stamp;
+                                    let told = Fetched::Stamp(stamped.clone(), now.folders);
+                                    if answer.send((seq, told)).is_err() {
+                                        return;
+                                    }
+                                    if let Some(waker) = &waker {
+                                        waker.wake();
+                                    }
+                                }
+                                continue;
+                            }
+                        },
+                    };
                     // of those waiting, the newest load and the newest tune after it: a tune before a load is of
                     // what that load replaces
                     let (mut load, mut tune) = (None, None);
@@ -358,7 +389,7 @@ impl Loader {
                                             .as_deref()
                                             .map(|o| stamp(o, named.as_deref(), &plan))
                                             .unwrap_or_default();
-                                        let same = now.0 == stamped;
+                                        let same = now.stamp == stamped;
                                         stamp_now = Some(now);
                                         same
                                     };
@@ -382,10 +413,11 @@ impl Loader {
                         };
                         // the stamp of the files it names, before it is drawn: frames are kept under the stamp
                         if let Some(origin) = &origin {
-                            let (next, folders) =
+                            let now =
                                 stamp_now.unwrap_or_else(|| stamp(origin, named.as_deref(), &plan));
-                            stamped = next;
-                            answered.push(Fetched::Stamp(stamped.clone(), folders));
+                            late = now.late.then_some((load_seq, FOLDERS_AGAIN));
+                            stamped = now.stamp;
+                            answered.push(Fetched::Stamp(stamped.clone(), now.folders));
                         }
                         answered.push(drawn);
                     }
@@ -425,17 +457,31 @@ fn fetch(url: &str) -> Result<String, String> {
         .map_err(|e| format!("engine source: {e}"))
 }
 
+/// How long after a load whose pages' folders were still being hashed the server is asked for them again: twice as long
+/// each time, up to [`FOLDERS_MOST`]. The server goes on with the hash meanwhile, and answers once it has it.
+// sched: exempt waits between asks, not a resource held here
+const FOLDERS_AGAIN: Duration = Duration::from_secs(1);
+// sched: exempt the same
+const FOLDERS_MOST: Duration = Duration::from_secs(8);
+
+/// The project's files as [`stamp`] found them.
+#[derive(Default)]
+struct Stamped {
+    stamp: String,
+    /// the hash of each page's folder, by the page's src
+    folders: HashMap<String, u128>,
+    /// a folder was still being hashed: it has a hash later
+    late: bool,
+}
+
 /// The server's stamp for the project's files (`/api/baked-stamp`), of media only those `named` (every one with None):
 /// a clip the composition does not use, added or replaced, leaves its frames kept. Empty when the server does not
 /// answer, so frames are kept under the source alone.
 ///
 /// A page whose folder has no hash in time is named as missing and left out of the folders, so what shows it is drawn
-/// and not kept ([`crate::pages::Delivery::complete`]), and the rest of the composition is kept as ever.
-fn stamp(
-    origin: &str,
-    named: Option<&[String]>,
-    plan: &crate::pages::Plan,
-) -> (String, HashMap<String, u128>) {
+/// and not kept ([`crate::pages::Delivery::complete`]), and the rest of the composition is kept as ever. The loader asks
+/// again until it has one.
+fn stamp(origin: &str, named: Option<&[String]>, plan: &crate::pages::Plan) -> Stamped {
     let url = format!("{origin}/api/baked-stamp");
     let mut stamp = match named {
         Some(files) => ureq::post(url).send_json(json!({ "files": files })),
@@ -446,6 +492,7 @@ fn stamp(
     .and_then(|j| j["stamp"].as_str().map(str::to_owned))
     .unwrap_or_default();
     let mut folders = HashMap::new();
+    let mut late = false;
     let until = Instant::now() + crate::pages::FOLDERS_LIMIT;
     if !stamp.is_empty() {
         for src in plan.sources() {
@@ -456,11 +503,18 @@ fn stamp(
                     folders.insert(src.clone(), hash);
                     stamp.push_str(&format!("-{hash:032x}"));
                 }
-                Folder::None | Folder::Later => stamp.push_str(&format!("-missing:{src}")),
+                missing @ (Folder::None | Folder::Later) => {
+                    late |= missing == Folder::Later;
+                    stamp.push_str(&format!("-missing:{src}"));
+                }
             }
         }
     }
-    (stamp, folders)
+    Stamped {
+        stamp,
+        folders,
+        late,
+    }
 }
 
 /// Fills in a row that keep nothing (a clip that never comes, a frame that never draws whole, no room) before a resting
@@ -1169,7 +1223,14 @@ impl Stage {
                 }
                 Fetched::Stamp(stamp, folders) => {
                     if self.page_versions != folders {
-                        self.cancel_pages();
+                        // hashes that came late, with none known before changed: what is shown stays until its
+                        // pages have come again, named
+                        let more = (self.page_versions.iter())
+                            .all(|(src, hash)| folders.get(src) == Some(hash));
+                        match &self.shown {
+                            Some(shown) if more => shown.session.handed.borrow_mut().owe_all(),
+                            _ => self.cancel_pages(),
+                        }
                         self.page_versions = folders;
                         if let Some(pages) = &mut self.pages {
                             pages.bind(&self.page_versions);
@@ -2270,8 +2331,14 @@ impl GpuRenderer for Stage {
                         ticker.at(due);
                     }
                 } else {
-                    // One layout per turn; no queue of future captures in front of a live ask.
-                    if !held(cache, f)
+                    // One layout per turn; no queue of future captures in front of a live ask. A frame let go from
+                    // memory is looked for on disk first: its pages would be drawn again for nothing.
+                    let there = if held(cache, f) {
+                        Some(true)
+                    } else {
+                        cache.on_disk(place_of(f, (width, height), placed, seen), size)
+                    };
+                    if there == Some(false)
                         && let Ok(mut drawn) = session.frame_at(At {
                             frame: f,
                             rate: *rate,
@@ -2289,7 +2356,7 @@ impl GpuRenderer for Stage {
                             }
                         }
                     }
-                    if pages.idle_ready() {
+                    if there.is_some() && pages.idle_ready() {
                         pages.advance();
                         if let Some(waker) = &self.waker {
                             waker.wake();

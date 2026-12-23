@@ -34,3 +34,12 @@ and `RetryBrowser` attempts to initialize CEF twice in one process.
   interruption, resumption and close. `WrongEpoch` accepts an old reply and
   `OnePage` accepts partial evidence. The model checks admission and cleanup.
   It abstracts transport, actual pixels, memory sizes and rendering time.
+- `LateHash` follows a page whose folder is still being hashed as its
+  composition loads, with its files changing at any moment. A frame is kept
+  only under the files it was drawn from, and is kept once the hash has come
+  and the files stand still. `Trusted` keeps a frame under the name it was
+  asked for without looking at what the page server read; `Forgotten` never
+  asks for the hash again. How long the hash takes is outside this model.
+
+The seeded test in `studio/ext/moga-native/src/pages.rs` plays, stops, seeks
+and edits against a page server that answers whole, late, in part or never.

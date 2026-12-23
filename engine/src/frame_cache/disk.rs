@@ -944,6 +944,26 @@ impl Disk {
         }
     }
 
+    /// Whether the frame kept under `key` is on disk, found out by the reader: None while it looks.
+    pub fn there(
+        &mut self,
+        key: u128,
+        edit: u128,
+        size: (u32, u32, wgpu::TextureFormat),
+    ) -> Option<bool> {
+        let file = name(key, &self.stamp, size.0, size.1, size.2);
+        // one on its way there counts: its write is not drawn again to be sure of it
+        if self.confirmed(key, size) || self.writing.contains(&file) {
+            return Some(true);
+        }
+        // one looked for and not found stays asked for, and is not looked for again
+        let looked = self.asked.contains(&file);
+        if !looked {
+            self.ask(key, None, edit, size, None, None);
+        }
+        (looked && !self.active.contains_key(&file)).then_some(false)
+    }
+
     pub fn confirmed(&self, key: u128, size: (u32, u32, wgpu::TextureFormat)) -> bool {
         self.written
             .contains(&name(key, &self.stamp, size.0, size.1, size.2))

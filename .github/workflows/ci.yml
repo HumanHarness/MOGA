@@ -469,7 +469,7 @@ jobs:
       # some of them draw, on lavapipe; it goes after them, so that the browser below draws as it did without it
       - name: Test native stage playback, cleanup and memory given back
         run: |
-          cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib stage:: -- --test-threads=1
+          cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib -- stage:: pages:: --test-threads=1
           sudo rm /usr/share/vulkan/icd.d/lvp_icd*.json
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"

@@ -1311,4 +1311,300 @@ mod tests {
         }
         assert_eq!(ledger.used(), 0);
     }
+
+    /// A page server the test answers for: what was asked of it, and where its answers go.
+    struct Server {
+        asked: Receiver<(String, Demand, u64)>,
+        answer: Sender<(Demand, Answer)>,
+    }
+
+    fn served() -> (Pages, Server) {
+        let mut pages = Pages::new(None).unwrap();
+        let (asks, asked) = channel();
+        let (answer, answers) = channel();
+        pages.asks = asks;
+        pages.answers = answers;
+        pages.bind(&std::iter::once(("media/a.html".to_owned(), 42)).collect());
+        (pages, Server { asked, answer })
+    }
+
+    impl Server {
+        /// Answers the ask that is out: `at(i)` is what page `i` gives, Some(exact) for a picture and None for a
+        /// failure.
+        fn give(&self, demand: Demand, at: impl Fn(usize) -> Option<bool>) {
+            let (mut pages, mut errors) = (vec![], vec![]);
+            for (i, w) in demand.wanted.iter().enumerate() {
+                let Some(exact) = at(i) else {
+                    errors.push((w.key.clone(), "threw".to_owned()));
+                    continue;
+                };
+                pages.push(Page {
+                    version: exact.then(|| w.names.first().cloned()).flatten(),
+                    key: w.key.clone(),
+                    frame: if exact { w.frame } else { -1 },
+                    width: w.width,
+                    height: w.height,
+                    rgba: vec![0; (w.width * w.height * 4) as usize],
+                });
+            }
+            self.answer
+                .send((demand, Answer::Drawn { pages, errors }))
+                .unwrap();
+        }
+    }
+
+    /// The layout of film frame `film`: `n` placements of one page, each at a time of its own.
+    fn layout(film: i64, n: i64) -> Vec<Wanted> {
+        (0..n)
+            .map(|i| {
+                let frame = film + 7 * i;
+                serde_json::from_value(json!({
+                    "key":format!("media/a.html#{i}"),"src":"media/a.html","t":frame as f64/30.0,
+                    "fps":30,"frame":frame,"css":[1,1],"width":1,"height":1,"scale":1,
+                    "duration":99,"params":[],"owed":true,"state":{"i":i}
+                }))
+                .unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_failed_page_leaves_the_others_shown_and_is_not_asked_again() {
+        let (mut pages, server) = served();
+        let two = layout(90, 2);
+        pages.follow(90, false);
+        pages.want("o", two.clone(), 90, false, false, true);
+        let (_, demand, _) = server.asked.try_recv().unwrap();
+        server.give(demand, |i| (i == 0).then_some(true));
+        let mut events = vec![];
+        pages.take(false, &mut events);
+        assert_eq!(events.len(), 1, "said once: {events:?}");
+        assert_eq!(events[0].1["src"], "media/a.html");
+        pages.follow(90, false);
+        assert!(pages.arrived(90), "the good page is shown");
+        let mut handed = Handed::default();
+        assert!(!pages.install(&mut handed, 90, &two, false), "nor kept");
+        assert!(handed.has("media/a.html#0") && !handed.has("media/a.html#1"));
+        // asked again it would only fail again, and be said again
+        pages.want("o", two.clone(), 90, false, false, true);
+        assert!(server.asked.try_recv().is_err());
+        // the files changed, or the composition loaded again: it may draw now
+        pages.reset();
+        pages.follow(90, false);
+        pages.want("o", two, 90, false, false, true);
+        assert!(server.asked.try_recv().is_ok());
+    }
+
+    #[test]
+    fn a_late_picture_is_shown_until_a_newer_one_and_never_kept() {
+        let (mut pages, server) = served();
+        let mut handed = Handed::default();
+        pages.follow(90, true);
+        pages.want("o", layout(90, 2), 90, true, false, true);
+        let (_, demand, _) = server.asked.try_recv().unwrap();
+        // one page is there, the other a picture behind, and by now the film is a frame on
+        server.give(demand, |i| Some(i == 0));
+        pages.take(true, &mut vec![]);
+        pages.follow(91, true);
+        assert!(pages.arrived(91));
+        assert!(!pages.install(&mut handed, 91, &layout(91, 2), false));
+        assert!(handed.has("media/a.html#0") && handed.has("media/a.html#1"));
+        assert!(!pages.arrived(91), "shown once");
+        // one of a frame before what is shown is not shown over it
+        pages.want("o", layout(93, 2), 93, true, false, true);
+        let (_, demand, _) = server.asked.try_recv().unwrap();
+        pages.newest = 94;
+        server.give(demand, |_| Some(false));
+        pages.take(true, &mut vec![]);
+        pages.follow(95, true);
+        assert!(!pages.arrived(95));
+    }
+
+    #[test]
+    fn a_page_server_that_does_not_answer_is_left_alone_longer_each_time_then_given_up() {
+        let mut late = 0;
+        for rest in RETRIES {
+            let got = again(Answer::Late("lost".into(), Duration::ZERO), &mut late);
+            assert!(matches!(got, Answer::Late(_, r) if r == rest));
+        }
+        // one that answers in between starts the count over
+        let mut midway = 2;
+        again(Answer::Waiting, &mut midway);
+        assert_eq!(midway, 0);
+        let got = again(Answer::Late("lost".into(), Duration::ZERO), &mut late);
+        assert!(matches!(got, Answer::Failed(_)));
+
+        let (mut pages, server) = served();
+        let rest = Duration::from_millis(30);
+        for got in [
+            Answer::Late("lost".into(), rest),
+            Answer::Failed("lost".into()),
+        ] {
+            pages.want("o", layout(90, 1), 90, false, false, true);
+            let (_, demand, _) = server.asked.try_recv().unwrap();
+            let gives_up = matches!(got, Answer::Failed(_));
+            server.answer.send((demand, got)).unwrap();
+            pages.take(false, &mut vec![]);
+            assert!(!pages.available());
+            std::thread::sleep(rest);
+            assert_eq!(pages.available(), !gives_up);
+        }
+        pages.reset();
+        assert!(pages.available());
+        // a still frame whose page never comes is asked for a number of times, not for ever
+        let mut asks = 0;
+        for _ in 0..STILL_TRIES + 5 {
+            pages.want("o", layout(90, 1), 90, false, false, true);
+            if let Ok((_, demand, _)) = server.asked.try_recv() {
+                asks += 1;
+                server.give(demand, |_| Some(false));
+                pages.take(false, &mut vec![]);
+                pages.follow(90, false);
+                pages.install(&mut Handed::default(), 90, &layout(90, 1), false);
+            }
+        }
+        assert_eq!(asks, STILL_TRIES);
+    }
+
+    #[test]
+    fn what_a_page_held_is_given_back_once_the_playhead_leaves_it() {
+        let ledger = Ledger::shared();
+        let before = ledger.used();
+        let (mut pages, server) = served();
+        for playing in [false, true] {
+            pages.follow(90, playing);
+            pages.want("o", layout(90, 2), 90, playing, false, true);
+            assert_eq!(ledger.used() - before, 16);
+            let (_, demand, _) = server.asked.try_recv().unwrap();
+            server.give(demand, |_| Some(true));
+            pages.take(playing, &mut vec![]);
+            pages.follow(90, playing);
+            assert!(pages.install(&mut Handed::default(), 90, &layout(90, 2), false));
+            // the frame shown is not asked for again
+            assert_eq!(ledger.used() - before, 16);
+            pages.follow(120, playing);
+            assert_eq!(ledger.used(), before, "playing {playing}");
+        }
+    }
+
+    /// Any order of playing, stopping, seeking, edits, pages that come, come late or fail, and answers that never come:
+    /// a film frame counts as whole only with every page of it, at its own time, asked for since the last edit; one a
+    /// page failed at is not asked for again while it plays on; and nothing is held once the pages are let go.
+    /// formal/page-cache/Sequence.tla models the same.
+    #[test]
+    fn random_playing_seeking_and_answers_never_take_a_frame_that_is_not_whole() {
+        let ledger = Ledger::shared();
+        let before = ledger.used();
+        const ENDS: i64 = 40;
+        let (mut wholes, mut lates, mut fails, mut drops) = (0, 0, 0, 0);
+        for seed in 0..400u64 {
+            let mut s = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+            let mut r = |n: u64| {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                (s >> 20) % n
+            };
+            let (mut pages, server) = served();
+            let plan = run_of(5..30);
+            let mut out: Option<Demand> = None;
+            let (mut film, mut playing, mut edit) = (0i64, false, 0u64);
+            // by film frame and edit: the last answer to it had every page
+            let mut came: HashMap<(i64, u64), bool> = HashMap::new();
+            let mut failed: HashSet<i64> = HashSet::new();
+            for step in 0..200 {
+                match r(12) {
+                    0 => {
+                        film = r(ENDS as u64) as i64;
+                        failed.clear();
+                        // a jump, as the stage makes it
+                        pages.cancel();
+                    }
+                    1 => {
+                        playing = !playing;
+                        failed.clear();
+                    }
+                    2 => {
+                        edit += 1;
+                        failed.clear();
+                        pages.bind(&std::iter::once(("media/a.html".to_owned(), 42)).collect());
+                    }
+                    3..=7 => {
+                        if let Some(d) = out.take() {
+                            let fate = r(8);
+                            let (at, of) = (d.film, d.generation == pages.generation);
+                            if of {
+                                came.insert((at, edit), fate > 2);
+                            } else {
+                                drops += 1;
+                            }
+                            match fate {
+                                0 => {
+                                    fails += 1;
+                                    if of && playing && at > film {
+                                        failed.insert(at);
+                                    }
+                                    server.give(d, |i| (i == 0).then_some(true));
+                                }
+                                1 => {
+                                    lates += 1;
+                                    server.give(d, |i| Some(i == 0));
+                                }
+                                2 => server.answer.send((d, Answer::Waiting)).unwrap(),
+                                _ => server.give(d, |_| Some(true)),
+                            }
+                        }
+                    }
+                    _ if playing => {
+                        film += 1;
+                        if film >= ENDS {
+                            film = 0;
+                            failed.clear();
+                        }
+                    }
+                    _ => {}
+                }
+                // one draw of the stage
+                pages.take(playing, &mut vec![]);
+                pages.follow(film, playing);
+                let on = plan.includes(film);
+                let shown = layout(film, 2);
+                if on && pages.install(&mut Handed::default(), film, &shown, false) {
+                    wholes += 1;
+                    assert_eq!(
+                        came.get(&(film, edit)),
+                        Some(&true),
+                        "seed {seed} step {step}: film {film} taken for whole"
+                    );
+                }
+                if pages.available() {
+                    let ask = if playing {
+                        pages.upcoming(&plan, ENDS, true, |_| false)
+                    } else {
+                        on.then_some(film)
+                    };
+                    if let Some(f) = ask {
+                        assert!(plan.includes(f) && f >= film, "seed {seed} step {step}");
+                        assert!(
+                            !(playing && f > film && failed.contains(&f)),
+                            "seed {seed} step {step}: {f} asked again after it failed"
+                        );
+                        pages.want("o", layout(f, 2), f, playing, false, true);
+                    }
+                }
+                if let Ok((_, demand, _)) = server.asked.try_recv() {
+                    assert!(out.is_none(), "seed {seed} step {step}: two asks out");
+                    out = Some(demand);
+                }
+            }
+            drop(out);
+            pages.cancel();
+            pages.take(false, &mut vec![]);
+            assert_eq!(ledger.used(), before, "seed {seed}");
+        }
+        assert!(
+            wholes > 1000 && lates > 500 && fails > 500 && drops > 100,
+            "{wholes} {lates} {fails} {drops}"
+        );
+    }
 }

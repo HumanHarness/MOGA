@@ -502,6 +502,26 @@ impl FrameCache {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    /// Whether the disk tier has the frame at `place`, at the view's `size`: None until it has been looked for, by the
+    /// reader, which wakes a paused view with its answer. A host that fills frames asks first, so one kept before and
+    /// gone from memory since is not drawn again.
+    pub fn on_disk(
+        &mut self,
+        place: Place,
+        size: (u32, u32, wgpu::TextureFormat),
+    ) -> Option<bool> {
+        let key = self.place_key(place);
+        let edit = self.edit;
+        match &mut self.disk {
+            Some(d) if disk::Disk::takes(size.2) => {
+                d.ledger = self.ledger.clone();
+                d.there(key, edit, size)
+            }
+            _ => Some(false),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     /// Whether frames asked for ([`FrameCache::want`]) are still being read from disk: a host that rests draws again
     /// once they are in, rather than draw (or fill) a frame the disk holds.
     pub fn reading_back(&self) -> bool {
@@ -1643,6 +1663,53 @@ mod tests {
             at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN),
             (true, drawn)
         );
+    }
+
+    /// A host filling frames asks the disk first, and a frame it has is not drawn again; one it lacks is.
+    #[test]
+    fn a_frame_to_fill_is_looked_for_on_disk_once() {
+        let store = Arc::new(TestStore::default());
+        let mut gpu = renderer();
+        let format = gpu.target(16, 8).format();
+        let size = (16, 8, format);
+        let mut painter = crate::Painter::new(false);
+        let red = frame("#ff0000", None);
+        at_place(&mut with_disk(&store), &mut gpu, &mut painter, &red, SEVEN);
+        let eight = Place { at: 8, film: 8 };
+        // the project opened again: neither is in memory
+        let mut cache = with_disk(&store);
+        let find = |cache: &mut FrameCache, gpu: &Renderer, place| {
+            for _ in 0..500 {
+                if let Some(there) = cache.on_disk(place, size) {
+                    return there;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                cache.tend(gpu);
+            }
+            panic!("no answer from the disk");
+        };
+        assert!(find(&mut cache, &gpu, SEVEN));
+        assert!(!find(&mut cache, &gpu, eight));
+        let looks = |cache: &FrameCache| {
+            let disk = cache.stats().disk;
+            (disk.verified, disk.missed)
+        };
+        assert_eq!(looks(&cache), (1, 1));
+        assert_eq!(cache.on_disk(SEVEN, size), Some(true));
+        assert_eq!(cache.on_disk(eight, size), Some(false));
+        assert!(!cache.reading_back());
+        // looked at, not taken into memory: it is still read to be shown
+        assert!(!cache.holds_place(SEVEN));
+        read_back(&mut cache, &gpu, SEVEN, format);
+        assert!(cache.holds_place(SEVEN));
+        // the one it lacked is drawn, and counts from then on, on its way there or arrived
+        at_place(&mut cache, &mut gpu, &mut painter, &red, eight);
+        cache.clear();
+        assert_eq!(cache.on_disk(eight, size), Some(true));
+        assert_eq!(looks(&cache), (1, 1));
+        // of other files, nothing is known
+        cache.keep_on_disk(store, "stamp-b");
+        assert!(!find(&mut cache, &gpu, SEVEN));
     }
 
     #[test]
