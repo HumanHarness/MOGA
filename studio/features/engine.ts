@@ -25,7 +25,7 @@ import part10 from '../engine/engine-10.tar.gz?url';
 import part11 from '../engine/engine-11.tar.gz?url';
 import sizeUrl from '../engine/engine-size.txt?url';
 import { note } from '../log';
-import { parseServe, sameServe, serves } from '../../core/serve-info.ts';
+import { parseServe, sameServe, serves, type ServeInfo } from '../../core/serve-info.ts';
 import { server, SERVED, WEB } from '../api';
 import { VERSION } from './changelog';
 import { engineReady, inApp } from '../in-app';
@@ -172,13 +172,20 @@ async function startServe(dir: string): Promise<{ url: string; started: boolean 
 /** The serve that runs in this person's MOGA home, by the file it wrote and its own answer; `usable`: no older than the
  * app. Null when none answers. */
 async function running(): Promise<{ url: string; usable: boolean } | null> {
+  let info: ServeInfo | null;
   try {
-    const info = parseServe(await readFile(join(homedir(), '.moga', 'serve.json'), 'utf8'));
-    if (!info) return null;
+    info = parseServe(await readFile(join(homedir(), '.moga', 'serve', 'serve.json'), 'utf8'));
+  } catch (e) {
+    // no file: no serve runs here
+    if ((e as { code?: string }).code !== 'ENOENT') note('error', 'studio.engine.unread', { msg: (e as Error).message });
+    return null;
+  }
+  if (!info) return null;
+  try {
     const said = parseServe(await (await fetch(`${info.url}/api/serve`)).text());
     return said && sameServe(said, info) ? { url: said.url, usable: serves(said, VERSION) } : null;
   } catch {
-    // no serve ever ran here, or the one that wrote the file is gone
+    // the one that wrote the file is gone
     return null;
   }
 }
@@ -199,7 +206,12 @@ async function stay(url: string) {
   staying = '';
   note('warn', 'studio.engine.lost', { data: { url } });
   await new Promise((r) => setTimeout(r, 500));
-  void ensureEngine();
+  if (await ensureEngine()) return;
+  // the app could start none itself (a build from source): one that comes up beside it is used
+  while (engineState() !== 'running') {
+    await new Promise((r) => setTimeout(r, 2000));
+    await lookAgain();
+  }
 }
 
 /** The app works on the serve at `url` from now on. */

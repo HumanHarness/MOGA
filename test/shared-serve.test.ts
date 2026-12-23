@@ -17,7 +17,7 @@ const CLI = path.resolve(import.meta.dirname, '../cli/moga.ts');
 const HOME = process.env.MOGA_HOME!;
 const run = promisify(execFile);
 const moga = async (...args: string[]) => (await run(process.execPath, [CLI, ...args], { cwd: os.tmpdir() })).stdout;
-const written = () => parseServe(fs.readFileSync(path.join(HOME, 'serve.json'), 'utf8'))!;
+const written = () => parseServe(fs.readFileSync(path.join(HOME, 'serve', 'serve.json'), 'utf8'))!;
 const alive = (pid: number) => {
   try {
     return process.kill(pid, 0);
@@ -36,7 +36,7 @@ const hold = (url: string) =>
   }).then((req) => (req.on('error', () => {}), req));
 
 after(() => {
-  if (fs.existsSync(path.join(HOME, 'serve.json'))) process.kill(written().pid);
+  if (fs.existsSync(path.join(HOME, 'serve', 'serve.json'))) process.kill(written().pid);
 });
 
 test('programs that want a serve at once share one, which outlives them and is replaced when it dies', async () => {
@@ -47,7 +47,7 @@ test('programs that want a serve at once share one, which outlives them and is r
   assert.ok(alive(first.pid));
   assert.equal(takeServe(), null);
   // those that found it left its log alone
-  assert.match(fs.readFileSync(path.join(HOME, 'serve.log'), 'utf8'), /^MOGA → .*\n$/);
+  assert.match(fs.readFileSync(path.join(HOME, 'serve', 'serve.log'), 'utf8'), /^MOGA → .*\n$/);
 
   // a second `moga serve` on a project opens it in the one that runs, and ends
   const { dir, id } = newProject('Second');
@@ -64,7 +64,7 @@ test('programs that want a serve at once share one, which outlives them and is r
   const app = await hold(`${second.url}/api/serve/app`);
   app.destroy();
   await until('the serve leaves with the app', () => !alive(second.pid));
-  assert.equal(fs.existsSync(path.join(HOME, 'serve.json')), false);
+  assert.equal(fs.existsSync(path.join(HOME, 'serve', 'serve.json')), false);
   const free = takeServe();
   assert.ok(free);
   free.release();

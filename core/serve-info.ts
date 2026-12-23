@@ -1,4 +1,4 @@
-// What the one `moga serve` of a MOGA home writes about itself (<home>/serve.json) and says when it is asked
+// What the one `moga serve` of a MOGA home writes about itself (<home>/serve/serve.json) and says when it is asked
 // (GET /api/serve), read alike by the CLI (ops/shared-serve.ts) and the desktop app (studio/features/engine.ts).
 // Decision: docs/decisions/shared-serve.md#life.
 

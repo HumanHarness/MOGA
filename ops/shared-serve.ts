@@ -1,6 +1,6 @@
 // One `moga serve` for a MOGA home: how it is held, found and started (docs/decisions/shared-serve.md#life).
-// The serve holds <home>/serve.lock for as long as its process lives, a lock the system releases however the process
-// ends, and only the holder writes <home>/serve.json beside it. A program that wants a serve reads that file and asks
+// The serve holds <home>/serve/serve.lock for as long as its process lives, a lock the system releases however the process
+// ends, and only the holder writes <home>/serve/serve.json beside it. A program that wants a serve reads that file and asks
 // the address in it. When nothing answers and the lock is free there is none, and the program starts one, which goes on
 // without it. A file left by a dead serve is known by the lock being free. Who the serve is for, and when it leaves,
 // is server/shared-serve.ts's.
@@ -14,8 +14,10 @@ import { home } from './home.ts';
 import { holdFile } from './process-lock.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
-const infoFile = () => path.join(home(), 'serve.json');
-const logFile = () => path.join(home(), 'serve.log');
+// a folder of its own, since the desktop app may read all of it: beside it lie what it may not, the Hub's session among them
+const file = (name: string) => path.join(home(), 'serve', name);
+const infoFile = () => file('serve.json');
+const logFile = () => file('serve.log');
 /** How long a serve that lives is waited for before the caller is told that it does not answer. */
 const ANSWER_MS = 60_000;
 
@@ -23,7 +25,7 @@ export type Held = { publish(info: ServeInfo): void; release(): void };
 
 /** Takes the home's serve for this process, or answers null when another process has it. */
 export function takeServe(): Held | null {
-  const free = holdFile(path.join(home(), 'serve.lock'));
+  const free = holdFile(file('serve.lock'));
   return (
     free && {
       publish: (info) => writeFileAtomic(infoFile(), JSON.stringify(info, null, 2) + '\n', { mode: 0o600 }),
@@ -136,7 +138,7 @@ async function startAlone(args: string[]): Promise<number> {
   return Number(stdout);
 }
 
-/** Has this process, a serve that a program started, keep what it prints in <home>/serve.log: nobody else hears it. Only
+/** Has this process, a serve that a program started, keep what it prints in <home>/serve/serve.log: nobody else hears it. Only
  * the serve that holds the home writes there, so one that found another running leaves its log alone. */
 export function keepLog(): void {
   const log = fs.openSync(logFile(), 'w');

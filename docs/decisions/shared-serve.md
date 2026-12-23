@@ -91,8 +91,8 @@ seeing a change hangs on a Studio being connected or a room being joined (FR1.11
 
 Models: `formal/shared-serve/Serve.tla` (`OneServe`, `TwoServes`); `Leave.tla` for finding, starting and leaving.
 
-**One for a MOGA home.** A serve holds a lock the system releases when the process ends (`<home>/serve.lock`, as
-the broker holds its own), and writes beside it `<home>/serve.json`: its pid, when it started, where it listens,
+**One for a MOGA home.** A serve holds a lock the system releases when the process ends (`<home>/serve/serve.lock`, as
+the broker holds its own), and writes beside it `<home>/serve/serve.json`: its pid, when it started, where it listens,
 its version and the versions of the forwarding protocol it speaks. Only the holder of the lock writes that file. A
 process that wants a serve reads the file and connects; if nothing answers and the lock can be taken, there is no
 serve, and it starts one and waits for the file. Of two started at once, one takes the lock and the other leaves
@@ -715,19 +715,20 @@ In a room, a change sent before it is named reaches the other copies as made out
 **Step 3 as built** (2026-12-23, #2501): one serve for a MOGA home, found by its file and nobody's child.
 
 - **Held and found** (`ops/shared-serve.ts`): `serve.lock` is a lock of the kind live sync takes for a folder (`ops/process-lock.ts`,
-  a SQLite reservation the system drops with the process); `serve.json` is written once the serve listens. Whoever reads it asks
+  a SQLite reservation the system drops with the process); `serve.json` is written once the serve listens. They lie in a
+  folder of their own because NSH lets an app read folders, not single files, and the home also holds the Hub's session. Whoever reads it asks
   the address (`GET /api/serve`) and takes the answer only from the pid and start time the file names, so another
   program on that port is not taken for a serve. None of this knows the broker, which can use the same lock.
 - **Started**: `moga serve --background` finds the serve or starts one in a session of its own (on Windows with a hidden
   console of its own), waits until it answers, prints the address and ends. The app runs that through `moga-native`
   (`Outside`), because on Windows all that NSH's `process.spawn` starts is in a job that ends with the app.
   The serve gets no output of its starter's to hold, or whoever reads the app's would wait for the serve to end; it
-  writes `<home>/serve.log` itself once it has the lock, so those that lost it leave the log alone.
+  writes `<home>/serve/serve.log` itself once it has the lock, so those that lost it leave the log alone.
 - **A `moga serve` typed in a terminal** is the home's serve if there is none, runs in that terminal and stays until it is
   stopped: a person is using it. With one running, it opens its project there, prints the address, and ends.
 - **The app** says it is there by a stream it holds open (`GET /api/serve/app`), not by a message when it quits: the
-  stream also ends when the app is killed. The serve says something on it every 15 seconds, because macOS ends a
-  connection that has been silent for a minute. When the serve goes first, the app finds or starts the next one. An address
+  stream also ends when the app is killed. The serve says something on it every 15 seconds, because on
+  macOS the app's `fetch` gives up on an answer that has been silent for a minute (NSURLSession's default). When the serve goes first, the app finds or starts the next one. An address
   set by hand in Settings is used as it is while it answers.
 - **Leaving** (`server/shared-serve.ts`): what is unsent counts only while the room can still take it, not when the room
   refused it, is only read, or was given up after ten minutes offline ([sync.md](./sync.md#reconnect)); it is found

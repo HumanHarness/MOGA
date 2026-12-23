@@ -18,7 +18,7 @@ const PACE = {
   look: 1000,
   /** an app's requests end together, in any order: what is still open this long after is somebody else's */
   gone: 500,
-  /** how often an app's stream says something: macOS ends a connection that has been silent for a minute */
+  /** how often an app's stream says something: on macOS the app's fetch gives up on one silent for a minute */
   beat: 15_000,
 };
 
