@@ -57,7 +57,9 @@ for (const [cfg, want] of Object.entries(EXPECT)) {
   });
   fs.rmSync(meta, { recursive: true, force: true });
   const out = `${r.stdout}${r.stderr}`;
-  const broken = /Invariant (\w+) is violated/.exec(out)?.[1] ?? (out.includes('Temporal properties were violated') ? 'temporal' : /Action property \w+ is violated/.test(out) ? 'action' : undefined);
+  const broken =
+    /Invariant (\w+) is violated/.exec(out)?.[1] ??
+    (out.includes('Temporal properties were violated') ? 'temporal' : /Action property \w+ is violated/.test(out) ? 'action' : undefined);
   const passed = out.includes('Model checking completed. No error has been found.');
   if (!broken && !passed) {
     console.error(`${cfg}: TLC did not finish\n${out}`);
