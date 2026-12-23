@@ -1835,6 +1835,9 @@ impl GpuRenderer for Stage {
                     || match prims {
                         Some(prims) => {
                             gpu.draw(prims, frame.target());
+                            if let Some(why) = gpu.refused_frame() {
+                                log::error!("moga-stage: {why}");
+                            }
                             true
                         }
                         None => shelf.frames.as_mut().is_some_and(|cache| {
@@ -1934,7 +1937,7 @@ impl GpuRenderer for Stage {
                 let key = key.unwrap_or_default();
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
                 if let Some(why) = gpu.refused_frame() {
-                    // too much for one of the GPU's tables: nothing was drawn or kept, and the stage says why; it is
+                    // too much for one of the GPU's tables, or refused by the device: nothing was kept, and the stage says why; it is
                     // not a frame that found no room, so the fill does not wait for memory
                     events.push(("error", json!({ "message": why })));
                 } else {
