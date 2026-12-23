@@ -305,6 +305,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/engine-media.ts`
   - `runtime/engine-colours.ts`
   - `runtime/engine-pages.ts`
+  - `runtime/page-document.ts`
+  - `runtime/page-files.ts`
   - `runtime/engine-export.ts`
   - `runtime/engine-worker.ts`
   - `runtime/engine-stage.html`

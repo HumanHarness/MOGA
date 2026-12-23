@@ -8,6 +8,7 @@ import { runInNewContext } from 'node:vm';
 import { followedBoxes } from '../../core/preview-boxes.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import { marketStageTarget, readLayer } from '../../studio/features/market-stage-target.ts';
+import { drawerScript } from '../../test/page-drawer.ts';
 
 // Execute the real controller up to the JSX boundary. Fake time and the WebView only.
 function fragment(file, start, end, prefix = '', suffix = '') {
@@ -866,8 +867,7 @@ test('market draws wait for HTML and fail closed without consulting the project'
 });
 
 test('packaged page drawer uses an opaque frame and cancels a pending clock on disposal', async () => {
-  const text = readFileSync(new URL('../../runtime/engine-pages.ts', import.meta.url), 'utf8');
-  const body = stripTypeScriptTypes(text).replaceAll('export ', '');
+  const body = drawerScript();
   const attrs = {};
   let iframe,
     removed = 0;
@@ -883,6 +883,7 @@ test('packaged page drawer uses an opaque frame and cancels a pending clock on d
   const drawer = runInNewContext(body + 'pageDrawer', {
     document: { createElement, body: { appendChild() {} } },
     MessageChannel,
+    AbortController,
     performance,
     setTimeout,
     clearTimeout,
@@ -943,10 +944,15 @@ test('a replaced drawer or failed transfer releases pixels and answers the worke
 });
 
 test('the device clock drops a late bitmap on timeout or a failed send', async () => {
-  const text = readFileSync(new URL('../../runtime/engine-pages.ts', import.meta.url), 'utf8');
-  const body = stripTypeScriptTypes(text).replaceAll('export ', '');
+  const body = drawerScript();
   for (const fail of [true, false]) {
-    let closed = 0;
+    let closed = 0,
+      dropped = 0;
+    class Bitmap {
+      close() {
+        dropped++;
+      }
+    }
     const port = {
       close() {
         closed++;
@@ -971,6 +977,8 @@ test('the device clock drops a late bitmap on timeout or a failed send', async (
     const drawer = runInNewContext(body + 'pageDrawer', {
       document: { createElement, body: { appendChild() {} } },
       MessageChannel: Channel,
+      AbortController,
+      ImageBitmap: Bitmap,
       performance,
       setTimeout,
       clearTimeout,
@@ -979,25 +987,14 @@ test('the device clock drops a late bitmap on timeout or a failed send', async (
     const answer = await drawer.draw([wanted], 1);
     assert.equal(answer.errors.length, 1);
     assert.equal(closed, 1);
-    let dropped = 0;
-    port.onmessage({
-      data: {
-        frame: 1,
-        bitmap: {
-          close() {
-            dropped++;
-          },
-        },
-      },
-    });
+    port.onmessage({ data: { frame: 1, bitmap: new Bitmap() } });
     assert.equal(dropped, 1);
     drawer.dispose();
   }
 });
 
 test('canvas-v1 binds a private channel and releases wrong, late and duplicate frames (seed 2389)', async () => {
-  const source = readFileSync(new URL('../../runtime/engine-pages.ts', import.meta.url), 'utf8');
-  const body = stripTypeScriptTypes(source).replaceAll('export ', '');
+  const body = drawerScript();
   let seed = 2389;
   const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
   for (let i = 0; i < 48; i++) {
@@ -1049,6 +1046,7 @@ test('canvas-v1 binds a private channel and releases wrong, late and duplicate f
       clearTimeout,
       AbortController,
       crypto,
+      URL,
       window: { origin: 'https://host.example' },
       MessageChannel: Channel,
       ImageBitmap: Bitmap,
@@ -1068,7 +1066,9 @@ test('canvas-v1 binds a private channel and releases wrong, late and duplicate f
     if (i !== 0) continue;
     let connect,
       accepted = 0;
-    const script = iframe.srcdoc.split('<script>')[1].split('</script>')[0];
+    // the page is in a frame of its own inside the one the drawer makes
+    const page = iframe.srcdoc.split('<template>')[1].split('</template>')[0].replaceAll('&lt;', '<').replaceAll('&amp;', '&');
+    const script = page.split('<script>')[1].split('</script>')[0];
     const parent = {};
     const window = { moga: { onFrame() {} }, __moga: {} };
     runInNewContext(script, {
@@ -1084,7 +1084,7 @@ test('canvas-v1 binds a private channel and releases wrong, late and duplicate f
       },
     });
     const data = script.match(/e.data !== '([0-9-]+)'/)[1];
-    const good = { source: parent, origin: 'https://host.example', ports: [{}], data };
+    const good = { source: parent, origin: 'null', ports: [{}], data };
     for (const bad of [{ source: {} }, { origin: 'https://other.example' }, { data: 'wrong' }, { ports: [] }]) connect({ ...good, ...bad });
     assert.equal(accepted, 0);
     connect(good);

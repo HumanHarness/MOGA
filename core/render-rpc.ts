@@ -180,6 +180,8 @@ export type VideoResult = {
   /** The sound's loudness as written, after the composition's master (docs/decisions/media.md#loudness); a warning when
    * its true peak passes 0 dBTP (it clips once decoded). Left out of a video with no sound. */
   sound?: SoundReport;
+  /** files its `<Html>` pages name that the project does not have: it is drawn without them */
+  missing?: string[];
 };
 /** ops/sound-export.ts's SoundWritten: the sound file export_sound wrote, how, and its loudness. */
 export type SoundWritten = {
