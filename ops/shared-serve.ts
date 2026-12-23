@@ -4,10 +4,11 @@
 // the address in it. When nothing answers and the lock is free there is none, and the program starts one, which goes on
 // without it. A file left by a dead serve is known by the lock being free. Who the serve is for, and when it leaves,
 // is server/shared-serve.ts's.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { parseServe, sameServe, serves, type ServeInfo } from '../core/serve-info.ts';
 import { home } from './home.ts';
 import { holdFile } from './process-lock.ts';
@@ -114,49 +115,46 @@ export async function takeOrFind(version: string, waiting?: (jobs: number) => vo
   }
 }
 
-/** Starts `node <args>` as a process of its own, which outlives this one, and answers its pid. */
-async function startAlone(args: string[], log: string): Promise<number> {
+/** Starts `node <args>` as a process of its own, which outlives this one and holds nothing of it, and answers its pid. */
+async function startAlone(args: string[]): Promise<number> {
   if (process.platform !== 'win32') {
-    const out = fs.openSync(log, 'a');
-    const child = spawn(process.execPath, args, { cwd: home(), detached: true, stdio: ['ignore', out, out] });
-    fs.closeSync(out);
+    const child = spawn(process.execPath, args, { cwd: home(), detached: true, stdio: 'ignore' });
     await new Promise((ok, fail) => child.once('spawn', ok as () => void).once('error', fail));
     child.unref();
     return child.pid!;
   }
   // On Windows a detached process has no console, and each console program it starts (ffmpeg, git) would open a window.
-  // Start-Process gives it a hidden console of its own, which they share.
+  // Start-Process gives it a hidden console of its own, which they share. It is told of no output to redirect: with one,
+  // the serve is given every handle its starters could pass on, the desktop app's own output among them, and whoever
+  // reads that would wait for the serve to end.
   const quoted = (s: string) => `'${s.replace(/'/g, "''")}'`;
   const line = args.map((a) => `"${a}"`).join(' ');
   const script = `$ErrorActionPreference = 'Stop'
-(Start-Process -FilePath ${quoted(process.execPath)} -ArgumentList ${quoted(line)} -WorkingDirectory ${quoted(home())} -WindowStyle Hidden -RedirectStandardOutput ${quoted(log)} -RedirectStandardError ${quoted(log + '.err')} -PassThru).Id`;
-  const ps = spawn('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-  let said = '';
-  let wrong = '';
-  ps.stderr.on('data', (d) => (wrong += d));
-  return new Promise((ok, fail) => {
-    // the serve holds the pipe open, so the pid is taken as it comes and the end of the pipe is not waited for
-    ps.stdout.on('data', (d) => {
-      const pid = /^\s*(\d+)\s*[\r\n]/.exec((said += d))?.[1];
-      if (!pid) return;
-      ps.stdout.destroy();
-      ps.stderr.destroy();
-      ps.unref();
-      ok(Number(pid));
-    });
-    ps.once('error', fail).once('exit', (code) => code && fail(new Error(`could not start MOGA: ${wrong.trim() || `exit ${code}`}`)));
-  });
+(Start-Process -FilePath ${quoted(process.execPath)} -ArgumentList ${quoted(line)} -WorkingDirectory ${quoted(home())} -WindowStyle Hidden -PassThru).Id`;
+  const powershell = ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
+  const { stdout } = await promisify(execFile)('powershell', powershell, { windowsHide: true });
+  return Number(stdout);
 }
 
-/** The end of what a serve that did not start said. */
-const lastWords = () =>
-  [logFile(), logFile() + '.err']
-    .flatMap((f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').slice(-6) : []))
-    .join('\n')
-    .trim();
+/** Has this process, a serve that a program started, keep what it prints in <home>/serve.log: nobody else hears it. Only
+ * the serve that holds the home writes there, so one that found another running leaves its log alone. */
+export function keepLog(): void {
+  const log = fs.openSync(logFile(), 'w');
+  const keep = (text: string | Uint8Array) => {
+    fs.writeFileSync(log, text);
+    return true;
+  };
+  process.stdout.write = keep;
+  process.stderr.write = keep;
+  // what ends it goes last, on a line of its own, for the program that waits for it to start (lastWords)
+  process.on('uncaughtExceptionMonitor', (e) => keep(`${e.stack}\n${e.message.replace(/\s*\n\s*/g, ' ')}\n`));
+}
+
+/** Why a serve started at `since` or later ended, by the last line it wrote; empty when none wrote. */
+function lastWords(since: number): string {
+  const written = fs.statSync(logFile(), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  return written < since ? '' : fs.readFileSync(logFile(), 'utf8').trim().split('\n').at(-1)!;
+}
 
 /** The home's serve, started when there is none, with `args` for `moga serve`. `ours`: it was started here. */
 export async function wantServe(version: string, args: string[], waiting?: (jobs: number) => void): Promise<ServeInfo & { ours: boolean }> {
@@ -164,16 +162,15 @@ export async function wantServe(version: string, args: string[], waiting?: (jobs
     const there = await findServe(version, waiting);
     if (there) return { ...there, ours: false };
     fs.mkdirSync(home(), { recursive: true });
-    for (const f of [logFile(), logFile() + '.err']) if (fs.existsSync(f)) fs.truncateSync(f);
-    const pid = await startAlone([process.argv[1]!, 'serve', '--leave-when-idle', ...args], logFile());
-    const until = Date.now() + ANSWER_MS;
+    const since = Date.now();
+    const pid = await startAlone([process.argv[1]!, 'serve', '--leave-when-idle', ...args]);
     while (alive(pid)) {
       const up = await answering();
       if (up) return { ...up, ours: up.pid === pid };
-      if (Date.now() > until) throw new Error(lastWords() || 'MOGA did not answer within a minute');
+      if (Date.now() - since > ANSWER_MS) throw new Error(lastWords(since) || 'MOGA did not answer within a minute');
       await pause(50);
     }
     // it ended: another program's took the lock first, or it could not start
-    if (!(await answering()) && noneLives()) throw new Error(lastWords() || 'MOGA ended as it started');
+    if (!(await answering()) && noneLives()) throw new Error(lastWords(since) || 'MOGA ended as it started');
   }
 }

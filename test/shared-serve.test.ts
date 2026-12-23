@@ -46,6 +46,8 @@ test('programs that want a serve at once share one, which outlives them and is r
   for (const s of said) assert.ok(s.includes(`${first.url}/`), s);
   assert.ok(alive(first.pid));
   assert.equal(takeServe(), null);
+  // those that found it left its log alone
+  assert.match(fs.readFileSync(path.join(HOME, 'serve.log'), 'utf8'), /^MOGA → .*\n$/);
 
   // a second `moga serve` on a project opens it in the one that runs, and ends
   const { dir, id } = newProject('Second');
@@ -66,6 +68,16 @@ test('programs that want a serve at once share one, which outlives them and is r
   const free = takeServe();
   assert.ok(free);
   free.release();
+});
+
+test('a program whose serve cannot start is told why, in one line', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-serve-'));
+  // the folder a new project goes in is a file
+  fs.writeFileSync(path.join(home, 'projects'), '');
+  const failed = await run(process.execPath, [CLI, 'serve', '--background'], { cwd: os.tmpdir(), env: { ...process.env, MOGA_HOME: home } }).catch((e) => e);
+  assert.equal(failed.code, 1);
+  assert.match(failed.stderr, /^.*projects.*\n$/);
+  fs.rmSync(home, { recursive: true });
 });
 
 /** The rule alone, on a server of its own with what is at work set by hand. */
