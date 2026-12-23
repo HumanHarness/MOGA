@@ -2569,12 +2569,12 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('lookup', {
     fr: 'FR1',
     description:
-      'Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition (TSX path or JSON outline), a template, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.',
+      'Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition (TSX path or JSON outline), a template, a reference or media file, a moment of one (media:<id>@<from>-<to>: the line said, the lines around it, and each composition and clip that plays it with its seconds there, or unused), a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.',
     positional: ['ref'],
     run: (ctx, i) => {
       // a list sent as its JSON text is the list
       const ref = typeof i.ref === 'string' && /^\s*\[/.test(i.ref) ? (unquoteJson({ ref: i.ref })?.ref ?? i.ref) : i.ref;
-      return Array.isArray(ref) ? ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, ref);
+      return Array.isArray(ref) ? Promise.all(ref.map((r: string) => refs.lookup(ctx, r))) : refs.lookup(ctx, ref);
     },
   }),
   rpcOperation('pending_changes', {

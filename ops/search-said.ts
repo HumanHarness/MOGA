@@ -1,12 +1,16 @@
 // Moments by what is said in them (#2436): each line of a media file's transcript (transcripts/<media id>.json, read as
-// captions break it into lines, core/captions.ts) is a search hit of its own, named by its file and seconds,
-// media:<id>@12.4-15.0, so a search names the moment and not only the file. A file's lines are worked out again only
-// when its transcript changes.
+// captions break it into lines, core/captions.ts) and each line of a subtitle file in media/ (as written, ops/subtitles.ts)
+// is a search hit of its own, named by its file and seconds, media:<id>@12.4-15.0, so a search names the moment and not
+// only the file. A file's lines are worked out again only when it (its transcript, or the subtitle file) changes.
 import fs from 'node:fs';
 import path from 'node:path';
 import { captionLines, heard } from '../core/captions.ts';
+import type { PlacedSound } from '../core/sound-track.ts';
 import { transcriptPath } from '../core/transcript.ts';
-import { MEDIA_ID, pathOf } from './media-ids.ts';
+import { tsxMediaNamed } from './media-used.ts';
+import { MEDIA_ID, mediaTable, pathOf } from './media-ids.ts';
+import { SUBTITLE } from './references.ts';
+import { readSubtitles } from './subtitles.ts';
 import { readTranscript } from './transcripts.ts';
 import type { Hit } from './search-rank.ts';
 
@@ -19,33 +23,48 @@ export type Said = { media: string; path: string; lines: SaidLine[] };
 const WIDE = 18;
 const cache = new Map<string, { stamp: string; said: Said }>();
 
-/** The lines of one file's transcript, or null when it has none. */
+/** The lines said in one file: its transcript's, or a subtitle file's own; null when it has none. */
 export function saidIn(dir: string, media: string): Said | null {
-  const f = path.join(dir, transcriptPath(media));
-  const st = fs.statSync(f, { throwIfNoEntry: false });
   const at = pathOf(dir, media);
-  if (!st || !at) return null;
+  if (!at) return null;
+  const subtitle = SUBTITLE.includes(path.extname(at).toLowerCase());
+  const st = fs.statSync(path.join(dir, subtitle ? at : transcriptPath(media)), { throwIfNoEntry: false });
+  if (!st) return null;
   const key = `${dir}\0${media}`;
   const stamp = `${st.mtimeMs}:${st.size}:${at}`;
   const had = cache.get(key);
   if (had?.stamp === stamp) return had.said;
-  const t = readTranscript(dir, media);
-  if (!t) return null;
-  const lines = captionLines(heard(t.words, { at: 0, dur: t.duration }), WIDE, t.duration).map((l) => ({
-    text: l.text,
-    start: round(l.start),
-    end: round(l.end),
-  }));
+  const lines = subtitle ? subtitleLines(dir, at) : transcriptLines(dir, media);
+  if (!lines) return null;
   const said = { media, path: at, lines };
   cache.set(key, { stamp, said });
   return said;
 }
 
-/** The lines of every transcript the project holds. */
+function transcriptLines(dir: string, media: string): SaidLine[] | null {
+  const t = readTranscript(dir, media);
+  if (!t) return null;
+  return captionLines(heard(t.words, { at: 0, dur: t.duration }), WIDE, t.duration).map((l) => ({ text: l.text, start: round(l.start), end: round(l.end) }));
+}
+
+/** A subtitle file's cues, each a line as written (its line breaks read as spaces); one that cannot be read has none. */
+function subtitleLines(dir: string, at: string): SaidLine[] | null {
+  try {
+    return readSubtitles(dir, at)
+      .cues.map((c) => ({ text: c.text.replace(/\s*\n\s*/g, ' ').trim(), start: round(c.start), end: round(c.end) }))
+      .filter((l) => l.text && l.end > l.start);
+  } catch {
+    // a file that is not a subtitle file after all: search passes it over, as it does a file with no transcript
+    return null;
+  }
+}
+
+/** The lines of every transcript the project holds, and of every subtitle file it has taken in (has an id for). */
 export function allSaid(dir: string): Said[] {
   const at = path.join(dir, path.dirname(transcriptPath('x')));
   const ids = fs.existsSync(at) ? fs.readdirSync(at).map((f) => path.basename(f, '.json')) : [];
-  return ids.filter((id) => MEDIA_ID.test(id)).flatMap((id) => saidIn(dir, id) ?? []);
+  const subtitles = Object.entries(mediaTable(dir)).flatMap(([id, e]) => (SUBTITLE.includes(path.extname(e.path).toLowerCase()) ? [id] : []));
+  return [...new Set([...ids.filter((id) => MEDIA_ID.test(id)), ...subtitles])].flatMap((id) => saidIn(dir, id) ?? []);
 }
 
 const round = (s: number) => Math.round(s * 10) / 10;
@@ -85,4 +104,28 @@ export function saidHits(dir: string): Hit[] {
     }
     return out;
   });
+}
+
+/** A moment where a composition plays it: the composition, the clip, and the seconds on the composition's clock. */
+export type MomentUse = { composition: string; element: string; start: number; end: number };
+
+/** Where a moment is played: in each composition named, each clip that plays its file and still plays that line (by
+ * the clip's own cut, speed and time map, as captions follow it, core/captions.ts heard). None when every cut leaves
+ * it out. soundsOf compiles a composition, and only one that names the file is asked, so it is asked of the few moments opened, never of every hit. */
+export async function usesOf(
+  dir: string,
+  said: Said,
+  line: SaidLine,
+  compositions: string[],
+  soundsOf: (composition: string) => Promise<PlacedSound[]>,
+): Promise<MomentUse[]> {
+  // a file is named by its path or its id (media:<id>); a composition that names it nowhere is not compiled
+  const names = (src: string) => src === `media:${said.media}` || path.normalize(src.replace(/^\//, '')) === path.normalize(said.path);
+  const out: MomentUse[] = [];
+  for (const name of compositions.filter((n) => tsxMediaNamed(dir, n).some(names))) {
+    for (const x of (await soundsOf(name)).filter((x) => names(x.src)))
+      for (const h of heard([{ text: line.text, start: line.start, end: line.end }], x))
+        out.push({ composition: name, element: x.id, start: round(h.start), end: round(h.end) });
+  }
+  return out;
 }

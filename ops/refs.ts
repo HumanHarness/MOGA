@@ -12,6 +12,8 @@
 // line of summary; lookup returns one in full.
 import { tsxDefinition } from './tsx-components.ts';
 import { tsxNames, tsxSummary } from './tsx-list.ts';
+import { compileTsx } from './tsx-compile.ts';
+import type { PlacedSound } from '../core/sound-track.ts';
 import { filePath } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +34,7 @@ import { listSites } from './sites.ts';
 import { codebases, summarize } from './codebases.ts';
 import { cardOf, getDocument, readDocument } from './documents.ts';
 
-import { clock, moment, MOMENT } from './search-said.ts';
+import { clock, moment, MOMENT, usesOf } from './search-said.ts';
 import { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
 import { coded } from '../core/error-code.ts';
 export { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
@@ -246,6 +248,18 @@ export const describeAll = (ctx: RefScope, refs: string[]): (RefBrief & { gone?:
       return { ref: r, kind: (k < 0 ? r : r.slice(0, k)) as RefKind, id: k < 0 ? '' : r.slice(k + 1), title: r, gone: true as const };
     }
   });
+
+/** One ref in full, as lookup answers it: a moment of a file also says where it is played (used), each composition and
+ * clip and its seconds there, or unused when every cut leaves it out. */
+export async function lookup(ctx: RefScope, ref: string, max?: number): Promise<RefBrief & { detail: unknown }> {
+  const r = open(ctx, ref, max);
+  const at = r.kind === 'media' && r.id ? moment(ctx.project.dir, r.id) : null;
+  if (!at) return r;
+  const sounds = async (name: string) =>
+    ((await compileTsx(ctx.project.dir, `compositions/${name}.tsx`)).composition as { sounds?: PlacedSound[] } | null)?.sounds ?? [];
+  const used = await usesOf(ctx.project.dir, at.said, at.line, tsxNames(ctx.project), sounds);
+  return { ...r, detail: { ...(r.detail as object), ...(used.length ? { used } : { unused: true }) } };
+}
 
 /** One ref in full: what lookup returns. Text is capped at max characters, saying how much was left out. */
 export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detail: unknown } {
