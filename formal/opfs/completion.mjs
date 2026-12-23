@@ -42,7 +42,8 @@ const api = await load('studio/api.ts', {
   './file-url': 'export let outPath,urlPath',
   './in-app': 'export const inApp=()=>false, inAppFetch=f=>f, enginePage=()=>false;export let IN_APP_ORIGIN,inAppStage,viewable',
   './query': 'export const afterOp=()=>{}',
-  nsh: 'export const signal=x=>()=>x, Storage={getItem:async()=>null}',
+  nsh: 'export const signal=x=>()=>x, Storage={getItem:async()=>null}, platform={os:"web"}',
+  'nsh/updater': 'export const shellInfo=()=>null',
 });
 
 const { Renderer } = await load('web/src/render.ts', {
