@@ -16,6 +16,8 @@
 //   playback  N footage tracks (1080p30 and 4K60, a different clip on each) playing in the stage in real time, as the
 //             Studio plays them: pictures each track shows per second (mean and worst track), how many frames behind
 //             the clock a shown picture is (p95), and the CPU cores the browser and the stage server keep busy
+// On Windows a probe beside the measurements finds the moments when the whole machine stopped (bench-stalls.ts). Their
+// time is taken out of the numbers and said; a measurement that was stopped for too much of its time is refused.
 // What counts as worse (and the slack noisy machines get) is in scripts/baseline.ts; accuracy has no slack.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,9 +31,11 @@ import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { accept, baselineOf, commit, compare, machine, print, type Metrics } from './baseline.ts';
 import { observePlayback, playbackMetrics } from './bench-playback.ts';
+import { now, overlaps, stallProbe, withoutStalls, type Span } from './bench-stalls.ts';
 
 process.env.MOGA_FILE_MANAGER = 'off';
 const windows = process.platform === 'win32' ? await import('./bench-windows.ts') : undefined;
+const probe = windows && (await stallProbe());
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const COMPOSITIONS = ['teaser', 'teaser-slash'];
@@ -44,8 +48,29 @@ fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) 
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
+/** What was stopped for too long to say anything, and what was taken out of the rest. */
+const refused: string[] = [];
+const removed: { measurement: string; stalledSeconds: number; ofSeconds: number; stalls: number }[] = [];
+/** The stalls of the machine within a measurement, and its seconds without them. */
+async function stalled(key: string, span: Span) {
+  const stalls = ((await probe?.stalls()) ?? []).filter((s) => overlaps(s, span));
+  const left = withoutStalls(span, stalls);
+  if (stalls.length) {
+    const of = (span.to - span.from) / 1000;
+    removed.push({ measurement: key, stalledSeconds: +left.stalled.toFixed(2), ofSeconds: +of.toFixed(2), stalls: stalls.length });
+    if (left.refused) refused.push(`${key}: the machine was stopped for ${left.stalled.toFixed(1)} of ${of.toFixed(1)} s`);
+  }
+  return { ...left, stalls };
+}
+/** The milliseconds of each step, without the steps the machine stopped in. */
+const steady = (steps: { at: number; ms: number }[], stalls: Span[]) =>
+  steps
+    .filter(({ at, ms }) => !stalls.some((s) => overlaps(s, { from: at, to: at + ms })))
+    .map((s) => s.ms)
+    .sort((a, b) => a - b);
+
 /** Memory and CPU of this process and everything it started, sampled while `work` runs. */
-async function sampled<T>(work: () => Promise<T>): Promise<{ value: T; seconds: number; peakMB: number; cpu: number }> {
+async function sampled<T>(key: string, work: () => Promise<T>): Promise<{ value: T; seconds: number; peakMB: number; cpu: number; refused: boolean }> {
   const tree = () => {
     const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,rss=,pcpu='])
       .toString()
@@ -64,7 +89,7 @@ async function sampled<T>(work: () => Promise<T>): Promise<{ value: T; seconds: 
     const own = rows.filter(([pid]) => mine.has(pid));
     return { rss: own.reduce((s, r) => s + r[2], 0) / 1024, cpu: own.reduce((s, r) => s + r[3], 0) };
   };
-  const usage = windows?.windowsUsage();
+  const usage = windows?.windowsUsage(probe?.pid);
   let peak = 0;
   const cpus: number[] = [];
   const timer = setInterval(() => {
@@ -76,16 +101,17 @@ async function sampled<T>(work: () => Promise<T>): Promise<{ value: T; seconds: 
     peak = Math.max(peak, s.rss);
     cpus.push(s.cpu);
   }, 250);
-  const t0 = performance.now();
+  const from = now();
   try {
     const value = await work();
-    const seconds = (performance.now() - t0) / 1000;
+    const { seconds, refused } = await stalled(key, { from, to: now() });
     const end = usage?.();
     return {
       value,
+      refused,
       seconds: +seconds.toFixed(2),
       peakMB: Math.round(Math.max(peak, end?.rss ?? 0)),
-      cpu: Math.round(end ? end.cores * 100 : cpus.reduce((a, b) => a + b, 0) / Math.max(1, cpus.length)),
+      cpu: Math.round(end ? (end.seconds / seconds) * 100 : cpus.reduce((a, b) => a + b, 0) / Math.max(1, cpus.length)),
     };
   } finally {
     clearInterval(timer);
@@ -142,14 +168,16 @@ const accuracy: string[] = [];
 
 // ---- render and accuracy
 for (const name of measures('render') ? COMPOSITIONS : []) {
-  const cold = await sampled(() => run('render', { composition: name, theme: 'light', out: `out/${name}.mp4` }));
-  const warm = await sampled(() => run('render', { composition: name, theme: 'light', out: `out/${name}-warm.mp4` }));
+  const cold = await sampled(`render.${name}.cold`, () => run('render', { composition: name, theme: 'light', out: `out/${name}.mp4` }));
+  const warm = await sampled(`render.${name}.warm`, () => run('render', { composition: name, theme: 'light', out: `out/${name}-warm.mp4` }));
   const frames = cold.value.frames as number;
-  results[`render.${name}.cold.seconds`] = cold.seconds;
-  results[`render.${name}.cold.fps`] = +(frames / cold.seconds).toFixed(1);
-  results[`render.${name}.cold.peakMB`] = cold.peakMB;
-  results[`render.${name}.cold.cpu%`] = cold.cpu;
-  results[`render.${name}.warm.seconds`] = warm.seconds;
+  if (!cold.refused) {
+    results[`render.${name}.cold.seconds`] = cold.seconds;
+    results[`render.${name}.cold.fps`] = +(frames / cold.seconds).toFixed(1);
+    results[`render.${name}.cold.peakMB`] = cold.peakMB;
+    results[`render.${name}.cold.cpu%`] = cold.cpu;
+  }
+  if (!warm.refused) results[`render.${name}.warm.seconds`] = warm.seconds;
 
   const video = path.join(dir, `out/${name}.mp4`);
   const got = probeFrames(video);
@@ -205,30 +233,35 @@ try {
     await cdp.send('Performance.enable');
     const before = await cdp.send('Performance.getMetrics');
     // 240 positions there and back, one per painted frame, as a two-second drag at 120 Hz
-    const ms: number[] = await page.evaluate(async () => {
+    const from = now();
+    const steps = await page.evaluate(async () => {
       const w = window as any;
-      const out: number[] = [];
+      const out: { at: number; ms: number }[] = [];
       const steps = 240;
       for (let i = 0; i < steps; i++) {
         const k = i < steps / 2 ? i / (steps / 2) : 2 - i / (steps / 2);
         const t0 = performance.now();
         w.renderFrame(k * w.TOTAL);
         await new Promise((r) => requestAnimationFrame(() => r(null)));
-        out.push(performance.now() - t0);
+        out.push({ at: performance.timeOrigin + t0, ms: performance.now() - t0 });
       }
       return out;
     });
+    const { stalls, refused: no } = await stalled(`scrub.${name}`, { from, to: now() });
+    if (no) continue;
+    const ms = steady(steps, stalls);
     const after = await cdp.send('Performance.getMetrics');
     const m = (r: typeof after, k: string) => r.metrics.find((x) => x.name === k)?.value ?? 0;
-    ms.sort((a, b) => a - b);
     const q = (p: number) => +ms[Math.min(ms.length - 1, Math.floor(p * ms.length))].toFixed(1);
     results[`scrub.${name}.p50ms`] = q(0.5);
     results[`scrub.${name}.p95ms`] = q(0.95);
     results[`scrub.${name}.maxms`] = +ms[ms.length - 1].toFixed(1);
     results[`scrub.${name}.heapMB`] = +(m(after, 'JSHeapUsedSize') / 1048576).toFixed(1);
-    results[`scrub.${name}.busy%`] = Math.round(
-      ((m(after, 'TaskDuration') - m(before, 'TaskDuration')) / (m(after, 'Timestamp') - m(before, 'Timestamp') || 1)) * 100,
-    );
+    // the browser counts a stall as work when it falls in a task: which part was, it cannot say
+    if (!stalls.length)
+      results[`scrub.${name}.busy%`] = Math.round(
+        ((m(after, 'TaskDuration') - m(before, 'TaskDuration')) / (m(after, 'Timestamp') - m(before, 'Timestamp') || 1)) * 100,
+      );
   }
   if (measures('edit')) await edits(browser);
   if (measures('playback')) await playback(browser, port);
@@ -236,6 +269,7 @@ try {
   await browser.close();
   server.close();
   await ctx.renderer.close();
+  await probe?.close();
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
@@ -268,27 +302,30 @@ async function edits(browser: import('playwright').Browser) {
             postMessage(JSON.stringify({ type: 'load', composition, seq }), '*');
             for (;;) {
               const a = w.answers.find((a: any) => a[1].seq === seq && (a[1].type === 'loaded' || a[1].type === 'error'));
-              if (a) return a[1].type === 'loaded' ? a[0] - t0 : -1;
+              if (a) return { at: performance.timeOrigin + t0, ms: a[1].type === 'loaded' ? a[0] - t0 : -1 };
               await new Promise((r) => setTimeout(r, 2));
             }
           },
           [composition, seq] as const,
         );
       // the first load builds everything; the edits after it are what is measured
-      if ((await load(0)) < 0) throw new Error(`edit: ${example}/${composition} did not load`);
+      if ((await load(0)).ms < 0) throw new Error(`edit: ${example}/${composition} did not load`);
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Performance.enable');
       const before = await cdp.send('Performance.getMetrics');
-      const ms: number[] = [];
-      for (let k = 1; k <= LOADS; k++) ms.push(await load(k));
+      const from = now();
+      const loads: { at: number; ms: number }[] = [];
+      for (let k = 1; k <= LOADS; k++) loads.push(await load(k));
+      const { stalls, refused: no } = await stalled(`edit.${example}`, { from, to: now() });
+      if (no) continue;
+      const ms = steady(loads, stalls);
       await cdp.send('HeapProfiler.collectGarbage');
       const after = await cdp.send('Performance.getMetrics');
       const m = (r: typeof after, k: string) => r.metrics.find((x) => x.name === k)?.value ?? 0;
-      ms.sort((a, b) => a - b);
       const q = (p: number) => +ms[Math.min(ms.length - 1, Math.floor(p * ms.length))].toFixed(1);
       results[`edit.${example}.p50ms`] = q(0.5);
       results[`edit.${example}.p95ms`] = q(0.95);
-      results[`edit.${example}.taskms`] = +(((m(after, 'TaskDuration') - m(before, 'TaskDuration')) * 1000) / LOADS).toFixed(1);
+      if (!stalls.length) results[`edit.${example}.taskms`] = +(((m(after, 'TaskDuration') - m(before, 'TaskDuration')) * 1000) / LOADS).toFixed(1);
       results[`edit.${example}.heapMB`] = +(m(after, 'JSHeapUsedSize') / 1048576).toFixed(1);
     } finally {
       await page.close();
@@ -348,6 +385,7 @@ async function playback(browser: import('playwright').Browser, port: number) {
       const cw = 1920 / cols,
         ch = 1080 / rows;
       const name = `footage-${f.name}-${n}`;
+      const key = `playback.${f.name}.${n}`;
       const layers = Array.from({ length: n }, (_, k) => ({
         id: `t${k}`,
         type: 'video',
@@ -367,21 +405,23 @@ async function playback(browser: import('playwright').Browser, port: number) {
       await page.waitForFunction(() => typeof (window as any).TOTAL === 'number', null, { timeout: 300000 });
       // the stills for the first frame of each clip are made on first use: done before the clock starts, as on opening
       await page.evaluate(() => (window as any).renderFrame(0));
-      const usage = windows?.windowsUsage();
+      const from = now();
+      const usage = windows?.windowsUsage(probe?.pid);
       const before = usage ? 0 : cpuOf(process.pid);
       const sample = usage && setInterval(usage, 250);
       const playbackRun = page.evaluate(observePlayback, { secs: SECONDS, fps: f.fps });
       const r = await playbackRun.finally(() => clearInterval(sample));
       // The Windows snapshots also span the decoder warmup before the playback clock starts.
-      const cores = usage ? usage().cores : (cpuOf(process.pid) - before) / r.wall;
+      const { seconds, stalls, refused: no } = await stalled(key, { from, to: now() });
+      const cores = usage ? usage().seconds / seconds : (cpuOf(process.pid) - before) / r.wall;
       await page.close();
-      const key = `playback.${f.name}.${n}`;
       console.log(key, 'frames shown per track', r.shown);
+      if (no) continue;
       // Keep the other scenarios and the render evidence in the report. An accuracy
       // failure vetoes acceptance even on a new machine or with --update.
       let metrics;
       try {
-        metrics = playbackMetrics(key, n, r);
+        metrics = playbackMetrics(key, n, f.fps, r, stalls);
       } catch (error) {
         accuracy.push(String(error));
         continue;
@@ -436,6 +476,7 @@ const report = {
   baseline: prior ? { at: prior.at, commit: prior.commit } : null,
   rows,
   regressions,
+  stalls: { removed, refused },
 };
 fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
 
@@ -444,7 +485,12 @@ console.log(
 );
 print(rows);
 for (const a of accuracy) console.log(`✗ ${a}`);
-if (update || !prior) {
+for (const r of removed) console.log(`${r.measurement}: ${r.stalledSeconds} of ${r.ofSeconds} s taken out, the machine was stopped (${r.stalls} times)`);
+if (refused.length) {
+  for (const r of refused) console.log(`✗ ${r}`);
+  console.log('refused: the machine was stopped for too much of the time to say anything (measure again)');
+  process.exitCode = 1;
+} else if (update || !prior) {
   if (accuracy.length) {
     console.log('not accepted as the baseline: frames are wrong (fix them first)');
     process.exitCode = 1;

@@ -9,7 +9,8 @@ const length = Buffer.alloc(4);
 let buffer = Buffer.alloc(1024 * 1024);
 type Usage = { parent: number; created: bigint; bytes: number; cpu: number };
 
-export function windowsTree(root: number) {
+/** `root` and all it started, without `skip` and what that started. */
+export function windowsTree(root: number, skip?: number) {
   if (process.arch !== 'x64' && process.arch !== 'arm64') throw new Error('bench needs 64-bit Windows');
   for (;;) {
     const status = nt.NtQuerySystemInformation(5, buffer, buffer.length, length);
@@ -38,7 +39,7 @@ export function windowsTree(root: number) {
     grew = false;
     for (const [pid, row] of rows) {
       const parent = tree.get(row.parent);
-      if (parent && row.created >= parent.created && !tree.has(pid)) {
+      if (parent && pid !== skip && row.created >= parent.created && !tree.has(pid)) {
         tree.set(pid, row);
         grew = true;
       }
@@ -48,12 +49,12 @@ export function windowsTree(root: number) {
 }
 
 // Sum deltas while each child is alive. Subtracting two tree totals loses the CPU of children that exited.
-export function windowsUsage() {
-  let last = windowsTree(process.pid);
+export function windowsUsage(skip?: number) {
+  let last = windowsTree(process.pid, skip);
   const start = performance.now();
   let seconds = 0;
   return () => {
-    const tree = windowsTree(process.pid);
+    const tree = windowsTree(process.pid, skip);
     let bytes = 0;
     for (const [pid, row] of tree) {
       bytes += row.bytes;

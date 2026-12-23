@@ -1,17 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { playbackMetrics } from '../scripts/bench-playback.ts';
+import { now, stallProbe, withoutStalls } from '../scripts/bench-stalls.ts';
 
 test('a clock alone, a stalled track or missing lag cannot become a playback baseline', () => {
+  const when = { lagAt: [1100, 1200, 1300], from: 1000, wall: 1 };
   const incomplete: Record<string, number>[] = [{}, { t0: 0 }, { t0: 30 }, { t0: 30, t1: 0 }];
   for (const shown of incomplete) {
-    assert.throws(() => playbackMetrics('sample', 2, { shown, lag: [1], wall: 1 }), /sample.*t[01]/);
+    assert.throws(() => playbackMetrics('sample', 2, 10, { ...when, shown, lag: [1] }), /sample.*t[01]/);
   }
-  const sample = { shown: { t0: 30, t1: 20 }, lag: [1, 2, 3], wall: 1 };
-  assert.throws(() => playbackMetrics('sample', 4, sample), /no frames shown on t2, t3/);
-  assert.throws(() => playbackMetrics('sample', 2, { ...sample, lag: [] }), /lag/);
-  assert.throws(() => playbackMetrics('sample', 2, { ...sample, wall: 0 }), /duration/);
-  assert.deepEqual(playbackMetrics('sample', 2, sample), { mean: 25, worst: 20, lagFrames: 2 });
+  const sample = { ...when, shown: { t0: 30, t1: 20 }, lag: [1, 2, 3] };
+  assert.throws(() => playbackMetrics('sample', 4, 10, sample), /no frames shown on t2, t3/);
+  assert.throws(() => playbackMetrics('sample', 2, 10, { ...sample, lag: [] }), /lag/);
+  assert.throws(() => playbackMetrics('sample', 2, 10, { ...sample, wall: 0 }), /duration/);
+  assert.deepEqual(playbackMetrics('sample', 2, 10, sample), { mean: 25, worst: 20, lagFrames: 2 });
+});
+
+test('a playback is judged by what the machine let it do: a stall takes neither pictures per second nor lag', () => {
+  // 10 s at 10 fps, stopped from the 4th to the 6th second; the picture due as it stopped came 20 frames late
+  const lagAt = Array.from({ length: 80 }, (_, k) => 1000 + (k < 40 ? k : k + 20) * 100);
+  const r = { shown: { t0: 80 }, lag: lagAt.map((_, k) => (k === 40 ? 20 : 0)), lagAt, from: 1000, wall: 10 };
+  const stalls = [{ from: 5000, to: 7000 }];
+  assert.deepEqual(playbackMetrics('sample', 1, 10, r, stalls), { mean: 10, worst: 10, lagFrames: 0 });
+  // one that is late on its own still counts
+  const late = { ...r, lag: r.lag.map((n, k) => (k < 10 ? 3 : n)) };
+  assert.equal(playbackMetrics('sample', 1, 10, late, stalls).lagFrames, 3);
+});
+
+test('the probe finds a moment when it could not run, and nothing on a machine that only works', { skip: process.platform === 'win32' }, async (t) => {
+  const probe = await stallProbe();
+  t.after(() => probe.close());
+  const from = now();
+  while (now() - from < 600); // this process is busy, the machine is not stopped
+  assert.deepEqual(await probe.stalls(), []);
+  const stopped = now();
+  process.kill(probe.pid, 'SIGSTOP');
+  await new Promise((r) => setTimeout(r, 800));
+  process.kill(probe.pid, 'SIGCONT');
+  const span = { from: stopped - 1000, to: now() };
+  const stalls = await probe.stalls();
+  assert.equal(stalls.length, 1);
+  const { seconds, stalled, refused } = withoutStalls(span, stalls);
+  assert.ok(stalled >= 0.7 && seconds >= 0.9, `${stalled} s stalled, ${seconds} s left`);
+  assert.ok(refused, 'over a fifth of the time');
+  assert.ok(!withoutStalls({ from: stopped - 60_000, to: span.to }, stalls).refused);
 });
 
 test('Windows counts only the running process tree, including a real child', { skip: process.platform !== 'win32' }, async (t) => {

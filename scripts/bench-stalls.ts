@@ -1,0 +1,78 @@
+// Finds the moments when the whole machine stopped, so a benchmark does not count them as MOGA's time. One Windows test
+// machine stops for 1 to 14 s, about 9% of the time, whatever runs on it (#2520).
+// The probe is a process of its own that only wakes every 20 ms. Its priority is raised, so a workload that keeps every
+// core busy does not hold it back: when it wakes late, everything was held back.
+//   const probe = await stallProbe(); … const stalls = await probe.stalls(); probe.close();
+//   node scripts/bench-stalls.ts     on its own, beside a measurement made by hand: prints each stall as it ends
+// All times are milliseconds since 1970, which every process and page of the machine reads from the same clock.
+import os from 'node:os';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import readline from 'node:readline';
+
+const EVERY = 20;
+/** Waking later than this is a stall. Scheduling on a busy machine stays far below it; the stalls are over a second. */
+const LATE = 250;
+/** A measurement with more than this share of its time stalled is refused: what is left of it says too little. */
+export const MOST_STALLED = 0.2;
+
+export type Span = { from: number; to: number };
+export const now = () => performance.timeOrigin + performance.now();
+export const overlaps = (a: Span, b: Span) => a.from < b.to && b.from < a.to;
+
+/** A measurement's time without the stalls in it, in seconds, and how much was taken out. */
+export function withoutStalls(span: Span, stalls: Span[]) {
+  const stalled = stalls.reduce((sum, s) => sum + Math.max(0, Math.min(s.to, span.to) - Math.max(s.from, span.from)), 0);
+  const whole = span.to - span.from;
+  return { seconds: (whole - stalled) / 1000, stalled: stalled / 1000, refused: stalled > whole * MOST_STALLED };
+}
+
+export async function stallProbe() {
+  const child = spawn(process.execPath, [import.meta.filename, '--asked'], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const answer = async () => {
+    const line = await lines.next();
+    if (line.done) throw new Error('the stall probe ended before the measurement did');
+    return JSON.parse(line.value) as Span[];
+  };
+  await answer(); // it is running
+  return {
+    pid: child.pid!,
+    /** Every stall so far, one that has only just ended included. */
+    stalls: () => {
+      child.stdin.write('\n');
+      return answer();
+    },
+    close: async () => {
+      const closed = once(child, 'close');
+      child.stdin.end();
+      await closed;
+    },
+  };
+}
+
+function watch(asked: boolean) {
+  // elsewhere raising it takes an administrator
+  if (process.platform === 'win32') os.setPriority(os.constants.priority.PRIORITY_HIGH);
+  const stalls: Span[] = [];
+  let last = now();
+  const wake = () => {
+    const at = now();
+    if (at - last > LATE) {
+      stalls.push({ from: last, to: at });
+      if (!asked) console.log(`${new Date(last).toISOString()} stopped for ${((at - last) / 1000).toFixed(2)} s`);
+    }
+    last = at;
+  };
+  setInterval(wake, EVERY);
+  if (!asked) return;
+  const tell = () => {
+    wake(); // the question can arrive before the late timer does
+    process.stdout.write(JSON.stringify(stalls) + '\n');
+  };
+  tell();
+  process.stdin.on('data', tell);
+  process.stdin.on('end', () => process.exit());
+}
+
+if (import.meta.main) watch(process.argv.includes('--asked'));
