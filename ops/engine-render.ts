@@ -123,7 +123,8 @@ export function engineSource(a: {
   // without the native engine (the preview reads its own diagnostics in Wasm) there is nothing more to check here;
   // a tuned preview's source: the Wasm engine reads its diagnostics as it loads it
   if (!fs.existsSync(engineBinary()) || a.tune) return { file };
-  const check = spawnSync(engineBinary(), ['--source', file, '--check'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  // the source is in out/engine: --media is where the project's own fonts are, as its render finds them
+  const check = spawnSync(engineBinary(), ['--source', file, '--media', a.dir, '--check'], { encoding: 'utf8', maxBuffer: 1 << 28 });
   if (check.status) return { skipped: `moga-gpu --check failed (${check.status})` };
   const said = (JSON.parse(check.stdout) as { diagnostics: { message?: string }[] }).diagnostics;
   if (said.length) return { skipped: `moga-gpu --check: ${said[0]?.message ?? 'a diagnostic'}` };
