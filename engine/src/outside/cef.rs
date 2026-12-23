@@ -40,7 +40,8 @@ use objc2_metal::{
     MTLTextureUsage,
 };
 
-use super::{Got, Mode, OutsideRenderer, Request};
+use super::leftovers;
+use super::{Got, Mode, OutsideRenderer, Request, Target};
 
 /// CSS pixels under the page that hold the frame marker.
 pub const MARKER: u32 = 4;
@@ -194,9 +195,7 @@ struct Want {
     asked: Seen,
     /// a preview also takes a picture of an earlier ask, after this one: a page that is late still moves on
     after: Option<u16>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    target: wgpu::Texture,
+    target: Target,
 }
 
 /// Whether a picture is one a want takes: of `asked`, or of an earlier ask that came after `after`.
@@ -360,24 +359,26 @@ struct Origin { at: vec2i, pad: vec2i };
     }
 }
 
-/// Copies a page's picture (`src`, BGRA premultiplied, the page at `origin`) into the want's texture, and waits for the
-/// copy: the picture's memory is CEF's only until the paint callback returns.
-fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
+/// Copies a page's picture (`src`, BGRA premultiplied, the page at `origin`) into `texture`, and waits for the copy:
+/// the picture's memory is CEF's only until the paint callback returns.
+fn copy_in(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    src: &wgpu::Texture,
+    origin: [i32; 2],
+) {
     let blit = BLIT.with_borrow_mut(|b| {
-        b.get_or_insert_with(|| StdRc::new(Blit::new(&want.device)))
+        b.get_or_insert_with(|| StdRc::new(Blit::new(device)))
             .clone()
     });
-    let origin_buf = {
-        use wgpu::util::DeviceExt;
-        want.device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: None,
-                contents: bytemuck::cast_slice(&[origin[0], origin[1], 0, 0]),
-                usage: wgpu::BufferUsages::UNIFORM,
-            })
-    };
+    let origin_buf = crate::gpu::uniform(
+        device,
+        queue,
+        bytemuck::cast_slice(&[origin[0], origin[1], 0, 0]),
+    );
     let view = src.create_view(&Default::default());
-    let group = want.device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &blit.pipeline.get_bind_group_layout(0),
         entries: &[
@@ -391,8 +392,8 @@ fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
             },
         ],
     });
-    let target = want.target.create_view(&Default::default());
-    let mut enc = want.device.create_command_encoder(&Default::default());
+    let target = texture.create_view(&Default::default());
+    let mut enc = device.create_command_encoder(&Default::default());
     {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("moga-gpu outside blit"),
@@ -415,11 +416,14 @@ fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
         pass.draw(0..3, 0..1);
     }
     // waited on only when the queue took it (wgpu 31: no index otherwise)
-    if let Some(idx) = want.queue.submit([enc.finish()]) {
-        let _ = want.device.poll(wgpu::PollType::Wait {
-            submission_index: Some(idx),
-            timeout: None,
-        });
+    if let Some(idx) = queue.submit([enc.finish()]) {
+        let _ = crate::gpu::poll(
+            device,
+            wgpu::PollType::Wait {
+                submission_index: Some(idx),
+                timeout: None,
+            },
+        );
     }
 }
 
@@ -513,6 +517,30 @@ unsafe fn wrap(
     }
 }
 
+/// The IOSurface's bytes (BGRA) and its bytes per row, handed to `read` while it is locked for reading. None when it
+/// cannot be locked.
+#[cfg(target_os = "macos")]
+fn read_surface<T>(
+    surface: &objc2_io_surface::IOSurfaceRef,
+    read: impl FnOnce(&[u8], usize) -> T,
+) -> Option<T> {
+    use objc2_io_surface::IOSurfaceLockOptions;
+    // SAFETY: the surface is live, and locked for reading around the reads; its memory is `row` × its height
+    unsafe {
+        if surface.lock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut()) != 0 {
+            return None;
+        }
+        let row = surface.bytes_per_row();
+        let base = surface.base_address().as_ptr() as *const u8;
+        let got = read(
+            std::slice::from_raw_parts(base, row * surface.height()),
+            row,
+        );
+        surface.unlock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut());
+        Some(got)
+    }
+}
+
 /// The frame marker under the page, read from the IOSurface.
 #[cfg(target_os = "macos")]
 fn read_marker(
@@ -521,26 +549,14 @@ fn read_marker(
     css_h: u32,
     scale: f32,
 ) -> Option<Seen> {
-    use objc2_io_surface::IOSurfaceLockOptions;
-    // SAFETY: locked for reading around the reads, which marker_in keeps inside the surface's rows
-    unsafe {
-        if surface.lock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut()) != 0 {
-            return None;
-        }
-        let (w, h, row) = (
-            surface.width() as i32,
-            surface.height() as i32,
-            surface.bytes_per_row(),
-        );
-        let base = surface.base_address().as_ptr() as *const u8;
-        // BGRA
-        let m = marker_in(w, h, origin, css_h, scale, |x, y| {
-            let px = base.add(y * row + x * 4);
-            [*px.add(1), *px.add(2)]
-        });
-        surface.unlock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut());
-        m
-    }
+    let (w, h) = (surface.width() as i32, surface.height() as i32);
+    // BGRA
+    read_surface(surface, |bgra, row| {
+        marker_in(w, h, origin, css_h, scale, |x, y| {
+            let px = y * row + x * 4;
+            [bgra[px + 1], bgra[px + 2]]
+        })
+    })?
 }
 
 #[cfg(target_os = "macos")]
@@ -589,11 +605,20 @@ wrap_render_handler! {
                     return;
                 }
                 let (w, h) = (info.extra.coded_size.width as u32, info.extra.coded_size.height as u32);
-                // SAFETY: the surface is live for this callback, and the texture is dropped before it returns
-                let Some(src) = (unsafe { wrap(&want.device, surface, w, h) }) else { return };
-                // CEF reuses the surface once this returns: copy_in waits for the copy
-                copy_in(want, &src, origin);
-                drop(src);
+                match &want.target {
+                    Target::Texture { device, queue, texture } => {
+                        // SAFETY: the surface is live for this callback, and the texture is dropped before it returns
+                        let Some(src) = (unsafe { wrap(device, surface, w, h) }) else { return };
+                        // CEF reuses the surface once this returns: copy_in waits for the copy
+                        copy_in(device, queue, texture, &src, origin);
+                    }
+                    Target::Pixels(pixels) => {
+                        let at = origin.map(|v| v.max(0) as usize);
+                        if read_surface(surface, |bgra, row| pixels.take_bgra(bgra, row, at)).is_none() {
+                            return;
+                        }
+                    }
+                }
                 page.want = None;
                 page.got = seen;
                 page.done = true;
@@ -652,25 +677,30 @@ wrap_render_handler! {
                 if !takes(want.asked, want.after, seen) {
                     return;
                 }
-                let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
-                let src = want.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("moga-gpu outside picture"),
-                    size,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Bgra8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                });
-                want.queue.write_texture(
-                    src.as_image_copy(),
-                    pixels,
-                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
-                    size,
-                );
-                copy_in(want, &src, origin);
+                match &want.target {
+                    Target::Texture { device, queue, texture } => {
+                        let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
+                        let src = device.create_texture(&wgpu::TextureDescriptor {
+                            label: Some("moga-gpu outside picture"),
+                            size,
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: wgpu::TextureDimension::D2,
+                            format: wgpu::TextureFormat::Bgra8Unorm,
+                            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                            view_formats: &[],
+                            texture_binding_view_dimension: None,
+                        });
+                        queue.write_texture(
+                            src.as_image_copy(),
+                            pixels,
+                            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+                            size,
+                        );
+                        copy_in(device, queue, texture, &src, origin);
+                    }
+                    Target::Pixels(target) => target.take_bgra(pixels, row, [0, 0]),
+                }
                 page.want = None;
                 page.got = seen;
                 page.done = true;
@@ -830,8 +860,8 @@ struct Page {
     /// words) has one browser, which draws one placement after another, each whole.
     turn: Option<Turn>,
     turns: VecDeque<Turn>,
-    /// what each preview texture holds: a bake's is thrown away, and not here
-    shown: HashMap<wgpu::Texture, Shown>,
+    /// what each preview target holds: a bake's is thrown away, and not here
+    shown: HashMap<Target, Shown>,
     /// a preview's last begin-frame: when, and the page's paints then
     begun: Option<(Instant, u64)>,
     /// the frame it was last asked for in ([`Cef::frames`])
@@ -840,14 +870,12 @@ struct Page {
 
 /// A placement's picture, asked of its page by a preview.
 struct Turn {
-    target: wgpu::Texture,
+    target: Target,
     /// everything the picture depends on ([`super::preview_name`])
     input: String,
     frame: i64,
     fps: f64,
     state: String,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
     /// the ask it was sent as (0: not yet)
     ask: u16,
     /// the pictures asked for after this one are its own
@@ -885,11 +913,6 @@ pub struct Cef {
     opened: usize,
     /// frames drawn so far ([`OutsideRenderer::end_frame`]): a page not asked for in [`IDLE_FRAMES`] of them is closed
     frames: u64,
-}
-
-/// CEF's own cache for this process: removed when CEF shuts down, or by a page server leaving without that.
-pub fn cache_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("moga-cef-{}", std::process::id()))
 }
 
 /// The job [`end_children_with_this_process`] made, as its raw handle: [`end_children`] ends the processes in it.
@@ -994,7 +1017,12 @@ impl Cef {
         #[cfg(windows)]
         end_children_with_this_process();
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let cache = cache_dir();
+        let temp = std::env::temp_dir();
+        let cache = temp.join(format!("{}{}", leftovers::CACHE, std::process::id()));
+        // one left by an earlier process that had this id
+        let _ = std::fs::remove_dir_all(&cache);
+        // sched: upkeep (a few small folders deleted; without a thread for it the next start does it)
+        let _ = crate::parallel::spawn("moga-cef-sweep".into(), move || leftovers::sweep(&temp));
         let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
         let settings = Settings {
             windowless_rendering_enabled: 1,
@@ -1158,10 +1186,8 @@ impl Cef {
     fn preview(
         &mut self,
         key: &(String, [u32; 2], u32),
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
         request: &Request,
-        target: &wgpu::Texture,
+        target: &Target,
     ) -> Result<Got, String> {
         let frames = self.frames;
         self.step(key);
@@ -1204,8 +1230,6 @@ impl Cef {
             frame: frame_of(request),
             fps: rate_of(request),
             state: super::page_state(request).to_string(),
-            device: device.clone(),
-            queue: queue.clone(),
             ask: 0,
             after: None,
         };
@@ -1337,8 +1361,6 @@ fn want(id: i32, turn: &Turn) {
             s.want = Some(Want {
                 asked: turn.asked(),
                 after: turn.after,
-                device: turn.device.clone(),
-                queue: turn.queue.clone(),
                 target: turn.target.clone(),
             });
         }
@@ -1391,20 +1413,14 @@ impl Page {
 }
 
 impl OutsideRenderer for Cef {
-    fn frame(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        request: &Request,
-        target: &wgpu::Texture,
-    ) -> Result<Got, String> {
+    fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
         let start = Instant::now();
         let key = self.open(request.src, request.css, request.scale)?;
         self.pages.get_mut(&key).unwrap().used = self.frames;
         if let Mode::Preview { budget } = request.mode {
             let mut moved = false;
             loop {
-                match self.preview(&key, device, queue, request, target)? {
+                match self.preview(&key, request, target)? {
                     Got::Fresh => return Ok(Got::Fresh),
                     Got::Behind => moved = true,
                     Got::Stale => {}
@@ -1443,8 +1459,6 @@ impl OutsideRenderer for Cef {
                 s.want = Some(Want {
                     asked: Seen { marker, ask },
                     after: None,
-                    device: device.clone(),
-                    queue: queue.clone(),
                     target: target.clone(),
                 });
             }
@@ -1556,7 +1570,7 @@ impl OutsideRenderer for Cef {
         });
     }
 
-    fn overwritten(&mut self, target: &wgpu::Texture) {
+    fn overwritten(&mut self, target: &Target) {
         for page in self.pages.values_mut() {
             if let Some(shown) = page.shown.get_mut(target) {
                 shown.input = None;

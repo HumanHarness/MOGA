@@ -43,7 +43,7 @@ jobs:
         with: { node-version: 26, package-manager-cache: false }
       - uses: ./.github/actions/format-wasm
   check:
-    # Keep the required check green only when both groups pass.
+    # Keep the required check green only when every group passes.
     needs: [changes, fast]
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
@@ -57,7 +57,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [other, monkey]
+        # scripts/tests.ts FAST_GROUPS; format, lint and types run once, with other-1
+        group: [other-1, other-2, monkey]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -67,7 +68,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # ffprobe reads a linked video (the key monkey links a real one), and the encode tests need ffmpeg
       - run: sh scripts/ci-apt.sh --no-install-recommends ffmpeg
-      # the monkey keeps a web page's look (add_site), which opens it in Chromium: the headless shell, cached as below
+      # the noise monkey and the packs' baked components draw in Chromium: the headless shell, cached as below
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
@@ -79,7 +80,7 @@ jobs:
         run: node formal/noise/monkey.mjs
         env:
           MOGA_FILE_MANAGER: 'off'
-      - run: pnpm ${{ matrix.group == 'monkey' && 'test' || 'check:fast' }}
+      - run: pnpm ${{ matrix.group == 'other-1' && 'check:fast' || 'test' }}
         env:
           MOGA_FAST_GROUP: ${{ matrix.group }}
       # 1500 takes the normal save at written. Seed 1 interrupts the record
@@ -187,7 +188,7 @@ jobs:
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       - if: matrix.target == 'native'
-        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --test lone_opacity --test blur_scale --manifest-path engine/Cargo.toml
+        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --test lone_opacity --test blur_scale --test frame_limits --test displace --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
         run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
         env:
@@ -454,6 +455,9 @@ jobs:
           path: ~/.cache/moga-nsh
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
       - run: node scripts/setup-nsh.ts
+      # moga-native's lockfile names every crate it builds (engine/ adds them too): checked before nsh check, which
+      # builds without --locked and writes the missing ones in, so the --locked test below would pass on a stale file
+      - run: cargo metadata --locked --format-version 1 --manifest-path studio/ext/moga-native/Cargo.toml > /dev/null
       # the Studio's types as NSH checks them (TypeScript 7, with its generated declarations): the root tsc does not
       # see the Studio's code
       - name: nsh check (Studio)

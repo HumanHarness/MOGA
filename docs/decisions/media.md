@@ -209,6 +209,17 @@ and the engine page use these times to choose a frame, then decode that index in
 requests and replies by element so even a late reply cannot replace a source frame for a still or export.
 A missing or invalid cache entry leaves playback on the original.
 
+**A clip open before its proxy was made moves to it (#2402).** A reader keeps the file it opened, so a film opened before
+its proxies were ready read its originals, and held their larger pictures, until it was closed. A finished proxy job now
+tells the desktop's stage (`proxy-ready`), as choosing another proxy does (`proxy-settings`), and the clips of that file
+move at the preview's next rest (`Media::rest`, `media/moving.rs`): a second reader opens the file chosen now, decodes the
+frame shown beside the first, and takes its place. The picture shown never goes blank, a clip that plays is not
+disturbed, and one clip moves at a time, so at most one has two decoders. The old file's textures go once its decoder has
+ended, for which the preview is woken: at rest nothing else would draw and let go of them. On Windows the decoders'
+D3D11 device is flushed then too, as it destroys nothing before (`windows::free_closed`). While a clip still owes the frame shown nothing
+moves (its reader is the one asked for it), and a play drops a move half done. Frames already in the cache stay as they
+were drawn: their keys do not say which file a clip was read from, before this too.
+
 A jump within a clip that stays in view (a seek, a scrub) never waits: the frame shown stays while the reader seeks, so the drawing thread never waits 150–250 ms on Media Foundation's seek to a keyframe. Only frames the caller let go are decoded again; one still decoding is never started twice (the first Windows run of this decoded a frame twice on every cut and made a film of cuts export 2.5× slower). A clip coming back into view after a cut (not asked for on the frame drawn before, `Media::next_frame`) waits for its own frame instead: the one it showed last time is from elsewhere in it and flashed up wrong for 2 to 7 frames on BEAR-PC. That wait (one seek, up to about 250 ms with Media Foundation) is taken ahead of time: a player (`moga-play`, the Studio's native stage) plays through `Playback` (`engine/src/playback.rs`: the play's clock, exact playing's hold, cueing a play and reading ahead), whose `read_ahead` samples the film at half-second intervals up to 1.5 seconds ahead (one of those times a draw at most, each again once the film has moved an eighth of a second, and none in a film without clips: each is a whole frame sampled, and sampling all three every draw cost a frame the cache held 95 ms of its 96 on BEAR-PC) and hands the clips it shows to `Painter::preroll`, which pins the cut's first three frames in the clip's reader (`Media::preroll`). Pinned frames are read behind the ones asked for (first, for a clip out of view), kept through going back, and let go once shown; a clip read ahead before it is ever shown is opened then, on a thread of its own, so neither its first appearance nor the drawing thread waits on opening it. Samples slide past a cut before it comes (the first one to see it may already be a frame in), so pins made for a cut are kept rather than replaced by later samples of it, and the frame before the one sampled is pinned too. (The first BEAR-PC run replaced pins each sample: the cut's first frame was never pinned, and asking for it after the next one was a seek back, so most cuts still waited 50–180 ms.) On the second run the film of cuts played at 109 fps against 84 before, with a cut's median wait on the drawing thread about 1 ms. Pins are kept for up to two seconds of the clip (the first cuts of a run, with decoders still cold, had lost theirs after 12 frames). A sample can also land far past a cut: after the drawing thread stalls (opening the film's first clip, a cut that waited), the first one to see a cut may be 10 frames into it, and with a 2 s GOP the cut's first frame is a seek back of 40–50 frames (126–145 ms on BEAR-PC, the worst cut of every build). So `Painter::preroll_from` finds where a cut it sees begins, sampling the time between the frame drawn and the one sampled (a few samples, once a cut), and pins from that frame. Exports read cuts ahead the same way (`moga-gpu` pre-rolls the frame half a second on): a film of cuts exports about 20 % faster in the container, frame for frame the same. `Pace::Asked` (the default, `moga-media`) decodes
 
 <a id="real-time"></a>
@@ -324,7 +335,7 @@ most three frames (`IN_FLIGHT`, 33 MB each at 4K) are on their way; one kept whi
 next time it is shown from memory or on an idle draw while still resident.
 
 With a disk store (#2385), the playhead and its upcoming half second stay in memory. A complete draw or an upload
-can replace a resident outside that window. Prefer a frame without a deferred write, then one just passed so the next loop can reuse the earlier frames. A pending write
+can replace a resident outside that window. Prefer a frame without a deferred write, then one just passed so the next loop can reuse the earlier frames. The frame that replaces it is drawn or read into its texture. A pending write
 owns its copy independently of the resident. A deferred write owns no pixels and goes away with its resident.
 If the store stays slower than playback for longer than the window can absorb, some frames will need another pass.
 The stage does not keep frames that show an Html page. Exports never consult this cache.
@@ -332,9 +343,19 @@ The stage does not keep frames that show an Html page. Exports never consult thi
 The reader queues up to 16 names including up to three charged reads. A jump outside the window, edit or stamp
 change retires old requests. An upload checks the current window again. Read grants cover the file and decoded
 pixels through transfer. Write grants cover padded readback and encoding buffers. Both borrow from the supplied
-ledger, with reads ranked ahead and writes later. A simple boxes-only redraw measured below the last successful
-read, decode and upload submission can skip prefetch. Video, particles and effects keep their prefetch because
-CPU submission time alone can miss their cost. Count a successful read, upload and first use separately.
+ledger, with reads ranked ahead and writes later. Count a successful read, upload and first use separately.
+
+The reader's thread puts the pixels in a buffer the GPU reads, so taking a frame in is one copy recorded: writing
+them to the queue took the drawing thread about 5 ms a frame at 4K (Mac mini). Playing, a draw takes in the frame it
+shows and at most one ahead, and none ahead when it has to paint its own: the slowest draws of a second play were the
+ones that painted and took in up to three.
+
+A frame is kept on disk because getting it back costs less than drawing it (docs/decisions/frame-supply.md
+§3.1a). What a draw costs runs from its start on the drawing thread to the end of its GPU work, which the writer
+thread waits for between writes. A frame that costs less than the last read, decode and upload is not
+prefetched, not written, and takes no kept frame's place: it stays in memory where there is room and is drawn straight into the
+view otherwise, as without a disk. A frame with video or pictures is not timed, as it owes decoder work no draw waits
+for: it is always written and prefetched.
 
 A paused view asks once per place. When memory is tight it leaves those names in the same bounded queue
 without holding any read bytes. Registering a one-shot wake rechecks admission, covering a grant returned
@@ -360,13 +381,19 @@ for one place; the write is then tried every five seconds. The budget moves seve
 take and give back memory, so stopping there would leave a frame unwritten (`formal/frame-disk/DeferredWrite.tla`).
 A write that fits while reads wait for more room skips the check of its file, which would queue behind them.
 
-On a fresh process a simple draw gives the first estimate for nearby unknown keys. Probe the next frame
-before filling the queue. Compare read, decode and upload against the draw measured after taking in reads.
-Refresh each side within 32 frames of continuous simple playback. A jump, edit or source change clears the
-local prediction. A draw with media or effects ends the run. Known places keep their own draw measurements.
-After a cheap draw, one slow sample alone cannot open a full prefetch window. The reader can check the
-next cheap frame ahead of its redraw, dropping the decoded buffer on the worker. With a confirmed file,
-a simple redraw can go straight to the view without rotating the resident textures.
+What each film frame's last draw cost is kept for the edit and the view's size. A frame not drawn yet goes by the
+nearest two within 32 frames, the lower of them; with none, or next to a draw with media, it is read. A film read
+back all the way so needs no draw to go on being read: drawing one every 32 frames to look again made a heavy film
+stall once a second. Before any frame was read back, one just written is read for its cost alone, so a first play
+knows both sides. The reader thread copies it into the texture it is kept in, which holds the same pixels, and waits
+for the GPU, so the drawing thread pays nothing and the read is timed to the same end as a draw. A read costs the
+middle of its last eight: a few slowed by whatever else the machine does must not turn a heavy film back to drawing,
+and the best of eight against one draw had a light film, where both cost the same, written over and over.
+A file that is not there gives its memory back as the reader finds out. Held until the next draw, it put the ledger
+past the cache's limit, so the cache let three frames go and kept the next three drawn, and a frame drawn to be kept
+costs one more copy (0.7 ms at 4K on a Mac mini). Where frames are cheap one is still read every 32 frames, as the
+disk may change.
+After a cheap draw, one slow sample alone cannot open a full prefetch window.
 
 A playing window drops queued requests it has passed. Each read already running keeps its reservation
 until it returns. Before copying a redraw back, the Stage lets an outstanding read finish. For an unknown
@@ -549,6 +576,16 @@ queued behind, how much is written down, or why it failed with a way to go on. T
 agent started shows there too. A later tool of the same kind (one pass over a file, with an end, that may fail) takes
 this shape: a job of the runner, a line in the library, an entry in the file's menu.
 
+**What is said is found as moments (#2436).** Each line of a transcript, each line of a subtitle file and each caption a
+composition shows is a search hit of its own (search kind `said`, `ops/search-said.ts`), named by its file or its
+composition's track and its seconds, so a search names the moment and not only the file. The Studio's search lists
+them under 说的话: each card shows the frame on screen then (a transcribed video's own frame, a caption's composition
+then), its file and time; the highlighted one shows the lines before and after it and, for a transcript's line, each
+composition clip that plays it (a press opens it there), 没有合成用到这一句 when none does, and the compositions that
+could not be read to say. Enter opens a caption in its composition at that moment and a transcribed file in its tab at
+that second. A subtitle file's line has no tab of its own: placed on a timeline (`add_captions`) its lines are found
+again as that composition's captions.
+
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
 cores in native sherpa-onnx, ahead of Whisper small on all three and of Whisper turbo on Chinese at a tenth of its cost (#1860). Nothing
@@ -611,6 +648,22 @@ after it answers with its model loaded, for the next of several files; that memo
 whatever needs it ends the process. Whole, that recording went from 9.9 to 11.0 s to 6.5 to 7.8 s, and a 7 s clip after
 another from 2.3 to 3.1 s to 0.6 to 1.3 s; the process peaked at 1.9 GiB with two readers.
 
+<a id="speech-accuracy"></a>
+**A word's time is about 50 ms late, against a forced aligner (#1871).** The first 40 FLEURS test sentences of each
+language, joined with 0.6 s between them, were transcribed whole by `transcribe` and their words compared with Montreal
+Forced Aligner 3.4.5's alignment of the reference text (an aligner's boundaries, not times marked by hand). Of the
+aligner's words 788 of 874 English, 777 of 829 Chinese and 722 of 761 Japanese were found. A word starts late by
+50 to 54 ms on average in all three, 56 to 60 ms in median absolute error, with 90 % within 122 to 138 ms and 96 to 99 %
+within 200 ms; it ends late by 66 to 76 ms, 89 to 93 % within 200 ms. The lateness is CTC's: a piece is emitted a row or
+so after it begins. The whole pipeline (VAD, segments, margins) costs about a point against reading each sentence
+alone: en 11.8 % against 10.5 % WER, zh 12.7 % against 11.7 % CER, ja 8.8 % against 7.7 % (NFKC, punctuation removed,
+numbers as written, so not comparable with #1860's figures). The sentences were first brought to one peak level: 29 of
+the 40 English recordings peak under −30 dBFS, the VAD scores them 0, and as recorded 75.9 % of the English was wrong
+(#2444). `scripts/bench-speech.ts` measures speed on a machine, the desktop's operation or the web version in a
+Playwright browser. The Mac mini and the Dell G15 are yet to be measured with it (both were busy with other work when
+tried) and the MacBook Air was not available. Playwright's own Firefox 162 and WebKit 27.2
+have no WebGPU adapter, so the web version does not start in them: Safari and Firefox are measured in their releases.
+
 <a id="captions"></a>
 **Captions are made from a cut, as ordinary texts.** `add_captions` takes the sounds a composition plays (the compiled
 list, each with its file, its start and the map from its time to the file's), and puts every word of their transcripts
@@ -626,10 +679,30 @@ track's; a file not transcribed yet is transcribed first and the captions follow
 refuses and names such a file, so an agent transcribes it as a job it can follow. `nest_elements` turns the captions'
 track into one clip, moved, scaled or given an effect as a whole.
 
+**A subtitle file is placed the same way** (`add_captions` with `subtitles`: `.srt`, `.vtt`, `.ass`, `.ssa`). Its lines are
+read in Rust by `craft-captions` (`engine/format/src/captions.rs`, through the format's Wasm, `ops/subtitles.ts`) and
+placed as written, one `<Text>` a line, never broken again. With clips named its times are the file's own, so they go
+through the clips' maps as a transcript's words do and follow the cut; without, they count from `at` on the
+composition's clock. Lines on screen at once get a track each. A `<Text>` has no runs, so italic, bold and underline are
+taken out, and an ASS or SSA file's look (styles and override tags: fonts, colours, outlines, positions, moves,
+karaoke) is not read: its animation is per-line commands, not keyframes, and half a conversion would look wrong. The
+answer's `left_out` says each of these, so a file is never said to have come in whole. `export_captions` writes a
+captions track (or group) back out as `.srt` or `.vtt` to upload beside the film; a round trip gives the same texts and
+frames.
+
+Each caption keeps its own look, and `apply_look` gives one caption's look to more of them in one write and one undo
+step, as a slide transition is set on one slide and applied to the rest: the texts named, its track (its group in a
+layer composition), every track of only texts in its composition, or, for a font and the like, the attributes named on
+every text in the project. A look is every attribute but the words, the clock, the name, the switches and the parent, so an
+entrance (split, stagger, unit keyframes counted from each text's own start) moves with it. A locked text is passed over
+and named, and refused when named on its own. In the Studio it is 套用外观到 on a text clip's menu, each scope with how
+many texts it reaches; the font for the whole project asks first, with how many texts in how many compositions.
+
 Why: a caption element that read the transcript as it drew would follow the cut by itself, but one line could not be
 corrected, moved or styled, and an agent could not see its words in the file.
 
-Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`.
+Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`, `studio/test/apply-look.test.tsx`,
+`engine/format/src/captions.rs` (its tests).
 
 <a id="loudness"></a>
 

@@ -16,11 +16,17 @@ const KEEPING = 2;
 
 type Pixels = { width: number; height: number; rgba: Uint8Array; folder?: string | null };
 
-/** The hash of a page's folder now, as the host works it out; null for a page it has none for. */
-export async function pageFolder(src: string, base: string): Promise<string | null> {
+/** How a browser draws pages, as a number raised whenever its picture of the same page may be another: the frames it
+ * keeps are named with it, so those kept before are not shown. */
+const DRAWN = 2n;
+
+/** The hash of a page's folder now, as the host works it out; null for a page it has none for. `drawn`: for frames
+ * this browser draws, which are its own and not the desktop's (`DRAWN`). */
+export async function pageFolder(src: string, base: string, drawn = false): Promise<string | null> {
   const r = await fetch(new URL(`/api/page-folder?src=${encodeURIComponent(src)}`, base).href);
   if (!r.ok) throw new Error(`${src}: ${r.status}`);
-  return ((await r.json()) as { hash?: string | null }).hash ?? null;
+  const hash = ((await r.json()) as { hash?: string | null }).hash ?? null;
+  return hash && drawn ? (BigInt(`0x${hash}`) ^ DRAWN).toString(16).padStart(32, '0') : hash;
 }
 
 /** `changed`: the files of a page known here are others now; the engine has been told. `fixed`: for an export, which
@@ -77,7 +83,7 @@ export function pageFrames(
     const at = epoch;
     const all = await Promise.all(
       [...folders.keys()].map(async (src) => {
-        const hash = await pageFolder(src, base).catch(() => undefined);
+        const hash = await pageFolder(src, base, ownMode).catch(() => undefined);
         return hash !== undefined && at === epoch && (await learn(src, hash));
       }),
     );
@@ -88,7 +94,7 @@ export function pageFrames(
 
   /** Whether each page's files are still those of the hash given. */
   const same = async (pages: Record<string, string>): Promise<boolean> => {
-    const now = await Promise.all(Object.keys(pages).map((src) => pageFolder(src, base).catch(() => undefined)));
+    const now = await Promise.all(Object.keys(pages).map((src) => pageFolder(src, base, ownMode).catch(() => undefined)));
     if (Object.values(pages).every((hash, i) => hash === now[i])) return true;
     if (fixed) Object.entries(pages).forEach(([src, hash], i) => hash !== now[i] && stale.add(src));
     void refresh();
@@ -120,7 +126,7 @@ export function pageFrames(
       if (told.has(src) || /^https?:/i.test(src)) continue;
       told.set(
         src,
-        pageFolder(src, base)
+        pageFolder(src, base, ownMode)
           .then(async (hash) => {
             if (at === epoch) await learn(src, hash);
           })

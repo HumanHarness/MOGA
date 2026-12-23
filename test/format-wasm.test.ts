@@ -38,6 +38,9 @@ function same(text: string, where: string) {
   } else assert.deepEqual(checkOf(text), [want.error], `${where}: checked`);
 }
 
+/** A small film as the printer writes it. */
+const film = printOf(treeOf(`export default (<Composition id="t" width={10} height={10} fps={30} duration={1} />);`));
+
 test('every TSX file in the repo reads to the same tree and prints to the same bytes', () => {
   assert.ok(files.length > 100, `${files.length} files`);
   for (const f of files) same(fs.readFileSync(path.join(REPO, f), 'utf8'), f);
@@ -77,6 +80,48 @@ test('the same files broken in small ways give the same tree or the same error',
           : text.slice(0, at) + bits[Math.floor(rnd() * bits.length)] + text.slice(at);
     }
     same(text, `${f} broken (${k})`);
+  }
+});
+
+test('strings standing alone at the top of a file are kept, in place and as written', () => {
+  const kept: [string, string[]][] = [
+    ["'use client';\n\n", ["'use client';"]],
+    ["'use client';\n\n'use strict';\n\n\"third\";\n\n", ["'use client';", "'use strict';", '"third";']],
+    ["// a note\n'use client';\n\n", ["'use client';"]],
+    ['"use client";\n\n', ['"use client";']],
+    ["'use client'\n\n", ["'use client'"]],
+    ["'it\\'s \\u0041 \\n';\n\n", ["'it\\'s \\u0041 \\n';"]],
+    ["'use client';\n\nconst a = 1;\n\n", ["'use client';", 'const a = 1;']],
+  ];
+  for (const [top, srcs] of kept) {
+    same(top + film, top);
+    const tree = treeOf(top + film);
+    assert.deepEqual(
+      tree.tops.map((t) => [t.id, t.src]),
+      srcs.map((s, i) => [`stmt:${i + 1}`, s]),
+    );
+    assert.equal(printOf(tree), top + film);
+  }
+  // nothing else in the file
+  same("'use client';\n", 'alone');
+  assert.equal(printOf(treeOf("'use client';\n")), "'use client';\n");
+  // spacing is the printer's, and so are the imports first: the strings are still there, and stay put from then on
+  for (const top of ["\n\n  'use client';\n", "/* a\n * b */ 'use client'; // c\n'x'\n", "'use client';\nimport Bars from './bars.tsx';\n"]) {
+    same(top + film, top);
+    const once = printOf(treeOf(top + film));
+    assert.match(once, /'use client';/);
+    assert.equal(printOf(treeOf(once)), once);
+  }
+});
+
+test('a string standing alone in a component’s body is not the format, as any statement there but `const`', () => {
+  const el = film.replace(/^export default \(|\);\n$/g, '');
+  for (const text of [
+    `export default function Film() {\n  'use strict';\n  return (${el});\n}\n`,
+    `export default () => {\n  'use strict';\n  const a = 1;\n  return (${el});\n};\n`,
+  ]) {
+    same(text, text);
+    assert.throws(() => treeOf(text), /a component is `const` lines and one return of an element/);
   }
 });
 

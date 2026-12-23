@@ -7,10 +7,12 @@
 // `--comparison` includes the two versions of the press in the saved reply (studio/test/reply-comparison.test.tsx).
 // `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx), `street`, `mix`
 // and `voice` (a video with its own sound and music under it: studio/test/timeline-clip-wave.test.tsx).
+// `--timeline-layers` adds three timed layers for timeline-panel and timeline-range.
 // `--units` adds `type`, a text with a text animator and one without (studio/test/timeline-units.test.tsx).
 // `--subtitles` adds `subs`, a track composition with three subtitles on tracks of their own over a ground and under a
 // logo (studio/test/timeline-nest-clips.test.tsx).
-//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--units] [--subtitles]   then   node cli/moga.ts serve --project <dir> --port 8790
+// `--said` (with --tracks) adds what talk.mp4 says and a subtitle file (studio/test/palette-said.test.tsx).
+//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--timeline-layers] [--units] [--subtitles] [--said]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,6 +22,8 @@ import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { showcase } from './showcase.ts';
 import { cut, mix, street, voice } from './studio-seed-cut.ts';
+import { idOf } from '../ops/media-ids.ts';
+import { transcriptPath } from '../core/transcript.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const flag = process.argv.indexOf('--reference');
@@ -351,6 +355,17 @@ if (process.argv.includes('--tracks')) {
   await run('put_composition', { name: 'voice', composition: voice(L) });
   await run('put_composition', { name: 'mix', composition: mix(L, sample) });
 }
+if (process.argv.includes('--timeline-layers')) {
+  const tsx = `export default (
+  <Composition id="timed" width={1920} height={1080} fps={30} duration={10}>
+    <Rect id="endcard" start={7} duration={3} w={800} h={400} fill="{md.sys.color.secondary}" />
+    <Rect id="team" start={3} duration={4} w={800} h={400} fill="{md.sys.color.primary}" />
+    <Rect id="intro" duration={3} scale={1} x={960} y={540} w={800} h={400} fill="{md.sys.color.tertiary}" />
+  </Composition>
+);
+`;
+  await run('put_composition', { name: 'timed', tsx });
+}
 if (process.argv.includes('--units')) {
   const tsx = `export default (
   <Composition id="type" width={1920} height={1080} fps={30} duration={4}>
@@ -397,6 +412,32 @@ if (process.argv.includes('--subtitles')) {
 );
 `;
   await run('put_composition', { name: 'subs', tsx });
+}
+// `--said` (with --tracks): what talk.mp4 says, written down as transcribe writes it, and a subtitle file of three
+// lines, for the palette's moments said (studio/test/palette-said.test.tsx)
+if (process.argv.includes('--said')) {
+  const talk = path.join(dir, 'media', 'talk.mp4');
+  const id = idOf(dir, talk);
+  if (!id) throw new Error('--said needs --tracks (media/talk.mp4)');
+  const lines = [
+    L('先把水烧开。', 'First boil the water.'),
+    L('水温到九十二度。', 'Wait for ninety two degrees.'),
+    L('再慢慢倒进滤杯。', 'Then pour it into the filter.'),
+  ];
+  // each line two seconds, its words (a character, or an English word) one after another
+  const words = lines.flatMap((l, k) => {
+    const parts = en ? l.split(' ') : [...l];
+    return parts.map((text, n) => ({ text: en && n ? ' ' + text : text, start: k * 2 + n * 0.2, end: k * 2 + (n + 1) * 0.2 }));
+  });
+  const f = path.join(dir, transcriptPath(id));
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ version: 1, media: id, hash: '', duration: 6, lang: en ? 'en' : 'zh', by: 'seed', made: '', segments: [], words }));
+  fs.writeFileSync(
+    path.join(dir, 'media', 'steps.srt'),
+    [L('第一步：称豆子', 'Step one: weigh the beans'), L('第二步：磨粉', 'Step two: grind them'), L('第三步：闷蒸', 'Step three: let it bloom')]
+      .map((t, k) => `${k + 1}\n00:00:0${k * 2},000 --> 00:00:0${k * 2 + 1},500\n${t}\n`)
+      .join('\n'),
+  );
 }
 // The revert-row test compares edits made after the Studio upgrade, at the paths it can revert today.
 if (process.argv.includes('--review-changes')) {

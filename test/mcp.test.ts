@@ -51,19 +51,16 @@ test('MCP lists exactly the allowed operations with their schemas and annotation
     assert.equal(JSON.parse((lint.content as { text: string }[])[0].text).errors, 0);
     const bad = await client.callTool({ name: 'search', arguments: { ref: 'asset:missing' } });
     assert.equal(bad.isError, true);
-    // what it changes in the file waits for review as one batch, named after the program that connected
-    const teaser = path.join(dir, 'compositions/teaser.tsx');
-    fs.writeFileSync(teaser, fs.readFileSync(teaser, 'utf8').replace('Tobs teaser', 'Tobs teaser!'));
+    // what it changes through MOGA waits for review as one batch, named after the program that connected
+    const split = await client.callTool({ name: 'split_element', arguments: { composition: 'teaser', element: 'intro-world', at: 1 } });
+    assert.ok(!split.isError, JSON.stringify(split.content));
     const waiting = await client.callTool({ name: 'pending_changes', arguments: {} });
     const history = await client.callTool({ name: 'history', arguments: { pending: true } });
     assert.deepEqual(history.content, waiting.content);
     const [batch] = JSON.parse((waiting.content as { text: string }[])[0].text);
     assert.equal(batch.client, 'moga-test');
     assert.equal(batch.surface, 'mcp');
-    assert.deepEqual(
-      batch.pending.map((u: { id: string }) => u.id),
-      ['c:teaser'],
-    );
+    assert.ok(batch.pending.length && batch.pending.every((u: { id: string }) => u.id.startsWith('c:teaser/intro')), JSON.stringify(batch.pending));
   } finally {
     await client.close();
   }
@@ -271,18 +268,23 @@ test('an edit answers an outside agent with ok and what it needs next, never the
     const text = (r: Record<string, unknown>) => (r.content as { text: string }[])[0].text;
     // the project opens in TSX with the first call
     await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
-    // the agent edits the file with its own tools; its next call (lint) records that as its version and names it, so
-    // a reply can cite it (<mention kind="commit" id="…"/>)
     const file = path.join(project, 'compositions/teaser.tsx');
+    const refused = { name: 'convert_path', arguments: { path: 'compositions/teaser.tsx', element: 'nothing' } };
+    type Made = { op: string; author: { kind: string; session?: string }; beside?: { client?: string }[] };
+    // what it writes with its own file tools MOGA sees only as a changed file: made outside, though its call is the
+    // next one (it was taken for the caller's)
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Tobs teaser', 'Tobs teaser!'));
-    const res = await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
-    const answer = JSON.parse(text(res));
-    assert.equal(answer.errors, 0);
-    const made = await client.callTool({ name: 'history', arguments: {} });
-    const [last] = JSON.parse(text(made)) as { id: string; op: string; author: { client?: string } }[];
-    assert.equal(answer.commit, last!.id);
-    assert.equal(last!.op, 'files');
-    assert.equal(last!.author.client, 'moga-test');
+    assert.equal((await client.callTool(refused)).isError, true);
+    const [outside] = JSON.parse(text(await client.callTool({ name: 'history', arguments: {} }))) as Made[];
+    assert.deepEqual([outside!.op, outside!.author.kind, outside!.author.session], ['outside', 'person', undefined]);
+    // one recorded that does not parse is said to each connection, once
+    const good = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, good.slice(0, 80));
+    await client.callTool(refused);
+    const lint = async () => JSON.parse(text(await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } })));
+    assert.deepEqual((await lint()).broken, ['compositions/teaser.tsx']);
+    assert.equal((await lint()).broken, undefined);
+    fs.writeFileSync(file, good);
     // a file that does not compile: lint says what to fix
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('width={1920}', 'width={1921}'));
     const odd = JSON.parse(text(await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } })));

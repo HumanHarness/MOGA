@@ -222,6 +222,12 @@ fn main() {
         eprintln!("moga-gpu: {e}");
         std::process::exit(1);
     }
+    // `run` has let go of everything it held: the film is closed, the page frames are written and CEF is shut down.
+    // Asked for by ops/engine-run.ts, which then need not wait for CEF's processes to let go of these pipes (#2336)
+    if std::env::var_os("MOGA_DONE").is_some() {
+        println!("moga-gpu: done");
+        eprintln!("moga-gpu: done");
+    }
 }
 
 /// The drawing pool and the window share already set aside by Node (ops/engine-render.ts).
@@ -442,14 +448,22 @@ fn run() -> Result<(), String> {
                 &project,
                 Some(&comp.chars()),
             );
-            if !painter.has_fonts() || loaded.is_err() {
+            // what the texts draw with, laid out as a render lays them out: a face registered for other characters
+            // (the stage's icon subsets, an emoji face) leaves a text blank all the same
+            let unfaced = if loaded.is_ok() && painter.has_fonts() {
+                unfaced(&mut painter, comp)
+            } else {
+                String::new()
+            };
+            if !painter.has_fonts() || loaded.is_err() || !unfaced.is_empty() {
                 compiled.diagnostics.push(format::Diagnostic {
                     file: None,
                     severity: format::Severity::Warning,
                     code: "no-fonts",
                     message: match loaded {
-                        Ok(()) => NO_FONTS.into(),
                         Err(e) => format!("Could not load fonts: {e}"),
+                        Ok(()) if unfaced.is_empty() => NO_FONTS.into(),
+                        Ok(()) => no_face(&unfaced),
                     },
                     line: 1,
                     column: 1,
@@ -540,7 +554,8 @@ fn run() -> Result<(), String> {
         &project,
         chars.as_deref(),
     );
-    if needs_fonts && !painter.has_fonts() {
+    let warned_fonts = needs_fonts && !painter.has_fonts();
+    if warned_fonts {
         eprintln!("warning [no-fonts] {NO_FONTS} {FONT_HELP}");
     }
     loaded?;
@@ -701,8 +716,9 @@ fn run() -> Result<(), String> {
         }
         let b = Instant::now();
         gpu.draw(&prims, &view);
-        check_pages(&gpu)?;
-        let pixels = read_back(&gpu, &target, w, h)?;
+        check_frame(&gpu, line.n)?;
+        let pixels =
+            read_back(&gpu, &target, w, h).map_err(|e| format!("frame {}: {e}", line.n))?;
         let c = Instant::now();
         if observe {
             let snapshot = gpu
@@ -728,7 +744,11 @@ fn run() -> Result<(), String> {
         gpu.observe(false);
     }
     if !no_glyph.is_empty() {
+        // read by ops/engine-draw.ts (a still's noGlyph): keep its wording
         eprintln!("moga-gpu: no face has {no_glyph}: drawn as boxes");
+        if !warned_fonts {
+            eprintln!("warning [no-fonts] {} {FONT_HELP}", no_face(&no_glyph));
+        }
     }
     say_pages();
     outside_done(&mut gpu)?;
@@ -745,9 +765,9 @@ fn run() -> Result<(), String> {
             for line in &list {
                 let (prims, _) = painter.paint(&line.frame);
                 gpu.draw(&prims, &view);
-                gpu.device
-                    .poll(wgpu::PollType::wait_indefinitely())
-                    .map_err(|e| format!("poll: {e}"))?;
+                check_frame(&gpu, line.n)?;
+                gpu::wait(&gpu.device, &gpu.queue, wgpu::PollType::wait_indefinitely())
+                    .map_err(|e| format!("frame {}: {e}", line.n))?;
                 timed_frames += 1;
             }
         }
@@ -827,9 +847,7 @@ fn read_back(gpu: &Renderer, texture: &wgpu::Texture, w: u32, h: u32) -> Result<
     gpu.queue.submit([enc.finish()]);
     let slice = buffer.slice(..);
     slice.map_async(wgpu::MapMode::Read, |_| {});
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| format!("poll: {e}"))?;
+    gpu::wait(&gpu.device, &gpu.queue, wgpu::PollType::wait_indefinitely())?;
     let data = slice.get_mapped_range().map_err(|e| format!("map: {e}"))?;
     let mut out = Vec::with_capacity((row * h) as usize);
     for y in 0..h as usize {
@@ -1023,11 +1041,16 @@ impl Export {
             }
             let b = Instant::now();
             let working = gpu.draw_working(&prims);
-            check_pages(gpu)?;
+            check_frame(gpu, n)?;
             times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
-            encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
+            encoder
+                .frame(&gpu.device, &gpu.queue, &working, n - base)
+                .map_err(|e| lost_at(n, e))?;
         }
-        encoder.drain(&gpu.device)?;
+        let last = frames.last().map_or(0, |f| f.0);
+        encoder
+            .drain(&gpu.device, &gpu.queue)
+            .map_err(|e| lost_at(last, e))?;
         // where an export's time goes, per stage: total, median and 95th percentile milliseconds a frame
         let stage = |v: Vec<f64>| {
             let total: f64 = v.iter().sum();
@@ -1046,7 +1069,9 @@ impl Export {
             "convert": stage(encoder.times.iter().map(|t| t.0).collect()),
             "submit": stage(encoder.times.iter().map(|t| t.1).collect()),
         });
-        let (summary, light) = encoder.finish(&gpu.device, &gpu.queue)?;
+        let (summary, light) = encoder
+            .finish(&gpu.device, &gpu.queue)
+            .map_err(|e| lost_at(last, e))?;
         let secs = t1.elapsed().as_secs_f64();
         let fps = count as f64 / secs;
         if json {
@@ -1094,8 +1119,9 @@ fn unexact_check(
     for (line, before) in list.iter().zip(first).rev() {
         let (prims, _) = painter.paint(&line.frame);
         gpu.draw(&prims, view);
-        check_pages(gpu)?;
-        if digest(&read_back(gpu, target, w, h)?) != *before {
+        check_frame(gpu, line.n)?;
+        let again = read_back(gpu, target, w, h).map_err(|e| format!("frame {}: {e}", line.n))?;
+        if digest(&again) != *before {
             differ.push(line);
         }
     }
@@ -1154,6 +1180,25 @@ fn check_pages(gpu: &Renderer) -> Result<(), String> {
         return Ok(());
     }
     Err(gpu.outside_errors.join("\n"))
+}
+
+/// Err when frame `n`, just drawn, was not: it held more than the GPU draws in a frame, the GPU was lost, or a page
+/// could not be given.
+fn check_frame(gpu: &Renderer, n: u64) -> Result<(), String> {
+    if let Some(why) = gpu.refused_frame() {
+        return Err(format!("frame {n}: {why}"));
+    }
+    check_pages(gpu)
+}
+
+/// An encoder's error at frame `n` of the film. A lost GPU is said with that frame: the encoder counts from the
+/// export's first, and one it was still waiting for may be a few before.
+fn lost_at(n: u64, e: String) -> String {
+    if e.contains(gpu::LOST) {
+        format!("frame {n}: {}", gpu::LOST)
+    } else {
+        e
+    }
 }
 
 /// One message of `--serve`: its JSON and the bytes beside it; None at the end of the input.
@@ -1271,6 +1316,9 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
                         &prims,
                         &target.create_view(&wgpu::TextureViewDescriptor::default()),
                     );
+                    if let Some(why) = gpu.refused_frame() {
+                        return Err(why.to_owned());
+                    }
                     Ok((session.drawn(tally), vec![]))
                 }
                 Step::Read(frame, width) => {
@@ -1297,6 +1345,16 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
             });
         match answered {
             Ok((v, px)) => put(&mut out, &v, &px)?,
+            // a lost device draws nothing more, and one that refused a frame may be out of memory: this process ends and
+            // whoever asks next starts another
+            Err(e) if e.contains(gpu::LOST) || e.contains(gpu::REFUSED) => {
+                put(
+                    &mut out,
+                    &serde_json::json!({ "error": e, "lost": true }),
+                    &[],
+                )?;
+                return Err(e);
+            }
             Err(e) => put(&mut out, &serde_json::json!({ "error": e }), &[])?,
         }
     }
@@ -1306,6 +1364,32 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
 const NO_FONTS: &str = "No usable fonts. Text may be blank.";
 const FONT_HELP: &str = "Use --device-fonts for installed fonts, provide --faces <file.json>, \
     or declare a project font in fonts/fonts.css under --media <project> and set Text font to its family.";
+
+/// What a render says of characters no registered face has.
+fn no_face(chars: &str) -> String {
+    format!("No font draws \"{chars}\": those characters are left blank or drawn as boxes.")
+}
+
+/// How many frames `--check` lays out to find the characters no face has: enough to meet each text of a film whose
+/// texts change over time, few enough that a check stays quick.
+const CHECK_SAMPLES: i64 = 24;
+
+/// The characters of a composition's texts that no face the painter has draws, over frames spread across it.
+fn unfaced(painter: &mut Painter, comp: &format::Comp) -> String {
+    let frames = comp.frames().max(1);
+    let samples = frames.min(CHECK_SAMPLES);
+    let mut out = String::new();
+    for k in 0..samples {
+        let n = k * (frames - 1) / (samples - 1).max(1);
+        painter.paint(&comp.frame(comp.time_of(n)));
+        for ch in painter.no_glyph().chars() {
+            if !out.contains(ch) {
+                out.push(ch);
+            }
+        }
+    }
+    out
+}
 
 fn first_text(nodes: &[format::Node]) -> Option<&str> {
     nodes.iter().find_map(|node| {
@@ -1390,7 +1474,7 @@ fn stage_runtime(start: Option<&std::path::Path>) -> Option<std::path::PathBuf> 
 ))]
 fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> {
     use moga_gpu::outside::handed::Wanted;
-    use moga_gpu::outside::{Got, OutsideRenderer};
+    use moga_gpu::outside::{Got, OutsideRenderer, Pixels, Target};
     #[derive(serde::Deserialize)]
     struct Ask {
         pages: Vec<Wanted>,
@@ -1405,12 +1489,9 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         decimals: Option<Vec<Vec<String>>>,
     }
     struct Page {
-        texture: wgpu::Texture,
+        pixels: Pixels,
         sent: bool,
     }
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     use moga_gpu::outside::cef::Cef;
     let base = project.to_owned();
     let mut counts = None;
@@ -1436,29 +1517,12 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             let skipped = || counts.as_ref().map_or(0, |c| c.get().skipped);
             let before = skipped();
             for w in &ask.pages {
-                let texture = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("moga-gpu page bake"),
-                    size: wgpu::Extent3d {
-                        width: w.width.max(1),
-                        height: w.height.max(1),
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::COPY_SRC
-                        | wgpu::TextureUsages::COPY_DST
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                });
+                let target = Target::Pixels(Pixels::new(w.width.max(1), w.height.max(1)));
                 let request = moga_gpu::outside::Request {
                     mode: moga_gpu::outside::Mode::Export,
                     ..page_request(w)
                 };
-                match cef.frame(&device, &queue, &request, &texture) {
+                match cef.frame(&request, &target) {
                     Ok(Got::Fresh) => baked.push(w.key.clone()),
                     Ok(_) => errors.push(
                         serde_json::json!({ "key": w.key, "error": "not drawn at its frame" }),
@@ -1468,9 +1532,9 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             }
             // the frames drawn go to the cache's writer, and are baked only once on disk. Which one is not there is not
             // said, so none of this ask counts then (a bake asks for one at a time); a frame that did get there is
-            // found when it is asked for again
+            // found when it is asked for again. Without a cache there is no disk to be on
             cef.end_frame();
-            if skipped() > before || !cef.saved() {
+            if counts.is_some() && (skipped() > before || !cef.saved()) {
                 errors.extend(baked.drain(..).map(|key: String| {
                     serde_json::json!({ "key": key, "error": "drawn but not saved to disk" })
                 }));
@@ -1503,33 +1567,12 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         }
         held.retain(|k, _| ask.pages.iter().any(|w| &w.key == k));
         for w in &ask.pages {
-            let fits = held.get(&w.key).is_some_and(|p| {
-                (p.texture.width(), p.texture.height()) == (w.width.max(1), w.height.max(1))
-            });
-            if !fits {
-                let texture = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("moga-gpu pages"),
-                    size: wgpu::Extent3d {
-                        width: w.width.max(1),
-                        height: w.height.max(1),
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    // COPY_DST: a frame kept on disk is written in (--page-cache)
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::COPY_SRC
-                        | wgpu::TextureUsages::COPY_DST
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                });
+            let size = (w.width.max(1), w.height.max(1));
+            if (held.get(&w.key)).is_none_or(|p| p.pixels.size() != size) {
                 held.insert(
                     w.key.clone(),
                     Page {
-                        texture,
+                        pixels: Pixels::new(size.0, size.1),
                         sent: false,
                     },
                 );
@@ -1537,7 +1580,8 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         }
 
         for w in &ask.pages {
-            let _ = cef.frame(&device, &queue, &page_request(w), &held[&w.key].texture);
+            let target = Target::Pixels(held[&w.key].pixels.clone());
+            let _ = cef.frame(&page_request(w), &target);
         }
         cef.pump(std::time::Duration::from_secs_f64(
             ask.budget.max(0.0) / 1000.0,
@@ -1546,7 +1590,8 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         let mut copy = std::time::Duration::ZERO;
         for w in &ask.pages {
             let page = held.get_mut(&w.key).unwrap();
-            let got = cef.frame(&device, &queue, &page_request(w), &page.texture);
+            let target = Target::Pixels(page.pixels.clone());
+            let got = cef.frame(&page_request(w), &target);
             let changed = match &got {
                 Ok(Got::Fresh | Got::Behind) => true,
                 Ok(Got::Stale) => false,
@@ -1562,18 +1607,18 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                 continue;
             }
             let began = std::time::Instant::now();
-            let rgba = read_rgba(&device, &queue, &page.texture)?;
+            let offset = bytes.len();
+            bytes.extend_from_slice(&page.pixels.rgba());
             copy += began.elapsed();
             metas.push(serde_json::json!({
                 "key": w.key,
                 "frame": if got == Ok(Got::Fresh) { w.frame } else { -1 },
-                "version": cef.page_name(&page.texture).filter(|_| got == Ok(Got::Fresh)),
-                "width": page.texture.width(),
-                "height": page.texture.height(),
-                "offset": bytes.len(),
-                "len": rgba.len(),
+                "version": cef.page_name(&target).filter(|_| got == Ok(Got::Fresh)),
+                "width": page.pixels.size().0,
+                "height": page.pixels.size().1,
+                "offset": offset,
+                "len": bytes.len() - offset,
             }));
-            bytes.extend_from_slice(&rgba);
             page.sent = true;
         }
         cef.end_frame();
@@ -1590,7 +1635,6 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     {
         moga_gpu::outside::cef::end_children();
         cef.finish_writes();
-        let _ = std::fs::remove_dir_all(moga_gpu::outside::cef::cache_dir());
         std::process::exit(0)
     }
     #[cfg(not(windows))]
@@ -1603,58 +1647,6 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
 )))]
 fn pages(_project: &str, _cache: Option<&str>, _budget: u64) -> Result<(), String> {
     Err("--pages needs a moga-gpu built with --features cef (macOS, Linux or Windows)".into())
-}
-
-/// A texture's pixels, row by row (the copy's rows padded to 256 bytes taken out).
-#[cfg(all(
-    feature = "cef",
-    any(target_os = "macos", target_os = "linux", windows)
-))]
-fn read_rgba(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    texture: &wgpu::Texture,
-) -> Result<Vec<u8>, String> {
-    let (w, h) = (texture.width(), texture.height());
-    let row = w * 4;
-    let padded = row.div_ceil(256) * 256;
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("moga-gpu pages read back"),
-        size: (padded * h) as u64,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut enc = device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: None,
-            },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
-    queue.submit([enc.finish()]);
-    buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| format!("poll: {e}"))?;
-    let data = buffer
-        .slice(..)
-        .get_mapped_range()
-        .map_err(|e| format!("map: {e}"))?;
-    let mut out = Vec::with_capacity((row * h) as usize);
-    for y in 0..h as usize {
-        out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);
-    }
-    Ok(out)
 }
 
 /// A page `--pages` was asked for, as the outside renderer is asked: in preview, with no wait of its own.

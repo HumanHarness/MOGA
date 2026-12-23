@@ -356,7 +356,7 @@ impl Staged {
             enc.copy_buffer_to_buffer(buffer, 0, &back, 0, self.size);
             queue.submit([enc.finish()]);
             back.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-            if let Err(e) = device.poll(wgpu::PollType::wait_indefinitely()) {
+            if let Err(e) = crate::gpu::wait(device, queue, wgpu::PollType::wait_indefinitely()) {
                 eprintln!("moga-gpu: a staged frame could not be read back: {e}");
                 return Vec::new();
             }

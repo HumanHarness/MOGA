@@ -1,5 +1,5 @@
 // UAT deployment isolation, config guards, Hub/Web UAT headers, CORS, and workflow invariants.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -31,6 +31,7 @@ import {
   type HubConfig,
   type WebConfig,
 } from '../scripts/uat-config.ts';
+import { bootPath, checkBundle, chunkPaths, fetchWithRetry } from '../scripts/uat-smoke.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SAMPLE_D1_ID = '11111111-2222-3333-4444-555555555555';
@@ -289,13 +290,12 @@ test('Hub and Web Workers add UAT noindex/SHA headers and browser org CORS witho
 
   // Web production response stays unchanged; UAT adds noindex and deploy SHA
   const assets = { fetch: async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html', 'cache-control': 'public, max-age=0' } }) };
-  const prodWeb = await webWorker.fetch(new Request('https://app.trymoga.app/'), { ASSETS: assets, BROWSER: {} as never });
+  const prodWeb = await webWorker.fetch(new Request('https://app.trymoga.app/'), { ASSETS: assets });
   assert.equal(prodWeb.headers.get('x-robots-tag'), null);
   assert.equal(prodWeb.headers.get('x-moga-deploy-sha'), null);
 
   const uatWeb = await webWorker.fetch(new Request(`${UAT_WEB_URL}/`), {
     ASSETS: assets,
-    BROWSER: {} as never,
     MOGA_ENV: 'uat',
     MOGA_DEPLOY_SHA: SHA_B,
   });
@@ -445,4 +445,105 @@ test('UAT verifies push CI and the live branch after building, before either Wor
   assert.equal(check(SHA_B, null, manual), 'decision=stale');
   assert.equal(check(SHA_B, null, { ...manual, INPUT_REF: SHA_A }), 'decision=rollback');
   assert.equal(check(SHA_A, null, { ...manual, INPUT_REF: SHA_A }), 'decision=unverified');
+});
+
+const INDEX = '<html><script type="module" src="/assets/boot-A1.js"></script></html>';
+const BOOT = 'import"./moga-B2.js";const a=()=>import(`./serve-C3.js`),b=()=>import(\'./moga-B2.js\');';
+/** A site's scripts, each answering its statuses in turn, the last from then on. */
+function site(t: TestContext, files: Record<string, { status?: number[]; body: string; type?: string }>) {
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const p = url.slice(UAT_WEB_URL.length);
+    const n = asked.filter((x) => x === p).length;
+    asked.push(p);
+    const f = files[p];
+    if (!f) return new Response('not found', { status: 404 });
+    const status = f.status?.[Math.min(n, f.status.length - 1)] ?? 200;
+    if (status === 0) throw new Error('socket hang up');
+    return new Response(status === 200 ? f.body : 'not served yet', { status, headers: { 'content-type': f.type ?? 'text/javascript' } });
+  });
+  return asked;
+}
+
+test('the smoke check reads the boot script and each chunk it imports from the page', () => {
+  assert.equal(bootPath(INDEX), '/assets/boot-A1.js');
+  assert.equal(bootPath('<html></html>'), null);
+  assert.deepEqual(chunkPaths(BOOT), ['/assets/moga-B2.js', '/assets/serve-C3.js']);
+});
+
+test('a boot script or chunk not served yet is asked for again', async (t) => {
+  const asked = site(t, {
+    '/assets/boot-A1.js': { status: [404, 200], body: BOOT },
+    '/assets/moga-B2.js': { status: [0, 503, 200], body: `hub("${UAT_HUB_URL}")` },
+    '/assets/serve-C3.js': { body: '' },
+  });
+  await checkBundle(UAT_WEB_URL, INDEX, UAT_HUB_URL, 3, 0);
+  assert.equal(asked.filter((p) => p.includes('boot')).length, 2);
+  assert.equal(asked.filter((p) => p.includes('moga')).length, 3);
+});
+
+test('a script that stays unavailable fails with its own address and status', async (t) => {
+  const served = { '/assets/boot-A1.js': { body: BOOT }, '/assets/moga-B2.js': { body: UAT_HUB_URL }, '/assets/serve-C3.js': { body: '' } };
+  const failsWith = async (files: Parameters<typeof site>[1], message: string) => {
+    site(t, files);
+    await assert.rejects(checkBundle(UAT_WEB_URL, INDEX, UAT_HUB_URL, 2, 0), { message });
+    t.mock.restoreAll();
+  };
+  const at = `Smoke check failed for ${UAT_WEB_URL}/assets/`;
+  await failsWith({ ...served, '/assets/moga-B2.js': { status: [404], body: '' } }, `${at}moga-B2.js: expected 200, got 404`);
+  // even when another script names the Hub
+  await failsWith({ ...served, '/assets/serve-C3.js': { status: [503], body: '' } }, `${at}serve-C3.js: expected 200, got 503`);
+  await failsWith({ ...served, '/assets/boot-A1.js': { status: [500], body: '' } }, `${at}boot-A1.js: expected 200, got 500`);
+  await failsWith({ ...served, '/assets/moga-B2.js': { body: INDEX, type: 'text/html' } }, `${at}moga-B2.js: expected JavaScript, got text/html`);
+  await failsWith(
+    { ...served, '/assets/moga-B2.js': { body: '' } },
+    `Served UAT Web bundle at ${UAT_WEB_URL}/assets/boot-A1.js and its 2 chunks do not contain UAT Hub URL ${UAT_HUB_URL}`,
+  );
+  await assert.rejects(checkBundle(UAT_WEB_URL, '<html></html>', UAT_HUB_URL, 1, 0), /missing \/assets\/boot-\*\.js/);
+});
+
+test('the smoke check keeps what was wrong last, a check that throws included', async (t) => {
+  site(t, { '/x': { body: 'not json' } });
+  await assert.rejects(
+    fetchWithRetry(`${UAT_WEB_URL}/x`, undefined, (_, text) => (JSON.parse(text), null), 2, 0),
+    /Smoke check failed for https:\/\/uat-app\.trymoga\.app\/x: .*not valid JSON/,
+  );
+});
+
+test('a run that deploys nothing warns so, with why; one that deploys, or a dry run, does not', (t) => {
+  const steps: { id?: string; name?: string; if?: string; shell?: string; run?: string }[] = parseYaml(
+    fs.readFileSync(path.join(REPO, '.github/workflows/deploy-uat.yml'), 'utf8'),
+  ).jobs.deploy.steps;
+  const at = steps.findIndex((s) => s.name === 'Warn that nothing was deployed');
+  assert.ok(at > steps.findIndex((s) => s.id === 'gate'));
+  assert.equal(steps[at]!.if, "env.DRY_RUN != 'true' && steps.gate.outputs.decision != 'deploy' && steps.gate.outputs.decision != 'rollback'");
+  assert.equal(steps[at]!.shell, 'node --unhandled-rejections=strict {0}');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uat-warn-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(tmp, 'warn'), steps[at]!.run!);
+  fs.writeFileSync(
+    path.join(tmp, 'github.cjs'),
+    `global.fetch = async () => process.env.HEAD ? Response.json({ object: { sha: process.env.HEAD } }) : new Response(null, { status: 503 });`,
+  );
+  const warned = (env: Record<string, string>) => {
+    const summary = path.join(tmp, 'summary');
+    fs.writeFileSync(summary, '');
+    const r = spawnSync(process.execPath, [path.join(tmp, 'warn')], {
+      cwd: tmp,
+      encoding: 'utf8',
+      env: { NODE_OPTIONS: '--require ./github.cjs', GITHUB_REPOSITORY: 'test/moga', GITHUB_STEP_SUMMARY: summary, TARGET_SHA: SHA_A, ...env },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const said = /^::warning title=Nothing deployed to UAT::(.*)$/m.exec(r.stdout)?.[1];
+    assert.ok(said, r.stdout);
+    assert.equal(fs.readFileSync(summary, 'utf8'), `> [!WARNING]\n> ${said}\n\n`);
+    return said;
+  };
+  const end = `. ${SHA_A} was not deployed by this run.`;
+  assert.equal(warned({ DECISION: 'stale', HEAD: SHA_B }), `Nothing deployed: feature/wgpu is now at ${SHA_B}${end}`);
+  assert.equal(warned({ DECISION: 'stale' }), `Nothing deployed: feature/wgpu is now at another commit (GitHub returned 503)${end}`);
+  assert.equal(warned({ DECISION: 'skip-stale', LIVE_SHA: SHA_B }), `Nothing deployed: UAT already runs the newer ${SHA_B}${end}`);
+  assert.equal(warned({ DECISION: 'skip-duplicate' }), `Nothing deployed: UAT already runs this commit${end}`);
+  assert.equal(warned({ DECISION: 'unverified' }), `Nothing deployed: its push CI run, or its place on feature/wgpu, could not be verified${end}`);
+  assert.equal(warned({ DECISION: '' }), `Nothing deployed: the decision was missing${end}`);
 });

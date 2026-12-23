@@ -35,6 +35,10 @@ export function layerOnly(tree: TsxTree, what: string) {
     );
 }
 
+/** The layer switches an element drawn on the clock may carry, as attributes of their own names
+ * (docs/decisions/tsx-format.md#switches): four switches and a label colour. */
+export const LAYER_SWITCHES = ['off', 'solo', 'muted', 'locked', 'label'] as const;
+
 /** A switch as written: `{true}` or `{false}`, undefined when left out or written another way. */
 export function switchOf(el: TsxEl, name: string): boolean | undefined {
   const src = el.attrs[name];
@@ -67,13 +71,23 @@ function clockPath(clip: TsxEl): TsxEl[] {
 /** What carries a clip's time (`clockPath`). */
 const clockOf = (clip: TsxEl) => clockPath(clip).at(-1)!;
 
+/** Where a clip is on its track, in frames; null when its start or duration is written as something other than a
+ * number (an expression), which only the compiler works out. */
+export function clipSpan(tree: TsxTree, c: TsxEl): { from: number; to: number } | null {
+  const fps = fpsOf(tree);
+  const fr = (s: number) => Math.round(s * fps + 1e-9);
+  const clock = clockOf(c);
+  const s = numberOf(clock, 'start');
+  const d = numberOf(clock, 'duration');
+  if (s === null || d === null) return null;
+  const length = numberOf(tree.root[0]!, 'duration');
+  const end = typeof length === 'number' ? fr(length) : Infinity;
+  return { from: fr(s ?? 0), to: d === undefined ? end : fr((s ?? 0) + d) };
+}
+
 /** The track composition's tracks, bottom first, with their clips in frames. */
 export function lanes(tree: TsxTree): Lane[] {
   const root = tree.root[0]!;
-  const fps = fpsOf(tree);
-  const fr = (s: number) => Math.round(s * fps + 1e-9);
-  const length = numberOf(root, 'duration');
-  const end = typeof length === 'number' ? fr(length) : Infinity;
   return root.children
     .filter((t) => t.tag === 'Track')
     .map((t, k) => ({
@@ -84,17 +98,16 @@ export function lanes(tree: TsxTree): Lane[] {
       clips: t.children
         .filter((c) => !UNTIMED.has(c.tag))
         .map((c) => {
-          const clock = clockOf(c);
-          const s = numberOf(clock, 'start');
-          const d = numberOf(clock, 'duration');
-          if (s === null || d === null)
-            throw coded('timeline/time_written', { id: c.id }, `\`${c.id}\`'s start or duration is not a number: change it in the file`);
-          const from = fr(s ?? 0);
-          return { id: c.id, track: t.id, from, to: d === undefined ? end : fr((s ?? 0) + d) };
+          const span = clipSpan(tree, c);
+          if (!span) throw unreadTime(c);
+          return { id: c.id, track: t.id, ...span };
         })
         .sort((a, b) => a.from - b.from),
     }));
 }
+
+/** The refusal for a clip whose time is not a plain number. */
+export const unreadTime = (c: TsxEl) => coded('timeline/time_written', { id: c.id }, `\`${c.id}\`'s start or duration is not a number: change it in the file`);
 
 /** How a person reads a track: its number, then its id. */
 export const trackName = (l: Pick<Lane, 'number' | 'id'>) => `track ${l.number} (\`${l.id}\`)`;
@@ -326,8 +339,8 @@ export function shiftAfter(tree: TsxTree, track: string, at: number, by: number,
       const last = staying.reduce<Clip | null>((m, c) => (!m || c.to > m.to ? c : m), null);
       if (by < 0 && last && x.from + by < last.to)
         throw coded(
-          'timeline/overlap',
-          {},
+          'timeline/ripple_blocked',
+          { id: x.id, blocker: last.id, track: String(l.number) },
           `the ripple would move \`${x.id}\` past \`${last.id}\` on ${trackName(l)}: move \`${last.id}\` out of the gap, or turn off that track's sync`,
         );
       t = moveClip(t, x, by);

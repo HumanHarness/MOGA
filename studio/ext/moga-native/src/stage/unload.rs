@@ -64,6 +64,7 @@ fn a_drawn_stage_releases_pages_while_its_accepted_write_finishes() {
         session.comp=format::compile(r##"export default <Composition id="film" width={64} height={64} fps={30} duration={2}><Rect id="r" w={24} h={24} fill="red"/></Composition>;"##).comp;
         let handed = std::rc::Rc::downgrade(&session.handed);
         stage.shown = Some(Loaded {
+            config: false,
             session,
             rate: RateIn { num: 30, den: 1 },
             tracks: false,

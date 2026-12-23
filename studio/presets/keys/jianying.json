@@ -3,7 +3,8 @@
   "source": "剪映专业版 › 快捷键 (the built-in shortcut panel, its default layout)",
   "notes": {
     "trim-head": "剪映's 向左裁剪 (Q) and 向右裁剪 (W) cut the picked clip at the playhead and drop that side.",
-    "pick-forward": "剪映's 向右全选 (]) picks everything from the playhead on; 向左全选 ([) has no MOGA action yet."
+    "pick-forward": "剪映's 向右全选 (]) picks everything from the playhead on; 向左全选 ([) has no MOGA action yet.",
+    "pick-prev-clip": "剪映 has no key to pick one clip; this preset is the track default, so MOGA's keys for stepping the pick (Ctrl/⌘+← →, Alt+↑ ↓, none of them 剪映's) are kept here so every clip is reachable from the keyboard (#2439)."
   },
   "over": ["mod+minus", "mod+plus", "q"],
   "sections": {
@@ -49,7 +50,11 @@
       "tool-ripple": null,
       "tool-slip": null,
       "tool-pick": null,
-      "nest-clips": null
+      "nest-clips": null,
+      "pick-prev-clip": "mod+left",
+      "pick-next-clip": "mod+right",
+      "pick-clip-up": "alt+up",
+      "pick-clip-down": "alt+down"
     }
   }
 }

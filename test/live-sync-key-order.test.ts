@@ -10,7 +10,9 @@ import { forget, identifyMedia } from '../ops/media-ids.ts';
 import { Project } from '../ops/project.ts';
 import { formatFile } from '../core/sync-patch.ts';
 import { inKeyOrder, jsonText } from '../core/json-tables.ts';
-import { memoryRoom, project, settle } from './live-room.ts';
+import { memoryRoom, project, settle, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const M = 'library/media.json';
 const L = 'locales/en.json';

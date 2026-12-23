@@ -1,58 +1,61 @@
-// A track composition's clip says by where it is pressed what a drag does, as Avid's Smart Tool does
-// (docs/decisions/timeline.md#halves): its upper half moves it over what it lands on (overwrite, the gap it leaves stays)
-// and its edges there trim it alone; its lower half takes it out and splices it in where it lands (insert, the gap it
-// leaves closes) and its edges there ripple. The half under the pointer takes a tint of its colour before the press,
-// red for over and amber for in as Avid's red and yellow arrows, and at its end a mark of the same colour with its icon
-// (replace, insert between), so it reads on a clip of any colour. Ctrl/⌘ held turns a drag into the other half's, a lane
-// too low for two halves keeps the plain drag, and the person turns the halves off in Settings › 快捷键. Without them,
-// or under another editor's keys (Premiere's, Resolve's), a drag stops against its neighbours and Ctrl/⌘ inserts or
-// ripples, as before.
+// A track composition's clip says by where it is pressed what a drag does (docs/decisions/timeline.md#halves): its upper
+// half moves it over what it lands on (overwrite, as Avid's red Lift/Overwrite arrow) and its edges there trim it alone;
+// its lower half moves it as a plain drag, which stops against the clip it runs into, and its edges there ripple
+// (#2461). Ctrl/⌘ held inserts it where it lands, from either half; onto the magnetic main track it always inserts. The
+// gap a move leaves closes only on the magnetic main track (timeline-panel.tsx). The half under the pointer takes a tint
+// of its colour before the press, red for over and amber for the plain move, and at its end a mark of the same colour
+// with its icon, so it reads on a clip of any colour. Ctrl/⌘ held turns an edge's trim into the other half's, a lane too
+// low for two halves keeps the plain drag, and the person turns the halves off in Settings › 快捷键.
 import { computed, signal, Storage, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { chosen } from '../key-store';
+import { presetNow } from '../key-store';
 import { scoped } from '../scope';
 import type { IconName } from '../ui/icon';
 import { toolNow } from './timeline-tools';
 import { Switch } from '../ui/switch';
 
-/** Which half of a clip a drag started in: `over` (upper: overwrite, trim alone), `in` (lower: insert, ripple). */
+/** Which half of a clip a drag started in: `over` (upper: overwrite, trim alone), `in` (lower: plain move, ripple trim). */
 export type Half = 'over' | 'in';
 
 /** The lowest lane (points) whose clips are split into halves: lower, one half would be a few points tall. */
 export const HALF_MIN = 28;
 
-/** The person's own choice, kept on this device; null follows the track keys' preset (on under MOGA's). */
+/** The person's own choice, kept on this device; null follows the track keys' preset. */
 const own = signal<boolean | null>(null);
 void Storage.getItem('moga.timeline.halves').then((v) => {
-  if (v === 'on' || v === 'off') own.set(v === 'on');
+  if (own() === null && (v === 'on' || v === 'off')) own.set(v === 'on');
 });
 
+const byPreset = () => {
+  const preset = presetNow('tracks');
+  return preset === 'moga' || preset === 'jianying';
+};
+
 /** Whether a track composition's clips take the halves now. */
-export const halvesOn = computed(() => own() ?? (chosen().tracks ?? 'moga') === 'moga');
+export const halvesOn = computed(() => own() ?? byPreset());
 
 export function setHalves(on: boolean) {
-  const preset = (chosen().tracks ?? 'moga') === 'moga';
-  own.set(on === preset ? null : on);
-  void (on === preset ? Storage.removeItem('moga.timeline.halves') : Storage.setItem('moga.timeline.halves', on ? 'on' : 'off')).catch(() => {});
+  own.set(on);
+  void Storage.setItem('moga.timeline.halves', on ? 'on' : 'off').catch(() => {});
 }
 
 /** Whether a clip on a lane that high takes the halves now: with them on, the Select tool, and not a group's bar. */
 export const clipHalves = (lane: number | undefined, folder: boolean) => halvesOn() && toolNow() === 'select' && (lane ?? 0) >= HALF_MIN && !folder;
 
-/** The half a drag does: the one pressed, or the other with Ctrl/⌘ held. */
+/** The half an edge's trim does: the one pressed, or the other with Ctrl/⌘ held. */
 export const halfOf = (pressed: Half, toggled: boolean): Half => (toggled ? (pressed === 'over' ? 'in' : 'over') : pressed);
 
-/** How a body drag lands: the half it does (null: none was pressed), and whether it inserts: in the lower half, else
- * with Ctrl/⌘ held when no half was pressed, and always onto the magnetic main track. */
+/** How a body drag lands: whether it inserts (Ctrl/⌘ held, or onto the magnetic main track), and else the half it does
+ * (null: none was pressed): the upper half overwrites, the lower half or none moves it plainly, stopping at neighbours. */
 export function landing(pressed: Half | null, toggled: boolean, magnet: boolean): { half: Half | null; insert: boolean } {
-  const half = pressed ? halfOf(pressed, toggled) : null;
-  return { half, insert: (half ? half === 'in' : toggled) || magnet };
+  const insert = toggled || magnet;
+  return { half: insert ? null : pressed, insert };
 }
 
 /** How a half shows under the pointer: its tint over the clip, and its mark (a fill and an icon). */
 export const HALF_LOOK: Record<Half, { hover: string; mark: string; icon: IconName }> = {
   over: { hover: 'hover:bg-label-red/30', mark: 'bg-label-red', icon: 'replace' },
-  in: { hover: 'hover:bg-label-amber/30', mark: 'bg-label-amber', icon: 'between-horizontal-start' },
+  in: { hover: 'hover:bg-label-amber/30', mark: 'bg-label-amber', icon: 'move-horizontal' },
 };
 
 /** The clip half under the pointer, for its mark. */

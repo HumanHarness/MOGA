@@ -10,14 +10,13 @@ import { Buffer } from 'buffer';
 import type { Crop, Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { JobProgress } from '../../ops/render-jobs.ts';
-import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
 import { StagePage, type Stage, canvasPng, stagePayload, type Theme } from './stage.ts';
 import type { StagePayload } from './stage-doc.ts';
 import { exportVideo } from './export.ts';
 import { mediaStill, probe } from './media.ts';
 
 export type { Theme };
-export type Still = { frame: number; t: number; file: string };
+export type Still = { frame: number; t: number; file: string; missing?: string[] };
 export type Progress = JobProgress;
 export type VideoResult = {
   out: string;
@@ -286,20 +285,6 @@ export class Renderer extends EventEmitter {
     return this.wait(id);
   }
   async close(): Promise<void> {}
-  /** A website taken as a reference (add_site): a tab cannot open another site, so this site's Worker opens it on
-   * Cloudflare's browsers (worker.ts capture) and the pictures are kept here as the desktop keeps them. */
-  async site(url: string, outDir: string): Promise<SiteCapture> {
-    const res = await fetch(`${location.origin}/capture`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) });
-    const body = (await res.json().catch(() => ({}))) as { error?: string; url: string; title: string; style: SiteStyle; shots: Record<string, string> };
-    if (!res.ok) throw new Error(body.error ?? `capturing ${url} failed (${res.status})`);
-    fs.mkdirSync(outDir, { recursive: true });
-    const shots: Record<string, string> = {};
-    for (const [k, b64] of Object.entries(body.shots)) {
-      shots[k] = path.join(outDir, `${k}.png`);
-      fs.writeFileSync(shots[k], Buffer.from(b64, 'base64'));
-    }
-    return { url: body.url, title: body.title, style: body.style, shots };
-  }
 }
 
 export { contactSheet, lookSheet } from './sheet.ts';

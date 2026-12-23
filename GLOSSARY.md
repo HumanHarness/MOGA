@@ -88,7 +88,7 @@ An element that shows a still picture.
 _Avoid_: picture layer, bitmap
 
 **Code element**:
-An element drawn by a sandboxed page or a captured piece of a website. In 0.x this also included a project component drawn in the DOM.
+An element drawn by a sandboxed page or a piece of a website an older project captured. In 0.x this also included a project component drawn in the DOM.
 _Avoid_: component layer, html layer, kit component, effect
 
 **Outside renderer** (外部渲染器):
@@ -239,7 +239,7 @@ A person who runs MOGA Hub: the role org-moga-admin in MOGA's own WorkOS organiz
 _Avoid_: admin token (MOGA's break-glass key, not a person), superuser, moderator
 
 **Organization** (组织):
-A space several people share on MOGA Hub, its people kept by WorkOS, one owner who pays for it. It opens only once its seats are paid for, by a subscription or a period paid once; a person's own plan never pays for one ([lifecycle](docs/decisions/hub.md#lifecycle)).
+A space several people share on MOGA Hub, its people kept by WorkOS, one owner who pays for it. It opens only once its seats are paid for, by a subscription or a period paid once, or when staff give it; a person's own plan never pays for one ([lifecycle](docs/decisions/hub.md#lifecycle)).
 _Avoid_: team (Team is its plan), workspace, group
 
 **Seat** (席位):
@@ -247,7 +247,7 @@ A place in an organization, taken by a member or an open invitation, paid for by
 _Avoid_: license, member (a member takes a seat; a seat can be free)
 
 **Prepaid period** (单次购买):
-A plan paid once for 1, 3 or 12 months and renewed by hand (the way to pay with WeChat Pay), beside the subscription that renews by card; one or the other at a time.
+A plan paid once for 1, 3 or 12 months and renewed by hand (the way to pay with WeChat Pay), beside the subscription that renews by card; one or the other at a time. An organization buys consecutive periods, each with its own seats. Extra seats bought during a period end with it.
 _Avoid_: one-off subscription, top-up
 
 **Past due** (扣费失败):
@@ -682,13 +682,13 @@ _Avoid_: budget (one account's size), pool (one account's form), scheduler
 How urgently a piece of work needs what it takes: `now`, `ahead`, `asked`, `later` or `upkeep`. A higher class may make a lower one give back, never the other way round ([decision](docs/decisions/resources.md#classes)).
 _Avoid_: priority number, QoS (the system's own setting)
 
-**Broker** (总管进程):
-The one process on a device that lends memory, and later cores, decoder places and the disk sweep, to every MOGA process; it only lends and runs no operation. Proposed in `docs/decisions/frame-supply.md#broker`.
+**Broker** (资源总管):
+The one part of MOGA on a device that lends memory, and later cores, decoder places and the disk sweep, to every MOGA process; it runs in the shared serve on a thread of its own, only lends and runs no operation. Proposed in `docs/decisions/frame-supply.md#broker`.
 _Avoid_: daemon, service (nobody installs or starts it), scheduler, manager
 
 **Shared serve** (共用服务):
 The one `moga serve` on a device that runs every local agent's operations, renders and sync; `moga mcp` only forwards to it. Proposed in `docs/decisions/shared-serve.md`.
-_Avoid_: backend, host process; broker (that one only lends)
+_Avoid_: backend, host process; broker (the part of it that only lends)
 
 **Outside change** (外部修改):
 A change to a project's files that no MOGA operation made and no agent said was its own: recorded with no author guessed.

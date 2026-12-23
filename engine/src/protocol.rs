@@ -58,6 +58,8 @@
 //!                                              interpretation's id (colour::camera, such as "slog3-sgamut3cine"),
 //!                                              "ocio:" and a space of the project's colour configuration, or null to
 //!                                              go by its tags again; its frames are asked for again
+//!   { op: "proxies", src? }                    → {}: a proxy of the file was made or, with no `src`, another was chosen:
+//!                                              the clips open now move to it as the preview rests (media::Media::rest)
 //!   { op: "colourConfig", config, working, paths, lengths } + the files' bytes one after another → {}: the
 //!                                              project's colour configuration for an engine that reads no files (the
 //!                                              web's), as ops/colour-config.ts bundles it: the config's text (`config`)
@@ -310,6 +312,12 @@ pub enum Request {
     PreviewOriginal {
         src: String,
         held: bool,
+    },
+    /// A proxy of `src` was made, or with none another proxy was chosen: the clips open now move to it as the preview
+    /// rests.
+    Proxies {
+        #[serde(default)]
+        src: Option<String>,
     },
     /// What a file was recorded in when its tags do not say: a colour interpretation's id (`colour::camera`, such as
     /// `slog3-sgamut3cine`), `ocio:` and a space of the project's colour configuration, or none to go by its tags
@@ -749,6 +757,10 @@ impl Session {
                 self.media().preview_original(&src, held);
                 json!({})
             }
+            Request::Proxies { src } => {
+                self.media().proxies_changed(src.as_deref());
+                json!({})
+            }
             Request::Working { from_bt709 } => {
                 self.painter.working = match from_bt709 {
                     Some(m) => crate::colour::Working::from_bt709(m)?,
@@ -1120,6 +1132,9 @@ pub async fn read(
         &prims,
         &target.create_view(&wgpu::TextureViewDescriptor::default()),
     );
+    if let Some(why) = gpu.refused_frame() {
+        return Err(why.to_owned());
+    }
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -1133,7 +1148,7 @@ pub async fn read(
     };
     let copy = Copy::new(&gpu.device, &mut enc, &[(&read, 4)]);
     gpu.queue.submit([enc.finish()]);
-    Ok((w, h, copy.take(&gpu.device).await?))
+    Ok((w, h, copy.take(&gpu.device, &gpu.queue).await?))
 }
 
 /// Draws `frame` as [`read`] does and converts it into the planes an export encodes ([`crate::encode::Convert`], made
@@ -1157,6 +1172,9 @@ pub async fn planes(
         ));
     }
     let working = gpu.draw_working(&prims);
+    if let Some(why) = gpu.refused_frame() {
+        return Err(why.to_owned());
+    }
     // made again when the project's working space changed since (its matrix is in the conversion)
     if convert
         .as_ref()
@@ -1203,7 +1221,7 @@ pub async fn planes(
     );
     let copy = Copy::new(&gpu.device, &mut enc, &[(&y, 1), (&uv, 2)]);
     gpu.queue.submit([enc.finish()]);
-    Ok((w, h, copy.take(&gpu.device).await?))
+    Ok((w, h, copy.take(&gpu.device, &gpu.queue).await?))
 }
 
 /// Textures copied into one buffer to read back, each at rows padded to 256 bytes as wgpu copies them.
@@ -1256,7 +1274,11 @@ impl Copy {
     }
 
     /// The copies, once submitted, mapped and packed one after another, rows without padding.
-    pub(crate) async fn take(self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
+    pub(crate) async fn take(
+        self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Vec<u8>, String> {
         let (tx, rx) = futures_channel::oneshot::channel();
         self.buffer
             .slice(..)
@@ -1264,11 +1286,9 @@ impl Copy {
                 let _ = tx.send(r);
             });
         #[cfg(not(target_arch = "wasm32"))]
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| format!("poll: {e}"))?;
+        crate::gpu::wait(device, queue, wgpu::PollType::wait_indefinitely())?;
         #[cfg(target_arch = "wasm32")]
-        let _ = device;
+        let _ = (device, queue);
         rx.await
             .map_err(|_| "read back dropped".to_string())?
             .map_err(|e| format!("map: {e}"))?;

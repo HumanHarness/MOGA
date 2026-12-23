@@ -329,8 +329,12 @@ not run browsers to draw pages for web users, because it costs too much to run.
   page under it, with the same clock shim the CEF renderer injects (`engine/src/outside/cef.rs`: rAF, timers,
   `performance.now`, `Date`, seeded `Math.random`, animations and videos set to `t`) and the same `window.moga`
   params and `onFrame` (html-pages.md). For each frame the page is stepped to `t`, drawn, and handed to the engine
-  worker as an `ImageBitmap` (transferred, no copy), which the engine draws as it draws any picture. Whether a page
-  can sit under the canvas as an iframe or has to be inlined is settled by the prototype (row 20).
+  worker as an `ImageBitmap` (transferred, no copy), which the engine draws as it draws any picture.
+- **The page draws itself (#2430).** An `<Html>` layer draws itself in a frame of its own and hands the picture back
+  over a private port (`runtime/page-document.ts`). The page around it reads the files the page names and hands them
+  in with it (`runtime/page-files.ts`): project files from the project, and an https address written in the page from
+  there, fetched by MOGA beforehand. The preview, a still, look, a cover and an export all draw this way. What differs
+  from a page opened in a tab is in [web-page-capture.md](../web-page-capture.md#what-a-page-can-use).
 - **Where it does not** (Firefox and Safari today), a composition with an `<Html>` page the engine would have to draw
   live is not drawn. The preview and export say, in place of the frame:
   > 你的工程用到了 HTML 图层，当前浏览器无法渲染。请换用较新版本的 Chrome 或 Edge，或使用 MOGA 桌面端。
@@ -340,10 +344,9 @@ not run browsers to draw pages for web users, because it costs too much to run.
   > The check is a feature test, not the browser's name: `drawElementImage` on `CanvasRenderingContext2D.prototype`.
   > An `<Html>` element with baked frames (`frames`, an old project's own component baked on the desktop) is a run of
   > pictures and draws everywhere.
-- **A Chromium limit found building it (#1275).** In Chrome and Edge 159 and Chromium 160, `drawElementImage` leaves
-  out a page's `<canvas>` that sits away from the page's left edge by layout (`left`, or a canvas after another in a
-  row); one placed by `transform`, or at the left edge, draws. A full-page canvas (three.js, a particle field) draws;
-  `engine/web/pages-check.ts --contract` shows the one fixture page this hits (13 of its 15 checks pass).
+- **A Chromium limit, worked around (#1275).** In Chrome and Edge 159 and Chromium 160, `drawElementImage` paints a
+  page's `<canvas>` from the page's corner, so one that sits elsewhere by layout was cut or left out. MOGA gives such a
+  canvas paint containment (`contain: paint`), with which it is painted in its place.
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.

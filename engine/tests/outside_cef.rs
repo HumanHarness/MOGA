@@ -255,6 +255,15 @@ fn a_page_whose_file_does_not_load_is_named() {
     let (ok, said) = run("missing.tsx", &[]);
     assert!(!ok, "a page whose module is missing exported");
     assert!(said.contains("gone.js did not load"), "{said}");
+    // the web version draws such a page without them and says which (docs/web-page-capture.md)
+    for (film, file) in [
+        ("missing-picture.tsx", "gone.png"),
+        ("missing-style.tsx", "gone.css"),
+    ] {
+        let (ok, said) = run(film, &[]);
+        assert!(!ok, "{film} exported");
+        assert!(said.contains(&format!("{file} did not load")), "{said}");
+    }
 }
 
 #[test]

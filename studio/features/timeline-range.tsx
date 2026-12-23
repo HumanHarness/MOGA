@@ -12,6 +12,7 @@ import { dropWorkArea, moveEnd, moveStart, pickStretch, setSpan, workArea } from
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
 import { DRAG_PX } from './param-looks';
+import { compositionLength, timeLength } from './timeline-view';
 import { composition, playhead } from '../store';
 import { base } from '../api';
 import { cacheStrip } from './cache-state';
@@ -48,10 +49,11 @@ export function RangeBar(props: Clock) {
   const ranges = (tier: 'memory' | 'disk') => {
     const cache = cacheStrip();
     if (!cache || cache.project !== base() || cache.composition !== composition()) return [];
-    return spans(cache.value[tier], cache.value.fps, props.length(), props.x);
+    return spans(cache.value[tier], cache.value.fps, compositionLength(), props.x);
   };
   const per = () => props.length() / Math.max(1, props.width());
-  const frame = (t: number) => Math.round(Math.max(0, Math.min(props.length(), t)) * props.fps()) / props.fps();
+  // the work area stays in the composition, though the ruler runs on to a clip past its end
+  const frame = (t: number) => Math.round(Math.max(0, Math.min(compositionLength(), t)) * props.fps()) / props.fps();
   const held = signal(false);
   const over = signal<Grip>('new');
   let grip: Grip = 'new';
@@ -94,7 +96,7 @@ export function RangeBar(props: Clock) {
         if (grip === 'to') return moveEnd(snap(t));
         if (grip === 'whole') {
           const long = was.to - was.from;
-          const from = Math.max(0, Math.min(props.length() - long, snap(was.from + dx * per())));
+          const from = Math.max(0, Math.min(compositionLength() - long, snap(was.from + dx * per())));
           return setSpan(from, from + long, playhead());
         }
         const b = snap(t);
@@ -142,6 +144,20 @@ export function WorkAreaBand(props: { x: (t: number) => number; left?: number; t
           testID={props.testID}
         />
       )}
+    </If>
+  );
+}
+
+/** What lies past the composition's end, when a clip runs there (§7.11): drawn over the lanes in the outside tone, so the
+ * part of a clip out there reads as not shown, and the end is seen. */
+export function PastEndBand(props: { x: (t: number) => number; testID: string }) {
+  return (
+    <If when={timeLength() > compositionLength()}>
+      <View
+        class="absolute top-0 bottom-0 bg-surface-container-low/60"
+        style={{ left: props.x(compositionLength()), width: props.x(timeLength()) - props.x(compositionLength()), pointerEvents: 'none' }}
+        testID={props.testID}
+      />
     </If>
   );
 }

@@ -278,6 +278,9 @@ impl WebEngine {
                     &prims,
                     &target.create_view(&wgpu::TextureViewDescriptor::default()),
                 );
+                if let Some(why) = self.gpu.refused_frame() {
+                    return Err(why.to_owned());
+                }
                 if let Some(Shown::Picture(canvas)) = shown {
                     let mut enc = self
                         .gpu
@@ -285,7 +288,7 @@ impl WebEngine {
                         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
                     let copy = protocol::Copy::new(&self.gpu.device, &mut enc, &[(&target, 4)]);
                     self.gpu.queue.submit([enc.finish()]);
-                    let mut px = copy.take(&self.gpu.device).await?;
+                    let mut px = copy.take(&self.gpu.device, &self.gpu.queue).await?;
                     crate::outside::handed::unpremultiply(&mut px);
                     canvas.put(w, h, &mut px)?;
                 }
@@ -306,6 +309,9 @@ impl WebEngine {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         self.gpu.draw(&prims, &view);
+        if let Some(why) = self.gpu.refused_frame() {
+            return Err(why.to_owned());
+        }
         self.gpu.queue.present(texture);
         Ok(self.session.drawn(tally))
     }

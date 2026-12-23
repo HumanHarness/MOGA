@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { LiveSync, type Socket } from '../ops/live-copy.ts';
-import { deliver, memoryRoom, project, tick, write } from './live-room.ts';
+import { deliver, memoryRoom, project, tick, write, virtualClock } from './live-room.ts';
 import { schedules } from './collaboration-seeds.ts';
+
+virtualClock();
 
 const mac = { id: 'mac', name: 'Mac' };
 const web = { id: 'web', name: 'Browser' };

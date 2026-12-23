@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
-import { saveSite } from '../ops/sites.ts';
 
 export async function seedMentionSources(project: string, folder: string) {
   fs.mkdirSync(folder, { recursive: true });
@@ -15,15 +14,6 @@ export async function seedMentionSources(project: string, folder: string) {
   } finally {
     await ctx.renderer.close();
   }
-  const dir = path.join(project, 'sites', 'fixture-site');
-  fs.mkdirSync(dir, { recursive: true });
-  return saveSite(project, 'fixture-site', {
-    title: 'Local specimen',
-    url: 'http://fixture.invalid/',
-    shots: {},
-    style: { description: '', colors: [], vars: {}, fonts: [], radii: [], headings: [], buttons: [] },
-    full: { w: 800, h: 600 },
-  });
 }
 
 if (import.meta.main) await seedMentionSources(process.argv[2]!, process.argv[3]!);
