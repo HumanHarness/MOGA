@@ -51,7 +51,7 @@ use moga_gpu::changed::{Fingerprint, Frames, files_named};
 use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::disk::{DiskSlot, Store};
 use moga_gpu::frame_cache::{FrameCache, Place, content_key, painted_whole};
-use moga_gpu::gpu::Renderer;
+use moga_gpu::gpu::{Making, Renderer};
 use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step, tune_in_place};
 use moga_gpu::scene::Item;
@@ -836,6 +836,16 @@ fn open(shelf: &Mutex<Shelf>) -> std::sync::MutexGuard<'_, Shelf> {
     shelf.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What is done for the first frame while the renderer that draws it is still being made: painting it opens its clips
+/// and starts them decoding, and the `<Html>` pages it wants are asked for. Each takes about as long as the renderer.
+#[derive(Default)]
+struct Ahead {
+    /// the frame painted, and its pages
+    pages: Option<(i64, Vec<moga_gpu::OutsideJob>)>,
+    /// what the Studio is told once the frame is drawn: `loaded` takes its loading cover off
+    events: Vec<(&'static str, JsonValue)>,
+}
+
 /// The `moga/stage` renderer.
 #[derive(Default)]
 pub struct Stage {
@@ -848,6 +858,9 @@ pub struct Stage {
     shed: Option<std::sync::Arc<moga_gpu::memory::device::Shed>>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
+    /// the renderer being made for that format, and what is got ready meanwhile
+    making: Option<(wgpu::TextureFormat, Making)>,
+    ahead: Ahead,
     /// why the device would not make the renderer for that format (a shader its backend refused): said as each load's
     /// error, so the preview shows the reason instead of an empty frame
     refused: Option<(wgpu::TextureFormat, String)>,
@@ -1018,6 +1031,7 @@ impl Stage {
         }
         self.attached = 0;
         self.pages = None;
+        self.ahead = Ahead::default();
         open(&self.shelf).frames = None;
         self.print = None;
         self.paused_read = PausedRead::default();
@@ -1054,6 +1068,47 @@ impl Stage {
         }
         if let Some(speaker) = &self.speaker {
             speaker.sounds(sounds, master, &self.origin);
+        }
+    }
+
+    /// Gets the frame at rest ready while its renderer is being made ([`Ahead`]), in a view of `view` pixels.
+    fn get_ready(&mut self, view: (u32, u32), events: &mut Vec<(&'static str, JsonValue)>) {
+        if self.playback.playing() || self.shown.is_none() {
+            return;
+        }
+        let t = self.now(Duration::ZERO, events);
+        let Some(Loaded { session, rate, .. }) = &mut self.shown else {
+            return;
+        };
+        let fps = rate.num as f64 / rate.den.max(1) as f64;
+        let film = image_frame(t, fps, session.comp.as_ref().map(|c| c.frames()));
+        if self.ahead.pages.as_ref().is_none_or(|(f, _)| *f != film) {
+            // one that cannot be sampled says why once it is drawn
+            let Ok(mut drawn) = session.frame_at(At {
+                frame: film,
+                rate: *rate,
+            }) else {
+                return;
+            };
+            lay_out(&mut drawn, view, self.placed);
+            session.painter.set_stamp(&self.stamp);
+            let (prims, _) = session.painter.paint(&drawn);
+            self.ahead.pages = Some((film, prims.outside));
+        }
+        let Some((_, jobs)) = &self.ahead.pages else {
+            return;
+        };
+        if jobs.is_empty() {
+            return;
+        }
+        if self.pages.is_none() {
+            self.pages = crate::pages::Pages::new(self.waker.clone());
+        }
+        if let Some(pages) = &mut self.pages {
+            pages.take(&session.handed, events);
+            // as the renderer asks for them
+            let wanted = (session.handed.borrow()).wants(jobs, moga_gpu::outside::Mode::Export);
+            pages.want(&self.origin, wanted, film, false);
         }
     }
 
@@ -1156,6 +1211,7 @@ impl Stage {
                                 self.heavy_of = id;
                             }
                             self.shown = Some(loaded);
+                            self.ahead.pages = None;
                             if let Some(pages) = &mut self.pages {
                                 pages.reset();
                             }
@@ -1721,8 +1777,26 @@ impl GpuRenderer for Stage {
         {
             open(&self.shelf).layers = None;
             self.gpu = None;
-            // native wgpu answers its error scopes as they pop: nothing here waits on the GPU
-            match pollster::block_on(Renderer::checked(device.clone(), queue.clone(), format)) {
+            if self.making.as_ref().is_none_or(|(f, _)| *f != format) {
+                let waker = self.waker.clone();
+                let done = move || {
+                    if let Some(waker) = waker {
+                        waker.wake();
+                    }
+                };
+                let making = Making::start(device.clone(), queue.clone(), format, done);
+                self.making = Some((format, making));
+            }
+            let made = self.making.as_mut().and_then(|(_, making)| making.take());
+            let Some(made) = made else {
+                self.get_ready((width, height), &mut events);
+                self.ahead.events.append(&mut events);
+                clear(frame);
+                return;
+            };
+            self.making = None;
+            let mut waited = std::mem::take(&mut self.ahead).events;
+            match made {
                 Ok(renderer) => {
                     open(&self.shelf).layers = Some(renderer.layer_shed());
                     self.gpu = Some((format, renderer));
@@ -1731,10 +1805,12 @@ impl GpuRenderer for Stage {
                 Err(refused) => {
                     log::error!("moga-stage: the device refused the renderer: {refused}");
                     let message = format!("the GPU could not set up the preview: {refused}");
+                    waited.retain(|(name, _)| *name != "loaded");
                     events.push(("error", json!({ "message": message })));
                     self.refused = Some((format, message));
                 }
             }
+            events.splice(..0, waited);
         }
         // a clip read through the project's colour configuration may come first in the middle of a play
         if self.shown.as_ref().is_some_and(|s| s.config)
@@ -2231,6 +2307,52 @@ fn clear(frame: &mut GpuFrame<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// While its renderer is being made, a film's `<Html>` page is asked for already, as the renderer would ask.
+    #[test]
+    fn a_page_is_asked_for_before_there_is_a_renderer() {
+        use std::io::Read;
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut session = Session::new(false);
+        session.comp = format::compile(
+            r#"export default (<Composition id="film" width={64} height={32} fps={30} duration={2}>
+              <Html id="page" x={32} y={16} w={64} h={32} src="page.html" />
+            </Composition>);"#,
+        )
+        .comp;
+        let mut stage = Stage {
+            origin: format!("http://{}", server.local_addr().unwrap()),
+            shown: Some(Loaded {
+                config: false,
+                session,
+                rate: RateIn { num: 30, den: 1 },
+                tracks: false,
+            }),
+            ..Stage::default()
+        };
+        stage.set_prop("t", Some(&json!(1.0)));
+        stage.get_ready((128, 64), &mut vec![]);
+        assert!(stage.gpu.is_none());
+
+        let (mut asked, _) = server.accept().unwrap();
+        let (mut got, mut buf) = (String::new(), [0; 4096]);
+        while !got.contains("\"budget\"") || !got.contains("\"pages\"") {
+            let n = asked.read(&mut buf).unwrap();
+            assert!(n > 0, "{got}");
+            got += std::str::from_utf8(&buf[..n]).unwrap();
+        }
+        assert!(got.starts_with("POST /api/pages "), "{got}");
+        got.retain(|c| !c.is_whitespace());
+        for want in [
+            "\"key\":\"page.html#0\"",
+            "\"frame\":30",
+            "\"width\":128",
+            "\"height\":64",
+            "\"owed\":true",
+        ] {
+            assert!(got.contains(want), "{want} in {got}");
+        }
+    }
 
     #[test]
     fn unchanged_load_keeps_the_session_and_clearing_twice_is_safe() {
