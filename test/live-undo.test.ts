@@ -8,7 +8,9 @@ import { createContext } from '../ops/context.ts';
 import { commitOf, LiveSync, writes } from '../ops/live-sync.ts';
 import { registry } from '../ops/registry.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { memoryRoom, project, settle } from './live-room.ts';
+import { memoryRoom, project, settle, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 test('undo and redo keep newer edits on both copies of a TSX composition', async (t) => {
   const file = 'compositions/layers.tsx';

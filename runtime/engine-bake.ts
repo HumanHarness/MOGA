@@ -3,10 +3,12 @@
 // and those whose `<Html>` pages came late; a second where more than a tenth did is heavy (as the stage's live or bake
 // rule, docs/decisions/studio.md). Paused, the heavy seconds are baked, nearest the playhead first: each frame read
 // back once every clip frame and page it shows has come (`pixels`), kept losslessly as MOG2 (`encode`) under its key
-// (`key`: what it draws and the project's files, `/api/baked-stamp`), in out/baked/engine/ (ops/engine-baked.ts; OPFS
+// (`key`: what it draws, the project's files, `/api/baked-stamp`, and the folder of each `<Html>` page it shows; a page
+// with none, on the web, leaves the frame drawn every time), in out/baked/engine/ (ops/engine-baked.ts; OPFS
 // on the web). Playing a heavy second again, its baked frames are shown (`show`) in place of drawing them; one whose
 // file is gone or damaged is drawn and baked again. A draw, a play or a new composition stops a bake where it is.
 import type { Answered, Ask } from './engine-media.ts';
+import type { pageFrames } from './engine-page-frames.ts';
 
 // engine-serve.ts's Rate and At, said again here as engine-serve.ts imports this module
 type Rate = { num: number; den: number };
@@ -28,13 +30,21 @@ export type Baker = {
   rest(frame: number, rate: Rate): void;
   /** Anything that changes what frames draw (a load, a solo): what was known of the old one goes. */
   forget(): void;
+  /** A page's files changed: no frame known is shown again, and the heavy seconds are baked anew at the next rest. */
+  renew(): void;
   /** Stops a bake going on. */
   stop(): void;
 };
 
 type Size = { width: number; height: number };
 
-export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, exactly: (req: Ask) => Promise<Answered>, base: string): Baker {
+export function baker(
+  ask: (req: Ask, bytes?: Uint8Array, current?: () => boolean) => Promise<Answered>,
+  exactly: (req: Ask, signal: AbortSignal) => Promise<Answered>,
+  base: string,
+  version = '',
+  pages?: Pick<ReturnType<typeof pageFrames>, 'tell' | 'refresh' | 'same' | 'refuses'> | null,
+): Baker {
   const url = (p: string) => new URL(p, base).href;
   /** Frames counted and frames skipped or late, by second. */
   const seconds = new Map<number, { frames: number; slow: number }>();
@@ -49,6 +59,7 @@ export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, 
   let stamp: Promise<string> | null = null;
   let stampWas = '';
   let gen = 0;
+  let reading: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const stampNow = () =>
@@ -58,7 +69,9 @@ export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, 
       .catch(() => ''));
   const sizeNow = async () => {
     if (size) return size;
+    const run = gen;
     const meta = (await ask({ op: 'meta' })).answer as Size | null;
+    if (run !== gen) return null;
     return (size = meta ? { width: Math.round(meta.width), height: Math.round(meta.height) } : null);
   };
   const fileOf = (key: string) =>
@@ -74,6 +87,8 @@ export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, 
 
   const stop = () => {
     gen++;
+    reading?.abort();
+    reading = undefined;
     clearTimeout(timer);
   };
 
@@ -82,7 +97,10 @@ export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, 
     const order = [...heavy].sort((a, b) => Math.abs(a - from / fps) - Math.abs(b - from / fps));
     // the project's files as they are now: a clip replaced since, and every key known before names an old frame
     stamp = null;
-    const s = await stampNow();
+    const s = version + (await stampNow());
+    // and the pages: one edited since says so, which starts this bake again
+    if (run === gen) await pages?.refresh();
+    if (run !== gen) return;
     if (s !== stampWas) {
       keys.clear();
       fetched.clear();
@@ -97,22 +115,43 @@ export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, 
         if (run !== gen) return;
         if (keys.has(frame)) continue;
         const at: At = { frame, rate };
-        const key = ((await ask({ op: 'key', at, stamp: s })).answer as { key?: string } | null)?.key;
-        if (!key || run !== gen) return;
+        const named = async () =>
+          (await ask({ op: 'key', at, stamp: s })).answer as { key?: string; pages?: Record<string, string>; unhashed?: string[] } | null;
+        let a = await named();
+        if (run !== gen) return;
+        if (a?.unhashed && pages) {
+          await pages.tell(a.unhashed);
+          if (run !== gen) return;
+          a = await named();
+        }
+        if (run !== gen) return;
+        // a page nobody can hash, or that this browser cannot draw: the frame is never whole under a name of its own
+        const shows = a?.pages ?? {};
+        if (a?.unhashed || Object.keys(shows).some((src) => pages?.refuses(src))) continue;
+        const key = a?.key;
+        if (!key) return;
         // baked before (another session, or a frame that draws as another)
         if (!damaged.has(key) && (await fileOf(key))) {
+          if (run !== gen) return;
           keys.set(frame, key);
           continue;
         }
         fetched.delete(key);
-        const read = await exactly({ op: 'pixels', at });
-        const got = read.answer as { width?: number; error?: string } | null;
-        if (!read.bytes || !got?.width || run !== gen) return;
+        if (run !== gen) return;
+        reading = new AbortController();
+        const read = await exactly({ op: 'pixels', at }, reading.signal);
+        if (run !== gen) return;
+        reading = undefined;
+        const got = read.answer as { width?: number; error?: string; pages?: { owed: boolean }[] } | null;
+        if (!read.bytes || !got?.width || got.error || got.pages?.some((p) => p.owed !== false)) return;
         const name = `${key}.rgba.z`;
         const file = (await ask({ op: 'encode', name, width: got.width }, read.bytes)).bytes;
         if (!file || run !== gen) return;
+        // drawn from the files its key names, unless one changed meanwhile
+        if (Object.keys(shows).length && !(await pages?.same(shows))) return;
+        if (run !== gen) return;
         const put = await fetch(url(`/baked/engine/${name}`), { method: 'PUT', body: file as BufferSource }).catch(() => null);
-        if (!put?.ok) return;
+        if (put?.status !== 204 || run !== gen) return;
         keys.set(frame, key);
         damaged.delete(key);
         fetched.set(key, Promise.resolve(file));
@@ -133,19 +172,22 @@ export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, 
       if (n.frames >= fps / 2 && n.slow > HEAVY * n.frames) heavy.add(second);
     },
     async show(at) {
+      const run = gen;
       const key = keys.get(at.frame);
       if (!key) return false;
       const dims = await sizeNow();
-      if (!dims) return false;
+      if (run !== gen || !dims) return false;
       // the next frames' files on their way while this one shows
       for (let k = 1; k <= AHEAD; k++) {
         const next = keys.get(at.frame + k);
         if (next) void fileOf(next);
       }
       const file = await fileOf(key);
+      if (run !== gen) return false;
       fetched.delete(key);
       if (file) {
-        const a = await ask({ op: 'show', name: `${key}.rgba.z`, ...dims }, file);
+        const a = await ask({ op: 'show', name: `${key}.rgba.z`, ...dims }, file, () => run === gen);
+        if (run !== gen) return false;
         if (!(a.answer as { miss?: string; error?: string } | null)?.miss && !(a.answer as { error?: string } | null)?.error) return true;
       }
       // gone, or damaged: drawn, and baked again
@@ -170,6 +212,11 @@ export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, 
       size = null;
       stamp = null;
       stampWas = '';
+    },
+    renew() {
+      stop();
+      keys.clear();
+      fetched.clear();
     },
     stop,
   };
