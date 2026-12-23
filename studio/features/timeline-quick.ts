@@ -10,6 +10,7 @@ import { playhead, refresh, selection, tell, timelineComposition, moveTarget } f
 import { picksOf, pickWithStretch } from './feedback';
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 import { deletable } from './delete-elements';
 
 /** The gap Insert gap opens, in seconds. */
@@ -66,7 +67,7 @@ export function nudgePicked(frames: number, w = here()): boolean {
   if (!name || !ids.length) return false;
   const target = moveTarget(name);
   if (!target) return false;
-  void rpc('move_elements', { ...target, elements: ids, by: frames, ...(r?.version ? { base: r.version } : {}) }, w).then(
+  void writeOnRows('move_elements', { ...target, elements: ids, by: frames, ...(r?.version ? { base: r.version } : {}) }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );
@@ -104,7 +105,7 @@ export function rippleTrimToPlayhead(edge: 'head' | 'tail', w = here()): boolean
   const s = untracked(selection);
   const r = untracked(rows);
   if (!name || s?.scope !== 'layer' || !r) return false;
-  void rpc(
+  void writeOnRows(
     'trim_elements',
     {
       composition: name,

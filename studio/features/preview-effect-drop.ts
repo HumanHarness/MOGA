@@ -16,8 +16,9 @@ export async function underAt(x: number, y: number): Promise<string[]> {
 }
 
 /** The preview's frame as a place to drop a card: `toFrame` turns the canvas's points into the frame's pixels; `over`
- * outlines what is under the hand as the pointer's hover does, which is what the card would go on (effect-drop-cue.tsx). */
-export function frameEffectDrop(toFrame: (x: number, y: number) => { x: number; y: number }, over: (x: number, y: number) => void) {
+ * outlines what is under the hand as the pointer's hover does, which is what the card would go on (effect-drop-cue.tsx),
+ * and `away` ends that when the card is carried off or let go. */
+export function frameEffectDrop(toFrame: (x: number, y: number) => { x: number; y: number }, over: (x: number, y: number) => void, away: () => void) {
   let effect = '';
   const drop = effectDropAt(
     'preview',
@@ -29,6 +30,14 @@ export function frameEffectDrop(toFrame: (x: number, y: number) => { x: number; 
   );
   return {
     ...drop,
+    onDragLeave: () => {
+      drop.onDragLeave();
+      away();
+    },
+    onDrop: (e: Parameters<typeof drop.onDrop>[0]) => {
+      drop.onDrop(e);
+      away();
+    },
     // the card's effect, to find what takes it under the hand
     canDrop: (v: unknown) => ((effect = (v as { effect?: string })?.effect ?? ''), drop.canDrop(v)),
   };

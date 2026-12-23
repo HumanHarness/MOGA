@@ -34,6 +34,14 @@ const KEYS = {
 const point = <D extends string>(description: D) =>
   ({ type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } }, description }) as const;
 
+/** Read by the operations that name it, which compare a composition with `base` (othersSince, ops/history.ts). */
+const own = {
+  type: 'array',
+  items: { type: 'string' },
+  maxItems: 50,
+  description: "Commits of the caller's own changes since base (the version each answered): what they changed is no reason to refuse",
+} as const;
+
 export const editFields = {
   composition: timeFields.composition,
   base: {
@@ -146,6 +154,7 @@ export const timelineEditInputs = {
     properties: {
       composition: timeFields.composition,
       base: editFields.base,
+      own,
       element: { type: 'string', description: 'Element id or name' },
       at: {
         ...timeFields.time,
@@ -377,6 +386,7 @@ export const timelineEditInputs = {
     properties: {
       composition: editFields.composition,
       base: editFields.base,
+      own,
       elements: editFields.elements,
       at: { type: 'number', minimum: 0, description: 'Composition seconds: the moment changed (the playhead)' },
       move: point('Frame pixels to move by'),

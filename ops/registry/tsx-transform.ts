@@ -51,11 +51,12 @@ export async function tsxTransformElements(
     shift?: { x?: number; y?: number; z?: number };
     each?: Record<string, { move?: Point; scale?: number; stretch?: Partial<Point>; rotate?: number; pivot?: Point }>;
     base?: string;
+    own?: string[];
   },
 ) {
   if (i.anchor || i.size) throw new Error('anchor and size are not yet for a TSX composition');
   let tree = readTsx(ctx.project.dir, rel).tree;
-  if (i.base) unchangedSince(ctx, rel, tree, i.base, i.elements);
+  if (i.base) unchangedSince(ctx, rel, i.base, i.own, i.elements);
   if (i.shift || typeof i.rotate === 'object') eachAlone(i);
   if (i.shift) {
     if (i.move || i.scale !== undefined || i.stretch || i.rotate !== undefined || i.pivot)
@@ -121,25 +122,29 @@ function eachAlone(i: { each?: unknown }) {
   if (i.each) throw new Error('each is a change on the frame: shift and rotate by x, y and z are a change of their own');
 }
 
-/** Refused when any of `elements` was changed since `base` (its attributes differ, or it was not there): the change was
- * worked out on what was drawn then, so it would land on values it never saw (formal/frame-gesture BaseKept). */
-function unchangedSince(ctx: Context, rel: string, now: TsxTree, base: string, elements: string[]) {
-  const head = history.head(ctx.project)?.id;
-  if (!head || base === head) return;
-  let then: TsxTree;
-  try {
-    then = parseTsx(history.show(ctx.project, base, rel) as string);
-  } catch {
-    then = { root: [] } as unknown as TsxTree;
-  }
+/** Refused when any of `elements` was changed since `base` other than by the caller's `own` commits (its attributes
+ * differ, or it was not there): the change was worked out on what was drawn then, so it would land on values it never saw
+ * (formal/frame-gesture BaseKept). A second drag let go before the panel has read the first one's version names it in
+ * `own`: what was drawn under the hand had it already. */
+function unchangedSince(ctx: Context, rel: string, base: string, own: string[] | undefined, elements: string[]) {
+  const at = (version: string): TsxTree => {
+    try {
+      return parseTsx(history.show(ctx.project, version, rel) as string);
+    } catch {
+      return { root: [] } as unknown as TsxTree;
+    }
+  };
   const attrs = (t: TsxTree, name: string) => {
     const f = findElement(t, name);
     return 'why' in f ? null : JSON.stringify(Object.entries(f.el.attrs).sort(([a], [b]) => (a < b ? -1 : 1)));
   };
-  for (const name of elements) {
-    const was = attrs(then, name);
-    if (was === null || was !== attrs(now, name))
-      throw coded('timeline/changed', {}, `"${name}" was changed since ${base} (by another device, an agent or an undo): nothing was written; drag it again`);
+  for (const [from, to] of history.othersSince(ctx.project, base, own)) {
+    const [then, now] = [at(from), at(to)];
+    for (const name of elements) {
+      const was = attrs(then, name);
+      if (was === null || was !== attrs(now, name))
+        throw coded('timeline/changed', {}, `"${name}" was changed since ${base} (by another device, an agent or an undo): nothing was written; drag it again`);
+    }
   }
 }
 

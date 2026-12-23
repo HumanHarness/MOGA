@@ -8,12 +8,12 @@
 // the hand, or a new track on the line between two) while held, one move_elements when let go.
 // Design: docs/decisions/timeline.md#held.
 import { untracked } from 'nsh';
-import { rpc } from '../api';
 import { edgePreview } from './timeline-edge-follow';
 import { refresh, tell } from '../store';
 import { here, scoped, scopedComputed } from '../scope';
 import { held, picture, type Adapter, type Overrides } from './held-stage';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 import { landWithRows, movesClips, rows, rowsOf } from './timeline-rows';
 
 /** A clip's edge being dragged: which clip and edge, where that edge was, and the version of the rows it was pressed on. */
@@ -43,7 +43,7 @@ export function edgeHeld(d: EdgeDrag): Adapter {
       preview.end(d);
       const by = frameOf(Number(to), d.fps) - frameOf(d.at, d.fps);
       if (!by) return Promise.resolve(true);
-      return rpc(
+      return writeOnRows(
         'trim_elements',
         {
           composition: d.composition,
@@ -184,7 +184,7 @@ export function moveHeld(d: MoveDrag): Adapter {
       // these change the clips it lands on or leaves too
       const changes = d.tracks && !!(insert || overwrite || ripple);
       const moved = movesClips([d.element, ...(d.members ?? [])], changes, w);
-      return rpc(
+      return writeOnRows(
         'move_elements',
         {
           composition: d.composition,
@@ -260,7 +260,7 @@ export function slipHeld(d: SlipDrag): Adapter {
     write: (by) => {
       const frames = frameOf(by as number, d.fps);
       if (!frames) return Promise.resolve(true);
-      return rpc('slip_elements', { composition: d.composition, elements: [d.element], by: frames, ...(d.version ? { base: d.version } : {}) }, w).then(
+      return writeOnRows('slip_elements', { composition: d.composition, elements: [d.element], by: frames, ...(d.version ? { base: d.version } : {}) }, w).then(
         () => true,
         (e: unknown) => {
           w.run(() => tell(errorWords(e)));
