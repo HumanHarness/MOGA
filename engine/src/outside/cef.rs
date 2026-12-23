@@ -905,10 +905,8 @@ impl Cef {
         let cache = temp.join(format!("{}{}", leftovers::CACHE, std::process::id()));
         // one left by an earlier process that had this id
         let _ = std::fs::remove_dir_all(&cache);
-        // no thread for it: the next start does it
-        let _ = crate::parallel::spawn("moga-cef-sweep".into(), move || {
-            leftovers::sweep(&temp, leftovers::running)
-        });
+        // sched: upkeep (a few small folders deleted; without a thread for it the next start does it)
+        let _ = crate::parallel::spawn("moga-cef-sweep".into(), move || leftovers::sweep(&temp));
         let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
         let settings = Settings {
             windowless_rendering_enabled: 1,

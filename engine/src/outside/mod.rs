@@ -16,7 +16,7 @@ pub mod cache;
 ))]
 pub mod cef;
 pub mod handed;
-#[cfg(any(test, feature = "cef"))]
+#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "cef")))]
 mod leftovers;
 
 use std::time::Duration;
