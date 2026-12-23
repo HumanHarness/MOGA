@@ -14,6 +14,9 @@ import { branchHash } from './branch-file.ts';
 import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
 import type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
 export type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
+import type { RoomPresence } from './sync-presence.ts';
+export { presenceList, type RoomPresence } from './sync-presence.ts';
+import { onto, resolveOnto, type Onto } from './sync-index.ts';
 
 /** A step into a value: an object's key, `#<id>` for the item with that id in an id-keyed array, or `@<prop>` for the
  * items with that prop in a prop-keyed one. */
@@ -26,10 +29,10 @@ export type Change =
   /** Sets the value at path (an empty path is the whole file, which makes it). add: the item is new to an id-keyed
    * array of a TSX tree; when another item already has its id (another copy added one meanwhile), it goes in beside it
    * under a free id (`<id>-2`…) instead of over it (docs/decisions/tsx-format.md#recommend). */
-  | { file: string; path: Seg[]; value: unknown; add?: true; born?: number; merge?: Merge; curve?: unknown }
+  | { file: string; path: Seg[]; value: unknown; add?: true; born?: number; merge?: Merge; curve?: unknown; onto?: Onto }
   /** Removes the value at path (an empty path removes the file); empty: only when it is an array with nothing left in
    * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). */
-  | { file: string; path: Seg[]; del: true; empty?: true; born?: number; merge?: Merge }
+  | { file: string; path: Seg[]; del: true; empty?: true; born?: number; merge?: Merge; onto?: Onto }
   /** Puts the items of the id-keyed array at path in this order (`@<prop>` names a prop-keyed array's items of that
    * prop); items not named keep their order after them. */
   | { file: string; path: Seg[]; order: string[] };
@@ -109,45 +112,6 @@ export type ToRoom =
   /** who is on the project on this device now (presence, studio.md#presence): passed on, never kept; device: its name;
    * fresh: this copy just joined, so the others tell theirs back */
   | { t: 'presence'; list: RoomPresence[]; device?: string; fresh?: true };
-/** One participant as a device tells the others (ops/presence.ts Participant, without its clocks). */
-export type RoomPresence = {
-  id: string;
-  kind: 'person' | 'agent';
-  name: string;
-  client?: string;
-  chat?: string;
-  state: 'here' | 'looking' | 'editing' | 'away';
-  where?: { composition?: string; elements?: string[]; t?: number };
-};
-/** How many participants one device tells of, at most. */
-const PRESENCE_MAX = 50;
-const str = (v: unknown, max: number) => typeof v === 'string' && v.length > 0 && v.length <= max;
-/** A presence list as a device sent it, checked and cut to what a room passes on; null when it is not one. */
-export function presenceList(v: unknown): RoomPresence[] | null {
-  if (!Array.isArray(v) || v.length > PRESENCE_MAX) return null;
-  const out: RoomPresence[] = [];
-  for (const x of v as Record<string, unknown>[]) {
-    if (!x || !str(x.id, 120) || !str(x.name, 80) || (x.kind !== 'person' && x.kind !== 'agent')) return null;
-    if (!['here', 'looking', 'editing', 'away'].includes(x.state as string)) return null;
-    const w = (x.where ?? {}) as Record<string, unknown>;
-    const elements = Array.isArray(w.elements) ? w.elements.filter((e) => str(e, 200)).slice(0, 200) : undefined;
-    const where = {
-      ...(str(w.composition, 200) ? { composition: w.composition as string } : {}),
-      ...(elements?.length ? { elements: elements as string[] } : {}),
-      ...(typeof w.t === 'number' && Number.isFinite(w.t) && w.t >= 0 ? { t: w.t } : {}),
-    };
-    out.push({
-      id: x.id as string,
-      kind: x.kind,
-      name: x.name as string,
-      ...(str(x.client, 80) ? { client: x.client as string } : {}),
-      ...(str(x.chat, 120) ? { chat: x.chat as string } : {}),
-      state: x.state as RoomPresence['state'],
-      ...(Object.keys(where).length ? { where } : {}),
-    });
-  }
-  return out;
-}
 /** A value a change set over a newer one another copy set while it was away; device: whose value it was; base: for a
  * curve, the one both sides edited (kept by the room with the replaced value; never passed on). */
 export type Over = { file: string; path: Seg[]; device?: Device; base?: unknown };
@@ -410,6 +374,7 @@ export function independentCurves(a: Change, b: Change) {
 
 /** Resolve one collection edit to one replayable patch. Accept merge hints only for their own paths and shapes. */
 function resolveCollection(files: Files, c: Change): Change | undefined {
+  if ('onto' in c) return resolveOnto(valueAt(files[c.file], c.path), c);
   if ('curve' in c) {
     if (!('value' in c) || 'del' in c || 'order' in c || 'merge' in c || c.add) return;
     const { curve, ...plain } = c;
@@ -479,7 +444,7 @@ export type DiffOptions = { keys?: boolean };
 /** What turns `a` into `b` in one file. `undefined` is a file that does not exist. */
 export function diff(file: string, a: unknown, b: unknown, path: Seg[] = [], o: DiffOptions = {}): Change[] {
   if (same(a, b)) return [];
-  const edit = collectionEdit(file, path, a, b);
+  const edit = collectionEdit(file, path, a, b) ?? onto(file, path, a, b);
   if (edit) return [edit];
   if (b === undefined) return [{ file, path, del: true }];
   if (isObj(a) && isObj(b) && !isBytes(a) && !isBytes(b)) {

@@ -185,6 +185,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sync-patch.ts`
   - `core/json-tables.ts`
   - `core/sync-ask.ts`
+  - `core/sync-index.ts`
+  - `core/sync-presence.ts`
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
   - `core/tsx-tree.ts`

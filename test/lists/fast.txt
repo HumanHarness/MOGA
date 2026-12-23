@@ -256,7 +256,9 @@ test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
 test/let-go.test.ts
+test/library-monkey.test.ts
 test/library-sort.test.ts
+test/library-sync.test.ts
 test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts

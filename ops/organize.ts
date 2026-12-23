@@ -21,13 +21,21 @@ type Store = {
 
 const SEG = /^[^/\\\0]{1,64}$/;
 const file = (p: Project) => path.join(p.dir, 'library', 'folders.json');
-const load = (p: Project): Store => (fs.existsSync(file(p)) ? JSON.parse(fs.readFileSync(file(p), 'utf8')) : { folders: [], items: {} });
+/** A folder with something filed in it is there, listed or not: in a synced project another copy may remove or rename a
+ * folder while this one files an item in it, and the item keeps its place (docs/decisions/sync.md#index-files). */
+const load = (p: Project): Store => {
+  if (!fs.existsSync(file(p))) return { folders: [], items: {} };
+  const s = JSON.parse(fs.readFileSync(file(p), 'utf8')) as Partial<Store>;
+  const items = s.items ?? {};
+  const listed = new Set([...(s.folders ?? []), ...Object.values(items).flatMap(parentsOf)]);
+  return { ...s, items, folders: listed.size === s.folders?.length ? s.folders : [...listed].sort() };
+};
 const save = (p: Project, s: Store) => {
   fs.mkdirSync(path.dirname(file(p)), { recursive: true });
   s.folders = [...new Set(s.folders)].sort();
   if (s.tags) {
+    // the map stays when its last tag goes: removed whole, it would take a tag another copy puts on meanwhile with it
     s.tags = Object.fromEntries(Object.entries(s.tags).filter(([, v]) => v.length));
-    if (!Object.keys(s.tags).length) delete s.tags;
   }
   fs.writeFileSync(file(p), jsonText('library/folders.json', s));
 };
