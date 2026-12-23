@@ -33,7 +33,6 @@
 //   POST /mcp/projects                       a person's cloud projects, for an agent signed in with OAuth (mcp-projects.ts)
 //   /.well-known/oauth-*, /oauth/register|authorize|callback|token   that sign-in (oauth.ts)
 //   GET  /v1/builds/<hash>                   compiled modules and schemas by tag, no import counted
-//   GET  /v1/stage/<hash>                    legacy stage response for previous clients
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
 //                                            (a bundle's media go first as chunks, PUT /v1/chunks/<hash>: the
 //                                            package lists their pieces in remote; ops/package-format.ts)
@@ -717,8 +716,8 @@ async function handle(req: Request, env: Env, ctx: Ctx): Promise<Response> {
       if (mf) return await mediaFile(env, req, mf, (name) => ctx.waitUntil(countDownload(env, name, ipOf(req), req.headers.get('x-moga-project'))));
       const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
       if (b) return await blob(env, ctx, req, b[1]);
-      const st = /^\/v1\/(builds|stage)\/([^/]+)$/.exec(u.pathname);
-      if (st) return await componentResponse(env, st[2], st[1] === 'stage');
+      const builds = /^\/v1\/builds\/([^/]+)$/.exec(u.pathname);
+      if (builds) return await componentResponse(env, builds[1]);
       const av = /^\/v1\/avatars\/([^/]+)$/.exec(u.pathname);
       if (av) return await avatar(env, decodeURIComponent(av[1]));
       if (u.pathname.startsWith('/v1/packages/')) {
