@@ -283,7 +283,7 @@ thread and resolves as a person does.
 Enforced by (F8): `add_note` `targets` and `time` (`core/note-rpc.ts`; `checkShape` in `core/feedback-targets.ts` refuses
 a target naming nothing, a path outside the composition, or a time.from that is not an element or keys target);
 `keysTags` gives each note's and quoted moment's keyframes to the agent; 引用 and ⇧C quote the picked keyframes
-(`quoteSelection` in `studio/features/feedback.ts`). `test/feedback-carry.test.ts`, `test/chat.test.ts`,
+(`quoteSelection` in `studio/features/said-moment.ts`). `test/feedback-carry.test.ts`, `test/chat.test.ts`,
 `studio/test/key-note.test.tsx`.
 
 <a id="agent-tsx-cite"></a>
@@ -317,7 +317,20 @@ in the words the agent reads, brief and in full, or named with what carries it i
 words on hover (prompt_preview). A field added without either fails the check (_added 2026-12-19_, VeReach).
 
 Enforced by: `nodePaths` and `nodesAttr` in `core/feedback-targets.ts`, `tsxPointed` in `agent/tsx-pointed.ts`,
-`quoteSelection` in `studio/features/feedback.ts`; `test/pointing-words.test.ts`, `test/chat-tsx.test.ts`.
+`quoteSelection` in `studio/features/said-moment.ts`; `test/pointing-words.test.ts`, `test/chat-tsx.test.ts`.
+
+<a id="quote-chips"></a>
+
+A quoted moment is a group of chips over the words of the composer, one for each thing it is about: when, each element
+(four, then +N), the circled region, and each value's keyframes. Taking one out takes exactly it out of what is sent;
+taking the time out takes the group. The last element has no ✕, since a moment with none named means everything on
+screen. Resting on a chip, or pressing it, says it in a line and shows the agent's own words for that part, cut from the
+text the message carries, never written again (`agent/quote-parts.ts`). A fixed chip shows what every message carries
+by itself. The words card on a pick shows the region and the keyframes the same way; its time and elements have their
+own controls there. A note opened in 反馈 already lists its targets, read only (_added 2026-12-23_, #1722).
+
+Enforced by: `studio/features/quote-parts.ts`, `studio/features/quote-group.tsx`; `test/quote-parts.test.ts` takes parts
+out at random and reads each time what would be sent.
 
 ## 12. Every piece of feedback belongs to one composition, on that composition's own clock
 
