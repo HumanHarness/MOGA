@@ -137,6 +137,7 @@
         "ops/history-lock.ts",
         "ops/history-aside.ts",
         "ops/history-fields.ts",
+        "ops/history-whole.ts",
         "core/atomic-temp.ts",
         "ops/branch-migrate.ts",
         "ops/branch-packages.ts",

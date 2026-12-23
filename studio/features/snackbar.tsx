@@ -129,7 +129,11 @@ function NoticeSnack() {
             class="h-10 w-10 items-center justify-center rounded-(--radius-full) hover:bg-on-tertiary-container/10"
             accessibilityLabel={tr('diagnostics.notice_close')}
             tooltip={<Hint>{tr('diagnostics.notice_close')}</Hint>}
-            onPress={() => notice.set(null)}
+            onPress={() => {
+              const n0 = n();
+              notice.set(null);
+              n0?.close?.();
+            }}
             testID="notice-close"
           >
             <Icon name="x" size={20} tone="on-tertiary-container" />

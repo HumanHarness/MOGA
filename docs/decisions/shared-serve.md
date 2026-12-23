@@ -677,9 +677,11 @@ needs one that is found and is nobody's child; steps 4 and 5 come after it. Each
 **Step 1 as built** (2026-12-22, #2442): `ops/project-watch.ts`, used by `moga serve` for every project it has open
 (`keepWatching`), by `/api/events` and by live sync (`ops/live-sync.ts` `host.watch`). The browser tab has no
 program beside it that writes its files, and keeps its own. The watch says what a
-person has to know (`trouble`): a file that does not parse, and a git lock left behind. The Studio says each once, with
-the change to take back, and takes the notice away when it is over (`studio/features/outside-notice.ts`, #2447). A
-composition open in the tab in front says itself why it does not compile. Left of [§7.2](#written): a removal and a new
+person has to know (`trouble`): a file that does not parse, and a git lock left behind. The Studio says each once, and
+takes the notice away when it is over (`studio/features/outside-notice.ts`, #2447). Its button gives each file that does
+not parse its last version that does (`restore_whole`, `ops/history-whole.ts`): the other files of the same commit stay
+as they are, and a new file that never parsed has no such version and is left alone, as MOGA does not remove what someone
+wrote. A composition open in the tab in front says itself why it does not compile. Left of [§7.2](#written): a removal and a new
 file with the same content are in one commit, not shown as a rename.
 
 **Step 2 as built** (2026-12-22, #2446): the author is one MOGA saw write.

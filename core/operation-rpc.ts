@@ -457,6 +457,7 @@ export type RpcResults = CurvePresetResults &
     undo: Pick<Commit, 'id' | 'message' | 'undoes'>;
     redo: Pick<Commit, 'id' | 'message' | 'redoes'>;
     restore: { to: string | null; files: string[] } & ({ composition: string; element: string } | { composition?: never; element?: never });
+    restore_whole: { files: string[] };
     revert: { id: string | null; message: string; reverts: string; files: string[] };
     changes: Changes;
     pending_changes: Batch[];

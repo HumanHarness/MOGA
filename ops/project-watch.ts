@@ -16,6 +16,7 @@ import './tsx-parse.ts'; // reads compositions' TSX here (core/sync-patch.ts par
 import type { Commit, OutsideTrouble } from '../core/history.ts';
 import { brokenNow, checkpoint, exclusiveAfter, hash, head, OUTSIDE, record, tracked } from './history.ts';
 import { keeps } from './history-files.ts';
+import { wholeBefore } from './history-whole.ts';
 import { livePaths } from './live-files.ts';
 import { lookPause, type SharedLooks, type Stamps, type Taken } from './live-stamps.ts';
 import { observe, type Observation } from './memo.ts';
@@ -92,7 +93,7 @@ export class ProjectWatch implements SharedLooks {
   private last = 0;
   private took = 0;
   private gitSaid = false;
-  /** The trouble last said to the followers, as JSON. */
+  /** The trouble last said to the followers: each broken version, and the lock. */
   private said = '';
   /** The last taking failed (a full disk): tried again at the next timed look, not at every settling one. */
   private failed = false;
@@ -109,7 +110,7 @@ export class ProjectWatch implements SharedLooks {
     this.now = o.now ?? Date.now;
     this.seen = this.observed();
     this.compare();
-    this.said = JSON.stringify(this.trouble());
+    this.said = this.troubleKey();
     if (o.follow !== false) this.follow();
   }
 
@@ -120,13 +121,14 @@ export class ProjectWatch implements SharedLooks {
   }
   /** What a person has to know of the files changed outside MOGA, as it is now. */
   trouble(): OutsideTrouble {
-    return { broken: [...brokenNow(this.project)].map(([file, h]) => ({ file, hash: h })), gitLock: this.gitSaid };
+    return { broken: [...brokenNow(this.project).keys()].map((file) => ({ file, back: !!wholeBefore(this.project, file) })), gitLock: this.gitSaid };
   }
+  private troubleKey = () => JSON.stringify([[...brokenNow(this.project)], this.gitSaid]);
   private say() {
-    const t = this.trouble();
-    const now = JSON.stringify(t);
+    const now = this.troubleKey();
     if (now === this.said) return;
     this.said = now;
+    const t = this.trouble();
     for (const f of this.followers) f.trouble?.(t);
   }
   /** `on` for a live copy that syncs these files: a composition is then recorded in the bytes sync writes it in. */
