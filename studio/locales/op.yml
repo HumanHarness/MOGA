@@ -391,6 +391,16 @@ op.add_captions:
   de: 'Untertitel erstellt'
   fr: 'Sous-titres créés'
   pt: 'Legendas criadas'
+op.apply_look:
+  en: 'Applied a text look'
+  zh: '套用文字外观'
+  zh-Hant: '套用文字外觀'
+  ja: 'テキストの見た目を適用'
+  ko: '텍스트 모양 적용'
+  es: 'Aspecto de texto aplicado'
+  de: 'Textaussehen übertragen'
+  fr: 'Apparence de texte appliquée'
+  pt: 'Aspeto de texto aplicado'
 op.add_code:
   en: 'Added code element'
   zh: '添加代码图层'
