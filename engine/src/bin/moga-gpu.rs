@@ -1510,9 +1510,9 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             }
             // the frames drawn go to the cache's writer, and are baked only once on disk. Which one is not there is not
             // said, so none of this ask counts then (a bake asks for one at a time); a frame that did get there is
-            // found when it is asked for again
+            // found when it is asked for again. Without a cache there is no disk to be on
             cef.end_frame();
-            if skipped() > before || !cef.saved() {
+            if counts.is_some() && (skipped() > before || !cef.saved()) {
                 errors.extend(baked.drain(..).map(|key: String| {
                     serde_json::json!({ "key": key, "error": "drawn but not saved to disk" })
                 }));
