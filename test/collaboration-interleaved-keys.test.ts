@@ -17,7 +17,9 @@ import { overlap, Overs, putBackKept } from '../ops/live-over.ts';
 import { tsxProps } from '../ops/tsx-compile.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { member, ready, until, file, type Member } from './collaboration-member.ts';
-import { memoryRoom } from './live-room.ts';
+import { memoryRoom, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const mapping = { element: 'bar', attr: 'x', channel: 'x', high: 200 } as const;
 const stroke = (from: number, to: number, x: number): PerformanceInput['takes'][number] => ({
