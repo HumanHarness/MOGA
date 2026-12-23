@@ -34,7 +34,7 @@ import { listSites } from './sites.ts';
 import { codebases, summarize } from './codebases.ts';
 import { cardOf, getDocument, readDocument } from './documents.ts';
 
-import { captionMoment, clock, moment, MOMENT, usesOf } from './search-said.ts';
+import { CAPTION_MOMENT, captionMoment, clock, moment, MOMENT, usesOf } from './search-said.ts';
 import { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
 import { coded } from '../core/error-code.ts';
 export { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
@@ -137,11 +137,11 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
     case 'commit':
       return commitBrief(history.get(p, id));
     case 'composition': {
-      // a caption it shows, by the seconds on its clock (search-said.ts): composition:<name>@<from>-<to>
-      if (MOMENT.test(id)) {
+      // a caption it shows, by its track and the seconds on its clock (search-said.ts): composition:<name>/<track>@<from>-<to>
+      if (CAPTION_MOMENT.test(id)) {
         const m = captionMoment(p.dir, id);
         if (!m) throw coded('composition/missing', { name: id }, `no caption of "${id}" then`);
-        return one({ title: m.line.text, summary: `${m.said.media} · ${clock(m.line.start)}–${clock(m.line.end)}` });
+        return one({ title: m.line.text, summary: `${m.said.media.replace('/', ' · ')} · ${clock(m.line.start)}–${clock(m.line.end)}` });
       }
       if (tsxNames(p).includes(id)) {
         const s = tsxSummary(p, id);
@@ -326,10 +326,11 @@ export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detai
         };
       }
       case 'composition': {
-        const at = MOMENT.test(b.id) ? captionMoment(p.dir, b.id) : null;
+        const at = CAPTION_MOMENT.test(b.id) ? captionMoment(p.dir, b.id) : null;
         if (at)
           return {
-            composition: at.said.media,
+            composition: at.said.media.split('/')[0],
+            track: at.said.media.slice(at.said.media.indexOf('/') + 1),
             path: at.said.path,
             start: at.line.start,
             end: at.line.end,

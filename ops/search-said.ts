@@ -1,8 +1,8 @@
 // Moments by what is said in them (#2436): each line of a media file's transcript (transcripts/<media id>.json, read as
 // captions break it into lines, core/captions.ts) and each line of a subtitle file in media/ (as written, ops/subtitles.ts)
 // is a search hit of its own, named by its file and seconds, media:<id>@12.4-15.0, so a search names the moment and not
-// only the file. So is each caption a composition shows (core/tsx-captions.ts), named by the composition and its seconds,
-// composition:<name>@12.4-15.0. Lines are worked out again only when their source (the transcript, the subtitle file,
+// only the file. So is each caption a composition shows (core/tsx-captions.ts), named by the composition, its track and its seconds,
+// composition:<name>/<track>@12.4-15.0. Lines are worked out again only when their source (the transcript, the subtitle file,
 // the composition) changes.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -85,40 +85,52 @@ export const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1)
  * that line; a time between lines finds the next one said. */
 export function moment(dir: string, id: string): { said: Said; line: SaidLine; before?: SaidLine; after?: SaidLine } | null {
   const m = MOMENT.exec(id);
-  return m ? lineAt(saidIn(dir, m[1]!), Number(m[2])) : null;
+  return m ? lineAt(saidIn(dir, m[1]!), Number(m[2]), Number(m[3])) : null;
 }
 
-/** A moment of a composition's captions (composition:<name>@<from>-<to>, from and to on its clock), as moment. */
+/** A caption moment's id: the composition, the path of its track or group under it, and the seconds on its clock,
+ * film/captions@12.4-15.0. Two people speaking at once, or two languages, are two tracks, so the same seconds on
+ * another track are another moment. A composition's name is its file's, which holds no slash. */
+export const CAPTION_MOMENT = /^([^/]+)\/([^@]+)@(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/u;
+
+/** A moment of a composition's captions (composition:<name>/<track>@<from>-<to>), as moment: its track's caption then,
+ * and the ones before and after it on that track. */
 export function captionMoment(dir: string, id: string): ReturnType<typeof moment> {
-  const m = MOMENT.exec(id);
-  return m ? lineAt(captionsSaid(dir, m[1]!), Number(m[2])) : null;
+  const m = CAPTION_MOMENT.exec(id);
+  const said = m && captionsSaid(dir, m[1]!).find((s) => s.media === `${m[1]}/${m[2]}`);
+  return m && said ? lineAt(said, Number(m[3]), Number(m[4])) : null;
 }
 
-function lineAt(said: Said | null, t: number): ReturnType<typeof moment> {
-  const k = said ? said.lines.findIndex((l) => l.end > t) : -1;
-  if (!said || k < 0) return null;
+/** The line a moment names: the one with its seconds, or else the first said at or after from. */
+function lineAt(said: Said | null, from: number, to: number): ReturnType<typeof moment> {
+  if (!said) return null;
+  const same = said.lines.findIndex((l) => l.start === from && l.end === to);
+  const k = same >= 0 ? same : said.lines.findIndex((l) => l.end > from);
+  if (k < 0) return null;
   return { said, line: said.lines[k]!, before: said.lines[k - 1], after: said.lines[k + 1] };
 }
 
-const captionCache = new Map<string, { stamp: string; said: Said | null }>();
-/** The captions a composition shows (core/tsx-captions.ts: each track or group of texts only), as one composition's
- * lines in time order on its clock; null when it has none or does not parse. Read again only when its file changes. */
-export function captionsSaid(dir: string, name: string): Said | null {
+const captionCache = new Map<string, { stamp: string; said: Said[] }>();
+/** The captions a composition shows (core/tsx-captions.ts: each track or group of texts only), one Said a track or
+ * group (media is <name>/<its path>), its lines in time order on the composition's clock; none when it has none or
+ * does not parse. Read again only when its file changes. */
+export function captionsSaid(dir: string, name: string): Said[] {
   const rel = `compositions/${name}.tsx`;
   const st = fs.statSync(path.join(dir, rel), { throwIfNoEntry: false });
-  if (!st) return null;
+  if (!st) return [];
   const key = `${dir}\0${name}`;
   const stamp = `${st.mtimeMs}:${st.size}`;
   const had = captionCache.get(key);
   if (had?.stamp === stamp) return had.said;
-  let said: Said | null = null;
+  let said: Said[] = [];
   try {
     const tree = parseTsx(fs.readFileSync(path.join(dir, rel), 'utf8'));
-    const lines = captionHolders(tree)
-      .flatMap((h) => h.lines)
-      .map((l) => ({ text: l.text, start: round(l.start), end: round(l.end) }))
-      .sort((a, b) => a.start - b.start);
-    if (lines.length) said = { media: name, path: rel, lines, from: 'caption' };
+    said = captionHolders(tree).map((h) => ({
+      media: `${name}/${h.path}`,
+      path: rel,
+      lines: h.lines.map((l) => ({ text: l.text, start: round(l.start), end: round(l.end) })),
+      from: 'caption' as const,
+    }));
   } catch (e) {
     if (!(e instanceof TsxError)) throw e;
     // a composition half written does not parse (an ordinary state of a file, docs/decisions/shared-serve.md): its
@@ -129,18 +141,19 @@ export function captionsSaid(dir: string, name: string): Said | null {
 }
 
 /** Each line said in a transcribed file or a subtitle file, a moment of its own (media:<id>@<from>-<to>), and each caption
- * of the compositions named (address <name>@<from>s-<to>s, opened as composition:<name>@<from>-<to>), only for words:
+ * of the compositions named (address <name>@<from>s-<to>s, opened as composition:<name>/<track>@<from>-<to>), only for words:
  * a file holds hundreds of them. Made once each time its source is read, not again on every search. */
 const saidHit = new WeakMap<Said, Hit[]>();
 export function saidHits(dir: string, compositions: string[] = []): Hit[] {
-  const captions = compositions.flatMap((n) => captionsSaid(dir, n) ?? []);
+  const captions = compositions.flatMap((n) => captionsSaid(dir, n));
   return [...allSaid(dir), ...captions].flatMap((s) => {
     let out = saidHit.get(s);
     if (!out) {
-      const name = s.from === 'caption' ? s.media : path.basename(s.path);
+      const name = s.from === 'caption' ? s.media.replace('/', ' · ') : path.basename(s.path);
       out = s.lines.map((l) => {
         const id = momentId(s.media, l);
-        const address = s.from === 'caption' ? `${s.media}@${l.start.toFixed(1)}s-${l.end.toFixed(1)}s` : `media:${id}`;
+        // a caption sits in its composition (<name>@<from>s-<to>s, the range form search filters by); opened by its id
+        const address = s.from === 'caption' ? `${s.media.split('/')[0]}@${l.start.toFixed(1)}s-${l.end.toFixed(1)}s` : `media:${id}`;
         return { kind: 'said', id, title: l.text, address, detail: `${name} · ${clock(l.start)}–${clock(l.end)}` };
       });
       saidHit.set(s, out);

@@ -17,8 +17,9 @@ export function wordsOf(e: TsxEl): string | undefined {
 }
 
 /** The captions of a track (a track composition) or a group (a layer composition) as lines, in time order, on the
- * composition's clock; null when `el` is neither. */
-export function captionsIn(tree: TsxTree, el: TsxEl): Line[] | null {
+ * composition's clock; null when `el` is neither. `base`: where the groups around a group start on the composition's
+ * clock (startOf), as each group's children count from its own start. */
+export function captionsIn(tree: TsxTree, el: TsxEl, base = 0): Line[] | null {
   const texts = new Map(el.children.filter((e) => e.tag === 'Text').map((e) => [e.id, e]));
   let out: Line[];
   if (isTrackTree(tree)) {
@@ -31,29 +32,45 @@ export function captionsIn(tree: TsxTree, el: TsxEl): Line[] | null {
     });
   } else {
     if (el.tag !== 'Group') return null;
-    const base = Number(numberOf(el, 'start') ?? 0);
+    const at = base + Number(numberOf(el, 'start') ?? 0);
     out = [...texts.values()].flatMap((e) => {
       const text = wordsOf(e);
       const start = numberOf(e, 'start');
       const duration = numberOf(e, 'duration');
-      return text && typeof start === 'number' && typeof duration === 'number' ? [{ text, start: base + start, end: base + start + duration }] : [];
+      return text && typeof start === 'number' && typeof duration === 'number' ? [{ text, start: at + start, end: at + start + duration }] : [];
     });
   }
   return out.sort((a, b) => a.start - b.start);
 }
 
+/** Where the elements around the one at `path` (ids from the composition's root, itself included) put its start: the
+ * sum of the starts of the groups it is in, on the composition's clock. */
+export function startOf(tree: TsxTree, path: string[]): number {
+  let at = 0;
+  let els = tree.root;
+  for (const id of path.slice(0, -1)) {
+    const e = els.find((x) => x.id === id);
+    if (!e) break;
+    if (e.tag === 'Group') at += Number(numberOf(e, 'start') ?? 0);
+    els = e.children;
+  }
+  return at;
+}
+
 /** Every track or group of a composition that holds texts and nothing else, with its captions: what a composition
- * shows as captions. */
-export function captionHolders(tree: TsxTree): { id: string; lines: Line[] }[] {
-  const out: { id: string; lines: Line[] }[] = [];
-  const walk = (els: TsxEl[]) => {
+ * shows as captions. Each is named by its path of ids under the composition (`captions`, `titles/lines`), as
+ * findElement takes it. */
+export function captionHolders(tree: TsxTree): { path: string; lines: Line[] }[] {
+  const out: { path: string; lines: Line[] }[] = [];
+  const walk = (els: TsxEl[], up: string[], base: number) => {
     for (const el of els) {
+      const at = [...up, el.id];
       if (el.children.length && el.children.every((c) => c.tag === 'Text')) {
-        const lines = captionsIn(tree, el);
-        if (lines?.length) out.push({ id: el.id, lines });
-      } else walk(el.children);
+        const lines = captionsIn(tree, el, base);
+        if (lines?.length) out.push({ path: at.slice(1).join('/'), lines });
+      } else walk(el.children, at, base + (el.tag === 'Group' ? Number(numberOf(el, 'start') ?? 0) : 0));
     }
   };
-  walk(tree.root);
+  walk(tree.root, [], 0);
   return out;
 }
