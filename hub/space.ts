@@ -24,7 +24,8 @@
 // It also keeps the list of its cloud projects (space-projects.ts), and a person's curve presets and favorites
 // (space-personal.ts), telling each package's tally who keeps it (tally.ts).
 import { type Env, type Role } from './base.ts';
-import { orgAfter, prepaidAfter, type OrgSubEvent, type PrepaidEvent, type PrepaidRecord } from './org-pay.ts';
+import { orgStateOf } from './org-life.ts';
+import { orgAfter, owed, paymentOf, prepaidAfter, type OrgSubEvent, type PrepaidEvent, type PrepaidRecord } from './org-pay.ts';
 import { subAfter, type SubEvent, type SubMode, type SubscriptionRecord } from './sub-life.ts';
 import { ProjectList, type ListAnswer, type ListAsk } from './space-projects.ts';
 import { isRenderAsk, RenderList, renderItems, type RenderAnswer, type RenderAsk } from './space-renders.ts';
@@ -99,7 +100,7 @@ export type Ask =
 /** What a person pays for (plans.ts): their plan until when (null: no end), the trial every new account starts with,
  * and storage bought for a while (bytes until when), stacked on the plan's. */
 export type PlanRecord = { plan: string; until: string | null; trial: string | null; grants: { bytes: number; until: string }[] };
-export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan';
+export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan' | 'review' | 'retry';
 export type Answer = Partial<ListAnswer> &
   RenderAnswer &
   OrgsAnswer &
@@ -115,6 +116,10 @@ export type Answer = Partial<ListAnswer> &
     liveSub?: SubscriptionRecord | null;
     prepaid?: PrepaidRecord | null;
     billingOutcome?: BillingOutcome;
+    /** a repeat: whether its order was given something */
+    billingGiven?: boolean;
+    /** the order was heard to have ended, whatever came since */
+    billingEnded?: boolean;
     /** a link's chunks the Hub lacks (or is deleting): nothing was kept */
     missing?: string[];
   };
@@ -219,22 +224,29 @@ export class SpaceCore {
     return raw ? (JSON.parse(String(raw)) as SubscriptionRecord) : null;
   }
 
-  /** One verified subscription event, each once. A test event never touches a person MOGA set a paid plan for. */
+  /** One verified subscription event, each once, and each change of plan once whatever event says it. A test event never
+   * touches a person MOGA set a paid plan for. */
   private applySub(mode: SubMode, ev: SubEvent): Answer {
     const key = mode === 'test' ? 'testSub' : 'liveSub';
     return this.sql.tx(() => {
       const cur = this.sub(mode);
-      if (this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, ev.dedupKey).length) {
-        return { used: this.used(), [key]: cur, billingOutcome: 'duplicate' as const };
-      }
+      const seen = (k: string) => this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, k).length > 0;
+      const record = (k: string) => this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, k, ev.now);
+      const change = mode === 'test' && ev.change ? JSON.stringify([mode, 'change', ev.externalId]) : null;
+      const changed = change !== null && seen(change);
+      const changes = ev.eventType === 'subscription.plan_changed';
+      if (changes && changed) return { used: this.used(), [key]: cur, billingOutcome: 'duplicate' as const };
+      // a change seen but never applied was stale, and is again: a duplicate says it is applied
+      if (seen(ev.dedupKey)) return { used: this.used(), [key]: cur, billingOutcome: changes && change ? ('stale' as const) : ('duplicate' as const) };
       const planRaw = this.meta('plan');
       const live = planRaw ? (JSON.parse(String(planRaw)) as PlanRecord) : null;
       if (mode === 'test' && live && live.plan !== 'free' && (!live.until || live.until > ev.now)) {
         return { used: this.used(), [key]: cur, billingOutcome: 'live_plan' as const };
       }
-      this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, ev.dedupKey, ev.now);
-      const next = subAfter(mode, cur, ev);
+      record(ev.dedupKey);
+      const next = subAfter(mode, cur, ev, mode === 'test' && !changes && (!change || changed));
       if (next === 'stale') return { used: this.used(), [key]: cur, billingOutcome: 'stale' as const };
+      if (change) record(change);
       this.setMeta(`${mode}_sub`, JSON.stringify(next));
       return { used: this.used(), [key]: next, billingOutcome: 'applied' as const };
     });
@@ -243,12 +255,51 @@ export class SpaceCore {
   /** One verified payment event for this organization's seats, applied as org-pay.ts says, each event once. */
   private applyOrgEvent(ev: OrgSubEvent): Answer {
     return this.sql.tx(() => {
-      const had = this.org().org;
-      if (!had) return { ...this.org(), billingOutcome: 'stale' as const };
-      if (this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, ev.dedupKey).length) return { ...this.org(), billingOutcome: 'duplicate' as const };
-      this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, ev.dedupKey, ev.now);
-      const next = orgAfter(had, ev);
-      if (next === 'stale') return { ...this.org(), billingOutcome: 'stale' as const };
+      const { org: had, members } = this.org();
+      const once = ev.kind === 'prepaid' || ev.kind === 'seats' ? JSON.stringify([ev.mode, ev.orderId]) : null;
+      const change = ev.kind === 'change' && ev.eventType === 'subscription.plan_changed' ? JSON.stringify([ev.mode, 'change', ev.externalId]) : null;
+      const receipt = once ?? change;
+      const seen = (key: string) => this.sql.all('SELECT 1 FROM billing_events WHERE k = ?', key).length > 0;
+      const record = (key: string) => this.sql.all('INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING', key, ev.now);
+      const payment = receipt ? null : paymentOf(ev);
+      const ended = JSON.stringify([ev.mode, 'ended', ev.orderId]);
+      // how far this order was given; the order paying now says so itself when it is from before this was kept
+      const upto = JSON.stringify([ev.mode, 'until', ev.orderId]);
+      const until =
+        (this.sql.all('SELECT at FROM billing_events WHERE k = ?', upto)[0]?.at as string | undefined) ??
+        (had?.sub?.orderId === ev.orderId && had.sub.eventAt ? had.sub.periodEnd : null);
+      // looked at before the event's own id: a delivery cut off before D1 heard of it says the same again
+      if (payment && seen('review:' + payment)) return { ...this.org(), billingOutcome: 'review' as const };
+      if (ev.settled || (receipt ? seen(receipt) : seen(ev.dedupKey)))
+        return { ...this.org(), billingOutcome: 'duplicate' as const, billingGiven: !!until, billingEnded: seen(ended) };
+      if (receipt && seen('review:' + receipt)) return { ...this.org(), billingOutcome: 'review' as const };
+      if (receipt && ev.occupancy && (this.records.revision() !== ev.occupancy.revision || this.records.inviting()))
+        return { ...this.org(), billingOutcome: 'retry' as const };
+      if (ev.eventType === 'subscription.canceled') record(ended);
+      const fresh = !seen(ev.dedupKey);
+      record(ev.dedupKey);
+      const bare = payment && !ev.periodEnd ? 'paid:' + payment : null;
+      const given = bare ? seen(bare) : !!payment && !!until && ev.periodEnd! <= until;
+      const over = !once && ev.eventType !== 'subscription.canceled' && (ev.ended || seen(ended));
+      let next = !had || !fresh || given || over ? ('stale' as const) : orgAfter(had, ev);
+      // a charge that went through and opens nothing is as good as not applied
+      if (payment && next !== 'stale' && orgStateOf(next, ev.now) === 'suspended') next = 'stale';
+      if (next === 'stale' && fresh && !once && !(bare && given) && owed(had ?? null, ev, until)) {
+        record('review:' + (receipt ?? payment));
+        return { ...this.org(), billingOutcome: 'review' as const };
+      }
+      if (bare) record(bare);
+      if (receipt && (once || next !== 'stale')) {
+        const taken = (members?.length ?? 0) + (ev.occupancy?.invitations ?? 0);
+        if (next === 'stale' || ev.seats < taken || (change && (ev.review || (ev.quote && ev.quote.base !== had?.seats)))) {
+          record('review:' + receipt);
+          return { ...this.org(), billingOutcome: 'review' as const };
+        }
+        record(receipt);
+      }
+      if (next === 'stale') return { ...this.org(), billingOutcome: 'stale' as const, billingGiven: given, billingEnded: seen(ended) };
+      if (payment && next.sub?.periodEnd)
+        this.sql.all('INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET at = excluded.at', upto, next.sub.periodEnd);
       this.setMeta('org', JSON.stringify(next));
       return { ...this.org(), billingOutcome: 'applied' as const };
     });
@@ -278,7 +329,8 @@ export class SpaceCore {
     if (a.op === 'login' || a.op === 'session' || a.op === 'logout') return this.session(a.op, a.hash);
     if (a.op === 'projects' || a.op === 'project' || a.op === 'project_add' || a.op === 'project_set' || a.op === 'project_drop')
       return { used: this.used(), ...this.list.answer(a) };
-    if (a.op === 'org' || a.op === 'member' || a.op === 'orgs' || a.op === 'hand' || a.op === 'ending') return { used: this.used(), ...this.records.answer(a) };
+    if (a.op === 'invite' || a.op === 'org' || a.op === 'member' || a.op === 'orgs' || a.op === 'hand' || a.op === 'ending')
+      return { used: this.used(), ...this.records.answer(a) };
     if (a.op === 'audit_add' || a.op === 'audit_sent') return { used: this.used(), ...this.audit.answer(a) };
     if (PERSONAL.has(a.op) || a.op === 'fans_sent' || a.op === 'index_sent') return { used: this.used(), ...this.personal.answer(a as PersonalAsk) };
     if (a.op === 'plan') {

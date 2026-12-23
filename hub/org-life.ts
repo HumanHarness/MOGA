@@ -29,7 +29,14 @@ import type { Role } from './base.ts';
 import { machine } from '../core/machine.ts';
 
 /** What org-life reads of an organization's profile (space.ts OrgProfile). */
-type OrgLike = { owner: string; created: string; plan?: string | null; state?: OrgState; sub?: { periodEnd: string | null } | null };
+type OrgLike = {
+  owner: string;
+  created: string;
+  plan?: string | null;
+  state?: OrgState;
+  sub?: { periodEnd: string | null } | null;
+  gift?: { until: string | null } | null;
+};
 
 export type OrgState = 'pending' | 'active' | 'canceling' | 'past_due' | 'suspended' | 'deleted';
 /** Where an organization may go from each state: the drawing at the top as a table. Staying is a move too (a renewal). */
@@ -98,10 +105,12 @@ const plus = (iso: string, days: number) => new Date(Date.parse(iso) + days * DA
 
 /** An organization's state as it stands now: what was kept, moved on by time alone (a period that ended, a grace
  * that ran out). An organization from before states (none kept) is active when it has a plan and suspended when not,
- * so what it holds stays readable. */
+ * so what it holds stays readable. One MOGA gave (gift) works until the gift ends, whatever an older payment says, then
+ * is suspended at once: nothing failed, so there is no grace. */
 export function orgStateOf(o: OrgLike | null | undefined, now = new Date().toISOString()): OrgState {
   if (!o || o.owner === '') return 'deleted';
   const kept: OrgState = o.state ?? (o.plan ? 'active' : 'suspended');
+  if (o.gift && kept === 'active') return o.gift.until && o.gift.until <= now ? 'suspended' : 'active';
   const end = o.sub?.periodEnd ?? null;
   if (!end || end > now) return kept;
   // the paid period is over: a cancelled one stops; any other gets GRACE_DAYS, as a failed charge does (a prepaid period
