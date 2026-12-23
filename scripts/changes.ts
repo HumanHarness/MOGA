@@ -73,8 +73,9 @@ const otherExample = {
 export const SKIP = {
   /** the fast tests (`pnpm test`) */
   test: PROSE,
-  /** the render tests (`pnpm test:render`): the Studio and the Hub are not loaded by them (web/ is: test/web-ime.test.ts) */
-  render: [...PROSE, /^studio\//, /^hub\//, /^bench\//, fastTest, otherExample],
+  /** the render tests (`pnpm test:render`): the Studio and the Hub are not loaded by them (web/ is: test/web-ime.test.ts),
+   * and no app code or test loads a model of formal/, which CI checks on its own (`reachesFormal`) */
+  render: [...PROSE, /^studio\//, /^hub\//, /^bench\//, /^formal\//, fastTest, otherExample],
 };
 
 // The example projects the UI checks reach: the ones the web version builds in (web/vite.config.ts prebuiltComponents)
