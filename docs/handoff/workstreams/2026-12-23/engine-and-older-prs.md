@@ -57,7 +57,7 @@ It adds `scripts/check-scope.ts` and `test/check-scope.test.ts`, and changes `sc
 
 ## #2373 and #2396: Windows
 
-- https://github.com/HumanHarness/MOGA/issues/2373, branch `fix/windows-bench-2373`: benchmarks on Windows. Not on the remote yet: it waits for the full pre-push check on the push machine. It needs one real benchmark run on Windows.
+- https://github.com/HumanHarness/MOGA/issues/2373, branch `fix/windows-bench-2373`: benchmarks on Windows. Pushed at `f6870d7e30e2b6edb40452e3075b6bcce5848c16`, draft https://github.com/HumanHarness/MOGA/pull/2476. The full pre-push check passed: 3,886 tests, 0 failures, 1 skipped. Before the merge: independent review, CI, and on real Windows one `pnpm bench` run and the skipped process tree test.
 - https://github.com/HumanHarness/MOGA/issues/2396, branch `fix/background-ffmpeg-priority-2396`: about half done. Not on the remote yet: it waits for the full pre-push check on the push machine. The rest is in [windows-wgpu.md](windows-wgpu.md).
 
 ## A possible hang in the engine library tests

@@ -75,5 +75,5 @@ https://github.com/HumanHarness/MOGA/pull/2469, branch `fix/sound-mux-frames`, h
 ## Loose ends
 
 - https://github.com/HumanHarness/MOGA/issues/2354 is still open although its fix, #2361, is merged. Check its checklist and close it if complete.
-- The hook sometimes reports "incomplete report" for one test file and reruns it (seen with `node-edits`, `ops`, `presets`, `tsx-open`). No test failed in those runs. The cause is unknown.
+- The hook sometimes reports "incomplete report" for one test file and reruns it (seen with `ops`, `presets`, `tsx-open`, and three times with `node-edits`, on three unrelated branches, so it deserves a look of its own). No test failed in those runs. The cause is unknown.
 - https://github.com/HumanHarness/MOGA/issues/2465: the live agent tests sometimes time out together in CI. A rerun of the same commit passed.

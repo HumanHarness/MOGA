@@ -6,7 +6,7 @@ State on 22 December 2026, 23:30 UTC.
 
 | Order | Work                                                                                                                                                                                                             | Where it can be done                                 |
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| 1     | Get `fix/export-end-2336` onto the remote and open its PR, then write part B (single-thread compression of small page frames)                                                                                    | Code and unit tests: cloud. Acceptance: real Windows |
+| 1     | Review and merge https://github.com/HumanHarness/MOGA/pull/2477, then write part B (single-thread compression of small page frames)                                                                              | Code and unit tests: cloud. Acceptance: real Windows |
 | 2     | Optional: real-mouse checks for https://github.com/HumanHarness/MOGA/pull/2349 at `0edda6787`                                                                                                                    | Real Windows only                                    |
 | 3     | Measure paused preview memory again now that the memory hints are merged (https://github.com/HumanHarness/MOGA/issues/2403)                                                                                      | Real Windows only                                    |
 | 4     | Page server that does not end (https://github.com/HumanHarness/MOGA/issues/2404), slow opening (https://github.com/HumanHarness/MOGA/issues/2401), late proxy (https://github.com/HumanHarness/MOGA/issues/2402) | Measuring: real Windows                              |
@@ -52,7 +52,7 @@ while True:
 
 **What was checked on the branch.** Formatting, lint, types and the engine build pass at `311d1623f`, and so do `test/engine-run.test.ts` and `test/engine-draw.test.ts` (4 cases of the latter need a Unix script and were skipped).
 
-**It is not on the remote yet:** it waits for the full pre-push check on a Linux machine. The full pre-push check could not finish on the Windows test machine: the test suites timed out and the UI check failed. At the same time that machine needed up to 20 s to end a process. The failures I looked at concern video proxies, stills and time limits. I did not trace each one, so do not take the suites as passed.
+**It is on the remote** at `05bd27e2e780c221b82954bd293c53fc156dd53a`, draft https://github.com/HumanHarness/MOGA/pull/2477, after the full pre-push check on a Linux machine. The full pre-push check could not finish on the Windows test machine: the test suites timed out and the UI check failed. At the same time that machine needed up to 20 s to end a process. The failures I looked at concern video proxies, stills and time limits. I did not trace each one, so do not take the suites as passed.
 
 `test/engine-session.test.ts` has one unreliable case there, "a still stopped part way…": with the change it failed in 5 of 9 runs and a sixth hung; without the hidden window it failed in 3 of 3. It fails because Windows has not reported the killed engine's exit after 20 s.
 
@@ -70,7 +70,7 @@ while True:
 
 **What is left, in order.**
 
-1. Get the branch through the full pre-push check and open its draft pull request.
+1. Independent review and CI for the draft pull request.
 2. Write B, with a test that one thread and several give identical bytes.
 3. On real Windows: ten exports each from no console, a hidden console and a terminal, with the probe. Each file can be renamed at once, no `moga-gpu` process is left after 10 s, and a second export reads every kept page frame.
 4. Check that C landed in the PR above, by exporting a page that covers the whole frame. An unbounded queue once peaked at 900 MiB, against 471–478 MiB normally.
