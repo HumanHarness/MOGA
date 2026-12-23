@@ -9,6 +9,8 @@
 // (pauseVfs) and gives the lock up as soon as its own search is done. A search that waits past WAIT (the other tab
 // frozen in the background) reads an index of its own in memory. Where the VFS cannot start (the engine in the page,
 // or no OPFS, as in some private windows), the indexes are kept in memory for the visit, with the same queries.
+// formal/search-index checks the turns: no two tabs have the files at once, no tab writes from an index another tab
+// has changed since, and a search ends unless its own tab is frozen.
 import type { IndexDb, IndexStore } from '../../ops/search-index.ts';
 
 type Sqlite3 = Awaited<ReturnType<(typeof import('@sqlite.org/sqlite-wasm'))['default']>>;

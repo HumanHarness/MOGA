@@ -593,7 +593,7 @@ through the opfs-sahpool VFS (no cross-origin isolation needed). The tab no long
 search, and after a reload the index is there: what each key was indexed with is kept beside it, so only lines whose
 words changed are worked out again. That VFS holds its files open, so the tabs of one browser take turns: a tab that
 wants the index says so and takes a lock, and the tab that has it lets it go after its own search
-(`web/src/search-db.ts`). With the engine in the page, where that VFS cannot run, the index is in memory for the visit.
+(`web/src/search-db.ts`; `formal/search-index` checks that no two tabs have the files at once, that no tab writes from an index another has changed since, and that a search ends unless its own tab is frozen). With the engine in the page, where that VFS cannot run, the index is in memory for the visit.
 In Chromium on 4 cores, 120,000 lines: building the index 9.9 s (pinyin forms most of it, as on the desktop), loading
 SQLite 0.1 to 0.3 s, the first search after a reload 0.3 to 0.45 s (12,000 lines: 0.07 s) where it was a whole build before, a
 search after that 60 to 125 ms, of which the query is about 2 ms and the rest telling which of the 120,000 lines changed;
