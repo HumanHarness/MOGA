@@ -14,7 +14,9 @@ import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { packSource, sourceStatus } from '../ops/source-packages.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
-import { memoryRoom, project, settle } from './live-room.ts';
+import { memoryRoom, project, settle, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const main = 'compositions/main.tsx';
 const source =

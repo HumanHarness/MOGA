@@ -206,9 +206,14 @@ test/hub-counts.test.ts
 test/hub-keyring.test.ts
 test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
+test/hub-org-earlier.test.ts
 test/hub-org-ending.test.ts
+test/hub-org-give.test.ts
 test/hub-org-hand.test.ts
+test/hub-org-money.test.ts
+test/hub-org-owed.test.ts
 test/hub-org-paging.test.ts
+test/hub-org-plan-change.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
 test/hub-project-limit.test.ts
@@ -338,6 +343,7 @@ test/page-frames.test.ts
 test/pages-relay.test.ts
 test/panel-events.test.ts
 test/panel-handoff.test.ts
+test/panel-landings.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts
@@ -463,6 +469,7 @@ test/timeline-land.test.ts
 test/timeline-move.test.ts
 test/timeline-new-track.test.ts
 test/timeline-paste.test.ts
+test/timeline-press.test.ts
 test/timeline-slip.test.ts
 test/timeline-snap.test.ts
 test/timeline-split.test.ts
@@ -497,6 +504,7 @@ test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
 test/tsx-freeze.test.ts
 test/tsx-history.test.ts
+test/tsx-inputs-choices.test.ts
 test/tsx-keys.test.ts
 test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
@@ -535,6 +543,7 @@ test/turn-stretches.test.ts
 test/uat-deploy.test.ts
 test/ui-nodes-model.test.ts
 test/ui-perf-machine.test.ts
+test/ui-perf-opened.test.ts
 test/undo.test.ts
 test/usage.test.ts
 test/used-in.test.ts

@@ -8,7 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { LOOK_MS } from '../ops/live-stamps.ts';
-import { F, memoryRoom, project, settle, write } from './live-room.ts';
+import { F, memoryRoom, project, settle, write, virtualClock, wait } from './live-room.ts';
+
+virtualClock();
 
 const start = { meta: { title: 'Launch' }, scenes: [{ id: 's1', layers: [{ id: 'a', props: { x: 0 } }] }] };
 const x = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, F), 'utf8')).scenes[0].layers[0].props.x as number;
@@ -60,7 +62,7 @@ test("an edit made again while the first is on its way is sent, though another c
   h.hold = false;
   for (const t of h.held.splice(0)) h.inner!.send(t);
   // longer than the copy's own look at its stamps (live-stamps.ts LOOK_MS): no look finds it, the file is unchanged
-  await new Promise((r) => setTimeout(r, LOOK_MS + 500));
+  await wait(LOOK_MS + 500);
   assert.equal(x(two.dir), 2, 'the second copy keeps its later edit');
   assert.equal(x(one.dir), 2, 'and it reaches the other copy');
   one.stop();
@@ -80,7 +82,7 @@ test('a change the room never had, across a dropped socket, is sent again though
   h.held.splice(0);
   h.hold = false;
   room.drop(); // the held change never reaches the room; the copy says hello again
-  await new Promise((r) => setTimeout(r, LOOK_MS + 500));
+  await wait(LOOK_MS + 500);
   assert.equal(x(one.dir), x(two.dir), 'the copies agree');
   one.stop();
   two.stop();

@@ -2,11 +2,12 @@
 // ruler picks a stretch of time alone, drawn on the bar, the ruler and behind the lanes; the pick toolbar then offers
 // loop, and 批注's start and end are that stretch. A drag of its end moves the end; a press that does not move lets it
 // go. A box drawn from a lane's empty space picks the elements it touches with its edges as their stretch; with Alt,
-// only the stretch. Pictures land in out/studio-nsh/timeline-range-*.png.
-// Against a running `moga serve` on its default port with the seeded demo (node scripts/studio-seed.ts), whose `teaser`
-// is open:
+// only the stretch (timeline-range-alt.test.tsx). Pictures land in out/studio-nsh/timeline-range-*.png.
+// Against a running `moga serve` on its default port with the seeded demo (node scripts/studio-seed.ts --timeline-layers), whose `timed`
+// it opens:
 //   nsh test --target web test/timeline-range.test.tsx
 import { expect, open, test } from 'nsh/test';
+import { openTimeline } from './open-timeline';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -20,10 +21,7 @@ const start = async (colorScheme: 'light' | 'dark') => {
     network: 'live',
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
-  await app.waitFor('id:stage-ready', { timeout: 30000 });
-  await app.press('id:rail-timeline');
-  await app.waitFor('id:timeline-clip-intro', { timeout: 10000 });
-  await app.wait(600);
+  await openTimeline(app, 'timed');
   return app;
 };
 
@@ -72,7 +70,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   });
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`a box from a lane's empty space picks the elements it touches with its stretch; Alt only the stretch (${colorScheme})`, async () => {
+  test(`a box from a lane's empty space picks the elements it touches with its stretch (${colorScheme})`, async () => {
     const app = await start(colorScheme);
     // intro plays first: the middle of its row is empty space after its clip
     const row = app.layout('id:timeline-row-intro')!;
@@ -91,12 +89,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(Math.abs(band.x - (end - 24))).toBeLessThan(12);
     await app.wait(300);
     await app.screenshot(out(`timeline-range-box-${colorScheme}`));
-    // with Alt, the same box picks only the stretch: loop shows
-    await app.keyboard.down('Alt');
-    await app.drag('id:timeline-row-intro', { x: end - 24 - mid, y: row.height });
-    await app.keyboard.up('Alt');
-    await app.waitFor('id:pick-loop', { timeout: 3000 });
     // a press on the lane's empty space lets the pick go
-    await app.press('id:timeline-row-intro', { position: { x: row.width / 2 + 40, y: row.height / 2 } });
+    await app.drag('id:timeline-row-intro', { x: 0, y: 0 });
     await app.waitUntil(() => !app.shows('id:pick-toolbar'), { timeout: 3000 });
   });

@@ -23,6 +23,20 @@ Feedback from the timeline (phase 2), effects (phase 3) and a diff view of chang
 Both nest either way: a composition element is one clip on a track or one row. A double press opens it
 ([studio §20](studio.md#only-compositions-open)).
 
+<a id="boundary"></a>
+**What stays in a layer composition** (_#1889, 2026-12-22_). A clip on a track keeps every element property a layer
+has (place, scale, turn, opacity, crop, rate, volume, blend, keys). A camera and a grade do not belong on a track: a
+track composition is cut in fixed 2D, so they go in a layer composition nested on a track. The Studio and the
+operations refuse to add them there (`add_camera`, `add_null`, `add_adjustment`), and the compiler warns on one already
+written (`track/compositing`, [TSX format](tsx-format.md#tracks)) and still draws it, so a project written before this
+rule keeps its picture. Shared depth spaces, `card`, `on` and `groups` were JSON features; the TSX format has none of
+them in any composition (`unknown-prop`). A layer composition nested on a track is one clip with a flat picture; a
+track composition nested in a layer composition is one layer.
+
+Why a warning, not an error: an error would leave a composition that already has one blank until someone moves it, and
+the warning names the fix. If a camera on a track ever needs to be refused outright, the step is a migration that nests
+it in a layer composition, then the warning becomes an error.
+
 ### Tracks hold anything
 
 <a id="any-track"></a>
@@ -151,6 +165,18 @@ Each is an operation of the registry (`mutates`), so the CLI, MCP and HTTP have 
 Hono client (`requestOperation`). Every one takes `composition` and `base` (the version the gesture started from,
 [§6](#held)), makes one commit, and over MCP answers only what an agent needs next (`commit`, ids added or removed).
 
+The rows, and so `base`, are read again only after a write came back, so an edit made right after another one of the same
+window (an element dragged twice on the canvas, a drag then a split) still starts from the version before the first. The
+Studio's drags, nudges, splits, deletes and keyframe edits, and undo and redo, go one after the other
+(`writeOnRows` and `stepHistory` in `studio/features/own-writes.ts`), and each write answers the `version` it made. The
+rest (a track's switches, a group, a gap closed, a parameter set, the camera) is sent at once. `transform_elements`, and
+`split_element` and `delete_elements` in a layer composition, take the window's earlier ones of that line as `own`: they
+compare only the stretches of history between those commits (`othersSince` in `ops/history.ts`), so what another device,
+an agent, an undo or an edit sent outside that line changed in between still refuses them. `move_elements` and
+`delete_keyframes` compare everything since `base`, the window's own edits included: a clip moved again before the rows
+are read is refused ([#2457](https://github.com/HumanHarness/MOGA/issues/2457)), and a keyframe is named by its time,
+which an own move changed.
+
 `Reads` is what the conflict check compares against `base`; `Writes` is what it changes. A refusal names the element
 and why, in words the Studio shows as they are.
 
@@ -241,7 +267,20 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **holding → idle (cancel).** Escape, a pointer cancelled by the system, the window losing focus, or this copy
   becoming a reader: nothing is written, and the timeline and the frame show the document again.
 - **writing → settling → idle.** As §14: the stage keeps the tuned picture until it has loaded the write, so the old
-  times never flash.
+  times never flash. A moved clip is drawn from where the rows had it when it was let go: rows that have it on another
+  row or at another start, the first rows read after the write is answered, or its refusal end that at once. Rows
+  changed elsewhere leave it. A drag begun since is cleared only by its own end; put back or given up with Escape, it
+  leaves the first move as it was let go. The keyframes of a moved clip go with it in the same batch, by as far as its
+  row went, and their values are read after, so its rows do not wait for them (those of keyframes themselves let go
+  do). The window knows which clips it moved, and what they hold: one with no duration written ends at the film's end
+  wherever it starts, so its row alone looks trimmed. A move on tracks that inserts, overwrites or ripples also moves,
+  trims or cuts other clips, which their rows do not tell apart: from its letting go until it landed, rows are shown
+  together with the values, the clip staying where it was let go, for two seconds at most. After that, or
+  when a read fails, the rows show without them: the moved clip's keyframes go with it, and those of every other clip
+  not read are taken away, with their picks, until they are. What is read is what the panel shows: the open rows' values
+  and those with a curve under the lanes, whatever is picked. A value set on one meanwhile is written only once the move
+  landed and its keyframes' times have been read, never at a time worked out from where they were. Modelled in
+  `formal/timeline-held/MoveHandover.tla`.
 - **Conflict.** The server compares the operation's `Reads` ([§5](#operations)) at `base` with now. If another device or
   an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.
   Fields the gesture did not read may have changed: it writes over them as usual.
@@ -840,8 +879,9 @@ still slips, and the Ripple trim tool ripples at both halves. Where it lands is 
 past its own end, a clip taken out lands its length earlier, so the drop point the person sees is the edit point it
 goes to; dropped inside its own stretch it stays. Onto another track that syncs, the place moves the same way with what
 is there (the gap closes on it too), so a clip dropped at a cut lands at that cut; a track that does not sync keeps its
-places. Halves are on under MOGA's track keys and off under Premiere's and
-Resolve's, which have none; Settings › 快捷键 turns them on or off (kept on this device). With them off, a drag stops
+places. Halves start on under MOGA's and 剪映's track keys, including when no preset is chosen. They start off under
+Premiere's, Resolve's and Final Cut Pro's. An explicit choice in Settings › 快捷键 stays on this device across preset
+changes, even when it matches the current default. With them off, a drag stops
 against its neighbours and Ctrl/⌘ inserts or ripples, as before. The pointer keeps its shapes: NSH has no coloured
 cursors yet, so the half says what it does by its tint before the press. Roll (Avid's dual roller at the cut between two
 clips) stays out, as for the tools ([§7.8](#tools)).
@@ -875,7 +915,12 @@ desktop preview is now drawn natively by the engine, so the bar went with the DO
 - **A layer may start before 0 and end after the composition's end.** A 10 s layer at `start: -2s` shows its own 2 s at
   the composition's 0. `I1` becomes `start < end` (with `0 ≤ in`); what lies outside `[0, duration)` is never drawn or
   heard. The lanes scroll a little past both ends so such a bar is seen, and its part outside is drawn on the lane's
-  outside tone.
+  outside tone. Past the end, the lanes and the ruler run on to the last clip's end, so a clip moved or trimmed
+  wholly past the end is still seen and dragged back: the zoom that fits the composition stays (it does not jump as a
+  clip goes out there), and the scrollbar shows and scrolls to the rest; what lies past the end is drawn under the
+  outside tone (`PastEndBand`), and the playhead and the work area stay in the composition. At minimum zoom a scroll
+  away from zero still leaves Fit the whole composition available. Playback follows an offscreen playhead again on the
+  next play, including at that zoom.
 - **Source range.** Unchanged from [§7.4](#interactions): a composition, video or sound layer shows its whole source,
   the part it plays solid and the rest translucent (a nested composition B of 0–10 s used for its 2–3 s at A's 4–5 s
   shows 2–3 s solid at 4–5 s, and B's 0–2 s and 3–10 s translucent either side).

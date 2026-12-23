@@ -626,10 +626,22 @@ track's; a file not transcribed yet is transcribed first and the captions follow
 refuses and names such a file, so an agent transcribes it as a job it can follow. `nest_elements` turns the captions'
 track into one clip, moved, scaled or given an effect as a whole.
 
+**A subtitle file is placed the same way** (`add_captions` with `subtitles`: `.srt`, `.vtt`, `.ass`, `.ssa`). Its lines are
+read in Rust by `craft-captions` (`engine/format/src/captions.rs`, through the format's Wasm, `ops/subtitles.ts`) and
+placed as written, one `<Text>` a line, never broken again. With clips named its times are the file's own, so they go
+through the clips' maps as a transcript's words do and follow the cut; without, they count from `at` on the
+composition's clock. Lines on screen at once get a track each. A `<Text>` has no runs, so italic, bold and underline are
+taken out, and an ASS or SSA file's look (styles and override tags: fonts, colours, outlines, positions, moves,
+karaoke) is not read: its animation is per-line commands, not keyframes, and half a conversion would look wrong. The
+answer's `left_out` says each of these, so a file is never said to have come in whole. `export_captions` writes a
+captions track (or group) back out as `.srt` or `.vtt` to upload beside the film; a round trip gives the same texts and
+frames.
+
 Why: a caption element that read the transcript as it drew would follow the cut by itself, but one line could not be
 corrected, moved or styled, and an agent could not see its words in the file.
 
-Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`.
+Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`,
+`engine/format/src/captions.rs` (its tests).
 
 <a id="loudness"></a>
 

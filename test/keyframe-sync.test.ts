@@ -5,7 +5,9 @@ import path from 'node:path';
 import { LiveSync } from '../ops/live-sync.ts';
 import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
-import { F, memoryRoom, project, rng, settle, snapshot, tick, write } from './live-room.ts';
+import { F, memoryRoom, project, rng, settle, snapshot, tick, write, virtualClock, wait } from './live-room.ts';
+
+virtualClock();
 
 // Keyframes (docs/decisions/sync.md#keyframes): an element's keyframes are its `anim`, an array of segments with no id
 // of their own. Editing one value's keyframes (set_param, the Studio's keyframe popover) rewrites that value's segments
@@ -274,7 +276,7 @@ test('keyframes: a copy from before keeps in step: it hears the whole keyframes,
   room.drop();
   await settle();
   keyEdit(one, 'y', [{ prop: 'y', from: 0, to: 50, at: 0, dur: 1 }]);
-  await new Promise((res) => setTimeout(res, 2500));
+  await wait(2500);
   await settle();
   assert.deepEqual(snapshot(old.dir)[F], snapshot(one.dir)[F]);
   assert.deepEqual(Object.keys(byProp(animOf(old.dir))).sort(), ['opacity', 'scale', 'x', 'y']);
