@@ -24,24 +24,13 @@ export default function Box() {return <Rect id="box" w={100} h={100} />;}`),
     );
   assert.deepEqual(timing(undefined), { duration: 2, fps: 30 });
   assert.deepEqual(timing(null), { duration: 2, fps: 30 });
-  assert.deepEqual(timing({ duration: '4', fps: 23.976 }), {
-    duration: 2,
-    fps: 23.976,
-  });
+  assert.deepEqual(timing({ duration: '4', fps: 23.976 }), { duration: 2, fps: 23.976 });
   assert.deepEqual(timing({ duration: 0, fps: 48 }), { duration: 2, fps: 48 });
-  assert.deepEqual(timing({ duration: 3.5, fps: 241 }), {
-    duration: 3.5,
-    fps: 30,
-  });
+  assert.deepEqual(timing({ duration: 3.5, fps: 241 }), { duration: 3.5, fps: 30 });
 });
 
 const CALLOUTS = path.join(import.meta.dirname, '../engine/library/callouts');
-const meta = {
-  name: '@moga/callouts',
-  version: '2.0.0',
-  title: 'Callouts',
-  description: 'Notes that point.',
-};
+const meta = { name: '@moga/callouts', version: '2.0.0', title: 'Callouts', description: 'Notes that point.' };
 
 test('a folder of components in the engine format packs as a source package', () => {
   const { bytes, manifest } = packSource(CALLOUTS, meta);
@@ -62,16 +51,9 @@ test('a folder of components in the engine format packs as a source package', ()
 
 test('a source package that lists a component it does not hold is refused', () => {
   const { manifest } = packSource(CALLOUTS, meta);
-  const files = {
-    'arrow-note.tsx': fs.readFileSync(path.join(CALLOUTS, 'arrow-note.tsx')),
-  };
+  const files = { 'arrow-note.tsx': fs.readFileSync(path.join(CALLOUTS, 'arrow-note.tsx')) };
   const hashes = { 'arrow-note.tsx': sha(files['arrow-note.tsx']) };
-  const lying = {
-    ...manifest,
-    components: ['arrow-note', 'step-flow'],
-    files: hashes,
-    hash: contentHash(hashes),
-  };
+  const lying = { ...manifest, components: ['arrow-note', 'step-flow'], files: hashes, hash: contentHash(hashes) };
   const zip = zipSync({
     'moga-package.json': new TextEncoder().encode(JSON.stringify(lying)),
     'source/arrow-note.tsx': new Uint8Array(files['arrow-note.tsx']),
@@ -85,11 +67,7 @@ test('importing writes packages/<name>/, records it under its name, and keeps ch
   const r = importSource(p, bytes);
   assert.equal(r.folder, 'packages/@moga/callouts');
   assert.ok(fs.existsSync(path.join(p.dir, 'packages/@moga/callouts/arrow-note.tsx')));
-  assert.deepEqual(sourceRecords(p)['@moga/callouts'], {
-    name: '@moga/callouts',
-    version: '2.0.0',
-    hash: manifest.hash,
-  });
+  assert.deepEqual(sourceRecords(p)['@moga/callouts'], { name: '@moga/callouts', version: '2.0.0', hash: manifest.hash });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(p.dir, 'moga.json'), 'utf8')).packages['@moga/callouts'].hash, manifest.hash);
   // a component package's records (by tag) never see it
   assert.ok(!('@moga/callouts' in records(p)));
@@ -150,10 +128,7 @@ test('a source package written in format 1.0 comes in written in 2.0: a clock gr
     files: hashes,
     hash: contentHash(hashes),
   };
-  const zip = zipSync({
-    'moga-package.json': new TextEncoder().encode(JSON.stringify(manifest)),
-    'source/blink.tsx': files['blink.tsx'],
-  });
+  const zip = zipSync({ 'moga-package.json': new TextEncoder().encode(JSON.stringify(manifest)), 'source/blink.tsx': files['blink.tsx'] });
   const p = new Project(tmpProject());
   importSource(p, zip);
   const text = fs.readFileSync(path.join(p.dir, 'packages/@me/blink/blink.tsx'), 'utf8');

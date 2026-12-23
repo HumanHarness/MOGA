@@ -67,13 +67,7 @@ export type ConvertHost = {
 
 /** A part drawn as frames: `composition` (a JSON composition document) drawn frame 0 to frames − 1 into `into` as
  * f00000.png…, and a file `done` written there last, which says the folder is whole. */
-export type Bake = {
-  composition: {
-    meta: { width: number; height: number; fps: number };
-  } & Record<string, unknown>;
-  into: string;
-  frames: number;
-};
+export type Bake = { composition: { meta: { width: number; height: number; fps: number } } & Record<string, unknown>; into: string; frames: number };
 
 export type ConvertOptions = {
   /** the composition, compiled by core with every switch on ([convertible]) */
@@ -122,13 +116,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
   // the converter's world, all through the host: what it reads, writes and runs (see ConvertHost)
   const { dir, composition, host } = o;
   const top = o.compiled;
-  const path = {
-    join,
-    relative,
-    basename,
-    dirname,
-    resolve: (...ps: string[]) => resolveFrom(o.cwd ?? '/', ...ps),
-  };
+  const path = { join, relative, basename, dirname, resolve: (...ps: string[]) => resolveFrom(o.cwd ?? '/', ...ps) };
   const here = path.join(o.repo, 'engine');
   const files = new Map<string, string | Uint8Array>();
   const bakes: Bake[] = [];
@@ -148,13 +136,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     },
     readdirSync: ((f: string, opt?: { withFileTypes: true }) => {
       const es = host.list(path.resolve(f)) ?? [];
-      return opt
-        ? es.map((e) => ({
-            name: e.name,
-            isDirectory: () => e.dir,
-            isFile: () => !e.dir,
-          }))
-        : es.map((e) => e.name);
+      return opt ? es.map((e) => ({ name: e.name, isDirectory: () => e.dir, isFile: () => !e.dir })) : es.map((e) => e.name);
     }) as {
       (f: string): string[];
       (f: string, opt: { withFileTypes: true }): { name: string; isDirectory(): boolean; isFile(): boolean }[];
@@ -419,10 +401,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       // its element's switches; solo only among the elements it was solo among, the composition's own
       const own = switchAttrs(w, s.id, rawElement(w.name, s.id)).filter((a) => !a.startsWith('solo=') || top.has(s.id));
       if (under.has(s.id))
-        w.missing.push({
-          id: s.id,
-          why: "its sound is written at the composition's top, where the switches of the groups that hold it do not reach",
-        });
+        w.missing.push({ id: s.id, why: "its sound is written at the composition's top, where the switches of the groups that hold it do not reach" });
       switchOn(w, from, s.id, own);
     }
   }
@@ -562,18 +541,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       start: '0f',
       end: `${frames}f`,
     };
-    const bake = {
-      version: 2,
-      meta: {
-        width: CW,
-        height: CH,
-        fps,
-        duration: frames / fps,
-        background: 'transparent',
-        theme,
-      },
-      elements: [element],
-    };
+    const bake = { version: 2, meta: { width: CW, height: CH, fps, duration: frames / fps, background: 'transparent', theme }, elements: [element] };
     // what the page is made of besides the element: a component's folder, a kept site's piece
     const tag = String(props.tag);
     const folder = l.type === 'component' ? path.join(dir, 'components', tag) : null;
@@ -617,11 +585,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     const tag = String(props0.tag);
     const schemaFile = path.join(dir, 'components', tag, 'schema.json');
     const schema = (fs.existsSync(schemaFile) ? JSON.parse(fs.readFileSync(schemaFile, 'utf8')).properties : null) ?? {};
-    const mine = {
-      name: tag,
-      props: schema,
-      defaults: Object.fromEntries(Object.entries(schema).map(([k, p]) => [k, (p as { default?: unknown }).default])),
-    };
+    const mine = { name: tag, props: schema, defaults: Object.fromEntries(Object.entries(schema).map(([k, p]) => [k, (p as { default?: unknown }).default])) };
     // the element's own time: frame n of it is n / fps seconds in
     const at = new Map<number, Record<string, unknown>>();
     const P = (n: number) => at.get(n) ?? (at.set(n, typedProps(mine as never, layerProps(l, n / fps - l.start, c, theme), c.tokens, theme)), at.get(n)!);
@@ -708,15 +672,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       const colors: Record<string, string> = {};
       for (const [k, tok] of Object.entries(c.tokens)) if (tok.type === 'color') colors[k] = String(theme === 'dark' && tok.dark ? tok.dark : tok.value);
       const drive = ['seek', 'adapter', 'clock'].includes(String(p0.drive)) ? String(p0.drive) : 'auto';
-      const cfg = {
-        fps,
-        width: W,
-        height: H,
-        seed: Number(p0.seed) || 1,
-        drive,
-        theme,
-        colors,
-      };
+      const cfg = { fps, width: W, height: H, seed: Number(p0.seed) || 1, drive, theme, colors };
       text = codePage(String(p0.html ?? ''), cfg, base);
       // its params as the page reads them, keyed like any prop
       const names = new Set<string>();
@@ -807,14 +763,8 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
         d = p?.default;
       declared[k] =
         p?.type === 'number' || p?.type === 'boolean' || k === '__seed'
-          ? {
-              type: 'number',
-              default: typeof d === 'number' ? d : d === true ? 1 : 0,
-            }
-          : {
-              type: 'string',
-              default: typeof d === 'string' ? d : d === undefined ? '' : JSON.stringify(d),
-            };
+          ? { type: 'number', default: typeof d === 'number' ? d : d === true ? 1 : 0 }
+          : { type: 'string', default: typeof d === 'string' ? d : d === undefined ? '' : JSON.stringify(d) };
     }
     const repo = path.join(here, '..');
     const rel = (f: string) => (o.pageStyles === 'stage' ? '/' + f : path.relative(into, path.join(repo, f)));
@@ -835,13 +785,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       'jetbrains-mono/500',
     ];
     const styles = Array.isArray(o.pageStyles) ? o.pageStyles : [...faces.map((f) => rel(`node_modules/@fontsource/${f}.css`)), rel('runtime/m3e.css')];
-    const config = {
-      tag,
-      props,
-      theme,
-      tokens: c.tokens,
-      project: path.relative(into, path.resolve(dir)) + '/',
-    };
+    const config = { tag, props, theme, tokens: c.tokens, project: path.relative(into, path.resolve(dir)) + '/' };
     const page = `<!doctype html>
 <!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts --live-components -->
 <html>
@@ -937,10 +881,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       // distance the engine takes says
       for (let n = n0; n <= n1; n++)
         if (Number(p(n).aperture) > 0 && eye(n) - (Number(p(n).focus) || 0) <= 0) {
-          w.missing.push({
-            id: cam.id,
-            why: 'a focus at or behind the lens, where the stage blurs everything',
-          });
+          w.missing.push({ id: cam.id, why: 'a focus at or behind the lens, where the stage blurs everything' });
           break;
         }
       const shutter = Number(p(n0).motionBlur) || 0;
@@ -1008,14 +949,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     if (!keys) return null;
     const fps = c.meta.fps;
     for (let n = n0; n <= n1; n++) {
-      const now: Key[] = keys.map((k) =>
-        k.value >= 1e9
-          ? {
-              ...k,
-              value: eye(n) - (zAt(c, ids[k.value - 1e9]!, n / fps) ?? 0),
-            }
-          : k,
-      );
+      const now: Key[] = keys.map((k) => (k.value >= 1e9 ? { ...k, value: eye(n) - (zAt(c, ids[k.value - 1e9]!, n / fps) ?? 0) } : k));
       if (Math.abs(sampleKeys(now, n / fps - g.start) - drawn(n)) > tolerance('focusDistance')) return null;
     }
     let text = writeKeys(keys);
@@ -1124,12 +1058,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       fps = c.meta.fps;
     const listed = rawDoc(w.name)?.tracks;
     const own: Record<string, any>[] = Array.isArray(listed) ? listed : (c.doc.tracks ?? []);
-    type Clip = {
-      id: string;
-      from: number;
-      to: number;
-      write: (depth: number) => void;
-    };
+    type Clip = { id: string; from: number; to: number; write: (depth: number) => void };
     const on = new Map<string, Clip[]>(own.map((t) => [String(t.id), []]));
     const loose: Clip[] = [];
     const trackOf = new Map((c.doc.elements ?? []).map((e) => [e.id, e.track]));
@@ -1142,20 +1071,10 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     for (const ch of g.children) {
       if (ch.layer) {
         const l = layers.get(ch.layer)!;
-        add({
-          id: l.id,
-          from: l.startFrame,
-          to: Math.min(l.endFrame, g.endFrame),
-          write: (d) => switched(w, l.id, () => layer(w, l, g, d)),
-        });
+        add({ id: l.id, from: l.startFrame, to: Math.min(l.endFrame, g.endFrame), write: (d) => switched(w, l.id, () => layer(w, l, g, d)) });
       } else if (ch.group) {
         const sub = groups.get(ch.group)!;
-        add({
-          id: sub.id,
-          from: sub.startFrame,
-          to: sub.endFrame,
-          write: (d) => switched(w, sub.id, () => scene(w, g, sub, d)),
-        });
+        add({ id: sub.id, from: sub.startFrame, to: sub.endFrame, write: (d) => switched(w, sub.id, () => scene(w, g, sub, d)) });
       }
     }
     for (const s of c.meta.sounds ?? []) {
@@ -1163,12 +1082,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       if (!s.id || s.video) continue;
       const from = Math.round((s.at ?? 0) * fps);
       const to = s.dur !== undefined && Number.isFinite(s.dur) ? Math.round(((s.at ?? 0) + s.dur) * fps) : g.endFrame;
-      add({
-        id: s.id,
-        from,
-        to,
-        write: (d) => switched(w, s.id!, () => sound(w, s, d)),
-      });
+      add({ id: s.id, from, to, write: (d) => switched(w, s.id!, () => sound(w, s, d)) });
     }
     const taken = new Set<string>([...on.keys(), ...trackOf.keys()]);
     const free = (base: string) => {
@@ -1201,27 +1115,16 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
         for (const x of lane) x.write(depth + 1);
         w.line(depth, '</Track>');
       });
-    if (g.camera)
-      w.missing.push({
-        id: g.id,
-        why: 'its camera: a track composition holds only its tracks',
-      });
+    if (g.camera) w.missing.push({ id: g.id, why: 'its camera: a track composition holds only its tracks' });
     if (loose.length) {
       const id = free('untracked');
       for (const x of loose)
-        w.missing.push({
-          id: x.id,
-          why: `it is on no track of the composition, so it is on a track of its own under the others ("${id}")`,
-        });
+        w.missing.push({ id: x.id, why: `it is on no track of the composition, so it is on a track of its own under the others ("${id}")` });
       write(id, [], loose);
     }
     for (const t of own) {
       const id = String(t.id);
-      if (typeof t.name === 'string' && t.name)
-        w.missing.push({
-          id,
-          why: `its name "${t.name}": a track is named by its place ("track 1")`,
-        });
+      if (typeof t.name === 'string' && t.name) w.missing.push({ id, why: `its name "${t.name}": a track is named by its place ("track 1")` });
       write(id, [...switchAttrs(w, id, t), ...(t.sync === false ? ['sync={false}'] : [])], on.get(id) ?? []);
     }
   }
@@ -1232,11 +1135,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     const a = (['off', 'solo', 'muted', 'locked'] as const).filter((k) => raw[k] === true).map((k) => `${k}={true}`);
     if (raw.label !== undefined) {
       if ((LABELS as readonly unknown[]).includes(raw.label)) a.push(`label=${attr_(String(raw.label))}`);
-      else
-        w.missing.push({
-          id,
-          why: `its label ${JSON.stringify(raw.label)}, which is not one of the label colours`,
-        });
+      else w.missing.push({ id, why: `its label ${JSON.stringify(raw.label)}, which is not one of the label colours` });
     }
     return a;
   }
@@ -1257,11 +1156,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     let k = w.lines.findIndex((l, i) => i >= from && named.some((n) => head.exec(l)?.[1].endsWith(n)));
     if (k < 0) k = from;
     const m = head.exec(w.lines[k]);
-    if (!m)
-      return void w.missing.push({
-        id,
-        why: `its switches (${attrs.join(' ')})`,
-      });
+    if (!m) return void w.missing.push({ id, why: `its switches (${attrs.join(' ')})` });
     w.lines[k] = m[1] + ' ' + attrs.join(' ') + w.lines[k].slice(m[1].length);
   }
 
@@ -1322,11 +1217,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
         ...x.layers.map((l) => l.id),
         ...x.children.flatMap((k) => (k.group ? all(c.groups.find((y) => y.id === k.group)!) : [])),
       ];
-      for (const id of [sub.id, ...all(sub)])
-        w.missing.push({
-          id,
-          why: 'its scene never shows: the next scene comes in before it starts, as on the stage',
-        });
+      for (const id of [sub.id, ...all(sub)]) w.missing.push({ id, why: 'its scene never shows: the next scene comes in before it starts, as on the stage' });
       return;
     }
     // an element that ends with the scene stays on under the next one's transition, as the stage keeps it
@@ -1801,12 +1692,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
             size = nestedSize(q, cw, ch);
           const bw = Number(q.w) || size.w,
             bh = Number(q.h) || size.h;
-          return {
-            bw,
-            bh,
-            r: Math.max(0, Math.min(Number(q.radius) || 0, bw / 2, bh / 2)),
-            ...fitNested(q, bw, bh, cw, ch),
-          };
+          return { bw, bh, r: Math.max(0, Math.min(Number(q.radius) || 0, bw / 2, bh / 2)), ...fitNested(q, bw, bh, cw, ch) };
         };
         const B = (f: (b: ReturnType<typeof box>) => number) => (n: number) => f(box(n));
         const T = (k: string, f: (b: ReturnType<typeof box>) => number, d?: number) => attr(k, B(f), n0, n1, fps, t0, d);
@@ -2116,10 +2002,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     const size = a('src') ? pictureSize(path.resolve(out, media(String(a('src'))))) : null;
     return size ? String(i ? size.h : size.w) : '1';
   };
-  const screens = {
-    srcW: (a: (k: string) => unknown) => shot(a, 0),
-    srcH: (a: (k: string) => unknown) => shot(a, 1),
-  };
+  const screens = { srcW: (a: (k: string) => unknown) => shot(a, 0), srcH: (a: (k: string) => unknown) => shot(a, 1) };
   /** A chart's rows from the stage's data ("Q1: 12, Q2: 18.5", "Render: 12 > 41"), as data-motion's parseRows reads
    * them; null when the instance leaves its data to the default. */
   function chartRows(a: (k: string) => unknown): { label: string; value: number; from?: number }[] | null {
@@ -2189,12 +2072,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     const p = 10 ** Math.floor(Math.log10(raw));
     const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s * 4 >= span)!;
     const tickPlaces = placesOf([step, lo]);
-    const ticks = [0, 1, 2, 3, 4].map((i) =>
-      (lo + step * i).toLocaleString('en-US', {
-        minimumFractionDigits: tickPlaces,
-        maximumFractionDigits: tickPlaces,
-      }),
-    );
+    const ticks = [0, 1, 2, 3, 4].map((i) => (lo + step * i).toLocaleString('en-US', { minimumFractionDigits: tickPlaces, maximumFractionDigits: tickPlaces }));
     const n = vs.length;
     const m: number[] = [];
     for (let i = 0; i < n - 1; i++) m.push(vs[i + 1]! - vs[i]!);
@@ -2215,12 +2093,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
         tan[i + 1] = (3 / Math.sqrt(r)) * y * m[i]!;
       }
     }
-    return {
-      lo,
-      peak: step * 4,
-      ticks,
-      tans: tan.map((v) => String(+v.toFixed(6))),
-    };
+    return { lo, peak: step * 4, ticks, tans: tan.map((v) => String(+v.toFixed(6))) };
   }
   /** A step flow's steps from the stage's one string ("Write: a sentence, Render: in the cloud"): each label and detail. */
   const stepsOf = (a: (k: string) => unknown) =>
@@ -2232,19 +2105,12 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
           .filter(Boolean)
           .map((s) => {
             const at = s.indexOf(':');
-            return at < 0
-              ? { label: s, detail: '' }
-              : {
-                  label: s.slice(0, at).trim(),
-                  detail: s.slice(at + 1).trim(),
-                };
+            return at < 0 ? { label: s, detail: '' } : { label: s.slice(0, at).trim(), detail: s.slice(at + 1).trim() };
           });
   /** A parameter the stage works out from other props when it is not given: a notification's icon letter. */
   const implied: Record<string, Record<string, (a: (k: string) => unknown) => unknown>> = {
     // white on an accent of one's own, the scheme's on-primary on its primary
-    'callout-note': {
-      onAccent: (a) => (a('accent') ? '#fff' : '{md.sys.color.on-primary}'),
-    },
+    'callout-note': { onAccent: (a) => (a('accent') ? '#fff' : '{md.sys.color.on-primary}') },
     'step-flow': {
       room: (a) => {
         const steps = stepsOf(a);
@@ -2315,19 +2181,12 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
    * where the converted file is); not given, the TSX's default. */
   const given = (f: (v: unknown) => string) => (v: unknown) => (v == null ? null : f(v));
   const portedValues: Record<string, Record<string, (v: unknown) => string | null>> = {
-    'callout-note': {
-      accent: given((v) => String(v) || '{md.sys.color.primary}'),
-    },
+    'callout-note': { accent: given((v) => String(v) || '{md.sys.color.primary}') },
     'phone-frame': { src: given((v) => (v ? media(String(v)) : '')) },
     'laptop-frame': { src: given((v) => (v ? media(String(v)) : '')) },
-    'cursor-click': {
-      ring: given((v) => String(v) || '{md.sys.color.primary}'),
-    },
+    'cursor-click': { ring: given((v) => String(v) || '{md.sys.color.primary}') },
     // an empty tab title reads New tab
-    'browser-frame': {
-      src: given((v) => (v ? media(String(v)) : '')),
-      title: given((v) => String(v) || 'New tab'),
-    },
+    'browser-frame': { src: given((v) => (v ? media(String(v)) : '')), title: given((v) => String(v) || 'New tab') },
     // the stage uppercases it with CSS (text-transform)
     'chapter-card': { kicker: given((v) => String(v).toUpperCase()) },
   };
@@ -2339,9 +2198,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       accent: (v) => (v == null ? null : `{md.sys.color.${String(v)}}`),
     },
     // a picture the project names, from where the converted file is
-    'screen-card': {
-      src: (v) => (v == null ? null : v ? media(String(v)) : ''),
-    },
+    'screen-card': { src: (v) => (v == null ? null : v ? media(String(v)) : '') },
     'logo-draw': { d: (v) => String(v ?? '').trim() || null },
     // the set a scramble cycles through, by the stage's name for it (auto: CJK for a Chinese line), and the font by the
     // engine's name
@@ -2576,10 +2433,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
         const x = v.getUint32(21, true);
         return { w: (x & 0x3fff) + 1, h: ((x >> 14) & 0x3fff) + 1 };
       }
-      return {
-        w: v.getUint16(26, true) & 0x3fff,
-        h: v.getUint16(28, true) & 0x3fff,
-      };
+      return { w: v.getUint16(26, true) & 0x3fff, h: v.getUint16(28, true) & 0x3fff };
     }
     if (b[0] === 0xff && b[1] === 0xd8) {
       for (let i = 2; i + 9 < b.length;) {
@@ -2653,10 +2507,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       };
     }
     // terminal-card: its answer lines, a row's cells joined as the stage joins them
-    if (tag === 'terminal-card')
-      return {
-        outs: rows(String(a('output') ?? schemaDefault(tag, 'output') ?? '')).map((r) => r.join(' | ')),
-      };
+    if (tag === 'terminal-card') return { outs: rows(String(a('output') ?? schemaDefault(tag, 'output') ?? '')).map((r) => r.join(' | ')) };
     // swatch-row: its colours, named (an accent's name) or written, and their names
     if (tag === 'swatch-row') {
       const names = swatchNames(a);
@@ -2665,10 +2516,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     // wide-title: its meta lines, `label|value` a row
     if (tag === 'wide-title') {
       const r = rows(String(a('meta') ?? schemaDefault(tag, 'meta') ?? ''));
-      return {
-        metaLabels: r.map((c) => c[0] ?? ''),
-        metaValues: r.map((c) => c[1] ?? ''),
-      };
+      return { metaLabels: r.map((c) => c[0] ?? ''), metaValues: r.map((c) => c[1] ?? '') };
     }
     // record-list: its records, `tag|date|name|count` a row, and its totals, `value|unit|LABEL` a row
     if (tag === 'record-list') {

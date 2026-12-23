@@ -60,30 +60,16 @@ export function sourceHash(projectDir: string, name: string): string | null {
   return contentHash(Object.fromEntries(Object.entries(folderFiles(dir)).map(([rel, b]) => [rel, sha(b)])));
 }
 
-export type SourceStatus = PackageRecord & {
-  modified: boolean;
-  missing: boolean;
-};
+export type SourceStatus = PackageRecord & { modified: boolean; missing: boolean };
 /** Every source package here: what it is and whether it was changed here since (modified) or its folder is gone. */
 export function sourceStatus(p: Project): SourceStatus[] {
   return Object.values(sourceRecords(p)).map((r) => {
     const now = sourceHash(p.dir, r.name);
-    return {
-      ...r,
-      modified: now !== null && now !== r.hash,
-      missing: now === null,
-    };
+    return { ...r, modified: now !== null && now !== r.hash, missing: now === null };
   });
 }
 
-export type SourceMeta = {
-  name: string;
-  version: string;
-  title: string;
-  description: string;
-  license?: string;
-  tags?: string[];
-};
+export type SourceMeta = { name: string; version: string; title: string; description: string; license?: string; tags?: string[] };
 
 /**
  * A folder packed as a source package: each top-level .tsx is a component, and every other file the package may hold
@@ -145,24 +131,12 @@ export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boole
   if (m.kind !== 'source') throw new Error(`this package is a ${m.kind}, not a source package`);
   const dir = sourceDir(p.dir, m.name);
   const rec = sourceRecords(p)[m.name];
-  const base = {
-    name: m.name,
-    version: m.version,
-    hash: m.hash,
-    folder: path.relative(p.dir, dir).split(path.sep).join('/'),
-    components: m.components,
-  };
+  const base = { name: m.name, version: m.version, hash: m.hash, folder: path.relative(p.dir, dir).split(path.sep).join('/'), components: m.components };
   let replaced: SourceImport['replaced'];
   if (fs.existsSync(dir)) {
     const now = sourceHash(p.dir, m.name);
     if (now === m.hash) {
-      if (!rec || rec.version !== m.version || rec.hash !== m.hash)
-        setSourceRecord(p, m.name, {
-          ...rec,
-          name: m.name,
-          version: m.version,
-          hash: m.hash,
-        });
+      if (!rec || rec.version !== m.version || rec.hash !== m.hash) setSourceRecord(p, m.name, { ...rec, name: m.name, version: m.version, hash: m.hash });
       return { ...base, already: true };
     }
     const modified = !rec || now !== rec.hash;
@@ -188,11 +162,6 @@ export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boole
   }
   fs.rmSync(dir, { recursive: true, force: true });
   fs.renameSync(next, dir);
-  setSourceRecord(p, m.name, {
-    name: m.name,
-    version: m.version,
-    hash: m.hash,
-    ...(o.url ? { url: o.url } : {}),
-  });
+  setSourceRecord(p, m.name, { name: m.name, version: m.version, hash: m.hash, ...(o.url ? { url: o.url } : {}) });
   return { ...base, ...(replaced ? { replaced } : {}) };
 }

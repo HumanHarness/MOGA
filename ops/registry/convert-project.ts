@@ -58,9 +58,7 @@ export function formatBehind(dir: string): boolean {
  */
 function migrateFormat(dir: string, write: (rel: string, data: string) => void, out: Converted): void {
   const file = path.join(dir, 'moga.json');
-  const config = JSON.parse(fs.readFileSync(file, 'utf8')) as {
-    format?: unknown;
-  };
+  const config = JSON.parse(fs.readFileSync(file, 'utf8')) as { format?: unknown };
   if (config.format === FORMAT) return;
   const from = formatOf(config.format);
   // a project a newer MOGA wrote is drawn by rules this one does not know: it is neither moved nor marked older
@@ -130,11 +128,7 @@ export function reanchored(shape: FeedbackShape, home: string, paths: Map<string
     targets: shape.targets.map((g) => {
       if ('element' in g) {
         const to = paths.get(idOfPath(g.element));
-        return {
-          ...g,
-          element: move(g.element),
-          ...(to && g.kind ? { kind: to.tag } : {}),
-        };
+        return { ...g, element: move(g.element), ...(to && g.kind ? { kind: to.tag } : {}) };
       }
       return 'keys' in g ? { ...g, keys: move(g.keys) } : 'node' in g ? { ...g, node: move(g.node) } : g;
     }),
@@ -222,22 +216,13 @@ export async function convertProject(
 ): Promise<Converted> {
   const dir = ctx.project.dir;
   const source = previewSource?.project ?? ctx.project;
-  const out: Converted = {
-    converted: [],
-    skipped: [],
-    packages: [],
-    pages: [],
-    notes: [],
-  };
+  const out: Converted = { converted: [], skipped: [], packages: [], pages: [], notes: [] };
   // Opening a package only converts synthetic placements, never any compositions carried by a bundle.
   const names = previews
     ? [...previews.keys()]
     : ctx.project.list('compositions').filter((n) => {
         if (!fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`))) return true;
-        out.skipped.push({
-          composition: n,
-          why: `compositions/${n}.tsx is already there`,
-        });
+        out.skipped.push({ composition: n, why: `compositions/${n}.tsx is already there` });
         return false;
       });
   // every file written here, with what it held before (null: it was not there), to put back if anything fails
@@ -259,11 +244,7 @@ export async function convertProject(
   const newPackages: string[] = [];
   const undo = () => {
     fs.writeFileSync(path.join(dir, 'moga.json'), config);
-    for (const p of newPackages)
-      fs.rmSync(path.join(dir, 'packages', p), {
-        recursive: true,
-        force: true,
-      });
+    for (const p of newPackages) fs.rmSync(path.join(dir, 'packages', p), { recursive: true, force: true });
     for (const [rel, was] of before) {
       const file = path.join(dir, rel);
       if (was === null) fs.rmSync(file, { force: true });
@@ -289,12 +270,7 @@ export async function convertProject(
         repo: posix(REPO),
         cwd: posix(dir),
         from: name,
-        host: preview
-          ? {
-              ...host,
-              read: (file) => (file === raw ? new TextEncoder().encode(JSON.stringify(preview)) : host.read(file)),
-            }
-          : host,
+        host: preview ? { ...host, read: (file) => (file === raw ? new TextEncoder().encode(JSON.stringify(preview)) : host.read(file)) } : host,
         live: true,
         pageStyles: previewSource ? ((await previewSource.previewStyles?.()) ?? 'stage') : undefined,
         ...(i.theme ? { theme: i.theme } : {}),
@@ -312,12 +288,7 @@ export async function convertProject(
           let text = placed(typeof data === 'string' ? data : new TextDecoder().decode(data), dir, dir, packs, pages);
           // its title, label, icon and description, as the library shows them, in its meta
           if (rel === `${name}.tsx`) {
-            const m =
-              (
-                (preview ?? ctx.project.get('compositions', name)) as {
-                  meta?: Record<string, unknown>;
-                }
-              ).meta ?? {};
+            const m = ((preview ?? ctx.project.get('compositions', name)) as { meta?: Record<string, unknown> }).meta ?? {};
             const keep = Object.fromEntries(['title', 'label', 'icon', 'description'].filter((k) => typeof m[k] === 'string' && m[k]).map((k) => [k, m[k]]));
             if (Object.keys(keep).length) text = printTree(withMeta(parseTsx(text), keep));
           }
@@ -329,29 +300,17 @@ export async function convertProject(
           write(`pages/${page[1]}/${page[2]}`, typeof data === 'string' ? data : Buffer.from(data));
         } else write(rel, typeof data === 'string' ? data : Buffer.from(data));
       }
-      out.converted.push({
-        composition: name,
-        files: made,
-        missing: [...new Set(r.missing.map((m) => m.why))],
-      });
+      out.converted.push({ composition: name, files: made, missing: [...new Set(r.missing.map((m) => m.why))] });
     }
     // the notes on them, read while they are in JSON and anchored by path in the TSX (#1231)
     const notesDir = path.join(dir, 'library/examples');
-    const notes: {
-      rel: string;
-      record: Record<string, unknown>;
-      shape: FeedbackShape;
-    }[] = [];
+    const notes: { rel: string; record: Record<string, unknown>; shape: FeedbackShape }[] = [];
     const looks = new Map<string, Look>();
     for (const n of !previews && fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : []) {
       const record = JSON.parse(fs.readFileSync(path.join(notesDir, n), 'utf8')) as Record<string, unknown> & { composition?: string };
       if (!record.composition || !names.includes(record.composition) || record.scope === 'asset' || record.scope === 'reference') continue;
       if (!looks.has(record.composition)) looks.set(record.composition, lookIn(ctx.project, record.composition));
-      notes.push({
-        rel: `library/examples/${n}`,
-        record,
-        shape: feedbackShape(record, looks.get(record.composition)),
-      });
+      notes.push({ rel: `library/examples/${n}`, record, shape: feedbackShape(record, looks.get(record.composition)) });
     }
     for (const [f, { text }] of files) {
       if (fs.existsSync(path.join(dir, 'compositions', f)) && !names.includes(f.slice(0, -4)))
@@ -361,16 +320,7 @@ export async function convertProject(
     for (const pack of [...packs].sort()) {
       const folder = path.join(LIBRARY, pack);
       const skip = fs.readdirSync(folder).filter((f) => fs.statSync(path.join(folder, f)).isDirectory());
-      const { bytes } = packSource(
-        folder,
-        {
-          name: `@moga/${pack}`,
-          version: '1.0.0',
-          title: pack,
-          description: `MOGA's ${pack} components`,
-        },
-        { skip },
-      );
+      const { bytes } = packSource(folder, { name: `@moga/${pack}`, version: '1.0.0', title: pack, description: `MOGA's ${pack} components` }, { skip });
       if (!fs.existsSync(path.join(dir, 'packages', `@moga/${pack}`))) newPackages.push(`@moga/${pack}`);
       const r = importSource(ctx.project, bytes);
       out.packages.push(r.name);
@@ -418,13 +368,7 @@ export const CONVERT_PROJECT: Operation = {
     "Convert a project still in JSON (compositions/<name>.json, MOGA 0.x) to TSX, once: each composition becomes compositions/<name>.tsx (a nested one a file of its own), MOGA's library components it uses come in as packages (@moga/<pack>), its own components as pages (pages/<tag>/). The JSON files are kept in archive/json/, and undo puts everything back. Answers what was converted, what the engine does not draw yet (missing), and what is not carried over. A composition with a TSX file of its name already is left as it is. TSX files written in a format before today's (moga.json `format`) are moved to today's first (migrated).",
   input: {
     type: 'object',
-    properties: {
-      theme: {
-        type: 'string',
-        enum: ['light', 'dark'],
-        description: 'The theme to convert in (default: each composition’s own, else light)',
-      },
-    },
+    properties: { theme: { type: 'string', enum: ['light', 'dark'], description: 'The theme to convert in (default: each composition’s own, else light)' } },
   },
   run: (ctx, i) => convertProject(ctx, i as { theme?: 'light' | 'dark' }),
 };
@@ -503,14 +447,7 @@ export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, 
         const r = (await run(
           'convert_project',
           {},
-          {
-            ...ctx,
-            opened: false,
-            surface: undefined,
-            by: undefined,
-            client: undefined,
-            session: undefined,
-          },
+          { ...ctx, opened: false, surface: undefined, by: undefined, client: undefined, session: undefined },
         )) as Converted;
         if (r.converted.length) said(`converted to TSX: ${r.converted.map((c) => c.composition).join(', ')}; the JSON is kept in ${r.kept}`);
         if (r.migrated?.files.length) said(`moved to format ${r.migrated.to} from ${r.migrated.from}: ${r.migrated.files.join(', ')}`);

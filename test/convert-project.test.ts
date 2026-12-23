@@ -48,21 +48,9 @@ test('conversion reuses one native definition and isolates a project DOM compone
     version: 2,
     meta: { width: 1280, height: 720, fps: 30, duration: 2 },
     elements: [
-      {
-        id: 'first',
-        type: 'component',
-        props: { tag: 'stat-tile', attrs: { target: 125 }, x: 320, y: 360 },
-      },
-      {
-        id: 'second',
-        type: 'component',
-        props: { tag: 'stat-tile', attrs: { target: 725 }, x: 960, y: 360 },
-      },
-      {
-        id: 'caption',
-        type: 'component',
-        props: { tag: 'local-caption', attrs: { label: 'Example' } },
-      },
+      { id: 'first', type: 'component', props: { tag: 'stat-tile', attrs: { target: 125 }, x: 320, y: 360 } },
+      { id: 'second', type: 'component', props: { tag: 'stat-tile', attrs: { target: 725 }, x: 960, y: 360 } },
+      { id: 'caption', type: 'component', props: { tag: 'local-caption', attrs: { label: 'Example' } } },
     ],
   });
   fs.writeFileSync(file, source);
@@ -87,15 +75,7 @@ for (const kind of ['bundle', 'package']) {
     const pack = { name: '@moga/components', version: '1.0.0', preview: false };
     const { file } = (
       kind === 'bundle'
-        ? await registry.run(
-            'pack_folder',
-            {
-              ...pack,
-              items: [{ kind: 'component', name: tag }],
-              title: 'Components',
-            },
-            original,
-          )
+        ? await registry.run('pack_folder', { ...pack, items: [{ kind: 'component', name: tag }], title: 'Components' }, original)
         : await registry.run('pack_component', { ...pack, tag }, original)
     ) as { file: string };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-'));
@@ -107,17 +87,8 @@ for (const kind of ['bundle', 'package']) {
       version: 2,
       meta: { width: 640, height: 360, fps: 10, duration: 1 },
       elements: [
-        {
-          id: 'tile',
-          type: 'component',
-          props: { tag, w: 300, h: 300, x: 100 },
-          anim: [{ prop: 'x', at: 0, from: 100, to: 200, dur: 0.8, ease: 'linear' }],
-        },
-        {
-          id: 'copy',
-          type: 'component',
-          props: { tag, w: 300, h: 300, x: 480, attrs: { target: 123 } },
-        },
+        { id: 'tile', type: 'component', props: { tag, w: 300, h: 300, x: 100 }, anim: [{ prop: 'x', at: 0, from: 100, to: 200, dur: 0.8, ease: 'linear' }] },
+        { id: 'copy', type: 'component', props: { tag, w: 300, h: 300, x: 480, attrs: { target: 123 } } },
       ],
     });
     const composition = path.join(dir, 'compositions/tile.json');
@@ -138,23 +109,13 @@ for (const kind of ['bundle', 'package']) {
         const next = { ...pack, version: '1.1.0' };
         const updated = (
           kind === 'bundle'
-            ? await registry.run(
-                'pack_folder',
-                {
-                  ...next,
-                  items: [{ kind: 'component', name: tag }],
-                  title: 'Components',
-                },
-                ctx,
-              )
+            ? await registry.run('pack_folder', { ...next, items: [{ kind: 'component', name: tag }], title: 'Components' }, ctx)
             : await registry.run('pack_component', { ...next, tag }, ctx)
         ) as { file: string };
         await registry.run('import_package', { path: path.resolve(dir, updated.file), replace: true }, ctx);
       }
       // Web builds carry the library without the example folders.
-      const host = nodeHost(dir, REPO, {
-        'components/stat-tile': exampleHash(folderFiles(path.join(REPO, 'examples/components/components/stat-tile'))),
-      });
+      const host = nodeHost(dir, REPO, { 'components/stat-tile': exampleHash(folderFiles(path.join(REPO, 'examples/components/components/stat-tile'))) });
       const repo = REPO.replaceAll('\\', '/');
       const web = await convertComposition({
         compiled: ctx.project.compiled({ composition: 'tile' }),
@@ -164,10 +125,7 @@ for (const kind of ['bundle', 'package']) {
         repo,
         from: 'tile',
         live: true,
-        host: {
-          ...host,
-          list: (folder) => (folder.startsWith(repo + '/examples/') ? null : host.list(folder)),
-        },
+        host: { ...host, list: (folder) => (folder.startsWith(repo + '/examples/') ? null : host.list(folder)) },
       });
       assert.equal(
         [...web.files.values()].some((v) => typeof v === 'string' && v.includes('<StatTile ')),
@@ -222,20 +180,7 @@ test("in the tab, where only the hashes of MOGA's example components come with t
         {
           id: 'blob',
           type: 'component',
-          props: {
-            tag: 'm3e-shape',
-            x: 320,
-            y: 180,
-            w: 120,
-            h: 120,
-            attrs: {
-              from: 'cookie-6',
-              to: 'flower',
-              width: 120,
-              height: 120,
-              color: '#e04040',
-            },
-          },
+          props: { tag: 'm3e-shape', x: 320, y: 180, w: 120, h: 120, attrs: { from: 'cookie-6', to: 'flower', width: 120, height: 120, color: '#e04040' } },
         },
       ],
     }),
@@ -266,16 +211,7 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
   const ctx = createContext(dir);
   const json = ls(dir, 'compositions');
   // a note on an element, said while the composition is in JSON
-  await registry.run(
-    'add_note',
-    {
-      composition: 'showcase',
-      element: 'logo-el',
-      t: 6,
-      text: 'the logo draws too fast',
-    },
-    ctx,
-  );
+  await registry.run('add_note', { composition: 'showcase', element: 'logo-el', t: 6, text: 'the logo draws too fast' }, ctx);
   const r = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.deepEqual(
     r.converted.map((c) => c.composition),
@@ -306,12 +242,7 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
   }[];
   assert.deepEqual(
     listed.find((c) => c.name === 'showcase'),
-    {
-      ...listed.find((c) => c.name === 'showcase'),
-      title: 'Launch',
-      format: 'tsx',
-      fps: 30,
-    },
+    { ...listed.find((c) => c.name === 'showcase'), title: 'Launch', format: 'tsx', fps: 30 },
   );
   const found = (await registry.run('search', { q: 'logo-el', kind: 'composition' }, ctx)) as { id: string }[];
   assert.deepEqual(
@@ -371,12 +302,7 @@ test('a composition with a TSX file of its name stays in JSON; one that would no
     'export default (\n  <Composition id="showcase" width={320} height={180} fps={30} duration={1} />\n);\n',
   );
   const r = (await registry.run('convert_project', {}, ctx)) as Converted;
-  assert.deepEqual(r.skipped, [
-    {
-      composition: 'showcase',
-      why: 'compositions/showcase.tsx is already there',
-    },
-  ]);
+  assert.deepEqual(r.skipped, [{ composition: 'showcase', why: 'compositions/showcase.tsx is already there' }]);
   assert.ok(fs.existsSync(path.join(dir, 'compositions/showcase.json')));
 
   // a number parameter given words: its TSX would not compile

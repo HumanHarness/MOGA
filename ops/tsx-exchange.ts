@@ -138,11 +138,7 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
   };
   const { comps: written, files, outside, media } = closure(src.dir, name);
   // a project or bundle of a format before today's comes in written in today's (core/tsx-migrate.ts)
-  const said = (
-    JSON.parse(fs.readFileSync(path.join(src.dir, 'moga.json'), 'utf8')) as {
-      format?: unknown;
-    }
-  ).format;
+  const said = (JSON.parse(fs.readFileSync(path.join(src.dir, 'moga.json'), 'utf8')) as { format?: unknown }).format;
   const from = formatOf(said);
   const comps = behind(from) ? written.map((r) => ({ ...r, tree: migrateFrom(r.tree, from).tree })) : written;
   const taken = (n: string) => dst.list('compositions').includes(n) || fs.existsSync(path.join(dst.dir, fileOf(n)));

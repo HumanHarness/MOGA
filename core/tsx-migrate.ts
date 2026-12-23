@@ -153,12 +153,7 @@ function element(el: TsxEl, f: Frame, ctx: Ctx): TsxEl[] {
   // clock groups the converter times its clips with (engine/convert-core.ts), which fold as anywhere
   if (el.tag === 'Track') {
     const here = { ...ctx, path: [...ctx.path, el.id] };
-    return [
-      {
-        ...el,
-        children: el.children.flatMap((c) => (isClock(c) ? element(c, f, here) : [c])),
-      },
-    ];
+    return [{ ...el, children: el.children.flatMap((c) => (isClock(c) ? element(c, f, here) : [c])) }];
   }
   const here = { ...ctx, path: [...ctx.path, el.id] };
   const start = numberOf(el, 'start');
@@ -212,11 +207,7 @@ function element(el: TsxEl, f: Frame, ctx: Ctx): TsxEl[] {
   if (gives) {
     // what it holds was read on its clock: 1.0's `t − start + offset`
     const s = start ?? 0;
-    inner = {
-      k: s + f.k - (offset ?? 0),
-      lo: start === undefined ? f.lo : Math.max(f.lo, s + f.k),
-      hi,
-    };
+    inner = { k: s + f.k - (offset ?? 0), lo: start === undefined ? f.lo : Math.max(f.lo, s + f.k), hi };
   } else if (own) inner = OPEN;
   else inner = { k: -d, lo: -Infinity, hi: Infinity };
   out.children = el.children.flatMap((c) => element(c, inner, here));
