@@ -6,6 +6,7 @@ import type { ErrorCode } from '../core/error-code.ts';
 import type { UndoState } from './live-undo.ts';
 import type { KeptInfo } from './live-over.ts';
 import type { UndoSkip } from './live-dropped.ts';
+import type { Stamps } from './live-stamps.ts';
 import type { ManifestFile } from './cloud.ts';
 import type { Flight, SyncState } from './live-link.ts';
 
@@ -173,7 +174,11 @@ export type LiveSyncOptions = {
   answerMs?: number;
   /** Media: without it this copy carries documents only (its media files stay as they are). */
   media?: MediaMover;
-  /** Files not to send yet, though changed: a conversation while a turn runs in it, sent whole once the turn ends. */
+  /** The stamps of the files `carries` takes, from the one watch of an open project (ops/project-watch.ts); without it
+   * the copy looks at its files itself. */
+  stamps?: (carries: (rel: string) => boolean) => Stamps;
+  /** Files not to send yet, though changed: a conversation while a turn runs in it, sent whole once the turn ends; one
+   * written outside MOGA that has not settled or is not recorded yet (ops/project-watch.ts). */
   holds?: (rel: string) => boolean;
   /** This device, said on joining: the room sends it the asks to the chats whose home it is. */
   device?: Device;

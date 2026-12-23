@@ -61,6 +61,7 @@ class Retired extends Error {}
 function start(dir: string, memory: string[]): Engine {
   const p: ChildProcessByStdio<Writable, Readable, Readable> = spawn(engineBinary(), ['--serve', '--media', dir, ...memory], {
     stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
   });
   const waiting: ((a: Answer | Error) => void)[] = [];
   let err = '';

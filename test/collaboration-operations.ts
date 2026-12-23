@@ -53,7 +53,7 @@ export const other = {
   'Remote chat control': 'stop_chat',
   'Cloud renders': 'cloud_render cloud_render_delete',
   'Market and packages': 'open_pack hub_publish hub_yank hub_request_public hub_creator hub_review hub_trust',
-  'Account plans': 'hub_plan hub_org_ending hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',
+  'Account plans': 'hub_plan hub_org_ending hub_org_give hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',
   'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset doctor track',
   'Extensions on this computer': 'install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel',
   'Other projects': 'new_project duplicate_project',

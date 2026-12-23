@@ -34,7 +34,7 @@ export type Guards = {
   lockBound: boolean;
   /** the preview and the room are given what was recorded */
   oneSource: boolean;
-  /** an unnamed writer is recorded as outside */
+  /** a writer nobody saw is recorded as outside */
   noGuess: boolean;
   /** an operation writes only over the content it read */
   compare: boolean;
@@ -83,6 +83,8 @@ export type Step = [Op, number];
 export const OPS = Object.keys(ACTIONS) as Op[];
 
 const AGENTS = 3;
+/** The agent of a Studio chat, whose own tool calls MOGA sees; the others are outside, and only their files are seen. */
+const CHAT = 0;
 const PROJECTS = 2;
 
 type Call = { id: number; target: number; state: 'sent' | 'again' };
@@ -172,7 +174,7 @@ export class Shared {
     }
   }
 
-  /** What was written outside is recorded, whether or not it parses: under its agent if it said so, else as outside
+  /** What was written outside is recorded, whether or not it parses: under the chat's agent if it was seen, else as outside
    * (or, unguarded, guessed). Not while it is being written; and while a git lock lies there it is put off, once.
    * Answers whether the history now has the file as it is. */
   private take(f: File, guess: number) {
@@ -315,7 +317,8 @@ export class Shared {
       }
       case 'name': {
         const file = this.files[agent.want];
-        if (file.disk.whole && file.disk.by === `agent${i}` && !this.has(file, file.disk.v)) file.named.add(file.disk.v);
+        // the chat's turn saw its agent's tool write the file; nobody can name what one outside wrote
+        if (i === CHAT && file.disk.whole && file.disk.by === `agent${i}` && !this.has(file, file.disk.v)) file.named.add(file.disk.v);
         break;
       }
       case 'look':
@@ -365,7 +368,11 @@ export class Shared {
       for (const v of [...f.history.map((c) => c.v), f.preview, f.room]) if (!this.truth.has(v)) return 'NeverHalf';
       if (!this.has(f, f.preview) || !this.has(f, f.room)) return 'Recorded';
       if (!this.ok.has(f.preview) || !this.ok.has(f.room)) return 'Sound';
-      for (const c of f.history) if (c.by !== 'outside' && c.by !== this.truth.get(c.v)) return 'Honest';
+      for (const c of f.history) {
+        // a commit with no call behind it is a look's: under the chat's agent, or outside
+        const guessed = c.id === undefined && c.by.startsWith('agent') && c.by !== `agent${CHAT}`;
+        if (c.by !== 'outside' && (guessed || c.by !== this.truth.get(c.v))) return 'Honest';
+      }
     }
     if (this.lost.length) return 'NoSilentOverwrite';
     return undefined;

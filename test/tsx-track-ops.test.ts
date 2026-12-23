@@ -4,6 +4,7 @@
 // clip is on a track (I4), none of a track overlap (I5), titles and music are where they were (I6, I7), and a refused
 // operation leaves the file as it was.
 import { test } from 'node:test';
+import { errorCode } from '../core/error-code.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -148,6 +149,11 @@ test('closing every gap of a track is one ripple, refused when it would run a cl
   const p = project();
   // voice's gap runs from 0 to 6; main, which syncs, has b in that stretch, so c would jump over it
   await p.refused('close_gaps', { track: 'voice' }, /would move `c` past `b` on track 1 \(`main`\)/);
+  // the Studio names the real reason, not only that clips may not overlap (#2461)
+  await assert.rejects(p.run('close_gaps', { track: 'voice' }), (e: unknown) => {
+    const c = errorCode(e);
+    return c?.code === 'timeline/ripple_blocked' && c.args.id === 'c' && c.args.blocker === 'b' && c.args.track === '1';
+  });
   await p.run('set_track', { tracks: ['main'], sync: false });
   await p.run('close_gaps', { track: 'voice' });
   assert.deepEqual(

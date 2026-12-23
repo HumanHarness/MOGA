@@ -246,10 +246,21 @@ pub fn decode_bands(name: &str, bytes: &[u8], size: usize) -> Result<Vec<u8>, Mi
 /// How many chunks a frame of rows is written in: as many as a frame is decoded on (moga-baked, 8 threads).
 const CHUNKS: usize = 8;
 
+/// A frame of fewer bytes than this is packed on the calling thread: that takes under about 4 ms whatever it shows
+/// (measured on Linux), the most its own threads could save, and where starting a thread is slow they cost far more
+/// (47 ms a frame of 460 KB under an agent's console on Windows, #2336).
+const SPLIT: usize = 1 << 20;
+
 /// `px` (RGBA, `width` pixels a row) as MOG2, for the file named `name`, as ops/preview-rgba.ts `encodeFrame` writes it:
 /// each pixel stored as its difference from the one above when neighbouring pixels mostly differ (a photo, a
-/// gradient), as it is when they mostly match (flat colour, which Zstandard packs better unpredicted).
+/// gradient), as it is when they mostly match (flat colour, which Zstandard packs better unpredicted). The chunks, and
+/// so the bytes, are the same however many threads pack them.
 pub fn encode(name: &str, px: &[u8], width: usize) -> Vec<u8> {
+    encode_split(name, px, width, px.len() >= SPLIT)
+}
+
+/// [`encode`], its chunks packed at once on threads of their own when `split`, else one after another on this one.
+fn encode_split(name: &str, px: &[u8], width: usize, split: bool) -> Vec<u8> {
     let rowed = width > 0 && px.len().is_multiple_of(4 * width);
     let rows = if rowed { px.len() / (4 * width) } else { 0 };
     let n = if rowed { rows.clamp(1, CHUNKS) } else { 1 };
@@ -298,9 +309,12 @@ pub fn encode(name: &str, px: &[u8], width: usize) -> Vec<u8> {
     } else {
         px.into()
     };
-    let packed = crate::parallel::each((0..n).collect(), |k| {
-        zstd::bulk::compress(&input[band(k)], level).expect("Zstandard packs any bytes")
-    });
+    let pack = |k| zstd::bulk::compress(&input[band(k)], level).expect("Zstandard packs any bytes");
+    let packed = if split {
+        crate::parallel::each((0..n).collect(), pack)
+    } else {
+        (0..n).map(pack).collect()
+    };
     let mut rest = Vec::with_capacity(12 + 4 * n + packed.iter().map(Vec::len).sum::<usize>());
     for v in [if rowed { width } else { 0 }, predicted as usize, n] {
         rest.extend((v as u32).to_le_bytes());
@@ -408,6 +422,27 @@ mod tests {
             let mut bad = bytes.clone();
             *bad.last_mut().unwrap() ^= 1;
             assert_eq!(decode(&name, &bad, px.len()).err(), Some(Miss::Corrupt));
+        }
+    }
+
+    /// The bytes name nothing about how they were packed: a frame kept by one build is the frame of another.
+    #[test]
+    fn one_thread_and_several_write_the_same_bytes() {
+        // rows that do not divide by the chunks, fewer rows than chunks, and a buffer of no whole rows
+        for (w, h) in [(640, 180), (33, 21), (5, 3), (700, 401)] {
+            let px = pixels(w, h);
+            let flat = vec![103u8; px.len()];
+            // one pixel in five changes: packed as it is, a level up
+            let some: Vec<u8> = (0..w * h).flat_map(|i| [(i / 5) as u8; 4]).collect();
+            for (what, px) in [("varied", &px), ("flat", &flat), ("some", &some)] {
+                for width in [w, w + 1] {
+                    let one = encode_split("p.rgba.z", px, width, false);
+                    let at = format!("{w}x{h} {what}, rows of {width}");
+                    assert_eq!(one, encode_split("p.rgba.z", px, width, true), "{at}");
+                    assert_eq!(one, encode("p.rgba.z", px, width), "{at}");
+                    assert_eq!(&decode("p.rgba.z", &one, px.len()).unwrap(), px, "{at}");
+                }
+            }
         }
     }
 

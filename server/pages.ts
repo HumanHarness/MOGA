@@ -59,7 +59,12 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
     w?.reject(e);
   };
   const start = () => {
-    const c = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: env ? { ...process.env, ...env() } : process.env });
+    const c = spawn(command, args, {
+      cwd,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: env ? { ...process.env, ...env() } : process.env,
+      windowsHide: true,
+    });
     // an answer is two parts, its JSON and its bytes, handed on framed as they came
     let json: Buffer | null = null;
     c.stdout.on(

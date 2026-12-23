@@ -5,13 +5,13 @@
 import { untracked } from 'nsh';
 import type { PreviewBox } from '../../core/preview-boxes.ts';
 import { changed, placementOf, type Change } from '../../core/transform-gesture.ts';
-import { rpc } from '../api';
 import { refresh, selection, tell, timelineComposition } from '../store';
 import { here, scopedComputed, scopedLinked } from '../scope';
 import { held, picture, type Adapter } from './held-stage';
 import { st } from './preview-stage';
 import { followed } from './stage-follow';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 
 /** A drag of the picked elements' box: in which composition, at what moment, their boxes as pressed, and the version of
  * the rows it was pressed on. */
@@ -56,7 +56,7 @@ export function transformHeld(d: TransformDrag): Adapter {
     write: (v) => {
       const change = v as Change;
       const one = d.boxes[0]!;
-      return rpc(
+      return writeOnRows(
         'transform_elements',
         {
           composition: d.composition,

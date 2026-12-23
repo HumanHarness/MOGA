@@ -165,6 +165,18 @@ Each is an operation of the registry (`mutates`), so the CLI, MCP and HTTP have 
 Hono client (`requestOperation`). Every one takes `composition` and `base` (the version the gesture started from,
 [§6](#held)), makes one commit, and over MCP answers only what an agent needs next (`commit`, ids added or removed).
 
+The rows, and so `base`, are read again only after a write came back, so an edit made right after another one of the same
+window (an element dragged twice on the canvas, a drag then a split) still starts from the version before the first. The
+Studio's drags, nudges, splits, deletes and keyframe edits, and undo and redo, go one after the other
+(`writeOnRows` and `stepHistory` in `studio/features/own-writes.ts`), and each write answers the `version` it made. The
+rest (a track's switches, a group, a gap closed, a parameter set, the camera) is sent at once. `transform_elements`, and
+`split_element` and `delete_elements` in a layer composition, take the window's earlier ones of that line as `own`: they
+compare only the stretches of history between those commits (`othersSince` in `ops/history.ts`), so what another device,
+an agent, an undo or an edit sent outside that line changed in between still refuses them. `move_elements` and
+`delete_keyframes` compare everything since `base`, the window's own edits included: a clip moved again before the rows
+are read is refused ([#2457](https://github.com/HumanHarness/MOGA/issues/2457)), and a keyframe is named by its time,
+which an own move changed.
+
 `Reads` is what the conflict check compares against `base`; `Writes` is what it changes. A refusal names the element
 and why, in words the Studio shows as they are.
 
@@ -255,7 +267,20 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **holding → idle (cancel).** Escape, a pointer cancelled by the system, the window losing focus, or this copy
   becoming a reader: nothing is written, and the timeline and the frame show the document again.
 - **writing → settling → idle.** As §14: the stage keeps the tuned picture until it has loaded the write, so the old
-  times never flash.
+  times never flash. A moved clip is drawn from where the rows had it when it was let go: rows that have it on another
+  row or at another start, the first rows read after the write is answered, or its refusal end that at once. Rows
+  changed elsewhere leave it. A drag begun since is cleared only by its own end; put back or given up with Escape, it
+  leaves the first move as it was let go. The keyframes of a moved clip go with it in the same batch, by as far as its
+  row went, and their values are read after, so its rows do not wait for them (those of keyframes themselves let go
+  do). The window knows which clips it moved, and what they hold: one with no duration written ends at the film's end
+  wherever it starts, so its row alone looks trimmed. A move on tracks that inserts, overwrites or ripples also moves,
+  trims or cuts other clips, which their rows do not tell apart: from its letting go until it landed, rows are shown
+  together with the values, the clip staying where it was let go, for two seconds at most. After that, or
+  when a read fails, the rows show without them: the moved clip's keyframes go with it, and those of every other clip
+  not read are taken away, with their picks, until they are. What is read is what the panel shows: the open rows' values
+  and those with a curve under the lanes, whatever is picked. A value set on one meanwhile is written only once the move
+  landed and its keyframes' times have been read, never at a time worked out from where they were. Modelled in
+  `formal/timeline-held/MoveHandover.tla`.
 - **Conflict.** The server compares the operation's `Reads` ([§5](#operations)) at `base` with now. If another device or
   an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.
   Fields the gesture did not read may have changed: it writes over them as usual.
@@ -469,7 +494,8 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   moved out leaves it, a copy pasted away from its group is a layer of its own, a group left with no layers goes. In the
   Studio the group's row sits over its layers (indented under it), with its chevron (folded on this device), folder
   icon, name (pressed twice, renamed) and switches (mixed when its layers differ, setting them all); its bar spans its
-  layers and moves them all when dragged (`move_elements`, the clip move's held value with `members`). Shift on a clip
+  layers and moves them all when dragged (`move_elements`, the clip move's held value with `members`; each layer's start
+  moves by as much and the group keeps no time of its own, #2427). Shift on a clip
   adds it to the pick; ⌘G groups the picked layers, ⌘⇧G ungroups theirs; `studio/test/timeline-group.test.tsx` groups
   the headline of `intro`, drags the kicker into its row and folds it. Still to come: dragging the group's row up or
   down (its layers together in element order), the label colour picked on the folder icon.
@@ -615,8 +641,10 @@ an element moved on the frame ([§7.19](#transform-box)).
   or border for a pick. The row headers sit on a panel of their own colour (`surface-container`), apart from the
   lanes.
 - **Keyframes.** A row (layer) or a track's picked clip (tracks) opens with its chevron to one row per value ([§7.13](#keyframe-rows)). Keyframes
-  belong to the clip and travel with it. Closed, a clip shows small diamonds along its foot. Keyframes left outside a
-  trimmed clip are drawn faded outside it.
+  belong to the clip and travel with it. A picked clip that lands on another track, by a drag, an undo or anyone else's
+  edit, stays picked there, and that track opens its keyframe rows as its old one had them
+  (`studio/features/timeline-follow.ts`, #2460). Closed, a clip shows small diamonds along its foot. Keyframes left
+  outside a trimmed clip are drawn faded outside it.
 - **Agent changes.** When an agent's turn ends, the elements and stretches it changed light up for a few seconds
   (`turn-stretches`, `change-ranges`) and keep a small dot that opens that change, to undo it. A diff view along time
   (added, removed, changed, before and after) comes later.
@@ -682,32 +710,51 @@ _Accepted (#2164)._
 
 <a id="keys"></a>
 
-| Key                   | Does                                                     |
-| --------------------- | -------------------------------------------------------- |
-| Space                 | Play, pause                                              |
-| ← → / Shift           | One frame / ten                                          |
-| ↑ ↓                   | Previous, next edit point                                |
-| J K L                 | Back, stop, forward                                      |
-| B                     | Split at the playhead                                    |
-| Delete / Shift+Delete | Delete / ripple delete (tracks)                          |
-| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                   |
-| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                               |
-| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                    |
-| S                     | Snapping                                                 |
-| N                     | Magnetic main track (tracks)                             |
-| I, O                  | Work area in, out                                        |
-| = - \                 | Zoom in, out, fit                                        |
-| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead    |
-| [ / ]                 | Move the picked elements' start / end to the playhead    |
-| Esc                   | Cancel the gesture, then let the pick go                 |
-| A / Shift+A           | Pick everything from the playhead on / on this track     |
-| Alt+← → / Shift       | Nudge what is picked a frame / ten                       |
-| ⌘/Ctrl+Shift+[ / ]    | Ripple trim the picked clip's head / tail (tracks)       |
-| ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)                |
-| E / X / T             | Select, Blade, Ripple trim tool (tracks, [§7.8](#tools)) |
+| Key                   | Does                                                      |
+| --------------------- | --------------------------------------------------------- |
+| Space                 | Play, pause                                               |
+| ← → / Shift           | One frame / ten                                           |
+| ↑ ↓                   | Previous, next edit point                                 |
+| J K L                 | Back, stop, forward                                       |
+| B                     | Split at the playhead                                     |
+| Delete / Shift+Delete | Delete / ripple delete (tracks)                           |
+| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                    |
+| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                                |
+| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                     |
+| S                     | Snapping                                                  |
+| N                     | Magnetic main track (tracks)                              |
+| I, O                  | Work area in, out                                         |
+| = - \                 | Zoom in, out, fit                                         |
+| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead     |
+| [ / ]                 | Move the picked elements' start / end to the playhead     |
+| Esc                   | Cancel the gesture, then let the pick go                  |
+| A / Shift+A           | Pick everything from the playhead on / on this track      |
+| Alt+← → / Shift       | Nudge what is picked a frame / ten                        |
+| ⌘/Ctrl+Shift+[ / ]    | Ripple trim the picked clip's head / tail (tracks)        |
+| ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)                 |
+| E / X / T             | Select, Blade, Ripple trim tool (tracks, [§7.8](#tools))  |
+| ⌘/Ctrl+← →            | Pick the clip before / after on its track (tracks)        |
+| Alt+↑ ↓               | Pick the nearest clip on the track above / below (tracks) |
 
 Whoever has the focus keeps its own keys (`studio/shortcuts.ts`). The table is MOGA's own preset; on track
 compositions 剪映's is the default ([below](#key-scopes)).
+
+<a id="keyboard-reach"></a>
+**Every clip by keyboard, and said** (_#2439, 2026-12-22_). The pick steps one clip at a time: to the clip before or
+after on its track, or to the nearest clip (by the picked one's start) on the next track up or down that has one; with
+nothing picked it starts from the playhead on track 1. The playhead goes to the newly picked clip's start, so the preview
+shows it, and a locked track is passed over (`studio/features/timeline-step.ts`). MOGA's preset and 剪映's bind them to
+⌘/Ctrl+← → and Alt+↑ ↓. 剪映 has no key to pick one clip, but its preset is where track compositions start, so it keeps
+MOGA's keys here (said in its `notes`), the one place it takes a key 剪映 does not have: without them a person on the
+keyboard could not reach a clip at all. Premiere Pro, DaVinci Resolve and Final Cut Pro leave them unbound: Premiere moves the picked clip to the track
+above or below on Alt+↑ ↓, and the other two were not confirmed to leave these keys free, so a person coming from them
+keeps what their hands expect and sets the keys in Settings. For a screen
+reader each clip is named by its name, track and time, with what is off about it (hidden, own sound off, locked), and is
+`selected` while picked (`clipWords`, `timeline-looks.ts`). A key that changes what a person cannot otherwise hear says
+it, through NSH's `announce` and only while a screen reader runs: the clip it picked, snapping on or off, the tool it
+chose (the magnetic main track already tells it). Each timeline edit that succeeds is said by its operation's word, the
+one the history shows (`op.<name>`; `studio/features/timeline-say.ts`). The work is done where the change is made, not
+in an effect watching signals (design lint `effect/nsh`).
 
 <a id="key-scopes"></a>
 
@@ -842,20 +889,27 @@ Grips win over the body, the playhead's line wins over a bar, and a keyframe win
 composition with the Select tool, a clip on a lane at least 28 points high says by where it is pressed what a drag does
 (`studio/features/timeline-halves.tsx`):
 
-| Pressed in            | Tint under the pointer | A drag                                                                                      | Operation                           |
-| --------------------- | ---------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------- |
-| The body's upper half | label red              | moves it over what it lands on, trimming or taking that out; the gap it leaves stays        | `move_elements` `overwrite`         |
-| The body's lower half | label amber            | takes it out (its gap closes) and splices it in where it lands, pushing what is there later | `move_elements` `insert` + `ripple` |
-| An edge's upper half  | label red              | trims the clip alone, stopping at its neighbour                                             | `trim_elements`                     |
-| An edge's lower half  | label amber            | ripples: what comes after moves with the edge                                               | `trim_elements` `ripple`            |
+| Pressed in            | Tint under the pointer | A drag                                                                                | Operation                   |
+| --------------------- | ---------------------- | ------------------------------------------------------------------------------------- | --------------------------- |
+| The body's upper half | label red              | moves it over what it lands on, trimming or taking that out; the gap it leaves stays  | `move_elements` `overwrite` |
+| The body's lower half | label amber            | moves it plainly: it stops against the clip it runs into, and the gap it leaves stays | `move_elements`             |
+| An edge's upper half  | label red              | trims the clip alone, stopping at its neighbour                                       | `trim_elements`             |
+| An edge's lower half  | label amber            | ripples: what comes after moves with the edge                                         | `trim_elements` `ripple`    |
 
-Ctrl/⌘ held turns a drag into the other half's for that drag. The magnetic main track still inserts and ripples, Alt
-still slips, and the Ripple trim tool ripples at both halves. Where it lands is read on the track as it was: dropped
-past its own end, a clip taken out lands its length earlier, so the drop point the person sees is the edit point it
-goes to; dropped inside its own stretch it stays. Onto another track that syncs, the place moves the same way with what
-is there (the gap closes on it too), so a clip dropped at a cut lands at that cut; a track that does not sync keeps its
-places. Halves are on under MOGA's track keys and off under Premiere's and
-Resolve's, which have none; Settings › 快捷键 turns them on or off (kept on this device). With them off, a drag stops
+Ctrl/⌘ held inserts a body drag where it lands, from either half, pushing what is there later; on an edge it turns the
+trim into the other half's. Onto the magnetic main track a drag always inserts. The gap a move leaves closes only when
+it leaves the magnetic main track (track 1 with N on); everywhere else it stays, and a plain move or an overwrite moves
+no other track. Tracks that sync move only with a ripple edit (an insert, a ripple delete, closing gaps, a ripple trim);
+one that would make them run into a clip is refused, saying which clip on which track is in the way
+(`timeline/ripple_blocked`). Alt still slips, and the Ripple trim tool ripples at both halves. Where an insert lands is
+read on the track as it was: dropped past its own end, a clip taken out of the magnetic main track lands its length
+earlier, so the drop point the person sees is the edit point it goes to. _Changed 2026-12-23 (Vain, #2461)_: the lower
+half inserted and closed its gap on every track that syncs, like Avid's yellow Extract/Splice-in, so a drop into an
+empty place was refused when a syncing track could not close up. Avid keeps sync there by leaving filler rather than
+moving other tracks, and DaVinci Resolve's plain drag overwrites; a plain move that stops at its neighbours is the
+simplest rule that never refuses a drop into empty space. Halves start on under MOGA's and 剪映's track keys, including when no preset is chosen. They start off under
+Premiere's, Resolve's and Final Cut Pro's. An explicit choice in Settings › 快捷键 stays on this device across preset
+changes, even when it matches the current default. With them off, a drag stops
 against its neighbours and Ctrl/⌘ inserts or ripples, as before. The pointer keeps its shapes: NSH has no coloured
 cursors yet, so the half says what it does by its tint before the press. Roll (Avid's dual roller at the cut between two
 clips) stays out, as for the tools ([§7.8](#tools)).
@@ -889,7 +943,12 @@ desktop preview is now drawn natively by the engine, so the bar went with the DO
 - **A layer may start before 0 and end after the composition's end.** A 10 s layer at `start: -2s` shows its own 2 s at
   the composition's 0. `I1` becomes `start < end` (with `0 ≤ in`); what lies outside `[0, duration)` is never drawn or
   heard. The lanes scroll a little past both ends so such a bar is seen, and its part outside is drawn on the lane's
-  outside tone.
+  outside tone. Past the end, the lanes and the ruler run on to the last clip's end, so a clip moved or trimmed
+  wholly past the end is still seen and dragged back: the zoom that fits the composition stays (it does not jump as a
+  clip goes out there), and the scrollbar shows and scrolls to the rest; what lies past the end is drawn under the
+  outside tone (`PastEndBand`), and the playhead and the work area stay in the composition. At minimum zoom a scroll
+  away from zero still leaves Fit the whole composition available. Playback follows an offscreen playhead again on the
+  next play, including at that zoom.
 - **Source range.** Unchanged from [§7.4](#interactions): a composition, video or sound layer shows its whole source,
   the part it plays solid and the rest translucent (a nested composition B of 0–10 s used for its 2–3 s at A's 4–5 s
   shows 2–3 s solid at 4–5 s, and B's 0–2 s and 3–10 s translucent either side).

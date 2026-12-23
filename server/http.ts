@@ -41,13 +41,12 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
-import { stamp } from '../ops/memo.ts';
 import { isTsxPath } from '../core/tsx-tree.ts';
 import { watchPresenceRequests } from '../ops/presence-view.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard, remoteWrites } from '../ops/live-sync.ts';
-import { atomicWrites } from '../ops/write-atomic.ts';
+import { watchProject } from '../ops/project-watch.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
@@ -58,75 +57,6 @@ import { errorCode } from '../core/error-code.ts';
 import { halfCopy } from '../ops/rel.ts';
 
 export { listen };
-
-// A Mac can stop delivering recursive notifications entirely, even for a second process editing
-// a composition. Stat only the open project's flat composition directory and its documents. Node
-// shares each stat watcher across subscribers. Do not walk footage, media, output or history.
-function followCompositions(dir: string, changed: (file: string) => void) {
-  const folder = path.join(dir, 'compositions');
-  const known = new Map<string, { version: string; check: () => void }>();
-  const options = { interval: 2000, persistent: false };
-  const scan = (initial = false) => {
-    let names: string[];
-    try {
-      names = fs
-        .readdirSync(folder, { withFileTypes: true })
-        .filter((e) => e.isFile() && /\.(json|tsx)$/.test(e.name))
-        .map((e) => e.name);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return;
-      names = [];
-    }
-    const remaining = new Set(known.keys());
-    for (const name of names) {
-      const file = path.join('compositions', name);
-      remaining.delete(file);
-      if (known.has(file)) continue;
-      const abs = path.join(dir, file);
-      const check = () => {
-        const prior = known.get(file);
-        if (!prior) return;
-        try {
-          const version = stamp(abs);
-          if (prior.version === version) return;
-          prior.version = version;
-          changed(file);
-        } catch {
-          /* transient failure, leave the last successful stamp */
-        }
-      };
-      try {
-        const version = stamp(abs);
-        fs.watchFile(abs, options, check);
-        known.set(file, { version, check });
-        if (!initial) changed(file);
-      } catch {
-        /* the file may have disappeared during the scan */
-      }
-    }
-    for (const file of remaining) {
-      const prior = known.get(file)!;
-      fs.unwatchFile(path.join(dir, file), prior.check);
-      known.delete(file);
-      if (prior.version !== '-') changed(file);
-    }
-  };
-  const rescan = () => scan();
-  fs.watchFile(folder, options, rescan);
-  scan(true);
-  return {
-    notify(file: string) {
-      const prior = known.get(file);
-      if (prior) prior.check();
-      else changed(file);
-    },
-    stop() {
-      fs.unwatchFile(folder, rescan);
-      for (const [file, { check }] of known) fs.unwatchFile(path.join(dir, file), check);
-      known.clear();
-    },
-  };
-}
 
 /** The live update streams open on each project folder, each ended with its folder watch closed. */
 const streams = new Map<string, Set<() => void>>();
@@ -479,37 +409,28 @@ export function createHandler(
         // go. A copy still being made (halfCopy, `.partial`) or a hidden file is not.
         const mediaFile = (f: string) =>
           f.startsWith('media/') && !f.endsWith('.partial') && f.split('/').every((part) => !part.startsWith('.') && !halfCopy(part));
-        const relevant = (f: string) => f.endsWith('.json') || (f.startsWith('compositions/') && isTsxPath(f)) || mediaFile(f);
-        const w = fs.watch(project.dir, { recursive: true }, (_, f) => saw(f));
-        // a file this process wrote beside and renamed over (ops/write-atomic.ts: an operation's JSON and TSX writes) is
-        // told here as well, whatever the system's watcher reports for a rename
-        const root = path.resolve(project.dir) + path.sep;
-        const onAtomic = (file: string) => {
-          const abs = path.resolve(file);
-          if (abs.startsWith(root)) saw(abs.slice(root.length));
-        };
-        atomicWrites.add(onAtomic);
-        function saw(f: string | null) {
-          if (f === path.join('out', 'show.json')) {
+        // a project component's code is drawn too (components/<tag>/component.js)
+        const relevant = (f: string) => f.endsWith('.json') || f.startsWith('components/') || (f.startsWith('compositions/') && isTsxPath(f)) || mediaFile(f);
+        // what was written, by an operation here or in another process or without MOGA, once it has settled and the
+        // history has it (ops/project-watch.ts); a composition that does not parse is told too: its tab says why, and
+        // the preview keeps the frame it has
+        const { watch, leave } = watchProject(project.dir);
+        const unfollow = watch.on({
+          taken: ({ files, broken }) => {
+            for (const f of [...files, ...broken.filter(isTsxPath)]) if (relevant(f)) changed(f);
+          },
+          notice: (f) => {
+            // an agent in another process said where it is (ops/presence.ts)
+            if (isPresenceFile(f)) return readFiles(project.dir);
+            if (f !== 'out/show.json') return;
             // an agent pointing the Studio at something (the show_in_studio operation)
             try {
               res.write(`data: ${JSON.stringify({ show: JSON.parse(fs.readFileSync(path.join(project.dir, f), 'utf8')) })}\n\n`);
             } catch {
               /* half written: the next change event has it */
             }
-            return;
-          }
-          // an agent in another process said where it is (ops/presence.ts)
-          if (f && isPresenceFile(f)) return readFiles(project.dir);
-          // a project component's code is drawn too (components/<tag>/component.js)
-          if (!f || f.startsWith('out') || !(relevant(f.replace(/\\/g, '/')) || /^components[\\/]/.test(f))) return;
-          if (fallback) fallback.notify(f);
-          else changed(f);
-        }
-        const fallback = process.platform === 'darwin' ? followCompositions(project.dir, changed) : null;
-        // On Linux the recursive watch lists each new folder itself, and one that is gone by then (another process's
-        // footage stills, made in a .part folder and removed) is an error event: without a listener it ends the server
-        w.on('error', () => {});
+          },
+        });
         // render jobs report progress on the same stream
         const onJob = (job: unknown) => res.write(`data: ${JSON.stringify({ job })}\n\n`);
         ctx?.renderer.on('job', onJob);
@@ -542,22 +463,21 @@ export function createHandler(
           if (path.resolve(dir) === mine) res.write(`data: ${JSON.stringify({ panel })}\n\n`);
         };
         onPanelChanged.add(onPanel);
-        const unfollow = followExtensions(() => res.write(`data: ${JSON.stringify({ extensions: true })}\n\n`));
+        const unfollowExtensions = followExtensions(() => res.write(`data: ${JSON.stringify({ extensions: true })}\n\n`));
         const ends = streams.get(mine) ?? streams.set(mine, new Set()).get(mine)!;
         if (!ends.size) watchPresenceRequests(mine, true);
         const end = () => {
           if (ends.delete(end) && !ends.size) watchPresenceRequests(mine, false);
           remoteWrites.delete(onRemote);
           clearTimeout(timer);
-          fallback?.stop();
-          w.close();
-          atomicWrites.delete(onAtomic);
+          unfollow();
+          leave();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
           presenceEvents.off('presence', onPresence);
           heard.delete(onHeard);
           onPanelChanged.delete(onPanel);
-          unfollow();
+          unfollowExtensions();
           // no Studio came back to the project: the panels it had open stop
           if (!ends.size) setTimeout(() => ends.size || closePanels(project.dir), 15_000).unref();
           res.end();

@@ -119,3 +119,6 @@ export function holdCurve(
     (v) => (v ? easeStops(c.x.name, v.ts, v.ease, target) : Promise.resolve(false)),
   );
 }
+/** The curve let go: written, or given up once its value's keyframes are not known (timeline-rows.ts), which may be at
+ * other times by then. */
+export const letGoCurve = (h: ReturnType<typeof holdCurve>, known: boolean) => (known ? h.commit() : h.cancel());

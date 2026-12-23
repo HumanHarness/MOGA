@@ -11,14 +11,26 @@ import { inContent } from '../ui/zoom';
 import { GAP, headWidth } from './timeline-gap';
 import { rows } from './timeline-rows';
 import { ColumnPicker } from './timeline-columns';
-import { fitted, fitTime, scrollTimeTo, setZoomLevel, shownLength, timeLength, viewFrom, zoomLevel, zoomTimeIn, zoomTimeOut } from './timeline-view';
+import {
+  atMinZoom,
+  fitTime,
+  scrollable,
+  scrollTimeTo,
+  setZoomLevel,
+  shownLength,
+  timeLength,
+  viewFrom,
+  zoomLevel,
+  zoomTimeIn,
+  zoomTimeOut,
+} from './timeline-view';
 
 /** The bar's height (px). */
 const FOOT = 32;
 /** The thumb's least width (px), so a long composition zoomed in still has one to hold. */
 const THUMB_MIN = 16;
 
-/** The scrollbar over the composition's time: the thumb is the stretch the lanes show; dragged, it scrolls them; a
+/** The scrollbar over the lanes' time (the composition's, and on to a clip past its end): the thumb is the stretch the lanes show; dragged, it scrolls them; a
  * press on the track either side of it centres the shown stretch there. */
 function TimeScrollbar() {
   const track = signal(0);
@@ -33,7 +45,7 @@ function TimeScrollbar() {
     <View
       class="relative h-3 flex-1 rounded-(--radius-full) bg-surface-container"
       onLayout={(e) => track.set(e.bounds.size.width)}
-      onStartShouldSetResponder={() => !fitted()}
+      onStartShouldSetResponder={() => scrollable()}
       onResponderGrant={(e: GestureResponderEvent) => {
         held.set(true);
         const lx = e.locationX;
@@ -51,7 +63,7 @@ function TimeScrollbar() {
       accessibilityLabel={tr('timeline.time_scroll')}
       testID="timeline-time-scroll"
     >
-      <If when={!fitted()}>
+      <If when={scrollable()}>
         <View
           class={`absolute top-0 bottom-0 rounded-(--radius-full) ${held() ? 'bg-primary' : 'bg-outline hover:bg-primary/70'}`}
           style={{ left: thumbX(), width: thumbW(), pointerEvents: 'none' }}
@@ -78,12 +90,19 @@ export function TimelineFoot() {
       <View class="flex-1 flex-row items-center gap-(--space-2)">
         <TimeScrollbar />
         <View class="flex-row items-center">
-          <IconButton icon="zoom-out" label={tr('timeline.zoom_out')} size="sm" onPress={zoomTimeOut} disabled={fitted()} testID="timeline-zoom-out" />
+          <IconButton icon="zoom-out" label={tr('timeline.zoom_out')} size="sm" onPress={zoomTimeOut} disabled={atMinZoom()} testID="timeline-zoom-out" />
           <View style={{ width: 112 }}>
             <Slider value={zoomLevel()} min={0} max={1} step={0.001} onChange={setZoomLevel} label={tr('timeline.zoom')} size="sm" testID="timeline-zoom" />
           </View>
           <IconButton icon="zoom-in" label={tr('timeline.zoom_in')} size="sm" onPress={zoomTimeIn} disabled={zoomLevel() >= 1} testID="timeline-zoom-in" />
-          <IconButton icon="maximize" label={tr('timeline.zoom_fit')} size="sm" onPress={fitTime} disabled={fitted()} testID="timeline-zoom-fit" />
+          <IconButton
+            icon="maximize"
+            label={tr('timeline.zoom_fit')}
+            size="sm"
+            onPress={fitTime}
+            disabled={atMinZoom() && viewFrom() === 0}
+            testID="timeline-zoom-fit"
+          />
         </View>
       </View>
     </View>
