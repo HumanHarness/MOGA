@@ -55,12 +55,14 @@ test('a move changes where an element starts, and its keyframes go with it', () 
   assert.ok(!r.ok && /before the composition/.test(r.why));
 });
 
-test('a group with no time of its own moves by what it is moved, wherever what it holds starts, and one undo restores the file', async () => {
+test('a group with no time of its own moves by what it is moved, with its keyframes, wherever what it holds starts, and one undo restores the file', async () => {
   for (const first of [0, 1]) {
     const src = `export default <Composition id="film" width={640} height={480} fps={30} duration={6}>
-    <Group id="folder">
+    <Group id="folder" opacity={[{ at: ${first}, value: 0 }, { at: ${first + 1}, value: 1 }]}>
       <Rect id="a" start={${first}} duration={1} w={40} h={20} x={[{ at: 0, value: 0 }, { at: 1, value: 100 }]} />
-      <Rect id="b" start={${first + 1}} duration={1} w={40} h={20} />
+      <Group id="inner" y={[{ at: ${first + 1}, value: 0 }, { at: ${first + 2}, value: 50 }]}>
+        <Rect id="b" start={${first + 1}} duration={1} w={40} h={20} />
+      </Group>
     </Group>
   </Composition>`;
     const dir = tmpProject(),
@@ -72,8 +74,18 @@ test('a group with no time of its own moves by what it is moved, wherever what i
     const was = parseTsx(src);
     await registry.run('move_elements', { composition: 'film', elements: ['folder'], by: 60 }, ctx);
     const t = parseTsx(fs.readFileSync(file, 'utf8'));
-    for (const id of ['folder', 'a', 'b']) assert.equal(win(t, id).start, win(was, id).start + 2, `${id}, first at ${first} s`);
+    for (const id of ['folder', 'a', 'inner', 'b']) assert.equal(win(t, id).start, win(was, id).start + 2, `${id}, first at ${first} s`);
     assert.deepEqual(stops(t, 'a', 'x'), stops(was, 'a', 'x'), 'keyframes go with what holds them');
+    // a folder's own keyframes are on its parent's clock, as is a folder's in it: they move as far
+    for (const [id, attr] of [
+      ['folder', 'opacity'],
+      ['inner', 'y'],
+    ] as const)
+      assert.deepEqual(
+        stops(t, id, attr),
+        stops(was, id, attr).map(([at, v]) => [(at as number) + 2, v]),
+        `${id}'s ${attr}, first at ${first} s`,
+      );
     await registry.run('undo', {}, ctx);
     assert.equal(fs.readFileSync(file, 'utf8'), src);
   }

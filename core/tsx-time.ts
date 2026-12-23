@@ -219,11 +219,12 @@ function move(tree: TsxTree, e: Extract<TimeEdit, { edit: 'move' }>): AttrWritte
     const w = windowOf(tree, path);
     if ('why' in w) return refuse(w);
     if (w.start + e.by < -SAME) return refuse({ code: 'timeline/before_zero', args: { id: el.id }, why: `\`${el.id}\` would start before the composition` });
-    // a folder's window is what it holds, not a clock of its own: what it holds moves, and it stays a folder
+    // a folder's window is what it holds, not a clock of its own: what it holds and its own keyframes, which are on its
+    // parent's clock, move, and it stays a folder
     if (path.length > 1 && isFolder(el)) {
       const held = movedIn(el.children, e.by);
       if ('why' in held) return refuse(held);
-      root = swapAt(root, path, (x) => ({ ...x, children: held }));
+      root = swapAt(root, path, (x) => ({ ...x, attrs: shiftKeys(x, e.by), children: held }));
       continue;
     }
     const start = w.start - w.parentStart + e.by;
@@ -232,8 +233,8 @@ function move(tree: TsxTree, e: Extract<TimeEdit, { edit: 'move' }>): AttrWritte
   return { ok: true, tree: { ...tree, root } };
 }
 
-/** What a folder holds, each `by` seconds later on its clock: a folder in it, what it holds; what plays at no time of
- * its own stays. Why not, when one's start is not a number. */
+/** What a folder holds, each `by` seconds later on its clock: a folder in it, its own keyframes (on that clock too) and
+ * what it holds; what plays at no time of its own stays. Why not, when one's start is not a number. */
 function movedIn(els: TsxEl[], by: number): TsxEl[] | Refusal {
   const out: TsxEl[] = [];
   for (const c of els) {
@@ -241,7 +242,7 @@ function movedIn(els: TsxEl[], by: number): TsxEl[] | Refusal {
     else if (isFolder(c)) {
       const held = movedIn(c.children, by);
       if ('why' in held) return held;
-      out.push({ ...c, children: held });
+      out.push({ ...c, attrs: shiftKeys(c, by), children: held });
     } else {
       const s = numberOf(c, 'start');
       if (s === null) return { code: 'timeline/time_written', args: { id: c.id }, why: `\`${c.id}\`'s start is not a number: change it in the file` };
