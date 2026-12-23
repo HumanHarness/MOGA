@@ -2,6 +2,9 @@
 // other programs keep those cores busy, lowered work there waits while the performance cores stand idle: on BEAR-PC
 // (i5-12600KF) an ffprobe of the Idle class read nothing for a minute (#2396). A process keeps its lower priority and
 // opts out of that throttling, as the engine's decoding threads do (engine/src/media/cpu.rs, #1822).
+// For a process below normal priority that is not enough. Windows still queues it on the efficiency cores and leaves it
+// there when they are full: one still took 5.5 s on BEAR-PC, 84 % of it ready and waiting for a core, against 0.6 s at
+// normal priority. Told to use the performance cores only, it took 0.6 s below normal too.
 import type { WrappedFunctionsFromDefinitions } from 'node:ffi';
 
 const CALLS = {
@@ -9,6 +12,8 @@ const CALLS = {
   OpenProcess: { arguments: ['u32', 'i32', 'u32'], return: 'pointer' },
   CloseHandle: { arguments: ['pointer'], return: 'i32' },
   SetProcessInformation: { arguments: ['pointer', 'i32', 'buffer', 'u32'], return: 'i32' },
+  GetSystemCpuSetInformation: { arguments: ['buffer', 'u32', 'buffer', 'pointer', 'u32'], return: 'i32' },
+  SetProcessDefaultCpuSets: { arguments: ['pointer', 'buffer', 'u32'], return: 'i32' },
 } as const;
 type Kernel = WrappedFunctionsFromDefinitions<typeof CALLS>;
 
@@ -18,6 +23,8 @@ const VERSION = 1;
 const EXECUTION_SPEED = 1;
 /** PROCESS_SET_INFORMATION: what setting a child's throttling takes. */
 const SET_INFORMATION = 0x0200;
+/** PROCESS_SET_LIMITED_INFORMATION: what choosing its cores takes. */
+const SET_LIMITED_INFORMATION = 0x2000;
 
 let kernel: Kernel | undefined;
 let state: Buffer;
@@ -46,6 +53,55 @@ export function neverThrottled(pid?: number): string | undefined {
     if (!child) return; // gone already
     try {
       return k.SetProcessInformation(child, POWER_THROTTLING, state, state.length) ? undefined : 'Windows refused it';
+    } finally {
+      k.CloseHandle(child);
+    }
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
+export type Core = { id: number; speed: number };
+/** The cores in what GetSystemCpuSetInformation filled in: each entry says its own length. `speed` is Windows'
+ * EfficiencyClass, higher for a faster core. */
+export function coresIn(sets: Buffer): Core[] {
+  const cores: Core[] = [];
+  for (let at = 0; at + 20 <= sets.length; at += sets.readUInt32LE(at)) {
+    if (sets.readUInt32LE(at) < 20) break;
+    cores.push({ id: sets.readUInt32LE(at + 8), speed: sets.readUInt8(at + 18) });
+  }
+  return cores;
+}
+
+/** The cores a lowered process is kept to, or none where it may use them all: on a computer whose cores are alike, and
+ * where the fast ones are fewer than half, as in a thin laptop, since the drawing thread needs those. */
+export function fastCores(cores: Core[]): number[] {
+  const top = Math.max(...cores.map((c) => c.speed));
+  const fast = cores.filter((c) => c.speed === top);
+  return fast.length < cores.length && fast.length * 2 >= cores.length ? fast.map((c) => c.id) : [];
+}
+
+let fast: Buffer | undefined;
+/** Keeps a child to the performance cores where the computer has enough of them. Returns why not, if refused. */
+export function onFastCores(pid: number): string | undefined {
+  if (process.platform !== 'win32') return;
+  try {
+    const k = windows();
+    if (!fast) {
+      const length = Buffer.alloc(4);
+      const all = 0n; // of the whole computer, not of one process
+      k.GetSystemCpuSetInformation(Buffer.alloc(0), 0, length, all, 0);
+      const sets = Buffer.alloc(length.readUInt32LE());
+      if (!k.GetSystemCpuSetInformation(sets, sets.length, length, all, 0)) return 'Windows did not say which cores are fast';
+      const ids = fastCores(coresIn(sets));
+      fast = Buffer.alloc(ids.length * 4);
+      ids.forEach((id, i) => fast!.writeUInt32LE(id, i * 4));
+    }
+    if (!fast.length) return;
+    const child = k.OpenProcess(SET_LIMITED_INFORMATION, 0, pid);
+    if (!child) return; // gone already
+    try {
+      return k.SetProcessDefaultCpuSets(child, fast, fast.length / 4) ? undefined : 'Windows refused the cores';
     } finally {
       k.CloseHandle(child);
     }
