@@ -5,29 +5,35 @@
 // toolbar's chips.
 import { cleanup, untracked } from 'nsh';
 import { bind, here } from '../scope';
-import { composition, timeline, type Tab } from '../store';
+import { composition, playing, timeline, type Tab } from '../store';
 import { drawn } from './preview-stage';
-import { beginHover, clearHover, showHover, type HoveredElement } from './element-hover';
+import { beginHover, clearHover, rests, showHover, type HoveredElement } from './element-hover';
 
 export type Peeked = HoveredElement;
 
 /**
  * The handlers that outline what `find` names: `hover` for the view the mouse rests on, `press` for its button (its
  * press going down and up). `find` gives the element and where it is drawn on the frame shown, or a promise of it;
- * null when it is not on this frame (nothing is outlined).
+ * null when it is not on this frame (nothing is outlined). It is asked again when the frame changes; while playing the
+ * frame changes all the time, so nothing is outlined until it stops.
  */
 export function peek(find: () => Peeked | Promise<Peeked>) {
   let mouse = false;
   let held = false;
   let request: number | undefined;
+  let gone: (() => void) | undefined;
   const w = here();
   const show = bind(() => {
+    gone = rests(show);
+    if (untracked(playing)) return;
     const seq = beginHover();
     if (seq === undefined) return;
     request = seq;
     void Promise.resolve(find()).then((p) => w.run(() => showHover(seq, p)));
   });
   const leave = bind(() => {
+    gone?.();
+    gone = undefined;
     if (request === undefined) return;
     clearHover(request);
     request = undefined;
