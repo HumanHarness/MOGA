@@ -9,7 +9,7 @@
 
 ## 一、先做什么
 
-1. **先核对还没上 GitHub 的分支**：第六节里标着“在用户的 Linux 机器上”的那几个。原来的线程正在把它们推上 GitHub，只推送，不合并。先看 GitHub 上的 head，不要重复推，也不要从头重写。本机资料由用户单独给你（不放进公开仓库）。
+1. **先核对各 PR 的现状。** 只有 [#2396](https://github.com/HumanHarness/MOGA/issues/2396) 还没上 GitHub，原来的线程正在修好后推。本机资料由用户单独给你（不放进公开仓库）。
 2. **先让完整检查在你的环境里跑通**（第四节）。做不到就先别写代码，改走别的推送办法。
 3. **核对 [#2266](https://github.com/HumanHarness/MOGA/pull/2266) 合并后的 UAT**：它已合并。先确认合并前的备份在不在，再做 PR 正文里“部署后”的清单，见 [organizations.md](workstreams/2026-12-23/organizations.md)。
 4. **[#2430](https://github.com/HumanHarness/MOGA/issues/2430) 每个网页自己画自己**（含 [#2423](https://github.com/HumanHarness/MOGA/issues/2423)）。**网页版发布前必须合并。**
@@ -83,7 +83,7 @@ PR 的 CI 不跑渲染测试、像素测试、场景对比、UI 随机操作和�
 | [#2396](https://github.com/HumanHarness/MOGA/issues/2396) 后台 ffmpeg 抢不到 CPU                                                                                                                   | `fix/background-ffmpeg-priority-2396`：`986be9bf1`，不在 GitHub 上，在用户的 Linux 机器上；网页版构建失败，正在修            | 写了一半；Windows 验收                                                               | [windows-wgpu.md](workstreams/2026-12-23/windows-wgpu.md)                 |
 | [#2373](https://github.com/HumanHarness/MOGA/issues/2373) Windows 上的基准测试                                                                                                                     | `fix/windows-bench-2373`：`f6870d7e3`，草稿 [#2476](https://github.com/HumanHarness/MOGA/pull/2476)，推送检查全过            | 复审、CI、Windows 上真跑一次                                                         | [engine-and-older-prs.md](workstreams/2026-12-23/engine-and-older-prs.md) |
 | [#2395](https://github.com/HumanHarness/MOGA/issues/2395) 推送检查提速                                                                                                                             | `fix/check-narrow-tests-bench`：`23efbc7b7`，草稿 [#2483](https://github.com/HumanHarness/MOGA/pull/2483)，推送检查通过      | CI、复审、合并                                                                       | [engine-and-older-prs.md](workstreams/2026-12-23/engine-and-older-prs.md) |
-| [#2034](https://github.com/HumanHarness/MOGA/pull/2034)（`<Noise>`，用户要保留）、[#2036](https://github.com/HumanHarness/MOGA/pull/2036)、[#2064](https://github.com/HumanHarness/MOGA/pull/2064) | 新版本都已推上。因 #2471 合并后又有冲突，解好的 `b6ff29998`、`1dc1ff8c0`、`a6cbb8ef5` 正在推，看远端                         | 复审新版本，再逐个合并；[#2064](https://github.com/HumanHarness/MOGA/pull/2064) 最后 | [engine-and-older-prs.md](workstreams/2026-12-23/engine-and-older-prs.md) |
+| [#2034](https://github.com/HumanHarness/MOGA/pull/2034)（`<Noise>`，用户要保留）、[#2036](https://github.com/HumanHarness/MOGA/pull/2036)、[#2064](https://github.com/HumanHarness/MOGA/pull/2064) | 都已推上并合好主干，依次是 `b6ff29998`、`1dc1ff8c0`、`a6cbb8ef5`，推送检查通过                                               | 复审新版本，再逐个合并；[#2064](https://github.com/HumanHarness/MOGA/pull/2064) 最后 | [engine-and-older-prs.md](workstreams/2026-12-23/engine-and-older-prs.md) |
 
 **云端项目自己开的 PR**：[#2448](https://github.com/HumanHarness/MOGA/pull/2448)、[#2452](https://github.com/HumanHarness/MOGA/pull/2452)、[#2453](https://github.com/HumanHarness/MOGA/pull/2453)、[#2456](https://github.com/HumanHarness/MOGA/pull/2456)、[#2464](https://github.com/HumanHarness/MOGA/pull/2464)、[#2466](https://github.com/HumanHarness/MOGA/pull/2466)、[#2468](https://github.com/HumanHarness/MOGA/pull/2468)、[#2470](https://github.com/HumanHarness/MOGA/pull/2470)。原来的总调度没有复审过，也没有排它们的合并顺序，请按第二节的规则处理。
 
