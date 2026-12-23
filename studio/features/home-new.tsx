@@ -18,6 +18,7 @@ import { enter } from './home-data';
 import { busy, cloudStatusNow } from './cloud-sync';
 import { folderName, homeView, indexed, viewFolder, viewOrg } from './home-nav';
 import { errorWords } from './error-words';
+import { tellError } from '../error-notice';
 
 /** Where a new project goes: '' the MOGA home, `folder:<dir>`, `cloud` one's own space, `org:<id>` an organization's. */
 type Place = '' | `folder:${string}` | 'cloud' | `org:${string}`;
@@ -52,14 +53,14 @@ async function make() {
     const dir = at.startsWith('folder:') ? inside(at.slice(7), n) : undefined;
     const p = await rpc('new_project', { name: n, lang: uiLocale(), ...(dir ? { dir } : {}) }, w);
     // in the cloud: saved to its space as soon as a window is on it, while the first-run look and layout are asked, not
-    // after; the rail follows the save from its start (connecting) to the room joined, not at its next ask (a refusal,
-    // Free's limit, is told by api.ts opFailed)
+    // after; the rail follows the save from its start (connecting) to the room joined, not at its next ask. A refusal is
+    // said, or the project stays on this computer with nothing to say so (Free's limit is told by api.ts opFailed)
     const save =
       at === 'cloud' || at.startsWith('org:')
         ? (win: Win) => {
             win.run(() => busy.set(true));
             void rpc('cloud_save', at === 'cloud' ? {} : { space: at.slice(4) }, win)
-              .catch(() => {})
+              .catch((e: unknown) => win.run(() => tellError(errorWords(e), e)))
               .finally(() => win.run(() => (busy.set(false), cloudStatusNow())));
           }
         : undefined;

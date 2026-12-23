@@ -262,6 +262,11 @@ pub trait OutsideRenderer {
     /// A frame's pages have all been asked for: a renderer may let go of pages not asked for in a while.
     fn end_frame(&mut self) {}
 
+    /// The files of the page `src` are others now: one kept open is loaded again before it draws its next frame.
+    fn edited(&mut self, src: &str) {
+        let _ = src;
+    }
+
     /// Whether every frame kept since this was last asked is on disk now, waiting for its writing. False when none are
     /// kept there.
     fn saved(&mut self) -> bool {

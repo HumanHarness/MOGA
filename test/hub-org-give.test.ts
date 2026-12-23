@@ -13,6 +13,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
+import { cloudMove, cloudSave } from '../ops/cloud.ts';
+import { errorCode } from '../core/error-code.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -257,6 +259,63 @@ test('hub_org_give gives one as the person who runs the Hub', async (t) => {
   assert.deepEqual([r.owner, r.state, r.seats, r.gift], ['user_cy', 'active', 2, { until: null }]);
 });
 
+test('a save an organization refuses once its gift ended or its plan was taken back says it is suspended, never full', async (t) => {
+  const previous = { ...process.env };
+  const project = tmpProject();
+  const other = tmpProject();
+  const own = tmpProject();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  t.after(() => {
+    for (const key of ['MOGA_HOME', 'MOGA_HUB_URL', 'MOGA_HUB_TOKEN']) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+    for (const dir of [project, other, own, home]) fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const eve = await person('user_eve', 'Eve', 'eve@example.com');
+  process.env.MOGA_HOME = home;
+  process.env.MOGA_HUB_URL = url;
+  process.env.MOGA_HUB_TOKEN = tokenOf('user_eve');
+  const until = later(1);
+  const org = (await give({ owner: 'user_eve', name: 'Ends', until })).body.id as string;
+  const saved = await cloudSave(project, 'Film', { space: org });
+  const mine = (await cloudSave(own, 'Own')).project;
+
+  const refusals = async (why: string) => {
+    fs.writeFileSync(path.join(project, 'note.txt'), why);
+    for (const [what, save] of [
+      ['a change', () => cloudSave(project, 'Film')],
+      ['a new project', () => cloudSave(other, 'Second', { space: org })],
+      ['a project moved in', () => cloudMove(own, org, mine)],
+    ] as const) {
+      const e = await save().then(
+        () => assert.fail(`${why}: ${what} was kept`),
+        (x: unknown) => x as Error,
+      );
+      assert.equal(errorCode(e)?.code, 'cloud/org_suspended', `${why}: ${what}: ${e.message}`);
+      assert.doesNotMatch(e.message, /delete|free some|MB/, `${why}: ${what}`);
+    }
+    const listed = (await eve(`/v1/me/projects?space=${org}`)).body.projects;
+    assert.deepEqual(
+      listed.map((p: any) => [p.id, p.latest?.id ?? p.latest]),
+      [[saved.project, saved.snapshot]],
+      `${why}: what it held stays as it was`,
+    );
+  };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(until) + 1000 });
+  await refusals('the gift ended');
+  t.mock.timers.reset();
+  await moga(`/v1/admin/plans/${org}`, { plan: null });
+  await refusals('the plan was taken back');
+
+  // given again, the same save goes in; one past the room it has is still said as full
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team' });
+  await cloudSave(project, 'Film');
+  await moga(`/v1/admin/orgs/${org}`, { quota: 1 });
+  fs.writeFileSync(path.join(project, 'note.txt'), 'more');
+  await assert.rejects(cloudSave(project, 'Film'), (e) => errorCode(e)?.code === 'cloud/full');
+});
+
 test('membership failure releases the name and removes the empty WorkOS organization', async () => {
   const body = { owner: 'user_ana', name: 'Retry' };
   const count = orgs.size;
@@ -487,6 +546,7 @@ test('gift monkey, replay with GIFT_SEED', async (t) => {
     name = 'Monkey';
   const created = await give({ owner, name, until: later(1) });
   assert.equal(created.status, 201);
+  const mover = (await ana('/v1/projects', { body: { name: 'Mover' } })).body.id as string;
   const path = '/v1/admin/plans/' + created.body.id;
   let end: string | null | undefined = later(1);
   let seats = 1;
@@ -536,6 +596,13 @@ test('gift monkey, replay with GIFT_SEED', async (t) => {
     const got = (await moga(path, undefined, 'GET')).body;
     const active: boolean = end === null || (end !== undefined && end > later(0));
     assert.deepEqual([got.state, got.gift?.until, got.seats], [active ? 'active' : 'suspended', end, seats], msg);
+    // something new goes in while it works; else it is refused as suspended, never as full
+    const into = [
+      [201, await ana('/v1/projects', { body: { name: msg, space: created.body.id } })],
+      [200, await ana(`/v1/projects/${mover}/move`, { body: { space: created.body.id } })],
+    ] as const;
+    for (const [ok, r] of into) assert.deepEqual([r.status, r.body.closed], active ? [ok, undefined] : [413, 'suspended'], msg);
+    if (active) assert.equal((await ana(`/v1/projects/${mover}/move`, { body: { space: owner } })).status, 200, msg);
   }
   t.diagnostic(JSON.stringify({ seed, operations: [...seen] }));
 });
