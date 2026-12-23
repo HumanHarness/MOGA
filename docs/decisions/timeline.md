@@ -855,19 +855,25 @@ Grips win over the body, the playhead's line wins over a bar, and a keyframe win
 composition with the Select tool, a clip on a lane at least 28 points high says by where it is pressed what a drag does
 (`studio/features/timeline-halves.tsx`):
 
-| Pressed in            | Tint under the pointer | A drag                                                                                      | Operation                           |
-| --------------------- | ---------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------- |
-| The body's upper half | label red              | moves it over what it lands on, trimming or taking that out; the gap it leaves stays        | `move_elements` `overwrite`         |
-| The body's lower half | label amber            | takes it out (its gap closes) and splices it in where it lands, pushing what is there later | `move_elements` `insert` + `ripple` |
-| An edge's upper half  | label red              | trims the clip alone, stopping at its neighbour                                             | `trim_elements`                     |
-| An edge's lower half  | label amber            | ripples: what comes after moves with the edge                                               | `trim_elements` `ripple`            |
+| Pressed in            | Tint under the pointer | A drag                                                                                | Operation                   |
+| --------------------- | ---------------------- | ------------------------------------------------------------------------------------- | --------------------------- |
+| The body's upper half | label red              | moves it over what it lands on, trimming or taking that out; the gap it leaves stays  | `move_elements` `overwrite` |
+| The body's lower half | label amber            | moves it plainly: it stops against the clip it runs into, and the gap it leaves stays | `move_elements`             |
+| An edge's upper half  | label red              | trims the clip alone, stopping at its neighbour                                       | `trim_elements`             |
+| An edge's lower half  | label amber            | ripples: what comes after moves with the edge                                         | `trim_elements` `ripple`    |
 
-Ctrl/⌘ held turns a drag into the other half's for that drag. The magnetic main track still inserts and ripples, Alt
-still slips, and the Ripple trim tool ripples at both halves. Where it lands is read on the track as it was: dropped
-past its own end, a clip taken out lands its length earlier, so the drop point the person sees is the edit point it
-goes to; dropped inside its own stretch it stays. Onto another track that syncs, the place moves the same way with what
-is there (the gap closes on it too), so a clip dropped at a cut lands at that cut; a track that does not sync keeps its
-places. Halves start on under MOGA's and 剪映's track keys, including when no preset is chosen. They start off under
+Ctrl/⌘ held inserts a body drag where it lands, from either half, pushing what is there later; on an edge it turns the
+trim into the other half's. Onto the magnetic main track a drag always inserts. The gap a move leaves closes only when
+it leaves the magnetic main track (track 1 with N on); everywhere else it stays, and a plain move or an overwrite moves
+no other track. Tracks that sync move only with a ripple edit (an insert, a ripple delete, closing gaps, a ripple trim);
+one that would make them run into a clip is refused, saying which clip on which track is in the way
+(`timeline/ripple_blocked`). Alt still slips, and the Ripple trim tool ripples at both halves. Where an insert lands is
+read on the track as it was: dropped past its own end, a clip taken out of the magnetic main track lands its length
+earlier, so the drop point the person sees is the edit point it goes to. _Changed 2026-12-23 (Vain, #2461)_: the lower
+half inserted and closed its gap on every track that syncs, like Avid's yellow Extract/Splice-in, so a drop into an
+empty place was refused when a syncing track could not close up. Avid keeps sync there by leaving filler rather than
+moving other tracks, and DaVinci Resolve's plain drag overwrites; a plain move that stops at its neighbours is the
+simplest rule that never refuses a drop into empty space. Halves start on under MOGA's and 剪映's track keys, including when no preset is chosen. They start off under
 Premiere's, Resolve's and Final Cut Pro's. An explicit choice in Settings › 快捷键 stays on this device across preset
 changes, even when it matches the current default. With them off, a drag stops
 against its neighbours and Ctrl/⌘ inserts or ripples, as before. The pointer keeps its shapes: NSH has no coloured
