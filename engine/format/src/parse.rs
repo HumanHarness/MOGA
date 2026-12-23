@@ -537,6 +537,17 @@ pub(crate) fn read(text: &str, focused: &[u32]) -> Result<(Tree, Vec<Mark>), Tsx
     let mut lets: Vec<String> = vec![];
     let mut n = 0;
     let mut trailing: Vec<String> = vec![];
+    // strings standing alone at the top (`'use client';`), which the parser keeps apart from the statements
+    for d in &parsed.program.directives {
+        let lead = r.before(d.span.start);
+        r.inside(d.span.end);
+        n += 1;
+        tops.push(Top {
+            id: format!("stmt:{n}"),
+            src: r.src(d.span).trim().to_string(),
+            lead: some(lead),
+        });
+    }
     for st in &parsed.program.body {
         let span = st.span();
         let lead = r.before(span.start);
@@ -546,6 +557,8 @@ pub(crate) fn read(text: &str, focused: &[u32]) -> Result<(Tree, Vec<Mark>), Tsx
             };
             // what the default export holds, and a component's body when it is a function with one
             let mut body: Option<&[Statement]> = None;
+            // a string standing alone at the top of that body (`'use strict';`), kept apart from its statements too
+            let mut directive = false;
             let mut el: Option<&Expression> = None;
             match &d.declaration {
                 ExportDefaultDeclarationKind::FunctionDeclaration(f)
@@ -554,6 +567,7 @@ pub(crate) fn read(text: &str, focused: &[u32]) -> Result<(Tree, Vec<Mark>), Tsx
                     form = "fn";
                     name = f.id.as_ref().map(|i| i.name.to_string());
                     body = Some(f.body.as_ref().map_or(&[][..], |b| &b.statements[..]));
+                    directive = f.body.as_ref().is_some_and(|b| !b.directives.is_empty());
                 }
                 other => match other.as_expression().map(unparen) {
                     Some(Expression::ArrowFunctionExpression(f))
@@ -563,11 +577,9 @@ pub(crate) fn read(text: &str, focused: &[u32]) -> Result<(Tree, Vec<Mark>), Tsx
                         match f.body.as_expression() {
                             Some(e) => el = Some(e),
                             None => {
-                                body = Some(
-                                    f.body
-                                        .as_function_body()
-                                        .map_or(&[][..], |b| &b.statements[..]),
-                                )
+                                let b = f.body.as_function_body();
+                                body = Some(b.map_or(&[][..], |b| &b.statements[..]));
+                                directive = b.is_some_and(|b| !b.directives.is_empty());
                             }
                         }
                     }
@@ -577,7 +589,8 @@ pub(crate) fn read(text: &str, focused: &[u32]) -> Result<(Tree, Vec<Mark>), Tsx
             }
             if let Some(stmts) = body {
                 // `const` lines, then one return: the lines are kept as written, one statement a line
-                let ok = matches!(stmts.last(), Some(Statement::ReturnStatement(_)))
+                let ok = !directive
+                    && matches!(stmts.last(), Some(Statement::ReturnStatement(_)))
                     && stmts[..stmts.len() - 1].iter().all(|x| matches!(x, Statement::VariableDeclaration(v) if v.kind == VariableDeclarationKind::Const));
                 if !ok {
                     let at = match &d.declaration {

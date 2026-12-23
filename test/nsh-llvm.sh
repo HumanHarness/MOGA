@@ -6,7 +6,8 @@ trap 'rm -rf "$dir"' EXIT
 export LOG=$dir/log
 node=$(command -v node)
 mkdir "$dir/bin"
-for cmd in sh cat rm mktemp cp; do ln -s "$(command -v "$cmd")" "$dir/bin/$cmd"; done
+# the system's own (command -p): one found on PATH may be a wrapper that looks for the next on PATH, where there is none
+for cmd in sh cat rm mktemp cp; do ln -s "$(command -p -v "$cmd")" "$dir/bin/$cmd"; done
 cat > "$dir/bin/dpkg" <<'MOCK'
 #!/bin/sh
 echo "$ARCH"

@@ -12,7 +12,9 @@ import { livePaths } from '../ops/live-files.ts';
 import { registry } from '../ops/registry.ts';
 import { syncKind, SYNC_KINDS, syncedBytes, syncedNow } from '../ops/sync-kinds.ts';
 import { other, outputs, remaining, sampleHash } from './collaboration-operations.ts';
-import { project } from './live-room.ts';
+import { project, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 test('every registry operation has a sync decision, including calls without an openWorld hint', () => {
   const decisions = [...Object.values(outputs), ...Object.values(other), ...Object.values(remaining)].flatMap((s) => s.split(' '));

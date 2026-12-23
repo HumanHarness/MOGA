@@ -1120,6 +1120,9 @@ pub async fn read(
         &prims,
         &target.create_view(&wgpu::TextureViewDescriptor::default()),
     );
+    if let Some(why) = gpu.refused_frame() {
+        return Err(why.to_owned());
+    }
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -1157,6 +1160,9 @@ pub async fn planes(
         ));
     }
     let working = gpu.draw_working(&prims);
+    if let Some(why) = gpu.refused_frame() {
+        return Err(why.to_owned());
+    }
     // made again when the project's working space changed since (its matrix is in the conversion)
     if convert
         .as_ref()

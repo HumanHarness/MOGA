@@ -13,7 +13,9 @@ import { registry } from '../ops/registry.ts';
 import { LiveSync, writes, type Agreed, type MediaMover } from '../ops/live-sync.ts';
 import { addFont, installedFaces, projectFamilies } from '../ops/project-fonts.ts';
 import { syncedBytes, syncedNow } from '../ops/sync-kinds.ts';
-import { memoryRoom, project, settle } from './live-room.ts';
+import { memoryRoom, project, settle, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const sheet = 'fonts/fonts.css';
 const face = 'fonts/Field-Regular.ttf';
