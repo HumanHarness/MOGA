@@ -259,6 +259,8 @@ The web preview uses the same in-memory update as the native stage (#2314). The 
 
 A value held reaches the stage in the turn the pointer moved (`turnGate` in `studio/features/value-tune.ts`, #1834, _changed 2026-12-23_). It used to go out once a display frame: two moves within one frame made the second wait for the next frame's callback, and so every move after it, while the native stage then waited for the frame after that to draw. On a Dell G15 at 60 Hz, dragging in a film of 214 elements, p90 from the pointer to the drawn frame was 35 ms, 11 of them that wait; setting the values took 0.05 ms and drawing 5. Nothing needs the limit: NSH delivers a move at most every 8 ms, and both stages draw only the newest value they were told.
 
+As the hand lets go, the Studio reads the written tree again and each row looks its element up in it. The lookup (`findElement` in `core/tsx-attr.ts`) keeps one index a tree, since walking the tree for every row cost the square of the film's size: 110 ms of a 200 to 250 ms stall after each write of 214 elements, measured in Chromium.
+
 ### Walked at random by a hand
 
 `node scripts/ui-fuzz.ts --hands` presses, drags, scrolls and types on two TSX compositions with any button and
