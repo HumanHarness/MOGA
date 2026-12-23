@@ -27,7 +27,8 @@
 //                               the Hub took away, nor takes away what they added, and a role change never gives back an
 //                               organization WorkOS ended (put changes only one the record has).
 import type { Role } from './base.ts';
-import type { OrgProfile } from './org-pay.ts';
+import { allowed, orgStateOf } from './org-life.ts';
+import { currentSeats, seatLimit, type OrgProfile } from './org-pay.ts';
 
 type Row = Record<string, unknown>;
 type Sql = { all(q: string, ...a: unknown[]): Row[]; tx<T>(fn: () => T): T };
@@ -35,8 +36,11 @@ type Sql = { all(q: string, ...a: unknown[]): Row[]; tx<T>(fn: () => T): T };
 export type Member = { user: string; role: Role; membership: string | null };
 
 export type OrgsAsk =
-  /** an organization: make or change its profile (set), and read it with its members */
-  | { op: 'org'; set?: Partial<OrgProfile> }
+  | { op: 'invite'; token: string; release: true }
+  | { op: 'invite'; token: string; release?: false; revision?: number; invitations: number }
+  /** Guarded changes require an explicit acknowledgement. Older spaces only understand set. */
+  | { op: 'org'; abandon?: boolean; set?: Partial<OrgProfile>; change?: never; expected?: never; firstMembership?: never }
+  | { op: 'org'; abandon?: never; set?: never; change: Partial<OrgProfile>; expected: OrgProfile | null; firstMembership?: string }
   /** an organization's member: omit role to check, give a role to change the one they have (ok: whether they were
    * there; membership: the one it changed) or null to remove (ok: removed or not there). A change or a removal of its
    * owner is refused (ok false, owner true): an admin's ask read the roster before a hand-on may have made them the
@@ -51,6 +55,8 @@ export type OrgsAsk =
       membership?: string;
       add?: boolean;
       join?: boolean;
+      revision?: number;
+      invitations?: number;
       ended?: string[];
       deleting?: boolean;
     }
@@ -79,6 +85,7 @@ export type OrgsAsk =
   | {
       op: 'orgs';
       begin?: boolean;
+      giftClaim?: { name: string; token: string; check?: boolean; release?: boolean };
       set?: Record<string, Role>;
       found?: Record<string, string>;
       staff?: boolean;
@@ -96,6 +103,9 @@ type Change = { org: string; role: Role; membership: string | null };
 type Stamp = { at: number; role: Role | null; membership: string | null; added?: number };
 
 export type OrgsAnswer = {
+  revision?: number;
+  reason?: string;
+  inviting?: boolean;
   org?: OrgProfile | null;
   members?: Member[];
   ok?: boolean;
@@ -133,6 +143,10 @@ export type Ending = { membership: string; user: string; tries: number; error: s
 /** How many removed memberships an organization remembers: enough for any read still under way. */
 const GONE_KEPT = 200;
 
+function seatMessage(limit: { seats: number; since: string }) {
+  return `All ${limit.seats} seats from ${limit.since} are taken. Withdraw an invitation or free a seat before inviting.`;
+}
+
 export class OrgRecords {
   private sql: Sql;
   constructor(sql: Sql) {
@@ -162,9 +176,39 @@ export class OrgRecords {
     };
   }
 
-  org(): Pick<OrgsAnswer, 'org' | 'members'> {
+  revision() {
+    return Number(this.meta('invite_revision') ?? 0);
+  }
+
+  inviting() {
+    const claim = this.json<{ token: string; until: number } | null>('inviting', null);
+    return claim && claim.until > Date.now() ? claim : null;
+  }
+
+  private invite(a: Extract<OrgsAsk, { op: 'invite' }>): OrgsAnswer {
+    return this.sql.tx(() => {
+      const held = this.inviting();
+      if (a.release) {
+        if (held?.token !== a.token) return { ok: false };
+        this.setMeta('inviting', 'null');
+      } else {
+        if (a.revision !== this.revision() || held) return { ok: false };
+        const { org, members } = this.org();
+        if (!org || !allowed(orgStateOf(org), 'admin', 'invite')) return { ok: false };
+        const limit = seatLimit(org);
+        if (members!.length + a.invitations >= limit.seats) return { ok: false, reason: seatMessage(limit) };
+        this.setMeta('inviting', JSON.stringify({ token: a.token, until: Date.now() + 300_000 }));
+      }
+      this.setMeta('invite_revision', this.revision() + 1);
+      return { ok: true };
+    });
+  }
+
+  org(): Pick<OrgsAnswer, 'org' | 'members' | 'revision' | 'inviting'> {
     return {
-      org: this.json<OrgProfile | null>('org', null),
+      revision: this.revision(),
+      inviting: !!this.inviting(),
+      org: currentSeats(this.json<OrgProfile | null>('org', null)),
       members: this.sql.all(`SELECT user, role, membership FROM members ORDER BY rowid`).map((r) => ({
         user: String(r.user),
         role: r.role as Role,
@@ -181,6 +225,18 @@ export class OrgRecords {
 
   private orgs(a: Extract<OrgsAsk, { op: 'orgs' }>): OrgsAnswer {
     return this.sql.tx(() => {
+      // Serialize same-name gifts across Workers. Discard abandoned claims on the next request.
+      if (a.giftClaim) {
+        const { name, token, check, release } = a.giftClaim;
+        const now = Date.now();
+        const claims = this.json<{ name: string; token: string; end: number }[]>('gift_claims', []).filter((c) => c.end > now);
+        if (check) return { ok: claims.some((c) => c.name === name && c.token === token) };
+        if (claims.some((c) => c.name === name && c.token !== token)) return { ok: false };
+        const remaining = claims.filter((c) => c.name !== name);
+        if (!release) remaining.push({ name, token, end: now + 300_000 });
+        this.setMeta('gift_claims', JSON.stringify(remaining));
+        return { ok: true };
+      }
       if (a.begin) return { ...this.mine(), ticket: this.next() };
       const stamps = this.json<Record<string, Stamp>>('orgs_stamps', {});
       const change = a.add ?? a.put;
@@ -317,11 +373,36 @@ export class OrgRecords {
   }
 
   answer(a: OrgsAsk): OrgsAnswer {
+    if (a.op === 'invite') return this.invite(a);
     if (a.op === 'orgs') return this.orgs(a);
     if (a.op === 'ending') return this.endingAsk(a);
     if (a.op === 'hand') return this.hand(a.from, a.to);
     if (a.op === 'org') {
-      if (a.set) this.setMeta('org', JSON.stringify({ ...this.org().org, ...a.set }));
+      // A delayed first write and recovery serialize in the same space, even across restarts.
+      if (a.abandon) {
+        const current = this.org().org;
+        if (current) return { org: current };
+        this.setMeta('abandoned', '1');
+        return { ok: true };
+      }
+      // Older spaces interpret set unconditionally. They read a change without applying it.
+      const patch = a.change ?? a.set;
+      if (patch) {
+        if (this.meta('abandoned')) {
+          // Older callers ignore a negative acknowledgement and would publish a phantom membership.
+          if (a.expected === undefined) throw new Error('organization creation expired');
+          return { ok: false };
+        }
+        const current = this.org().org;
+        if (a.expected !== undefined && JSON.stringify(current) !== JSON.stringify(a.expected)) return { ok: false };
+        const profile = { ...current, ...patch };
+        this.sql.tx(() => {
+          this.setMeta('org', JSON.stringify(profile));
+          if (a.firstMembership && !current && profile.owner)
+            this.answer({ op: 'member', user: profile.owner, role: 'owner', membership: a.firstMembership, add: true });
+        });
+        return { ...this.org(), ok: true };
+      }
       return this.org();
     }
     // a member. A live room checks one person. Do not return the organization's entire roster on every edit.
@@ -335,6 +416,12 @@ export class OrgRecords {
       // told what is left to try ending
       if (a.membership && this.held().some((h) => h.membership === a.membership)) return { ...this.org(), ending: this.ending() };
       if (a.membership && gone.includes(a.membership)) return this.org();
+      const { org, members } = this.org();
+      if (org?.sub && !org.gift && !members!.some((m) => m.user === a.user)) {
+        const limit = seatLimit(org);
+        if (a.revision !== this.revision() || a.invitations === undefined || this.inviting() || members!.length + a.invitations >= limit.seats)
+          return { ...this.org(), ok: false, reason: seatMessage(limit) };
+      }
       // a membership other than the one the roster has is a new one (ended at WorkOS, then invited again): it starts
       // as a member, as any invitation does; the owner's stays the owner's
       // nor does an older one replace a newer one another read put here first (WorkOS's ids are ULIDs in time
