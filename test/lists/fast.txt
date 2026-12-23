@@ -338,6 +338,7 @@ test/page-frames.test.ts
 test/pages-relay.test.ts
 test/panel-events.test.ts
 test/panel-handoff.test.ts
+test/panel-landings.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts
@@ -463,6 +464,7 @@ test/timeline-land.test.ts
 test/timeline-move.test.ts
 test/timeline-new-track.test.ts
 test/timeline-paste.test.ts
+test/timeline-press.test.ts
 test/timeline-slip.test.ts
 test/timeline-snap.test.ts
 test/timeline-split.test.ts
