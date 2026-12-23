@@ -574,6 +574,8 @@ pub struct Node {
     pub id: String,
     /// A Glow or Shadow's extra shape or colour fill, never a selectable element.
     pub(crate) effect_pass: bool,
+    /// The group an effect puts the picture it takes in, written nowhere: what it holds is still selected and edited.
+    pub(crate) effect_picture: bool,
     pub kind: Kind,
     pub props: Props,
     pub children: Vec<Node>,
@@ -1589,8 +1591,21 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         parent: None,
         motion_path: None,
         effect_pass: false,
+        effect_picture: false,
         memo: Memo::default(),
     }
+}
+
+/// The group of its own an effect puts the picture it takes in.
+fn picture_of(effect: &Node, content: Vec<Node>) -> Node {
+    let mut picture = made(
+        format!("{}:picture", effect.id),
+        Kind::Group,
+        Props::default(),
+        content,
+    );
+    picture.effect_picture = true;
+    picture
 }
 
 /// What a layer draws once `effect` has taken the picture `content` draws: a blur, a grade or a shader filter an
@@ -1610,12 +1625,7 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
         }
         Kind::Glow | Kind::Shadow => {
             let glow = effect.kind == Kind::Glow;
-            let picture = made(
-                format!("{}:picture", effect.id),
-                Kind::Group,
-                Props::default(),
-                content,
-            );
+            let picture = picture_of(effect, content);
             let mut props = Props::default();
             props.insert(
                 "blur",
@@ -1638,6 +1648,7 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
             let mut shape = picture.clone();
             shape.id = format!("{}:shape", effect.id);
             shape.effect_pass = true;
+            shape.effect_picture = false;
             let color = take("color").or((!glow).then(|| fixed(Value::Str("#000000".into()))));
             let copy = match color {
                 // the picture's alpha, in one colour: a colour as large as anything is drawn, through it
@@ -1665,9 +1676,15 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
             props.insert("displaceY", take("y").unwrap_or(fixed(Value::Num(10.0))));
             let mut m = map.clone();
             m.id = format!("{}:map", effect.id);
-            let mut children = vec![m];
-            children.extend(content);
-            vec![made(effect.id.clone(), Kind::Group, props, children)]
+            // the picture in a group of its own: an adjustment in it (a grade or a filter before this effect)
+            // takes what is drawn before it in its container, which would otherwise be the map too
+            let picture = picture_of(effect, content);
+            vec![made(
+                effect.id.clone(),
+                Kind::Group,
+                props,
+                vec![m, picture],
+            )]
         }
         Kind::Shader => {
             // marked a filter: an adjustment drawing what is before it through its shader, not a box of its own
@@ -6510,6 +6527,7 @@ impl Compiler<'_, '_> {
             parent: None,
             motion_path: None,
             effect_pass: false,
+            effect_picture: false,
             memo: Memo::default(),
         })
     }
@@ -6676,6 +6694,7 @@ impl Compiler<'_, '_> {
             parent: None,
             motion_path: None,
             effect_pass: false,
+            effect_picture: false,
             memo: Memo::default(),
         })
     }
@@ -7126,6 +7145,7 @@ impl Compiler<'_, '_> {
             parent: None,
             motion_path: None,
             effect_pass: false,
+            effect_picture: false,
             memo: Memo::default(),
         })
     }
@@ -7706,6 +7726,7 @@ impl Compiler<'_, '_> {
             parent: None,
             motion_path: None,
             effect_pass: false,
+            effect_picture: false,
             memo: Memo::default(),
         })
     }
@@ -12639,6 +12660,7 @@ impl Comp {
                 parent: None,
                 motion_path: None,
                 effect_pass: false,
+                effect_picture: false,
                 memo: Memo::default(),
                 id: "ground".into(),
                 kind: Kind::Rect,
@@ -12671,6 +12693,7 @@ impl Comp {
                 parent: None,
                 motion_path: None,
                 effect_pass: false,
+                effect_picture: false,
                 memo: Memo::default(),
                 id: self.id,
                 kind: Kind::Group,
@@ -12688,6 +12711,7 @@ impl Node {
             parent: None,
             motion_path: None,
             effect_pass: self.effect_pass,
+            effect_picture: self.effect_picture,
             memo: Memo::default(),
             id: format!("{prefix}/{}", self.id),
             kind: self.kind,
@@ -12837,6 +12861,7 @@ impl Node {
             parent: None,
             motion_path: None,
             effect_pass: self.effect_pass,
+            effect_picture: self.effect_picture,
             memo: Memo::default(),
             id: format!("{}-{n}", self.id),
             kind: self.kind,

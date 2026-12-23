@@ -413,3 +413,12 @@ features:
         project-colour-delivery,
       ]
     keywords: [OCIO, ACES, 色彩空间, 交付视图]
+  - id: org-payment
+    en:
+      {
+        title: 'Paying for an organization',
+        what: 'When a charge failed and the organization stopped, change the card, or cancel the old subscription and pay again once it is over.',
+      }
+    zh: { title: '组织付款', what: '扣费失败、组织暂停后，更换付款方式，或者取消旧订阅，等它结束后再重新付款。' }
+    controls: [org-earlier, org-cancel, org-portal]
+    keywords: [seats, card, suspended, 席位, 换卡, 暂停, 重新付款]
