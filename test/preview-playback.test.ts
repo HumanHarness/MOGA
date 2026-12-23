@@ -28,6 +28,7 @@ function studio() {
   const span = signal<{ from: number; to: number } | null>(null);
   const effects: (() => void)[] = [];
   const sent: Command[] = [];
+  const hover: string[] = [];
   const noop = () => undefined;
   let close: () => void = noop;
   const identity = (x: unknown) => x;
@@ -47,6 +48,8 @@ function studio() {
     holdWhile: noop,
     stageTune,
     shown: noop,
+    hoverAgain: () => hover.push('again'),
+    clearHover: () => hover.push('clear'),
     here: () => ({ run: (f: () => void) => f() }),
     bind: identity,
     cleanup: (f: () => void) => (close = f),

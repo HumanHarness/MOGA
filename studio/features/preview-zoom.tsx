@@ -47,6 +47,7 @@ import {
   type View as ZoomView,
 } from './preview-view.ts';
 import { nativeStageShown } from './stage-page';
+import { restLost } from './element-hover';
 import { pickTool } from './preview-pick';
 import { setParamsView, snapping } from './params';
 
@@ -337,6 +338,7 @@ function HandLayer(props: { move: (dx: number, dy: number) => void }) {
     <View
       class="absolute inset-0"
       style={{ cursor: dragCursor(held()) }}
+      onMouseMove={bind(restLost)}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e: GestureResponderEvent) => {
         at = page(e);

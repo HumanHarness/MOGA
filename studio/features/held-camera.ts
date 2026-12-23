@@ -80,5 +80,10 @@ function cameraHeld(d: CameraDrag): Adapter {
 export const holdCamera = (d: CameraDrag, m: Move | Pending) => held().hold(cameraHeld(d), m);
 /** Let go: written once. */
 export const dropCamera = () => held().commit(KEY);
+/** The camera as the writes sent so far leave it, for a drag begun while the last one is being written. */
+export const readRig = async (composition: string, at: number, w = here()) => {
+  await held(w).landed();
+  return op<Rigged>('camera_rig', { composition, at }, w);
+};
 /** The drag given up: the camera stays where it was. */
 export const cancelCamera = () => held().cancel(KEY);
