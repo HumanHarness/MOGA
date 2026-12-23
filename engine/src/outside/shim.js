@@ -1,5 +1,5 @@
 // MOGA's clock for a page drawn as an <Html> element (docs/decisions/html-pages.md): requestAnimationFrame, timers,
-// performance.now, Date and Math.random made virtual, animations and media set to the page's time, window.moga (params,
+// performance.now, Date, Math.random and crypto's random values made virtual, animations and media set to the page's time, window.moga (params,
 // onFrame), and a frame marker under the page saying which frame it shows. Injected before the page's own scripts:
 // by the CEF outside renderer (engine/src/outside/cef.rs) and by a browser page that draws pages itself (HTML-in-Canvas).
 (() => {
@@ -21,6 +21,28 @@
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
+  // the page's other source of chance, from a seed of its own: a page that asks it for ids leaves Math.random's sequence
+  // as it was. The browser's own runs first: it refuses what it would refuse
+  let bits = 2;
+  const chance = Crypto.prototype.getRandomValues;
+  Crypto.prototype.getRandomValues = function (into) {
+    chance.call(this, into);
+    const bytes = new Uint8Array(into.buffer, into.byteOffset, into.byteLength);
+    for (let i = 0; i < bytes.length; i++) {
+      bits = (bits * 16807) % 2147483647;
+      bytes[i] = bits >> 8;
+    }
+    return into;
+  };
+  // only a secure context has it
+  if (Crypto.prototype.randomUUID)
+    Crypto.prototype.randomUUID = function () {
+      const b = this.getRandomValues(new Uint8Array(16));
+      b[6] = (b[6] & 0x0f) | 0x40;
+      b[8] = (b[8] & 0x3f) | 0x80;
+      const hex = Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
+      return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+    };
   const realRAF = window.requestAnimationFrame.bind(window);
   const realTimeout = window.setTimeout.bind(window);
   performance.now = () => now;

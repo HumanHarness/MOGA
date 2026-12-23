@@ -195,6 +195,8 @@ gives them.
 
 ### F24. A local page that is not exact is kept
 
+- **First part closed**: the shim seeds `crypto.getRandomValues` and `crypto.randomUUID` too. Open: a page that leaves
+  the project or starts real-time work is still kept.
 - Evidence (direct): `outside::kept` (`engine/src/outside/mod.rs:94-96`) refuses only an `http(s)` src. A page in
   the project that loads from the network, starts a worker or opens a socket when it runs is kept like any other.
   The lint sees it in the page's text (`html/network`, a warning; `html/clock`, for review;
