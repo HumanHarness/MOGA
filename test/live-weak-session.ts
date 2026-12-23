@@ -72,6 +72,7 @@ export type Report = {
   heap: { first: number; last: number };
   /** how the room answered hellos: the whole state, or a catch-up of the changes missed */
   joins: { state: number; catchup: number };
+  said: { synced: number; waiting: number };
   net: Omit<NetStats, 'answers'>;
 };
 
@@ -96,6 +97,8 @@ export async function weakSession(plan: Plan): Promise<Report> {
   const last = new Map<string, number>();
   let edits = 0;
   let rounds = 0;
+  /** how often a copy with keyframes of its own said everything of it is in the room, and how often that it is not */
+  const said = { synced: 0, waiting: 0 };
   const token = (i: number) => `person:p${Math.floor(i / plan.perAccount)}`;
   const join = (i: number, files: Record<string, unknown>) => {
     const dir = project(files);
@@ -235,6 +238,7 @@ export async function weakSession(plan: Plan): Promise<Report> {
         }
         const wait = Math.floor(random() * 4);
         for (let i = 0; i < wait; i++) await tick();
+        honest();
       }
       for (const k of away.keys()) net.partition(k, false);
       away.clear();
@@ -267,6 +271,7 @@ export async function weakSession(plan: Plan): Promise<Report> {
         state: room.joins.filter((j) => j === 'state').length,
         catchup: room.joins.filter((j) => j === 'catchup').length,
       },
+      said,
       net: { ...net.stats, answers: undefined } as Omit<NetStats, 'answers'>,
     };
   } catch (cause) {
@@ -276,6 +281,23 @@ export async function weakSession(plan: Plan): Promise<Report> {
   } finally {
     net.stop();
     for (const c of copies) c.stop();
+  }
+
+  /** The keyframes only copy k writes, as the room has them. */
+  function ownKeys(k: number): Seg[] {
+    const layers = (room.saved.files[F] as Comp).scenes.flatMap((s) => s.layers);
+    return (layers.find((l) => l.id === 'card')!.anim ?? []).filter((g) => g.prop === `k${k}`);
+  }
+
+  /** A copy says it is synced (live, nothing pending or unconfirmed: ops/live-report.ts) only once the room has its last
+   * edit, at every step of the storm (formal/sync/Status.tla Honest). */
+  function honest() {
+    for (const [k, segs] of keys) {
+      const s = copies[k]!.status();
+      const synced = s.state === 'live' && !s.pending?.length && !s.unconfirmed?.length;
+      said[synced ? 'synced' : 'waiting']++;
+      if (synced) assert.deepEqual(ownKeys(k), segs, `copy ${k} says it is synced, and the room lacks its last edit`);
+    }
   }
 
   function check() {
@@ -298,12 +320,6 @@ export async function weakSession(plan: Plan): Promise<Report> {
       [],
       'layers removed are back',
     );
-    const anim = layers.find((l) => l.id === 'card')!.anim ?? [];
-    for (const [k, segs] of keys)
-      assert.deepEqual(
-        anim.filter((g) => g.prop === `k${k}`),
-        segs,
-        `copy ${k}'s keyframes are not its last edit`,
-      );
+    for (const [k, segs] of keys) assert.deepEqual(ownKeys(k), segs, `copy ${k}'s keyframes are not its last edit`);
   }
 }
