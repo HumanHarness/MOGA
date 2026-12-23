@@ -129,6 +129,9 @@ pub struct DiskStats {
     pub yielded: u64,
     pub cancelled: u64,
     pub cheaper_draw: u64,
+    /// what drawing a frame and reading one back cost as last weighed, in microseconds; 0 until known
+    pub draw_us: u64,
+    pub read_us: u64,
     pub pending_reads: usize,
     pub pending_writes: usize,
     pub deferred: usize,
@@ -158,12 +161,14 @@ pub struct FrameCache {
     #[cfg(not(target_arch = "wasm32"))]
     reuse_cost: Option<std::time::Duration>,
     #[cfg(not(target_arch = "wasm32"))]
-    last_reuse: Option<std::time::Duration>,
+    reads: std::collections::VecDeque<std::time::Duration>,
     #[cfg(not(target_arch = "wasm32"))]
     last_read: Option<i64>,
-    /// how long the last sampled read took from its pixels to the end of its GPU work ([`disk::Disk::sample`])
+    /// how long a sampled read takes from its pixels to the end of its GPU work, the least of the last [`READS`] ([`disk::Disk::sample`])
     #[cfg(not(target_arch = "wasm32"))]
     landing: std::time::Duration,
+    #[cfg(not(target_arch = "wasm32"))]
+    landings: std::collections::VecDeque<std::time::Duration>,
     /// when the frame about to be drawn was begun ([`FrameCache::time_redraw`])
     #[cfg(not(target_arch = "wasm32"))]
     began: Option<std::time::Instant>,
@@ -181,6 +186,21 @@ pub struct FrameCache {
 /// How many film frames a measured cost speaks for.
 #[cfg(not(target_arch = "wasm32"))]
 const REFRESH: u64 = 32;
+
+/// How many reads the cost of one is taken from.
+#[cfg(not(target_arch = "wasm32"))]
+const READS: usize = 8;
+
+/// Takes `cost` in as the latest of the last [`READS`] and answers the least of them.
+#[cfg(not(target_arch = "wasm32"))]
+fn least(
+    last: &mut std::collections::VecDeque<std::time::Duration>,
+    cost: std::time::Duration,
+) -> std::time::Duration {
+    last.truncate(READS - 1);
+    last.push_front(cost);
+    last.iter().min().copied().unwrap_or(cost)
+}
 
 /// The most a cache fills its ledger to: [`HEADROOM`] short of the budget.
 fn limit(ledger: &Ledger) -> u64 {
@@ -204,11 +224,13 @@ impl FrameCache {
             #[cfg(not(target_arch = "wasm32"))]
             reuse_cost: None,
             #[cfg(not(target_arch = "wasm32"))]
-            last_reuse: None,
+            reads: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             last_read: None,
             #[cfg(not(target_arch = "wasm32"))]
             landing: std::time::Duration::ZERO,
+            #[cfg(not(target_arch = "wasm32"))]
+            landings: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             began: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -337,12 +359,12 @@ impl FrameCache {
         self.simple = Some((film, cost, previous.min(cost)));
     }
 
-    /// What reading a frame back cost. As for draws, one slow sample alone changes nothing: the GPU may have been
-    /// given a heavy frame just before.
+    /// What reading a frame back cost: the least of the last [`READS`]. A read waits for whatever else the machine
+    /// does, and a few slow ones must not turn a heavy film back to being drawn: that costs far more a frame than
+    /// reading a light one does.
     #[cfg(not(target_arch = "wasm32"))]
     fn note_reuse(&mut self, cost: std::time::Duration) {
-        let previous = self.last_reuse.replace(cost).unwrap_or(cost);
-        self.reuse_cost = Some(previous.min(cost));
+        self.reuse_cost = Some(least(&mut self.reads, cost));
     }
 
     /// A draw with unmeasured decoder work ends a run of simple draws.
@@ -515,9 +537,10 @@ impl FrameCache {
                 // read to check it, or to know what a read costs ([`FrameCache::weigh`])
                 if let Some(landing) = l.landing {
                     // the first is taken twice, so that one slow sample decides nothing there either
-                    if self.last_reuse.is_some() {
+                    if !self.reads.is_empty() {
                         self.last_read = self.window.map(|(head, _)| head);
                     }
+                    let landing = least(&mut self.landings, landing);
                     self.landing = landing;
                     self.note_reuse(l.latency + landing);
                 }
@@ -579,7 +602,16 @@ impl FrameCache {
             frames: self.kept.len(),
             bytes: self.kept.values().map(|k| k.charge.bytes()).sum(),
             #[cfg(not(target_arch = "wasm32"))]
-            disk: self.disk.as_ref().map(|d| d.snapshot()).unwrap_or_default(),
+            disk: self.disk.as_ref().map_or_else(DiskStats::default, |d| {
+                let us = |cost: Option<std::time::Duration>| {
+                    cost.map_or(0, |c| u64::try_from(c.as_micros()).unwrap_or(u64::MAX))
+                };
+                DiskStats {
+                    draw_us: us(self.simple.map(|(_, _, cost)| cost)),
+                    read_us: us(self.reuse_cost),
+                    ..d.snapshot()
+                }
+            }),
             ..self.stats
         }
     }
@@ -598,7 +630,7 @@ impl FrameCache {
             d.retry.clear();
             self.redraw.clear();
             self.reuse_cost = None;
-            self.last_reuse = None;
+            self.reads.clear();
         }
         self.kept.clear();
         self.places.clear();

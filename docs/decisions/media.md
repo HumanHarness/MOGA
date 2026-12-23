@@ -374,8 +374,9 @@ On a fresh process a simple draw gives the first estimate for nearby unknown key
 before filling the queue. Compare read, decode and upload against the draw measured after taking in reads.
 Before any frame was read back, one just written is read for its cost alone, so a first play knows both sides. The
 reader thread copies it into the texture it is kept in, which holds the same pixels, and waits for the GPU, so the
-drawing thread pays nothing and the read is timed to the same end as a draw. Each side is the lower of its last two
-samples: one that waited behind a heavy frame decides nothing.
+drawing thread pays nothing and the read is timed to the same end as a draw. A draw costs the lower of its last two
+samples and a read the least of its last eight: a read waits for whatever else the machine does, and a heavy film
+taken for a cheap one loses far more a frame than a light one that is read.
 Refresh each side within 32 frames of continuous simple playback. A jump, edit or source change clears the
 local prediction. A draw with media ends the run. Known places keep their own draw measurements.
 After a cheap draw, one slow sample alone cannot open a full prefetch window.

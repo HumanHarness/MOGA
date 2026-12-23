@@ -852,6 +852,23 @@ fn only_a_frame_dearer_to_draw_than_to_read_is_written_or_takes_a_place() {
     }
 }
 
+/// Reads slowed by whatever else the machine does do not make a heavy frame look cheap to draw; a disk that stays
+/// slow does.
+#[test]
+fn a_few_slow_reads_do_not_turn_a_heavy_film_back_to_drawing() {
+    use std::time::Duration;
+    let mut c = with_disk(&Arc::new(TestStore::default()));
+    c.playhead(0, 15);
+    c.note_redraw(1, 0, Duration::from_millis(36));
+    c.note_reuse(Duration::from_millis(12));
+    for _ in 1..READS {
+        c.note_reuse(Duration::from_millis(80));
+        assert!(c.worth_writing(1, Some(0)) && !c.prefer_draw(1, 1));
+    }
+    c.note_reuse(Duration::from_millis(80));
+    assert!(!c.worth_writing(1, Some(0)) && c.prefer_draw(1, 1));
+}
+
 /// Playing, a draw that has to paint its frame takes in none read ahead, and any other takes in one: the slowest
 /// draws would have the most to upload as well. Paused, all come at once.
 #[test]
