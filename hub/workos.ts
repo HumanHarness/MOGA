@@ -165,7 +165,17 @@ async function refresh(env: Env, user: string, again = true): Promise<Fresh> {
     // not on the roster, or on it with an older membership: joins as a member, unless the Hub removed this membership
     // since WorkOS listed it, when it stays off the roster
     if (!me || (me.membership && me.membership !== m.id)) {
-      const joined = await orgAsk(env, m.organization_id, { op: 'member', user, role: 'member', membership: m.id, join: true });
+      const open = !me && !view.org.gift && view.org.sub ? await pendingInvitations(env, m.organization_id) : null;
+      if (open && !open.whole) continue;
+      const joined = await orgAsk(env, m.organization_id, {
+        op: 'member',
+        user,
+        role: 'member',
+        membership: m.id,
+        join: true,
+        revision: view.revision,
+        invitations: open?.list.length,
+      });
       me = joined.members?.find((x) => x.user === user);
       // a membership the Hub removed and WorkOS has not ended yet: WorkOS answers now, so end what is left
       if (joined.ending?.includes(m.id)) await endMemberships(env, m.organization_id, joined.ending);
@@ -262,3 +272,22 @@ async function hmac(secret: string, text: string) {
   return [...new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(text)))].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 const equal = (a: string, b: string) => a.length === b.length && [...a].reduce((d, c, i) => d | (c.charCodeAt(0) ^ b.charCodeAt(i)), 0) === 0;
+
+export type Invitation = { id: string; email: string; state: string; expires_at?: string; created_at?: string };
+
+/** The longest an invitation stays open: WorkOS's expires_in_days is 1 to 30 (default 7), and a day more for clocks. */
+const OPEN_DAYS = 31;
+
+/** An organization's open invitations, and whether they are all of them. WorkOS lists every invitation the
+ * organization ever sent (accepted, expired and taken back too) and filters them by no state, so the list only grows.
+ * It lists newest first by created_at, so once a page reaches one sent longer ago than an invitation stays open, none
+ * after it can be open and the read stops; otherwise past workosPages's pages the newest are read and the rest left
+ * (docs/decisions/hub.md#org-records). */
+export async function pendingInvitations(env: Env, org: string): Promise<{ list: Invitation[]; whole: boolean }> {
+  const before = Date.now() - OPEN_DAYS * 86_400_000;
+  // newest first asked for, not left to WorkOS's default: the early stop below holds only in that order
+  const r = await workosPages<Invitation>(env, `/user_management/invitations?organization_id=${encodeURIComponent(org)}&order=desc`, (page) =>
+    page.some((i) => !!i.created_at && Date.parse(i.created_at) < before),
+  );
+  return { list: r.data.filter((i) => i.state === 'pending'), whole: r.whole };
+}

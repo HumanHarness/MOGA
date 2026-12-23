@@ -7,10 +7,11 @@
 // `--comparison` includes the two versions of the press in the saved reply (studio/test/reply-comparison.test.tsx).
 // `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx), `street`, `mix`
 // and `voice` (a video with its own sound and music under it: studio/test/timeline-clip-wave.test.tsx).
+// `--timeline-layers` adds three timed layers for timeline-panel and timeline-range.
 // `--units` adds `type`, a text with a text animator and one without (studio/test/timeline-units.test.tsx).
 // `--subtitles` adds `subs`, a track composition with three subtitles on tracks of their own over a ground and under a
 // logo (studio/test/timeline-nest-clips.test.tsx).
-//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--units] [--subtitles]   then   node cli/moga.ts serve --project <dir> --port 8790
+//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--timeline-layers] [--units] [--subtitles]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -350,6 +351,17 @@ if (process.argv.includes('--tracks')) {
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', path.join(dir, 'media', 'talk.mp4')]);
   await run('put_composition', { name: 'voice', composition: voice(L) });
   await run('put_composition', { name: 'mix', composition: mix(L, sample) });
+}
+if (process.argv.includes('--timeline-layers')) {
+  const tsx = `export default (
+  <Composition id="timed" width={1920} height={1080} fps={30} duration={10}>
+    <Rect id="endcard" start={7} duration={3} w={800} h={400} fill="{md.sys.color.secondary}" />
+    <Rect id="team" start={3} duration={4} w={800} h={400} fill="{md.sys.color.primary}" />
+    <Rect id="intro" duration={3} scale={1} x={960} y={540} w={800} h={400} fill="{md.sys.color.tertiary}" />
+  </Composition>
+);
+`;
+  await run('put_composition', { name: 'timed', tsx });
 }
 if (process.argv.includes('--units')) {
   const tsx = `export default (

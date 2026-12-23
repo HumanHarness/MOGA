@@ -30,7 +30,7 @@ import type { Point } from '../ui/spot';
 import { Segmented } from '../ui/tabs';
 import { DRAG_SLOP } from './double-press';
 import { LINE } from './wheel-scrub';
-import { cancelCamera, dropCamera, holdCamera, type CameraDrag, type Rigged } from './held-camera';
+import { cancelCamera, dropCamera, holdCamera, readRig, type CameraDrag, type Rigged } from './held-camera';
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
 import { frameOwner, inThisWindow } from './frame-owner';
@@ -183,7 +183,7 @@ function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: nu
   }
   // a viewpoint's drag reads no camera (formal/frame-gesture/Viewpoint.tla NavNeverWrites)
   if (view) return d;
-  const rig = op<Rigged>('camera_rig', { composition: name, at }, w);
+  const rig = readRig(name, at, w);
   rigs.set(d, rig);
   rig.then(
     (r) =>
