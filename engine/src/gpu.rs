@@ -479,6 +479,7 @@ struct Kit {
     pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
     config_pictures: pipelines::Config,
     presents: HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
+    programs: programs::Programs,
 }
 
 impl Kit {
@@ -724,6 +725,7 @@ impl Kit {
             pictures,
             config_pictures,
             presents,
+            programs: programs::Programs::new(device),
         }
     }
 }
@@ -877,6 +879,7 @@ impl Renderer {
             pictures,
             config_pictures,
             presents,
+            programs,
         } = kit;
         let Decoders {
             staging,
@@ -885,7 +888,6 @@ impl Renderer {
             #[cfg(all(feature = "libav", target_os = "linux"))]
             cuda,
         } = decoders;
-        let programs = programs::Programs::new(&device);
         Self {
             staging,
             device,

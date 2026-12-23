@@ -840,8 +840,8 @@ fn open(shelf: &Mutex<Shelf>) -> std::sync::MutexGuard<'_, Shelf> {
 /// are asked for, and painting it opens its clips and decodes them. Each takes about as long as the renderer.
 #[derive(Default)]
 struct Ahead {
-    /// the frame got ready, and its pages
-    pages: Option<(i64, Vec<moga_gpu::OutsideJob>)>,
+    /// the film frame whose clips were opened
+    opened: Option<i64>,
     /// what the Studio is told once the frame is drawn: `loaded` takes its loading cover off
     events: Vec<(&'static str, JsonValue)>,
 }
@@ -1031,7 +1031,9 @@ impl Stage {
         }
         self.attached = 0;
         self.pages = None;
-        self.ahead = Ahead::default();
+        self.ahead.opened = None;
+        // an ask is answered once: the Studio waits for it whatever is loaded since
+        self.ahead.events.retain(|(name, _)| *name == "answer");
         open(&self.shelf).frames = None;
         self.print = None;
         self.paused_read = PausedRead::default();
@@ -1082,22 +1084,17 @@ impl Stage {
         };
         let fps = rate.num as f64 / rate.den.max(1) as f64;
         let film = image_frame(t, fps, session.comp.as_ref().map(|c| c.frames()));
-        let mut frame = None;
-        if self.ahead.pages.as_ref().is_none_or(|(f, _)| *f != film) {
-            // one that cannot be sampled says why once it is drawn
-            let Ok(mut drawn) = session.frame_at(At {
-                frame: film,
-                rate: *rate,
-            }) else {
-                return;
-            };
-            lay_out(&mut drawn, view, self.placed);
-            session.painter.set_stamp(&self.stamp);
-            let pages = session.painter.layout_only(&drawn).outside;
-            self.ahead.pages = Some((film, pages));
-            frame = Some(drawn);
-        }
-        let jobs = self.ahead.pages.as_ref().map_or(&[][..], |(_, jobs)| jobs);
+        // one that cannot be sampled says why once it is drawn
+        let Ok(mut frame) = session.frame_at(At {
+            frame: film,
+            rate: *rate,
+        }) else {
+            return;
+        };
+        lay_out(&mut frame, view, self.placed);
+        session.painter.set_stamp(&self.stamp);
+        // each time: the view, a tune or what is hidden may have changed the pages since
+        let jobs = session.painter.layout_only(&frame).outside;
         if !jobs.is_empty() {
             if self.pages.is_none() {
                 self.pages = crate::pages::Pages::new(self.waker.clone());
@@ -1105,12 +1102,14 @@ impl Stage {
             if let Some(pages) = &mut self.pages {
                 pages.take(&session.handed, events);
                 // as the renderer asks for them
-                let wanted = (session.handed.borrow()).wants(jobs, moga_gpu::outside::Mode::Export);
+                let wanted =
+                    (session.handed.borrow()).wants(&jobs, moga_gpu::outside::Mode::Export);
                 pages.want(&self.origin, wanted, film, false);
             }
         }
         // after its pages are asked for: painting waits for the first frame of a clip it opens
-        if let Some(frame) = frame {
+        if self.ahead.opened != Some(film) {
+            self.ahead.opened = Some(film);
             session.painter.paint(&frame);
         }
     }
@@ -1214,7 +1213,7 @@ impl Stage {
                                 self.heavy_of = id;
                             }
                             self.shown = Some(loaded);
-                            self.ahead.pages = None;
+                            self.ahead.opened = None;
                             if let Some(pages) = &mut self.pages {
                                 pages.reset();
                             }
@@ -2355,6 +2354,16 @@ mod tests {
         ] {
             assert!(got.contains(want), "{want} in {got}");
         }
+    }
+
+    /// A project let go of while its renderer is being made still has the Studio's asks answered, and nothing else.
+    #[test]
+    fn an_answer_held_for_the_renderer_outlives_its_project() {
+        let mut stage = Stage::default();
+        let held = [("loaded", json!({})), ("answer", json!({ "id": 1 }))];
+        stage.ahead.events.extend(held);
+        stage.set_prop("load", None);
+        assert_eq!(stage.ahead.events, [("answer", json!({ "id": 1 }))]);
     }
 
     #[test]
