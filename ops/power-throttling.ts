@@ -2,8 +2,15 @@
 // other programs keep those cores busy, lowered work there waits while the performance cores stand idle: on BEAR-PC
 // (i5-12600KF) an ffprobe of the Idle class read nothing for a minute (#2396). A process keeps its lower priority and
 // opts out of that throttling, as the engine's decoding threads do (engine/src/media/cpu.rs, #1822).
-type Kernel = Record<'GetCurrentProcess' | 'OpenProcess' | 'CloseHandle' | 'SetProcessInformation', (...args: unknown[]) => unknown>;
-type Ffi = { dlopen(library: string, functions: Record<string, { arguments: string[]; return: string }>): { functions: Kernel } };
+import type { WrappedFunctionsFromDefinitions } from 'node:ffi';
+
+const CALLS = {
+  GetCurrentProcess: { arguments: [], return: 'pointer' },
+  OpenProcess: { arguments: ['u32', 'i32', 'u32'], return: 'pointer' },
+  CloseHandle: { arguments: ['pointer'], return: 'i32' },
+  SetProcessInformation: { arguments: ['pointer', 'i32', 'buffer', 'u32'], return: 'i32' },
+} as const;
+type Kernel = WrappedFunctionsFromDefinitions<typeof CALLS>;
 
 /** Windows' PROCESS_INFORMATION_CLASS ProcessPowerThrottling, and its PROCESS_POWER_THROTTLING_STATE's values. */
 const POWER_THROTTLING = 4;
@@ -18,18 +25,13 @@ let state: Buffer;
 /** Windows' calls, reached through Node's own FFI: an experiment, so a Node without it throws here. */
 function windows(): Kernel {
   if (kernel) return kernel;
-  const ffi = process.getBuiltinModule('node:ffi') as Ffi | undefined;
+  const ffi = process.getBuiltinModule('node:ffi') as typeof import('node:ffi') | undefined;
   if (!ffi) throw new Error('this Node has no FFI');
   // the bit in the control mask and not in the state: the system never throttles the process's speed
   state = Buffer.alloc(12);
   state.writeUInt32LE(VERSION, 0);
   state.writeUInt32LE(EXECUTION_SPEED, 4);
-  kernel = ffi.dlopen('kernel32.dll', {
-    GetCurrentProcess: { arguments: [], return: 'pointer' },
-    OpenProcess: { arguments: ['u32', 'i32', 'u32'], return: 'pointer' },
-    CloseHandle: { arguments: ['pointer'], return: 'i32' },
-    SetProcessInformation: { arguments: ['pointer', 'i32', 'buffer', 'u32'], return: 'i32' },
-  }).functions;
+  kernel = ffi.dlopen('kernel32.dll', CALLS).functions;
   return kernel;
 }
 
