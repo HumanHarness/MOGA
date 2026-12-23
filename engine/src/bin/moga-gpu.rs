@@ -448,14 +448,22 @@ fn run() -> Result<(), String> {
                 &project,
                 Some(&comp.chars()),
             );
-            if !painter.has_fonts() || loaded.is_err() {
+            // what the texts draw with, laid out as a render lays them out: a face registered for other characters
+            // (the stage's icon subsets, an emoji face) leaves a text blank all the same
+            let unfaced = if loaded.is_ok() && painter.has_fonts() {
+                unfaced(&mut painter, comp)
+            } else {
+                String::new()
+            };
+            if !painter.has_fonts() || loaded.is_err() || !unfaced.is_empty() {
                 compiled.diagnostics.push(format::Diagnostic {
                     file: None,
                     severity: format::Severity::Warning,
                     code: "no-fonts",
                     message: match loaded {
-                        Ok(()) => NO_FONTS.into(),
                         Err(e) => format!("Could not load fonts: {e}"),
+                        Ok(()) if unfaced.is_empty() => NO_FONTS.into(),
+                        Ok(()) => no_face(&unfaced),
                     },
                     line: 1,
                     column: 1,
@@ -546,7 +554,8 @@ fn run() -> Result<(), String> {
         &project,
         chars.as_deref(),
     );
-    if needs_fonts && !painter.has_fonts() {
+    let warned_fonts = needs_fonts && !painter.has_fonts();
+    if warned_fonts {
         eprintln!("warning [no-fonts] {NO_FONTS} {FONT_HELP}");
     }
     loaded?;
@@ -734,7 +743,11 @@ fn run() -> Result<(), String> {
         gpu.observe(false);
     }
     if !no_glyph.is_empty() {
+        // read by ops/engine-draw.ts (a still's noGlyph): keep its wording
         eprintln!("moga-gpu: no face has {no_glyph}: drawn as boxes");
+        if !warned_fonts {
+            eprintln!("warning [no-fonts] {} {FONT_HELP}", no_face(&no_glyph));
+        }
     }
     say_pages();
     outside_done(&mut gpu)?;
@@ -1318,6 +1331,32 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
 const NO_FONTS: &str = "No usable fonts. Text may be blank.";
 const FONT_HELP: &str = "Use --device-fonts for installed fonts, provide --faces <file.json>, \
     or declare a project font in fonts/fonts.css under --media <project> and set Text font to its family.";
+
+/// What a render says of characters no registered face has.
+fn no_face(chars: &str) -> String {
+    format!("No font draws \"{chars}\": those characters are left blank or drawn as boxes.")
+}
+
+/// How many frames `--check` lays out to find the characters no face has: enough to meet each text of a film whose
+/// texts change over time, few enough that a check stays quick.
+const CHECK_SAMPLES: i64 = 24;
+
+/// The characters of a composition's texts that no face the painter has draws, over frames spread across it.
+fn unfaced(painter: &mut Painter, comp: &format::Comp) -> String {
+    let frames = comp.frames().max(1);
+    let samples = frames.min(CHECK_SAMPLES);
+    let mut out = String::new();
+    for k in 0..samples {
+        let n = k * (frames - 1) / (samples - 1).max(1);
+        painter.paint(&comp.frame(comp.time_of(n)));
+        for ch in painter.no_glyph().chars() {
+            if !out.contains(ch) {
+                out.push(ch);
+            }
+        }
+    }
+    out
+}
 
 fn first_text(nodes: &[format::Node]) -> Option<&str> {
     nodes.iter().find_map(|node| {
