@@ -152,11 +152,16 @@ function idAt(t: Table, r: string): string | undefined {
   return m.get(r);
 }
 
-/** Whether the project has another file at this path whose bytes are not here (another copy's, still on its way): put
- * there, `from` would be taken for that file. from: what is to go there. */
+/** By project folder, the files another copy's entries name whose bytes the room does not have yet (ops/live-beside.ts
+ * expecting). A file a person deleted keeps its entry too, and nothing on disk tells the two apart. */
+export const onTheWay = new Map<string, Set<string>>();
+
+/** Whether the project has another file at this path that is still on its way from another copy: put there, `from`
+ * would be taken for that file. from: what is to go there. */
 export function awaited(dir: string, p: string, from: string | Buffer): boolean {
-  const e = entryAt(dir, rel(dir, p));
-  if (!e || fs.existsSync(abs(dir, e.path))) return false;
+  const r = rel(dir, p);
+  const e = onTheWay.get(path.resolve(dir))?.has(r) ? entryAt(dir, r) : undefined;
+  if (!e || fs.existsSync(abs(dir, r))) return false;
   const print = printOf(from);
   return print.bytes !== e.bytes || print.hash !== e.hash;
 }
@@ -206,11 +211,26 @@ export const onTakenIn: { peaks?: (dir: string, file: string) => void } = {};
  * read the config's way when the project's config has the one space that draws it (readDetectedInConfig); then what
  * else starts with it (onTakenIn). */
 export async function takeIn(dir: string, p: string, importingVideo?: { original?: string }): Promise<{ id: string; autoColour?: true } | undefined> {
-  const r = identifyMedia(dir, p, importingVideo);
+  const r = broughtIn(dir, p, importingVideo);
   onTakenIn.peaks?.(dir, abs(dir, p));
   if (r?.autoColour) await readDetectedInConfig(dir, r.id);
   return r;
 }
+
+/** The id of a file just brought in at p. One put where a deleted or replaced file was takes that one's id, as every
+ * document names it, and its entry then says what the file is now: it is found by that when it moves (pathOf). */
+export function broughtIn(dir: string, p: string, importingVideo?: { original?: string }): ReturnType<typeof identifyMedia> {
+  const r = identifyMedia(dir, p, importingVideo);
+  const t = mediaTable(dir);
+  const e = r && t[r.id];
+  if (!e) return r;
+  const print = fingerprint(abs(dir, e.path));
+  if (print.bytes !== e.bytes || print.hash !== e.hash) save(dir, { ...t, [r.id]: { ...e, ...print } });
+  return r;
+}
+
+/** What names a file by its path follows it (ops/file-moved.ts), which this module cannot import without a cycle. */
+export const onMoved: { follow?: (dir: string, from: string, to: string) => void } = {};
 
 /** Where the file of an id is now: its recorded path, or (moved outside MOGA) the file under media/ or beside its old
  * place with the same size and hash, recorded from then on. Undefined for an id the project does not have. */
@@ -224,6 +244,7 @@ export function pathOf(dir: string, id: string): string | undefined {
   const found = find(dir, e);
   if (!found) return e.path;
   save(dir, { ...t, [id]: { ...e, path: found } });
+  onMoved.follow?.(dir, e.path, found);
   return found;
 }
 const rootsOf = (dir: string, e: MediaEntry) => [path.join(dir, 'media'), path.dirname(abs(dir, e.path))];
@@ -252,6 +273,8 @@ export function lookedIn(dir: string, e: MediaEntry): string[] {
 }
 function find(dir: string, e: MediaEntry): string | undefined {
   const roots = rootsOf(dir, e);
+  // the same bytes at a path another id names are that id's file: this one was not moved there
+  const named = new Set(Object.values(mediaTable(dir)).map((x) => x.path));
   let seen = 0;
   const walk = (d: string, depth: number): string | undefined => {
     let list: fs.Dirent[];
@@ -268,7 +291,7 @@ function find(dir: string, e: MediaEntry): string | undefined {
           const r = walk(f, depth + 1);
           if (r) return r;
         }
-      } else if (fs.statSync(f).size === e.bytes && fingerprint(f).hash === e.hash) return rel(dir, f);
+      } else if (fs.statSync(f).size === e.bytes && !named.has(rel(dir, f)) && fingerprint(f).hash === e.hash) return rel(dir, f);
     }
     return undefined;
   };

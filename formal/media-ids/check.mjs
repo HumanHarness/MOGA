@@ -21,5 +21,24 @@ check(
         BytesOnly: 'Kept violated', // only the bytes say they are new: the entry, which goes first, takes the other's path and folder
       },
     },
+    {
+      module: 'TwoMoves', // one file moved by two devices at once (core/sync-beside.ts placed)
+      expect: {
+        TwoMoves: 'pass',
+        MoveLeft: 'Once violated', // the earlier move's file stays, named by no id
+        NotSpared: 'Named violated', // a move removes the old path, which another id names by now
+        SaidNothing: 'Named violated', // the same bytes back at the old path are no change, and another's move removes them
+      },
+    },
+    {
+      module: 'Replaced', // a file replaced or moved while another device moved it and put another in its place
+      expect: {
+        Replaced: 'pass',
+        NoOf: 'Both violated', // the move's removal takes the other file, now at the old path
+        NoId: 'Both violated', // the replacement goes over the other file
+        OldBytes: 'Both violated', // the move brings the old bytes along, and what replaced them is named by no id
+        RoomOnly: 'Both violated', // a copy measures its change again on what it hears, and says the wrong thing then
+      },
+    },
   ],
 );

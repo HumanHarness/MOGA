@@ -14,14 +14,14 @@ import { TsxFiles } from './live-tsx.ts';
 import type { Cached } from './cloud.ts';
 import { FetchStamps, KeyWait, livePointer, sameOnDisk } from './live-sealed.ts';
 import { dropLater } from './media-later.ts';
-import { namesWithCopies } from './media-ids.ts';
+import { namesWithCopies, onTheWay } from './media-ids.ts';
 import { fateOf, flightOf, move, refusedOf, stateOf, unsureOf, type Link } from './live-link.ts';
 import { agreement, CopyKeep, resumeFiles, support } from './live-keep.ts';
 import { KeepFailed } from './live-keep-error.ts';
 import { TurnStream } from './live-turn.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
 import { LiveUndo } from './live-undo.ts';
-import { besideThese, known, moveHere, Overlays } from './live-beside.ts';
+import { besideThese, expecting, known, moveHere, Overlays } from './live-beside.ts';
 import { landedAs, markFresh, type Names } from '../core/sync-beside.ts';
 import { overlap, Overs } from './live-over.ts';
 import { ANSWER_MS } from './live-answer.ts';
@@ -139,9 +139,9 @@ export class LiveSync {
       this.snapshot.pending = new Set(o.agreed.recover);
       this.needState = needState || this.snapshot.upgrading;
       [this.fetching, this.arriving] = [fetching, new FetchStamps(o.agreed.fetchingOver)];
-      this.away = away;
-      this.rev = o.agreed.rev;
-      for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
+      [this.away, this.rev] = [away, o.agreed.rev];
+      const sent = this.kept.restored?.changes.map((c) => c.file) ?? []; // made by it and gone here since: a removal
+      for (const f of [...this.localPaths(), ...Object.keys(this.shadow), ...sent]) this.dirty.add(f);
     }
     if (!this.shadow) this.base ??= this.read(this.localPaths().filter((f) => (!syncedBytes(f) || needsProjectFiles(f)) && !branchHash(f)));
     // A first upload can be unsure too. A forgot answer must preserve it before replacing local files.
@@ -173,12 +173,11 @@ export class LiveSync {
   }
   stop() {
     if (!this.session) return;
-    this.session.stop();
-    this.session = undefined;
+    this.session = void this.session.stop();
     for (const part of [this.unread, this.stamps, this.key, this.fences, this.turns]) part.stop();
     for (const part of [this.active, this.received, this.arrived]) part.clear();
-    this.release?.();
-    this.release = undefined;
+    this.release = void this.release?.();
+    onTheWay.delete(path.resolve(this.dir));
     this.gone();
   }
   status(): SyncStatus {
@@ -487,7 +486,8 @@ export class LiveSync {
           const { overlay, names } = this.overlays.onTop(sent, onWay ? flight : undefined, m.files, this.dirty);
           const next = pickFiles(this.shadow!, files, onWay ? overlay : []);
           const edits = this.dropped.moved(this.undo, base, m.files, this.tsx.measure(base, local, here, next, sent), retry, this.rev);
-          const { mine, moved } = besideThese(this.dir, edits, was, names, m.files, next);
+          const { mine, moved } = besideThese(this.dir, edits, was, names, m.files, next, sent);
+          expecting(this.dir, theirs, m.files);
           if (moved) this.renamed(l, [...overlay, ...mine], files);
           this.overs.note(overlap(this.undo.ordinary(mine), theirs, undefined));
           // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, counted, its file kept aside
@@ -496,8 +496,7 @@ export class LiveSync {
         }
         this.rev = m.rev;
         this.needState = false;
-        // joined for the first time, or with the files on disk taken as changed: which differ from the room's now
-        this.measure();
+        this.measure(); // joined for the first time, or with the files on disk taken as changed: which differ from the room's now
         if (!onWay && this.link === l) this.link = move(this.link, { s: 'idle' });
       });
       if (!took) return;
@@ -636,7 +635,8 @@ export class LiveSync {
       }
       const localEdits = this.dropped.moved(this.undo, base, shadow, this.tsx.measure(base, local, here, next, sent), retry, this.rev);
       const edits = m.moved ? followMove(localEdits, m, this.undo.ordinary(localEdits)) : localEdits;
-      const { mine, moved } = besideThese(this.dir, edits, was, names, shadow, next);
+      const { mine, moved } = besideThese(this.dir, edits, was, names, shadow, next, answered ? sent : overlay);
+      if (!answered) expecting(this.dir, m.changes, shadow);
       if (moved) this.renamed(l, [...overlay, ...mine], files);
       if (m.by !== this.you) this.overs.note(overlap(this.undo.ordinary(mine), m.changes, m.from?.device));
       this.dropped.apply(next, mine, m.rev);
@@ -709,8 +709,8 @@ export class LiveSync {
             } finally {
               this.writing = false;
             }
-            this.fetching.delete(f);
-            this.received.delete(f);
+            for (const on of [this.fetching, this.received]) on.delete(f);
+            this.stamps.saw(this.dir, [f]); // gone again before the next look is a change here
           });
           if (this.session !== session || placed === false) return;
           this.o.onRemote?.([f]);

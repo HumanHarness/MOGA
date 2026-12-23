@@ -379,11 +379,24 @@ A adds a 10 GB video and keeps working; B is another copy.
 
 ### Two files at one path
 
-_Built 2026-12-23_ (#1812, `core/sync-beside.ts`, `ops/live-beside.ts`). A file goes to the room as its entry, then its bytes. Before, the second of two different files at one path went over the first, in the room and on every device, and two model folders of one name became one with files of both. Now a change that puts a file where its copy had nothing says so (`fresh`: the file, or its folder in `media/` when that is new too). When another file is there, the room puts the new one beside it under a free name and says so in the change it publishes: the entry, the folder and the tags of that change name it there. A copy that hears of the other file first does the same to its own changes not answered yet, and moves its file on disk before the other's is fetched to that path, since its bytes may be nowhere else; an upload under way starts again under the new name, sending only the chunks the cloud lacks. The same bytes at one path stay one file. A file put over one both devices had is a replacement, and the last one wins, as before. A file brought in where another device's is still on its way is refused as if it were there (`awaited` in `ops/media-ids.ts`); before, it took that file's id.
+_Built 2026-12-23_ (#1812, `core/sync-beside.ts`, `ops/live-beside.ts`). A file goes to the room as its entry, then its bytes. Before, the second of two different files at one path went over the first, in the room and on every device, and two model folders of one name became one with files of both. Now a change that puts a file where its copy had nothing says so (`fresh`: the file, or its folder in `media/` when that is new too). When another file is there, the room puts the new one beside it under a free name and says so in the change it publishes: the entry, the folder and the tags of that change name it there. A copy that hears of the other file first does the same to its own changes not answered yet, and moves its file on disk before the other's is fetched to that path, since its bytes may be nowhere else; an upload under way starts again under the new name, sending only the chunks the cloud lacks. The same bytes at one path stay one file. A file brought in where another device's is still on its way is refused as if it were there (`awaited` in `ops/media-ids.ts`); before, it took that file's id.
 
 A file put in `media/` outside MOGA has no entry until something names it. When it meets another device's new file at that path, both files stay and the ids name their own, but a folder or tag given to the path meanwhile stays with the file that keeps the path. A room from before ignores `fresh`, so the Hub is deployed first.
 
-Checked in `formal/media-ids/SamePath.tla` (`RoomOver`, `CopyOver` and `BytesOnly` leave out one part each), `test/same-path.test.ts` and `test/library-monkey.test.ts`, where three devices bring in files and folders of a few names at random.
+<a id="moved-files"></a>
+
+**A file moved, replaced or removed meanwhile** (_built 2026-12-23_, #1802). What a change says of a path is about the file that was there when it was made, so it says which: a removal names the bytes it removes (`of`), bytes that replace a file name its id (`id`), and bytes only moved say so (`moved`). The room, and a copy for its changes not sent yet, then take it for that file wherever it is now:
+
+- Two devices move one file: the later move is where it goes, and no second copy is left where the earlier one put it.
+- One replaces a file another moves: the new bytes are at the new place, whichever the room hears of first. Both replacing it, the last one wins, as before.
+- One moves or removes a file, and another file is at that path by now: that one stays.
+- The same bytes brought in again where a file was, under an id of their own, stay when another device's move removes them there.
+
+A file is brought in under a deleted file's name with that file's id, as a replacement, and the entry then has the new file's size and hash, so it is still found when it is moved on disk. A note or mark keeps the id of the file it is on (`file`, `ops/note-file.ts`) and is read with the path that file has now, so one written while another device moves the file stays on it. A folder or tag is still filed by path: given to a file while another device moves it, it is left at the old path, and is dropped when another file is brought in there. Files still being copied in (`<name>.part-<pid>`) stay on the device that copies them.
+
+A room from before ignores all of these. Checked in `formal/media-ids/TwoMoves.tla` and `Replaced.tla` (each with a cfg for every rule left out), `test/moved-files.test.ts`, and at random in `test/note-files-monkey.test.ts`.
+
+Two files at one path are checked in `formal/media-ids/SamePath.tla` (`RoomOver`, `CopyOver` and `BytesOnly` leave out one part each), `test/same-path.test.ts` and `test/library-monkey.test.ts`, where three devices bring in files and folders of a few names at random.
 
 ### Media ids
 

@@ -93,6 +93,7 @@ import { mayWrite } from './live-sync.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { convertOnOpen } from './registry/convert-project.ts';
+import { followFile } from './file-moved.ts';
 import { isThere, sizeOf } from './registry/file-bytes.ts';
 import { tsxHit, tsxNames } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
@@ -1231,14 +1232,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.renameSync(path.join(dir, from), f);
       moved(dir, id, to);
-      // it stays in its library folder, and the marks on a reference video stay on it
-      for (const kind of ['media', 'reference'] as const) renamed(ctx.project, { kind, name: from }, { kind, name: to });
-      const lib = new Library(ctx.project);
-      for (const e of lib.examples({ all: true }))
-        if (e.reference === from) {
-          const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
-          lib.save({ ...own, reference: to });
-        }
+      followFile(dir, from, to);
       return { id, src: `media:${id}`, from, to };
     },
   },

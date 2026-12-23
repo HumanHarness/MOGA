@@ -29,11 +29,25 @@ export type Change =
   /** Sets the value at path (an empty path is the whole file, which makes it). add: the item is new to an id-keyed
    * array of a TSX tree; when another item already has its id (another copy added one meanwhile), it goes in beside it
    * under a free id (`<id>-2`…) instead of over it (docs/decisions/tsx-format.md#recommend). fresh: the
-   * files or folders it puts where nothing was (core/sync-beside.ts). */
-  | { file: string; path: Seg[]; value: unknown; add?: true; born?: number; merge?: Merge; curve?: unknown; onto?: Onto; fresh?: string[] }
+   * files or folders it puts where nothing was; id: the media id whose file these bytes
+   * replace; moved: they are a file's as it was, moved here (core/sync-beside.ts). */
+  | {
+      file: string;
+      path: Seg[];
+      value: unknown;
+      add?: true;
+      born?: number;
+      merge?: Merge;
+      curve?: unknown;
+      onto?: Onto;
+      fresh?: string[];
+      id?: string;
+      moved?: true;
+    }
   /** Removes the value at path (an empty path removes the file); empty: only when it is an array with nothing left in
-   * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). */
-  | { file: string; path: Seg[]; del: true; empty?: true; born?: number; merge?: Merge; onto?: Onto }
+   * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). of: the
+   * bytes of the file it removes; another file there by now stays (core/sync-beside.ts). */
+  | { file: string; path: Seg[]; del: true; empty?: true; born?: number; merge?: Merge; onto?: Onto; of?: string }
   /** Puts the items of the id-keyed array at path in this order (`@<prop>` names a prop-keyed array's items of that
    * prop); items not named keep their order after them. */
   | { file: string; path: Seg[]; order: string[] };

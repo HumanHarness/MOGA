@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { TestContext } from 'node:test';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
-import { commitOf, LiveSync, writes, type Agreed, type CopyRecord, type MediaMover, type Socket } from '../ops/live-sync.ts';
+import { commitOf, LiveSync, reportRemote, writes, type Agreed, type CopyRecord, type MediaMover, type Socket } from '../ops/live-sync.ts';
 import { registry } from '../ops/registry.ts';
 import { memoryRoom, project, tick } from './live-room.ts';
 
@@ -107,6 +107,7 @@ export function member(t: TestContext, room: Room, name: string, initial = false
       onAgreed: (a) => {
         agreed = structuredClone(a);
       },
+      onRemote: (files) => reportRemote(dir, files),
       lock: (fn) => history.exclusiveAfter(dir, fn),
       origin: () => {
         const commits = history.commitsAfter(p, sent).filter((c) => !c.synced && c.op !== 'start');

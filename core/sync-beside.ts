@@ -5,11 +5,16 @@
 // (`logo-2.png`, `robot-2/`), and what the same patch says of it (its entry, its folder and tags) names it there. The
 // room does this for the change it takes, and a copy does it for its own changes on top of the room's project, so each
 // keeps its file while its change is on its way. A room from before ignores `fresh`.
+import type { Change } from './sync-patch.ts';
 import { freeId } from './tsx-tree.ts';
 
 type Seg = string;
 /** A change as this module reads one (core/sync-patch.ts Change). */
-type Patch = { file: string; path: Seg[] } & ({ value: unknown; fresh?: string[] } | { del: true } | { order: string[] });
+type Patch = { file: string; path: Seg[] } & (
+  | { value: unknown; fresh?: string[]; id?: string; moved?: true }
+  | { del: true; of?: string }
+  | { order: string[] }
+);
 type Files = Record<string, unknown>;
 /** Files and folders (ending in /) under another path now: from, to. */
 export type Names = Map<string, string>;
@@ -43,12 +48,44 @@ function puts(c: Patch, table: unknown): Put[] {
   return key === 'path' && typeof c.value === 'string' && isEntry(e) ? [{ file: c.value, id, entry: { ...e, path: c.value } }] : [];
 }
 
+/** The entries the changes move elsewhere, by id: where each was is free for another file of theirs. */
+function movedAway(changes: Patch[], table: unknown): Map<string, Entry> {
+  const out = new Map<string, Entry>();
+  for (const c of changes) {
+    const [id, key] = c.path;
+    const e = c.file === TABLE && id !== undefined && key === 'path' && isObj(table) ? table[id] : undefined;
+    if (isEntry(e) && 'value' in c && c.value !== e.path) out.set(id!, e);
+  }
+  return out;
+}
+
+/** A change that puts a media file's bytes at its path. */
+const isWhole = (c: Patch) => 'value' in c && !c.path.length && c.file.startsWith(MEDIA) && isBytes(c.value);
+/** Where the file these bytes replace is now, when another copy moved it: they go there. */
+function follows(c: Patch, table: unknown): string | undefined {
+  const e = isWhole(c) && 'id' in c && typeof c.id === 'string' && isObj(table) ? table[c.id] : undefined;
+  return isEntry(e) && e.path.startsWith(MEDIA) && e.path !== c.file ? e.path : undefined;
+}
+
 /** What was there before a change: files, and the paths entries name. */
-export type Known = { file: (path: string) => boolean; entry: (path: string) => boolean; files: () => Iterable<string>; table: unknown };
+export type Known = {
+  file: (path: string) => boolean;
+  entry: (path: string) => boolean;
+  files: () => Iterable<string>;
+  table: unknown;
+  bytes: (path: string) => unknown;
+};
 
 /** The changes, those that put a file at a path under media/ with nothing there before saying what is new: the file, or
- * its folder in media/ when nothing of it was there. Bytes are new where no file was: their own entry went first. */
+ * its folder in media/ when nothing of it was there; and those that remove or replace a file there saying which (`of` its bytes, `id`). Bytes are new where no file was: their own entry went first. */
 export function markFresh<C extends Patch>(changes: C[], was: Known): C[] {
+  const away = movedAway(changes, was.table);
+  const left = new Set([...away.values()].map((e) => e.path));
+  const to = new Map(
+    changes.flatMap((c) =>
+      'value' in c && c.file === TABLE && c.path[1] === 'path' && away.has(c.path[0]!) ? [[c.value, away.get(c.path[0]!)!.path] as const] : [],
+    ),
+  );
   const folders = new Map<string, boolean>();
   const isNew = (folder: string, entries: boolean) => {
     const key = `${entries} ${folder}`;
@@ -59,14 +96,21 @@ export function markFresh<C extends Patch>(changes: C[], was: Known): C[] {
     return folders.get(key)!;
   };
   return changes.map((c) => {
+    const old = 'del' in c && !c.path.length && c.file.startsWith(MEDIA) ? was.bytes(c.file) : undefined;
+    if (isBytes(old)) return { ...c, of: old.$bytes.sha256 };
     const fresh = new Set<string>();
     for (const p of puts(c, was.table)) {
       const entry = 'entry' in p;
-      if (!p.file.startsWith(MEDIA) || was.file(p.file) || (entry && was.entry(p.file))) continue;
+      if (!p.file.startsWith(MEDIA) || (!(entry && left.has(p.file)) && (was.file(p.file) || (entry && was.entry(p.file))))) continue;
       const cut = p.file.indexOf('/', MEDIA.length) + 1;
       fresh.add(cut > 0 && isNew(p.file.slice(0, cut), entry) ? p.file.slice(0, cut) : p.file);
     }
-    return fresh.size ? { ...c, fresh: [...fresh].sort() } : c;
+    // a file deleted here, and another brought in under its name since, takes its id: it replaces that file too
+    const id = isWhole(c) && !left.has(c.file) ? tableOf({ [TABLE]: was.table }).find(([, e]) => e.path === c.file)?.[0] : undefined;
+    const marks = { ...(fresh.size ? { fresh: [...fresh].sort() } : {}), ...(id !== undefined && ![...fresh].some((f) => f.endsWith('/')) ? { id } : {}) };
+    const from = to.get(c.file);
+    const moved = isWhole(c) && from !== undefined && sameBytes(was.bytes(from), (c as { value: unknown }).value);
+    return fresh.size || 'id' in marks || moved ? { ...c, ...marks, ...(moved ? { moved: true as const } : {}) } : c;
   });
 }
 
@@ -77,12 +121,14 @@ function freshOf(c: Patch, file: string): string | undefined {
   return file.startsWith(MEDIA) && Array.isArray(fresh) ? fresh.find(has) : undefined;
 }
 
-/** Whether what these files have at the path is another file than the one put there. */
-function taken(files: Files, table: [string, Entry][], p: Put): boolean {
+/** Whether what these files have at the path is another file than the one put there. away: the entries that leave their
+ * places in the same change; what one leaves behind is not another file. */
+function taken(files: Files, table: [string, Entry][], p: Put, away: Map<string, Entry>): boolean {
   const there = files[p.file];
   if ('bytes' in p) return isBytes(there) && !sameBytes(there, p.bytes);
-  const at = table.filter(([, e]) => e.path === p.file);
+  const at = table.filter(([id, e]) => e.path === p.file && !away.has(id));
   if (at.length) return !at.some(([id, e]) => id === p.id || samePrint(e, p.entry));
+  if ([...away.values()].some((e) => e.path === p.file)) return false;
   return isBytes(there) && !isPrint(p.entry, there);
 }
 
@@ -121,12 +167,15 @@ const split = (what: string) => {
 /** The changes as they go into these files, and what took another name on the way. also: paths taken besides. */
 export function beside<C extends Patch>(files: Files, changes: C[], also: Iterable<string> = []): { changes: C[]; names: Names } {
   const names: Names = new Map();
-  if (!changes.some((c) => 'fresh' in c)) return { changes, names };
+  if (!changes.some((c) => 'fresh' in c || 'id' in c)) return { changes, names };
   const table = tableOf(files);
+  const away = movedAway(changes, files[TABLE]);
   for (const c of changes) {
+    const to = follows(c, files[TABLE]);
+    if (to !== undefined) names.set(c.file, to);
     for (const p of puts(c, files[TABLE])) {
       const what = freshOf(c, p.file);
-      if (what === undefined || names.has(what) || !taken(files, table, p)) continue;
+      if (what === undefined || names.has(what) || !taken(files, table, p, away)) continue;
       // free among the room's files and entries and what this patch puts there, a file or a folder alike
       const all = [
         ...Object.keys(files),
@@ -146,30 +195,96 @@ export function beside<C extends Patch>(files: Files, changes: C[], also: Iterab
 }
 
 /** The changes as the room takes them (hub/room.ts): in beside what is there, and as every copy is told them. */
-export function placed<C extends Patch>(files: Files, changes: C[]): C[] {
-  if (!changes.some((c) => 'fresh' in c)) return changes;
-  return beside(files, changes).changes.map((c) => {
-    if (!('fresh' in c)) return c;
+export function placed(files: Files, changes: Change[]): Change[] {
+  const all = settled(files, changes);
+  const said = (c: Change) => 'fresh' in c || 'of' in c || 'id' in c || 'moved' in c;
+  if (!all.some(said)) return all;
+  return beside(files, all).changes.map((c) => {
+    if (!said(c)) return c;
     const change = { ...c };
-    delete change.fresh;
+    if ('value' in change) {
+      delete change.fresh;
+      delete change.id;
+      delete change.moved;
+    }
+    if ('of' in change) delete change.of;
     return change;
   });
+}
+
+/** The changes with what they say of files at other paths than when they were made: in the room, and in a copy whose
+ * changes are not sent yet. */
+export const settled = (files: Files, changes: Change[]): Change[] => moves(files, stillThere(files, withNew(files, changes)));
+
+/** The changes with what replaced a file where it was going along when they move it (formal/media-ids/Replaced.tla). */
+function withNew(files: Files, changes: Change[]): Change[] {
+  if (!changes.some((c) => 'moved' in c)) return changes;
+  const table = tableOf(files);
+  const now = new Map<string, Pointer>(); // by the path it goes to
+  const gone = new Map<string, string>(); // by the path it leaves: the bytes there
+  for (const [id, e] of movedAway(changes, files[TABLE])) {
+    const to = changes.find((c) => c.file === TABLE && c.path[0] === id && c.path[1] === 'path');
+    const there = files[e.path];
+    if (!to || !('value' in to) || !isBytes(there) || table.some(([x, o]) => x !== id && o.path === e.path)) continue;
+    now.set(to.value as string, there);
+    gone.set(e.path, there.$bytes.sha256);
+  }
+  return changes.map((c): Change => {
+    if ('del' in c && c.of !== undefined && gone.has(c.file)) return { ...c, of: gone.get(c.file)! };
+    return 'moved' in c && now.has(c.file) && !c.path.length ? { ...c, value: now.get(c.file)! } : c;
+  });
+}
+
+/** The changes without the removals of a file that is another one now: put there meanwhile by a copy that knew the one
+ * removed was gone, or replacing it. */
+const stillThere = (files: Files, changes: Change[]): Change[] => {
+  const other = (c: Change) =>
+    'del' in c && c.of !== undefined && !c.path.length && isBytes(files[c.file]) && (files[c.file] as Pointer).$bytes.sha256 !== c.of;
+  return changes.some(other) ? changes.filter((c) => !other(c)) : changes;
+};
+
+/** A file moved while another copy changed what is where it was, or where it went (formal/media-ids/TwoMoves.tla). A move
+ * is whole in one change (ops/live-keep.ts batch): the entry's new path, the bytes there, the old path gone.
+ * - Moved by two copies at once, the later move is where it goes, and the earlier one's file, which no id names from then
+ *   on, goes with it. The change says nothing of it: its copy moved the file from elsewhere.
+ * - The path it leaves is not removed where another id names the same bytes there by now. */
+function moves(files: Files, changes: Change[]): Change[] {
+  if (!changes.some((c) => c.file === TABLE)) return changes;
+  const table = tableOf(files);
+  const put = new Map(changes.flatMap((c) => ('value' in c && !c.path.length && isBytes(c.value) ? [[c.file, c.value] as const] : [])));
+  const paths = new Map(changes.flatMap((c) => puts(c, files[TABLE]).flatMap((p) => ('entry' in p ? [[p.id, p.file] as const] : []))));
+  const moved = table.filter(([id, e]) => paths.has(id) && paths.get(id) !== e.path && put.has(paths.get(id)!));
+  if (!moved.length) return changes;
+  const named = new Set([...paths.values(), ...table.flatMap(([id, e]) => (paths.has(id) ? [] : [e.path]))]);
+  const isMoved = (file: string) => moved.some(([id]) => sameBytes(files[file], put.get(paths.get(id)!)));
+  const kept = changes.filter((c) => !('del' in c && !c.path.length && named.has(c.file) && isMoved(c.file)));
+  const said = new Set(changes.map((c) => c.file));
+  const left = new Set(moved.map(([, e]) => e.path).filter((f) => f.startsWith(MEDIA) && !said.has(f) && !named.has(f) && isMoved(f)));
+  return [...kept, ...[...left].map((file): Change => ({ file, path: [], del: true }))];
 }
 
 /** What took another name when the room took these (sent), read from its files with them: an entry's by its id, and
  * bytes' by the bytes, in the same folder. */
 export function landedAs(sent: Patch[], landed: Files): Names {
   const names: Names = new Map();
-  if (!sent.some((c) => 'fresh' in c)) return names;
+  if (!sent.some((c) => 'fresh' in c || 'id' in c)) return names;
   const table = Object.fromEntries(tableOf(landed));
   for (const c of sent) {
+    const at = follows(c, landed[TABLE]);
+    if (at !== undefined && 'value' in c && sameBytes(landed[at], c.value)) names.set(c.file, at);
     for (const p of puts(c, landed[TABLE])) {
       const what = freshOf(c, p.file);
       if (what === undefined || names.has(what)) continue;
       const rest = p.file.slice(what.length);
       let to: string | undefined;
-      if ('entry' in p) to = table[p.id]?.path;
-      else if (landed[p.file] !== undefined && !sameBytes(landed[p.file], p.bytes)) {
+      if ('entry' in p) {
+        to = table[p.id]?.path;
+        // a file moved, not a new one: where its entry names another place than one beside, the move is not there yet
+        const [stem, end] = split(what);
+        if (c.path.length > 1 && to !== undefined && !(to.startsWith(stem + '-') && /^\d+$/.test(to.slice(stem.length + 1, to.length - (end + rest).length))))
+          continue;
+      }
+      if ('bytes' in p && landed[p.file] !== undefined && !sameBytes(landed[p.file], p.bytes)) {
         const [stem, end] = split(what);
         const dir = stem.slice(0, stem.lastIndexOf('/') + 1);
         to = Object.keys(landed)
