@@ -105,7 +105,7 @@ function aroundOf(ref: string, w: Win): Around | undefined {
 }
 
 /** Under the cards: the highlighted moment's lines around it and where it is heard (nothing for any other entry). */
-export function SaidAround(props: { entry: () => Entry | undefined }) {
+export function SaidAround(props: { entry: () => Entry | undefined; leave: () => void }) {
   const w = here();
   const said = () => props.entry()?.said;
   const at = () => (said() ? (aroundOf(said()!.ref, w) ?? null) : null);
@@ -136,7 +136,7 @@ export function SaidAround(props: { entry: () => Entry | undefined }) {
             {at()!.heard?.length ? (
               at()!.heard!.map((u) => (
                 <Press
-                  onPress={() => openElement({ composition: u.composition, id: u.element, t: u.start })}
+                  onPress={() => (props.leave(), openElement({ composition: u.composition, id: u.element, t: u.start }))}
                   class="h-6 flex-row items-center rounded-(--radius-full) bg-secondary-container px-(--space-2)"
                   accessibilityLabel={tr('palette.said_heard_in', { composition: u.composition, time: clockOf(u.start) })}
                   testID={`palette-said-heard-${u.composition}-${u.element}`}
@@ -156,7 +156,7 @@ export function SaidAround(props: { entry: () => Entry | undefined }) {
                 {tr('palette.said_unchecked', {
                   names: at()!
                     .unchecked!.map((u) => u.composition)
-                    .join('、'),
+                    .join(tr('common.list_sep')),
                 })}
               </Text>
             ) : null}

@@ -71,4 +71,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:palette-said-heard-voice-talk', { timeout: 10000 });
     await app.press('id:palette-said-heard-voice-talk');
     await app.waitFor('id:tab-composition-voice', { timeout: 10000 });
+    // the palette leaves, so the composition opened is in sight
+    await app.wait(1500);
+    expect(app.shows('id:palette')).toBe(false);
   }, 180000);

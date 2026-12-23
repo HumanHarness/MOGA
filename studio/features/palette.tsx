@@ -373,6 +373,7 @@ const groupTitle = (g: Group) => (OWN_TITLE[g] ? tr(OWN_TITLE[g]) : KIND_TITLE(g
 const toggleKind = (k: ChipKind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
 
+const leave = () => (close(), settingsOpen.set(false)); // out of the palette and Settings, to what was opened from it
 function close() {
   if (picking()) return endPick(null);
   // a wand's layer and the kind of cards it opened on are its own: the next search finds every effect
@@ -412,7 +413,7 @@ function choose(withShift: boolean, i = hi()) {
   const e = it.entry;
   // an effect goes on the layers picked (or the wand's, which close() forgets: applyEffect reads them before it waits)
   if (e.effect) return void (applyEffect(e.effect, undefined, reveal), close());
-  if (e.said) return chooseSaid(e.said.moment, () => (close(), settingsOpen.set(false)));
+  if (e.said) return chooseSaid(e.said.moment, leave);
   close();
   // an element opened is kept once it is picked, after its composition's tab
   if (!e.el || withShift) remember(e.key, e.el);
@@ -454,7 +455,7 @@ function menuAt(i: number): MenuEntries {
   const library = e.row
     ? menuOf(e.row)().filter((m) => !(m && !('type' in m) && (m.label === tr('library.menu_open') || m.label === tr('library.menu_cite'))))
     : [];
-  return [first, quote, { type: 'separator' }, ...closing(library)];
+  return [enters(e) && first, quote, { type: 'separator' }, ...closing(library)];
 }
 
 function Keys(props: { keys: string[]; label: string }) {
@@ -737,7 +738,7 @@ export function Palette() {
             empty={items().length === 0 && query().trim() ? tr('palette.empty', { q: query().trim() }) : undefined}
           />
           {/* a moment said, highlighted: the lines around it and where it is heard (palette-said.tsx) */}
-          <SaidAround entry={() => (picking() ? undefined : cur())} />
+          <SaidAround entry={() => (picking() ? undefined : cur())} leave={leave} />
           {/* picking: what is checked (a press takes one out), and the one button that puts them all in */}
           {picking() ? (
             <View
