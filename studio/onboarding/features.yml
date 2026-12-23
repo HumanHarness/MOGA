@@ -221,6 +221,16 @@ features:
     en: { title: 'Elements', what: "The composition's elements: open one, jump to its start, show only what a version changed." }
     zh: { title: '元素列表', what: '合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。' }
     controls: [element-list, element-list-toggle, element-open-*, element-seek-start-*, element-diff-only, effect-add-*, layer-effect-add-*]
+  - id: preview-several
+    panel: preview
+    en:
+      {
+        title: 'Several picked at once',
+        what: 'With several layers or captions picked, see every value they share, Mixed where they differ, and set a size, a colour, a switch or a word on all of them in one step.',
+      }
+    zh: { title: '同时选中多个', what: '选中多个图层或字幕时，看到它们共同的每个值，不同的显示“混合”；改一次尺寸、颜色、开关或文字，就套用到全部。' }
+    controls: [tsx-layers-clear, tsx-layers-chip-*, tsx-layers-*-field, tsx-layers-*-color, tsx-layers-*-switch, tsx-layers-*-choice, tsx-layers-*-text]
+    keywords: [多选, 混合, mixed, 批量]
   - id: preview-quality
     panel: preview
     en: { title: 'Preview quality', what: 'Set the preview resolution and motion blur.' }
