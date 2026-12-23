@@ -176,6 +176,8 @@ struct Loaded {
     rate: RateIn,
     /// its videos are on tracks (`<Video track>`): it plays in real time unless the Studio says otherwise
     tracks: bool,
+    /// its project has a colour configuration
+    config: bool,
 }
 
 /// Whether a composition's videos are on tracks: the converter writes `track` on every video of a track composition
@@ -200,8 +202,10 @@ impl Compiled {
                 // a frame not decoded in time is skipped, the one before held
                 .pace(moga_gpu::media::Pace::Live),
         );
+        let mut config = false;
         if let Some(media) = &mut session.painter.media {
             media.set_real_time(real_time.unwrap_or(tracks));
+            config = media.has_colour_config();
         }
         moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
         session.painter.working = self.working;
@@ -214,6 +218,7 @@ impl Compiled {
             session,
             rate,
             tracks,
+            config,
         })
     }
 }
@@ -1731,6 +1736,12 @@ impl GpuRenderer for Stage {
                 }
             }
         }
+        // a clip read through the project's colour configuration may come first in the middle of a play
+        if self.shown.as_ref().is_some_and(|s| s.config)
+            && let Some((_, gpu)) = &self.gpu
+        {
+            gpu.expect_colour_config();
+        }
         // when this frame reaches the screen (#2225): the film shown is the one due then, and the sound is told where
         // the film is then. Where NSH cannot tell, it is shown once drawn.
         let (shown_at, clock) =
@@ -2223,6 +2234,7 @@ mod tests {
         );
         let handed = std::rc::Rc::downgrade(&session.handed);
         stage.shown = Some(Loaded {
+            config: false,
             session,
             rate: RateIn { num: 30, den: 1 },
             tracks: false,
@@ -2336,6 +2348,7 @@ mod tests {
         let mut session = Session::new(false);
         session.comp = format::compile(r#"export default <Composition id="film" width={40} height={40} fps={30} duration={8}/>;"#).comp;
         stage.shown = Some(Loaded {
+            config: false,
             session,
             rate: RateIn { num: 30, den: 1 },
             tracks: true,
@@ -2357,6 +2370,7 @@ mod tests {
             )
             .comp;
             stage.shown = Some(Loaded {
+                config: false,
                 session,
                 rate: RateIn { num: 30, den: 1 },
                 tracks: true,
@@ -2416,6 +2430,7 @@ mod tests {
             session.comp = format::compile(r#"export default (<Composition id="c" width={40} height={40} fps={30} duration={80}></Composition>);"#).comp;
             let held = std::rc::Rc::downgrade(&session.handed);
             stage.shown = Some(Loaded {
+                config: false,
                 session,
                 rate: RateIn { num: 30, den: 1 },
                 tracks: false,

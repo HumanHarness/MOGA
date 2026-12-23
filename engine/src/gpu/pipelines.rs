@@ -1,0 +1,204 @@
+//! How the renderer's pipelines are made. Compiling their shaders is most of what a renderer costs to start (on D3D12
+//! nothing is kept from one start to the next: #2401), so those every film may need are made at once, on a thread
+//! each, and the ones only some projects need are made apart: with the project's colour configuration, when a project
+//! has one ([`Config::make`]).
+
+use std::sync::{Arc, OnceLock};
+
+use super::{WORK, render_pipeline};
+
+/// Which of pictures.wgsl's shaders draws a picture.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum PictureShader {
+    /// sRGB samples as they are (on the web, where a pipeline is made only when drawn)
+    Srgb,
+    /// by its tags, or as a camera records it
+    Tagged,
+    /// read or converted through the project's colour configuration (`ocio.wgsl`)
+    Config,
+}
+
+/// Makes each job's pipelines, at once on threads of their own where there are threads, in the jobs' order.
+///
+/// wgpu tells an error to the scopes of the thread it happens on. So a job refused on its thread is made again on this
+/// one, where the caller's scopes ([`super::Renderer::checked`]) or the device's handler hear of it as of any other.
+pub(super) fn made(
+    device: &wgpu::Device,
+    jobs: Vec<Box<dyn Fn() -> Vec<wgpu::RenderPipeline> + Send + Sync + '_>>,
+) -> Vec<Vec<wgpu::RenderPipeline>> {
+    if !crate::parallel::threads() {
+        return jobs.iter().map(|job| job()).collect();
+    }
+    let tried = crate::parallel::each(jobs.iter().collect(), |job| {
+        answered(super::refused_while(device, job))
+    });
+    tried
+        .into_iter()
+        .zip(&jobs)
+        .map(|(made, job)| made.unwrap_or_else(|_| job()))
+        .collect()
+}
+
+/// Native wgpu answers its error scopes as they pop, so nothing waits here; the web has no threads to come here from.
+#[cfg(not(target_arch = "wasm32"))]
+fn answered<T>(f: impl Future<Output = T>) -> T {
+    pollster::block_on(f)
+}
+#[cfg(target_arch = "wasm32")]
+fn answered<T>(_: impl Future<Output = T>) -> T {
+    unreachable!("made() has no threads on the web")
+}
+
+/// The pipeline of pictures read through the project's colour configuration, whose shader holds the whole of
+/// `ocio_run` and takes D3D12's compiler over a second.
+pub(super) struct Config {
+    device: wgpu::Device,
+    shader: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    made: Arc<OnceLock<wgpu::RenderPipeline>>,
+    making: std::sync::Once,
+}
+
+impl Config {
+    pub(super) fn new(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+    ) -> Self {
+        Self {
+            device: device.clone(),
+            shader: shader.clone(),
+            layout: layout.clone(),
+            made: Default::default(),
+            making: std::sync::Once::new(),
+        }
+    }
+
+    /// Starts making it on a thread of its own, once: a frame that needs it before it is there waits for it.
+    pub(super) fn make(&self) {
+        self.making.call_once(|| {
+            let (device, shader, layout) = (
+                self.device.clone(),
+                self.shader.clone(),
+                self.layout.clone(),
+            );
+            let made = self.made.clone();
+            // where there are no threads, the frame that needs it makes it
+            let _ = crate::parallel::spawn("moga-gpu-config".into(), move || {
+                made.get_or_init(|| picture(&device, &shader, &layout, PictureShader::Config));
+            });
+        });
+    }
+
+    pub(super) fn get(&self) -> &wgpu::RenderPipeline {
+        self.made.get_or_init(|| {
+            picture(
+                &self.device,
+                &self.shader,
+                &self.layout,
+                PictureShader::Config,
+            )
+        })
+    }
+}
+
+/// The pipeline that draws pictures with `with`.
+pub(super) fn picture(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    with: PictureShader,
+) -> wgpu::RenderPipeline {
+    let fs = match with {
+        PictureShader::Srgb => "srgb_picture_fs",
+        PictureShader::Tagged => "picture_fs",
+        PictureShader::Config => "config_picture_fs",
+    };
+    let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+    render_pipeline(device, shader, layout, "picture_vs", fs, WORK, over)
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    /// The functions `entry` may call, those they call included.
+    fn reached(module: &naga::Module, entry: &str) -> HashSet<String> {
+        fn calls(block: &naga::Block, found: &mut Vec<naga::Handle<naga::Function>>) {
+            use naga::Statement as S;
+            for s in block.iter() {
+                match s {
+                    S::Call { function, .. } => found.push(*function),
+                    S::Block(b) => calls(b, found),
+                    S::If { accept, reject, .. } => {
+                        calls(accept, found);
+                        calls(reject, found);
+                    }
+                    S::Switch { cases, .. } => cases.iter().for_each(|c| calls(&c.body, found)),
+                    S::Loop {
+                        body, continuing, ..
+                    } => {
+                        calls(body, found);
+                        calls(continuing, found);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let at = module.entry_points.iter().find(|e| e.name == entry);
+        let mut found = vec![];
+        calls(&at.expect(entry).function.body, &mut found);
+        let mut names = HashSet::new();
+        while let Some(f) = found.pop() {
+            let f = &module.functions[f];
+            if names.insert(f.name.clone().unwrap_or_default()) {
+                calls(&f.body, &mut found);
+            }
+        }
+        names
+    }
+
+    /// What a renderer makes before its first frame leaves the colour configuration's interpreter out: it was most of
+    /// what D3D12 compiled, and kept the preview empty for seconds (#2401).
+    #[test]
+    fn only_what_a_colour_configuration_needs_holds_its_interpreter() {
+        let module = naga::front::wgsl::parse_str(&crate::gpu::shaders()).unwrap();
+        let holding: HashSet<&str> = module
+            .entry_points
+            .iter()
+            .map(|e| e.name.as_str())
+            .filter(|e| reached(&module, e).contains("ocio_run"))
+            .collect();
+        assert_eq!(holding, HashSet::from(["config_picture_fs", "present_fs"]));
+    }
+
+    /// A pipeline refused on a thread of its own is told to the scopes of whoever asked for it, as #2262's was.
+    #[test]
+    fn a_pipeline_refused_on_its_thread_is_told_to_the_caller() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok((_, device, _)) = pollster::block_on(crate::gpu::device(&instance, None)) else {
+            eprintln!("skipped: no GPU");
+            return;
+        };
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(
+                "@vertex fn picture_vs() -> @builtin(position) vec4f { return vec4f(); }".into(),
+            ),
+        });
+        let layout = device.create_pipeline_layout(&Default::default());
+        let made = pollster::block_on(crate::gpu::refused_while(&device, || {
+            made(
+                &device,
+                vec![
+                    Box::new(Vec::new),
+                    Box::new(|| vec![picture(&device, &shader, &layout, PictureShader::Tagged)]),
+                ],
+            )
+        }));
+        let refused = made.expect_err("a shader without the entry is refused");
+        assert!(refused.message.contains("picture_fs"), "{refused}");
+    }
+}
