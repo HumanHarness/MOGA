@@ -211,11 +211,12 @@ export function placeChildren(place: (pid: number) => void): void {
   placed = place;
 }
 
-/** Hears once why Windows or Node would not take a background run off the efficiency cores (ops/log-store.ts logs it). */
+/** Hears once why Windows or Node would not take a background run off power throttling (ops/log-store.ts logs it). */
 export const throttled = { say: (_why: string) => {} };
 let throttleSaid = false; // each child would be refused alike
-/** Puts a background run below the Studio. On Windows that is below normal and on every core: its lowest class gets no
- * time at all on efficiency cores that other programs keep busy (#2396). */
+/** Puts a background run below the Studio. On Windows that is below normal and off power throttling: its lowest class,
+ * throttled, can get no time at all on efficiency cores that other programs keep busy (#2396). Windows still picks the
+ * cores, and on such a computer a run may wait while the performance cores are idle. */
 function lower(pid: number): void {
   const { PRIORITY_LOW, PRIORITY_BELOW_NORMAL } = os.constants.priority;
   try {
