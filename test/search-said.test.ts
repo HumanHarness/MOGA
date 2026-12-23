@@ -36,6 +36,9 @@ test('a word said once is found as the moment it is said in, and that moment ope
   assert.match(hit!.title, /九十二度/);
   const [, from, to] = /@([\d.]+)-([\d.]+)$/.exec(hit!.ref)!.map(Number);
   assert.ok(from! >= 3 && from! < 6 && to! > from!, 'the second line, said from 3 s on');
+  // where the Studio opens it: the file, at the seconds its ref names
+  const { moment } = hit as unknown as { moment: { from: string; file: string; start: number; end: number } };
+  assert.deepEqual(moment, { from: 'transcript', file: 'media/coffee.webm', start: from, end: to });
   const open = (await p.run('lookup', { ref: hit!.ref })) as { detail: { said: string; before?: string; after?: string } };
   assert.match(open.detail.before!, /烧开/);
   assert.match(open.detail.after!, /滤杯/);
@@ -151,4 +154,109 @@ test('a line of a subtitle file says nothing of where it is heard', async () => 
     ['heard', 'not_heard', 'unchecked', 'used', 'unused'].filter((k) => k in said),
     [],
   );
+});
+
+test('a caption on the timeline is found as the moment the composition shows it, with the captions around it', async () => {
+  const p = transcribed();
+  const film = (last: string) =>
+    FILM(TAKE).replace(
+      '</Composition>',
+      `  <Track id="captions">
+      <Text id="c1" text="Boil the water first." start={1} duration={2} />
+      <Text id="c2" text="Ninety-two degrees is right." start={3} duration={2} />
+      <Text id="c3" text="${last}" start={5} duration={2} />
+    </Track>
+  </Composition>`,
+    );
+  const find = async (q: string) =>
+    ((await p.run('search', { q, kind: 'said', composition: undefined })) as { ref: string; title: string }[]).filter((h) => h.ref.startsWith('composition:'));
+  fs.writeFileSync(path.join(p.dir, 'compositions', 'film.tsx'), film('Pour it slowly.'));
+  const [hit, ...more] = await find('ninety-two');
+  assert.equal(more.length, 0);
+  assert.match(hit!.ref, /^composition:film\/captions@3(\.0)?-5(\.0)?$/, 'named by the composition, its track and the seconds on its clock');
+  assert.deepEqual((hit as unknown as { moment: unknown }).moment, { from: 'caption', file: 'film', start: 3, end: 5 }, 'opened in its composition then');
+  const open = (await p.run('lookup', { ref: hit!.ref })) as { detail: { said: string; before?: string; after?: string } };
+  assert.match(open.detail.before!, /Boil/);
+  assert.match(open.detail.after!, /Pour/);
+  // written again, it is searched as it is now; half written, it is passed over and search still answers
+  fs.writeFileSync(path.join(p.dir, 'compositions', 'film.tsx'), film('Let it drip.'));
+  fs.utimesSync(path.join(p.dir, 'compositions', 'film.tsx'), new Date(), new Date(Date.now() + 5000));
+  assert.deepEqual([(await find('pour')).length, (await find('drip')).length], [0, 1]);
+  fs.writeFileSync(path.join(p.dir, 'compositions', 'other.tsx'), 'export default (<Composition id="other"');
+  assert.equal((await find('drip')).length, 1);
+});
+
+const captionHits = async (p: ReturnType<typeof transcribed>, q: string) =>
+  ((await p.run('search', { q, kind: 'said', composition: undefined })) as { ref: string; title: string }[]).filter((h) => h.ref.startsWith('composition:'));
+
+test('two people speaking at once are two moments, each opened on its own track', async () => {
+  const p = transcribed();
+  fs.writeFileSync(
+    path.join(p.dir, 'compositions', 'film.tsx'),
+    FILM(TAKE).replace(
+      '</Composition>',
+      `  <Track id="anna">
+      <Text id="a0" text="Anna begins." start={0} duration={1} />
+      <Text id="a1" text="Anna speaks long" start={1} duration={6} />
+    </Track>
+    <Track id="ben">
+      <Text id="b1" text="Ben interrupts" start={3} duration={2} />
+      <Text id="b2" text="Ben again" start={6} duration={1} />
+    </Track>
+    <Track id="cara">
+      <Text id="c1" text="Cara at the same time" start={3} duration={2} />
+    </Track>
+  </Composition>`,
+    ),
+  );
+  const [ben] = await captionHits(p, 'interrupts');
+  const [cara] = await captionHits(p, 'same time');
+  assert.notEqual(ben!.ref, cara!.ref, 'the same seconds on another track are another moment');
+  const open = async (ref: string) => ((await p.run('lookup', { ref })) as { detail: { said: string; before?: string; after?: string } }).detail;
+  const b = await open(ben!.ref);
+  assert.equal(b.said, 'Ben interrupts');
+  assert.equal(b.before, undefined, 'nothing before it on its own track');
+  assert.equal(b.after, 'Ben again');
+  assert.equal((await open(cara!.ref)).said, 'Cara at the same time');
+});
+
+test('a caption in a group inside a group is at the seconds both groups put it', async () => {
+  const p = transcribed();
+  fs.writeFileSync(
+    path.join(p.dir, 'compositions', 'film.tsx'),
+    `export default (
+  <Composition id="film" width={640} height={360} fps={30} duration={20}>
+    <Group id="outer" start={5} duration={10}>
+      <Group id="lines" start={1} duration={8}>
+        <Text id="l1" text="Nested words here" start={2} duration={2} />
+      </Group>
+    </Group>
+  </Composition>
+);
+`,
+  );
+  const [hit] = await captionHits(p, 'nested');
+  assert.match(hit!.ref, /^composition:film\/outer\/lines@8(\.0)?-10(\.0)?$/, 'outer 5 + lines 1 + its own 2');
+  const out = (await p.run('export_captions', { track: 'outer/lines', format: 'vtt' })) as { out: string };
+  assert.match(fs.readFileSync(path.join(p.dir, out.out), 'utf8'), /00:00:08\.000 --> 00:00:10\.000/, 'export_captions puts it there too');
+});
+
+test('a clip whose time is an expression leaves search answering; export_captions of its track still refuses', async () => {
+  const p = transcribed();
+  const write = (captions: string, other = '') =>
+    fs.writeFileSync(
+      path.join(p.dir, 'compositions', 'film.tsx'),
+      FILM(TAKE + other).replace('</Composition>', `  <Track id="captions">\n      ${captions}\n    </Track>\n  </Composition>`),
+    );
+  const said = '<Text id="c1" text="Ninety degrees now." start={0} duration={2} />';
+  // on the captions' own track: that text is left out, the rest is found
+  write(`${said}\n      <Text id="c2" text="Worked out later." start={2 * 3} duration={2} />`);
+  assert.equal((await captionHits(p, 'ninety')).length, 1);
+  assert.equal((await captionHits(p, 'worked out')).length, 0);
+  assert.ok(Array.isArray(await p.run('search', { q: 'ninety', composition: undefined })), 'a search of every kind answers too');
+  await assert.rejects(p.run('export_captions', { track: 'captions' }), /c2.*not a number/);
+  // on another track
+  write(said, '\n      <Audio id="late" src="media/coffee.webm" start={2 * 3} duration={1} />');
+  fs.utimesSync(path.join(p.dir, 'compositions', 'film.tsx'), new Date(), new Date(Date.now() + 5000));
+  assert.equal((await captionHits(p, 'ninety')).length, 1);
 });

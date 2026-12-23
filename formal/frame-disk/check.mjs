@@ -26,6 +26,34 @@ const EXPECT = {
 };
 
 check(here, 'FrameDisk', EXPECT, [
+  {
+    module: 'PausedRead',
+    expect: {
+      PausedRead: 'pass',
+      DropDenied: 'temporal violated',
+      LostWake: 'temporal violated',
+      // room came back between the refusal and the wait
+      LateRegister: 'temporal violated',
+      // the budget grew and nobody was told
+      SilentGrowth: 'temporal violated',
+      LatePaused: 'NoStale violated',
+      // read, refused by the cache and read again, for as long as memory stays short
+      ReadInVain: 'NotInVain violated',
+    },
+  },
+  {
+    module: 'DeferredWrite',
+    expect: {
+      DeferredWrite: 'pass',
+      // drawn again every tick while memory stays short
+      PolledWrite: 'Rests violated',
+      SilentWriter: 'temporal violated',
+      LateWait: 'temporal violated',
+      // woken in vain too often, and never tried again
+      GivenUpWrite: 'temporal violated',
+    },
+  },
+  { module: 'FrameWindow', expect: { FrameWindow: 'pass', FrozenWindow: 'Current violated', StaleUpload: 'Current violated', LostGrant: 'Bounded violated' } },
   { module: 'FrameWrite', expect: { FrameWrite: 'pass', EarlyPoll: 'CallbackObserved violated', FalseAck: 'Retryable violated' } },
   {
     module: 'ViewRemoval',

@@ -510,8 +510,8 @@ function Picked(props: { onHeight: (height: number) => void }) {
   );
 }
 
-/** The other ways in, from 添加素材's arrow: photos (on a phone), files, a folder (a codebase or a Git
- * repository) linked where it is, or what another project has. */
+/** The other ways in, from 添加素材's arrow: photos (on a phone), files, a folder (a codebase) linked
+ * where it is, or what another project has. */
 function addVia(v: string) {
   if (v === 'photos') return void importPickedPhotos();
   if (v === 'files') return void importPicked();

@@ -2453,7 +2453,12 @@ impl Renderer {
                 duration: job.duration,
                 mode,
             };
-            let got = outside.frame(&self.device, &self.queue, &request, &t.texture);
+            let target = crate::outside::Target::Texture {
+                device: self.device.clone(),
+                queue: self.queue.clone(),
+                texture: t.texture.clone(),
+            };
+            let got = outside.frame(&request, &target);
             if !count && got.is_ok() {
                 continue;
             }

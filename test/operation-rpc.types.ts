@@ -290,24 +290,23 @@ async function mentionSources(base: string) {
   if (code.ok) {
     const [c] = code.result;
     c.branch?.toUpperCase();
-    c.url?.toLowerCase();
     c.tokens.map((path) => path.toLowerCase());
     // @ts-expect-error the folder is returned as path
     void c.folder;
     // @ts-expect-error files is a count
     c.files.map(String);
-    // @ts-expect-error a local folder may have no remote
-    c.url.toLowerCase();
+    // @ts-expect-error a codebase is a folder, with no address
+    void c.url;
   }
 }
 void mentionSources;
 
 async function linkSources(base: string) {
-  // @ts-expect-error a link needs its folder or Git remote
+  // @ts-expect-error a link needs its folder
   void requestOperation(base, 'link_codebase', { name: 'example' });
-  // @ts-expect-error an optional path still needs to be text
-  void requestOperation(base, 'link_codebase', { url: 'ssh://host/example', path: 42 });
-  const code = await (await requestOperation(base, 'link_codebase', { url: 'ssh://host/example' })).json();
+  // @ts-expect-error the folder is text
+  void requestOperation(base, 'link_codebase', { path: 42 });
+  const code = await (await requestOperation(base, 'link_codebase', { path: '/src/example' })).json();
   if (code.ok) {
     code.result.files.toFixed();
     // @ts-expect-error a codebase may have no branch

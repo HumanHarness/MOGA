@@ -15,3 +15,8 @@ Inspect `timeline-cache-memory` and `timeline-cache-disk` as frames arrive. Chec
 ## Gotchas
 
 Disk writes can finish after playback pauses. Allow another check before comparing coverage. Missing or corrupt files must leave gaps.
+
+For native disk read-ahead, play a composition longer than the resident window and replay it after reopening.
+Compare a version without Html and one with Html. Leave gaps for Html and incomplete frames. Record successful
+reads, uploads and first uses separately. Count only verified files after the writer drains. Never wait for
+prefetch between playback frames. An offscreen run checks pixels and cache behavior only.
