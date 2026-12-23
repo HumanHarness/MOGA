@@ -9,7 +9,7 @@ import type { PlacedSound } from '../../core/sound-track.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { refused } from '../../core/error-code.ts';
 import { editTree } from '../../core/tsx-edits.ts';
-import { addTrack, freeClipId, inOrder, isTrackTree, laneOf, lanes, switchOf, unlocked } from '../../core/tsx-tracks.ts';
+import { addTrack, freeClipId, inOrder, isTrackTree, laneOf, lanes, OWN, switchOf, unlocked } from '../../core/tsx-tracks.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { TranscriptWord } from '../../core/transcript.ts';
 import { idOf } from '../media-ids.ts';
@@ -24,7 +24,6 @@ import { attrSource, ok } from './tsx-elements.ts';
 import { textSource } from '../../core/tsx-values.ts';
 import { checked } from './tsx-ops.ts';
 import { fpsOf } from './tsx-timeline.ts';
-import { OWN } from './apply-look.ts';
 
 const round = (n: number) => +n.toFixed(4);
 

@@ -39,6 +39,11 @@ export function layerOnly(tree: TsxTree, what: string) {
  * (docs/decisions/tsx-format.md#switches): four switches and a label colour. */
 export const LAYER_SWITCHES = ['off', 'solo', 'muted', 'locked', 'label'] as const;
 
+/** What a text keeps as its own: its words, its clock, its name, its switches and the layer it is parented to. The rest
+ * is its look: what apply_look copies (ops/registry/apply-look.ts), add_captions keeps when it makes captions again,
+ * and a text added on a track takes from the one before it (ops/registry/tsx-add.ts). */
+export const OWN = new Set<string>(['text', 'start', 'duration', 'speed', 'offset', 'time', 'name', 'parent', ...LAYER_SWITCHES]);
+
 /** A switch as written: `{true}` or `{false}`, undefined when left out or written another way. */
 export function switchOf(el: TsxEl, name: string): boolean | undefined {
   const src = el.attrs[name];

@@ -23,8 +23,7 @@ import { fpsOf } from './tsx-timeline.ts';
 import { coded } from '../../core/error-code.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { previewTiming } from '../tsx-components.ts';
-import { addTrack, freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, trackId, unlocked } from '../../core/tsx-tracks.ts';
-import { OWN } from './apply-look.ts';
+import { addTrack, freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, OWN, trackId, unlocked } from '../../core/tsx-tracks.ts';
 
 type Item = { kind?: string; media?: string; composition?: string; package?: string };
 type Made = { tag: string; want: string; attrs: Record<string, unknown>; seconds: number | null; top?: { id: string; src: string } };
