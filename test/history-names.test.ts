@@ -1,6 +1,6 @@
 // Whose a file written without MOGA is (docs/decisions/shared-serve.md#whose, formal/shared-serve/Watch.tla Honest and
-// NoSilentOverwrite): an agent that says so gets its own files and nobody else's, whatever call comes next; what nobody
-// named is made outside MOGA; and an operation never replaces a content the history does not have.
+// NoSilentOverwrite): a chat's agent seen writing a file gets that file and nobody else's, whatever call comes next; what
+// nobody was seen to write is made outside MOGA; and an operation never replaces a content the history does not have.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +14,8 @@ import { tmpProject } from './helpers.ts';
 
 const A = 'assets/a.json';
 const B = 'assets/b.json';
-const agent = (session: string): Author => ({ kind: 'agent', surface: 'mcp', session });
+/** A chat's agent, in one turn. */
+const agent = (chat: string): Author => ({ kind: 'agent', surface: 'mcp', by: { chat, message: 'm1' } });
 const doc = (v: string) => JSON.stringify({ v }) + '\n';
 
 function open() {
@@ -29,7 +30,7 @@ function open() {
     read: (f: string) => fs.readFileSync(path.join(dir, f), 'utf8'),
     made: () => history.commitsAfter(p, start),
     /** Who made each commit since the start, and of what. */
-    log: () => history.commitsAfter(p, start).map((c) => [c.op, c.author.session ?? c.author.kind, c.changes.map((x) => x.path)]),
+    log: () => history.commitsAfter(p, start).map((c) => [c.op, c.author.by?.chat ?? c.author.kind, c.changes.map((x) => x.path)]),
     op: (who: Author, f: string, run: () => void) => history.exclusive(p, () => history.around(p, { author: who, op: 'edit', message: 'edit' }, run)),
   };
 }
@@ -46,11 +47,11 @@ test('two agents each write a file: each gets its own, and an operation of eithe
     ['outside', 'person', [B]],
     ['edit', 'one', [A]],
   ]);
-  // two says so after it was recorded: the version is its own now, in its place
-  const { commits, files } = await nameChanges(x.p, agent('two'), [B], { message: 'a warmer blue' });
+  // two's write is named after it was recorded: the version is its own now, in its place
+  const { commits, files } = await nameChanges(x.p, agent('two'), [B]);
   assert.deepEqual(files, [B]);
   assert.deepEqual(x.log()[1], ['files', 'two', [B]]);
-  assert.deepEqual([x.made()[1]!.id, x.made()[1]!.message], [commits[0], 'a warmer blue']);
+  assert.equal(x.made()[1]!.id, commits[0]);
 });
 
 test('a commit of several files named in part becomes two, and going back over them is as before', async () => {
@@ -99,10 +100,10 @@ test('three writers in one commit: each names its own, in any order, and every v
   });
   // what is left named too: the first version is its author's under the id it always had
   const { commits } = await nameChanges(x.p, agent('three'), [A]);
-  assert.deepEqual([commits, x.made()[0]!.author.session], [[made[0]!.id], 'three']);
+  assert.deepEqual([commits, x.made()[0]!.author.by?.chat], [[made[0]!.id], 'three']);
 });
 
-test("an agent cannot name another's change, an operation's, one from before it connected, or what the history does not keep", async () => {
+test("an agent cannot name another's change, an operation's, or what the history does not keep", async () => {
   const x = open();
   x.write(A, 'by one');
   await nameChanges(x.p, agent('one'), [A]);
@@ -114,10 +115,6 @@ test("an agent cannot name another's change, an operation's, one from before it 
   // its own, said twice, is one change
   assert.deepEqual((await nameChanges(x.p, agent('one'), [A])).files, [A]);
   assert.deepEqual(x.log(), before);
-  x.write(A, 'yesterday');
-  history.checkpoint(x.p);
-  const since = new Date(Date.now() + 1000).toISOString();
-  assert.equal((await nameChanges(x.p, agent('two'), [A], { since })).refused.length, 1);
 });
 
 test('a version that does not parse keeps its mark whoever it is put to', async () => {

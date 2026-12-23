@@ -7,7 +7,7 @@ import type { Lint } from '../core/chat-rpc.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import { parseTsx } from './tsx-parse.ts';
-import { compileTsx, tsxBoxesAt, type TsxBox } from './tsx-compile.ts';
+import { tsxBoxesAt, type TsxBox } from './tsx-compile.ts';
 import { sourceFiles } from './engine-preview.ts';
 
 type Finding = Lint['issues'][number];
@@ -230,17 +230,6 @@ export function affectedCompositions(dir: string, changed: string[]) {
     .filter(
       (rel) => changed.includes(RULE_FILE) || changed.includes(rel) || Object.keys(sourceFiles(path.join(dir, rel)).files).some((file) => paths.has(file)),
     );
-}
-
-/** What the compiler refuses in the composition written at `rel` (compositions/<name>.tsx), as lines an agent acts on;
- * nothing for any other file, or one removed. */
-export async function compileErrors(dir: string, rel: string): Promise<string> {
-  if (!/^compositions\/[^/]+\.tsx$/.test(rel) || !fs.existsSync(path.join(dir, rel))) return '';
-  const errors = (await compileTsx(dir, rel)).diagnostics.filter((d) => d.severity === 'error');
-  if (!errors.length) return '';
-  const lines = errors.slice(0, 5).map((d) => `- line ${d.line}, column ${d.column}: ${d.message}${d.expected ? ` (write: ${d.expected})` : ''}`);
-  const more = errors.length > 5 ? `\n- and ${errors.length - 5} more` : '';
-  return `${rel} was written but does not compile; fix:\n${lines.join('\n')}${more}`;
 }
 
 export async function changedRules(dir: string, changed: string[], before?: string) {

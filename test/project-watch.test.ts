@@ -245,7 +245,7 @@ test('a project with no history starts one, so the first change without MOGA has
   assert.equal(history.commits(new Project(dir)).at(-1)!.op, 'start');
 });
 
-test('an outside agent connected is named beside a change nobody said is theirs, never as its author', async (t) => {
+test('an outside agent connected is listed beside a change made outside, never as its author', async (t) => {
   const x = await open(t);
   const file = path.join(x.dir, 'out', 'presence', 'mcp-s1.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -256,9 +256,10 @@ test('an outside agent connected is named beside a change nobody said is theirs,
   await x.look(SETTLE_MS);
   const last = x.commits().at(-1)!;
   assert.deepEqual([last.op, last.author, last.beside], ['outside', { kind: 'person' }, [{ session: 's1', client: 'codex' }]]);
-  // it says so: the same version, now its own
-  await nameChanges(x.p, { kind: 'agent', surface: 'mcp', session: 's1' }, [SHOT]);
-  assert.deepEqual([x.commits().at(-1)!.id, x.commits().at(-1)!.author.session, x.commits().at(-1)!.beside], [last.id, 's1', undefined]);
+  // a chat's agent was seen to write it: the same version, now its own
+  const by = { chat: 'c1', message: 'm1' };
+  await nameChanges(x.p, { kind: 'agent', surface: 'mcp', by }, [SHOT]);
+  assert.deepEqual([x.commits().at(-1)!.id, x.commits().at(-1)!.author.by, x.commits().at(-1)!.beside], [last.id, by, undefined]);
 });
 
 test('a project whose folder goes away loses no file in its history', async (t) => {

@@ -3,10 +3,12 @@
 (* A project file changed without MOGA, and what the shared `moga serve`   *)
 (* makes of it (docs/decisions/shared-serve.md#watch). One file. Two       *)
 (* agents write it with their own tools, each write in two steps (begun,   *)
-(* then settled); an operation changes it through the serve. The system    *)
-(* may tell the serve of a write or not. The serve can die and start       *)
-(* again. A settled content parses or does not: a tool that stopped half   *)
-(* way and an agent that wrote a file wrong both leave one that does not.  *)
+(* then settled): one of a Studio chat, whose tool calls MOGA sees, and    *)
+(* one outside, of which it sees only the file. An operation changes the   *)
+(* file through the serve. The system may tell the serve of a write or     *)
+(* not. The serve can die and start again. A settled content parses or     *)
+(* does not: a tool that stopped half way and an agent that wrote a file   *)
+(* wrong both leave one that does not.                                     *)
 (* A `.git/index.lock` may lie in the project from the start and never go: *)
 (* git died and left it.                                                   *)
 (* Built in ops/project-watch.ts; naming a writer in ops/history-names.ts, *)
@@ -21,8 +23,9 @@
 (*  2. What is shown or sent is in the history (Recorded), and it parses   *)
 (*     (Sound): a settled content that does not parse is a version in the  *)
 (*     history and nothing else.                                           *)
-(*  3. A content is recorded under the agent that made it or as made       *)
-(*     outside, never under another (Honest).                              *)
+(*  3. A content is recorded under the chat's agent if it made it, or as   *)
+(*     made outside: never under another, and never under the agent        *)
+(*     outside, whatever is guessed of it (Honest).                        *)
 (*  4. An operation never replaces a settled content the history does not  *)
 (*     have (NoSilentOverwrite).                                           *)
 (*  5. Left alone, the settled content on disk is recorded, and shown and  *)
@@ -44,7 +47,7 @@
 (*  Parses    the preview and the room are given only what parses          *)
 (*  LockBound a git lock holds a taking back for one look, not for ever    *)
 (*  OneSource the preview and the room are given what was recorded         *)
-(*  NoGuess   an unnamed writer is recorded as outside                     *)
+(*  NoGuess   a writer nobody saw is recorded as outside                   *)
 (*  Compare   an operation writes only over the content it read            *)
 (*                                                                         *)
 (* Left out: time (settling is one bit, and the seconds a git lock may     *)
@@ -58,7 +61,8 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS Writes, Crashes, Poll, StartLook, Settled, KeepBroken, Parses, LockBound,
           OneSource, NoGuess, Compare
 
-W == {"x", "y"}
+\* a Studio chat's agent, and one outside MOGA
+W == {"chat", "agent"}
 Vals == 0..Writes
 None == Writes + 1
 
@@ -127,18 +131,20 @@ End(w) ==
   /\ heard' \in {heard, alive}
   /\ UNCHANGED <<n, named, hist, stamp, alive, preview, room, base, lost, crashed, lock, waited>>
 
-(* The agent says which content it wrote: it is named. *)
-Name(w) ==
-  /\ disk.by = w
+(* The chat's turn saw its agent's tool write the file: the content is     *)
+(* named. Nobody can name what the agent outside wrote.                    *)
+Name ==
+  /\ disk.by = "chat"
   /\ disk.settled
   /\ disk.v \notin Had
   /\ named' = named \cup {disk.v}
   /\ UNCHANGED <<disk, n, truth, ok, hist, stamp, alive, heard, preview, room, base, lost, crashed, lock, waited>>
 
 (* The serve looks at the file: because it heard, or because it is time.  *)
-(* A content that is new and settled is recorded, under its agent if       *)
-(* named, whether or not it parses. While a git lock lies there the taking *)
-(* is put off, once: the look after it takes what is settled, lock or not. *)
+(* A content that is new and settled is recorded, under the chat's agent   *)
+(* if named, whether or not it parses. While a git lock lies there the     *)
+(* taking is put off, once: the look after it takes what is settled, lock  *)
+(* or not.                                                                 *)
 Look ==
   /\ alive
   /\ heard \/ Poll
@@ -229,8 +235,8 @@ Start ==
   /\ UNCHANGED <<disk, n, truth, ok, named, hist, heard, preview, room, base, lost, crashed, lock, waited>>
 
 Next ==
-  \/ \E w \in W : Begin(w) \/ End(w) \/ Name(w)
-  \/ Look \/ Show \/ Send \/ OpRead \/ OpWrite \/ Crash \/ Start
+  \/ \E w \in W : Begin(w) \/ End(w)
+  \/ Name \/ Look \/ Show \/ Send \/ OpRead \/ OpWrite \/ Crash \/ Start
 
 Fair == WF_vars(Look) /\ WF_vars(Show) /\ WF_vars(Send) /\ WF_vars(Start) /\ WF_vars(OpWrite)
 
@@ -244,7 +250,7 @@ Recorded == preview \in Had /\ room \in Had
 
 Sound == preview \in ok /\ room \in ok
 
-Honest == \A r \in hist : r.by \in {truth[r.v], "outside"}
+Honest == \A r \in hist : r.by \in {truth[r.v], "outside"} \ {"agent"}
 
 NoSilentOverwrite == lost = {}
 

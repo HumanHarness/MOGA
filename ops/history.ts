@@ -527,8 +527,8 @@ function putBack(
   }
 }
 
-/** Files changed since the last commit without an operation, by nobody known: an editor, git, or an agent that has not
- * said they are its own (nameChanges). */
+/** Files changed since the last commit without an operation, by nobody known: an editor, git, or an agent outside MOGA
+ * using its own file tools. What a chat's agent was seen to write is put to its name (nameChanges). */
 export const OUTSIDE = { author: { kind: 'person' as const }, op: 'outside', message: '在 MOGA 之外改的' };
 
 /** What undo would take back and redo put back now. Files changed since the last commit without an operation (by

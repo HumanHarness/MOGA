@@ -51,7 +51,6 @@ export async function kikoCamera(ctx: Context, mode: 'external' | 'design' | 'co
     else {
       const file = path.join(dir, 'compositions', composition + '.tsx');
       fs.writeFileSync(file, orbit(fs.readFileSync(file, 'utf8')));
-      assert.ok(JSON.parse(await call('wrote', { files: [file] })).commit);
       const result = JSON.parse(await call('lint', { composition }));
       assert.ok(!result.tree && !result.text);
     }
