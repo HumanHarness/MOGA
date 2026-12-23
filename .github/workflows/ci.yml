@@ -436,6 +436,55 @@ jobs:
       # dev dependencies once and can reuse the release objects for the test run.
       - run: cargo build --release --features cef --bins --test outside_cef --manifest-path engine/Cargo.toml
       - run: cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
+  # moga-native, the Studio's own Rust: its types as NSH checks them, and its native stage's tests. Each is on a runner
+  # of its own beside ui-perf, which they held up by six minutes when the three ran one after another.
+  studio-native:
+    needs: [changes, format-wasm]
+    if: ${{ !cancelled() && needs.changes.outputs.ui != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45 # the first run of an NSH revision builds its CLI (scripts/setup-nsh.ts); later runs restore it
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [check, stage]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - uses: ./.github/actions/format-wasm
+      - run: pnpm install --frozen-lockfile
+      - run: rustup show active-toolchain || rustup toolchain install
+      # its dependencies, built once per lockfile. A PR reads what the branch it merges into saved, and saves none itself
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: studio/ext/moga-native
+          key: ${{ matrix.part }}
+          save-if: ${{ github.event_name == 'push' }}
+      # its font and sound crates need fontconfig and ALSA (Wayland is opened at run time); some stage tests draw, on lavapipe
+      - run: sh scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers
+      # moga-native's lockfile names every crate it builds (engine/ adds them too): checked before nsh check, which
+      # builds without --locked and writes the missing ones in
+      - if: matrix.part == 'check'
+        run: cargo metadata --locked --format-version 1 --manifest-path studio/ext/moga-native/Cargo.toml > /dev/null
+      # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
+      - if: matrix.part == 'check'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/moga-nsh
+          key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      - if: matrix.part == 'check'
+        run: node scripts/setup-nsh.ts
+      # the Studio's types as NSH checks them (TypeScript 7, with its generated declarations): the root tsc does not
+      # see the Studio's code. It checks moga-native too
+      - name: nsh check (Studio)
+        if: matrix.part == 'check'
+        working-directory: studio
+        run: nsh check
+      - name: Test native stage playback, cleanup and memory given back
+        if: matrix.part == 'stage'
+        run: |
+          cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib stage:: -- --test-threads=1
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
     needs: [changes, format-wasm]
@@ -455,22 +504,6 @@ jobs:
           path: ~/.cache/moga-nsh
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
       - run: node scripts/setup-nsh.ts
-      # moga-native's lockfile names every crate it builds (engine/ adds them too): checked before nsh check, which
-      # builds without --locked and writes the missing ones in, so the --locked test below would pass on a stale file
-      - run: cargo metadata --locked --format-version 1 --manifest-path studio/ext/moga-native/Cargo.toml > /dev/null
-      # the Studio's types as NSH checks them (TypeScript 7, with its generated declarations): the root tsc does not
-      # see the Studio's code
-      - name: nsh check (Studio)
-        working-directory: studio
-        # it checks moga-native too, whose font and sound crates need fontconfig and ALSA (Wayland is opened at run time)
-        run: |
-          sh ../scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers
-          nsh check
-      # some of them draw, on lavapipe; it goes after them, so that the browser below draws as it did without it
-      - name: Test native stage playback, cleanup and memory given back
-        run: |
-          cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib stage:: -- --test-threads=1
-          sudo rm /usr/share/vulkan/icd.d/lvp_icd*.json
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
