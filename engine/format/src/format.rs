@@ -589,8 +589,30 @@ pub struct Node {
     pub motion_path: Option<Arc<Node>>,
     /// the picture it is seen through (`matte`), from when it is found until it is laid under it (`matte::laid`)
     pub(crate) matte: Option<Arc<Node>>,
+    /// an instance inside a component that gives on words the component is given itself: filled in once they are known
+    given: Option<Arc<Given>>,
     /// its outline, kept when nothing under it moves (see `still`)
     pub memo: Memo,
+}
+
+/// A component placed inside another with a text or list parameter of that one: what it holds, as its own file writes
+/// it, and what it is given, in the terms of the component around it. What reads a word (a condition, a list drawn item
+/// by item) is worked out when it is filled in, so it waits for the word.
+#[derive(Debug)]
+struct Given {
+    body: Arc<Vec<Node>>,
+    nums: Vec<Expr>,
+    texts: Vec<TextArg>,
+}
+
+impl Given {
+    /// None when every word is known: what it holds is as it will be.
+    fn waiting(body: Arc<Vec<Node>>, nums: Vec<Expr>, texts: Vec<TextArg>) -> Option<Arc<Given>> {
+        texts
+            .iter()
+            .any(|a| matches!(a.track, Some(Param::Arg(_))))
+            .then(|| Arc::new(Given { body, nums, texts }))
+    }
 }
 
 mod box_shadow;
@@ -1599,6 +1621,7 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         parent: None,
         motion_path: None,
         matte: None,
+        given: None,
         effect_pass: false,
         effect_picture: false,
         whole: false,
@@ -2526,7 +2549,7 @@ fn numbers_in(s: &str) -> impl Iterator<Item = f64> + '_ {
 }
 
 /// Retain time-varying nonnumeric arguments until they reach the node that samples them.
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default)]
 struct TextArg {
     base: String,
     track: Option<Param>,
@@ -6673,6 +6696,7 @@ impl Compiler<'_, '_> {
             parent: None,
             motion_path: None,
             matte: None,
+            given: None,
             effect_pass: false,
             effect_picture: false,
             whole: false,
@@ -6842,6 +6866,7 @@ impl Compiler<'_, '_> {
             parent: None,
             motion_path: None,
             matte: None,
+            given: None,
             effect_pass: false,
             effect_picture: false,
             whole: false,
@@ -7295,6 +7320,7 @@ impl Compiler<'_, '_> {
             parent: None,
             motion_path: None,
             matte: None,
+            given: None,
             effect_pass: false,
             effect_picture: false,
             whole: tag == "Layer",
@@ -7872,6 +7898,7 @@ impl Compiler<'_, '_> {
         }
         Some(Node {
             children: Node::filled_all(&c.body, &id, &nums, &texts),
+            given: Given::waiting(Arc::new(c.body.clone()), nums, texts),
             id,
             kind: Kind::Group,
             props: own,
@@ -12888,6 +12915,7 @@ impl Comp {
                 parent: None,
                 motion_path: None,
                 matte: None,
+                given: None,
                 effect_pass: false,
                 effect_picture: false,
                 whole: false,
@@ -12923,6 +12951,7 @@ impl Comp {
                 parent: None,
                 motion_path: None,
                 matte: None,
+                given: None,
                 effect_pass: false,
                 effect_picture: false,
                 whole: false,
@@ -12939,22 +12968,48 @@ impl Comp {
 impl Node {
     /// This element in an instance: its id under the instance's, each parameter it names given the instance's value.
     fn filled(&self, prefix: &str, nums: &[Expr], texts: &[TextArg]) -> Node {
+        let id = format!("{prefix}/{}", self.id);
+        let (children, given) = match &self.given {
+            None => (Node::filled_all(&self.children, prefix, nums, texts), None),
+            // an instance that waited for a word: made again from its own file, with what it is given filled in
+            Some(g) => {
+                let own: Vec<Expr> = g.nums.iter().map(|e| e.fill(nums, texts, prefix)).collect();
+                let words: Vec<TextArg> = g
+                    .texts
+                    .iter()
+                    .map(|a| match &a.track {
+                        Some(Param::Arg(i)) => texts.get(*i).cloned().unwrap_or_default(),
+                        track => TextArg {
+                            base: a.base.clone(),
+                            track: track
+                                .as_ref()
+                                .map(|p| self.filled_param("", p, prefix, nums, texts)),
+                        },
+                    })
+                    .collect();
+                (
+                    Node::filled_all(&g.body, &id, &own, &words),
+                    Given::waiting(g.body.clone(), own, words),
+                )
+            }
+        };
         Node {
             parent: None,
             motion_path: None,
             matte: None,
+            given,
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
             whole: self.whole,
             memo: Memo::default(),
-            id: format!("{prefix}/{}", self.id),
+            id,
             kind: self.kind,
             props: self
                 .props
                 .iter()
                 .map(|(k, v)| (*k, self.filled_param(k, v, prefix, nums, texts)))
                 .collect(),
-            children: Node::filled_all(&self.children, prefix, nums, texts),
+            children,
         }
     }
 
@@ -13095,6 +13150,17 @@ impl Node {
             parent: None,
             motion_path: None,
             matte: None,
+            given: self.given.as_ref().map(|g| {
+                Arc::new(Given {
+                    body: g.body.clone(),
+                    nums: g
+                        .nums
+                        .iter()
+                        .map(|e| e.copy_ids(&|id| own.contains(id), n))
+                        .collect(),
+                    texts: g.texts.clone(),
+                })
+            }),
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
             whole: self.whole,
@@ -22365,6 +22431,119 @@ export default (
             comp.frame(1.0).items[0],
             Item::Video { still: 20, .. }
         ));
+    }
+
+    /// Words a component gives on to one inside it reach what that one works out from them: a condition, a colour
+    /// picked by it, each item of a list, a word of the list by its place, and through a third component as well. What
+    /// is drawn is what is drawn when they are given it directly.
+    #[test]
+    fn words_given_through_components_are_read_where_they_end() {
+        const PARAMS: &str = r##"export const params = {
+  look: { type: 'string', default: 'plain' },
+  words: { type: 'list', default: ['none'] },
+  n: { type: 'number', default: 1 },
+};
+"##;
+        let leaf = format!(
+            r##"{PARAMS}export default () => (
+  <Group id="leaf">
+    <Rect id="pill" when={{look === 'pill'}} w={{11}} h={{n}} fill={{look === 'pill' ? '#ff0000' : '#00ff00'}} />
+    <Rect id="plain" when={{look === 'plain'}} w={{22}} h={{n}} fill="#fff" />
+    <Rect id="count" w={{words.length * 10}} h={{sum(words, (w, j) => (w === 'two' ? 3 : 5))}} fill="#fff" />
+    {{words.map((word, i) => (
+      <Text id="word" text={{word}} when={{word === 'two' || look === 'pill'}} y={{i * 20}} size={{20}} />
+    ))}}
+  </Group>
+);"##
+        );
+        let through = |tag: &str, from: &str, on: &str| {
+            format!(
+                r##"import {tag} from './{from}.tsx';
+{PARAMS}export default () => (
+  <Group id="{from}-in">
+    {{words.map((w, i) => (
+      <{tag} id="each" look={{look}} words={{words}} n={{n + i}} y={{i * 100}} />
+    ))}}
+    <{tag} id="one" {on} />
+  </Group>
+);"##
+            )
+        };
+        let mid = through("Leaf", "leaf", "look={look} words={words} n={n * 2}");
+        let far = through("Mid", "mid", "look={look} words={words} n={n * 2}");
+        let film = |tag: &str, from: &str, more: &str| {
+            format!(
+                r##"import {tag} from './{from}.tsx';
+export default (<Composition id="f" width={{100}} height={{100}} fps={{30}} duration={{1}}>{more}</Composition>);"##
+            )
+        };
+        let boxes = |main: String| {
+            let out = compile_files("main.tsx", &|p| match p {
+                "main.tsx" => Some(main.clone()),
+                "leaf.tsx" => Some(leaf.clone()),
+                "mid.tsx" => Some(mid.clone()),
+                "far.tsx" => Some(far.clone()),
+                _ => None,
+            });
+            let c = out.comp.unwrap_or_else(|| panic!("{:#?}", out.diagnostics));
+            // what is drawn, each with how far down the groups around it put it
+            let (mut down, mut seen) = (vec![0.0], vec![]);
+            for item in c.frame(0.0).items {
+                match item {
+                    Item::Push { matrix, .. } => down.push(down[down.len() - 1] + matrix[5]),
+                    Item::Pop => {
+                        down.pop();
+                    }
+                    item => seen.push(format!("{} {item:?}", down[down.len() - 1])),
+                }
+            }
+            seen.sort();
+            assert!(seen.len() > 3, "{seen:?}");
+            seen
+        };
+        for (look, words) in [
+            ("pill", "['one', 'two', 'three']"),
+            ("plain", "['two', 'four']"),
+        ] {
+            let leaf_of = |id: &str, n: &str, y: &str| {
+                format!(
+                    r##"<Leaf id="{id}" look="{look}" words={{{words}}} n={{{n}}} y={{{y}}} />"##
+                )
+            };
+            let count = words.matches(',').count() + 1;
+            let mid_of = |at: usize, n: usize, y: usize| -> String {
+                (0..count)
+                    .map(|i| {
+                        leaf_of(
+                            &format!("a{at}-{i}"),
+                            &format!("{}", n + i),
+                            &format!("{}", y + i * 100),
+                        )
+                    })
+                    .chain([leaf_of(
+                        &format!("b{at}"),
+                        &format!("{}", n * 2),
+                        &format!("{y}"),
+                    )])
+                    .collect()
+            };
+            let direct = boxes(film("Leaf", "leaf", &mid_of(0, 5, 0)));
+            let given = format!(r##"look="{look}" words={{{words}}} n={{5}}"##);
+            assert_eq!(
+                boxes(film("Mid", "mid", &format!(r##"<Mid id="m" {given} />"##))),
+                direct,
+                "{look} through one"
+            );
+            let direct: String = (0..count)
+                .map(|i| mid_of(i, 5 + i, i * 100))
+                .chain([mid_of(99, 10, 0)])
+                .collect();
+            assert_eq!(
+                boxes(film("Far", "far", &format!(r##"<Far id="m" {given} />"##))),
+                boxes(film("Leaf", "leaf", &direct)),
+                "{look} through two"
+            );
+        }
     }
 
     #[test]
