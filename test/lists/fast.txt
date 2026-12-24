@@ -54,6 +54,7 @@ test/chat-turn-rpc.test.ts
 test/chat.test.ts
 test/check-scope.test.ts
 test/ci-apt.test.ts
+test/ci-base.test.ts
 test/clip-stills.test.ts
 test/cloud-cover.test.ts
 test/cloud-fetch.test.ts
