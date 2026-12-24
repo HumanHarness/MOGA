@@ -583,7 +583,7 @@ export class Renderer extends JobRunner {
         const frames = [...new Set(Array.from({ length: n }, (_, k) => o.range.fromFrame + Math.round(((o.range.frames - 1) * k) / Math.max(1, n - 1))))];
         const files = yield* this.stillsE(target, frames, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
         out.strip = yield* Effect.tryPromise({
-          try: () => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(n, 6)),
+          try: (signal) => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(n, 6), signal),
           catch: (e) => new RenderError({ message: String(e) }),
         });
       }
