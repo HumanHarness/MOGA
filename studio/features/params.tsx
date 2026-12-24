@@ -16,6 +16,7 @@ import type { RpcInput } from '../../core/operation-rpc.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { valueFocus } from './adjusted';
+import { aloneIds } from './alone';
 import { tsxParamAt } from './tsx-sample';
 import { colorOf, tokenList } from './choices';
 import { tokenMap } from './curve-maths';
@@ -25,7 +26,7 @@ import { paramLooks, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 import { editTsx } from './tsx-open';
-import { attributes, editParamKeys, tsxParams, type KeyAsk } from './tsx-keys';
+import { attributes, editParamKeys, paramsWithin, tsxParams, type KeyAsk } from './tsx-keys';
 import { soundKinds } from './sound-menu';
 
 import type { Params, Param, Stop } from '../param-data';
@@ -137,7 +138,11 @@ export const params = scopedComputed<Params | null>(() => {
  * `params` reads it, which keeps it until the tree changes. */
 const tsxFront = (): Params | null => {
   const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
-  return o ? tsxParams(o.path, o.tree, true, attrLabel, soundKinds()) : null;
+  if (!o) return null;
+  const all = tsxParams(o.path, o.tree, true, attrLabel, soundKinds());
+  // one element looked at alone: its values and those of what it holds
+  const own = aloneIds();
+  return own ? paramsWithin(all, own) : all;
 };
 
 /** What the keyframe row's values belong to and its changes are made on: the element in front (valueFocus), or a

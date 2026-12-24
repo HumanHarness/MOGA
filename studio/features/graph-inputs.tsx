@@ -12,7 +12,7 @@ import { findElement } from '../../core/tsx-attr.ts';
 import { layerGraph } from './graph-model';
 import { editTsx, tsxOpen, tsxState } from './tsx-open';
 import { pickTsx } from './tsx-picked';
-import { reveal, revealAttribute } from './tsx-nodes';
+import { reveal, revealAttribute } from './tsx-opened';
 import { byName, focusParam, params, shown } from './params';
 import { mappedValue, readMap } from '../../core/tsx-mapping.ts';
 import { mappingInputValue } from './mapping-value';

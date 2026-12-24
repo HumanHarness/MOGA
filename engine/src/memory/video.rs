@@ -59,7 +59,8 @@ const REGAIN: u64 = 16 << 20;
 fn fit(ledger: &Ledger, figure: Option<Figure>) {
     let textures = &ledger.textures;
     let before = textures.most();
-    let gone = textures.gone.swap(0, Ordering::Relaxed);
+    let all = textures.gone.load(Ordering::Relaxed);
+    let gone = all - textures.looked.swap(all, Ordering::Relaxed);
     let held = ledger.textures();
     let allowed = match figure {
         None => u64::MAX,

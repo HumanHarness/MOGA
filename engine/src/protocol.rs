@@ -17,7 +17,8 @@
 //!   { op: "sounds" }                           → { sounds: [Sound, …] }: what the loaded
 //!                                              composition plays, on the film's clock (moga_format::sounds), as
 //!                                              `mix` takes it; null when none is loaded
-//!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
+//!   { op: "shown", solo: [id], hidden: [id], heard?: [id] } → {}: what later frames draw, as the Studio's solo and
+//!                                              hide ask, and the elements alone in `sounds` (none: all of them)
 //!   { op: "draw", at, scale?, still? }         → { items, glyphs }: drawn and shown on the host's surface; with `scale`
 //!                                              (under 1), drawn at that share of its pixels (a preview's resolution);
 //!                                              with `still`, without motion blur
@@ -267,6 +268,8 @@ pub enum Request {
         solo: Vec<String>,
         #[serde(default)]
         hidden: Vec<String>,
+        #[serde(default)]
+        heard: Vec<String>,
     },
     Draw {
         #[serde(default)]
@@ -508,6 +511,8 @@ pub struct Session {
     tuned: Option<Vec<format::Tuned>>,
     solo: Vec<String>,
     hidden: Vec<String>,
+    /// the elements alone heard, with what they hold (none: the whole film's sound)
+    heard: Vec<String>,
     /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
     sounds: HashMap<String, Vec<f32>>,
     /// the spans of the last load's source an editor can set in place (`editable`): asked for by prop rather than
@@ -624,6 +629,31 @@ impl Session {
         ))
     }
 
+    /// What the composition loaded plays: all of it, or only the elements `shown` named to be heard.
+    pub fn sound_track(&self) -> Option<moga_format::sounds::Track> {
+        let heard: Vec<&str> = self.heard.iter().map(String::as_str).collect();
+        Some(moga_format::sounds::track_of(self.comp.as_ref()?, &heard))
+    }
+
+    /// [`sound_track`](Self::sound_track) when only some elements are heard; None for the whole film's.
+    pub fn heard_track(&self) -> Option<moga_format::sounds::Track> {
+        (!self.heard.is_empty())
+            .then(|| self.sound_track())
+            .flatten()
+    }
+
+    /// Shows and plays what `other` was last asked to (`shown`).
+    pub fn look_as(&mut self, other: &Session) {
+        self.solo = other.solo.clone();
+        self.hidden = other.hidden.clone();
+        self.heard = other.heard.clone();
+    }
+
+    /// The elements alone heard; none: the whole film's sound.
+    pub fn heard(&self) -> &[String] {
+        &self.heard
+    }
+
     pub fn new(device_fonts: bool) -> Self {
         let mut painter = Painter::new(device_fonts);
         // pictures and clips: natively opened from the working folder; on the web asked of the host (`wants`)
@@ -635,6 +665,7 @@ impl Session {
             tuned: None,
             solo: vec![],
             hidden: vec![],
+            heard: vec![],
             sounds: HashMap::new(),
             editable: vec![],
             view: None,
@@ -742,14 +773,18 @@ impl Session {
                 }),
                 None => Value::Null,
             },
-            Request::Sounds => match &self.comp {
-                Some(c) => serde_json::to_value(moga_format::sounds::track(c))
-                    .map_err(|e| e.to_string())?,
+            Request::Sounds => match self.sound_track() {
+                Some(track) => serde_json::to_value(track).map_err(|e| e.to_string())?,
                 None => Value::Null,
             },
-            Request::Shown { solo, hidden } => {
+            Request::Shown {
+                solo,
+                hidden,
+                heard,
+            } => {
                 self.solo = solo;
                 self.hidden = hidden;
+                self.heard = heard;
                 json!({})
             }
             Request::Draw {

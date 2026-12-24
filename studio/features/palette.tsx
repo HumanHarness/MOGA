@@ -32,7 +32,7 @@ import { countOf } from './assets-filters';
 import { openElement } from './open-element';
 import { feedbackOptions } from './chat-mentions';
 import { EffectTargets } from './palette-effect-targets';
-import { reveal } from './tsx-nodes';
+import { reveal } from './tsx-opened';
 import {
   applyEffect,
   effectCatchAll,

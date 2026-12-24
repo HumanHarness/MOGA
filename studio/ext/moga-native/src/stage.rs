@@ -1292,6 +1292,16 @@ impl Stage {
         }
     }
 
+    /// [`play_sounds`](Self::play_sounds) of a track as the engine places it.
+    fn play_track(&mut self, track: &moga_gpu::sounds::Track) {
+        let sounds: Vec<_> = track
+            .sounds
+            .iter()
+            .map(moga_gpu::mix::Sound::from)
+            .collect();
+        self.play_sounds(&sounds, &track.master);
+    }
+
     /// Gets the frame at rest ready while its renderer is being made ([`Ahead`]), in a view of `view` pixels.
     fn get_ready(&mut self, view: (u32, u32), events: &mut Vec<(&'static str, JsonValue)>) {
         if self.playback.playing() || self.shown.is_none() {
@@ -1421,7 +1431,15 @@ impl Stage {
                     let master = std::mem::take(&mut compiled.master);
                     match compiled.open(self.real_time) {
                         Ok(mut loaded) => {
-                            self.play_sounds(&sounds, &master);
+                            // what the Studio last asked to be shown and heard holds for the next source too: an
+                            // edit written while one element is looked at alone leaves it alone
+                            if let Some(before) = &self.shown {
+                                loaded.session.look_as(&before.session);
+                            }
+                            match loaded.session.heard_track() {
+                                Some(track) => self.play_track(&track),
+                                None => self.play_sounds(&sounds, &master),
+                            }
                             // a load that carried values tuned is compiled with them (hash 0)
                             self.compiled_tuned = hash == 0;
                             // values tuned here since the load was asked: set again in what it drew, which a tune
@@ -1618,6 +1636,7 @@ impl Stage {
             return;
         };
         let mut shown_asked = false;
+        let heard = shown.session.heard().to_vec();
         for (id, ask) in &self.asks {
             if *id <= self.answered {
                 continue;
@@ -1649,8 +1668,15 @@ impl Stage {
         // off) finds its places again. Only then: every draw answers, and boxes, hit and values asked while dragging
         // change nothing drawn, so hashing the composition for them took frame time from playing a heavy project.
         if shown_asked {
+            // one element looked at alone is heard alone; the same sounds asked again play on untouched
+            let track = (shown.session.heard() != heard)
+                .then(|| shown.session.sound_track())
+                .flatten();
             self.last = None;
             self.edited();
+            if let Some(track) = track {
+                self.play_track(&track);
+            }
         }
     }
 
@@ -1887,12 +1913,16 @@ impl GpuRenderer for Stage {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
         self.waker = Some(cx.waker());
         self.ticker = Some(Ticker::new(cx.waker()));
-        let (waker, device, shelf) = (cx.waker(), cx.device().clone(), self.shelf.clone());
-        let shed: Arc<moga_gpu::memory::device::Shed> = Arc::new(move || {
+        let (waker, shelf) = (cx.waker(), self.shelf.clone());
+        let (device, queue) = (cx.device().clone(), cx.queue().clone());
+        let shed: Arc<moga_gpu::memory::device::Shed> = Arc::new(move |landing| {
             // held by a draw, which is not waited for: asked again in a moment
             if shelf.try_lock().is_ok_and(|mut s| s.give_back()) {
                 // the Studio's strip of kept frames follows
                 waker.wake();
+            }
+            if let Some(landing) = landing {
+                queue.on_submitted_work_done(move || drop(landing));
             }
             // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. A
             // lost device answers an error: what is kept is still given back the next time
@@ -2999,6 +3029,83 @@ mod tests {
                 "seed {seed}: {told:?}"
             );
             assert!(stage.ahead.events.is_empty());
+        }
+    }
+
+    /// Elements shown and heard alone, everything again, and edits compiled, in any order (formal/look-alone): what the
+    /// Studio asked last holds in whatever source is drawn.
+    #[test]
+    fn look_alone_monkey() {
+        let compiled = |wide: u32| {
+            let film = format!(
+                r#"export default <Composition id="film" width={{40}} height={{40}} fps={{30}} duration={{8}}>
+                  <Rect id="box" w={{{wide}}} h={{4}} fill="red" />
+                  <Audio id="music" src="media/m.mp3" />
+                  <Group id="shot"><Rect id="in" w={{4}} h={{4}} fill="blue" /><Audio id="voice" src="media/v.mp3" /></Group>
+                </Composition>;"#
+            );
+            let body = json!({"entry":"film.tsx","files":{"film.tsx":film}});
+            Box::new(compile(&body.to_string()).unwrap().0)
+        };
+        let looks: [(&[&str], &[&str]); 5] = [
+            (&[], &["music", "voice"]),
+            (&["box"], &[]),
+            (&["music"], &["music"]),
+            (&["shot"], &["voice"]),
+            (&["voice"], &["voice"]),
+        ];
+        for seed in 1..=100u32 {
+            let mut random = seed.wrapping_mul(0x9e37_79b9) | 1;
+            let mut roll = |n: u32| {
+                random ^= random << 13;
+                random ^= random >> 17;
+                random ^= random << 5;
+                random % n
+            };
+            let ((asks_to, _asked), (send, answers)) = (channel(), channel());
+            let mut stage = Stage {
+                // no sound card is opened
+                mute: true,
+                loader: Some(Loader {
+                    asks: asks_to,
+                    answers,
+                }),
+                ..Stage::default()
+            };
+            let (mut load, mut asks, mut look, mut wide) = (0u64, vec![], 0, 4);
+            for _ in 0..roll(24) + 2 {
+                if load == 0 || roll(2) == 0 {
+                    load += 1;
+                    wide = 4 + roll(8);
+                    stage.set_prop("load", Some(&json!(format!("{load} film"))));
+                    send.send((load, Fetched::Compiled(load, compiled(wide))))
+                        .unwrap();
+                } else {
+                    look = roll(looks.len() as u32) as usize;
+                    let alone = looks[look].0;
+                    asks.push(json!({ "id": asks.len() + 1, "ask": { "op": "shown", "solo": alone, "heard": alone } }));
+                    stage.set_prop("asks", Some(&json!(asks)));
+                }
+                if roll(3) == 0 {
+                    continue;
+                }
+                let mut events = vec![];
+                stage.take_loaded(&mut events);
+                stage.answer(&mut events);
+                let session = &mut stage.shown.as_mut().unwrap().session;
+                let heard = session.sound_track().unwrap().sounds;
+                let heard: Vec<&str> = heard.iter().map(|s| s.id.as_str()).collect();
+                assert_eq!(heard, looks[look].1, "seed {seed}");
+                // drawn as a stage that opened this source and was then asked for this look alone draws it
+                let mut fresh = compiled(wide).open(None).unwrap().session;
+                let ask = json!({ "op": "shown", "solo": looks[look].0 });
+                let _ = fresh.answer(serde_json::from_value(ask).unwrap(), None);
+                assert_eq!(
+                    session.fingerprint().unwrap().identity(),
+                    fresh.fingerprint().unwrap().identity(),
+                    "seed {seed}"
+                );
+            }
         }
     }
 

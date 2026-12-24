@@ -90,8 +90,10 @@ pub struct Ledger {
 #[derive(Debug)]
 struct Textures {
     held: AtomicU64,
-    /// all that was let go since [`video::look`] last took it: some of it may be in use on the GPU yet
+    /// all that was ever let go: what went lately may be in use on the GPU yet
     gone: AtomicU64,
+    /// what `gone` was when [`video::look`] last read it
+    looked: AtomicU64,
     /// the most of them the system's figure leaves room for ([`video::look`])
     allowed: AtomicU64,
     /// the most of them after the device refused one ([`Ledger::refused`])
@@ -103,6 +105,7 @@ impl Default for Textures {
         Self {
             held: AtomicU64::new(0),
             gone: AtomicU64::new(0),
+            looked: AtomicU64::new(0),
             allowed: AtomicU64::new(u64::MAX),
             cap: AtomicU64::new(u64::MAX),
         }
@@ -246,6 +249,11 @@ impl Ledger {
         self.textures.held.load(Ordering::Relaxed)
     }
 
+    /// Bytes of textures let go since the ledger was made.
+    pub fn textures_gone(&self) -> u64 {
+        self.textures.gone.load(Ordering::Acquire)
+    }
+
     /// Whether more textures are held than the GPU leaves room for.
     pub fn textures_over(&self) -> bool {
         self.textures() > self.textures.most()
@@ -265,7 +273,7 @@ impl Ledger {
 
     /// Bytes held now.
     pub fn used(&self) -> u64 {
-        self.used.load(Ordering::Relaxed)
+        self.used.load(Ordering::Acquire)
     }
 
     /// The most bytes held at once since the ledger was made or [`Ledger::reset_peak`].
@@ -425,12 +433,13 @@ impl Drop for Charge {
             .uncovered
             .fetch_sub(self.uncovered, Ordering::Relaxed);
         self.ledger.by_class[self.class as usize].fetch_sub(self.bytes, Ordering::Relaxed);
-        self.ledger.used.fetch_sub(self.bytes, Ordering::Relaxed);
         if self.texture {
+            // said to have gone before it is no longer held, so no reader misses it in both
             let textures = &self.ledger.textures;
             textures.gone.fetch_add(self.bytes, Ordering::Relaxed);
             textures.held.fetch_sub(self.bytes, Ordering::Relaxed);
         }
+        self.ledger.used.fetch_sub(self.bytes, Ordering::Release);
         self.ledger.released();
     }
 }
