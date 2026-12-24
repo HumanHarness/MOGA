@@ -586,6 +586,19 @@ could not be read to say. Enter opens a caption in its composition at that momen
 that second. A subtitle file's line has no tab of its own: placed on a timeline (`add_captions`) its lines are found
 again as that composition's captions.
 
+**The index is kept in the web version too (#2437).** Search's inverted index (`ops/search-index.ts`, SQLite FTS5 with
+trigram tokens) runs the same queries everywhere: node:sqlite in memory on the desktop, SQLite's WebAssembly build
+(`@sqlite.org/sqlite-wasm`, 909 KB, loaded on the first search) in the web version, its databases in browser storage
+through the opfs-sahpool VFS (no cross-origin isolation needed). The tab no longer goes through every line on each
+search, and after a reload the index is there: what each key was indexed with is kept beside it, so only lines whose
+words changed are worked out again. That VFS holds its files open, so the tabs of one browser take turns: a tab that
+wants the index says so and takes a lock, and the tab that has it lets it go after its own search
+(`web/src/search-db.ts`; `formal/search-index` checks that no two tabs have the files at once, that no tab writes from an index another has changed since, and that a search ends unless its own tab is frozen). With the engine in the page, where that VFS cannot run, the index is in memory for the visit. The index is only a cache: a file that fails (storage full, damaged) is removed and that project's searches read an index in memory until the next visit builds it again, and the pool keeps the indexes of the 16 scopes (8 projects) used last, so a deleted or long-unopened project's index does not stay.
+In Chromium on 4 cores, 120,000 lines: building the index 9.9 s (pinyin forms most of it, as on the desktop), loading
+SQLite 0.1 to 0.3 s, the first search after a reload 0.3 to 0.45 s (12,000 lines: 0.07 s) where it was a whole build before, a
+search after that 60 to 125 ms, of which the query is about 2 ms and the rest telling which of the 120,000 lines changed;
+a changed source of 200 lines 0.19 s. That comparison is what still keeps a search over 50 ms at 120,000 lines.
+
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
 cores in native sherpa-onnx, ahead of Whisper small on all three and of Whisper turbo on Chinese at a tenth of its cost (#1860). Nothing
