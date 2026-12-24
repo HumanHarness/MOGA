@@ -1680,9 +1680,16 @@ impl Stage {
     }
 
     /// Opening clips, making the renderer and drawing the first image are startup
-    /// work. Start sound and picture together when that image can first be shown.
+    /// work. Start sound and picture together when that image can first be shown: at a refresh, as every later picture
+    /// is. Started at the instant the image was ready, a film's frames began anywhere within a refresh for the whole
+    /// play, and where they began near its middle, predictions a little off showed some a refresh early or late.
     fn start_ready(&mut self, shown_at: Instant, clock: Duration, ready: Instant) -> Instant {
-        let at = shown_at.max(ready);
+        let late = ready.saturating_duration_since(shown_at);
+        let at = shown_at
+            + match late.as_nanos().div_ceil(self.refresh.as_nanos().max(1)) {
+                _ if self.refresh.is_zero() => late,
+                refreshes => self.refresh * refreshes as u32,
+            };
         self.last_target = Some(at);
         self.playback.follow(clock + (at - shown_at), self.heard);
         self.tell_speaker(self.heard, at);
@@ -3530,8 +3537,9 @@ mod tests {
         }
     }
 
-    /// The film frames shown at `refreshes` predicted refreshes `period` apart, each off by up to `off` either way;
-    /// with `wakes`, the stage is also drawn now and then between two of them, with no prediction.
+    /// The film frames shown at `refreshes` predicted refreshes `period` apart, each off by up to `off` either way,
+    /// from the one the film starts at: the first picture takes up to four of them to draw. With `wakes`, the stage is
+    /// also drawn now and then between two of them, with no prediction.
     fn frames_shown(
         (fps, period, off): (u32, Duration, Duration),
         (tracks, wakes): (bool, bool),
@@ -3553,8 +3561,9 @@ mod tests {
         stage.refresh = period;
         stage.set_prop("playing", Some(&json!(true)));
         let origin = Instant::now();
-        let start = origin + Duration::from_millis(50);
+        let mut start = origin + Duration::from_millis(50);
         let mut events = vec![];
+        let took = period.mul_f64(random(4001) as f64 / 1000.0);
         (0..refreshes)
             .map(|n| {
                 if wakes && n > 0 && random(4) == 0 {
@@ -3569,6 +3578,12 @@ mod tests {
                 let (_, clock) = stage.display_time(origin, Duration::ZERO, Some(shown), origin);
                 let film = image_frame(stage.now(clock, &mut events), fps as f64, None);
                 stage.last = Some((film, Sizes::whole((40, 40)), None, None));
+                if n == 0 {
+                    // the display goes on meanwhile: the refreshes counted start where the film does
+                    let at = stage.start_ready(shown, clock, shown + took);
+                    start +=
+                        period * ((at - shown).as_secs_f64() / period.as_secs_f64()).round() as u32;
+                }
                 film
             })
             .collect()
