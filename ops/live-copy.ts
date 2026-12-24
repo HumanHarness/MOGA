@@ -438,8 +438,8 @@ export class LiveSync {
       this.link = move(this.link, refusedOf(this.link));
       this.error = m.error;
       this.code = roomErrorCode(m);
-      // a member let go may be added back, and nothing tells this copy: it asks again, less and less often
-      if (m.code === 'access') this.session?.rejoining.refused(this.session.socket);
+      // what it was turned away for may pass, and nothing tells this copy: it asks again, less and less often
+      this.session?.rejoining.again(this.code, this.session.socket);
       this.session?.detach(true);
       this.emit();
       return;

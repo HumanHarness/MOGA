@@ -119,11 +119,38 @@ test('a copied layer survives deletion and a stale cut or split leaves a changed
   assert.deepEqual(root().children.at(-1)!.children, before.children);
 });
 
-test('a locked layer cannot be split or cut as part of a selection', async () => {
+test('a locked layer cannot be moved, trimmed, slipped, split, deleted or cut as part of a selection (#1844)', async () => {
   const { run, root, dir } = project();
-  fs.writeFileSync(path.join(dir, 'compositions/film.tsx'), SOURCE.replace('id="card"', 'id="card" locked={true}'));
+  fs.writeFileSync(
+    path.join(dir, 'compositions/film.tsx'),
+    SOURCE.replace('id="card"', 'id="card" locked={true}').replace('id="clip"', 'id="clip" locked={true}'),
+  );
   const before = root();
-  await assert.rejects(run('delete_elements', { elements: ['clip', 'card'], cut: true }), /locked/);
-  await assert.rejects(run('split_element', { element: 'card', at: 2 }), /locked/);
+  const locked = { code: 'element/locked' };
+  await assert.rejects(run('move_elements', { elements: ['card'], by: 30 }), locked);
+  await assert.rejects(run('trim_elements', { elements: ['card'], edge: 'tail', by: '-10f' }), locked);
+  await assert.rejects(run('trim_elements', { elements: ['card'], edge: 'head', to: 1.5 }), locked);
+  await assert.rejects(run('slip_elements', { elements: ['clip'], by: 30 }), locked);
+  await assert.rejects(run('delete_elements', { elements: ['card'] }), locked);
+  await assert.rejects(run('delete_elements', { elements: ['clip', 'card'], cut: true }), locked);
+  await assert.rejects(run('split_element', { element: 'card', at: 2 }), locked);
   assert.deepEqual(root(), before);
+  // its values may still be set
+  await run('set_layers', { elements: ['card'], label: 'red' });
+});
+
+test('a trim or slip worked out before another changed the file is refused (#1844)', async () => {
+  const { run, root } = project();
+  // a version is there once the project has a change
+  await run('move_elements', { elements: ['card'], by: 0 });
+  const base = ((await run('timeline_rows', {})) as { version: string }).version;
+  assert.equal(typeof base, 'string');
+  await run('move_elements', { elements: ['card'], by: 15 });
+  const after = root();
+  await assert.rejects(run('trim_elements', { elements: ['clip'], edge: 'tail', by: '-10f', base }), { code: 'timeline/changed' });
+  await assert.rejects(run('slip_elements', { elements: ['clip'], by: 10, base }), { code: 'timeline/changed' });
+  assert.deepEqual(root(), after);
+  // worked out on the file as it is now
+  const now = ((await run('timeline_rows', {})) as { version: string }).version;
+  await run('trim_elements', { elements: ['clip'], edge: 'tail', by: '-10f', base: now });
 });
