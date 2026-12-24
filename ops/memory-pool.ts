@@ -14,6 +14,7 @@
 //   from a small reserve past the pool rather than refused. A process borrows for the children it starts: their memory
 //   is its own holding.
 import { availableGiB, COST, MIB_PER_GIB, NOW_RESERVE_GIB, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
+import { CLASSES, type MemoryClass } from './memory-classes.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   claimMiB,
@@ -74,9 +75,7 @@ export async function askForRoom(cost: number, signal?: AbortSignal): Promise<vo
   }
 }
 
-/** Priority classes, most pressing first (docs/decisions/resources.md#classes). */
-export const CLASSES = ['now', 'ahead', 'asked', 'later', 'upkeep'] as const;
-export type MemoryClass = (typeof CLASSES)[number];
+export { CLASSES, type MemoryClass };
 const rank = (c: MemoryClass) => CLASSES.indexOf(c);
 type Borrowing = { cls: MemoryClass; mib: number; giveBack?: () => void; asked: boolean };
 const borrowings = new Set<Borrowing>();

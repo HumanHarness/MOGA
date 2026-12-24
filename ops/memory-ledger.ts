@@ -29,7 +29,7 @@ export const WINDOW = 'window';
 const dir = () => path.join(home(), 'memory');
 const own = () => path.join(dir(), `${process.pid}.json`);
 
-const alive = (pid: number) => {
+export const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -192,6 +192,20 @@ export function grantedMiB(): number | undefined {
   } catch {
     return fs.existsSync(dir()) ? undefined : countedMiB(others());
   }
+}
+
+/** What each process that lives holds by its file, in MiB, by pid, as a pool counts it (countedMiB); undefined while they
+ * move it faster than it can be read. For the broker (ops/broker/process.ts). */
+export function heldByPid(): Map<number, number> | undefined {
+  let all: Holding[];
+  try {
+    all = settled();
+  } catch {
+    if (fs.existsSync(dir())) return;
+    all = [];
+  }
+  const pids = new Set(all.map((h) => h.pid));
+  return new Map([...pids].map((pid) => [pid, countedMiB(all.filter((h) => h.pid === pid))]));
 }
 
 /** What `holdings` take from this process's pool, in MiB: what each holds less what it holds for later (it gives that

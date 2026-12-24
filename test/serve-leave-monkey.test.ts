@@ -76,7 +76,7 @@ async function walk(t: TestContext, seed: number, seen: Set<string>) {
   const shared = sharedServe({
     info: () => info,
     leaves,
-    uses: { sessions: () => at.sessions, calls: () => 0, jobs: () => at.jobs, unsent: () => at.unsent },
+    uses: { sessions: () => at.sessions, borrowers: () => 0, calls: () => 0, jobs: () => at.jobs, unsent: () => at.unsent },
     handingOver: () => (closedToJobs = true),
     pace: PACE,
   });

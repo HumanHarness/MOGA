@@ -243,12 +243,13 @@ opens no project. It keeps memory first; cores, decoder places and the disk swee
 at a time") move to it later, each as its own step, and nothing in the protocol below is about memory alone.
 
 **One at a time.** A broker holds a lock the system itself releases when the process ends (an exclusive lock on
-`<home>/broker.lock`; on Windows the first instance of a named pipe does the same), and only the holder listens: a
+`<home>/serve/broker.lock`), and only the holder listens: a
 socket in the MOGA home, a named pipe on Windows. A process that cannot connect finds or starts the serve, and the
 broker comes with it; of two started at once, one takes the lock and the other leaves at once (`TwoBrokers`). If the
 thread ends while the serve lives, the serve lets the lock go and starts the thread again: to a client that is a
 broker that died, and the next has a higher term. Each broker has a **term**, one more than the
-last, kept in the lock file and written under the lock; every message carries it.
+last, kept in `broker.json` beside the lock, with where the broker listens, and written under the lock; `welcome` and
+`lent` carry it.
 
 **Who may speak.** Only the same user: the socket sits in the MOGA home with the home's rights, the pipe's rights
 name the user alone. Nothing leaves the device, and nothing in a message is a path or a command.
@@ -258,8 +259,8 @@ name the user alone. Nothing leaves the device, and nothing in a message is a pa
 | Message     | From   | Carries                                                                                                                                                 | Answer                                                                                     |
 | ----------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `hello`     | client | the versions it speaks (lowest, highest), pid, when it started, its role, **the least it can run on, the most it will use, what it holds now by class** | the version chosen, the term, the budget; or `refused` with the versions the broker speaks |
-| `ask`       | client | class, MiB, an id                                                                                                                                       | `lent` (MiB, id, term), or `wait`, or `refused` with a reason (FR18.7)                     |
-| `give back` | broker | MiB, the class it is wanted for                                                                                                                         | `gave` (MiB) once it is freed                                                              |
+| `ask`       | client | class, MiB, the least it takes, an id                                                                                                                   | `lent` (MiB, id, term), or `wait`, or `refused` with a reason (FR18.7)                     |
+| `give back` | broker | MiB, the class it is wanted for                                                                                                                         | `back` (MiB) once it is freed                                                              |
 | `back`      | client | MiB, class: returned unasked                                                                                                                            | none                                                                                       |
 | `holds`     | client | what it holds by class and what it measures of itself, on a change and at least every few seconds                                                       | none                                                                                       |
 | `bye`       | either | nothing: leaving in order                                                                                                                               | none                                                                                       |
@@ -269,8 +270,9 @@ priority is the class of §2.1, per holding, not one figure per program.
 
 **Rules**, each a switch of the model:
 
-1. **Asked back is lent again only once given** (`LendBeforeGiven`). `give back` takes nothing off the book; `gave`
-   does. A client that does not answer within the time a draw may take is treated as rule 5 treats the lost.
+1. **Asked back is lent again only once given** (`LendBeforeGiven`). `give back` takes nothing off the book; `back`
+   does. A client that does not answer within the time a draw may take stays counted in full; others are asked as
+   well, and it once more.
 2. **A new broker lends nothing until it has heard** (`LendUnheard`): it reads `<home>/memory/` for who exists,
    waits for each of them to say `hello` with what it holds, and for those that do not within a short time counts
    what their file says while it is fresh (§2.3's table decides "gone"). Clients **say what they hold, they do not
@@ -289,6 +291,21 @@ priority is the class of §2.1, per holding, not one figure per program.
    `counted`).
 6. **Each process still measures itself and listens to the system** (§2.4, F9). The broker is told what a client
    measures (`holds`) and lends against the larger of said and measured; it is not the backstop, the process is.
+
+**As built, first part** (#2102): the book (`ops/broker/book.ts`), its messages (`ops/broker/messages.ts`), the thread
+(`ops/broker/process.ts`) and its start in the serve (`ops/broker.ts`). No client asks it yet. Settled as it was written:
+
+- **Order.** Who waits is served by class, then by who asked first, and nobody goes past one that waits: smaller asks
+  would go on taking the room a larger one waits for.
+- **The least.** An ask may say it takes less: a render that draws with fewer pages. It gets what there is once nobody
+  gives back more, so it neither waits for another job to end nor starts small beside frames that go in a moment.
+- **`moved`** says that a holding is of another class now: a page kept for the next still, taken into use again.
+- **`drop`** takes back an ask that still waits (a job cancelled). Its `lent`, if already on its way, comes back as `back`.
+- **An ask larger than the whole budget** is answered `never`, not `wait`.
+- **Counting.** The largest of what was lent, what the client says and what it measures. The Studio's window counts past
+  the `UI_GIB` every budget keeps for it.
+- **While an ask waits** the broker leaves a `.want` file, so a process that knows only the files gives back what it
+  keeps for later.
 
 **Leaving.** The broker leaves with its serve and has no idle time of its own. A client's connection to it keeps the
 serve from leaving, as a session does ([shared-serve.md](./shared-serve.md#life)), except that of a process the serve
