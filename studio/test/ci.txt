@@ -7,6 +7,7 @@ studio/test/chat-opening.test.tsx
 studio/test/chat-steps.test.tsx
 studio/test/composer-draft.test.tsx
 studio/test/composer-drop.test.tsx
+studio/test/composer-gone.test.tsx
 studio/test/composer.test.tsx
 studio/test/delete-open-window.test.tsx
 studio/test/dense-keys.test.tsx

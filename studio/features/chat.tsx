@@ -46,7 +46,7 @@ import { ModelMenu } from './model-menu';
 import { noteSent, sendWait } from './send-throttle';
 import { sayLimit } from './model-limit';
 import { ContextRing } from './context-ring';
-import { chipOf, chipsIn, draftEditor, IMAGE, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
+import { chipOf, chipsIn, draftEditor, IMAGE, recallKeys, wordsOf, keyOf, lookOf, onEditor, syncChips, type Draft } from './draft';
 import { fileOf } from './media-of';
 import { importPaste, importFiles, importPaths, importPicked, refOfImport, toFeedback, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
@@ -444,7 +444,7 @@ function Composer() {
     hi();
     untracked(snap);
   });
-  ed.on('revision', () => {
+  onEditor(ed, 'revision', () => {
     const was = listed;
     const caret = ed.selection.head ?? -1;
     if (was && lines() === was.lines + 1 && caret === was.a.to + 2 && ed.textBetween(was.a.from, was.a.to) === `${was.a.sign}${was.a.query}`) {
@@ -456,7 +456,7 @@ function Composer() {
     snap();
   });
   let counted = 0;
-  ed.on('transaction', () => {
+  onEditor(ed, 'transaction', () => {
     const st = ed.suggestion('at')?.active ? ed.suggestion('at') : ed.suggestion('slash');
     if (!st?.active || st.keyCount === counted) return void (counted = st?.keyCount ?? 0);
     counted = st.keyCount;

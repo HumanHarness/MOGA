@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { PROVIDERS } from '../agent/providers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const LIST = 'studio/test/ci.txt';
@@ -73,11 +74,14 @@ async function answering(args: string[], port: number, at: string, env: NodeJS.P
 }
 /** Where nothing answers: no test reads the online library or anything else a person can change meanwhile. */
 const NOBODY = 'http://127.0.0.1:9';
+/** This machine's own keys of model services, taken away: what a test sees is the same on every machine. */
+const NO_KEYS = Object.fromEntries(PROVIDERS.flatMap((p) => (p.env ? [[p.env, '']] : [])));
 /** A `moga serve` on this project, with a home of its own, and the same agent ready on every machine: `model`. */
 async function serve(project: string, at: string, model: string) {
   const port = await freePort();
   const args = ['cli/moga.ts', 'serve', '--project', project, '--port', String(port)];
   return answering(args, port, path.join(at, 'serve.log'), {
+    ...NO_KEYS,
     MOGA_HOME: path.join(at, 'home'),
     MOGA_HUB_URL: NOBODY,
     MOGA_AGENT_URL: `${model}/v1`,
