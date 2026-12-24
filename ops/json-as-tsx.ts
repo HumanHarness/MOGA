@@ -86,8 +86,15 @@ async function converted(
 function withPages(p: Project, dir: string, made: ReturnType<typeof sourceFiles>): ReturnType<typeof sourceFiles> {
   const from = path.join(dir, 'pages');
   if (!fs.existsSync(from)) return made;
-  const to = `out/engine/pages/${sha(contentHash(Object.fromEntries(Object.entries(folderFiles(from)).map(([f, b]) => [f, sha(b)])))).slice(0, 32)}`;
-  if (!fs.existsSync(path.join(p.dir, to))) fs.cpSync(from, path.join(p.dir, to), { recursive: true });
+  const pages = Object.entries(folderFiles(from));
+  const to = `out/engine/pages/${sha(contentHash(Object.fromEntries(pages.map(([f, b]) => [f, sha(b)])))).slice(0, 32)}`;
+  // each file by itself: a tab closed while the folder was being stored leaves some of its files
+  for (const [f, bytes] of pages) {
+    const file = path.join(p.dir, to, f);
+    if (fs.statSync(file, { throwIfNoEntry: false })?.size === bytes.length) continue;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, bytes);
+  }
   const files = Object.fromEntries(Object.entries(made.files).map(([f, text]) => [f, f.endsWith('.tsx') ? text.replaceAll('"pages/', `"${to}/`) : text]));
   return { ...made, files };
 }

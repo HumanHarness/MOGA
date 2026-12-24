@@ -248,6 +248,7 @@ test/inertia.test.ts
 test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/isolate.test.ts
+test/json-as-tsx-pages.test.ts
 test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
@@ -482,6 +483,7 @@ test/sync-collections.test.ts
 test/sync-coverage.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
+test/tab-behind.test.ts
 test/tab-range.test.ts
 test/tabs-gone.test.ts
 test/tags.test.ts
