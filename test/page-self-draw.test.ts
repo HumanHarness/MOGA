@@ -180,6 +180,27 @@ test('a page whose WebGL context is taken away draws that frame anew, and one th
   }
 });
 
+test('a page reads the GL errors it made, each kind once, however many frames it left them', async (t) => {
+  const { page, can } = await open(t, {
+    // green once it reads what a browser alone would have told it
+    'errors.html': `<!doctype html><style>html,body,canvas{margin:0;display:block;width:100%;height:100%}</style><canvas width=160 height=94></canvas><script>
+      const g = document.querySelector('canvas').getContext('webgl', { preserveDrawingBuffer: true });
+      moga.onFrame(() => {
+        g.enable(1); g.viewport(0, 0, -1, -1);
+        let met = [];
+        if (moga.frame === 4) for (let e; (e = g.getError()); ) met.push(e);
+        const right = met.sort().join() === [g.INVALID_ENUM, g.INVALID_VALUE].join();
+        g.clearColor(right ? 0 : 1, right ? 1 : 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT);
+      });
+    </script>`,
+  });
+  if (!can) return t.skip('this browser draws no page');
+  assert.deepEqual(
+    (await draw(page, 'errors.html', [1, 2, 3, 4])).map((r) => r.at?.[0] ?? r.error),
+    ['1001', '1001', '1001', '0101'],
+  );
+});
+
 test('a page that starts slowly is kept until it draws, and one that cannot load says so at every frame', async (t) => {
   const { page, s, can } = await open(t, {
     'slow.html': `<!doctype html><style>body{margin:0;background:red}</style><script>window.moga?.onFrame(async () => { if (!window.up) { await new Promise((r) => { const c = new MessageChannel(); const end = performance.timeOrigin; let n = 0; c.port1.onmessage = () => ++n < 40000 ? c.port2.postMessage(0) : r(); c.port2.postMessage(0) }); window.up = true } })</script>`,

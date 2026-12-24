@@ -8,6 +8,8 @@
   const FAILED = 0xffff,
     LATE = 0xfffe,
     LOST = 0xfffd;
+  // what the renderer reads: the console as the browser made it, since a page may silence its own
+  const say = console.debug.bind(console);
   let now = 0,
     frame = -1,
     target = -1,
@@ -55,7 +57,7 @@
   const live = (what) => {
     if (alive) return;
     alive = what;
-    console.debug('moga:live ' + what);
+    say('moga:live ' + what);
   };
   const lives = (what, names) => {
     for (const name of names)
@@ -94,12 +96,12 @@
     contexts = [];
   // those the page gave up itself (WEBGL_lose_context, as three.js's forceContextLoss does)
   const given = new WeakSet();
-  // GL errors `whole` met before the page read them
+  // the GL errors `whole` met before the page read them, each kind once, as GL keeps them
   const errors = new WeakMap();
   const lost = () => {
     if (gone) return;
     gone = true;
-    console.debug('moga:lost ' + asked);
+    say('moga:lost ' + asked);
   };
   const getErrors = new Map();
   for (const name of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
@@ -108,8 +110,13 @@
     const { getError, getExtension } = proto;
     getErrors.set(proto, getError);
     proto.getError = function () {
-      const met = errors.get(this);
-      return met && met.length ? met.shift() : getError.call(this);
+      const met = errors.get(this) || new Set();
+      const error = getError.call(this);
+      if (error) met.add(error);
+      const [first = 0] = met;
+      met.delete(first);
+      errors.set(this, met);
+      return first;
     };
     proto.getExtension = function (what) {
       const got = getExtension.call(this, what);
@@ -146,7 +153,7 @@
       if (given.has(gl) || gone) return true;
       const error = getErrors.get(Object.getPrototypeOf(gl)).call(gl);
       if (gl.isContextLost()) lost();
-      else if (error) errors.set(gl, [...(errors.get(gl) || []), error]);
+      else if (error) errors.set(gl, (errors.get(gl) || new Set()).add(error));
       return true;
     });
     return !gone;
@@ -425,7 +432,7 @@
       asked = of || 0;
       dirty = true;
       // said before this ask, it may have been taken for the document before this one
-      if (gone) console.debug('moga:lost ' + asked);
+      if (gone) say('moga:lost ' + asked);
       if (shown === FAILED || shown === LATE) shown = 0;
     },
     frame: () => frame,
@@ -434,7 +441,7 @@
     shown: () => says(),
     whole,
     // asked by the CEF renderer once it has a picture of a page with a WebGL context
-    held: (of) => console.debug('moga:held ' + of + ' ' + (whole() ? 1 : 0)),
+    held: (of) => say('moga:held ' + of + ' ' + (whole() ? 1 : 0)),
     live: () => alive,
   };
   // a frame a promise finished is shown for one tick before a newer one starts, so a page slower than the frames asked
@@ -453,6 +460,6 @@
   document.fonts.ready.then(() => {
     ready = true;
     // the renderer goes back in time by seeking such a page, not reloading it
-    if (typeof window.seek === 'function') console.debug('moga:seeks');
+    if (typeof window.seek === 'function') say('moga:seeks');
   });
 })();
