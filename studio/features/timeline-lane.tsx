@@ -382,8 +382,6 @@ function Clip(props: {
               </If>
               <CameraShade clip={c} filming={props.filming} x={props.x} />
               <HoldSpans clip={c} x={props.x} look={look()} picked={picked()} />
-              {/* a track's keyed clip's keyframe count, at its bottom right */}
-              <If when={props.track}>{(t) => <ClipKeyChip clip={c} track={t()} width={props.x(end()) - props.x(start())} />}</If>
               <If when={props.folder}>{(f) => <FolderStripes folder={f()} x={props.x} from={c.start} />}</If>
             </>
           );
@@ -393,6 +391,8 @@ function Clip(props: {
       <If when={!props.locked}>
         <ClipGrips clip={c()} per={props.per} inline={props.inline} halves={clipHalves(props.lane, !!props.folder)} press={press} />
       </If>
+      {/* a track's keyed clip's keyframe count, at its bottom right: over its halves, which would take its press (#2700) */}
+      <If when={props.track}>{(t) => <ClipKeyChip clip={c()} track={t()} width={props.x(end()) - props.x(start())} />}</If>
     </View>
   );
 }
