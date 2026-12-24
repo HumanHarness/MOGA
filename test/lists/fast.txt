@@ -556,6 +556,8 @@ test/tsx-project-rules.test.ts
 test/tsx-read.test.ts
 test/tsx-refactor-sync.test.ts
 test/tsx-review.test.ts
+test/tsx-shared-monkey.test.ts
+test/tsx-shared.test.ts
 test/tsx-speed.test.ts
 test/tsx-steps.test.ts
 test/tsx-sync-monkey.test.ts

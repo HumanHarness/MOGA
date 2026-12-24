@@ -262,3 +262,11 @@ test("a pack's layer shows its own cover on its card", async () => {
   const { items } = await run(createContext(tmpProject()), 'hub_items', { kind: 'layer', query: 'covered' });
   assert.match(items[0].previews.light, new RegExp(`/v1/items/${sent.hash}/layer/badge/light\\.png$`));
 });
+test('a packed layer takes the keys of a const its file shares with it', async () => {
+  const ctx = project(graph.replace('<Layer id="badge"', '<Layer id="badge" opacity={fade}'), 'const fade = [{ at: 0, value: 0 }, { at: 2, value: 1 }];\n');
+  const pkg = await run(ctx, 'pack_layer', { ...spec, name: '@demo/shared-badge' });
+  const opened = await run(createContext(tmpProject()), 'open_pack', { data: fs.readFileSync(pkg.file).toString('base64') });
+  const text = fs.readFileSync(path.join(opened.dir, 'packages/@demo/shared-badge/badge.tsx'), 'utf8');
+  assert.doesNotMatch(text, /\{fade\}/);
+  assert.match(text, /opacity=\{\[\{ ?at: 0, value: 0 ?\}, \{ ?at: 2, value: 1 ?\}\]\}/);
+});

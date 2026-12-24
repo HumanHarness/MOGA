@@ -4,6 +4,7 @@
 // Pure: ops/tsx-nodes.ts reads the file, writes the tree this answers and prints it.
 import { canonValue, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import type { Refusal } from './error-code.ts';
+import { sharedOf, withShared, writtenValue } from './tsx-shared.ts';
 
 export type AttrWritten = { ok: true; tree: TsxTree } | ({ ok: false } & Refusal);
 const refuse = (r: string | Refusal): AttrWritten => ({ ok: false, ...(typeof r === 'string' ? { why: r } : r) });
@@ -51,6 +52,13 @@ export function setAttr(tree: TsxTree, element: string, attr: string, src: strin
     value = canonValue(src);
     if (!/^(".*"|\{[\s\S]*\})$/.test(value)) return refuse(`a value is written "text" or {expression}; \`${src}\` is neither`);
   } else if (!(attr in at.el.attrs)) return refuse(`\`${at.path.join('/')}\` has no \`${attr}\` to take away`);
+  // an attribute naming a file's shared value (`opacity={fade}`) shares one definition with every element naming it:
+  // a new written value goes into the const, so all of them change, as the preview shows; a function or a removal is
+  // this element's own
+  const shared = value === undefined ? undefined : sharedOf(tree, at.el.attrs[attr]);
+  const written = value === undefined ? undefined : writtenValue(value);
+  if (shared && 'why' in shared) return refuse(`\`${shared.name}\` ${shared.why}, so it is not shared: write it as one \`const ${shared.name} = …;\``);
+  if (shared && written !== undefined) return { ok: true, tree: withShared(tree, shared.name, written) };
   const change = (e: TsxEl): TsxEl => {
     const attrs = { ...e.attrs };
     if (value === undefined) delete attrs[attr];

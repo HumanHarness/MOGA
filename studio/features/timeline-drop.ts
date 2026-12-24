@@ -3,7 +3,8 @@
 // one, covering nothing) or above the layer under it, end to end in the order they were carried (add_elements); one
 // change, one undo; the first is picked. On a track composition, carried to the line between two tracks or above the top
 // one, a line shows there while carried and a new track there takes them (timeline-new-track.ts); with Alt, one new
-// track each, all at the drop time.
+// track each, all at the drop time. A subtitle file let go there becomes captions at its own times, following the clip
+// it was let go on (captions.ts placeSubtitles).
 import { untracked, type MouseEvent, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { LibraryRow } from '../../core/library.ts';
@@ -16,6 +17,7 @@ import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
 import { magneticOn } from './timeline-gaps';
 import { importFiles, importPaths } from './imports';
+import { heardAt, placeSubtitles } from './captions';
 
 /** The timeline's lanes, while the panel shows: where they are, and the time and row under a point inside them. */
 export const laneDrop = scoped<{
@@ -76,7 +78,13 @@ export async function dropOnTimeline(carried: LibraryRow[], p: { x: number; y: n
   if (!name || !untracked(rows)) return false;
   const at = await onLanes(p);
   if (!at) return false;
-  await addAt(droppable(carried, name), at, alt, w);
+  await placed(
+    droppable(carried, name),
+    carried.flatMap((r) => (r.kind === 'media' && r.media === 'subtitle' ? [r.name] : [])),
+    at,
+    alt,
+    w,
+  );
   return true;
 }
 
@@ -92,7 +100,14 @@ export async function dropFilesOnTimeline(
   if (!at) return;
   const got = await w.run(() => (e.files.length ? importFiles(e.files) : importPaths(e.uris)));
   const items = got.flatMap((f) => ('id' in f && (f.kind === 'video' || f.kind === 'image' || f.kind === 'audio') ? [{ media: f.id }] : []));
-  await addAt(items, at, alt, w);
+  const subtitles = got.flatMap((f) => ('id' in f && f.kind === 'subtitle' && f.id ? [`media:${f.id}`] : []));
+  await placed(items, subtitles, at, alt, w);
+}
+
+/** What was let go: media and compositions added there, subtitle files made captions there. */
+async function placed(items: Parameters<typeof addAt>[0], subtitles: string[], at: LaneAt, alt: boolean, w: ReturnType<typeof here>) {
+  if (items.length || !subtitles.length) await addAt(items, at, alt, w);
+  if (subtitles.length) await w.run(() => placeSubtitles(subtitles, at.t, heardAt(at.row, at.t)));
 }
 
 type LaneAt = NonNullable<Awaited<ReturnType<typeof onLanes>>>;
