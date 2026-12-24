@@ -482,7 +482,16 @@
         "title": "元素列表",
         "what": "合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。"
       },
-      "controls": ["element-list", "element-list-toggle", "element-open-*", "element-seek-start-*", "element-diff-only", "effect-add-*", "layer-effect-add-*"]
+      "controls": [
+        "element-list",
+        "element-list-toggle",
+        "element-open-*",
+        "element-seek-start-*",
+        "element-diff-only",
+        "alone-source",
+        "effect-add-*",
+        "layer-effect-add-*"
+      ]
     },
     {
       "id": "preview-several",
@@ -1642,6 +1651,25 @@
         "zh": "对齐改动段"
       },
       "file": "studio/features/compare.tsx"
+    },
+    {
+      "id": "alone-header",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/alone-header.tsx"
+    },
+    {
+      "id": "alone-source",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Open its source composition",
+        "zh": "打开源合成"
+      },
+      "file": "studio/features/alone-header.tsx",
+      "features": ["preview-elements"]
     },
     {
       "id": "app-icon-*",
@@ -11780,6 +11808,13 @@
       "file": "studio/features/timeline-tools.tsx"
     },
     {
+      "id": "timeline-wave-**",
+      "panel": null,
+      "panels": ["preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/timeline-wave.tsx"
+    },
+    {
       "id": "token-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -15061,6 +15096,24 @@
       "file": "studio/features/history-popover.tsx"
     },
     {
+      "id": "alone-sound",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/alone-sound.tsx"
+    },
+    {
+      "id": "alone-sound-playhead",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/alone-sound.tsx"
+    },
+    {
+      "id": "alone-wave",
+      "panel": "preview",
+      "kind": "WholeWave",
+      "file": "studio/features/alone-sound.tsx"
+    },
+    {
       "id": "branch-pick",
       "panel": "preview",
       "kind": "Button",
@@ -17111,12 +17164,6 @@
       "panel": "timeline",
       "kind": "Press",
       "file": "studio/features/timeline-track-volume.tsx"
-    },
-    {
-      "id": "timeline-wave-**",
-      "panel": "timeline",
-      "kind": "View",
-      "file": "studio/features/timeline-wave.tsx"
     },
     {
       "id": "timeline-words-*",

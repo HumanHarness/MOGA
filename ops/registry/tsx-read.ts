@@ -291,7 +291,7 @@ function overview(rel: string, c: { width: number; height: number; fps: number; 
     tracks: [...by].map(([id, e]) => ({
       track: id,
       asset: null,
-      // a nested composition's track names it, so a double click on it on the frame opens it (studio feedback.ts openLayer)
+      // a nested composition's track names it, so the Studio draws it in that one's icon and colour
       composition: nestedName(e.composition),
       type: e.kind,
       parts: [{ in: e.in ?? '', element: id, start: e.start ?? 0, end: e.end ?? c.duration }],

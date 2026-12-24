@@ -126,6 +126,7 @@ function tsxHits(project: Project, composition: string, test: (s: string) => boo
   const root = w.tree.root[0]!;
   const tracks = root.attrs.timeline === '"tracks"';
   const byPath = new Map(w.elements.map((e) => [e.path.join('/'), e]));
+  const compositions = new Map(tsxNames(project).map((n) => [`compositions/${n}.tsx`, n]));
   return w.elements.flatMap((e): ElementHit[] => {
     const up = byPath.get(e.path.slice(0, -1).join('/'));
     if (up && HOLDS_NODES.has(up.tag)) return [];
@@ -137,13 +138,15 @@ function tsxHits(project: Project, composition: string, test: (s: string) => boo
     const parent = e.path.length > 2 ? e.path[e.path.length - 2] : undefined;
     const text = f.el.attrs.text?.replace(/^"(.*)"$/s, '$1');
     const label = f.el.attrs.label?.replace(/^"(.*)"$/s, '$1');
+    const shows = e.src && compositions.get(e.src);
     return [
       {
         kind: 'element',
         composition,
         id: e.name,
         ...(label ? { name: label } : {}),
-        type: e.tag.toLowerCase(),
+        // the composition it places: drawn with that one's icon and colour; a component's tag stays its type
+        ...(shows ? { type: 'composition', shows } : { type: e.tag.toLowerCase() }),
         path: `/${e.path.join('/')}`,
         ...(parent && up?.tag !== 'Track' ? { in: parent } : {}),
         // on a track of a track composition: the timeline shows it as a clip

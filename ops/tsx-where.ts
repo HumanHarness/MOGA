@@ -5,7 +5,7 @@
 // a code tool cites a selection (issue #1749).
 import { windowOf } from '../core/tsx-time.ts';
 import { findElement } from '../core/tsx-attr.ts';
-import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
+import { importedFile, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import fs from 'node:fs';
@@ -60,12 +60,6 @@ export function tsxWhere(p: Project, composition: string): TsxWhere | null {
   const root = tree.root[0];
   if (!root) throw new Error(`compositions/${composition}.tsx holds no composition`);
   const lines = new Map(reader.lines(source).map((l) => [l.path.join('/'), l]));
-  // what a tag places when it is imported (`import Intro from './intro.tsx'`): that file, from the project
-  const imported = new Map<string, string>();
-  for (const top of tree.tops) {
-    const m = /^\s*import\s+([\w$]+)\s+from\s+["']\.\.?\/([^"']+)["']/.exec(top.src);
-    if (m) imported.set(m[1]!, top.src.includes("'../") || top.src.includes('"../') ? m[2]! : `compositions/${m[2]}`);
-  }
   const num = (el: TsxEl, k: string, d: number) => {
     const v = el.attrs[k] === undefined ? null : valueOf(el.attrs[k]);
     return v?.kind === 'number' ? v.n : d;
@@ -90,7 +84,7 @@ export function tsxWhere(p: Project, composition: string): TsxWhere | null {
     const l = lines.get(path.join('/'));
     if ('why' in w || !l) return [];
     const r = ref.join('/');
-    const src = imported.get(el.tag);
+    const src = importedFile(tree, `compositions/${composition}.tsx`, el.tag);
     return [
       {
         name: ids.get(el.id) === 1 ? el.id : r,
