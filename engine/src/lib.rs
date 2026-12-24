@@ -14,6 +14,8 @@ pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
 pub mod colr;
+#[cfg(not(target_arch = "wasm32"))]
+mod disk_room;
 pub mod effects;
 pub mod encode;
 pub mod loudness;
@@ -161,6 +163,8 @@ pub struct ShaderJob {
     pub shader: Arc<shader::Prepared>,
     pub size: [u32; 2],
     pub block: Vec<u8>,
+    /// drawn in half floats (`Item::Shader::fine`), not 8 bits
+    pub fine: bool,
 }
 
 /// A layer drawn through a `<Shader in={ref(..)}>`: its shader, read once, and what its block is made from (the
@@ -559,12 +563,12 @@ pub struct Painter {
 }
 
 impl format::Lay for Painter {
-    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4] {
-        Painter::laid(self, item, run, None)
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>, lang: Option<&str>) -> [f64; 4] {
+        Painter::laid(self, item, run, lang)
     }
 
-    fn outline(&mut self, item: &Item) -> BezPath {
-        self.text_outline(item, None)
+    fn outline(&mut self, item: &Item, lang: Option<&str>) -> BezPath {
+        self.text_outline(item, lang)
     }
 
     fn measured(&self) -> u64 {
@@ -1422,6 +1426,7 @@ impl Painter {
                     resolution,
                     time,
                     uniforms,
+                    fine,
                 } => {
                     tally.items += 1;
                     if place.opacity <= 0.0 || *w <= 0.0 || *h <= 0.0 {
@@ -1462,6 +1467,7 @@ impl Painter {
                         ),
                         shader,
                         size,
+                        fine: *fine,
                     });
                     out.ops.push(Op::Picture(PicturePrim {
                         log: None,

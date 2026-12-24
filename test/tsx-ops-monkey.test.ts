@@ -25,6 +25,7 @@ import { createContext, type Context } from '../ops/context.ts';
 import { forgetMemos } from '../ops/memo.ts';
 import { REPO } from '../ops/project.ts';
 import { checkpoint, tracked } from '../ops/history.ts';
+import { filed } from '../ops/organize.ts';
 import { letGoOfEngine } from '../ops/engine-session.ts';
 import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
 import type { Lint } from '../core/chat-rpc.ts';
@@ -98,8 +99,6 @@ async function lookAt(ctx: Context): Promise<Look> {
   const dir = ctx.project.dir;
   const run = (op: string, input: Record<string, unknown>) => registry.run(op, input, ctx) as Promise<any>;
   const text = fs.readFileSync(path.join(dir, FILE), 'utf8');
-  const filing = path.join(dir, 'library', 'folders.json');
-  const folders = (fs.existsSync(filing) ? JSON.parse(fs.readFileSync(filing, 'utf8')) : {}) as { items?: Record<string, string> };
   let plan = null;
   if (text.includes('<Camera'))
     try {
@@ -112,7 +111,7 @@ async function lookAt(ctx: Context): Promise<Look> {
     text,
     tree: parseTsx(text),
     media: await run('list_media', {}),
-    feedback: Object.entries(folders.items ?? {})
+    feedback: Object.entries(filed(ctx.project))
       .filter(([k, f]) => f === FEEDBACK && k.startsWith('media:'))
       .map(([k]) => k.slice('media:'.length)),
     notes: ((await run('list_notes', { composition: 'film' })) as { id: string; mentions?: string[]; frames?: string[]; t?: number }[]).map((n) => ({

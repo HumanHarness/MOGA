@@ -18,8 +18,10 @@
 //!                                              composition plays, on the film's clock (moga_format::sounds), as
 //!                                              `mix` takes it; null when none is loaded
 //!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
-//!   { op: "draw", at }                         → { items, glyphs }: drawn and shown on the host's surface
-//!   { op: "pixels", at, width?, ground? }      → { width, height } + RGBA bytes, premultiplied, row by row; with
+//!   { op: "draw", at, scale?, still? }         → { items, glyphs }: drawn and shown on the host's surface; with `scale`
+//!                                              (under 1), drawn at that share of its pixels (a preview's resolution);
+//!                                              with `still`, without motion blur
+//!   { op: "pixels", at, scale?, still?, width?, ground? } → { width, height } + RGBA bytes, premultiplied, row by row; with
 //!                                              `width` (less than the frame's), shrunk on the GPU to that width and
 //!                                              its height in proportion before it is read (a cover, ops/covers.ts);
 //!                                              `ground: false` leaves the composition's background out (transparent)
@@ -74,7 +76,7 @@
 //!   { op: "baked", name, size } + a baked frame's file → {} + its `size` bytes of RGBA (crate::baked: MOG2 or the
 //!                                              layouts before it), or { miss: "corrupt" | "unreadable" }: the host drops
 //!                                              that file and bakes it again
-//!   { op: "key", at, stamp }                   → { key, pages: { src: hash } }: the name a baked copy of frame `at` is kept under, 32 hex
+//!   { op: "key", at, stamp, scale?, still? }   → { key, pages: { src: hash } }: the name a baked copy of frame `at` is kept under, 32 hex
 //!                                              digits of an XXH3-128 over the engine's version, everything the frame
 //!                                              draws and `stamp`, the host's word for the project's files (their
 //!                                              revision); a frame whose key is kept draws as that file does.
@@ -91,7 +93,7 @@
 //!   { op: "outsideKept", key, frame, name, width, height } + a kept page frame's file → {} with that frame handed in
 //!                                              as the page's, or `{ miss }` when the file does not decode
 //!   { op: "encodePage", name, width } + straight RGBA → {} + the page frame as a kept file (premultiplied, MOG2)
-//!   { op: "pageBake", at, count, preview? }    → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
+//!   { op: "pageBake", at, count, preview?, scale? } → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
 //!                                              (at most PAGE_BAKE_MOST), named once each in the requested mode (default export);
 //!                                              laid out only, for a host baking `<Html>` elements ahead of the playhead;
 //!                                              `unhashed`: pages whose folders it should hash first (`pageFolders`);
@@ -126,6 +128,24 @@ const BAKED_SRC: &str = "moga:baked";
 /// serde's default for a flag that is on unless it is sent off.
 const fn yes() -> bool {
     true
+}
+
+/// `frame` as a preview's picked quality draws it: at `scale` of its own pixels each way, and `still`, without motion
+/// blur.
+fn draw_at(mut frame: Frame, scale: Option<f64>, still: bool) -> Frame {
+    if still {
+        frame.stop();
+    }
+    if let Some(scale) = scale.filter(|s| *s > 0.0 && *s < 1.0)
+        && frame.width > 0.0
+        && frame.height > 0.0
+    {
+        let part = |n: f64| (n * scale).round().max(1.0);
+        let (w, h) = (part(frame.width), part(frame.height));
+        let matrix = [w / frame.width, 0.0, 0.0, h / frame.height, 0.0, 0.0];
+        frame.lay_in(matrix, (w, h));
+    }
+    frame
 }
 
 fn has_pages(nodes: &[moga_format::format::Node]) -> bool {
@@ -217,6 +237,9 @@ pub enum Request {
     Load {
         entry: String,
         files: HashMap<String, String>,
+        /// the language its words are drawn in, whose `locales/<lang>.json` is among `files`; none as written
+        #[serde(default)]
+        lang: Option<String>,
         #[serde(default)]
         tune: bool,
     },
@@ -238,9 +261,20 @@ pub enum Request {
         #[serde(default)]
         preview: bool,
         at: At,
+        /// the preview's picked resolution, as a share of the composition's
+        #[serde(default)]
+        scale: Option<f64>,
+        /// the preview's motion blur is off
+        #[serde(default)]
+        still: bool,
     },
     Pixels {
         at: At,
+        /// as `draw`'s: a frame the preview bakes. An export asks for none
+        #[serde(default)]
+        scale: Option<f64>,
+        #[serde(default)]
+        still: bool,
         #[serde(default)]
         width: Option<u32>,
         /// false: the composition's background left out, transparent there (an exported picture that keeps alpha)
@@ -364,6 +398,11 @@ pub enum Request {
         at: At,
         #[serde(default)]
         stamp: String,
+        /// as `draw`'s
+        #[serde(default)]
+        scale: Option<f64>,
+        #[serde(default)]
+        still: bool,
     },
     Encode {
         name: String,
@@ -419,6 +458,9 @@ pub enum Request {
         count: u32,
         #[serde(default)]
         preview: bool,
+        /// as `draw`'s
+        #[serde(default)]
+        scale: Option<f64>,
     },
 }
 
@@ -615,8 +657,14 @@ impl Session {
                 json!({})
             }
             Request::Faces { css } => json!(crate::fonts::faces_in(&css)),
-            Request::Load { entry, files, tune } => {
-                let mut out = format::compile_files(&entry, &|p| files.get(p).cloned());
+            Request::Load {
+                entry,
+                files,
+                lang,
+                tune,
+            } => {
+                let mut out =
+                    format::compile_in(&entry, lang.as_deref(), &|p| files.get(p).cloned());
                 self.comp = out.comp.take();
                 self.tuned = (!tune).then(Vec::new);
                 let editable = std::mem::take(&mut out.editable);
@@ -680,9 +728,19 @@ impl Session {
                 self.hidden = hidden;
                 json!({})
             }
-            Request::Draw { at, .. } => return Ok(Step::Show(self.frame_at(at)?)),
-            Request::Pixels { at, width, ground } => {
-                let mut frame = self.frame_at(at)?;
+            Request::Draw {
+                at, scale, still, ..
+            } => {
+                return Ok(Step::Show(draw_at(self.frame_at(at)?, scale, still)));
+            }
+            Request::Pixels {
+                at,
+                scale,
+                still,
+                width,
+                ground,
+            } => {
+                let mut frame = draw_at(self.frame_at(at)?, scale, still);
                 if !ground {
                     frame.ground = None;
                 }
@@ -861,8 +919,13 @@ impl Session {
                     } })),
                 });
             }
-            Request::Key { at, stamp } => {
-                let frame = self.frame_at(at)?;
+            Request::Key {
+                at,
+                stamp,
+                scale,
+                still,
+            } => {
+                let frame = draw_at(self.frame_at(at)?, scale, still);
                 let mut pages = std::collections::BTreeMap::new();
                 let mut unhashed = std::collections::BTreeSet::new();
                 if has_pages(&self.comp()?.nodes) {
@@ -993,7 +1056,12 @@ impl Session {
                     crate::baked::encode(&name, &px, width),
                 ));
             }
-            Request::PageBake { at, count, preview } => {
+            Request::PageBake {
+                at,
+                count,
+                preview,
+                scale,
+            } => {
                 // a composition with no `<Html>` element has no page frames anywhere: the host stops at once, and no
                 // frame is laid out for nothing
                 let comp = self.comp()?;
@@ -1011,6 +1079,8 @@ impl Session {
                         frame: at.frame + i,
                         rate: at.rate,
                     })?;
+                    // which pages it lays out is the same with motion blur and without
+                    let frame = draw_at(frame, scale, false);
                     // only what the frame lays out: nothing is drawn, no page is asked for, and the clips of the
                     // frame the preview shows stay as they are
                     let prims = self.painter.layout_only(&frame);
@@ -1430,6 +1500,79 @@ mod tests {
                 .iter()
                 .all(|p| !p.contains("keys"))
         );
+    }
+
+    /// A preview's frame at a lower resolution has its share of the pixels and a name of its own; one asked for with no
+    /// scale, as an export does, is the composition's size.
+    #[test]
+    fn a_frame_drawn_at_a_scale_is_smaller_and_named_apart() {
+        let mut s = Session::new(false);
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": FILM } }),
+        ));
+        let at = json!({ "frame": 0, "rate": { "num": 30, "den": 1 } });
+        let mut size =
+            |scale: Value| match ask(&mut s, json!({ "op": "draw", "at": at, "scale": scale })) {
+                Ok(Step::Show(frame)) => (frame.width, frame.height),
+                _ => panic!("a frame"),
+            };
+        let full = size(json!(null));
+        assert_eq!(size(json!(0.5)), (full.0 / 2.0, full.1 / 2.0));
+        assert_eq!(size(json!(1)), full);
+        let mut key = |scale: Value| {
+            done(ask(
+                &mut s,
+                json!({ "op": "key", "at": at, "stamp": "", "scale": scale }),
+            ))["key"]
+                .clone()
+        };
+        let full = key(json!(null));
+        assert!(full.is_string());
+        assert_ne!(key(json!(0.5)), full);
+        assert_ne!(key(json!(0.5)), key(json!(0.25)));
+    }
+
+    /// Without motion blur a frame has a name of its own while something in it moves, and the same one where nothing does.
+    #[test]
+    fn a_still_frame_leaves_the_streaks_out() {
+        let film = r##"export default (
+  <Composition id="film" width={64} height={36} fps={30} duration={2}>
+    <Rect id="r" x={(t) => 60 * Math.min(t, 1)} y={18} w={10} h={10} fill="#fff" motionBlur={360} />
+  </Composition>
+);"##;
+        let mut s = Session::new(false);
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": film } }),
+        ));
+        let at = |frame: u32| json!({ "frame": frame, "rate": { "num": 30, "den": 1 } });
+        let mut streaks = |frame: u32, still: bool| match ask(
+            &mut s,
+            json!({ "op": "draw", "at": at(frame), "still": still }),
+        ) {
+            Ok(Step::Show(f)) => (f.flat_items().iter())
+                .filter(|i| {
+                    matches!(
+                        i,
+                        moga_format::scene::Item::Push {
+                            streak: Some(_),
+                            ..
+                        }
+                    )
+                })
+                .count(),
+            _ => panic!("a frame"),
+        };
+        assert_eq!((streaks(10, false), streaks(10, true)), (1, 0));
+        let mut key = |frame: u32, still: bool| {
+            done(ask(
+                &mut s,
+                json!({ "op": "key", "at": at(frame), "stamp": "", "still": still }),
+            ))["key"]
+                .clone()
+        };
+        assert_ne!(key(10, true), key(10, false));
     }
 
     #[test]

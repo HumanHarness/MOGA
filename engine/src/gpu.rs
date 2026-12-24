@@ -40,6 +40,11 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The format a frame and its layers are drawn and blended in before the present pass writes it out in [`FORMAT`]:
 /// 16-bit float, so blending loses nothing and linear light has room.
 pub const WORK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// What a `<Shader>` draws into before it is laid down as a picture: 8 bits, sRGB-encoded, as a WebGL canvas holds it.
+const SHADER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// What a field read as a map (`<Noise>`, `ShaderJob::fine`) draws into: half floats, so a smooth field read as a
+/// displacement map (or graded hard) does not step by 1/255 of its reach, combing what it moves.
+const FINE_SHADER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// A premultiplied sRGB-encoded colour (extended: a wide-gamut CSS colour has components outside [0, 1]) in the
 /// linear working space (docs/decisions/colour.md#blending).
@@ -354,6 +359,9 @@ impl Pass {
     }
 }
 
+/// Multiply as shaders.wgsl `blend_mode` reads it, after the modes of `LayerBlend::backdrop_code`.
+const MULTIPLY_CODE: f32 = 15.0;
+
 /// A frame Media Foundation shared, and its planes opened on the renderer's device (`windows_surface`).
 #[cfg(windows)]
 type Opened = (
@@ -619,7 +627,8 @@ impl Kit {
             bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1)],
             immediate_size: 0,
         });
-        // premultiplied: multiply drops the term for where the backdrop is transparent, exact over an opaque one
+        // premultiplied: multiply drops the term for where the backdrop is transparent, exact over an opaque one; over
+        // any other it is drawn as the modes that read the backdrop are (MULTIPLY_CODE)
         let modes = |op: wgpu::BlendComponent| {
             Some(wgpu::BlendState {
                 color: op,
@@ -1038,6 +1047,11 @@ impl Renderer {
     /// nothing was drawn for it; or the device refused it ([`REFUSED`]) or was lost ([`LOST`]).
     pub fn refused_frame(&self) -> Option<&str> {
         self.refused_frame.as_deref()
+    }
+
+    /// What is said of the last frame drawn is not of one that may not be drawn at all.
+    pub(crate) fn forget_refusal(&mut self) {
+        self.refused_frame = None;
     }
 
     /// Draws a frame into `view` (a texture of the frame's size: a [`Renderer::target`], or a window's) in
@@ -1817,7 +1831,12 @@ impl Renderer {
                         }
                     }
                     let parent = open.last().map_or(root, |p| p.target);
-                    let kind = if shows && let Some(code) = o.mode.backdrop_code() {
+                    // the fixed-function multiply is right only over an opaque picture: under a layer inside another, or a
+                    // frame with no ground, there may be nothing, and it leaves the layer black there (#2568)
+                    let opaque = parent == root && prims.ground[3] >= 1.0;
+                    let multiply = o.mode == crate::scene::LayerBlend::Multiply && !opaque;
+                    let code = multiply.then_some(MULTIPLY_CODE).or(o.mode.backdrop_code());
+                    let kind = if shows && let Some(code) = code {
                         // The parent cannot be sampled while it is attached. Save only the affected
                         // pixels in its own blending space. Filter and blur scratch is free again.
                         let backdrop = targets.len();
@@ -2499,8 +2518,17 @@ impl Renderer {
             load.passes += 1;
             load.reads += reads;
             let id = shader_id(job);
+            let format = if job.fine {
+                FINE_SHADER_FORMAT
+            } else {
+                SHADER_FORMAT
+            };
             let fresh = match self.textures.get(&id) {
-                Some(t) => t.texture.width() != job.size[0] || t.texture.height() != job.size[1],
+                Some(t) => {
+                    t.texture.width() != job.size[0]
+                        || t.texture.height() != job.size[1]
+                        || t.texture.format() != format
+                }
                 None => true,
             };
             if fresh {
@@ -2515,7 +2543,7 @@ impl Renderer {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     // what the shader writes (premultiplied, as a WebGL canvas holds it), sRGB-encoded: a picture
-                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    format,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
@@ -2549,7 +2577,7 @@ impl Renderer {
                     },
                 );
             }
-            let key = self.shader_pipe(&job.shader, wgpu::TextureFormat::Rgba8Unorm);
+            let key = self.shader_pipe(&job.shader, format);
             let t = self.textures.get_mut(&id).unwrap();
             t.used = frame;
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -3436,6 +3464,23 @@ fn half(v: f32) -> u16 {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+
+    /// Two devices never open at once: Vulkan's loader can crash when they do ([`OPENING`]).
+    #[test]
+    fn a_device_waits_for_the_one_being_opened() {
+        let (tell, opened) = std::sync::mpsc::channel();
+        let before = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+        // sched: exempt a test's one thread, waiting for a lock and then opening a device
+        let thread = std::thread::spawn(move || {
+            let instance = wgpu::Instance::default();
+            tell.send(pollster::block_on(device(&instance, None)).is_ok())
+        });
+        let early = opened.recv_timeout(std::time::Duration::from_secs(1));
+        assert!(early.is_err(), "it opened beside the other");
+        drop(before);
+        assert!(opened.recv().unwrap());
+        thread.join().unwrap().unwrap();
+    }
 
     #[test]
     fn gradient_strokes_and_text_share_their_elements_box_and_keep_their_own_stops() {
@@ -4900,8 +4945,29 @@ async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Re
     }
 }
 
+/// Held while a device is opened, so a process opens one at a time. The first look for GPUs on an instance has Vulkan's
+/// loader free the drivers that found none, and opening a device has it walk the drivers of every instance in the
+/// process, those included. Loaders before 1.4.345 guard the two with different locks, so side by side the walk could
+/// read a freed driver and the process died (#2580).
+#[cfg(not(target_arch = "wasm32"))]
+static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The first adapter wgpu offers (the high-performance one), and a device on it.
 pub async fn device(
+    instance: &wgpu::Instance,
+    surface: Option<&wgpu::Surface<'_>>,
+) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
+    // natively wgpu answers at once, so the thread waits here, not with the lock held across an await
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _one = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+        pollster::block_on(open(instance, surface))
+    }
+    #[cfg(target_arch = "wasm32")]
+    open(instance, surface).await
+}
+
+async fn open(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
 ) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {

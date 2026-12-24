@@ -101,6 +101,16 @@ const steps: Step[] = [
     why: 'nothing renders',
     limit: 20 * MIN,
   },
+  // the engine's browser build, which the render tests of the web version load. Git does not carry it, so on a machine
+  // that never built it, or built it before the engine changed, they failed at the very end of the check. Cargo builds
+  // only what changed.
+  {
+    name: 'engine for the browser',
+    cmd: ['node', 'scripts/engine-wasm.ts'],
+    run: render,
+    why: 'nothing renders',
+    limit: 20 * MIN,
+  },
   ...suite('render tests', 'render', ...renderChecks),
   ...suite('pixel tests', 'pixels', ...renderChecks),
   // Start scenes as the key walk frees a worker. Bound concurrent browsers

@@ -217,8 +217,9 @@ impl Node {
     }
 
     /// Whether it and everything under it reads no time once drawn. `outer`: the element at the top, whose own window
-    /// (`start`, `duration`, `when`) only says whether it is drawn, which the composition asks each frame; an element
-    /// under it with a window of its own appears and goes inside the cached layer.
+    /// (`start`, `duration`, `when`) only says whether it is drawn, which the composition asks each frame. An element
+    /// under it with a time of its own, even one written as plain numbers, appears and goes inside the layer, so the
+    /// layer is not the same at every time.
     fn timeless(&self, outer: bool) -> bool {
         // the kinds that draw from time whatever their values say: clips, pages, particles, shaders (`uTime`),
         // cameras; and those that read what is drawn under them or apart from them (a grade with shapes is a
@@ -257,10 +258,15 @@ impl Node {
             Some(_) => false,
         };
         kind && plain
-            && self.parent.as_deref().is_none_or(|p| p.timeless(false))
+            // the layer it follows only places it: when that one is drawn changes nothing here
+            && self.parent.as_deref().is_none_or(|p| p.timeless(true))
             && self.motion_path.is_none()
             && self.props.iter().all(|(&name, p)| {
-                (outer && matches!(name, "start" | "duration" | "when")) || timeless(p)
+                match name {
+                    "start" | "duration" => outer,
+                    "when" => outer || timeless(p),
+                    _ => timeless(p),
+                }
             })
             && self.children.iter().all(|c| c.timeless(false))
     }
@@ -350,10 +356,10 @@ mod tests {
     struct Flat(u64);
 
     impl Lay for Flat {
-        fn laid(&mut self, _: &Item, _: Option<[usize; 2]>) -> [f64; 4] {
+        fn laid(&mut self, _: &Item, _: Option<[usize; 2]>, _: Option<&str>) -> [f64; 4] {
             [100.0, 20.0, 0.0, 0.0]
         }
-        fn outline(&mut self, _: &Item) -> BezPath {
+        fn outline(&mut self, _: &Item, _: Option<&str>) -> BezPath {
             BezPath::new()
         }
         fn measured(&self) -> u64 {
@@ -476,6 +482,52 @@ mod tests {
         // a single plain shape is not worth a layer of its own
         let c = comp(r##"<Rect id="a" w={4} h={4} fill="#000" />"##);
         assert!(steady(&c.frame_lay(0.5, &mut Flat(0)).items).is_empty());
+    }
+
+    /// Layers with times of their own at any depth of a still group, drawn at random moments in one run (as the preview
+    /// scrubs and an export walks): each frame is what drawing it afresh gives.
+    #[test]
+    fn a_layer_with_a_time_of_its_own_in_a_still_group_comes_and_goes() {
+        super::forget();
+        let mut state = 20_261_224_u32;
+        let mut roll = move |n: u32| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 16) % n
+        };
+        let mut timed = 0;
+        for film in 0..40 {
+            let mut body = String::new();
+            for g in 0..2 {
+                body += &format!("<Group id=\"g{g}\"><Group id=\"in{g}\">");
+                for k in 0..3 {
+                    let window = match roll(3) {
+                        0 => String::new(),
+                        1 => format!(" start={{{}}}", f64::from(roll(5)) / 4.0),
+                        _ => format!(
+                            " start={{{}}} duration={{{}}}",
+                            f64::from(roll(5)) / 4.0,
+                            f64::from(1 + roll(4)) / 4.0
+                        ),
+                    };
+                    timed += usize::from(!window.is_empty());
+                    body += &format!(
+                        "<Rect id=\"r{g}{k}\"{window} x={{{k}}} w={{4}} h={{4}} fill=\"#000\" />"
+                    );
+                }
+                body += "</Group></Group>";
+            }
+            let c = comp(&body);
+            let mut lay = Flat(0);
+            for _ in 0..12 {
+                let t = f64::from(roll(60)) / 30.0;
+                assert_eq!(
+                    flat(&c.frame_lay(t, &mut lay).items),
+                    flat(&c.frame(t).items),
+                    "film {film} at {t}: {body}"
+                );
+            }
+        }
+        assert!(timed > 100);
     }
 
     #[test]

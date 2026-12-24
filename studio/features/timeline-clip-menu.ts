@@ -12,7 +12,7 @@ import { t as tr } from 'nsh/i18n';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { openTab, playhead, refresh, tell, timelineComposition } from '../store';
+import { playhead, refresh, tell, timelineComposition } from '../store';
 import type { MenuEntries } from '../ui/menu';
 import { askName } from '../ui/ask';
 import { LABELS } from '../ui/labels';
@@ -24,6 +24,7 @@ import { transcribeEntries } from './transcribe';
 import { clipCaptions } from './captions';
 import { lookEntries } from './apply-look-menu';
 import { pickLayer } from './feedback';
+import { openComposition } from './open-composition';
 import { splitPicked, trimToPlayhead } from './timeline-split';
 import { copyPicked, duplicatePicked } from './timeline-paste';
 import { deletePicked } from './delete-elements';
@@ -150,7 +151,7 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
     c.composition && {
       label: tr('timeline.clip_open'),
       icon: 'layers',
-      onSelect: () => openTab({ kind: 'composition', name: c.composition! }),
+      onSelect: () => openComposition(c.composition!),
       testID: `menu-clip-open-${c.element}`,
     },
     { type: 'separator' },

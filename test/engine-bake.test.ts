@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { baker } from '../runtime/engine-bake.ts';
+import { baker, type Quality } from '../runtime/engine-bake.ts';
 import type { Answered, Ask } from '../runtime/engine-serve.ts';
 import { bakedFramePath, bakedStamp, pruneBakedFrames, putBakedFrame, usedBakedFrame } from '../ops/engine-baked.ts';
 
@@ -15,24 +15,31 @@ const rate = { num: 10, den: 1 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** An engine and a server in memory: frames are keyed by their number, read back as one byte, "encoded" as is. */
-function world(files = new Map<string, Uint8Array>(), owed = false) {
+function world(files = new Map<string, Uint8Array>(), owed = false, quality?: () => Quality) {
   const asked: string[] = [];
+  const read: Ask[] = [];
+  const sizes: unknown[] = [];
   const shown: number[] = [];
   const ask = async (req: Ask, bytes?: Uint8Array): Promise<Answered> => {
     asked.push(req.op as string);
     if (req.op === 'meta') return { answer: { width: 2, height: 1, rate, frames: 40, duration: 4 } };
-    if (req.op === 'key') return { answer: { key: String((req.at as { frame: number }).frame).padStart(32, '0') } };
+    if (req.op === 'key')
+      return { answer: { key: (req.scale ?? '') + (req.still ? 's' : '') + String((req.at as { frame: number }).frame).padStart(32, '0') } };
     if (req.op === 'encode') return { answer: {}, bytes };
     if (req.op === 'show') {
+      sizes.push([req.width, req.height]);
       shown.push(bytes![0]!);
       return { answer: bytes![1] === 0xff ? { miss: 'corrupt' } : {} };
     }
     return { answer: {} };
   };
-  const exactly = async (req: Ask): Promise<Answered> => ({
-    answer: { width: 2, height: 1, pages: [{ owed }] },
-    bytes: new Uint8Array([(req.at as { frame: number }).frame, 0, 0, 0, 0, 0, 0, 0]),
-  });
+  const exactly = async (req: Ask): Promise<Answered> => {
+    read.push(req);
+    return {
+      answer: { width: 2, height: 1, pages: [{ owed }] },
+      bytes: new Uint8Array([(req.at as { frame: number }).frame, 0, 0, 0, 0, 0, 0, 0]),
+    };
+  };
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const u = new URL(String(input));
     if (u.pathname === '/api/baked-stamp') return new Response(JSON.stringify({ stamp: 's1' }));
@@ -44,8 +51,37 @@ function world(files = new Map<string, Uint8Array>(), owed = false) {
     const f = files.get(name);
     return f ? new Response(f as BufferSource) : new Response('not baked', { status: 404 });
   }) as typeof fetch;
-  return { files, asked, shown, b: baker(ask, exactly, 'http://stage/') };
+  return { files, asked, shown, read, sizes, b: baker(ask, exactly, 'http://stage/', '', null, quality) };
 }
+
+test('a preview bakes at its picked quality, and never shows a frame baked at another', async () => {
+  let quality: Quality = {};
+  const { files, read, sizes, b } = world(undefined, false, () => quality);
+  const heavy = async () => {
+    for (let f = 0; f < 10; f += 3) b.played(f, rate, 2, false);
+    b.rest(0, rate);
+    await sleep(900);
+  };
+  await heavy();
+  assert.equal(await b.show({ frame: 3, rate }), true);
+  assert.ok(read.every((r) => r.scale === undefined));
+  const full = files.size;
+  quality = { scale: 0.5 };
+  b.forget();
+  assert.equal(await b.show({ frame: 3, rate }), false);
+  await heavy();
+  assert.equal(files.size, 2 * full);
+  assert.equal(read.at(-1)!.scale, 0.5);
+  assert.equal(await b.show({ frame: 3, rate }), true);
+  assert.deepEqual(sizes, [
+    [2, 1],
+    [1, 1],
+  ]);
+  // nor one drawn with motion blur, once that is off
+  quality = { scale: 0.5, still: true };
+  b.forget();
+  assert.equal(await b.show({ frame: 3, rate }), false);
+});
 
 test('a second whose frames the clock skipped is baked while the preview rests, then shown from its bake', async () => {
   const { files, shown, b } = world();

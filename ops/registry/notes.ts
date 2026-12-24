@@ -57,7 +57,7 @@ function noteOnItem(ctx: Context, item: string, i: RpcInput<'add_note'>, me: Ret
   const t = i.t !== undefined ? +i.t.toFixed(3) : undefined;
   const to = t !== undefined && i.to !== undefined && i.to > t ? +i.to.toFixed(3) : undefined;
   const e: Example = {
-    id: 'n' + Date.now().toString(36) + crypto.randomBytes(1).toString('hex'),
+    id: 'n' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'),
     scope: to !== undefined ? 'range' : 'frame',
     on,
     ...(i.region ? { region: i.region } : {}),
@@ -258,7 +258,7 @@ export const NOTE_OPERATIONS: Operation[] = [
       // where it sits is the composition's it is in, not the film's: it follows that composition when it moves, and
       // knows the version it was said about, so a later change shows it may be out of date
       const e: Example = {
-        id: 'n' + Date.now().toString(36) + crypto.randomBytes(1).toString('hex'),
+        id: 'n' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'),
         scope: to !== undefined ? 'range' : 'frame',
         composition: i.composition,
         ...(i.element ? { layer: i.element } : {}),

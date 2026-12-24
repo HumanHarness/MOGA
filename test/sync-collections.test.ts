@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyAll, BORN, diff, stamp, type Files } from '../core/sync-patch.ts';
+import { applyAll, BORN, diff, stamp, type Change, type Files } from '../core/sync-patch.ts';
 
 import { overlap, Overs } from '../ops/live-over.ts';
 
@@ -17,7 +17,7 @@ function race(file: string, base: unknown, a: unknown, b: unknown, check: (resul
       const changes = diff(file, base, target);
       const accepted = applyAll(files, stamp(changes, ++rev));
       assert.equal(accepted.length, changes.length);
-      assert.ok(accepted.every((c) => !('merge' in c)));
+      assert.ok(accepted.every((c) => !('merge' in c) && !('onto' in c)));
       applyAll(replay, structuredClone(accepted));
       assert.deepEqual(replay, files);
       const once = structuredClone(files);
@@ -149,4 +149,52 @@ test('first read marks survive for two readers and for one reader on two devices
     race(file, base, one, { alice: { n2: 'later' } }, (r) => assert.deepEqual(r, { alice: { n1: 'today', n2: 'later' } }));
   }
   race(file, one, { alice: {} }, { alice: { n1: 'today', n2: 'later' } }, (r) => assert.deepEqual(r, { alice: { n2: 'later' } }));
+});
+
+const filing = 'library/folders.json';
+
+test("an index file made on two devices at once keeps both devices' entries (#1812)", () => {
+  for (const file of ['library/media.json', 'descriptions.json']) {
+    const [a, b] = [{ a: { path: 'media/a.png' } }, { b: { path: 'media/b.png' } }];
+    race(file, undefined, a, b, (r) => assert.deepEqual(r, { ...a, ...b }));
+    race(file, undefined, a, { a: { path: 'media/later.png' } }, (r, reverse) =>
+      assert.deepEqual(r, reverse ? a : { a: { path: 'media/later.png' } }, 'an entry is one value'),
+    );
+  }
+  const at = (folder: string, item: string) => ({ folders: [folder], items: { [item]: folder }, tags: { [item]: [folder], both: [folder] } });
+  race(filing, undefined, at('x', 'media:a'), at('y', 'media:b'), (r, reverse) => {
+    const both = reverse ? ['y', 'x'] : ['x', 'y'];
+    assert.deepEqual(r, { folders: both, items: { 'media:a': 'x', 'media:b': 'y' }, tags: { 'media:a': ['x'], 'media:b': ['y'], both } });
+  });
+  race('moga.json', { name: 'P' }, { name: 'P', packages: { a: 1 } }, { name: 'P', packages: { b: 2 }, references: ['/v.mp4'] }, (r) =>
+    assert.deepEqual(r, { name: 'P', packages: { a: 1, b: 2 }, references: ['/v.mp4'] }),
+  );
+});
+
+test('a list of names keeps what each device added and loses only what one took out (#1812)', () => {
+  const base = { folders: ['old', 'shared'], items: {}, tags: { m: ['t'] } };
+  const with_ = (o: object) => ({ ...base, ...o });
+  race(filing, base, with_({ folders: ['a', 'old', 'shared'] }), with_({ folders: ['b', 'shared'] }), (r) =>
+    assert.deepEqual([...(r as typeof base).folders].sort(), ['a', 'b', 'shared']),
+  );
+  race(filing, base, with_({ folders: [] }), with_({ folders: ['old', 'shared', 'new'] }), (r) => assert.deepEqual((r as typeof base).folders, ['new']));
+  race(filing, base, with_({ tags: {} }), with_({ tags: { m: ['t', 'u'] } }), (r) => assert.deepEqual((r as typeof base).tags, { m: ['u'] }));
+});
+
+test('a room from before takes the same change whole, and a hint out of place changes nothing', () => {
+  const [change] = diff(filing, { folders: ['a'], items: {} }, { folders: ['a', 'b'], items: {} });
+  // what an older room does: the value set as it is, the hint passed on with it
+  const reader: Files = { [filing]: { folders: ['a', 'c'], items: {} } };
+  applyAll(reader, [change!], { published: true });
+  assert.deepEqual(reader[filing], { folders: ['a', 'b'], items: {} });
+  const doc: Files = { 'assets/card.json': { tags: ['kept'] } };
+  applyAll(doc, [{ file: 'assets/card.json', path: ['tags'], value: ['set'], onto: null } as Change]);
+  assert.deepEqual(doc, { 'assets/card.json': { tags: ['set'] } });
+});
+
+test('names and entries added side by side are never offered as overwritten', () => {
+  const by = { id: 'peer', name: 'Peer' };
+  const base = { folders: ['old'], items: {} };
+  const remote = applyAll({ [filing]: structuredClone(base) }, diff(filing, base, { ...base, folders: ['old', 'b'] }));
+  assert.deepEqual(overlap(diff(filing, base, { ...base, folders: ['old', 'a'] }), remote, by), []);
 });

@@ -3,8 +3,10 @@
 // back, so an edit made right after another (an element dragged twice, a drag then a split) is still worked out on the
 // version before this window's own first one: it waits for that write and names it (`own`), and the operations that read
 // `own` refuse it only for a change made otherwise. An undo waits in the same line, or it would overtake the ones waiting.
+// Checked by formal/own-writes, and walked at random in test/own-writes-monkey.test.ts.
 import { base, rpc, rpcAt, stillInProject } from '../api';
 import { here, perScope, retainForSave, type Win } from '../scope';
+import { errorCode } from '../../core/error-code.ts';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
 
 /** The operations that take `base`. Those below read `own`: what they change is named by element. A keyframe is named by
@@ -44,18 +46,23 @@ export function writeOnRows<N extends Based>(name: N, input: RpcInput<N> & objec
   return inOrder(send, w);
 }
 
+/** Whether an undo or redo was refused because the history has no step that way. */
+export function nothingToStep(e: unknown): boolean {
+  const code = errorCode(e)?.code;
+  return code === 'history/nothing_to_undo' || code === 'history/nothing_to_redo';
+}
+
 /** Undoes or redoes the project's last change, once this window's edits before it were answered. */
 export const stepHistory = (name: 'undo' | 'redo', w: Win = here()) => {
   const at = base.of(w)();
   const current = stillInProject(w);
-  // one with nothing to take back lost no edit
-  return inOrder(() => (current() ? rpc(name, {}, w) : rpcAt(at, name, {})), w, true);
+  return inOrder(() => (current() ? rpc(name, {}, w) : rpcAt(at, name, {})), w);
 };
 
 /** Runs `send` once what this window sent before it was answered. A window closed meanwhile is kept until it was sent. */
-function inOrder<T>(send: () => Promise<T>, w: Win, savedAnyway = false): Promise<T> {
+function inOrder<T>(send: () => Promise<T>, w: Win): Promise<T> {
   const m = mine(w);
-  const sent = m.going ? keepWindow(m.going.then(send), w, savedAnyway) : send();
+  const sent = m.going ? keepWindow(m.going.then(send), w) : send();
   const going: Promise<unknown> = sent
     .catch(() => undefined)
     .then(() => {
@@ -65,13 +72,14 @@ function inOrder<T>(send: () => Promise<T>, w: Win, savedAnyway = false): Promis
   return sent;
 }
 
-/** Holds the window's closing for an edit that is not yet on its way. */
-function keepWindow<T>(waiting: Promise<T>, w: Win, savedAnyway: boolean): Promise<T> {
+/** Holds the window's closing for an edit that is not yet on its way. An undo or redo with nothing to step to lost no
+ * edit; any other failure is one the person is told of before the window goes. */
+function keepWindow<T>(waiting: Promise<T>, w: Win): Promise<T> {
   if (w.closed) return waiting;
   const release = retainForSave(w);
   void waiting.then(
     () => release(true),
-    () => release(savedAnyway),
+    (e: unknown) => release(nothingToStep(e)),
   );
   return waiting;
 }

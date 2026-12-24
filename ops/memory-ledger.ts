@@ -64,6 +64,18 @@ function withdraw(file: string) {
  * giving back is ordinary traffic, not a full account. */
 const RESCANS = 8;
 
+/** The account read whole, again while another process moves it. Throws where it cannot be read, or never stood still. */
+function settled(): Holding[] {
+  for (let left = RESCANS; ; left--) {
+    try {
+      return scan(Date.now(), true);
+    } catch (error) {
+      // It changed, or a report went as it was read.
+      if (left <= 1) throw error;
+    }
+  }
+}
+
 /** Publish before taking a fresh snapshot. Two competing claims can both withdraw, never both
  * spend the same balance: the last to publish sees every earlier claim still in use.
  * A MOGA home that cannot be written holds no account to share: this process then counts by itself, as it did before
@@ -76,13 +88,11 @@ export function claimMiB(amount: number, room: number): (() => void) | undefined
   } catch {
     return amount + countedMiB(others()) <= room ? () => {} : undefined;
   }
-  for (let left = RESCANS; left > 0; left--) {
-    try {
-      if (amount + countedMiB(scan(Date.now(), true)) <= room) return () => withdraw(file);
-      break;
-    } catch {
-      // It changed, or a report went as it was read. The claim stays published meanwhile.
-    }
+  try {
+    // The claim stays published while the account is read.
+    if (amount + countedMiB(settled()) <= room) return () => withdraw(file);
+  } catch {
+    // No reading to check it against.
   }
   withdraw(file);
 }
@@ -173,12 +183,14 @@ function scan(now: number, admission: boolean): Holding[] {
   return out;
 }
 
-/** MiB of this process's pool that the others' grants cover right now, theirs for later included: what a claim meets. */
-export function grantedMiB(): number {
+/** MiB of this process's pool that the others' grants cover right now, theirs for later included: what a claim meets.
+ * Undefined while the others move the account faster than it can be read: they hold something, and how much is not
+ * known. A MOGA home with no account to read holds only what the reports say. */
+export function grantedMiB(): number | undefined {
   try {
-    return countedMiB(scan(Date.now(), true));
+    return countedMiB(settled());
   } catch {
-    return countedMiB(others());
+    return fs.existsSync(dir()) ? undefined : countedMiB(others());
   }
 }
 

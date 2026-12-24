@@ -313,6 +313,7 @@ test('deploy-uat.yml workflow follows feature/wgpu only, serialized, pinned to t
       string,
       {
         if?: string;
+        needs?: string;
         concurrency?: { group?: string; 'cancel-in-progress'?: boolean };
         environment?: { name?: string; url?: string };
       }
@@ -333,15 +334,20 @@ test('deploy-uat.yml workflow follows feature/wgpu only, serialized, pinned to t
   assert.match(raw, /git merge-base --is-ancestor "\$TARGET_SHA" origin\/feature\/wgpu/);
   assert.ok(!raw.includes('origin/main'), 'deploy-uat.yml must not deploy commits from main');
 
-  // Plan gate trusts only a successful push on feature/wgpu from the same repo, or workflow_dispatch from main or feature/wgpu
-  const planIf = doc.jobs.plan?.if ?? '';
-  assert.match(planIf, /workflow_run\.event == 'push'/);
-  assert.match(planIf, /workflow_run\.conclusion == 'success'/);
-  assert.match(planIf, /workflow_run\.head_branch == 'feature\/wgpu'/);
-  assert.match(planIf, /workflow_run\.head_repository\.full_name == github\.repository/);
-  assert.match(planIf, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(planIf, /github\.ref == 'refs\/heads\/feature\/wgpu'/);
-  assert.equal(doc.jobs.plan?.environment, undefined, 'plan job must not load uat environment credentials');
+  // The first job trusts only a successful push on feature/wgpu from the same repo, or workflow_dispatch from main or feature/wgpu
+  const buildIf = doc.jobs['build-web']?.if ?? '';
+  assert.match(buildIf, /workflow_run\.event == 'push'/);
+  assert.match(buildIf, /workflow_run\.conclusion == 'success'/);
+  assert.match(buildIf, /workflow_run\.head_branch == 'feature\/wgpu'/);
+  assert.match(buildIf, /workflow_run\.head_repository\.full_name == github\.repository/);
+  assert.match(buildIf, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(buildIf, /github\.ref == 'refs\/heads\/feature\/wgpu'/);
+  // Two runners to wait for, not one: what builds the site never shares a runner with the Cloudflare token
+  assert.deepEqual(Object.keys(doc.jobs), ['build-web', 'deploy']);
+  assert.equal(doc.jobs['build-web']?.environment, undefined, 'build-web must not load uat environment credentials');
+  assert.ok(!JSON.stringify(doc.jobs['build-web']).includes('secrets.'), 'build-web must not read a secret');
+  assert.equal(doc.jobs.deploy?.needs, 'build-web');
+  assert.equal(doc.jobs.deploy?.if, undefined, 'deploy must not run after a skipped or failed build');
 
   // Deploy job is serialized, scoped to uat environment, uses fixed custom domains and WORKOS_STAGING_ADMIN_ORG
   assert.equal(doc.jobs.deploy?.concurrency?.group, 'deploy-uat');

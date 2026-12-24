@@ -168,7 +168,7 @@ const CAMERA: Record<string, Key> = {
 /** The tags the engine draws itself (node-look.ts's, the composition's root and the containers), whose attributes are
  * the format's. Any other tag is a component's, whose own inputs are named by its author. */
 const ENGINE = new Set(
-  'Composition Layer Group Rect Ellipse Star Polygon Path Text Image Video Audio Html Shader Camera Null Union Subtract Intersect Xor Morph Repeat Row Column Trim Units Draw Output Blur Glow Shadow Grade Displace Emitter Solver Instances'.split(
+  'Composition Layer Group Rect Ellipse Star Polygon Path Text Image Video Audio Html Shader Noise Camera Null Union Subtract Intersect Xor Morph Repeat Row Column Trim Units Draw Output Blur Glow Shadow Grade Displace Emitter Solver Instances'.split(
     ' ',
   ),
 );

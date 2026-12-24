@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync, type Agreed, type CopyRecord, type Socket } from '../ops/live-sync.ts';
+import { LOG } from '../hub/room-store.ts';
 import { F, memoryRoom, project, settle, write, virtualClock } from './live-room.ts';
 
 virtualClock();
@@ -46,6 +47,8 @@ function device(room: Room, dir: string, name: string) {
   // what it sends can be held, then released on the socket it was said on, as a message still on the wire
   const held: { socket: Socket; text: string }[] = [];
   let holding = false;
+  // the size of what each hello was answered with: the changes since, or the whole project
+  const answers: number[] = [];
   const connect = () => {
     const inner = room.connect('good');
     const outer: Socket = {
@@ -58,7 +61,10 @@ function device(room: Room, dir: string, name: string) {
     };
     inner.onopen = () => outer.onopen?.();
     inner.onclose = () => outer.onclose?.();
-    inner.onmessage = (e) => outer.onmessage?.(e);
+    inner.onmessage = (e) => {
+      if (/^{"t":"(state|catchup)"/.test(String(e.data))) answers.push(String(e.data).length);
+      outer.onmessage?.(e);
+    };
     return outer;
   };
   const run = () =>
@@ -76,6 +82,7 @@ function device(room: Room, dir: string, name: string) {
     run,
     kept,
     dir,
+    answers,
     hold: (on: boolean) => (holding = on),
     release: () => {
       for (const h of held.splice(0)) h.socket.send(h.text);
@@ -425,4 +432,61 @@ test('a forgotten copy whose next number is fenced (a first upload refused) is k
   assert.deepEqual(refused!.msg.t === 'state' && [refused!.msg.refused, refused!.msg.last, refused!.msg.forgot], [true, 1, undefined]);
   const again = (await room.core.receive('s4', who, { ...hello, seq: 2 }))[0]!.msg as { last?: number; forgot?: true };
   assert.deepEqual([again.last, again.forgot], [1, undefined]);
+});
+
+for (const how of ['the room forgot the copy', 'its answer was in no log', 'its answer came in the log'] as const)
+  test(`a change on its way as the copy went, to a layer deleted meanwhile: said and kept aside (${how})`, async () => {
+    const { room, one, b, two } = await setup(`nowhere-${how.length}`, how === 'its answer came in the log' ? 100 : 3);
+    b.hold(true);
+    edit(two, F, (x) => (x.scenes[0]!.layers[0]!.props.x = 9));
+    two.noteWrite(path.join(two.dir, F));
+    await idle(two);
+    two.stop();
+    save(one, F, (x) => (x.scenes[0]!.layers = x.scenes[0]!.layers.filter((l) => l.id !== 'a')));
+    await idle(one);
+    // it reaches the room only now, with nothing there to change; or never does, and after 30 days the room can't say
+    if (how === 'the room forgot the copy') delete room.saved.seen[b.kept.copy!.id];
+    else b.release();
+    await churn(one, 4);
+    room.restart();
+    b.hold(false);
+    const again = b.run();
+    await idle(one, again);
+    assert.deepEqual(
+      readF(again)!.scenes[0]!.layers.map((l) => l.id),
+      ['b'],
+      'the layer stays deleted',
+    );
+    assert.equal(again.status().dropped, 1);
+    assert.equal(aside(again, F)?.scenes[0]!.layers[0]!.props.x, 9, 'the edit is kept aside, findable');
+    one.stop();
+    again.stop();
+  });
+
+test('past the real log: the changes since come while the room has them all, the whole project one change later', async (t) => {
+  const { room, one, b, two } = await setup('real-log', LOG);
+  let copy = two;
+  for (const [n, how] of [
+    [10, 'catchup'],
+    [LOG, 'catchup'],
+    [LOG + 1, 'state'],
+    [3 * LOG, 'state'],
+  ] as const) {
+    copy.stop();
+    edit(copy, G, (x) => (x.meta.title = `away for ${n}`));
+    await churn(one, n, `n${n}-`);
+    room.restart();
+    const from = performance.now();
+    copy = b.run();
+    await idle(one, copy);
+    t.diagnostic(`${n} changes behind: ${how}, ${b.answers.at(-1)} bytes, ${Math.round(performance.now() - from)} ms until sent and live`);
+    assert.equal(room.joins.at(-1), how, `${n} changes behind`);
+    assert.equal(readF(copy)!.meta.title, `n${n}-${n - 1}`);
+    assert.deepEqual([readF(one, G)!.meta.title, readF(copy, G)!.meta.title], [`away for ${n}`, `away for ${n}`]);
+    assert.equal(copy.status().dropped, undefined);
+  }
+  // however many changes it missed, what it gets is the project's size, not the log's
+  assert.ok(b.answers.at(-1)! < b.answers.at(-3)!);
+  one.stop();
+  copy.stop();
 });

@@ -161,24 +161,29 @@ pub fn check_json(text: &str) -> String {
 }
 
 /// `compile(entry, filesJson)` as JSON: the composition at `entry` compiled with the files it imports (`files`, by
-/// path), as [`summary::Summary`].
+/// path) in `lang` (`format::compile_in`), as [`summary::Summary`].
 #[cfg(feature = "compile")]
-pub fn compile_json(entry: &str, files: &str) -> Result<String, String> {
+pub fn compile_json(entry: &str, files: &str, lang: Option<&str>) -> Result<String, String> {
     let files: std::collections::HashMap<String, String> = serde_json::from_str(files)
         .map_err(|e| format!("files are an object of texts by path: {e}"))?;
-    let out = format::compile_files(entry, &|p| files.get(p).cloned());
+    let out = format::compile_in(entry, lang, &|p| files.get(p).cloned());
     serde_json::to_string(&summary::summary(&out)).map_err(|e| e.to_string())
 }
 
 /// `at(entry, filesJson, timesJson)` as JSON: for each time (seconds), every element drawn then and where
 /// ([`summary::at`]); `{"diagnostics": …}` when the composition does not compile.
 #[cfg(feature = "compile")]
-pub fn at_json(entry: &str, files: &str, times: &str) -> Result<String, String> {
+pub fn at_json(
+    entry: &str,
+    files: &str,
+    times: &str,
+    lang: Option<&str>,
+) -> Result<String, String> {
     let files: std::collections::HashMap<String, String> = serde_json::from_str(files)
         .map_err(|e| format!("files are an object of texts by path: {e}"))?;
     let times: Vec<f64> =
         serde_json::from_str(times).map_err(|e| format!("times are a list of seconds: {e}"))?;
-    let out = format::compile_files(entry, &|p| files.get(p).cloned());
+    let out = format::compile_in(entry, lang, &|p| files.get(p).cloned());
     let Some(c) = &out.comp else {
         return Ok(serde_json::json!({ "diagnostics": out.diagnostics }).to_string());
     };
@@ -356,8 +361,8 @@ mod web {
 
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
-    pub fn compile(entry: &str, files: &str) -> Result<String, JsError> {
-        super::compile_json(entry, files).map_err(|e| JsError::new(&e))
+    pub fn compile(entry: &str, files: &str, lang: Option<String>) -> Result<String, JsError> {
+        super::compile_json(entry, files, lang.as_deref()).map_err(|e| JsError::new(&e))
     }
 
     #[cfg(feature = "compile")]
@@ -376,8 +381,13 @@ mod web {
 
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
-    pub fn at(entry: &str, files: &str, times: &str) -> Result<String, JsError> {
-        super::at_json(entry, files, times).map_err(|e| JsError::new(&e))
+    pub fn at(
+        entry: &str,
+        files: &str,
+        times: &str,
+        lang: Option<String>,
+    ) -> Result<String, JsError> {
+        super::at_json(entry, files, times, lang.as_deref()).map_err(|e| JsError::new(&e))
     }
 
     #[cfg(feature = "compile")]

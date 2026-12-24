@@ -16,6 +16,8 @@ import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { readTsx } from '../tsx-nodes.ts';
 import { tsxFiles } from '../tsx-files.ts';
+import { drawnLang } from '../tsx-target.ts';
+import { untranslated } from './tsx-words.ts';
 import { instanceAttrs, trackKind, resting, rigControls, keyable } from '../../core/tsx-inputs.ts';
 import { dependencies } from '../../core/tsx-dependencies.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
@@ -88,6 +90,8 @@ function index(els: TsxElement[], duration: number) {
   const shared = new Set<string>();
   const walk = (list: TsxElement[], parent: string, prefix: string, at: number, until: number | undefined) => {
     for (const el of list) {
+      // a copy drawn as another layer's matte
+      if (el.effectPass) continue;
       const id = el.id;
       const path = prefix + id;
       if (el.effectPicture) {
@@ -246,9 +250,11 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
   return Array.isArray(at) ? at : { size, ...at };
 }
 
-/** `lint` for a TSX composition: the compiler's findings, each with where it is, what it is about and how to fix it. */
-export async function tsxLint(ctx: Context, rel: string, input: { render?: boolean } = {}): Promise<Lint> {
-  const s = await compileTsx(ctx.project.dir, rel);
+/** `lint` for a TSX composition: the compiler's findings, each with where it is, what it is about and how to fix it, and
+ * with `lang` the words that have no translation into it. */
+export async function tsxLint(ctx: Context, rel: string, input: { render?: boolean; lang?: string } = {}): Promise<Lint> {
+  const lang = drawnLang(ctx.project, input.lang);
+  const s = await compileTsx(ctx.project.dir, rel, undefined, lang);
   const issues: Lint['issues'] = s.diagnostics.map((d) => ({
     rule: d.code,
     severity: d.severity === 'error' ? ('error' as const) : ('warn' as const),
@@ -258,6 +264,7 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
     ...(d.param ? { param: d.param } : {}),
     at: where(d),
   }));
+  if (lang) issues.push(...untranslated(ctx.project, s.words ?? [], lang));
   if (s.composition) issues.push(...(await projectFindings(ctx.project.dir, rel, !!input.render)));
   const reviews = issues.filter((i) => i.severity === 'review').length;
   return {

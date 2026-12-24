@@ -63,6 +63,43 @@ test('a stop kills the process', async () => {
   assert.ok(!alive(pid));
 });
 
+test('a background run is below the Studio, and Windows does not throttle its power', async () => {
+  const stop = new AbortController();
+  const pidFile = path.join(dir, 'background-pid');
+  const run = runFfmpeg(silent, ['-e', `require('node:fs').writeFileSync(process.argv[1], String(process.pid)); ${wait[1]}`, pidFile], {
+    signal: stop.signal,
+    background: true,
+  });
+  const failed = assert.rejects(run, /read/);
+  const end = Date.now() + 5000;
+  while (!(fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8')) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  const { PRIORITY_LOW, PRIORITY_BELOW_NORMAL } = os.constants.priority;
+  try {
+    // the lowest class on Windows starves beside other programs (#2396)
+    assert.equal(os.getPriority(pid), Math.max(os.getPriority(), process.platform === 'win32' ? PRIORITY_BELOW_NORMAL : PRIORITY_LOW));
+    if (process.platform === 'win32') {
+      // @ts-ignore Node's FFI is an experiment its types may lack
+      const { functions: k } = (await import('node:ffi')).dlopen('kernel32.dll', {
+        OpenProcess: { arguments: ['u32', 'i32', 'u32'], return: 'pointer' },
+        CloseHandle: { arguments: ['pointer'], return: 'i32' },
+        GetProcessInformation: { arguments: ['pointer', 'i32', 'buffer', 'u32'], return: 'i32' },
+      });
+      const child = k.OpenProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+      const state = Buffer.alloc(12);
+      state.writeUInt32LE(1, 0);
+      const read = k.GetProcessInformation(child, 4, state, state.length);
+      k.CloseHandle(child);
+      assert.ok(read);
+      // decided for the process (control), and decided as not throttled (state)
+      assert.deepEqual([state.readUInt32LE(4), state.readUInt32LE(8)], [1, 0]);
+    }
+  } finally {
+    stop.abort(new Error('read'));
+    await failed;
+  }
+});
+
 test('split progress lines count once and a repeated frame cannot hold a slot forever', async () => {
   const frames: number[] = [];
   const report = "process.stderr.write('fra'); setTimeout(() => { process.stderr.write('me=1\\n'); setInterval(() => console.error('frame=1'), 25) }, 25)";

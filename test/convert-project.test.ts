@@ -543,6 +543,13 @@ test("a project's own components move with it to today's format: when it is open
     const { files } = sourceFiles(path.join(view, 'compositions', 'film.tsx'));
     assert.equal(Object.entries(files).find(([k]) => k.endsWith('/components/label.tsx'))?.[1], moved, format);
     assert.equal(fs.readFileSync(path.join(view, 'components', 'label.tsx'), 'utf8'), component);
+    // drawn in another language, its translations come beside the moved files
+    const words = JSON.stringify({ film: {} });
+    fs.mkdirSync(path.join(view, 'locales'));
+    fs.writeFileSync(path.join(view, 'locales', 'zh.json'), words);
+    const said = sourceFiles(path.join(view, 'compositions', 'film.tsx'), undefined, 'zh').files;
+    assert.equal(Object.entries(said).find(([k]) => k.endsWith('/locales/zh.json'))?.[1], words, format);
+    assert.equal(Object.entries(said).find(([k]) => k.endsWith('/components/label.tsx'))?.[1], moved, format);
 
     // imported into a project of today's format: the component comes in moved
     const src = withComponent(format, component);

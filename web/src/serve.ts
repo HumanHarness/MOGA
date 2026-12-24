@@ -18,6 +18,7 @@ import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
 import { stageDocAt } from '../../ops/review.ts';
 import { sendFile } from '../../ops/stage-server.ts';
+import { tellsStudio } from '../../ops/told-files.ts';
 import { PROJECT_FILES } from './pages-host.ts';
 import { downloadEvents, type Download } from '../../ops/download.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../../ops/presence.ts';
@@ -138,7 +139,7 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
   let handler: ReturnType<typeof createHandler> | null = null;
   const live = new Set<Res>();
   let jobs: unknown;
-  // live updates, as the desktop server's fs.watch sends them: a project JSON file changed, or an agent pointed the
+  // live updates, as the desktop server's fs.watch sends them: a project file changed, or an agent pointed the
   // Studio at something (out/show.json)
   let timer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Set<string>();
@@ -155,7 +156,7 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       return;
     }
     if (isPresenceFile(f)) return readFiles(o.projectDir);
-    if (f.startsWith('out') || !(f.endsWith('.json') || f.startsWith('components/'))) return;
+    if (!tellsStudio(f)) return;
     pending.add(f);
     clearTimeout(timer);
     timer = setTimeout(() => {

@@ -15,6 +15,7 @@ import { coded } from '../core/error-code.ts';
 import { recordedColour } from './camera-metadata.ts';
 import { placeholders } from './placeholder.ts';
 import { jsonText } from '../core/json-tables.ts';
+import { atomicWrites } from './write-atomic.ts';
 
 /** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
  * who made it; a package carries it (media-meta.ts). */
@@ -56,16 +57,20 @@ export const MEDIA_ID = /^[\p{L}\p{N}_-]{1,48}$/u;
 export const mediaTableFile = (dir: string) => path.join(dir, 'library', 'media.json');
 const tableFile = mediaTableFile;
 // read once per change of the file: a stage doc is resolved on every frame request
-const cache = new Map<string, { mtime: number; table: Table }>();
+// (one replaced within a tick of the clock has the same time, so its inode and size say it too, and this process's own
+// replacements say so themselves: an inode let go is given to the next file)
+const cache = new Map<string, { stamp: string; table: Table }>();
+atomicWrites.add((f) => cache.delete(f));
 
 export function mediaTable(dir: string): Table {
   const f = tableFile(dir);
   const st = fs.statSync(f, { throwIfNoEntry: false });
   if (!st) return {};
+  const stamp = `${st.ino}:${st.size}:${st.mtimeMs}`;
   const hit = cache.get(f);
-  if (hit && hit.mtime === st.mtimeMs) return hit.table;
+  if (hit?.stamp === stamp) return hit.table;
   const table = JSON.parse(fs.readFileSync(f, 'utf8')) as Table;
-  cache.set(f, { mtime: st.mtimeMs, table });
+  cache.set(f, { stamp, table });
   return table;
 }
 function save(dir: string, t: Table) {
@@ -78,24 +83,26 @@ function save(dir: string, t: Table) {
 /** A file's fingerprint without reading all of a long video: its size and the first and last megabyte. */
 export function fingerprint(f: string): { bytes: number; hash: string } {
   const bytes = fs.statSync(f).size;
-  const h = crypto.createHash('sha256');
   const fd = fs.openSync(f, 'r');
   try {
-    const n = Math.min(bytes, 1 << 20);
-    const buf = Buffer.alloc(n);
-    fs.readSync(fd, buf, 0, n, 0);
-    h.update(buf);
-    if (bytes > n) {
-      const m = Math.min(bytes - n, 1 << 20);
-      const tail = Buffer.alloc(m);
-      fs.readSync(fd, tail, 0, m, bytes - m);
-      h.update(tail);
-    }
+    return printed(bytes, (from, n) => {
+      const buf = Buffer.alloc(n);
+      fs.readSync(fd, buf, 0, n, from);
+      return buf;
+    });
   } finally {
     fs.closeSync(fd);
   }
+}
+function printed(bytes: number, read: (from: number, n: number) => Buffer) {
+  const h = crypto.createHash('sha256');
+  const n = Math.min(bytes, 1 << 20);
+  h.update(read(0, n));
+  const m = Math.min(bytes - n, 1 << 20);
+  if (m) h.update(read(bytes - m, m));
   return { bytes, hash: h.digest('hex').slice(0, 16) };
 }
+const printOf = (from: string | Buffer) => (typeof from === 'string' ? fingerprint(from) : printed(from.length, (at, n) => from.subarray(at, at + n)));
 
 const abs = (dir: string, p: string) => (path.isAbsolute(p) ? p : path.join(dir, p));
 /** How a project names a file: media/… inside it, the absolute path outside. */
@@ -150,6 +157,23 @@ function idAt(t: Table, r: string): string | undefined {
   return m.get(r);
 }
 
+/** By project folder, the files another copy's entries name whose bytes the room does not have yet (ops/live-beside.ts
+ * expecting). A file a person deleted keeps its entry too, and nothing on disk tells the two apart. */
+export const onTheWay = new Map<string, Set<string>>();
+
+/** Whether the project has another file at this path that is still on its way from another copy: put there, `from`
+ * would be taken for that file. from: what is to go there. */
+export function awaited(dir: string, p: string, from: string | Buffer): boolean {
+  const r = rel(dir, p);
+  const e = onTheWay.get(path.resolve(dir))?.has(r) ? entryAt(dir, r) : undefined;
+  if (!e || fs.existsSync(abs(dir, r))) return false;
+  const print = printOf(from);
+  return print.bytes !== e.bytes || print.hash !== e.hash;
+}
+
+/** The id the project has for a path already; none is given. */
+export const mediaIdAt = (dir: string, p: string): string | undefined => idAt(mediaTable(dir), rel(dir, p));
+
 /** The id of the file at p (media/x.webp, /media/x.webp or an absolute path), given one if it has none; undefined
  * when there is no such file. */
 export function idOf(dir: string, p: string): string | undefined {
@@ -195,11 +219,26 @@ export const onTakenIn: { peaks?: (dir: string, file: string) => void } = {};
  * read the config's way when the project's config has the one space that draws it (readDetectedInConfig); then what
  * else starts with it (onTakenIn). */
 export async function takeIn(dir: string, p: string, importingVideo?: { original?: string }): Promise<{ id: string; autoColour?: true } | undefined> {
-  const r = identifyMedia(dir, p, importingVideo);
+  const r = broughtIn(dir, p, importingVideo);
   onTakenIn.peaks?.(dir, abs(dir, p));
   if (r?.autoColour) await readDetectedInConfig(dir, r.id);
   return r;
 }
+
+/** The id of a file just brought in at p. One put where a deleted or replaced file was takes that one's id, as every
+ * document names it, and its entry then says what the file is now: it is found by that when it moves (pathOf). */
+export function broughtIn(dir: string, p: string, importingVideo?: { original?: string }): ReturnType<typeof identifyMedia> {
+  const r = identifyMedia(dir, p, importingVideo);
+  const t = mediaTable(dir);
+  const e = r && t[r.id];
+  if (!e) return r;
+  const print = fingerprint(abs(dir, e.path));
+  if (print.bytes !== e.bytes || print.hash !== e.hash) save(dir, { ...t, [r.id]: { ...e, ...print } });
+  return r;
+}
+
+/** What names a file by its path follows it (ops/file-moved.ts), which this module cannot import without a cycle. */
+export const onMoved: { follow?: (dir: string, from: string, to: string) => void } = {};
 
 /** Where the file of an id is now: its recorded path, or (moved outside MOGA) the file under media/ or beside its old
  * place with the same size and hash, recorded from then on. Undefined for an id the project does not have. */
@@ -213,6 +252,7 @@ export function pathOf(dir: string, id: string): string | undefined {
   const found = find(dir, e);
   if (!found) return e.path;
   save(dir, { ...t, [id]: { ...e, path: found } });
+  onMoved.follow?.(dir, e.path, found);
   return found;
 }
 const rootsOf = (dir: string, e: MediaEntry) => [path.join(dir, 'media'), path.dirname(abs(dir, e.path))];
@@ -241,6 +281,8 @@ export function lookedIn(dir: string, e: MediaEntry): string[] {
 }
 function find(dir: string, e: MediaEntry): string | undefined {
   const roots = rootsOf(dir, e);
+  // the same bytes at a path another id names are that id's file: this one was not moved there
+  const named = new Set(Object.values(mediaTable(dir)).map((x) => x.path));
   let seen = 0;
   const walk = (d: string, depth: number): string | undefined => {
     let list: fs.Dirent[];
@@ -257,7 +299,7 @@ function find(dir: string, e: MediaEntry): string | undefined {
           const r = walk(f, depth + 1);
           if (r) return r;
         }
-      } else if (fs.statSync(f).size === e.bytes && fingerprint(f).hash === e.hash) return rel(dir, f);
+      } else if (fs.statSync(f).size === e.bytes && !named.has(rel(dir, f)) && fingerprint(f).hash === e.hash) return rel(dir, f);
     }
     return undefined;
   };
@@ -281,6 +323,15 @@ export function moved(dir: string, id: string, to: string) {
   const t = mediaTable(dir);
   if (!t[id]) throw coded('media/missing', { name: id }, `no media "${id}"`);
   save(dir, { ...t, [id]: { ...t[id], path: rel(dir, to) } });
+}
+
+/** Moves the file of an id from its path to another in the project. Another device may have deleted it a moment ago, or
+ * its bytes are still on their way from one: then nothing is here to move, and that is what the person is told. */
+export function moveMedia(dir: string, id: string, from: string, to: string) {
+  if (!fs.existsSync(abs(dir, from))) throw coded('media/missing', { name: id }, `${from} is not on this device: it was deleted, or is still on its way here`);
+  fs.mkdirSync(path.dirname(abs(dir, to)), { recursive: true });
+  fs.renameSync(abs(dir, from), abs(dir, to));
+  moved(dir, id, to);
 }
 
 /** Points an id at another file (relink_media: a missing file replaced, or downloaded again): its path, size and

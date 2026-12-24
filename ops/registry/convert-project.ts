@@ -10,7 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Context } from '../context.ts';
 import { runOperation, type Operation } from '../operation.ts';
-import { REPO } from '../project.ts';
+import { REPO, type Project } from '../project.ts';
+import { carried, collectText, saidIn } from '../../core/i18n.ts';
+import { sortedKeys } from '../../core/json-tables.ts';
 import type { Doc } from '../../core/types.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
@@ -23,9 +25,9 @@ import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { ahead, before2, behind, formatOf, FORMAT, repath } from '../../core/tsx-migrate.ts';
-import { readOnlyWhy } from '../live-sync.ts';
 import { formatFiles, movedText } from '../format-files.ts';
 import { forgetMemos } from '../memo.ts';
+import { readOnlyWhy, remoteWrites } from '../live-sync.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
 /** Where the JSON files go, from the project. */
@@ -327,8 +329,10 @@ export async function convertProject(
     }
     out.pages = [...pages].sort().map((t) => `pages/${t}/`);
     const errors: string[] = [];
+    const words = new Set<string>();
     for (const f of files.keys()) {
       const s = await compileTsx(dir, `compositions/${f}`);
+      for (const w of s.words ?? []) words.add(w.source);
       for (const d of s.diagnostics.filter((d) => d.severity === 'error')) errors.push(`compositions/${f}:${d.line}:${d.column} ${d.message}`);
     }
     if (errors.length) throw new Error(`the converted project would not compile, so nothing was changed: ${errors.slice(0, 5).join('; ')}`);
@@ -341,6 +345,7 @@ export async function convertProject(
       write(n.rel, JSON.stringify({ ...n.record, targets, time }, null, 2) + '\n');
     }
     out.notes.push(...(notes.length ? [`${notes.length} note${notes.length === 1 ? '' : 's'} anchored to the elements by their paths in the TSX`] : []));
+    out.notes.push(...translations(ctx.project, names, words, write));
     // the JSON kept aside, out of compositions/, so every operation reads the TSX
     for (const name of names) {
       const from = path.join(dir, 'compositions', `${name}.json`);
@@ -350,14 +355,41 @@ export async function convertProject(
     }
     out.kept = `${KEPT}/compositions/`;
     assetsAside(dir, write, before);
-    if (fs.existsSync(path.join(dir, 'locales')))
-      out.notes.push('translations (locales/) are not carried into the TSX yet: the films are in their own language');
     if (out.converted.some((c) => c.missing.length)) out.notes.push('missing lists what the engine does not draw yet, by composition');
     return out;
   } catch (e) {
     undo();
     throw e;
   }
+}
+
+/** The translations of the compositions `names`, found by their words as the TSX has them (`words`): those a translation
+ * is not under already are added to each locales/<lang>.json beside the JSON's own. Answers what a person has to
+ * translate again: words the TSX writes otherwise, a sentence drawn in pieces say. */
+function translations(p: Project, names: string[], words: Set<string>, write: (rel: string, data: string) => void): string[] {
+  const read = new Set(names.flatMap((n) => [...collectText(p.stageDoc(n), p.components()).keys()]));
+  const notes: string[] = [];
+  for (const lang of p.langs().filter((l) => l !== p.sourceLang)) {
+    const messages = p.messages(lang);
+    const find = carried(messages);
+    const add: Record<string, string> = {};
+    const kept = new Set<string>();
+    for (const w of words) {
+      const got = find(w);
+      for (const of of got?.of ?? []) kept.add(of);
+      if (got && !saidIn(messages, w)) add[w] = got.translation;
+    }
+    if (Object.keys(add).length) write(`locales/${lang}.json`, JSON.stringify(sortedKeys({ ...messages, ...add }), null, 2) + '\n');
+    const lost = [...read].filter((s) => saidIn(messages, s) && !kept.has(s));
+    if (lost.length)
+      notes.push(
+        `${lang}: ${lost.length} translation${lost.length === 1 ? ' is' : 's are'} of words the TSX writes otherwise (${lost
+          .slice(0, 3)
+          .map((s) => JSON.stringify(s))
+          .join(', ')}${lost.length > 3 ? ', …' : ''}): list_strings { lang: "${lang}", missing: true } names what to translate again`,
+      );
+  }
+  return notes;
 }
 
 export const CONVERT_PROJECT: Operation = {
@@ -374,6 +406,12 @@ export const CONVERT_PROJECT: Operation = {
 };
 
 const converting = new Map<string, Promise<void>>();
+/** Projects another copy brought JSON (or a moga.json of a format before today's) into since they were last looked at:
+ * a copy opened from an older save is converted, then takes the project its room has, which is still in JSON. */
+const brought = new Set<string>();
+remoteWrites.add((dir, files) => {
+  if (files.some((f) => f === 'moga.json' || /^(?:compositions|assets)\/[^/]+\.json$/.test(f))) brought.add(path.resolve(dir));
+});
 
 const newer = (format: string) => `this project is in format ${format}, newer than this MOGA reads (${FORMAT}): update MOGA to work on it`;
 
@@ -427,16 +465,19 @@ export function moveFormat(dir: string): Converted['migrated'] {
   return out.migrated;
 }
 
-/** Before the first operation on a project a program opened (Context.opened): a project still in JSON is converted
- * once, through `run` (so it is one change of the history); one that cannot be is left as it is, and said in the log.
+/** Before the first operation on a project a program opened (Context.opened), and the next one after another copy
+ * brought it JSON: a project still in JSON is converted once, through `run` (so it is one change of the history); one
+ * that cannot be is left as it is, and said in the log.
  * Every call waits for the same conversion. A project whose files are not read yet (Context.unread) is not judged: its
  * JSON would not be seen, and it would stay in JSON for as long as it is open. */
 export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, ctx: Context) => Promise<unknown>, said: (m: string) => void): Promise<void> {
   if (!ctx.opened || ctx.unread?.()) return Promise.resolve();
   const dir = ctx.project.dir;
   let p = converting.get(dir);
-  if (!p) {
+  if (!p || brought.delete(path.resolve(dir))) {
+    const before = p;
     p = (async () => {
+      await before;
       const json = ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)));
       // a project converted before its assets went aside with its compositions: they go now; one in TSX of a format
       // before today's is moved to it

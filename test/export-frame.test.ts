@@ -133,7 +133,7 @@ test('export_frame refuses what a picture cannot hold', async () => {
   const { ctx } = project();
   await assert.rejects(registry.run('export_frame', { composition: 'cover', format: 'jpeg', transparent: true }, ctx), /JPEG keeps no transparency/);
   await assert.rejects(registry.run('export_frame', { composition: 'cover', format: 'webp', out: 'covers/a.png' }, ctx), /\.webp file/);
-  await assert.rejects(registry.run('export_frame', { composition: 'cover', lang: 'en' }, ctx), /leave out lang/);
+  await assert.rejects(registry.run('export_frame', { composition: 'cover', lang: 'fr' }, ctx), /no translations for "fr"/);
 });
 
 test('a JSON composition one frame long at 23.976 fps exports as a transparent PNG', async () => {

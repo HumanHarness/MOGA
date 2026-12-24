@@ -11,9 +11,9 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":3.2}};
 export const params = {
-  text: { type: 'string', default: 'Make it move', group: 'Text' },
+  text: { type: 'string', default: 'Make it move', group: 'Text', translate: true },
   effect: { type: 'string', default: 'pop', group: 'Look' },
-  accent: { type: 'string', default: '', group: 'Text' },
+  accent: { type: 'string', default: '', group: 'Text', translate: true },
   size: { type: 'number', default: 0, min: 0, max: 320, group: 'Look' },
   align: { type: 'string', default: 'center', group: 'Look' },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
