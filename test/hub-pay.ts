@@ -25,6 +25,8 @@ export const PRODUCTS = {
   studio_yearly: 'PROD_fxStudioY',
   team_monthly: 'PROD_fxTeamM',
   team_yearly: 'PROD_fxTeamY',
+  team_monthly_2: 'PROD_fxTeamM2',
+  team_yearly_2: 'PROD_fxTeamY2',
   onetime_plus: 'PROD_fxOncePlus',
   onetime_pro: 'PROD_fxOncePro',
   onetime_studio: 'PROD_fxOnceStudio',
@@ -37,6 +39,13 @@ export const asked: { path: string; body: Record<string, any> }[] = [];
  * canceled once, a second time is refused with its status, and the query answers the status it has now. `down`: Waffo
  * cancels nothing and answers no query, with this status if it is one. */
 export const standing = { orders: new Map<string, string>(), down: false as boolean | number };
+/** The email each order was bought with. */
+export const buyers = new Map<string, string>();
+/** What Waffo lists as paid and as charging, newest first, when the Hub compares (hub/billing-check.ts). */
+export const listed: Record<'payments' | 'subscriptionOrders', { id: string; createdAt: string; [field: string]: unknown }[]> = {
+  payments: [],
+  subscriptionOrders: [],
+};
 let seq = 0;
 const waffo = http.createServer(async (req, res) => {
   let raw = '';
@@ -60,6 +69,13 @@ const waffo = http.createServer(async (req, res) => {
   }
   if (u.pathname === '/v1/graphql') {
     if (standing.down) return refuse(Number(standing.down) > 1 ? Number(standing.down) : 500, 'Internal server error');
+    const list = /^query \{ (payments|subscriptionOrders)\(.*limit: (\d+), offset: (\d+)\)/.exec(body.query);
+    if (list) {
+      const [from, to] = [/gte: "([^"]+)"/.exec(body.query)?.[1] ?? '', /lte: "([^"]+)"/.exec(body.query)?.[1] ?? '9'];
+      const all = listed[list[1] as keyof typeof listed].filter((r) => r.createdAt >= from && r.createdAt <= to);
+      return send({ [list[1]!]: all.slice(Number(list[3]), Number(list[3]) + Number(list[2])) });
+    }
+    if (/buyerEmail/.test(body.query)) return send({ subscriptionOrder: { buyerEmail: buyers.get(body.variables.id) ?? null } });
     const status = standing.orders.get(body.variables.id);
     return send({ subscriptionOrder: status ? { status } : null });
   }
@@ -140,6 +156,7 @@ export const env: Env = {
   WAFFO_TEST_STORE_ID: STORE,
   WAFFO_TEST_WEBHOOK_PUBLIC_KEY: webhookKeys.publicKey,
   WAFFO_TEST_PRODUCTS: JSON.stringify(PRODUCTS),
+  WAFFO_ORG_CHECKOUT: 'on',
 };
 export const { server, url } = await serve(env);
 after(() => server.close());
@@ -158,13 +175,19 @@ export async function person(id: string) {
 }
 
 let ev = 0;
-/** A signed Waffo webhook delivery. */
-export function deliver(
+/** A signed Waffo webhook delivery. A one-time order says it took what its checkout quoted, unless told otherwise. */
+export async function deliver(
   eventType: string,
   data: Record<string, unknown>,
   id = `evt_${++ev}`,
   timestamp = new Date(Date.now() + (eventType === 'order.completed' ? 0 : ev * 1000)).toISOString(),
 ) {
+  if (eventType === 'order.completed' && !('chargedAmount' in data)) {
+    const quoted = await env.DB.prepare('SELECT price FROM billing_test_checkouts WHERE external_id = ?')
+      .bind(data.orderMerchantExternalId ?? '')
+      .first<{ price: string | null }>();
+    if (quoted?.price) data = { ...data, chargedAmount: quoted.price };
+  }
   const raw = JSON.stringify({
     id,
     eventId: id,

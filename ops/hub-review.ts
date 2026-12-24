@@ -71,6 +71,13 @@ export const orgEnding = (id: string, set?: { membership: string; act: 'retry' |
     set ? json(set, "retrying or clearing an organization's removals", true) : { headers: signedIn("reading an organization's removals", true) },
   );
 
+/** The payments that wait for a person (hub/billing-review.ts); with id and note, says one was looked at first. MOGA only. */
+export const payments = (set?: { id: string; note: string }) =>
+  call<Record<string, unknown>>(
+    '/v1/admin/payments',
+    set ? json(set, 'settling a payment', true) : { headers: signedIn('reading the payments that wait', true) },
+  );
+
 /** Asks MOGA to list one of your packages; a trusted publisher's is public at once. */
 export const requestPublic = (name: string) =>
   call<{ name: string; visibility: 'public' | 'private'; review?: string; request?: number }>(`/v1/packages/${enc(name)}/request`, {

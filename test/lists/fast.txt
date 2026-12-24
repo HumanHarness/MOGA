@@ -217,6 +217,7 @@ test/home-account.test.ts
 test/home-link.test.ts
 test/hub-admins.test.ts
 test/hub-at-rest.test.ts
+test/hub-billing-check.test.ts
 test/hub-billing-dodo.test.ts
 test/hub-billing-live.test.ts
 test/hub-billing.test.ts
@@ -229,12 +230,15 @@ test/hub-org-billing.test.ts
 test/hub-org-earlier.test.ts
 test/hub-org-ending.test.ts
 test/hub-org-give.test.ts
+test/hub-org-grace.test.ts
 test/hub-org-hand.test.ts
 test/hub-org-money.test.ts
 test/hub-org-owed.test.ts
 test/hub-org-paging.test.ts
 test/hub-org-plan-change.test.ts
+test/hub-org-receipts.test.ts
 test/hub-orgs.test.ts
+test/hub-payment-review.test.ts
 test/hub-plans.test.ts
 test/hub-project-limit.test.ts
 test/hub-review.test.ts
