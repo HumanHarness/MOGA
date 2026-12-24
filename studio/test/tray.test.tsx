@@ -29,6 +29,27 @@ test('tray: with nothing being done, closing the last window quits', async () =>
   await app.waitUntil(() => app.quit(), { timeout: 5000 });
 }, 60000);
 
+test('tray: a window brought back shows the exports still going', async () => {
+  const app = await start();
+  await app.press('id:rail-exports');
+  await app.waitFor('id:export-offer-render-now', { timeout: 10000 });
+  await app.press('id:export-offer-render-now');
+  await app.waitFor('id:export-list', { timeout: 10000 });
+  await app.wait(1500);
+  await app.window('main').pressClose();
+  await app.waitUntil(() => app.windowIds().length === 0, { timeout: 5000 });
+  expect(app.quit()).toBe(false);
+  await app.reopen();
+  await app.waitUntil(() => app.windowIds().length === 1, { timeout: 5000 });
+  await app.waitFor('id:rail-exports', { timeout: 15000 });
+  await app.press('id:rail-exports');
+  await app.waitFor('id:export-list', { timeout: 10000 });
+  expect(app.requests().filter((r) => r.url.endsWith('/api/ops/render')).length).toBe(1);
+  // stopped from the window brought back
+  await app.press('id:export-stop-1');
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith('/api/ops/cancel')), { timeout: 5000 });
+}, 90000);
+
 test('tray: exports go on without a window, the waiting one too, and the app quits after them', async () => {
   const app = await start();
   await app.press('id:rail-exports');
