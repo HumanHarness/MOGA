@@ -27,6 +27,7 @@ test/blur-steps.test.ts
 test/branch-sync.test.ts
 test/branches.test.ts
 test/broker-monkey.test.ts
+test/bundle.test.ts
 test/bundles.test.ts
 test/cache-store.test.ts
 test/call-touches.test.ts
