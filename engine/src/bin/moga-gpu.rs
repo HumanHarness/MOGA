@@ -1534,6 +1534,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     let mut pace = Default::default();
     let mut out = std::io::stdout().lock();
     // read on a thread of its own, so an ask of many frames sees that another waits
+    // sched: exempt it only waits on stdin and hands on what came
     let (asked, asks) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("moga-pages asks".into())
