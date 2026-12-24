@@ -48,6 +48,8 @@ pub fn run<R: Send>(decode: impl FnOnce() -> R + Send) -> R {
 }
 
 pub use moga_cpu::lower;
+#[cfg(windows)]
+pub use moga_cpu::raised;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub use moga_cpu::spawn;
 

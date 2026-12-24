@@ -47,6 +47,35 @@ pub fn lower() {
     }
 }
 
+/// Runs `work` with the calling thread back at the drawing thread's priority, then as it was: for a call that binds the
+/// thread to one core, which a lowered thread may never get from another program (#2606). Only Windows' decoder does.
+pub fn raised<R>(work: impl FnOnce() -> R) -> R {
+    #[cfg(windows)]
+    let _back = {
+        use windows::Win32::System::Threading::{
+            GetCurrentThread, GetThreadPriority, SetThreadPriority, THREAD_PRIORITY,
+            THREAD_PRIORITY_NORMAL,
+        };
+        struct Back(THREAD_PRIORITY);
+        impl Drop for Back {
+            fn drop(&mut self) {
+                // SAFETY: the pseudo handle of the calling thread; the guard never leaves the thread it was made on.
+                unsafe {
+                    let _ = SetThreadPriority(GetCurrentThread(), self.0);
+                }
+            }
+        }
+        // SAFETY: the pseudo handle of the calling thread, always valid for it.
+        unsafe {
+            let thread = GetCurrentThread();
+            let was = Back(THREAD_PRIORITY(GetThreadPriority(thread)));
+            let _ = SetThreadPriority(thread, THREAD_PRIORITY_NORMAL);
+            was
+        }
+    };
+    work()
+}
+
 /// How far below the default a decoding thread or process runs on Linux and macOS (`nice`).
 #[cfg(unix)]
 const NICE: libc::c_int = 10;
