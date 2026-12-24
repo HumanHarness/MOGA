@@ -117,6 +117,7 @@ fn mul34(a: &[f64; 9], b: &[f64; 12]) -> [f64; 12] {
 #[derive(Debug, Clone)]
 pub struct Mark {
     pub id: String,
+    pub(crate) effect_pass: bool,
     pub start: usize,
     pub end: usize,
     /// whether it holds other elements (a group, a row, a component placed): its box is around what it drew
@@ -328,6 +329,17 @@ fn quad(proj: &[f64; 9], at: Affine, r: Rect) -> [[f64; 2]; 4] {
     })
 }
 
+/// through() draws Glow and Shadow using a second copy of the source and sometimes a colour
+/// rectangle covering the entire canvas. Neither is a hit target. The rectangle has no bounds of
+/// its own: the copied shape masks it, so that shape alone contributes to the layer's bounds.
+fn effect_items(frame: &Frame, marks: &[Mark]) -> Vec<bool> {
+    let mut extra = vec![false; frame.items.len()];
+    for m in marks.iter().filter(|m| m.effect_pass) {
+        extra[m.start..m.end].fill(true);
+    }
+    extra
+}
+
 /// Where the elements named are drawn in `frame`, from the marks sampling it left; one not drawn is left out. An
 /// element drawn more than once (inside a `<Repeat>`) is given where its first copy is. `units` gives a split text's
 /// units at rest, each one's [x, y, w, h] in the text's own box.
@@ -343,11 +355,22 @@ pub fn boxes(
     let screen = Rect::new(0.0, 0.0, frame.width, frame.height);
     let mut out: Vec<PreviewBox> = vec![];
     let every = marks;
+    let extra = effect_items(frame, marks);
+    let mut fills = vec![false; frame.items.len()];
+    for m in marks.iter().filter(|m| m.effect_pass && !m.container) {
+        fills[m.start..m.end].fill(true);
+    }
     // in drawing order: a container before what it holds
     let mut marks: Vec<&Mark> = marks.iter().collect();
     marks.sort_by_key(|m| (m.start, std::cmp::Reverse(m.end)));
     for m in marks {
-        if !ids.contains(&m.id.as_str()) || out.iter().any(|b| b.id == m.id) {
+        if extra[m.start] || !ids.contains(&m.id.as_str()) {
+            continue;
+        }
+        // through() paints Glow and Shadow copies before the picture. Only the picture supplies
+        // editable boxes. Keep repeated draws once per containing path, including nested layers.
+        let within = holding(every, m);
+        if out.iter().any(|b| b.id == m.id && b.within == within) {
             continue;
         }
         let run = &frame.items[m.start..m.end];
@@ -363,6 +386,9 @@ pub fn boxes(
                 let (back, back_proj) = (inner.inverse(), inv3(&inner_proj).unwrap_or(ID3));
                 let mut bounds: Option<Rect> = None;
                 for (k, item) in run.iter().enumerate() {
+                    if fills[m.start + k] {
+                        continue;
+                    }
                     let Some((place, r, _)) = shape(item, text) else {
                         continue;
                     };
@@ -449,11 +475,7 @@ pub fn boxes(
                     turn: s.turn.clone(),
                 })
             });
-        out.push(PreviewBox {
-            within: holding(every, m),
-            depth,
-            ..b
-        });
+        out.push(PreviewBox { within, depth, ..b });
     }
     out
 }
@@ -555,6 +577,7 @@ pub fn hit(
     let space = spaces(&frame.items, Some(Point::new(x, y)));
     let keep = kept(frame, marks, solo, hidden);
     let masks = mask_shapes(&frame.items);
+    let extra = effect_items(frame, marks);
     let p = Point::new(x, y);
     // the innermost (shortest) run first, so each item's holders come innermost first
     let mut runs: Vec<&Mark> = marks.iter().collect();
@@ -562,7 +585,7 @@ pub fn hit(
     let mut out: Vec<Under> = vec![];
     // the last item drawn under the point is in front
     for (k, item) in frame.items.iter().enumerate().rev() {
-        if !keep[k] || masks[k] {
+        if !keep[k] || masks[k] || extra[k] {
             continue;
         }
         let Some((place, r, outline)) = shape(item, text) else {
@@ -815,6 +838,33 @@ mod tests {
 
     fn near(a: [f64; 2], b: [f64; 2]) -> bool {
         (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6
+    }
+
+    #[test]
+    fn a_shadow_does_not_cover_the_canvas_for_selection() {
+        let comp = compile(
+            r##"export default <Composition id="c" width={640} height={480} duration={2} fps={30}>
+            <Layer id="card">
+                <Rect id="face" x={100} y={100} w={40} h={40} fill="#fff"/>
+                <Draw id="draw" in={[ref("face")]}/>
+                <Shadow id="shade" in={ref("draw")} x={70} y={40} blur={6}/>
+                <Output id="out" in={ref("shade")}/>
+            </Layer>
+        </Composition>"##,
+        )
+        .comp
+        .unwrap();
+        let boxes = comp.boxes(0.0, &["card", "face", "shade:color"], None);
+        assert_eq!(boxes.len(), 2);
+        assert_eq!(boxes[0].id, "card");
+        assert_eq!((boxes[0].w, boxes[0].h), (110., 80.));
+        assert_eq!(boxes[1].id, "face");
+        assert!(near(boxes[1].quad[0], [80., 80.]));
+        assert!(comp.hit(0., 500., 400., &[], &[], None).is_empty());
+        let hit = comp.hit(0., 100., 100., &[], &[], None);
+        assert_eq!(hit.len(), 1);
+        assert_eq!(hit[0].ids.first().unwrap(), "face");
+        assert_eq!(hit[0].ids.last().unwrap(), "card");
     }
 
     #[test]

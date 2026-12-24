@@ -1,15 +1,45 @@
 // Live sync's room in memory for tests: a RoomCore (hub/room.ts) behind sockets that deliver in order, as a WebSocket
 // does, and a few helpers to make a project folder, write it as an operation does and compare copies.
+import { mock } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
+import { ACCESS_ENDED, projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { forProject, joinedAs, LOG, RoomCore, type FromRoom, type RoomStore, type Seen, type ToRoom } from '../hub/room.ts';
 import type { Applied, Files, Kept } from '../core/sync-patch.ts';
-export const tick = () => new Promise((r) => setTimeout(r, 5));
+let virtual = false;
+/** Runs this test file on a clock of its own: setTimeout, setInterval and Date move only when the file ticks, so a
+ * wait of live sync's (a retry, a look for stamps, an answer's deadline) takes no real time, and a settle costs what
+ * its work costs instead of 100 ms. The files' own reads and writes still run for real: each tick lets the event loop
+ * turn a few times after moving the clock, so what they start completes before the next 5 ms. */
+export function virtualClock() {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  virtual = true;
+}
+const turn = () => new Promise((r) => setImmediate(r));
+/** 5 ms: on the file's own clock (virtualClock), or on the real one. */
+export async function tick() {
+  if (!virtual) return new Promise((r) => setTimeout(r, 5));
+  mock.timers.tick(5);
+  for (let i = 0; i < 4; i++) await turn();
+}
+/** 100 ms, for the copies and the room to finish what they started. */
 export async function settle() {
   for (let i = 0; i < 20; i++) await tick();
+}
+/** p, with the clock moving until it settles: work that waits on a timer of its own (a lock taken by another, a retry)
+ * goes on as it would on the real clock. */
+export async function ticking<T>(p: Promise<T>): Promise<T> {
+  let done = false;
+  const out = p.finally(() => (done = true));
+  out.catch(() => {}); // the caller hears of it below, once the clock has stopped moving
+  while (!done) await tick();
+  return out;
+}
+/** ms, in ticks: a retry or a deadline reached as live sync reaches it. */
+export async function wait(ms: number) {
+  for (let t = 0; t < ms; t += 5) await tick();
 }
 
 /** A room in memory; org: the project is that organization's, and a token `person:<id>` is one of its members. */
@@ -77,6 +107,9 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   >();
   let chain = Promise.resolve();
   let n = 0;
+  /** People the organization let go: their hellos are refused (no membership), until admitted again. */
+  const gone = new Set<string>();
+  const tokens = new Map<string, string | undefined>();
   return {
     get core() {
       return core;
@@ -99,10 +132,30 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
     restart() {
       core = new RoomCore(store);
     },
+    readDevice(device: string, limit: number | null) {
+      const copy = [...sockets.values()].find((x) => x.joined && x.device === device);
+      if (!copy) throw new Error('No joined copy on ' + device);
+      this.read(copy.s, limit);
+    },
     /** The room makes the copy on this socket a reader (limit) or an editor again (null), as Room does on a plan change. */
     read(socket: Socket, limit: number | null) {
       for (const x of sockets.values()) if (x.s === socket) x.read = limit !== null;
       deliver(socket, { t: 'read', limit });
+    },
+    /** The organization lets this person go (Room's member-left, RoomAccess.withdraw): each of their joined sockets
+     * hears the refusal and closes, and every hello of theirs is refused until `admit`. */
+    remove(person: string) {
+      gone.add(person);
+      for (const [id, x] of sockets)
+        if (x.joined && tokens.get(id) === `person:${person}`) {
+          sockets.delete(id);
+          deliver(x.s, ACCESS_ENDED);
+          setTimeout(() => x.s.onclose?.(), 0);
+        }
+    },
+    /** The person is a member again (added back in WorkOS); no socket of theirs hears it. */
+    admit(person: string) {
+      gone.delete(person);
     },
     /** Cuts every socket, as a network drop does. */
     drop() {
@@ -149,7 +202,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
               m.t === 'hello' || sockets.get(id)!.joined
                 ? token === 'good'
                   ? { id: owner, admin: false }
-                  : person && org
+                  : person && org && !gone.has(person)
                     ? {
                         id: person,
                         admin: false,
@@ -195,6 +248,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
         },
       };
       sockets.set(id, { s, joined: false, up: true });
+      tokens.set(id, token);
       setTimeout(() => s.onopen?.(), 0);
       return s;
     },
@@ -237,4 +291,24 @@ export function snapshot(dir: string) {
   };
   walk(dir);
   return out;
+}
+
+/** Makes reading `abs` fail as a file another app holds exclusively does (EBUSY; EACCES and EPERM alike) while
+ * writing it stays possible; answers what lets it be read again. */
+export function busy(abs: string) {
+  const { openSync, readFileSync } = fs;
+  const reads = (p: unknown, flag: unknown) => typeof p === 'string' && path.resolve(p) === abs && (flag === undefined || flag === 'r');
+  const no = () => Object.assign(new Error(`EBUSY: resource busy or locked, open '${abs}'`), { code: 'EBUSY' });
+  fs.openSync = ((p: fs.PathLike, flag?: fs.OpenMode, mode?: fs.Mode) => {
+    if (reads(p, flag)) throw no();
+    return openSync(p, flag ?? 'r', mode);
+  }) as typeof fs.openSync;
+  fs.readFileSync = ((p: fs.PathOrFileDescriptor, o?: unknown) => {
+    if (reads(p, (o as { flag?: string } | undefined)?.flag)) throw no();
+    return readFileSync(p, o as never);
+  }) as typeof fs.readFileSync;
+  return () => {
+    fs.openSync = openSync;
+    fs.readFileSync = readFileSync;
+  };
 }

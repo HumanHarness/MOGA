@@ -11,12 +11,14 @@
 // The stage's `start` is `delay` here (`renamed` in engine/convert.ts). Each expression repeats the timeline: the
 // card springs in `delay` seconds in, the count runs from 0.4 s over 1.5 s (the reels 0.18 s more a column), the label
 // fades up 0.45 s in; it holds 1.5 s at least (or `hold` seconds) and leaves so it is gone at the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":4}};
 export const params = {
   target: { type: 'number', default: 12480, group: 'Data' },
   places: { type: 'number', default: -1, min: -1, max: 2, group: 'Data' },
   prefix: { type: 'string', default: '', group: 'Text' },
   suffix: { type: 'string', default: '+', group: 'Text' },
-  label: { type: 'string', default: 'videos rendered this week', group: 'Text' },
+  label: { type: 'string', default: 'videos rendered this week', group: 'Text', translate: true },
   look: { type: 'string', default: 'plain', group: 'Look' },
   roll: { type: 'number', default: 1, min: 0, max: 1, group: 'Look' },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },

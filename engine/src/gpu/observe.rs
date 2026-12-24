@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, HashSet};
 #[serde(rename_all = "camelCase")]
 pub struct Observation {
     pub passes: usize,
+    /// How many submissions the passes were divided into (`submissions`).
+    pub submissions: usize,
     /// Siblings absorbed into earlier passes. Each saves a clear and a return to the parent.
     pub batched_layers: usize,
     /// Offscreen clears only. Loads and stores include the frame itself.
@@ -74,7 +76,13 @@ impl Observation {
         }
         for pass in passes {
             let slot = targets[pass.target].slot;
-            let work = slots.get_mut(&slot).unwrap();
+            // a cached layer drawn to keep has a texture of its own, outside the stack
+            let Some(work) = slots
+                .get_mut(&slot)
+                .filter(|_| targets[pass.target].cached.is_none())
+            else {
+                continue;
+            };
             let area = pixels(slot);
             self.store_pixels += area;
             if pass.clear.is_some() {

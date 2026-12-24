@@ -753,11 +753,40 @@ version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=7d318385bc28770d45c5da2f2e5d1a82eed6ee95#7d318385bc28770d45c5da2f2e5d1a82eed6ee95"
 
 [[package]]
+name = "craft-captions"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=7d318385bc28770d45c5da2f2e5d1a82eed6ee95#7d318385bc28770d45c5da2f2e5d1a82eed6ee95"
+dependencies = [
+ "craft-timeline",
+ "craft-xml",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-media"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=7d318385bc28770d45c5da2f2e5d1a82eed6ee95#7d318385bc28770d45c5da2f2e5d1a82eed6ee95"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craft-time"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=7d318385bc28770d45c5da2f2e5d1a82eed6ee95#7d318385bc28770d45c5da2f2e5d1a82eed6ee95"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craft-timeline"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=7d318385bc28770d45c5da2f2e5d1a82eed6ee95#7d318385bc28770d45c5da2f2e5d1a82eed6ee95"
+dependencies = [
+ "craft-time",
+ "serde",
+ "web-time",
 ]
 
 [[package]]
@@ -768,6 +797,16 @@ dependencies = [
  "craft-media",
  "rav1e",
  "rayon",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craft-xml"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=7d318385bc28770d45c5da2f2e5d1a82eed6ee95#7d318385bc28770d45c5da2f2e5d1a82eed6ee95"
+dependencies = [
+ "quick-xml",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -1924,6 +1963,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "mach-dxcompiler-rs"
+version = "0.1.4+2024.11.22-df583a3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e3cd67e8ea2ba061339150970542cf1c60ba44c6d17e31279cbc133a4b018f8"
+
+[[package]]
 name = "mach2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2020,6 +2065,7 @@ name = "moga-format"
 version = "0.1.0"
 dependencies = [
  "color",
+ "craft-captions",
  "i_overlay",
  "kurbo",
  "naga 29.0.4",
@@ -2087,6 +2133,7 @@ dependencies = [
  "web-time",
  "wgpu",
  "windows 0.62.2",
+ "windows-core 0.62.2",
  "winit",
  "wuff",
  "xxhash-rust",
@@ -2112,6 +2159,7 @@ dependencies = [
  "objc2-core-media",
  "objc2-core-video",
  "objc2-foundation 0.3.2",
+ "pollster",
  "serde",
  "serde_json",
  "ureq",
@@ -2282,7 +2330,7 @@ dependencies = [
 [[package]]
 name = "nsh-core"
 version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8#fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8"
+source = "git+https://github.com/HumanHarness/nsh?rev=94e455600a1e26842525662a6ffae6b7747445b8#94e455600a1e26842525662a6ffae6b7747445b8"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -2311,7 +2359,7 @@ dependencies = [
 [[package]]
 name = "nsh-gpu"
 version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8#fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8"
+source = "git+https://github.com/HumanHarness/nsh?rev=94e455600a1e26842525662a6ffae6b7747445b8#94e455600a1e26842525662a6ffae6b7747445b8"
 dependencies = [
  "js-sys",
  "log",
@@ -2326,7 +2374,7 @@ dependencies = [
 [[package]]
 name = "nsh-macros"
 version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8#fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8"
+source = "git+https://github.com/HumanHarness/nsh?rev=94e455600a1e26842525662a6ffae6b7747445b8#94e455600a1e26842525662a6ffae6b7747445b8"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -4902,6 +4950,7 @@ dependencies = [
  "libc",
  "libloading",
  "log",
+ "mach-dxcompiler-rs",
  "naga 31.0.1",
  "naga-types",
  "ndk-sys",

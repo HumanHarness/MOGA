@@ -8,8 +8,10 @@
 // and `cps` with the stage's own hash, so the rhythm is the stage's; it also sets `theme`. The text is a `typed` Text, one for each look's
 // font and weight (its last character half shown on its keystroke, whole three frames later); the caret follows its
 // width, and the box is as wide as the whole text (an unseen copy, `full-…`) from the start, as the stage's is.
+// prettier-ignore
+export const meta = {"preview":{"duration":4.2}};
 export const params = {
-  text: { type: 'string', default: 'trymoga.app', group: 'Text' },
+  text: { type: 'string', default: 'trymoga.app', group: 'Text', translate: true },
   keys: { type: 'list', default: [], group: 'Timing' },
   look: { type: 'string', default: 'plain', group: 'Look' },
   cps: { type: 'number', default: 14, min: 4, max: 40, group: 'Timing' },

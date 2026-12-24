@@ -3,7 +3,7 @@
 // there: the error to copy (what was said, the message, its reference in the log, where it happened) and the log to
 // download (`export_logs` for its reference). A newer error takes its place; notices keep showing beside it.
 import { platform } from 'nsh';
-import { scoped } from './scope';
+import { here, perScope, scoped } from './scope';
 import { noteError, type RefError } from './log';
 import { WEB } from './api';
 
@@ -19,6 +19,35 @@ export type ErrorNotice = {
   at: string;
 };
 export const errorNotice = scoped<ErrorNotice | null>(null);
+/** A short word on what just happened (撤回了…, 引用了…), shown for a moment at the bottom of the window as a snack bar:
+ * above all when it happened in another panel than the one pressed. `action` offers one step on (撤回, 去看看). One that `stays`
+ * does so until it is closed, which calls `closed`, or another takes its place. */
+export type Notice = { text: string; action?: { label: string; run: () => void }; stays?: boolean; closed?: () => void };
+export const notice = scoped<Notice | null>(null);
+const noticeTimer = perScope(() => ({ id: undefined as ReturnType<typeof setTimeout> | undefined, kept: undefined as string | undefined }));
+export function tell(text: string, action?: Notice['action'], stay: boolean | (() => void) = false /* until closed (which calls it), pressed or replaced */) {
+  const s = here();
+  if (!action && noticeTimer().kept === text) {
+    noticeTimer().kept = undefined;
+    return;
+  }
+  noticeTimer().kept = undefined;
+  notice.set({ text, action, ...(stay ? { stays: true } : {}), ...(typeof stay === 'function' ? { closed: stay } : {}) });
+  clearTimeout(noticeTimer().id);
+  if (!stay) noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
+}
+/** Shows a notice and prevents a follow-up `tell(keepFor)` from the same failed call from overwriting it. */
+export function tellOnce(text: string, keepFor: string, action?: Notice['action'], stay = false) {
+  const s = here();
+  tell(text, action, stay);
+  noticeTimer().kept = keepFor;
+  queueMicrotask(() => {
+    if (!s.closed)
+      s.run(() => {
+        if (noticeTimer().kept === keepFor) noticeTimer().kept = undefined;
+      });
+  });
+}
 /** Errors said already in other words (features/read-only.tsx: a change refused on a project this device only views),
  * not said again as an error. */
 export const toldElsewhere: { is?: (e: Error) => boolean } = {};

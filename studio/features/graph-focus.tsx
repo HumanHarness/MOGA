@@ -2,7 +2,7 @@
 // draft across the graph, the attribute row and chat until the user applies it.
 import { computed, Scroll, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopedComputed } from '../scope';
+import { scoped, scopedComputed } from '../scope';
 import { open } from '../panels';
 import { mappingInputValue as input } from './mapping-value';
 import { CurveChoice, MappingPlot } from './mapping-curve';
@@ -10,13 +10,14 @@ import { Button, IconButton } from '../ui/button';
 import { Slider, NumberField } from '../ui/scrub';
 import { MappingEditor, canMap } from './graph-mapping';
 import { controls } from '../../core/tool-bindings.ts';
-import { mappedValue, mapSource, readMap, planMapping, type Mapping } from '../../core/tsx-mapping.ts';
+import { mappedValue, readMap, planMapping, type Mapping } from '../../core/tsx-mapping.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { editTsx, tsxOpen, tsxState } from './tsx-open';
 import { focusParam } from './params';
 import { pickTsx } from './tsx-picked';
-import { draft, validDraft, original } from './held-mapping';
+import { mapping } from './held-stage';
+import { validDraft, original } from './held-mapping';
 import { viewOnlyNow } from './read-only';
 
 type Target = { element: string; attr: string };
@@ -69,23 +70,12 @@ function locate(t: Target) {
   focusParam(path.join('/') + '/' + t.attr);
   open('preview');
 }
-function clear() {
-  draft.set(null);
-}
 function accept() {
-  const d = validDraft();
-  if (!d || viewOnlyNow() || tsxState().phase !== 'ready') return;
-  const { element, attr, expected } = d,
-    w = here();
-  void editTsx({ set: { guard: 'mapping', element, attr, expected, value: mapSource(d.map) } }).then((ok) =>
-    w.run(() => {
-      if (ok && draft() === d) clear();
-    }),
-  );
+  if (validDraft() && !viewOnlyNow() && tsxState().phase === 'ready') void mapping.commit();
 }
 function compare() {
   const d = validDraft();
-  if (d) draft.set({ ...d, compare: !d.compare });
+  if (d) mapping.hold({ ...d, compare: !d.compare });
 }
 function Actions(props: { prefix: string }) {
   return (
@@ -99,7 +89,7 @@ function Actions(props: { prefix: string }) {
             label={tr('graph.compare')}
             onPress={compare}
           />
-          <Button size="sm" variant="text" testID={props.prefix + '-cancel'} label={tr('graph.comp_cancel')} onPress={clear} />
+          <Button size="sm" variant="text" testID={props.prefix + '-cancel'} label={tr('graph.comp_cancel')} onPress={mapping.cancel} />
           <Button
             size="sm"
             testID={props.prefix + '-apply'}
@@ -123,7 +113,7 @@ function High(props: { target: Target; prefix: string }) {
     const file = tsxOpen(),
       expected = original(props.target);
     if (!file || expected === undefined || !Number.isFinite(high) || viewOnlyNow()) return;
-    draft.set({ element: props.target.element, attr: props.target.attr, expected, path: file.path, map: { ...map(), high }, compare: false });
+    mapping.hold({ element: props.target.element, attr: props.target.attr, expected, path: file.path, map: { ...map(), high }, compare: false });
   };
   const step = () => (range() > 10 ? 0.1 : 0.01);
   return (
@@ -146,6 +136,7 @@ function High(props: { target: Target; prefix: string }) {
         max={1e6}
         step={step()}
         value={map().high}
+        fits={{ min: -range(), max: range() }}
         label={tr('graph.upper')}
         onChange={change}
         onEnd={change}
@@ -231,7 +222,7 @@ export function MappingDetail(props: { reveal: (path: string[], attr: string) =>
   const preview = (map: Mapping | null) => {
     const file = tsxOpen(),
       expected = original(t());
-    if (file && expected !== undefined && map && !viewOnlyNow()) draft.set({ ...t(), path: file.path, expected, map, compare: false });
+    if (file && expected !== undefined && map && !viewOnlyNow()) mapping.hold({ ...t(), path: file.path, expected, map, compare: false });
     advanced.set(false);
   };
   const source = () => {
@@ -328,7 +319,7 @@ export function Proposal(props: { input: unknown }) {
           label={tr('graph.review') + ' · ' + label(d())}
           testID="mapping-proposal"
           onPress={() => {
-            draft.set(d());
+            mapping.hold(d());
             setFocus(d());
             locate(d());
           }}

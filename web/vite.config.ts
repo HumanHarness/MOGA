@@ -1,12 +1,10 @@
-import { folderFiles } from '../ops/packages.ts';
-import { exampleHash, nodeHost } from '../engine/convert-host.ts';
+import { exampleHashes, nodeHost } from '../engine/convert-host.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { build, defineConfig, type Connect, type Plugin } from 'vite';
 import { relay } from './worker.ts';
 import { resolveWebHubUrl } from './src/hub-config.ts';
-import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
 import { contentKey, moduleCode } from '../ops/components.ts';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { parse as parseYaml } from 'yaml';
@@ -39,6 +37,19 @@ function stagePage(): Plugin {
   };
   write();
   return { name: 'moga-stage-page', buildStart: write };
+}
+
+// The engine's stage page is runtime/engine-stage.html with paths from web/: the web Studio's preview (#2236).
+function engineStagePage(): Plugin {
+  const write = () => {
+    const src = fs.readFileSync(path.join(repo, 'runtime/engine-stage.html'), 'utf8');
+    const out = src
+      .replace('src="./engine-stage.ts"', 'src="../runtime/engine-stage.ts"')
+      .replace('<head>', '<head>\n    <!-- generated from runtime/engine-stage.html by web/vite.config.ts; do not edit -->');
+    writeFileAtomic(path.join(web, 'engine-stage.html'), out);
+  };
+  write();
+  return { name: 'moga-engine-stage-page', buildStart: write };
 }
 
 // The tab has no esbuild, so the components of the official sample projects (@moga/sample, @moga/sample-en, from
@@ -74,18 +85,7 @@ function prebuiltComponents(): Plugin {
         for (const k of keys) builds[k] = now;
       }
       // Only hashes travel to the tab. A downloaded package cannot vouch for its own equivalence to an original.
-      const examples: Record<string, string> = {};
-      for (const pack of fs.readdirSync(path.join(repo, 'engine/library'))) {
-        const folder = path.join(repo, 'examples', pack, 'components');
-        if (!fs.existsSync(folder)) continue;
-        for (const tag of fs.readdirSync(folder)) {
-          const original = path.join(folder, tag);
-          if (!fs.statSync(original).isDirectory() || !fs.existsSync(path.join(repo, 'engine/library', pack, tag + '.tsx'))) continue;
-          const files = folderFiles(original);
-          for (const f of Object.keys(files)) this.addWatchFile(path.join(original, f));
-          examples[pack + '/' + tag] = exampleHash(files);
-        }
-      }
+      const examples = exampleHashes(repo, (file) => this.addWatchFile(file));
       this.addWatchFile(path.join(repo, 'runtime/component-host.ts'));
       return `export const examples = ${JSON.stringify(examples)}; export const host = ${JSON.stringify(nodeHost(repo, repo).hostJs())}; export default ${JSON.stringify(builds)};`;
     },
@@ -102,7 +102,7 @@ function prebuiltDeckStage(): Plugin {
   };
 }
 
-// ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
+// ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts, ops/sound-export.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
 // runs ffprobe and ffmpeg, ops/sheet.ts tiles stills with ffmpeg, ops/webp.ts and ops/jpeg.ts read their WebAssembly
 // from disk, ops/speech-job.ts starts a process to transcribe in, and the speech model's files and runtime (ops/speech/files.ts, runtime.ts) live in the MOGA home and Node;
 // the tab has its own versions
@@ -110,6 +110,7 @@ function tabModules(): Plugin {
   const swap: Record<string, string> = {
     [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
     [path.join(repo, 'ops/engine-draw.ts')]: path.join(web, 'src/engine-draw.ts'),
+    [path.join(repo, 'ops/sound-export.ts')]: path.join(web, 'src/sound-export.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
     [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
     [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
@@ -204,6 +205,31 @@ function wasmPkg(pkg: WasmPkg, { emit }: { emit: boolean }): Plugin {
     generateBundle() {
       if (!emit || serving || !dir) return;
       for (const f of pkg.files) this.emitFile({ type: 'asset', fileName: `${dir}/${f}`, source: fs.readFileSync(path.join(abs, f)) });
+    },
+  };
+}
+
+/** The three.js MOGA ships, in the site under its version: what an `<Html>` page that imports it is given
+ * (runtime/page-files.ts), read only when a page does. Its modules only, with its licence beside them. */
+function threeFiles(): Plugin {
+  const three = path.join(repo, 'node_modules/three');
+  const { version } = JSON.parse(fs.readFileSync(path.join(three, 'package.json'), 'utf8')) as { version: string };
+  const at = `assets/three-${version}`;
+  const kept = (f: string) => f === 'LICENSE' || /^build\/three\.(module|core|webgpu|tsl)\.js$/.test(f) || /^examples\/jsm\/.*\.(js|wasm)$/.test(f);
+  return {
+    name: 'moga-three-files',
+    configureServer(s) {
+      s.middlewares.use(`/${at}`, (req, res, next) => {
+        const f = decodeURIComponent((req.url ?? '').split('?')[0]!).slice(1);
+        if (f.includes('..') || !kept(f) || !fs.existsSync(path.join(three, f))) return next();
+        res.setHeader('content-type', f.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
+        res.setHeader('access-control-allow-origin', '*');
+        fs.createReadStream(path.join(three, f)).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const f of fs.readdirSync(three, { recursive: true, encoding: 'utf8' }))
+        if (kept(f.split(path.sep).join('/'))) this.emitFile({ type: 'asset', fileName: `${at}/${f}`, source: fs.readFileSync(path.join(three, f)) });
     },
   };
 }
@@ -422,57 +448,11 @@ function studioPage(): Plugin {
 }
 
 // In dev and preview the relay runs the Worker's own code (worker.ts), so it is tested as it ships.
-async function captureDev(req: Connect.IncomingMessage, res: import('node:http').ServerResponse) {
-  const chunks: Buffer[] = [];
-  for await (const c of req) chunks.push(c as Buffer);
-  const { url } = JSON.parse(Buffer.concat(chunks).toString() || '{}') as {
-    url?: string;
-  };
-  const { chromium } = await import('playwright');
-  // behind a proxy (a cloud machine), the page goes through it as every other request here does
-  const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
-  const b = await chromium.launch(proxy ? { proxy: { server: proxy } } : {});
-  try {
-    const shots: Record<string, string> = {};
-    let title = '';
-    let style: unknown = null;
-    for (const theme of ['light', 'dark'] as const) {
-      const ctx = await b.newContext({
-        viewport: { width: 1440, height: 900 },
-        colorScheme: theme,
-        ignoreHTTPSErrors: !!proxy,
-      });
-      const p = await ctx.newPage();
-      await p.goto(String(url), { waitUntil: 'networkidle', timeout: 45_000 });
-      await p.waitForTimeout(800);
-      await p.evaluate(`(${hideConsent.toString()})()`);
-      shots[theme] = (await p.screenshot()).toString('base64');
-      if (theme === 'light') {
-        shots.full = (await p.screenshot({ fullPage: true })).toString('base64');
-        title = await p.title();
-        style = await p.evaluate(`(${readSiteStyle.toString()})()`);
-      }
-      await ctx.close();
-    }
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ url, title, style, shots }));
-  } catch (e) {
-    res.writeHead(502, { 'content-type': 'application/json' }).end(
-      JSON.stringify({
-        error: `could not open ${url}: ${(e as Error).message}`,
-      }),
-    );
-  } finally {
-    await b.close();
-  }
-}
-
 function relayDev(): Plugin {
   const mount = (app: Connect.Server) => {
     app.use(async (req, res, next) => {
       // dev serves the service worker from src/; it still controls the whole site
       if (req.url?.startsWith('/src/sw.ts')) res.setHeader('service-worker-allowed', '/');
-      // a site taken as a reference: Cloudflare's browsers in production (worker.ts), this machine's Chromium here
-      if (req.url === '/capture' && req.method === 'POST') return void captureDev(req, res);
       if (!req.url?.startsWith('/relay/')) return next();
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
@@ -516,6 +496,14 @@ function uatHubGuard(): Plugin {
   };
 }
 
+const engineDir = pkgPath(ENGINE_PKG);
+const engineBuild = engineDir && {
+  path: `/${engineDir}/moga_gpu_bg.wasm`,
+  digest: createHash('sha256')
+    .update(fs.readFileSync(path.join(repo, ENGINE_PKG.dir, 'moga_gpu_bg.wasm')))
+    .digest('hex'),
+};
+
 export default defineConfig({
   root: web,
   tsconfig: TSCONFIG,
@@ -531,6 +519,8 @@ export default defineConfig({
       },
       // the TSX reader's Wasm, loaded when a project's sync starts (ops/tsx-parse.ts imports it as ./format-load.ts)
       { find: /^\.\/format-load\.ts$/, replacement: node('format-load.ts') },
+      // and the one with the compiler, fetched on its first use (ops/tsx-compile.ts, ops/colour-config.ts)
+      { find: /^\.\/format-full\.ts$/, replacement: node('format-full.ts') },
       { find: /^node:path$/, replacement: 'path-browserify' },
       { find: /^node:events$/, replacement: 'events' },
       { find: /^node:url$/, replacement: 'url' },
@@ -539,6 +529,8 @@ export default defineConfig({
   plugins: [
     uatHubGuard(),
     stagePage(),
+    engineStagePage(),
+    threeFiles(),
     prebuiltComponents(),
     prebuiltDeckStage(),
     relayDev(),
@@ -554,7 +546,7 @@ export default defineConfig({
   ],
   // Node's import.meta.dirname (ops/project.ts, ops/taste.ts, ops/projects.ts) is undefined in a browser; here it is the
   // module's folder in the site, as Node gives it on the desktop
-  define: { 'import.meta.dirname': 'new URL(".", import.meta.url).pathname' },
+  define: { 'import.meta.env.MOGA_ENGINE_BUILD': JSON.stringify(engineBuild), 'import.meta.dirname': 'new URL(".", import.meta.url).pathname' },
   server: { fs: { allow: [repo] } },
   // the Studio's preview frame has an opaque origin (NSH sandboxes web views): it loads the stage's files with CORS
   preview: {
@@ -587,6 +579,7 @@ export default defineConfig({
         boot: path.join(web, 'src/boot.ts'),
 
         stage: path.join(web, 'stage.html'),
+        'engine-stage': path.join(web, 'engine-stage.html'),
         engine: path.join(web, 'engine.html'),
         sw: path.join(web, 'src/sw.ts'),
       },

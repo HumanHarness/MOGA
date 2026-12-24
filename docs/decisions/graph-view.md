@@ -138,6 +138,38 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   picked, so two shapes box-selected become one Subtract in one step. `Units` and `Instances` are left out: each names a
   second node in `of`, which only a wire gives. A particle node added is never put in Draw's list: only an `Instances`
   draws particles.
+- A layer's effects without the graph (VeReach, 2026-12-19). A layer's row in the tab column has a wand that opens the
+  palette on its 效果 chip: effects ready to add (`core/effect-presets.ts`: blurs, glows, shadows and colour looks, each
+  one of the four effects with its values set), searched by name, what it does and the effect's kind, as the node search
+  searches nodes. The palette's own search finds them too. Enter adds the one highlighted to the wand's layer, else to
+  each layer picked (tab column, timeline or graph); a layer that cannot take a picture effect (a picture, a video, a
+  generic layer missing Draw or Output) is skipped, and one notice says how many were added and which were not. Each add is
+  written as the node search writes it (`addKind`), at the end of the chain before Output; with one layer its row opens,
+  so its values open under the layer. Each card shows what its effect does: one sample picture drawn by the engine
+  (`scripts/effect-previews.ts`), its left half as it is and its right half with the effect, drawn again whenever a
+  preset's values change (the test fails until it is). A card is also dragged (2026-12-20): the palette steps aside as
+  the drag starts and the card goes on the layer it is let go on, its row in the tab column, its lane in the timeline or
+  what is drawn under the hand in the preview (the innermost element there that takes it); let go over nothing, or
+  Escape, and the palette is back. For that the palette is a layer of the window (an `Overlay`), not a dialog: a drag
+  stays in the root view it started in (nsh `core/drag.rs`) and a dialog is a root view of its own. nsh tells a source
+  nothing when a drag starts or ends, so the start is read from the destinations' `canDrop` and the end from the hand
+  leaving every destination, the palette's backdrop being one that fills the window (model-checked:
+  `formal/effect-drag`). A layer pressed in the row under the cards takes the highlighted one. Each place shows, while
+  the card is over it, what letting go does (VeReach, 2026-12-20): the row or the lane is filled in the primary colour
+  where the card goes and in the destructive one where it cannot, the preview outlines what is under the hand, and the
+  chip under the hand says 加到 badge, why it cannot (photo 不支持画面效果), or over nothing that letting go cancels.
+  A layer's graph takes a card too: let go on a wire of the chain from Draw to Output, it goes into the chain there in
+  one write, the wire lit with a + on it as a box held over a wire is; elsewhere on the graph, at the chain's end.
+  Enforced by: `studio/features/palette-effects.ts`, `studio/features/effect-aim.ts`,
+  `studio/features/effect-drop-cue.tsx`, `studio/features/graph-effect-drop.ts`,
+  `studio/features/palette-effect-targets.tsx`, `studio/features/preview-effect-drop.ts`;
+  `test/effect-presets.test.ts`; `studio/test/palette-effects.test.tsx`, `studio/test/graph-effect-drop.test.tsx`;
+  `formal/effect-drag`.
+- On a standalone `<Text>`, adding the first Blur, Glow, Shadow or Grade writes a `<Layer>` with the same id, timing,
+  switches and transform. It draws one editable Text node with the original words, styling and animator. Draw feeds
+  the effect and Output shows it. A second drop on the glyphs adds to the same chain. One undo restores the standalone
+  text. Removing the last effect leaves the layer and its drawing available for further edits. See
+  `formal/text-effects`, `test/text-effects-monkey.test.ts` and `studio/test/text-effects.test.tsx`.
 - A layer of 200 nodes (TB15's monkey, 2026-12-14). A layer's graph is made once per change and shared by every reader,
   and every node's state comes from one pass (`statesOf`), not a scan per node. Boxes and wire labels more than a view
   away are not made, like a map that loads only the tiles near the screen: 200 boxes were about 6,900 elements, now

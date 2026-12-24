@@ -55,6 +55,7 @@ import {
 import type { Project } from './project.ts';
 import { codeRuleDir, ownTasteRule, putTasteRule } from './taste.ts';
 import { at as tokenAt, readOwnAt, setTokenNode } from './tokens.ts';
+import { jsonText, sortedKeys } from '../core/json-tables.ts';
 
 export type BundleRecord = {
   name: string;
@@ -310,8 +311,8 @@ function setBundleRecord(p: Project, rec: BundleRecord): void {
   const file = path.join(p.dir, 'moga.json');
   const json = JSON.parse(fs.readFileSync(file, 'utf8'));
   const all = { ...json.bundles, [rec.name]: rec };
-  json.bundles = Object.fromEntries(Object.entries(all).sort(([a], [b]) => a.localeCompare(b)));
-  fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n');
+  json.bundles = sortedKeys(all);
+  fs.writeFileSync(file, jsonText('moga.json', json));
   (p.config as { bundles?: unknown }).bundles = json.bundles;
 }
 
@@ -543,7 +544,7 @@ export function importBundle(
     hash: m.hash,
     ...(o.url ? { url: o.url } : {}),
     folder,
-    items: Object.fromEntries(Object.entries(now).sort(([a], [b]) => a.localeCompare(b))),
+    items: sortedKeys(now),
     ...(m.license ? { license: m.license } : {}),
     ...(Object.keys(asKept).length ? { as: asKept } : {}),
   });

@@ -19,6 +19,8 @@ test/ground-render.test.ts
 test/input-space-surfaces.test.ts
 test/library-sort-sound.test.ts
 test/loudness.test.ts
+test/market-bitmap.test.ts
+test/market-text-render.test.ts
 test/media-pack.test.ts
 test/monkey-pixels.test.ts
 test/nest-elements.test.ts
@@ -40,6 +42,7 @@ test/search-sample.test.ts
 test/shape-kinds-render.test.ts
 test/solo-grade.test.ts
 test/sound-effects.test.ts
+test/source-covers-render.test.ts
 test/stage-batch.test.ts
 test/stage-load.test.ts
 test/stage-reuse.test.ts
@@ -48,5 +51,7 @@ test/tsx-silence.test.ts
 test/video-sound-render.test.ts
 test/web-denoise.test.ts
 test/web-engine-draw.test.ts
+test/web-engine-stage.test.ts
 test/web-ime.test.ts
 test/web-media-read.test.ts
+test/web-small-page.test.ts

@@ -3,7 +3,7 @@
 //   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>, or
 //                                                 &version=<id> for one still in JSON at an older version)
 //   GET  /api/engine-source?package=<name>&item=<kind:name> → a Hub item as the engine's source (ops/market-preview.ts)
-//   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON> or &version=<id> with optional &branch=<name>)
+//   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&lang=<language>, &tune=<JSON> or &version=<id> with optional &branch=<name>)
 //   GET  /api/engine-source?reference=<path>      → a reference video as a composition that draws it (ops/engine-preview.ts)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
@@ -19,7 +19,9 @@
 //   GET  /files/*                                 → the project's out/ folder
 //   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on; <id>.webp, <id>-end.webp a note's kept frames
 //   GET  /*                                       → studio-web/ (the Studio, packaged for the browser: pnpm studio:web)
+import type { PanelShown } from '../core/panel-rpc.ts';
 import fs from 'node:fs';
+import stream from 'node:stream';
 import path from 'node:path';
 import type { RequestListener, ServerResponse } from 'node:http';
 import { Project, REPO } from '../ops/project.ts';
@@ -36,92 +38,27 @@ import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionProject, versionSource } from '../ops/engine-history.ts';
 import { marketSource } from '../ops/market-source.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { drawnLang } from '../ops/tsx-target.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
-import { stamp } from '../ops/memo.ts';
 import { isTsxPath } from '../core/tsx-tree.ts';
 import { watchPresenceRequests } from '../ops/presence-view.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard, remoteWrites } from '../ops/live-sync.ts';
-import { atomicWrites } from '../ops/write-atomic.ts';
+import { watchProject } from '../ops/project-watch.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
+import { followExtensions } from '../ops/extensions.ts';
+import { closePanels, onPanelChanged, panelsHear } from '../ops/panel/host.ts';
+import { Unconfirmed } from '../core/unconfirmed.ts';
+import type { OutsideTrouble } from '../core/history.ts';
 import { errorCode } from '../core/error-code.ts';
-import { halfCopy } from '../ops/rel.ts';
+import { tellsStudio } from '../ops/told-files.ts';
 
 export { listen };
-
-// A Mac can stop delivering recursive notifications entirely, even for a second process editing
-// a composition. Stat only the open project's flat composition directory and its documents. Node
-// shares each stat watcher across subscribers. Do not walk footage, media, output or history.
-function followCompositions(dir: string, changed: (file: string) => void) {
-  const folder = path.join(dir, 'compositions');
-  const known = new Map<string, { version: string; check: () => void }>();
-  const options = { interval: 2000, persistent: false };
-  const scan = (initial = false) => {
-    let names: string[];
-    try {
-      names = fs
-        .readdirSync(folder, { withFileTypes: true })
-        .filter((e) => e.isFile() && /\.(json|tsx)$/.test(e.name))
-        .map((e) => e.name);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return;
-      names = [];
-    }
-    const remaining = new Set(known.keys());
-    for (const name of names) {
-      const file = path.join('compositions', name);
-      remaining.delete(file);
-      if (known.has(file)) continue;
-      const abs = path.join(dir, file);
-      const check = () => {
-        const prior = known.get(file);
-        if (!prior) return;
-        try {
-          const version = stamp(abs);
-          if (prior.version === version) return;
-          prior.version = version;
-          changed(file);
-        } catch {
-          /* transient failure, leave the last successful stamp */
-        }
-      };
-      try {
-        const version = stamp(abs);
-        fs.watchFile(abs, options, check);
-        known.set(file, { version, check });
-        if (!initial) changed(file);
-      } catch {
-        /* the file may have disappeared during the scan */
-      }
-    }
-    for (const file of remaining) {
-      const prior = known.get(file)!;
-      fs.unwatchFile(path.join(dir, file), prior.check);
-      known.delete(file);
-      if (prior.version !== '-') changed(file);
-    }
-  };
-  const rescan = () => scan();
-  fs.watchFile(folder, options, rescan);
-  scan(true);
-  return {
-    notify(file: string) {
-      const prior = known.get(file);
-      if (prior) prior.check();
-      else changed(file);
-    },
-    stop() {
-      fs.unwatchFile(folder, rescan);
-      for (const [file, { check }] of known) fs.unwatchFile(path.join(dir, file), check);
-      known.clear();
-    },
-  };
-}
 
 /** The live update streams open on each project folder, each ended with its folder watch closed. */
 const streams = new Map<string, Set<() => void>>();
@@ -164,6 +101,48 @@ export function failed(res: ServerResponse, code: number, e: unknown, ref: strin
     ref,
     ...errorCode(e),
   });
+}
+
+/** A client can replace the frame as soon as it has Content-Length bytes. On Windows
+ * the read handle must already be closed by then, even for a one-block response. */
+async function sendBaked(res: ServerResponse, file: string | null, head: boolean) {
+  const handle =
+    file &&
+    (await fs.promises.open(file, 'r').catch((error) => {
+      if (error.code !== 'ENOENT' && error.code !== 'EISDIR') throw error;
+      return null;
+    }));
+  if (!handle) return void res.writeHead(404, { 'cache-control': 'no-store' }).end();
+  let closing: Promise<void> | undefined;
+  const close = () => (closing ??= handle.close());
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) return void res.writeHead(404, { 'cache-control': 'no-store' }).end();
+    const size = stat.size;
+    if (head || !size) await close();
+    usedBakedFrame(file);
+    res.writeHead(200, {
+      'content-type': 'application/octet-stream',
+      'cache-control': 'no-store',
+      'accept-ranges': 'bytes',
+      'content-length': size,
+    });
+    if (head || !size) return void res.end();
+    await stream.promises.pipeline(async function* ({ signal } = {}) {
+      let left = size;
+      while (left > 0) {
+        signal?.throwIfAborted();
+        const block = Buffer.allocUnsafe(Math.min(left, 64 * 1024));
+        const { bytesRead } = await handle.read(block);
+        if (!bytesRead) throw new Error('Short baked frame');
+        left -= bytesRead;
+        if (!left) await close();
+        yield block.subarray(0, bytesRead);
+      }
+    }, res);
+  } finally {
+    await close();
+  }
 }
 
 /**
@@ -258,14 +237,11 @@ export function createHandler(
         if (req.method === 'PUT') {
           const chunks: Buffer[] = [];
           for await (const c of req) chunks.push(c as Buffer);
-          putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
-          return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
+          const saved = putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
+          return void res.writeHead(saved ? 204 : 507, { 'cache-control': 'no-store' }).end();
         }
         const f = bakedFramePath(project.dir, name, kind);
-        if (!f || !sendFile(res, f)) return void res.writeHead(404, { 'cache-control': 'no-store' }).end();
-        // read: among the last to go past the budget, which lets the frames used longest ago go first
-        usedBakedFrame(f);
-        return;
+        return await sendBaked(res, f, req.method === 'HEAD');
       }
       if (serveStage(project, req, res, u)) return;
       // the composition as the engine's source, for the preview through the engine (runtime/engine-stage.html)
@@ -290,9 +266,16 @@ export function createHandler(
         const pkg = u.searchParams.get('package');
         if (pkg !== null) {
           try {
-            const { source, dir } = await marketSource(pkg, u.searchParams.get('item') ?? '', u.searchParams.get('theme') || undefined);
+            const { source, dir, fonts, deviceHtml, publicHash } = await marketSource(
+              pkg,
+              u.searchParams.get('item') ?? '',
+              u.searchParams.get('theme') || undefined,
+            );
+            if (inTab && publicHash) res.setHeader('x-moga-preview-hash', publicHash);
             return json(res, 200, {
               ...source,
+              ...(inTab && deviceHtml ? { deviceHtml } : {}),
+              ...(inTab && fonts ? { fonts } : {}),
               sheets: packSheets(dir),
               ...nativeFolders(dir),
               colours: colourTable(dir),
@@ -322,6 +305,7 @@ export function createHandler(
                 read,
                 read ? {} : flattenTokens(readOwn(project)),
                 u.searchParams.get('theme') ?? 'light',
+                drawnLang(project, u.searchParams.get('lang') ?? undefined),
               ),
               ...(read ? { version } : {}),
               ...(branch !== null ? { branch } : {}),
@@ -337,13 +321,14 @@ export function createHandler(
         }
         const composition = u.searchParams.get('composition') || '';
         const theme = u.searchParams.get('theme') || undefined;
+        const lang = u.searchParams.get('lang') || undefined;
         let compiled, tune;
         // a composition still in JSON at an older version (the compare, studio/features/compare.tsx): converted from
         // that version's files, written out as a project of their own
         let dir = project.dir;
         try {
           if (version !== null) dir = versionProject(project, version);
-          compiled = dir === project.dir ? project.compiled({ composition }) : new Project(dir).compiled({ composition });
+          compiled = dir === project.dir ? project.compiled({ composition, lang }) : new Project(dir).compiled({ composition, lang });
           // values the Studio tuned and has not written (&tune=<JSON>), converted in place of the elements' own
           tune = JSON.parse(u.searchParams.get('tune') || 'null');
         } catch (e) {
@@ -419,45 +404,34 @@ export function createHandler(
           clearTimeout(timer);
           timer = setTimeout(() => {
             for (const file of pending) res.write(`data: ${JSON.stringify({ file })}\n\n`);
+            panelsHear(project.dir, pending);
             pending.clear();
           }, 60);
         };
-        // a clip or picture replaced under the same name from outside MOGA is told too: the Studio draws again what
-        // uses it (media-state.ts mediaHeard), with the stamp of the files it names, so frames kept of the old one
-        // go. A copy still being made (halfCopy, `.partial`) or a hidden file is not.
-        const mediaFile = (f: string) =>
-          f.startsWith('media/') && !f.endsWith('.partial') && f.split('/').every((part) => !part.startsWith('.') && !halfCopy(part));
-        const relevant = (f: string) => f.endsWith('.json') || (f.startsWith('compositions/') && isTsxPath(f)) || mediaFile(f);
-        const w = fs.watch(project.dir, { recursive: true }, (_, f) => saw(f));
-        // a file this process wrote beside and renamed over (ops/write-atomic.ts: an operation's JSON and TSX writes) is
-        // told here as well, whatever the system's watcher reports for a rename
-        const root = path.resolve(project.dir) + path.sep;
-        const onAtomic = (file: string) => {
-          const abs = path.resolve(file);
-          if (abs.startsWith(root)) saw(abs.slice(root.length));
-        };
-        atomicWrites.add(onAtomic);
-        function saw(f: string | null) {
-          if (f === path.join('out', 'show.json')) {
+        // what was written, by an operation here or in another process or without MOGA, once it has settled and the
+        // history has it (ops/project-watch.ts); a composition that does not parse is told too: its tab says why, and
+        // the preview keeps the frame it has
+        const { watch, leave } = watchProject(project.dir);
+        // what a person has to know of those files: one that does not parse, a lock git left behind
+        const trouble = (outside: OutsideTrouble) => res.write(`data: ${JSON.stringify({ outside })}\n\n`);
+        trouble(watch.trouble());
+        const unfollow = watch.on({
+          taken: ({ files, broken }) => {
+            for (const f of [...files, ...broken.filter(isTsxPath)]) if (tellsStudio(f)) changed(f);
+          },
+          trouble,
+          notice: (f) => {
+            // an agent in another process said where it is (ops/presence.ts)
+            if (isPresenceFile(f)) return readFiles(project.dir);
+            if (f !== 'out/show.json') return;
             // an agent pointing the Studio at something (the show_in_studio operation)
             try {
               res.write(`data: ${JSON.stringify({ show: JSON.parse(fs.readFileSync(path.join(project.dir, f), 'utf8')) })}\n\n`);
             } catch {
               /* half written: the next change event has it */
             }
-            return;
-          }
-          // an agent in another process said where it is (ops/presence.ts)
-          if (f && isPresenceFile(f)) return readFiles(project.dir);
-          // a project component's code is drawn too (components/<tag>/component.js)
-          if (!f || f.startsWith('out') || !(relevant(f.replace(/\\/g, '/')) || /^components[\\/]/.test(f))) return;
-          if (fallback) fallback.notify(f);
-          else changed(f);
-        }
-        const fallback = process.platform === 'darwin' ? followCompositions(project.dir, changed) : null;
-        // On Linux the recursive watch lists each new folder itself, and one that is gone by then (another process's
-        // footage stills, made in a .part folder and removed) is an error event: without a listener it ends the server
-        w.on('error', () => {});
+          },
+        });
         // render jobs report progress on the same stream
         const onJob = (job: unknown) => res.write(`data: ${JSON.stringify({ job })}\n\n`);
         ctx?.renderer.on('job', onJob);
@@ -466,7 +440,7 @@ export function createHandler(
         // The room knows every file it wrote, even if the system drops the entire watch batch.
         // Queue documents alongside native events so a burst still delivers each path once.
         const onRemote = (dir: string, files: string[]) => {
-          if (path.resolve(dir) === mine) for (const file of files) if (relevant(file)) changed(path.normalize(file));
+          if (path.resolve(dir) === mine) for (const file of files) if (tellsStudio(file)) changed(path.normalize(file));
         };
         remoteWrites.add(onRemote);
         const onDownload = (download: Download) => {
@@ -485,19 +459,28 @@ export function createHandler(
           if (dir === mine) res.write(`data: ${JSON.stringify({ file })}\n\n`);
         };
         heard.add(onHeard);
+        // and an extension's panel that changed by itself: its code saved, its access ended (ops/panel/host.ts)
+        const onPanel = (dir: string, panel: PanelShown) => {
+          if (path.resolve(dir) === mine) res.write(`data: ${JSON.stringify({ panel })}\n\n`);
+        };
+        onPanelChanged.add(onPanel);
+        const unfollowExtensions = followExtensions(() => res.write(`data: ${JSON.stringify({ extensions: true })}\n\n`));
         const ends = streams.get(mine) ?? streams.set(mine, new Set()).get(mine)!;
         if (!ends.size) watchPresenceRequests(mine, true);
         const end = () => {
           if (ends.delete(end) && !ends.size) watchPresenceRequests(mine, false);
           remoteWrites.delete(onRemote);
           clearTimeout(timer);
-          fallback?.stop();
-          w.close();
-          atomicWrites.delete(onAtomic);
+          unfollow();
+          leave();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
           presenceEvents.off('presence', onPresence);
           heard.delete(onHeard);
+          onPanelChanged.delete(onPanel);
+          unfollowExtensions();
+          // no Studio came back to the project: the panels it had open stop
+          if (!ends.size) setTimeout(() => ends.size || closePanels(project.dir), 15_000).unref();
           res.end();
         };
         ends.add(end);
@@ -522,6 +505,7 @@ export function createHandler(
             });
           return json(res, 200, { ok: true, result });
         } catch (e) {
+          if (e instanceof Unconfirmed) return json(res, 200, { ok: false, applied: true, result: e.result, error: e.message, ref: logError(`op.${name}`, e) });
           // the reference the person sees beside the message, which finds the error in the log (logs <ref>)
           return failed(res, 400, e, logError(`op.${name}`, e));
         }
@@ -538,7 +522,7 @@ export function createHandler(
         if (f.startsWith(ctx.outDir) && sendFile(res, f)) return;
       }
       const f = path.join(appDir, path.normalize(u.pathname));
-      if (u.pathname !== '/' && f.startsWith(appDir + path.sep) && sendFile(res, f)) return;
+      if (u.pathname !== '/' && f.startsWith(appDir + path.sep) && sendFile(res, f, undefined, false, true)) return;
       if (u.pathname === '/' || u.pathname === '/index.html') return sendStudio(res, appDir);
       res.writeHead(404).end('not found');
     } catch (e) {

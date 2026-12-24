@@ -11,12 +11,14 @@
 // 1 → 2 uncovering, or below 0 the element's own time, covered at its middle for `hold` seconds. The colours are the
 // pack's palette (kit.ts palette(theme, accent, paper)), which engine/convert.ts works out per instance: `ink` is what
 // the bars are (the ink, the accent or the paper, by `palette`), `labelColor` what the label is on it.
+// prettier-ignore
+export const meta = {"preview":{"duration":1.2}};
 export const params = {
   style: { type: 'string', default: 'bars', group: 'Look' },
   bars: { type: 'number', default: 9, min: 2, max: 24, group: 'Look' },
   palette: { type: 'string', default: 'ink', group: 'Look' },
   direction: { type: 'string', default: 'left', group: 'Look' },
-  label: { type: 'string', default: '', group: 'Text' },
+  label: { type: 'string', default: '', group: 'Text', translate: true },
   seed: { type: 'number', default: 11, group: 'Look' },
   rate: { type: 'number', default: 60, min: 1, group: 'Clock' },
   hold: { type: 'number', default: 0.12, min: 0, group: 'Timing' },

@@ -72,17 +72,10 @@ export const MEDIA: { id: Media; label: string; icon: IconName }[] = [
     },
     icon: 'folder-code',
   },
-  {
-    id: 'web',
-    get label() {
-      return tr('library.media.web');
-    },
-    icon: 'globe',
-  },
 ];
-/** What the filter menu offers for 素材: 代码 and 网站 are not kinds of 素材 to look for (a codebase or a site is
- * something the product is built from, and code layers are elements like any other), so they keep their icon only. */
-export const MEDIA_FILTERS = MEDIA.filter((m) => m.id !== 'code' && m.id !== 'web');
+/** What the filter menu offers for 素材: 代码 is not a kind of 素材 to look for (a codebase is
+ * something the product is built from, and code layers are elements like any other), so it keeps its icon only. */
+export const MEDIA_FILTERS = MEDIA.filter((m) => m.id !== 'code');
 export const media = scoped<Media[]>([]);
 /** The tag the library is narrowed to ('' none). */
 export const tagFilter = scoped('');
@@ -110,7 +103,6 @@ export const KIND_ICON: Record<Kind, IconName> = {
   media: 'image',
   codebase: 'folder-code',
   code: 'file-code',
-  site: 'globe',
   document: 'file-text',
   token: 'swatch-book',
   template: 'layout-template',
@@ -182,7 +174,7 @@ export function hideDemoRows() {
 /** The demo rows that this view would list: at the top level of this project, matching the search and the kinds. */
 export const demoShown = () => {
   const q = query().trim().toLowerCase();
-  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'] : [k]));
+  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'document'] : [k]));
   return scope() !== 'here' || folder() ? [] : demo().filter((r) => (!q || r.title.toLowerCase().includes(q)) && (!ks.length || ks.includes(r.kind)));
 };
 /** Everything listed: the guide's demo rows first, then the project's. */
@@ -260,7 +252,6 @@ export const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
   [/^素材 · 字幕/, () => `${tr('chat.asset')} · ${tr('chat.media.subtitle')}`],
   [/^素材/, () => tr('chat.asset')],
   [/^模板/, () => tr('library.detail.template')],
-  [/^网站/, () => tr('library.detail.site')],
   [/^文档 · (\w+) · (\d+) 页/, (_, f, n) => tr('library.detail.document_pages', { f, n })],
   [/^文档/, () => tr('library.detail.document')],
   [/^Token · (\w+)/, (_, t) => `Token · ${tr(`tokens.type_${t}` as 'tokens.type_color')}`],
@@ -315,6 +306,7 @@ const since = (t: number) => {
 /** A row's detail with what the order is by, when the detail does not say it already: a sound's length, or how long
  * ago it was made or last changed. */
 export function sortedDetail(r: Row, detail: string) {
+  if (r.transcript) detail += ' · ' + tr('transcribe.mark');
   const preset = !r.project && (r.kind === 'reference' || r.kind === 'media') ? mediaColour(r.name) : undefined;
   if (preset) detail = preset.name + ' · ' + detail;
   const s = sort();
@@ -331,9 +323,7 @@ export async function browse() {
     folder: folder(),
     scope: localScope,
     // 素材 covers the videos brought in to learn from, and the product's codebases, too
-    kind: (kinds().length ? kinds() : SHOWN).flatMap<Kind>((k) =>
-      k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'] : [k],
-    ),
+    kind: (kinds().length ? kinds() : SHOWN).flatMap<Kind>((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'document'] : [k])),
     ...(query().trim() ? { q: query().trim() } : {}),
     ...(tagFilter() ? { tag: tagFilter() } : {}),
     ...(sort() !== 'default' ? { sort: sort(), order: order() } : {}),

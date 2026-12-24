@@ -6,10 +6,12 @@
 // Each expression repeats the card's timeline (when the title starts, lands and leaves), as the stage's renderAt
 // computes it once a frame: the rule starts `delay` seconds in, the title a beat later, the subtitle once the title has mostly
 // landed; it holds for its reading time (or `hold` seconds), then leaves so it is gone at the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":5}};
 export const params = {
-  title: { type: 'string', default: 'Make it move', group: 'Text' },
-  subtitle: { type: 'string', default: '', group: 'Text' },
-  kicker: { type: 'string', default: '', group: 'Text' },
+  title: { type: 'string', default: 'Make it move', group: 'Text', translate: true },
+  subtitle: { type: 'string', default: '', group: 'Text', translate: true },
+  kicker: { type: 'string', default: '', group: 'Text', translate: true },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },
   exit: { type: 'number', default: 1, min: 0, max: 1, group: 'Timing' },

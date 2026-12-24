@@ -109,6 +109,12 @@ export const hubStatus = (e: unknown): number | undefined => {
   const s = (e as { status?: unknown } | null)?.status;
   return typeof s === 'number' ? s : undefined;
 };
+/** What the Hub refused for: an organization that keeps nothing new until its owner pays (hub/plans.ts closedSpace), coded
+ * so the Studio words it; undefined for any other answer. */
+export const orgClosed = (message: string, body: { closed?: unknown } | undefined): HubAnswer | undefined =>
+  body?.closed === 'suspended' || body?.closed === 'pending'
+    ? Object.assign(coded(body.closed === 'suspended' ? 'cloud/org_suspended' : 'cloud/org_unpaid', {}, message), { status: 413 })
+    : undefined;
 const unreachable = (e: unknown) => {
   // a browser says only "Load failed" or "Failed to fetch": its name and cause, where it gives one, say a little more
   const err = e as Error & { cause?: unknown };
@@ -149,7 +155,8 @@ export async function call<T>(p: string, init?: RequestInit): Promise<T> {
         body = undefined;
       }
       if (res.ok) return Effect.succeed(body as T);
-      const error = hubAnswer(res.status, (body as { error?: string })?.error ?? `the online library answered ${res.status}`);
+      const said = (body as { error?: string })?.error ?? `the online library answered ${res.status}`;
+      const error = orgClosed(said, body as { closed?: unknown } | undefined) ?? hubAnswer(res.status, said);
       if (res.status !== 408 && res.status !== 429 && res.status < 500) return Effect.fail(new Refused({ error }));
       const after = Number(res.headers.get('retry-after'));
       return Effect.fail(new Again({ error, ...(Number.isFinite(after) && after > 0 ? { after: Math.min(30_000, after * 1000) } : {}) }));
@@ -236,15 +243,18 @@ export async function itemsFor(
   const r = await call<{ items: HubItem[] }>(`/v1/items?${qs}`);
   const bundles = bundleRecords(p);
   const tags = new Set(Object.values(records(p)).map((rec) => rec.name));
+  const sources = sourceRecords(p);
   return {
     items: r.items.map((i) => {
       const rec = bundles[i.package.name];
       const key = `${i.kind}:${i.name}`;
       // an item imported under another tag (its own was taken here) is filed by that tag
-      const here = i.whole ? tags.has(i.package.name) : !!rec?.items[rec.as?.[key] ?? key];
+      const here = i.kind === 'layer' ? !!sources[i.package.name] : i.whole ? tags.has(i.package.name) : !!rec?.items[rec.as?.[key] ?? key];
       // what hub_import takes to bring just this one in
       const ref = i.whole ? i.package.name : `${i.package.name} --items ${i.kind}:${i.name}`;
-      return { ...i, import: ref, ...(here ? { imported: true } : {}) };
+      // a layer, once imported, goes into a composition with add_elements { items: [{ package: place }] }
+      const place = i.kind === 'layer' ? `${i.package.name}/${i.name}` : undefined;
+      return { ...i, import: ref, ...(place ? { place } : {}), ...(here ? { imported: true } : {}) };
     }),
   };
 }

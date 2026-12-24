@@ -10,6 +10,13 @@ pub(super) struct Slot {
     depth: usize,
     pub size: [u32; 2],
     scratch: bool,
+    /// frame px per texel, past 1: a wide blur's pictures, drawn small ([`Target::small`])
+    #[serde(skip_serializing_if = "is_full")]
+    pub scale: u32,
+}
+
+fn is_full(scale: &u32) -> bool {
+    *scale <= 1
 }
 
 #[derive(Clone, Copy, Default)]
@@ -20,6 +27,9 @@ pub(super) struct Target {
     pub batch: Option<[[u32; 2]; 4]>,
     pub area: [f32; 4],
     pub origin: [f32; 2],
+    /// a steady element's layer (`layer_cache`): laid down from the texture kept by its name, or drawn into a texture
+    /// of its own to keep, never one of the stack's
+    pub cached: Option<crate::layer_cache::CachedLayer>,
 }
 
 impl Target {
@@ -58,6 +68,27 @@ impl Target {
         }
     }
 
+    /// One of the two textures a wide blur runs in, over the same area at one texel per `scale` × `scale` frame px.
+    /// Only one blur runs at a time, after its layer's children have been composited, so the two are shared by every
+    /// blur at that scale (`which` 0 or 1).
+    pub fn small(self, scale: u32, which: usize) -> Self {
+        Self {
+            slot: Slot {
+                depth: which,
+                scale,
+                ..Slot::default()
+            },
+            area: self.area,
+            blend_space: self.blend_space,
+            ..Self::default()
+        }
+    }
+
+    /// frame px per texel
+    pub fn scale(&self) -> u32 {
+        self.slot.scale.max(1)
+    }
+
     pub fn scratch(self) -> Self {
         Self {
             slot: Slot {
@@ -73,20 +104,23 @@ impl Target {
     pub fn crop(&self, frame: [u32; 2]) -> ([f32; 2], [u32; 2]) {
         let mut origin = [0.; 2];
         let mut size = [0; 2];
+        let k = self.scale();
         let b = if is_empty(self.area) {
             [0.0; 4]
         } else {
-            inflate(self.area, 1.0, 1.0)
+            inflate(self.area, k as f32, k as f32)
         };
         for axis in 0..2 {
             let start = (b[axis] as u32).min(frame[axis]);
             let end = (b[axis + 2] as u32).min(frame[axis]);
             origin[axis] = start as f32;
+            // a small texture covers the frame px it is drawn over, a texel for each k
             size[axis] = end
                 .saturating_sub(start)
+                .div_ceil(k)
                 .max(1)
-                .next_multiple_of(64)
-                .min(frame[axis]);
+                .next_multiple_of(64 / k.min(64))
+                .min(frame[axis].div_ceil(k));
         }
         (origin, size)
     }
@@ -107,7 +141,16 @@ fn layout(targets: &mut [Target], budget_percent: u32) {
     };
     let mut buckets = HashMap::<_, HashSet<[u32; 2]>>::new();
     for t in &mut targets[1..] {
+        // a kept layer is where it was drawn, in its own texture
+        if t.cached.is_some_and(|h| h.reuse) {
+            continue;
+        }
         (t.origin, t.slot.size) = t.crop(frame);
+        // a blur's small textures are their own sizes: nothing else is drawn at their scale; a layer to keep gets a
+        // texture of its own, cropped to it, shared with nothing
+        if t.scale() > 1 || t.cached.is_some() {
+            continue;
+        }
         // Preserve the original decision for every other layer. Dropping a bucket can
         // change the origin of a picture's derivatives or the texture size seen by a filter.
         if let Some(sizes) = t.batch {
@@ -137,11 +180,16 @@ fn layout(targets: &mut [Target], budget_percent: u32) {
         }
     }
     for t in &mut targets[1..] {
-        if let Some(size) = shared.get(&class(t)) {
+        if t.cached.is_some() {
+            continue;
+        }
+        let k = t.scale();
+        if let Some(size) = shared.get(&class(t)).filter(|_| k == 1) {
             t.slot.size = *size;
         }
         for axis in 0..2 {
-            t.origin[axis] = t.origin[axis].min((frame[axis] - t.slot.size[axis]) as f32);
+            let reach = (t.slot.size[axis] * k).min(frame[axis]);
+            t.origin[axis] = t.origin[axis].min((frame[axis] - reach) as f32);
         }
         // Only one filter or blur runs at a time, after the children have been composited.
         if t.slot.scratch {
@@ -150,7 +198,7 @@ fn layout(targets: &mut [Target], budget_percent: u32) {
     }
 }
 
-pub(super) struct Surface {
+pub(crate) struct Surface {
     pub view: wgpu::TextureView,
     pub read: wgpu::BindGroup,
     pub sampled: wgpu::BindGroup,
@@ -196,14 +244,36 @@ impl Renderer {
         }
     }
 
+    /// Lays the frame's targets out in textures: the stack's, kept layers', and a texture of its own for each steady
+    /// layer drawn to keep (answered by target), when the ledger has room for it; one with none is drawn in the stack
+    /// like any other layer and not kept.
     pub(super) fn layers_for(
         &mut self,
         targets: &mut [Target],
         passes: &[Pass],
         layers: &mut [LayerData],
-    ) -> Vec<f32> {
+    ) -> (Vec<f32>, HashMap<usize, Surface>) {
         layout(targets, self.layout_budget_percent);
-        let live: HashSet<_> = targets.iter().map(|t| t.slot).collect();
+        let mut fresh = HashMap::new();
+        let mut coming = 0;
+        for (i, t) in targets.iter_mut().enumerate() {
+            let Some(cached) = t.cached.filter(|h| !h.reuse) else {
+                continue;
+            };
+            let bytes = u64::from(t.slot.size[0]) * u64::from(t.slot.size[1]) * 8;
+            if cached.keep && self.layer_cache.room(coming + bytes, self.frame) {
+                coming += bytes;
+                fresh.insert(i, self.surface(t.slot.size));
+            } else {
+                t.cached = None;
+                self.layer_cache.stats.unkept += 1;
+            }
+        }
+        let live: HashSet<_> = targets
+            .iter()
+            .filter(|t| t.cached.is_none())
+            .map(|t| t.slot)
+            .collect();
         self.stack.retain(|slot, _| live.contains(slot));
         if let Some(o) = self.observation.as_deref_mut() {
             o.layers(targets, passes, &live, self.stack.len());
@@ -217,7 +287,7 @@ impl Renderer {
         for pass in passes {
             for (kind, range) in &pass.draws {
                 let (source, mask) = match *kind {
-                    Kind::Layer(i, _) | Kind::Blur(i) => (i, 0),
+                    Kind::Layer(i, _) | Kind::Blur(i) | Kind::Shrink(i) | Kind::Grow(i) => (i, 0),
                     Kind::Masked(i, m, _) => (i, m),
                     Kind::Blend(i, m, backdrop) => {
                         for j in range.clone() {
@@ -241,7 +311,9 @@ impl Renderer {
         let stride = VIEW_STRIDE as usize / 4;
         let mut views = vec![0.; stride * targets.len()];
         for (v, t) in views.chunks_exact_mut(stride).zip(targets) {
-            v[..2].copy_from_slice(&t.slot.size.map(|n| n as f32));
+            // in frame px, however many each texel holds
+            let k = t.scale();
+            v[..2].copy_from_slice(&t.slot.size.map(|n| (n * k) as f32));
             v[2..4].copy_from_slice(&t.origin);
             v[4..20].copy_from_slice(&self.output.uniform(&self.working));
             // OutputColour.out.z: the display view's program start, plus 1 (shaders.wgsl present_colour)
@@ -249,10 +321,11 @@ impl Renderer {
                 v[6] = (start + 1) as f32;
             }
             v[20] = t.srgb();
-            // View.working, after srgb at the next 16-byte boundary
+            v[21] = k as f32;
+            // View.working, after srgb and scale at the next 16-byte boundary
             v[24..48].copy_from_slice(&self.working.uniform());
         }
-        views
+        (views, fresh)
     }
 }
 

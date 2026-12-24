@@ -43,12 +43,12 @@ export function rowsUnder(spans: () => RowAt[]) {
     // a locked track takes nothing: the clip stays on its own (a locked layer's row is still passed: it is not changed)
     return to.id === from || to.locked ? { track: null, dy: 0 } : { track: to.id, dy: to.top - me.top };
   };
-  const rowAt = (y: number): { row: string | null; locked: boolean; newTrack?: number; line?: number } => {
+  const rowAt = (y: number): { row: string | null; locked: boolean; newTrack?: number; line?: number; top?: number; h?: number } => {
     const ts = spans();
     const gap = newTrackAt(ts, y);
     if (gap) return { row: null, locked: false, newTrack: gap.place, line: gap.line };
     const r = ts.find((t) => y < t.bottom);
-    return r ? { row: r.id, locked: r.locked || r.layerLocked } : { row: null, locked: false };
+    return r ? { row: r.id, locked: r.locked || r.layerLocked, top: r.top, h: r.h } : { row: null, locked: false };
   };
   return { trackAt, rowAt };
 }

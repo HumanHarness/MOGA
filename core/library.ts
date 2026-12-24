@@ -32,7 +32,6 @@ export const KINDS = [
   'media',
   'codebase',
   'code',
-  'site',
   'document',
   'token',
   'template',
@@ -60,51 +59,10 @@ export const SORT_INPUT = {
   },
 } as const;
 
-/** url: the Git remote it was cloned from (into the MOGA home), when it came from one. */
-export type Codebase = { name: string; path: string; url?: string };
+/** A folder of source on this computer. */
+export type Codebase = { name: string; path: string };
 /** What a codebase holds, for a person and for the agent: how many files, and the ones that carry the look. */
 export type CodebaseSummary = Codebase & { missing?: boolean; branch?: string; files: number; tokens: string[]; components: number; styles: number };
-
-export type SiteStyle = {
-  description: string;
-  colors: { color: string; share: number; as: 'background' | 'text' | 'border' }[];
-  /** The :root custom properties as the page computes them in light, and (darkVars) in dark. */
-  vars: Record<string, string>;
-  darkVars?: Record<string, string>;
-  fonts: { family: string; share: number }[];
-  radii: { radius: string; count: number }[];
-  headings: string[];
-  buttons: string[];
-};
-/** A part of the page as its own picture (the hero, a feature band, the pricing, the footer): what it says, where it starts on the page and its size. */
-export type SiteSection = { shot: string; heading: string; text: string; y: number; w: number; h: number };
-/**
- * A part of the page as the page itself: html is the /sites/<name>/html/… file of it with every style written on
- * (an "html" layer shows it), and its elements the pieces inside it frozen the same way (the header, headings,
- * buttons, inputs, cards, logos), at x, y within the part.
- */
-export type SitePart = {
-  heading: string;
-  text: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  html: string;
-  elements: { kind: string; text: string; x: number; y: number; w: number; h: number; html: string }[];
-};
-export type SiteCapture = {
-  url: string;
-  title: string;
-  shots: Record<string, string>;
-  style: SiteStyle;
-  sections?: SiteSection[];
-  full?: { w: number; h: number };
-  parts?: SitePart[];
-  /** /sites/<name>/fonts.css: the @font-face rules of the fonts the page uses, their files kept beside it. */
-  fonts?: string;
-};
-export type Site = SiteCapture & { name: string; captured: string };
 
 /** file: anything else kept as it is, such as a 3D model and its textures, which a code layer loads from /media/. */
 export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'file';
@@ -132,7 +90,7 @@ export type Relinked = { src: string; id: string; path: string; name: string; al
 
 export type MediaPhase = 'ready' | 'coming' | 'downloading' | 'failed' | 'elsewhere' | 'missing';
 /** Why a file's bytes are only on another device, as its entry says. */
-export type Elsewhere = 'over-quota' | 'kept' | 'paused';
+export type Elsewhere = 'over-quota' | 'kept' | 'paused' | 'locked';
 export type MediaPreview = 'plays' | 'waits' | 'none';
 export type MediaState = {
   path: string;
@@ -153,7 +111,8 @@ export type MediaState = {
   preview: MediaPreview;
 };
 
-export type DownloadStatus = 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
+/** queued: waiting for a connection (a more urgent download is open, download.ts priority); it keeps what it has. */
+export type DownloadStatus = 'queued' | 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
 export type Download = {
   id: string;
   url: string;
@@ -162,6 +121,8 @@ export type Download = {
   /** the project it is for (its folder), so a window shows only its own */
   project?: string;
   status: DownloadStatus;
+  /** Orders progress events and list snapshots of this download. */
+  revision?: number;
   received: number;
   /** null until the server says */
   total: number | null;
@@ -218,6 +179,9 @@ export type Example = {
   asset?: string;
   /** A reference video's path in the project (media/ref.mov); with from/to, t and region: which part of it. */
   reference?: string;
+  /** The id of the media file `on` or `reference` names (library/media.json), kept with it: the note stays on the file
+   * when another device moves it at the same time (ops/note-file.ts). */
+  file?: string;
   /** A track is every layer of a composition that shows the same asset (or the same inline layer id). */
   track?: string;
   layer?: string;
@@ -335,8 +299,10 @@ export type LibraryRow = {
   inline?: { composition: string; parent: string; element: string; start: number };
   /** A media file live sync left in the cloud (the web version): listed, not on this device until played. */
   cloud?: true;
+  /** What is said in it has been written down (transcribe). */
+  transcript?: true;
   /** What kind of 素材 it is: code that moves (motion), or imported media. */
-  media?: 'motion' | MediaKind | 'code' | 'web';
+  media?: 'motion' | MediaKind | 'code';
   /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */
   role?: string;
   isFolder?: boolean;

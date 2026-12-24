@@ -12,11 +12,11 @@ import { TextField } from '../ui/field';
 import { Dot } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { rpc, type Message, type Question, type Quote } from '../api';
+import { openComposition } from './open-composition';
 import {
   agentModels,
   chat,
   composition,
-  openComposition,
   playhead,
   playing,
   selection,
@@ -623,15 +623,20 @@ export function Bubble(props: { m: Message }) {
           <If when={m().skill || m().refs?.length}>
             <View class="flex-row flex-wrap gap-(--space-2)">
               {m().skill ? <Chip label={`/${m().skill}`} icon="slash" tone="primary" /> : null}
-              {(m().refs ?? []).map((r) => (
-                <PromptPeek mention={r} chat={chat()?.id}>
-                  <Chip
-                    label={r.focus ? tr('chat.looking_at', { name: tabTitle(r.kind, r.id) }) : (r.label ?? r.id)}
-                    icon={r.focus ? 'app-window' : refIcon(r)}
-                    ink={r.focus ? undefined : refLook(r).ink}
-                  />
-                </PromptPeek>
-              ))}
+              {(m().refs ?? []).map((r) =>
+                refIcon(r) ? (
+                  <PromptPeek mention={r} chat={chat()?.id}>
+                    <Chip
+                      label={r.focus ? tr('chat.looking_at', { name: tabTitle(r.kind, r.id) }) : (r.label ?? r.id)}
+                      icon={r.focus ? 'app-window' : refIcon(r)}
+                      ink={r.focus ? undefined : refLook(r).ink}
+                    />
+                  </PromptPeek>
+                ) : (
+                  // an older conversation may mention a kind MOGA no longer has (a website): only its name is left
+                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-on-primary-container">{`@${r.label ?? r.id}`}</Text>
+                ),
+              )}
             </View>
           </If>
           <If when={mine && m().text}>

@@ -15,6 +15,7 @@ import { signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
+import { editOrigin } from './tsx-open';
 import { op, rpc } from '../api';
 import { here, scoped } from '../scope';
 import { keyedElements, keyParams, loadKeys, opened, pickedOn, rows, type Opened } from './timeline-rows';
@@ -30,15 +31,16 @@ import { MiddleText } from '../ui/middle-text';
 import { ColorValue } from '../ui/color';
 import { colorOf, tokenTitle } from './choices';
 import { NumberField } from '../ui/scrub';
-import { keyAdapter, keyDraft, keyHeld, valueAt } from './held-key';
+import { keyAdapter, keyDraft, valueAt } from './held-key';
+import { held } from './held-stage';
 import { EASES, easeName, stepOf } from './param-rows';
 import { Picker } from '../ui/select';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
-import { clampMove, keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
+import { keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
 import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyBox, keyCopying, keyPicked, keyShift, type PickedDrag } from './held-picked';
 import { DRAG_PX } from './param-looks';
-import { moveDraft } from './held-timing';
+import { moveBy, moveDraft } from './held-timing';
 import { keyLit, lit } from './feedback-lit';
 import { errorWords } from './error-words';
 
@@ -196,9 +198,11 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
     const now = props.row.tsx && !at ? valueAt(p(), name, untracked(playhead), true) : undefined;
     if (props.row.tsx && !at && now === undefined) return;
     const tsx = props.row.tsx ? tsxKeyToggle(stops(), at, t, now) : null;
+    const ifOrigin = tsx?.op === 'set_tsx_attr' ? editOrigin(c, w) : undefined;
+    if (tsx?.op === 'set_tsx_attr' && !ifOrigin) return;
     const done =
       tsx?.op === 'set_tsx_attr'
-        ? op('set_tsx_attr', { path: c, element, attr: name, value: tsx.value }, w)
+        ? op('set_tsx_attr', { path: c, ifOrigin, element, attr: name, value: tsx.value }, w)
         : rpc('set_param', { composition: c, element, name, ...(tsx ? tsx.input : { t, ...(at ? { remove: true } : { split: true }) }) }, w);
     void done.then(
       () => w.run(refresh),
@@ -238,7 +242,7 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
           testID={`timeline-key-before-${id}`}
         />
         <IconButton
-          icon={here_() ? 'diamond-filled' : 'diamond'}
+          icon={here_() ? 'diamond-filled' : 'diamond-plus'}
           label={here_() ? tr('timeline.key_remove') : tr('timeline.key_add')}
           size="sm"
           selected={!!here_()}
@@ -275,7 +279,7 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
   // its keyframes travel with its clip: drawn as far over as the clip while it is dragged
   const by = () => {
     const m = moveDraft();
-    return m?.element === props.row.id || m?.members?.includes(props.row.id) ? m.by : 0;
+    return m?.element === props.row.id || m?.members?.includes(props.row.id) ? moveBy() : 0;
   };
   const at = (t: number) => props.x(p().start + by() + t);
   const stops = () => props.param.stops ?? [];
@@ -347,6 +351,7 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
           per={props.per}
           fps={fps()}
           shape={keyShape(stops(), k)}
+          outside={shown(s.t) < -1e-6 || shown(s.t) > p().end - p().start + 1e-6}
           testID={`timeline-key-${props.row.id}-${props.param.name}-${k}`}
         />
       ))}
@@ -355,8 +360,20 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
 }
 
 /** One keyframe on a key row, shaped by how the value moves through it: a press picks it, leaving the playhead (Shift, ⌘ or Ctrl adds it or takes it out); held
- * and dragged sideways, it moves the picked ones by whole frames, once let go (held-picked.ts); with Alt it copies them. */
-function Diamond(props: { id: string; left: number; locked: boolean; top: () => number; per: () => number; fps: number; shape: KeyShape; testID: string }) {
+ * and dragged sideways, it moves the picked ones by whole frames, once let go (held-picked.ts), before the element's
+ * start or past its end too (`outside`: drawn faded, still shaping the value inside, as in After Effects); with Alt it
+ * copies them. */
+function Diamond(props: {
+  id: string;
+  left: number;
+  locked: boolean;
+  top: () => number;
+  per: () => number;
+  fps: number;
+  shape: KeyShape;
+  outside: boolean;
+  testID: string;
+}) {
   const on = () => keyPicked().has(props.id);
   let rest: ReturnType<typeof setTimeout> | undefined;
   let x0 = 0;
@@ -367,7 +384,7 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
   let moments: number[] = [];
   return (
     <View
-      class="absolute items-center justify-center"
+      class={`absolute items-center justify-center ${props.outside && !on() ? 'opacity-40' : ''}`}
       style={{ left: props.left - HIT / 2, top: (KEY_ROW - HIT) / 2, width: HIT, height: HIT }}
       onStartShouldSetResponder={() => true}
       onMouseEnter={() => {
@@ -404,9 +421,9 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
           moments = panelMoments({ playhead: playhead(), skipKeys: drag.picked });
         }
         const s = snapBy(froms, Math.round(dx * props.per() * props.fps), props.fps, moments, SNAP_PX * props.per());
-        const by = clampMove(drag.picked, s.by);
-        snapLine.set(by === s.by ? s.at : null);
-        holdPicked(drag, by);
+        // as in After Effects, they go before the element's start or past its end too: they still shape its value there
+        snapLine.set(s.at);
+        holdPicked(drag, s.by);
       }}
       onResponderRelease={() => {
         if (drag) void dropPicked(drag);
@@ -469,8 +486,8 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
   };
   const id = `timeline-key-value-${element}-${name}`;
   function commit(value: string | number) {
-    keyHeld().hold(a, value);
-    void keyHeld().commit(a.key);
+    held().hold(a, value);
+    void held().commit(a.key);
   }
   if (props.param.type === 'color') {
     const color = () => String(v() ?? '');
@@ -484,7 +501,7 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
           title={color().startsWith('{') ? tokenTitle(color()) : color()}
           presets={[]}
           outputFormat="hex"
-          onMove={(c) => keyHeld().hold(a, c)}
+          onMove={(c) => held().hold(a, c)}
           onChange={commit}
         />
       </View>
@@ -501,7 +518,7 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
         max={props.param.max ?? 1e6}
         step={numberPrecision(props.param.prop, stepOf(props.param)).step}
         decimals={numberPrecision(props.param.prop, stepOf(props.param)).decimals}
-        onChange={(n) => keyHeld().hold(a, n)}
+        onChange={(n) => held().hold(a, n)}
         onEnd={commit}
         label={paramLabel(props.param, tagOf(props.row))}
         testID={id}
@@ -545,9 +562,15 @@ export function KeyPopover(props: { x: (t: number) => number }) {
   const one = () => new Set(keyPop() ? [keyPop()!.id] : []);
   // made again for each change: the holder keeps the one it was first held with, by its key
   const a = () => {
-    const k = key()!.k;
-    const t = key()!.t;
-    return keyAdapter(timelineComposition() ?? '', k.element, k.name, () => t, key()!.tsx);
+    const k = keyOf(keyPop()!.id);
+    // where the keyframe is as it is written, its clip moved since or not: nowhere once its values are gone
+    const at = () => {
+      const p = untracked(keyParams)[k.element];
+      const fps = untracked(rows)?.fps ?? p?.fps ?? 30;
+      const stop = p?.params.find((x) => x.name === k.name)?.stops?.find((s) => frameOf(s.t, fps) === k.frame);
+      return p && stop ? p.start + stop.t : undefined;
+    };
+    return keyAdapter(timelineComposition() ?? '', k.element, k.name, at, isTsx(k.element));
   };
   const v = () => {
     const x = key()!;
@@ -586,11 +609,11 @@ export function KeyPopover(props: { x: (t: number) => number }) {
             max={key()!.param.max ?? 1e6}
             step={numberPrecision(key()!.param.prop, stepOf(key()!.param)).step}
             decimals={numberPrecision(key()!.param.prop, stepOf(key()!.param)).decimals}
-            onChange={(n) => keyHeld().hold(a(), n)}
+            onChange={(n) => held().hold(a(), n)}
             onEnd={(n) => {
               const x = a();
-              keyHeld().hold(x, n);
-              void keyHeld().commit(x.key);
+              held().hold(x, n);
+              void held().commit(x.key);
             }}
             label={paramLabel(key()!.param, key()!.p.tag)}
             testID="timeline-key-pop-value"

@@ -103,6 +103,8 @@ pub(crate) enum Fixed {
     GamutComp13([f64; 7]),
     /// `FIXED_FUNCTION_REC2100_SURROUND` with its gamma
     Surround(f64),
+    /// `FIXED_FUNCTION_ACES_OUTPUT_TRANSFORM_20`: the peak luminance, then the limiting primaries' chromaticities
+    Aces2Output([f64; 9]),
 }
 
 /// Where a colour space's reference is.

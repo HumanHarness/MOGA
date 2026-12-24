@@ -12,13 +12,11 @@
 import { untracked } from 'nsh';
 import { tidyShift, type Depth, type Handle, type Vec } from '../../core/axis-handles.ts';
 import { tidyTurn, type AxisSpace, type Ring } from '../../core/axis-rings.ts';
-import { rpc } from '../api';
 import { refresh, tell } from '../store';
 import { here, scoped } from '../scope';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
-import { tuneAll, untune } from './preview-stage';
+import { held, picture, type Adapter } from './held-stage';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 
 const KEY = 'axis-handle';
 
@@ -53,20 +51,19 @@ function change(d: AxisDrag, m: AxisMove): { attrs: Record<string, number>; inpu
 
 export function axisHeld(d: AxisDrag): Adapter {
   const w = here();
-  return {
+  return picture({
     key: KEY,
-    frame: 'tuned',
     doc: () => null,
     draw: (v) => {
       const m = v as AxisMove;
       w.run(() => axisShown.set({ drag: d, move: m }));
-      tuneAll({ [d.element]: change(d, m)?.attrs ?? {} });
+      return { [d.element]: change(d, m)?.attrs ?? {} };
     },
     write: (v) => {
       const c = change(d, v as AxisMove);
       const input = c?.input;
       if (!c || !Object.keys(Object.values(input!)[0] as object).length) return Promise.resolve(true);
-      return rpc(
+      return writeOnRows(
         'transform_elements',
         { composition: d.composition, elements: [d.element], at: d.at, ...input, ...(d.version ? { base: d.version } : {}) },
         w,
@@ -75,15 +72,13 @@ export function axisHeld(d: AxisDrag): Adapter {
         (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
-    settle: (written) => untune(written),
     drop: (v) => {
       if (w.run(() => untracked(axisShown))?.move === v) w.run(() => axisShown.set(null));
     },
     undraw: () => {
       w.run(() => axisShown.set(null));
-      void untune();
     },
-  };
+  });
 }
 
 /** The handle dragged to `m`: drawn, nothing written. */

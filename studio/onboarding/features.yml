@@ -70,9 +70,14 @@ features:
     keywords: [对比, diff, 撤回]
   - id: chat-external-agent
     panel: chat
-    en: { title: 'Use your own agent', what: 'Copy the MCP prompt for Claude Code, Codex or another agent to work on this project.' }
-    zh: { title: '用自己的 Agent', what: '复制 MCP 提示词，让 Claude Code、Codex 等外部 Agent 来做这个工程。' }
-    controls: [chat-copy-mcp]
+    en:
+      {
+        title: 'Use your own agent',
+        what: 'Copy the MCP prompt for Claude Code, Codex or another agent to work on this project; once one waits for comments, keep the chat or show comments only.',
+      }
+    zh:
+      { title: '用自己的 Agent', what: '复制 MCP 提示词，让 Claude Code、Codex 等外部 Agent 来做这个工程；有外部 Agent 在等批注时，可以保留对话或只显示批注。' }
+    controls: [chat-copy-mcp, hub-switch-no, hub-switch-yes]
     keywords: [MCP, Claude Code, Codex]
   - id: chat-context
     panel: chat
@@ -108,6 +113,20 @@ features:
     zh: { title: '添加素材', what: '从电脑里选文件，或直接拖进素材里。' }
     controls: [import, library-drop]
     keywords: [导入, import, 上传]
+  - id: library-transcribe
+    panel: library
+    en:
+      {
+        title: 'Transcribe speech',
+        what: "Right-click videos or sounds in the library (or a clip on the timeline) to write down what is said in them, on this computer; follow, stop or go on with each one above the list, and copy the words from the file's menu.",
+      }
+    zh:
+      {
+        title: '转写语音',
+        what: '在素材库里右键视频或声音（或时间线上的片段），就在这台电脑上写下里面说的话；列表上方能看每个文件的进度，停止或继续，转写完可以从右键菜单复制文字稿。',
+      }
+    controls: [transcribe-count, transcribe-stop-all, transcribe-retry-*]
+    keywords: [转写, 字幕, 语音转文字, transcript, speech to text, captions]
   - id: library-folders
     panel: library
     en: { title: 'Folders', what: 'Make folders and move items into them.' }
@@ -120,15 +139,14 @@ features:
     controls: [picked-bar, picked-cite, picked-move, picked-import, picked-clear, cite-*-*]
   - id: library-new-composition
     panel: library
-    en: { title: 'New composition', what: 'Start a new composition.' }
-    zh: { title: '新建合成', what: '新建一个合成。' }
-    controls: [new-composition]
+    en: { title: 'New composition', what: 'Start a layer composition or a track composition with one empty track.' }
+    zh: { title: '新建合成', what: '新建图层合成，或新建带一条空轨道的轨道合成。' }
+    controls: [new-composition, format-kind]
   - id: library-codebase
     panel: library
-    en: { title: 'Link a codebase or site', what: 'Link a repository or website the film is about, so the agent tells its story with its own words.' }
-    zh: { title: '关联代码库或网站', what: '关联片子要讲的代码库或网站，让 Agent 用它自己的内容来讲。' }
+    en: { title: 'Link a codebase', what: 'Link the source folder the film is about, so the agent tells its story with its own words.' }
+    zh: { title: '关联代码库', what: '关联片子要讲的源码文件夹，让 Agent 用它自己的内容来讲。' }
     controls: [codebase-path, codebase-link]
-    keywords: [GitHub, 网站, repository]
 
   - id: market-browse
     panel: market
@@ -136,6 +154,13 @@ features:
     zh: { title: '逛素材市场', what: '搜索素材市场，排序，按类型筛选。' }
     controls: [market-search, market-sort, market-kind-*, market-list]
     keywords: [Hub, 组件, 下载]
+  - id: market-import
+    panel: market
+    en:
+      { title: 'Import from the Marketplace', what: 'Import an item or a package from its card, see how far it has got, stop it, and try a failed one again.' }
+    zh: { title: '从素材市场导入', what: '在卡片上点导入，看下载进度，随时停止；失败了可以重试。' }
+    controls: [item-import-*-*, online-import-*, card-stop-*-*, card-retry-*-*, card-dismiss-*-*]
+    keywords: [download, 下载, 重试]
   - id: market-detail
     panel: market
     en: { title: "A package's page", what: 'See what a package holds, favorite it and share its link.' }
@@ -159,11 +184,25 @@ features:
     zh: { title: '在画面上选中', what: '在画面上点一下选中元素，或者圈出一块；可以选择点击画面时做什么。' }
     controls: [stage-frame, pick-tool, preview-tools, lasso, marquee]
     keywords: [选中, 圈选]
+  - id: preview-align
+    panel: preview
+    en:
+      {
+        title: 'Line up on the frame',
+        what: 'Drag an element and it snaps to the frame and the other elements; put it back in the middle of the frame; turn snapping off.',
+      }
+    zh: { title: '在画面上对齐', what: '拖动元素会吸附到画面和其他元素的边缘、中心；一键居中到画面；可以关掉吸附。' }
+    controls: [pick-centre, canvas-snap]
+    keywords: [吸附, 对齐, 居中, snap, align, center]
   - id: preview-comment
     panel: preview
-    en: { title: 'Comment on the frame', what: 'Comment on what the preview shows and hand comments to the agent, built in or external.' }
-    zh: { title: '批注', what: '对预览画面留批注，并把批注交给内置或外部 Agent。' }
-    controls: [comment-frame, batch-tab, batch-to-chat, batch-send-all]
+    en:
+      {
+        title: 'Comment on the frame',
+        what: 'Comment on what the preview shows, reword a comment not handed yet, and hand comments to the agent, built in or external.',
+      }
+    zh: { title: '批注', what: '对预览画面留批注，改写还没交出去的批注，并把批注交给内置或外部 Agent。' }
+    controls: [comment-frame, batch-tab, batch-edit-*, batch-to-chat, batch-send-all]
     keywords: [反馈, feedback, 评论]
   - id: preview-history
     panel: preview
@@ -180,7 +219,17 @@ features:
     panel: preview
     en: { title: 'Elements', what: "The composition's elements: open one, jump to its start, show only what a version changed." }
     zh: { title: '元素列表', what: '合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。' }
-    controls: [element-list, element-list-toggle, element-open-*, element-seek-start-*, element-diff-only]
+    controls: [element-list, element-list-toggle, element-open-*, element-seek-start-*, element-diff-only, effect-add-*, layer-effect-add-*]
+  - id: preview-several
+    panel: preview
+    en:
+      {
+        title: 'Several picked at once',
+        what: 'With several layers or captions picked, see every value they share, Mixed where they differ, and set a size, a colour, a switch or a word on all of them in one step.',
+      }
+    zh: { title: '同时选中多个', what: '选中多个图层或字幕时，看到它们共同的每个值，不同的显示“混合”；改一次尺寸、颜色、开关或文字，就套用到全部。' }
+    controls: [tsx-layers-clear, tsx-layers-chip-*, tsx-layers-*-field, tsx-layers-*-color, tsx-layers-*-switch, tsx-layers-*-choice, tsx-layers-*-text]
+    keywords: [多选, 混合, mixed, 批量]
   - id: preview-quality
     panel: preview
     en: { title: 'Preview quality', what: 'Set the preview resolution and motion blur.' }
@@ -204,6 +253,17 @@ features:
     controls: [preview-view-pick, preview-view-lost]
     keywords: [OCIO, 色彩, 显示器]
 
+  - id: extension-panel
+    en:
+      {
+        title: 'Extension panels',
+        what: "Experimental, and shown only where extensions are turned on: an installed extension's own panel. Put the last recorded gesture on other values, clear the recording, or open a panel again after it stopped.",
+      }
+    zh:
+      { title: '扩展面板', what: '实验功能，开启扩展后才会出现：已安装扩展自带的面板。可以把上次录制的手势换到别的数值上、清除录制，或在面板停止后重新打开。' }
+    controls: [extension-remap, extension-forget, extension-reopen]
+    keywords: [插件, plugin, extension]
+
   - id: graph-edit
     panel: graph
     en: { title: 'Edit nodes', what: 'Add and find nodes, wire and unwire them, group them and leave notes on them.' }
@@ -214,7 +274,7 @@ features:
     panel: graph
     en: { title: 'Move round the graph', what: 'Pan, zoom, fit the view and lay the nodes out again.' }
     zh: { title: '浏览节点图', what: '拖动画布、缩放、适配视图、重新排列节点。' }
-    controls: [graph-hand-tool*, graph-zoom-in, graph-zoom-out, graph-fit, graph-layout]
+    controls: [graph-hand-tool*, graph-zoom-in, graph-zoom-out, graph-fit, graph-layout, pick-look, graph-look-end, preview-look]
   - id: graph-presets
     panel: graph
     en: { title: 'Presets', what: "Save a layer's nodes as a preset, or apply one." }
@@ -231,6 +291,16 @@ features:
     en: { title: 'Zoom the timeline', what: 'Zoom time in and out, show the whole composition, go to the previous or next cut.' }
     zh: { title: '缩放时间线', what: '放大缩小时间，显示整个合成，跳到上一个或下一个切镜点。' }
     controls: [timeline-zoom, timeline-zoom-in, timeline-zoom-out, timeline-zoom-fit, timeline-prev-cut, timeline-next-cut]
+  - id: timeline-tools
+    panel: timeline
+    en:
+      {
+        title: 'Editing tools',
+        what: 'Pick a tool for the track timeline (select, blade, ripple trim), and split, ripple delete or insert a gap in one click.',
+      }
+    zh: { title: '剪辑工具', what: '为轨道时间线选择工具（选择、刀片、波纹修剪），一键分割、波纹删除或插入空隙。' }
+    controls: [timeline-tool-*, timeline-action-*]
+    keywords: [blade, 刀片, ripple, 波纹, slip, 滑移]
   - id: timeline-keys
     panel: timeline
     en: { title: 'Keyframes', what: 'Go to the next or previous keyframe, copy, delete, and set the curve into one.' }
@@ -239,14 +309,28 @@ features:
     keywords: [动画, 缓动, ease]
   - id: timeline-layers
     panel: timeline
-    en: { title: 'Layers and tracks', what: 'Search the layers, rename them, add one.' }
-    zh: { title: '图层和轨道', what: '搜索图层、重命名、新建。' }
-    controls: [timeline-search, timeline-name-*, timeline-rename-*, timeline-add]
+    en: { title: 'Layers and tracks', what: "Search the layers, rename them, add one; set a tall track's volume in decibels, dragged or typed." }
+    zh: { title: '图层和轨道', what: '搜索图层、重命名、新建；在调高的轨道上拖动或输入分贝数，调整整条轨道的音量。' }
+    controls: [timeline-search, timeline-name-*, timeline-rename-*, timeline-add, timeline-volume-*]
+  - id: timeline-captions
+    panel: timeline
+    en:
+      {
+        title: 'Captions from speech',
+        what: "Right-click a track (or the clips you picked) to put what is said in them on the timeline as texts, at the times they are heard however they were cut; made again after another cut, they keep their look. Nest the captions' track as a track composition to move, scale or add an effect to all of them at once.",
+      }
+    zh:
+      {
+        title: '从语音生成字幕',
+        what: '右键轨道（或选中的片段），把里面说的话按听到的时间放到时间线上，剪得再碎也对得上；改了剪辑后重新生成，样式会保留。把字幕轨道嵌套为轨道合成，就能整体移动、缩放或加效果。',
+      }
+    controls: [timeline-track-number-*]
+    keywords: [字幕, captions, subtitles, 生成字幕]
   - id: timeline-time
     panel: timeline
-    en: { title: 'Move through time', what: 'Drag on the ruler to scrub, with snapping.' }
-    zh: { title: '拖动时间', what: '在时间尺上拖动来回看，可以吸附。' }
-    controls: [timeline-ruler, timeline-playhead, timeline-snap]
+    en: { title: 'Move through time', what: 'Scrub on the ruler with snapping. Choose whether the playhead follows an edge while trimming.' }
+    zh: { title: '拖动时间', what: '在时间尺上拖动来回看，可以吸附。选择修剪时播放头是否跟随边缘。' }
+    controls: [timeline-ruler, timeline-playhead, timeline-snap, timeline-edge-follow]
   - id: timeline-curves
     panel: timeline
     en: { title: 'Curves', what: 'See and edit the speed curves between keyframes.' }
@@ -292,9 +376,27 @@ features:
     zh: { title: '面板', what: '左边栏的按钮打开各个面板；拖出去可以把面板放到别的位置。' }
     controls: [rail-*]
   - id: search
-    en: { title: 'Search MOGA', what: 'Search everything in the project and MOGA (⌘K).' }
-    zh: { title: '全局搜索', what: '搜索工程和 MOGA 里的一切（⌘K）。' }
-    controls: [palette-input]
+    en:
+      {
+        title: 'Search MOGA',
+        what: 'Search everything in the project and MOGA (⌘K), the moments where words are said with where they are heard, and find effects to add to a layer or a sound, a sound effect heard before it is added.',
+      }
+    zh:
+      {
+        title: '全局搜索',
+        what: '搜索工程和 MOGA 里的一切（⌘K），按说的话找到对应时刻和在哪里听到，也能找效果加到图层或声音上，声音效果可以先试听原声和加效果。',
+      }
+    controls:
+      [
+        palette-input,
+        palette-said-heard-*-*,
+        palette-said-unused,
+        palette-said-unchecked,
+        palette-said-subtitle,
+        palette-effect-target-*,
+        palette-play-original-*,
+        palette-play-effect-*,
+      ]
   - id: settings
     en: { title: 'Settings', what: 'Language, the default agent, notifications, the zoom of the interface, the onboarding again.' }
     zh: { title: '设置', what: '语言、默认 Agent、系统通知、界面缩放，重新看新手引导。' }
@@ -306,8 +408,8 @@ features:
         what: 'Change any shortcut, separately for track compositions, layer compositions and the node graph, or take the keys of DaVinci Resolve, Premiere Pro or After Effects.',
       }
     zh: { title: '快捷键', what: '改任意快捷键，轨道合成、图层合成和节点图各自一套，或者直接用达芬奇、Premiere、After Effects 的键位预设。' }
-    controls: [keys-search, keys-preset-*, keys-reset-*, key-reset-*, key-taken-*]
-    keywords: [快捷键预设, 键位, keyboard, hotkeys, 达芬奇, DaVinci, PR, AE]
+    controls: [keys-search, keys-preset-*, keys-reset-*, key-reset-*, key-taken-*, timeline-halves]
+    keywords: [快捷键预设, 键位, keyboard, hotkeys, 达芬奇, DaVinci, PR, AE, 片段上下半区, Avid, Smart Tool]
   - id: projects
     en: { title: 'Projects', what: 'Open a project folder or a .moga package, or go back to a recent project.' }
     zh: { title: '工程', what: '打开工程文件夹或 .moga 工程包，回到最近的工程。' }
@@ -334,3 +436,21 @@ features:
         project-colour-delivery,
       ]
     keywords: [OCIO, ACES, 色彩空间, 交付视图]
+  - id: notices
+    en:
+      {
+        title: 'Notices and errors',
+        what: 'Read what MOGA says at the bottom of the window, close it, and for an error copy it or download the log to report it.',
+      }
+    zh: { title: '提示和报错', what: '看窗口底部的提示，看完关掉；报错可以复制内容，或者下载日志用来反馈。' }
+    controls: [notice-close, error-notice-copy, error-notice-download, error-notice-close]
+    keywords: [notification, toast, 通知, 弹窗, 日志]
+  - id: org-payment
+    en:
+      {
+        title: 'Paying for an organization',
+        what: 'When a charge failed and the organization stopped, change the card, or cancel the old subscription and pay again once it is over.',
+      }
+    zh: { title: '组织付款', what: '扣费失败、组织暂停后，更换付款方式，或者取消旧订阅，等它结束后再重新付款。' }
+    controls: [org-earlier, org-cancel, org-portal]
+    keywords: [seats, card, suspended, 席位, 换卡, 暂停, 重新付款]

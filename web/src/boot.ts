@@ -5,6 +5,8 @@ import { log, setSource } from '../../core/log.ts';
 import { keepAlive } from './alive.ts';
 import { engineInWorker, startEngineWorker, type EngineAsk as Ask } from './engine-host.ts';
 import { steadyComposition } from './ime.ts';
+import { engine } from './engine-build.ts';
+import { answerEngine } from '../../runtime/stage-engine-wasm.ts';
 import { quietMenu } from '../../runtime/quiet-menu.ts';
 import type { BootStep } from './boot-tile.ts';
 import theme from '../../studio/theme.json';
@@ -37,6 +39,11 @@ async function run() {
     if (progress) progress.noWebGpu();
     else throw new Error('this browser has no WebGPU');
     return;
+  }
+  if (engine) {
+    const { path, load } = engine;
+    window.addEventListener('message', (event) => answerEngine(event, path, load));
+    void load().catch(() => log('warn', 'engine.prefetch', { msg: 'Will retry on demand' }));
   }
   // the projects live in this site's storage: asked to be kept, the browser does not clear it when the disk runs short
   // (only the person can); what is kept within its share is budget.ts's part
@@ -166,7 +173,7 @@ async function startWorker() {
 
 /** MOGA in this page, as before the worker (loaded only then: the page's own script stays small). */
 async function startInPage() {
-  const [{ start, contextOf, registry }, { server }, { flush, local, PROJECT }, { startAnalytics }, { pageGuard }] = await Promise.all([
+  const [{ start, contextOf, registry }, { server }, { local, PROJECT }, { startAnalytics }, { pageGuard }] = await Promise.all([
     import('./moga.ts'),
     import('./serve.ts'),
     import('./store.ts'),
@@ -192,11 +199,7 @@ async function startInPage() {
       {
         head: (status, headers) => port.postMessage({ head: [status, headers] }),
         chunk: (b) => port.postMessage({ chunk: b }),
-        end: () => {
-          port.postMessage({ end: true });
-          // what the request wrote (a provider's key, a chat) is in browser storage before the next one
-          void flush();
-        },
+        end: () => port.postMessage({ end: true }),
       },
       closed.signal,
     );

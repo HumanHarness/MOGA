@@ -45,7 +45,7 @@ pub fn lower() {
 const NICE: libc::c_int = 10;
 
 /// Starts `command` as a process below the drawing thread and, on Windows, never throttled to the efficiency cores: an
-/// ffmpeg decoding a clip.
+/// ffmpeg decoding a clip, or encoding an export (moga-gpu's `encode::ffmpeg`).
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
     #[cfg(windows)]

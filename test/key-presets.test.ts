@@ -45,6 +45,13 @@ const canon = (k: string) => {
   return [...parts.sort(), key].join('+');
 };
 
+test('New composition keeps Shift+N across desktop and web, distinct from New window', () => {
+  for (const os of PLATFORMS) {
+    assert.equal(keysIn('all', 'new-composition', PRESETS, {}, {}, os), 'shift+n');
+    assert.equal(keysIn('all', 'new-window', PRESETS, {}, {}, os), 'mod+shift+n');
+  }
+});
+
 test('every preset file is offered, and every offered preset has a file', () => {
   const offered = new Set(Object.values(CHOICES).flat());
   assert.deepEqual([...offered].sort(), Object.keys(PRESETS).sort());
@@ -52,7 +59,8 @@ test('every preset file is offered, and every offered preset has a file', () => 
 
 test("MOGA's keys name every action of the Studio, each once per scope", () => {
   const source = fs.readFileSync(path.join(import.meta.dirname, '../studio/shortcuts.ts'), 'utf8');
-  const ids = new Set([...source.matchAll(/\bid: '([a-z0-9-]+)'/g)].map((m) => m[1]!));
+  const actions = fs.readFileSync(path.join(import.meta.dirname, '../studio/track-actions.ts'), 'utf8');
+  const ids = new Set([...source.matchAll(/\bid: '([a-z0-9-]+)'/g), ...actions.matchAll(/\baction\('([a-z0-9-]+)'/g)].map((m) => m[1]!));
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) ids.add(`rail-${n}`).add(`tab-${n}`);
   const listed = new Set(SCOPES.flatMap((s) => Object.keys(MOGA.sections[s] ?? {})));
   assert.deepEqual([...ids].sort(), [...listed].sort());
@@ -64,6 +72,23 @@ test('each preset names only actions MOGA has in that scope, and all of them', (
       assert.ok(id === 'moga' || CHOICES[scope]?.includes(id), `${id} covers ${scope}, which does not offer it`);
       assert.deepEqual(Object.keys(keys).sort(), Object.keys(MOGA.sections[scope] ?? {}).sort(), `${id}: ${scope}`);
     }
+  }
+});
+
+test('R follows the edge in either kind of composition, across presets, and can be reassigned', () => {
+  for (const os of PLATFORMS) {
+    for (const tracks of CHOICES.tracks!)
+      for (const layers of CHOICES.layers!) {
+        for (const graph of [false, true])
+          for (const track of [false, true]) {
+            const scopes = scopesHere({ graph, tracks: track });
+            const bindings = scopes.flatMap((s) =>
+              Object.keys(MOGA.sections[s] ?? {}).filter((a) => presetKeys(s, a, PRESETS, { tracks, layers }, os) === 'r'),
+            );
+            assert.deepEqual(bindings, ['edge-follow']);
+          }
+      }
+    assert.equal(keysIn('all', 'edge-follow', PRESETS, {}, { 'all:edge-follow': 'shift+r' }, os), 'shift+r');
   }
 });
 
@@ -105,12 +130,31 @@ test('the products match their own documented keys for what MOGA has', () => {
   assert.equal(k('resolve', 'tracks', 'magnetic'), null);
   assert.equal(k('resolve', 'tracks', 'time-zoom-fit'), 'shift+z');
   assert.equal(k('resolve', 'tracks', 'trim-head'), 'shift+[');
+  // Final Cut Pro: Cmd+B blade, Option+[ and ] trim, Delete ripple deletes, Option+W inserts a gap, A and B tools
+  assert.equal(k('finalcut', 'tracks', 'split'), 'mod+b');
+  assert.equal(k('finalcut', 'tracks', 'trim-tail'), 'alt+]');
+  assert.equal(k('finalcut', 'tracks', 'ripple-delete'), 'backspace');
+  assert.equal(k('finalcut', 'tracks', 'insert-gap'), 'alt+w');
+  assert.equal(k('finalcut', 'tracks', 'tool-blade'), 'b');
+  // 剪映 (CapCut): Ctrl/Cmd+B splits, Q and W trim to the playhead, A select and B blade, N snapping, P main track
+  assert.equal(k('jianying', 'tracks', 'split'), 'mod+b');
+  assert.equal(k('jianying', 'tracks', 'trim-head'), 'q');
+  assert.equal(k('jianying', 'tracks', 'tool-select'), 'a');
+  assert.equal(k('jianying', 'tracks', 'magnetic'), 'p');
   // After Effects: Ctrl/Cmd+Shift+D splits a layer, Alt+[ and ] trim, [ and ] move, B and N set the work area
   assert.equal(k('aftereffects', 'layers', 'split'), 'mod+shift+d');
   assert.equal(k('aftereffects', 'layers', 'trim-head'), 'alt+[');
   assert.equal(k('aftereffects', 'layers', 'move-tail'), ']');
   assert.equal(k('aftereffects', 'layers', 'mark-in'), 'b');
   assert.equal(k('aftereffects', 'layers', 'shuttle-back'), null);
+});
+
+test("剪映's keys are the track compositions' until a preset is chosen, MOGA's elsewhere", () => {
+  const os = PLATFORMS[1]!;
+  assert.equal(presetKeys('tracks', 'split', PRESETS, {}, os), 'mod+b');
+  assert.equal(presetKeys('tracks', 'tool-select', PRESETS, {}, os), 'a');
+  assert.equal(presetKeys('tracks', 'tool-select', PRESETS, { tracks: 'moga' }, os), 'e');
+  assert.equal(presetKeys('layers', 'split', PRESETS, {}, os), 'b');
 });
 
 test("a person's own keys sit on the chosen preset and survive switching it", () => {
@@ -148,4 +192,25 @@ test('a preset takes a key from everywhere only where it says so', () => {
       const all = Object.values(MOGA.sections.all!).some((v) => PLATFORMS.some((os) => keysOn(v, os) && canon(keysOn(v, os)!) === canon(k)));
       assert.ok(all, `${id} takes ${k}, which nothing has everywhere`);
     }
+});
+
+test('layer edit shortcuts coexist with B, the track presets and personal bindings', () => {
+  for (const os of PLATFORMS) {
+    for (const layers of CHOICES.layers!) {
+      const key = (action: string) => keysIn('layers', action, PRESETS, { layers }, {}, os);
+      assert.equal(key('cut'), 'mod+x');
+      assert.equal(key('delete'), 'backspace');
+      assert.equal(key('forward-delete'), 'delete');
+      assert.equal(key('split-alternate') ?? key('split'), 'mod+shift+d');
+      assert.equal(keysIn('layers', 'cut', PRESETS, { layers }, { 'layers:cut': 'alt+x' }, os), 'alt+x');
+    }
+    assert.equal(presetKeys('all', 'copy', PRESETS, {}, os), 'mod+c');
+    assert.equal(presetKeys('all', 'paste-keys', PRESETS, {}, os), 'mod+v');
+    for (const tracks of CHOICES.tracks!) {
+      const key = (action: string) => presetKeys('tracks', action, PRESETS, { tracks }, os);
+      assert.ok([key('delete'), key('forward-delete'), key('ripple-delete')].includes('delete'));
+      assert.equal(key('cut'), null);
+      assert.equal(key('split-alternate'), null);
+    }
+  }
 });

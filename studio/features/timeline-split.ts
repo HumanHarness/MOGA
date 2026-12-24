@@ -3,11 +3,12 @@
 // A playhead at or outside the element's edges, or an element it cannot split (locked, in a sequence, nested inline), is
 // refused by the operation and its words shown. Alt+[ and Alt+] trim the picked element's head or tail to the playhead
 // the same way (trim_elements to), as in Premiere.
-import { op, rpc } from '../api';
+import { op } from '../api';
 import { here } from '../scope';
-import { playhead, refresh, selection, tell, timelineComposition } from '../store';
+import { playhead, refresh, selection, tell, timelineComposition, moveTarget } from '../store';
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 
 /** The picked element, the playhead's frame, and the rows' version; null when no element is picked. */
 function atPlayhead() {
@@ -28,7 +29,7 @@ function atPlayhead() {
 export function splitPicked(w = here()): boolean {
   const p = atPlayhead();
   if (!p) return false;
-  void rpc('split_element', { composition: p.composition, element: p.element, at: p.at, ...p.base }, w).then(
+  void writeOnRows('split_element', { composition: p.composition, element: p.element, at: p.at, ...p.base }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );
@@ -39,7 +40,7 @@ export function splitPicked(w = here()): boolean {
 export function trimToPlayhead(edge: 'head' | 'tail', w = here()): boolean {
   const p = atPlayhead();
   if (!p) return false;
-  void rpc('trim_elements', { composition: p.composition, elements: [p.element], edge, to: p.at, ...p.base }, w).then(
+  void writeOnRows('trim_elements', { composition: p.composition, elements: [p.element], edge, to: p.at, ...p.base }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );
@@ -55,7 +56,9 @@ export function moveToPlayhead(edge: 'head' | 'tail', w = here()): boolean {
   if (!p || !r || !clip) return false;
   const by = Math.round(playhead() * r.fps) - Math.round((edge === 'head' ? clip.start : clip.end) * r.fps);
   if (!by) return false;
-  void rpc('move_elements', { composition: p.composition, elements: [p.element], by, ...p.base }, w).then(
+  const target = moveTarget(p.composition);
+  if (!target) return false;
+  void writeOnRows('move_elements', { ...target, elements: [p.element], by, ...p.base }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );

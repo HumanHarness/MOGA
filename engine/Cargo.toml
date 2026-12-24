@@ -176,10 +176,19 @@ ffmpeg-sys-next = { version = "9", optional = true, default-features = false, fe
 [target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
 cef = { version = "=158.1.1", optional = true }
 
+# D3D12 compiles shaders with DXC linked in (wgpu's `Dx12Compiler::Auto` takes it when built with it), not FXC: FXC
+# cannot build the picture shader (ocio.wgsl: X3507, then X3511 unrolling its colour program loop, and minutes when a
+# rewrite does compile), DXC builds it in seconds. Not on aarch64, where wgpu has no static DXC. Every wgpu in the
+# build, nsh-gpu's included, gets the feature.
+[target.'cfg(all(windows, target_env = "msvc", not(target_arch = "aarch64")))'.dependencies]
+wgpu = { version = "31", features = ["static-dxc"] }
+
 [target.'cfg(windows)'.dependencies]
 # Media Foundation's frames opened by wgpu's Vulkan device where they lie (src/windows_surface.rs): ash as wgpu-hal 31
 # binds it
 ash = "0.38"
+# `#[implement]` (encode/d3d11.rs's allocator callback) names windows-core directly
+windows-core = "0.62"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Graphics_Direct3D",
@@ -218,7 +227,14 @@ sha2 = { version = "0.10", features = ["asm"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas", "ImageBitmap"] }
+web-sys = { version = "0.3", features = [
+  "HtmlCanvasElement",
+  "OffscreenCanvas",
+  "ImageBitmap",
+  "CanvasRenderingContext2d",
+  "OffscreenCanvasRenderingContext2d",
+  "ImageData",
+] }
 console_error_panic_hook = "0.1"
 web-time = "1.1.0"
 

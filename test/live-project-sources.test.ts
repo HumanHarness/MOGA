@@ -11,7 +11,9 @@ import { LiveSync, writes, type Agreed, type MediaMover } from '../ops/live-sync
 import { registry } from '../ops/registry.ts';
 import { projectSource, syncedNow, syncedBytes } from '../ops/sync-kinds.ts';
 import { listStyles } from '../ops/taste.ts';
-import { memoryRoom, project, settle } from './live-room.ts';
+import { memoryRoom, project, settle, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const files = { 'moga.json': { name: 'Sources', format: '2.0' } };
 const style = 'styles/field/STYLE.md';
@@ -28,7 +30,7 @@ function setup(t: TestContext) {
     upload: async (abs, _rel, f) => {
       data.set(f.sha256, fs.readFileSync(abs));
     },
-    fetch: async (_rel, f) => data.get(f.sha256)!,
+    fetch: async (_rel, f, into) => (fs.writeFileSync(into, data.get(f.sha256)!), 'fetched'),
   };
   const join = async (dir: string, agreed?: Agreed) => {
     const sync = new LiveSync(dir, 'p', { token: () => 'good', connect: () => room.connect('good'), gather: 0, media, agreed }).start();

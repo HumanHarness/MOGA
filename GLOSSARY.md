@@ -22,7 +22,7 @@ A video with its own size, frame rate, length and elements, written as one TSX f
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Nesting elements** (预合成):
-Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
+Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose. In a track composition the same operation nests clips (嵌套为轨道合成): the picked clips, from one track or several, move into a new track composition on tracks of their own track's id, and one clip of it takes their place, as Resolve's compound clip and Premiere's nest.
 _Avoid_: precomp (the result is a composition), grouping
 
 **Composition instance**:
@@ -88,7 +88,7 @@ An element that shows a still picture.
 _Avoid_: picture layer, bitmap
 
 **Code element**:
-An element drawn by a sandboxed page or a captured piece of a website. In 0.x this also included a project component drawn in the DOM.
+An element drawn by a sandboxed page or a piece of a website an older project captured. In 0.x this also included a project component drawn in the DOM.
 _Avoid_: component layer, html layer, kit component, effect
 
 **Outside renderer** (外部渲染器):
@@ -124,7 +124,7 @@ A curve from a chosen point that follows a vector field's direction at one insta
 _Avoid_: particle trail, motion path
 
 **Shader file** (着色器文件):
-A filter written once as a TSX file and imported wherever it is used: its `params`, and one `<Shader>` whose GLSL reads the layer's picture (`uIn`). Placed in a layer after its `<Draw>` (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), it is an effect node whose values are its parameters, keyframed like any other. MOGA's presets (`engine/library/shaders/`) are shader files ([decision](docs/decisions/nodes.md#node-catalogue)).
+A filter written once as a TSX file and imported wherever it is used: its `params`, and one `<Shader>` whose GLSL reads the layer's picture (`uIn`). Placed in a layer after its `<Draw>` (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), it is an effect node whose values are its parameters, keyframed like any other. One that takes several passes holds **steps** (`<Step>`), each drawn into a picture that later ones read. MOGA's presets (`engine/library/shaders/`) are shader files ([decision](docs/decisions/nodes.md#node-catalogue)).
 _Avoid_: shader preset node, built-in shader (for these)
 
 **Layer group** (图层组):
@@ -165,6 +165,10 @@ _Avoid_: media bundle, asset pack, stock pack, sound pack (in code; 音效包 in
 **Source package**:
 A package of components written in the engine's format (`.tsx`, with what they read), kept whole in a project's `packages/<name>/`, recorded in `moga.json` `packages` under its name and imported by name from a composition (`import Card from '@moga/callouts/arrow-note.tsx'`). MOGA 1.0's official packs are source packages; their 0.x bundles stay for projects the stage still draws.
 _Avoid_: TSX pack, engine pack, library (a source package is a pinned copy, never fetched again)
+
+**Layer package** (图层包; 图层 or 片段 in the Marketplace):
+A source package holding one layer as it was made: its nodes, its length and keyframes, the layers it reads (a parent, a mask, a control) and the pictures, colour looks, video and sound it uses. Placing it puts that layer into a composition at a time, playing as it did where it was made. What the Marketplace shares in place of 0.x components ([decision](docs/decisions/hub.md#shared-layers)).
+_Avoid_: component (for a shared layer), clip package, layer preset (a preset is a layer's nodes without its placement or time)
 
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
@@ -235,7 +239,7 @@ A person who runs MOGA Hub: the role org-moga-admin in MOGA's own WorkOS organiz
 _Avoid_: admin token (MOGA's break-glass key, not a person), superuser, moderator
 
 **Organization** (组织):
-A space several people share on MOGA Hub, its people kept by WorkOS, one owner who pays for it. It opens only once its seats are paid for, by a subscription or a period paid once; a person's own plan never pays for one ([lifecycle](docs/decisions/hub.md#lifecycle)).
+A space several people share on MOGA Hub, its people kept by WorkOS, one owner who pays for it. It opens only once its seats are paid for, by a subscription or a period paid once, or when staff give it; a person's own plan never pays for one ([lifecycle](docs/decisions/hub.md#lifecycle)).
 _Avoid_: team (Team is its plan), workspace, group
 
 **Seat** (席位):
@@ -243,7 +247,7 @@ A place in an organization, taken by a member or an open invitation, paid for by
 _Avoid_: license, member (a member takes a seat; a seat can be free)
 
 **Prepaid period** (单次购买):
-A plan paid once for 1, 3 or 12 months and renewed by hand (the way to pay with WeChat Pay), beside the subscription that renews by card; one or the other at a time.
+A plan paid once for 1, 3 or 12 months and renewed by hand (the way to pay with WeChat Pay), beside the subscription that renews by card; one or the other at a time. An organization buys consecutive periods, each with its own seats. Extra seats bought during a period end with it.
 _Avoid_: one-off subscription, top-up
 
 **Past due** (扣费失败):
@@ -433,9 +437,17 @@ _Avoid_: link, track lock (that stops edits)
 A way of editing a track composition in the Studio where track 1 holds only shots end to end and every edit to it ripples. The document still keeps absolute times.
 _Avoid_: magnetic timeline, primary storyline
 
+**Clip halves** (片段上下半区):
+On a track composition in the Studio, a clip's upper and lower half, each a different drag, as Avid's Smart Tool: the upper half moves it over what it lands on (overwrite) and trims it alone at its edges, the lower half takes it out and inserts it, closing the gap it leaves, and ripples at its edges ([decision](docs/decisions/timeline.md#halves)).
+_Avoid_: smart tool, zones, segment mode
+
 **Layer composition** (图层合成) and **track composition** (轨道合成):
 The two kinds of composition the timeline shows ([decision](docs/decisions/timeline.md#kinds)): a layer composition (the default) has one row per element in element order, as After Effects; a track composition (`timeline: "tracks"`) puts elements on numbered tracks, as Premiere and CapCut.
 _Avoid_: AE mode, NLE mode
+
+**Clip** (片段):
+One item on a track of a track composition: a video, picture, sound, text or nested composition placed on a numbered track for a stretch of time. It is what a layer is in a layer composition, called by the word the timeline shows it as; search, @ and the Studio say 片段 for it there and 图层 elsewhere, and 图层/片段 where both can come up.
+_Avoid_: element (the TSX word, nodes included), 素材 (imported media), segment
 
 **Layer row** (图层行):
 The row a layer has to itself in a layer composition's timeline. Folding its layer group hides the row while the layer keeps its place in the composition.
@@ -569,6 +581,14 @@ _Avoid_: envelope, automation
 A value a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases. The element declares each in `params` (its type, range, unit, the name a person reads, and a default); the Studio's knobs for it are made from that. A component's props are params too (`attr:<name>`, declared in its `schema.json`, `title` the name a person reads, `x-moga-group` the visible part of the picture it changes, such as 标题 or 注释; a component with more than 6 groups every one, and the params without a group form one group). Either kind is one of five: number, color, boolean, text, choice. In an element's own tab the Studio lists them under the tabs, and the moments any of them has a keyframe at are its keyframes A, B, C, each a press away there and on the play bar; a value set at one sets that keyframe (`set_param`). The agent and a person edit the same keyframes, and each sees the other's changes.
 _Avoid_: uniform, variable
 
+**Steady element**:
+An element at the top of a composition that draws the same at every frame it is drawn in: nothing in it reads time (no keyframes, no expression of `t`, no clip, page, particles or shader) or another element's place or size, and it is laid over the frame with plain alpha. It is sampled once and drawn into a layer of its own that the layer cache keeps ([decision](docs/decisions/media.md#layer-cache)).
+_Avoid_: held element, static element
+
+**Layer cache**:
+The steady elements' layers a renderer keeps on the GPU between frames, named by what their pixels depend on, and laid down again while the element is drawn; below the frame cache in the memory ledger ([decision](docs/decisions/media.md#layer-cache)).
+_Avoid_: held layers, layer memo
+
 **Held value**:
 A value a person is still moving (a slider or number dragged, a colour dragged, a keyframe slid along the play bar, a field typed in): shown at once in its row and on the stage, never written; it is written once, as one change, when the hand lets go ([decision](docs/decisions/studio.md#held-values)).
 _Avoid_: live edit, autosave
@@ -662,8 +682,44 @@ _Avoid_: budget (one account's size), pool (one account's form), scheduler
 How urgently a piece of work needs what it takes: `now`, `ahead`, `asked`, `later` or `upkeep`. A higher class may make a lower one give back, never the other way round ([decision](docs/decisions/resources.md#classes)).
 _Avoid_: priority number, QoS (the system's own setting)
 
+**Broker** (资源总管):
+The one part of MOGA on a device that lends memory, and later cores, decoder places and the disk sweep, to every MOGA process; it runs in the shared serve on a thread of its own, only lends and runs no operation. Proposed in `docs/decisions/frame-supply.md#broker`.
+_Avoid_: daemon, service (nobody installs or starts it), scheduler, manager
+
+**Shared serve** (共用服务):
+The one `moga serve` on a device that runs every local agent's operations, renders and sync; `moga mcp` only forwards to it (forwarding is proposed; one serve for a MOGA home is built). `docs/decisions/shared-serve.md`.
+_Avoid_: backend, host process; broker (the part of it that only lends)
+
+**Outside change** (外部修改):
+A change to a project's files that no MOGA operation made and no agent said was its own: recorded with no author guessed.
+_Avoid_: external edit, unknown edit, manual edit (an agent's tool may have made it)
+
+**Generation** (代次):
+A count that rises with every change that can change a pixel of a composition's frames: an edit, an undo, a switch of composition, a replaced media file, a tuned page. An ask for a decoded frame, a page or a bake carries it and the answer repeats it, so an answer for an older one is dropped ([proposal](docs/decisions/frame-supply.md#frames)).
+_Avoid_: version (a saved state of a project), revision, epoch (one reader's own count)
+
+**Exact frame** (完整帧):
+A frame every part of which (footage, pages, layers) answered for the current generation and this frame. Only an exact frame is kept in memory or on disk, or written by an export ([proposal](docs/decisions/frame-supply.md#frames)).
+_Avoid_: complete frame, final frame, clean frame
+
+**Frame quality** (帧质量):
+Who a frame was drawn for (a preview or an export), the size it was drawn at, and every preview setting that changes a pixel (motion blur level, a proxy in place of the footage). It is part of the name a frame is kept under; an export reads only an export's ([proposal](docs/decisions/frame-supply.md#quality)).
+_Avoid_: resolution (one part of it), draft, LOD
+
+**Playhead window** (播放头窗口):
+The span of frames around the playhead that pre-decode, page asks, disk reads and the filling of the cache all follow: forward while playing, outward both ways while resting ([proposal](docs/decisions/frame-supply.md#window)).
+_Avoid_: lookahead buffer, prefetch range, viewport (the canvas's own)
+
 **Extension** (扩展):
 A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.
+
+**Extension manifest** (扩展清单):
+The file that says what an extension is, which MOGA versions it works with, what it contributes and which grants it asks for ([proposal](docs/decisions/tool-panels.md#extensions)).
+_Avoid_: plugin.json, package manifest (that describes a package's files)
+
+**Grant** (授权):
+What a person lets one extension do in one project. It is kept on their computer and ends when the extension is disabled or removed ([proposal](docs/decisions/tool-panels.md#extensions)).
+_Avoid_: permission (for the stored answer), scope, capability
 
 **Control console** (控制台):
 A set of controls recorded together on one playback clock. Each output parameter has its own keyframe track and can be recorded again independently.

@@ -1,15 +1,10 @@
 // Issue #2045: a chat ask handed to its home device (ops/live-asks.ts, hub/room-asks.ts) when that device's process is
 // killed, its network drops, another copy takes the ask over, or access changes between taking the ask and running it.
-// The home runs in a child process (test/live-ask-home.ts) killed with SIGKILL and started again from what the device
-// kept (the project folder, what it agreed with the room and its copy record), as the app is after a crash. The run
-// stands for chat_send: its tool writes compositions/<chat>.json { runs } (an effect the room hears at once), then the
-// turn's chat file. `runs` above 1 in the room is the same request executed twice.
+// The child (test/live-ask-home.ts) survives SIGKILL only through the files, agreement and copy record.
+// Its tool increments compositions/<chat>.json. A count above one means the request ran twice.
 //
 // The home takes each ask under a lease from the room (hub/room-asks.ts), and the room fences what a lease that is not
 // current sends; formal/agent/Takeover.tla is the design. Whose writes are the run's: test/live-agent-attribution.test.ts.
-//
-//   node --import ./test/home.ts --test --test-concurrency=1 test/live-agent-handoff.test.ts
-//   SCHEDULE_SEED=2 node --import ./test/home.ts --test test/live-agent-handoff.test.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,7 +29,8 @@ test('(a) home killed before it takes the ask: the next process runs it once', a
   await home.kill();
   const ask = browser.ask('caska', mac, { text: 'make a title' });
   await until(() => waits(room, ask.id), 'room keeps the ask');
-  assert.match(shown(browser, 'caska').at(-1)!.text, /离线/);
+  // the room keeps the ask before its answer reaches the sender: wait for the answer, as the sender hears it
+  await until(() => shown(browser, 'caska').at(-1)?.text.includes('离线') === true, 'sender sees home offline');
   home.start();
   await until(() => !waits(room, ask.id), 'home ran and completed it');
   assert.equal(home.ran('caska'), 1);
@@ -67,6 +63,7 @@ for (const at of ['executed', 'written'] as const)
     await until(() => home.state === 'live', 'home joins');
     const ask = browser.ask('caskc', mac, { text: 'make a title' });
     await until(() => runs(room, 'caskc') === 1 && (at === 'executed' || 'chats/caskc.json' in room.saved.files), 'the effect reached the room');
+    const landed = structuredClone(room.saved.files['chats/caskc.json']);
     await home.kill();
     assert.equal(waits(room, ask.id), true, 'the room still keeps the ask: no done');
     home.start();
@@ -76,6 +73,7 @@ for (const at of ['executed', 'written'] as const)
       await tick();
     }
     // what the person and the agents should see instead: the outcome is unknown, not "will run when online"
+    if (at === 'written') assert.deepEqual(room.saved.files['chats/caskc.json'], landed, 'an accepted reply stays');
     assert.equal(runs(room, 'caskc'), 1, `the tool ran ${runs(room, 'caskc')} times`);
   });
 
@@ -456,7 +454,7 @@ test('the asker only views (plan downgrade) after the ask was accepted: the home
   const second = other.ask('second', mac, { text: 'second' });
   await until(() => waits(room, second.id), 'second queued behind');
   // the asker's copy is turned to a reader: it may not change the project now
-  room.read(other['socket']!, 1);
+  room.readDevice('other', 1);
   await until(() => !!other.status().read, 'asker only views');
   blocker.resolve();
   for (let i = 0; i < 20; i++) await tick();
@@ -582,6 +580,7 @@ test('a person gives up on a cut-off home: its late result is kept aside there, 
     const chat = room.saved.files['chats/caskg.json'] as { messages: { code?: string }[] } | undefined;
     return !!chat?.messages.some((m) => m.code === 'ask/given_up');
   }, 'the conversation says the late result was not written');
+  assert.partialDeepStrictEqual(room.saved.files['chats/caskg.json'], { engine: 'claude', title: 'caskg' });
   assert.ok(!JSON.stringify(room.saved.files['chats/caskg.json']).includes('done by '), 'the stale reply did not land');
   assert.ok(fs.existsSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'chats', 'caskg.json')), 'kept aside on the home');
   assert.equal(runs(room, 'caskg'), 1);
@@ -682,4 +681,55 @@ test("the conversation says why a run's result was not written, in the words of 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a first turn set aside keeps the conversation settings for a retry without its session or reply', () => {
+  const dir = project({});
+  try {
+    const ask = { id: 'ask-first', chat: 'cfirst', home: mac, input: { text: 'x' }, at: '' };
+    const rel = 'chats/cfirst.json';
+    const settings = { engine: 'claude', model: 'test', home: mac, title: 'First', createdAt: 'today' };
+    const local = { ...settings, session: 'stale', messages: [{ role: 'agent', text: 'stale' }] };
+    const kept = { dir: 'aside', files: [rel] };
+    noteFenced(dir, ask, 'unknown', [], kept, { [rel]: local });
+    const read = () => JSON.parse(fs.readFileSync(path.join(dir, rel), 'utf8'));
+    const { messages, ...header } = read();
+    assert.deepEqual(header, { id: ask.chat, ...settings });
+    assert.deepEqual(
+      messages.map((m: { text: string }) => m.text),
+      ['x', ''],
+    );
+    // Once a conversation exists, its settings take precedence.
+    noteFenced(dir, ask, 'unknown', [], kept, { [rel]: { ...local, engine: 'codex' } });
+    assert.equal(read().engine, settings.engine);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a persistent home saves who owns the turn before executing it, including after a storage failure', async (t) => {
+  const room = memoryRoom();
+  const browser = sender(t, room);
+  await until(() => browser.state === 'live', 'browser joined');
+  let full = true;
+  let calls = 0;
+  const home = new LiveSync(project({}), 'agents', {
+    device: mac,
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    keep: async (record) => {
+      if (full && record.active) throw new Error('disk full');
+    },
+    run: async () => {
+      calls++;
+    },
+  }).start();
+  t.after(() => home.stop());
+  await until(() => home.state === 'live', 'home joined');
+  browser.ask('csave', mac, { text: 'a turn' });
+  await until(() => home.state === 'error', 'storage failure reported');
+  assert.equal(calls, 0);
+  full = false;
+  home.rejoin();
+  await until(() => calls === 1, 'the same holder can retry the save');
 });

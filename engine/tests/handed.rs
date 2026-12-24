@@ -44,7 +44,7 @@ impl Engine {
                     .draw_target(&prims, &target.create_view(&Default::default()));
                 self.session.drawn(tally)
             }
-            Step::Read(..) | Step::Planes(_) | Step::Data(..) => unreachable!(),
+            Step::Read(..) | Step::Planes(..) | Step::Data(..) => unreachable!(),
         }
     }
 
@@ -243,4 +243,79 @@ fn a_composition_without_pages_bakes_none_and_lays_nothing_out() {
     let at = json!({ "frame": 0, "rate": { "num": 30, "den": 1 } });
     let a = e.ask(json!({ "op": "pageBake", "at": at, "count": 10 }), None);
     assert_eq!(a, json!({ "pages": [], "unhashed": [], "none": true }));
+}
+
+#[test]
+fn a_page_edited_in_place_changes_the_key_and_owes_its_frame_again() {
+    let mut e = Engine::new();
+    let at = json!({ "frame": 0, "rate": { "num": 30, "den": 1 } });
+    let key = |e: &mut Engine| e.ask(json!({ "op": "key", "at": at, "stamp": "s" }), None);
+    // no key covers a page whose files the host has not hashed
+    assert_eq!(key(&mut e), json!({ "unhashed": ["page.html"] }));
+    let folder = |e: &mut Engine, hash: Value| {
+        e.ask(
+            json!({ "op": "pageFolders", "folders": { "page.html": hash } }),
+            None,
+        )
+    };
+    let (a, b) = ("a".repeat(32), "b".repeat(32));
+    folder(&mut e, json!(a));
+    let first = key(&mut e);
+    assert_eq!(first["pages"], json!({ "page.html": a }));
+
+    // its frame handed in is taken while its files stay, and not once they changed
+    let red = [255u8, 0, 0, 255].repeat(64 * 32);
+    e.draw(0);
+    e.ask(
+        json!({ "op": "outside", "key": "page.html#0", "frame": 0, "width": 64, "height": 32 }),
+        Some(&red),
+    );
+    folder(&mut e, json!(a));
+    let (pages, _) = e.draw(0);
+    assert_eq!(pages[0]["owed"], false);
+    assert_eq!(pages[0]["folder"], json!(a));
+    folder(&mut e, json!(b));
+    let (pages, _) = e.draw(0);
+    assert_eq!(pages[0]["owed"], true);
+    assert_eq!(pages[0]["folder"], json!(b));
+    let second = key(&mut e);
+    assert_ne!(first["key"], second["key"]);
+
+    // the old files back: the old key again; a page that is gone has none
+    folder(&mut e, json!(a));
+    assert_eq!(key(&mut e), first);
+    folder(&mut e, Value::Null);
+    assert_eq!(key(&mut e), json!({ "unhashed": ["page.html"] }));
+}
+
+/// What a frame will want is known before a renderer draws it: the same as is wanted once it is drawn.
+#[test]
+fn a_frame_not_drawn_yet_says_which_pages_it_will_want() {
+    let mut e = Engine::new();
+    let at = protocol::At {
+        frame: 3,
+        rate: protocol::RateIn { num: 30, den: 1 },
+    };
+    let frame = e.session.frame_at(at).unwrap();
+    let (prims, _) = e.session.painter.paint(&frame);
+    let before = e
+        .session
+        .handed
+        .borrow()
+        .wants(&prims.outside, e.gpu.outside_mode);
+    let target = e.gpu.target(prims.width, prims.height);
+    e.gpu
+        .draw_target(&prims, &target.create_view(&Default::default()));
+    let drawn = e.session.handed.borrow_mut().take_wanted();
+    assert_eq!(before.len(), 1);
+    assert!(before[0].owed);
+    assert_eq!(json!(before), json!(drawn));
+
+    let (w, h) = (before[0].width, before[0].height);
+    let page = vec![255; (w * h * 4) as usize];
+    let mut handed = e.session.handed.borrow_mut();
+    handed
+        .hand(&before[0].key, before[0].frame, w, h, page)
+        .unwrap();
+    assert!(!handed.wants(&prims.outside, e.gpu.outside_mode)[0].owed);
 }

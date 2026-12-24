@@ -2,11 +2,7 @@
 // system's appearance, the colour the Studio is tinted with, and which layout to start from. The start screen and the
 // invite-code screen offer the language; the rest is asked when the first project opens (LayoutDialog); Settings shows
 // the same controls.
-import { Image, signal, Storage, Text, View } from 'nsh';
-import simpleLight from '../presets/simple-light.webp';
-import simpleDark from '../presets/simple-dark.webp';
-import previewLight from '../presets/preview-light.webp';
-import previewDark from '../presets/preview-dark.webp';
+import { Image, signal, Storage, Text, View, type ImageAsset, type JSX } from 'nsh';
 import { Button as Press, Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
@@ -16,7 +12,14 @@ import { appearance, mode, saveSettings, scheme, setMode, uiLangTag, UI_LANGUAGE
 import themes from '../themes.json';
 import { PRESETS, applyPreset, preset, type Preset } from '../panels';
 import { t as tr } from 'nsh/i18n';
-import { choosePreset, chosen } from '../key-store';
+import { choosePreset, presetNow } from '../key-store';
+import { LogoMark } from '../ui/logo';
+import jianyingIcon from '../presets/editors/jianying.webp';
+import premiereIcon from '../presets/editors/premiere.svg';
+import resolveIcon from '../presets/editors/resolve.webp';
+import finalcutIcon from '../presets/editors/finalcut.webp';
+import aftereffectsIcon from '../presets/editors/aftereffects.svg';
+import { track } from './consent';
 
 export const APPEARANCES: { value: Appearance; label: string }[] = [
   {
@@ -172,15 +175,71 @@ export function SeedPick() {
   );
 }
 
-/** Each layout as it really looks (test/layout-shots.test.tsx makes them), in the light or dark it is seen in. */
-const SHOTS: Record<Preset, { light: typeof simpleLight; dark: typeof simpleLight }> = {
-  simple: { light: simpleLight, dark: simpleDark },
-  preview: { light: previewLight, dark: previewDark },
-};
+/** A panel drawn small: its place in the window, with `children` as a sketch of what it holds. */
+function Pane(props: { grow: number; children: JSX.Element }) {
+  return (
+    <View class="min-h-0 min-w-0 gap-(--space-1) rounded-(--radius-xs) bg-surface-container-low p-(--space-1)" style={{ flexGrow: props.grow, flexBasis: 0 }}>
+      {props.children}
+    </View>
+  );
+}
+const Bar = (props: { w: `${number}%`; tone?: string; h?: number }) => (
+  <View class={`rounded-(--radius-full) ${props.tone ?? 'bg-outline/55'}`} style={{ width: props.w, height: props.h ?? 3 }} />
+);
+/** Each layout drawn as a sketch of its window in the theme's own colours, so it reads the same in light and dark and
+ * with any seed colour: the rail, the conversation, the preview, and in 对话 + 预览 + 时间线 the tracks under it. */
 function Shot(props: { id: Preset }) {
   return (
-    <View class="w-full overflow-hidden rounded-(--radius-sm) bg-surface-container-highest" style={{ aspectRatio: 1.6 }}>
-      <Image src={SHOTS[props.id][mode()]} class="h-full w-full object-cover" testID={`preset-shot-${props.id}`} />
+    <View
+      class="w-full flex-row gap-(--space-1) overflow-hidden rounded-(--radius-sm) bg-surface-container-highest p-(--space-2)"
+      style={{ aspectRatio: 1.6 }}
+      testID={`preset-shot-${props.id}`}
+    >
+      <View class="w-4 items-center gap-(--space-1) pt-(--space-1)">
+        <View class="h-1.5 w-1.5 rounded-(--radius-full) bg-primary" />
+        <View class="h-1 w-1 rounded-(--radius-full) bg-primary/60" />
+        <View class="h-1 w-1 rounded-(--radius-full) bg-outline/60" />
+        <View class="h-1 w-1 rounded-(--radius-full) bg-outline/60" />
+      </View>
+      <Pane grow={2}>
+        <Bar w="40%" tone="bg-outline/40" />
+        <View class="mt-(--space-1) items-end">
+          <View class="h-2.5 rounded-(--radius-xs) bg-primary/60" style={{ width: '70%' }} />
+        </View>
+        <Bar w="85%" />
+        <Bar w="70%" />
+        <Bar w="55%" />
+        <View class="flex-1" />
+        <View class="h-3 w-full rounded-(--radius-xs) bg-surface-container-high" />
+      </Pane>
+      <View class="min-w-0 gap-(--space-1)" style={{ flexGrow: 3, flexBasis: 0 }}>
+        <Pane grow={3}>
+          <Bar w="25%" tone="bg-outline/40" />
+          <View class="flex-1 items-center justify-center gap-(--space-1) rounded-(--radius-xs) bg-primary">
+            <Bar w="40%" tone="bg-primary-foreground" h={5} />
+            <Bar w="25%" tone="bg-primary-foreground/70" />
+          </View>
+          <Bar w="100%" tone="bg-outline/40" />
+        </Pane>
+        {props.id === 'pro' ? (
+          <Pane grow={2}>
+            <Bar w="100%" tone="bg-outline/40" h={2} />
+            <View class="flex-1 justify-around">
+              <View class="flex-row gap-(--space-1)" style={{ paddingLeft: '30%' }}>
+                <View class="h-1.5 rounded-(--radius-xs) bg-good-strong" style={{ width: '35%' }} />
+              </View>
+              <View class="flex-row gap-(--space-1)" style={{ paddingLeft: '8%' }}>
+                <View class="h-1.5 rounded-(--radius-xs) bg-tertiary" style={{ width: '30%' }} />
+              </View>
+              <View class="flex-row gap-(--space-1)">
+                <View class="h-1.5 rounded-(--radius-xs) bg-primary" style={{ width: '50%' }} />
+                <View class="h-1.5 rounded-(--radius-xs) bg-primary" style={{ width: '45%' }} />
+              </View>
+              <View class="absolute top-0 bottom-0 w-0.5 bg-foreground" style={{ left: '38%' }} />
+            </View>
+          </Pane>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -211,35 +270,60 @@ export function PresetPick() {
   );
 }
 
-/** The editor a person comes from, for the keys (docs/decisions/timeline.md#key-scopes): DaVinci Resolve's on track
- * compositions, Premiere Pro's there with After Effects' on layer compositions, After Effects' on layer compositions
- * only, or MOGA's own. Changed later in Settings › 快捷键. */
+/** The editor a person comes from, for the keys (docs/decisions/timeline.md#key-scopes): 剪映's on track compositions
+ * (the default), DaVinci Resolve's or Final Cut Pro's there, Premiere Pro's there with After Effects' on layer compositions, After Effects'
+ * on layer compositions only, or MOGA's own. Changed later in Settings › 快捷键. */
 const EDITORS = {
+  jianying: { tracks: 'jianying', layers: 'moga' },
   moga: { tracks: 'moga', layers: 'moga' },
-  resolve: { tracks: 'resolve', layers: 'moga' },
   premiere: { tracks: 'premiere', layers: 'aftereffects' },
+  resolve: { tracks: 'resolve', layers: 'moga' },
+  finalcut: { tracks: 'finalcut', layers: 'moga' },
   aftereffects: { tracks: 'moga', layers: 'aftereffects' },
 } as const;
 type Editor = keyof typeof EDITORS;
+/** The editor whose keys are used now (剪映's until one is chosen); MOGA's when the two scopes match none. */
+const editorNow = (): Editor =>
+  (Object.keys(EDITORS) as Editor[]).find((e) => EDITORS[e].tracks === presetNow('tracks') && EDITORS[e].layers === presetNow('layers')) ?? 'moga';
+/** Each editor as the picker shows it: its own app icon (presets/editors/, from its maker's store listing or, for
+ * Adobe's, the CC0 SVG Logos set), and its name. MOGA's is its own mark. */
+const EDITOR_ITEMS: { value: Editor; label: () => string; icon?: ImageAsset }[] = [
+  { value: 'jianying', label: () => tr('preset.editor_jianying'), icon: jianyingIcon },
+  { value: 'premiere', label: () => 'Premiere Pro', icon: premiereIcon },
+  { value: 'resolve', label: () => 'DaVinci Resolve', icon: resolveIcon },
+  { value: 'finalcut', label: () => 'Final Cut Pro', icon: finalcutIcon },
+  { value: 'aftereffects', label: () => 'After Effects', icon: aftereffectsIcon },
+  { value: 'moga', label: () => 'MOGA' },
+];
+/** The editors as icon-and-name choices, the one in use marked in the primary colour: 剪映 until one is picked. */
 export function EditorPick() {
-  const now = (): Editor =>
-    (Object.keys(EDITORS) as Editor[]).find((e) => EDITORS[e].tracks === (chosen().tracks ?? 'moga') && EDITORS[e].layers === (chosen().layers ?? 'moga')) ??
-    'moga';
+  const pick = (e: Editor) => {
+    choosePreset('tracks', EDITORS[e].tracks);
+    choosePreset('layers', EDITORS[e].layers);
+  };
   return (
-    <Segmented
-      value={now()}
-      onChange={(e) => {
-        choosePreset('tracks', EDITORS[e].tracks);
-        choosePreset('layers', EDITORS[e].layers);
-      }}
-      items={[
-        { value: 'moga', label: 'MOGA' },
-        { value: 'resolve', label: 'DaVinci Resolve' },
-        { value: 'premiere', label: 'Premiere Pro' },
-        { value: 'aftereffects', label: 'After Effects' },
-      ]}
-      testID="setup-editor"
-    />
+    <View class="flex-row flex-wrap gap-(--space-2)" testID="setup-editor-bar">
+      {EDITOR_ITEMS.map((e) => (
+        <Press
+          onPress={() => pick(e.value)}
+          selected={editorNow() === e.value}
+          accessibilityLabel={e.label()}
+          class={`group h-10 flex-row items-center gap-(--space-2) rounded-(--radius-full) pl-(--space-2) pr-(--space-4) ${editorNow() === e.value ? 'bg-primary' : 'bg-surface-container-high hover:bg-surface-container-highest'}`}
+          testID={`setup-editor-${e.value}`}
+        >
+          {e.icon ? (
+            <Image src={e.icon} style={{ width: 24, height: 24 }} />
+          ) : (
+            <View class="h-6 w-6 items-center justify-center">
+              <LogoMark size={20} playing={() => false} tone={editorNow() === 'moga' ? 'primary-foreground' : 'primary'} />
+            </View>
+          )}
+          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground group-selected:font-medium group-selected:text-primary-foreground">
+            {e.label()}
+          </Text>
+        </Press>
+      ))}
+    </View>
   );
 }
 
@@ -317,7 +401,12 @@ export function LayoutDialog() {
           </View>
           <View class="flex-row justify-between pt-(--space-3)">
             <Button label={tr('preset.back')} icon="chevron-left" variant="text" onPress={() => step.set('look')} testID="setup-back" />
-            <Button label={tr('preset.ask_go')} icon="check" onPress={() => (applyPreset(preset()), doneSetup())} testID="layout-go" />
+            <Button
+              label={tr('preset.ask_go')}
+              icon="check"
+              onPress={() => (applyPreset(preset()), track('editor_chosen', { editor: editorNow() }), doneSetup())}
+              testID="layout-go"
+            />
           </View>
         </View>
       </If>

@@ -3,6 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <title>MOGA GPU engine</title>
+    <!-- served unbundled (serve.ts): what runtime/page-files.ts reads a page's modules with -->
+    <script type="importmap">
+      { "imports": { "es-module-lexer/minimal": "/node_modules/es-module-lexer/dist/lexer.minimal.js" } }
+    </script>
     <style>
       html,
       body {

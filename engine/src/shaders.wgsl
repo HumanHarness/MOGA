@@ -14,6 +14,7 @@ struct View {
   origin: vec2<f32>,
   colour: OutputColour,
   srgb: f32,
+  scale: f32,  // frame px per texel of the target: past 1 for a wide blur's small textures
   working: WorkingColour,
 };
 
@@ -530,21 +531,62 @@ fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
 // One direction of a Gaussian blur: streak holds the step between taps (px, x y), σ, and the taps either side.
 @fragment
 fn blur_fs(in: Out) -> @location(0) vec4<f32> {
-  let frame_px = in.pos.xy + view.origin;
+  let frame_px = in.pos.xy * view.scale + view.origin;
   let l = layers[in.index];
   let n = i32(l.streak.w);
   let size = vec2<i32>(textureDimensions(layer_tex));
   let s = l.streak.z;
-  var sum = vec4(0.0);
-  var total = 0.0;
-  for (var i = -n; i <= n; i++) {
+  // in the texels of what it reads (and writes): k frame px each for a wide blur's small copy
+  let p = (frame_px - l.origins.xy) / max(l.gradient.x, 1.0);
+  // tap i weighs exp(-i² c / 2), c = |step|² / σ²: each weight is the last times r, and r grows by exp(-c), so the
+  // loop takes no exp, and the taps either side of the centre share a weight
+  let c = dot(l.streak.xy, l.streak.xy) / (s * s);
+  let grow = exp(-c);
+  var r = exp(-0.5 * c);
+  var w = 1.0;
+  var sum = textureLoad(layer_tex, clamp(vec2<i32>(floor(p)), vec2(0), size - 1), 0);
+  var total = 1.0;
+  for (var i = 1; i <= n; i++) {
+    w *= r;
+    r *= grow;
     let d = l.streak.xy * f32(i);
-    let w = exp(-dot(d, d) / (2.0 * s * s));
-    total += w;
-    let at = clamp(vec2<i32>(floor(frame_px + d)) - vec2<i32>(l.origins.xy), vec2(0), size - 1);
-    sum += textureLoad(layer_tex, at, 0) * w;
+    let a = clamp(vec2<i32>(floor(p + d)), vec2(0), size - 1);
+    let b = clamp(vec2<i32>(floor(p - d)), vec2(0), size - 1);
+    sum += (textureLoad(layer_tex, a, 0) + textureLoad(layer_tex, b, 0)) * w;
+    total += 2.0 * w;
   }
   return sum / total;
+}
+
+// A wide blur's picture averaged into its small copy: each texel the mean of the scale × scale px it covers.
+@fragment
+fn shrink_fs(in: Out) -> @location(0) vec4<f32> {
+  let l = layers[in.index];
+  let k = i32(view.scale);
+  let size = vec2<i32>(textureDimensions(layer_tex));
+  let first = vec2<i32>(floor(in.pos.xy) * view.scale + view.origin - l.origins.xy);
+  var sum = vec4(0.0);
+  for (var y = 0; y < k; y++) {
+    for (var x = 0; x < k; x++) {
+      sum += textureLoad(layer_tex, clamp(first + vec2(x, y), vec2(0), size - 1), 0);
+    }
+  }
+  return sum / f32(k * k);
+}
+
+// The blurred small copy drawn back at full size: between the four texels nearest each pixel's centre.
+@fragment
+fn grow_fs(in: Out) -> @location(0) vec4<f32> {
+  let l = layers[in.index];
+  let size = vec2<i32>(textureDimensions(layer_tex));
+  let p = (in.pos.xy * view.scale + view.origin - l.origins.xy) / l.gradient.x - 0.5;
+  let i = vec2<i32>(floor(p));
+  let f = p - floor(p);
+  let t00 = textureLoad(layer_tex, clamp(i, vec2(0), size - 1), 0);
+  let t10 = textureLoad(layer_tex, clamp(i + vec2(1, 0), vec2(0), size - 1), 0);
+  let t01 = textureLoad(layer_tex, clamp(i + vec2(0, 1), vec2(0), size - 1), 0);
+  let t11 = textureLoad(layer_tex, clamp(i + vec2(1, 1), vec2(0), size - 1), 0);
+  return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
 }
 
 @fragment
@@ -623,7 +665,8 @@ fn blend_mode(code: f32, b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
     case 11: { return blend_set_lum(blend_set_sat(s, blend_sat(b)), blend_lum(b)); }
     case 12: { return blend_set_lum(blend_set_sat(b, blend_sat(s)), blend_lum(b)); }
     case 13: { return blend_set_lum(s, blend_lum(b)); }
-    default: { return blend_set_lum(b, blend_lum(s)); }
+    case 14: { return blend_set_lum(b, blend_lum(s)); }
+    default: { return b * s; }
   }
 }
 
@@ -676,7 +719,17 @@ fn present_colour(c: vec4<f32>) -> vec4<f32> {
 @fragment
 fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
-  var out = present_colour(c);
+  return present_encoded(present_colour(c), pos);
+}
+
+@fragment
+fn present_output_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
+  return present_encoded(output_colour(c, view.colour), pos);
+}
+
+fn present_encoded(encoded: vec4<f32>, pos: vec4<f32>) -> vec4<f32> {
+  var out = encoded;
   if (PRESENT_CODE > 0.0) {
     // premultiplied: no channel past alpha
     out = vec4(clamp(out.rgb + dither(pos.xy) * PRESENT_CODE, vec3(0.0), vec3(out.a)), out.a);

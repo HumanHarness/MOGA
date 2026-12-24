@@ -1,20 +1,21 @@
 // The keyframes held under the hand on the play bar: the adapters of held-value.ts for a keyframe dragged along the
 // row (param-keys.tsx) and for a keyframe's value open over it (key-edit.ts, key-popover.tsx). Both draw on the stage
-// with tune and write once with set_param, through the window's holder (held-param.ts).
+// with tune and write once with set_param, through the window's holder (held-stage.ts).
 import { untracked } from 'nsh';
 import { playhead } from '../store';
-import type { Adapter } from './held-value';
+import { held, heldField, picture, type Adapter, removeHeld } from './held-stage';
 import type { Bez, samplerOf } from './curve-maths';
 
-import { heldField } from './held-timing';
 import { easeStops, momentOf, type Target, type Param } from './params';
-import { held } from './held-param';
 import { draft, frameOf, moveStop, params, removeStop, setStop, undraft, type Params } from './params';
-import { tune, untune } from './preview-stage';
 import type { NodeAt } from '../param-data';
 
 /** A value drawn on the stage while held: an element's by its id and prop, a node's (in TSX) by its id and attribute. */
-const tuneAs = (element: string, prop: string, node: NodeAt | undefined, v: unknown) => (node ? tune(node.node, node.attr, v) : tune(element, prop, v));
+const tuneAs = (element: string, prop: string, node: NodeAt | undefined, v: unknown): [string, string, unknown] => [
+  node?.node ?? element,
+  node?.attr ?? prop,
+  v,
+];
 
 /** A keyframe dragged along the row: which (its value and moment on the composition's clock), and the element's values
  * as the drag started. Its held value is the moment it is at now. */
@@ -29,25 +30,23 @@ export function stopHeld(d: KeyDrag, show: (to: number | null) => void): Adapter
   const stop = x?.stops?.find((s) => frameOf(p.start + s.t, p.fps) === frameOf(d.t, p.fps));
   const value = stop?.v;
   const frame = (t: unknown) => frameOf(Number(t), p.fps);
-  return {
+  return picture({
     key: `stop:${p.element}:${d.name}:${frame(d.t)}`,
-    frame: 'tuned',
     doc: () => d.t,
     draw: (to) => {
       show(Number(to));
       playhead.set(Number(to));
       // the keyframe moved in the compiled composition, so the whole animation is drawn retimed (Comp::tune); a source
       // written with the tune holds its value instead (ops/engine-preview.ts writtenTune)
-      if (x && stop && value !== undefined) tuneAs(p.element, x.prop, x.node, { key: { at: stop.t, to: Number(to) - p.start }, still: value });
+      if (x && stop && value !== undefined) return tuneAs(p.element, x.prop, x.node, { key: { at: stop.t, to: Number(to) - p.start }, still: value });
+      return null;
     },
     write: (to) => (frame(to) === frame(d.t) ? Promise.resolve(true) : moveStop(d.name, d.t - p.start, Number(to) - p.start)),
-    settle: (written) => untune(written),
     drop: () => show(null),
     undraw: () => {
       show(null);
-      void untune();
     },
-  };
+  });
 }
 /** The keyframe moves under the hand to `to` (on the composition's clock): drawn, nothing written. */
 export const holdStop = (d: KeyDrag, to: number, show: (to: number | null) => void) => held().hold(stopHeld(d, show), to);
@@ -63,9 +62,8 @@ export type OpenValue = { composition: string; element: string; name: string; pr
 /** The adapter for a keyframe's value open over the row: shown in its control and on the stage; written on the keyframe
  * once, as the value closes. */
 export function openHeld(o: OpenValue): Adapter {
-  return {
+  return picture({
     key: `open:${o.element}:${o.name}:${o.t}`,
-    frame: 'tuned',
     doc: () => {
       const p = untracked(params);
       const x = p?.element === o.element ? p.params.find((v) => v.name === o.name) : undefined;
@@ -75,18 +73,16 @@ export function openHeld(o: OpenValue): Adapter {
       draft.set({ ...untracked(draft), [o.name]: v });
       // that keyframe's value in the compiled composition, so the frames around it ease to it (Comp::tune); a source
       // written with the tune holds the value
-      tuneAs(o.element, o.prop, o.node, { key: { at: o.t, value: v }, still: v });
+      return tuneAs(o.element, o.prop, o.node, { key: { at: o.t, value: v }, still: v });
     },
     write: (v) => setStop({ composition: o.composition, layer: o.element, ...(o.tsx ? { tsx: o.tsx } : {}) }, o.name, o.t, v),
-    settle: (written) => untune(written),
     drop: (v) => {
       if (untracked(draft)[o.name] === v) undraft(o.name);
     },
     undraw: () => {
       undraft(o.name);
-      void untune();
     },
-  };
+  });
 }
 /** The open value moved by hand: drawn, nothing written. */
 export const holdOpen = (o: OpenValue, v: unknown) => held().hold(openHeld(o), v);
@@ -98,10 +94,9 @@ export const resetOpen = (o: OpenValue) => held().cancel(openHeld(o).key);
  * keyframe's removal has loaded. */
 export function removeOpen(o: OpenValue | null, name: string, t: number) {
   if (o) {
-    held().forget(openHeld(o).key);
     undraft(o.name);
-  }
-  void untune(removeStop(name, t));
+    removeHeld(openHeld(o).key, () => removeStop(name, t));
+  } else void removeStop(name, t);
 }
 
 type CurveDraft = { ts: number[]; ease: Bez };
@@ -124,3 +119,6 @@ export function holdCurve(
     (v) => (v ? easeStops(c.x.name, v.ts, v.ease, target) : Promise.resolve(false)),
   );
 }
+/** The curve let go: written, or given up once its value's keyframes are not known (timeline-rows.ts), which may be at
+ * other times by then. */
+export const letGoCurve = (h: ReturnType<typeof holdCurve>, known: boolean) => (known ? h.commit() : h.cancel());

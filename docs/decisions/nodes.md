@@ -152,7 +152,7 @@ Studio does not know, or a file it cannot export fail the whole file. A **warnin
 | `unused`                 | a node that no node takes and Draw does not list: it is not drawn; an effect Output does not reach: it is not shown                                                     | warning                 | not drawn: add it to Draw, connect it, or delete it                    |
 | `value-kind`             | a value of the wrong kind, keyframes on a value without them                                                                                                            | error on that attribute | the kind it takes; the attribute uses its default                      |
 | `value-range`            | out of range (`count={-1}`)                                                                                                                                             | error on that attribute | the range                                                              |
-| `bad-shader`             | a `<Shader>`'s GLSL does not compile; one that reads `uIn` and takes no `in`                                                                                            | error                   | the compiler's message, at the line of `frag` it stops at              |
+| `bad-shader`             | a `<Shader>`'s or a `<Step>`'s GLSL does not compile; one that reads `uIn` and takes no `in`, or a step's picture no attribute names                                    | error                   | the compiler's message, at the line of `frag` it stops at              |
 | `shader-uniform-unset`   | a uniform the shader declares that no attribute gives                                                                                                                   | warning                 | it reads 0; give it a value                                            |
 | `shader-uniform-unknown` | an attribute `uName` the shader declares no uniform for                                                                                                                 | warning                 | it changes nothing; the nearest uniform's name                         |
 
@@ -218,7 +218,7 @@ Selection is one of: nothing, one layer, several layers, one node, one value (ro
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | Nothing   | the composition (size, length, fps); its layer list                                                                                             | the composition's graph: a box per layer, the references between them |
 | One layer | kind, id, a chip per value with keyframes (全部 n); time, then its sections, nested open                                                        | the layer's graph, by stage                                           |
-| Several   | “n 个图层” with a chip each; only the transform they share, 混合 where they differ; a drag adds the same amount to each, typing sets each to it | “one graph at a time”: a chip per layer picks which                   |
+| Several   | “n 个图层” with a chip each; each of the values they share, 混合 where they differ; a drag adds the same amount to each, typing sets each to it | “one graph at a time”: a chip per layer picks which                   |
 | One node  | layer › node, kind, output type; its inputs as chips, its values, its upstream nodes, its place in the stacking                                 | the layer's graph, the node's box marked                              |
 | Keyframes | n keyframes: value, time (one), ease for all; delete, go to                                                                                     | unchanged                                                             |
 | One wire  | unchanged                                                                                                                                       | the wire marked; Delete disconnects                                   |
@@ -391,6 +391,34 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     the playhead. For a life above 10 s use the smallest whole multiple of that step that fits the lifetime in
     1,200 steps, chosen at birth so the grid stays put. The limit applies only to these new forces. See
     [the particle controls](../motion-spec.md#particle-forces-and-variation-in-moga-tsx).
+  - **Resume each flight instead of replaying it (#2079).** A keyed or expression turbulence is read on the whole
+    120 Hz step at or before each step's start, so a change bends a flight only from when it happens, as wind
+    does; reading it at the playhead rewrote every living particle's past. Each drawing thread keeps, for up to
+    four emitters, every living flight's displacement and velocity after its last whole step, with what that
+    flight was born with (place, launch, life). The next frame continues from there, so playing forward costs
+    the steps since the last frame, not the particle's age (10,000 turbulent particles: 398 ms to 5 ms a
+    frame on a 4-core CPU), and gives bit for bit the flight a cold seek integrates from birth. A change to
+    the emitter's shared inputs (seed, rate, gravity, drag, attractor, a fixed turbulence) picks another
+    entry; a changed turbulence sample or wind history where both runs have one, a new wind origin, or a seek
+    back to before the oldest living birth drops the kept flights. A frame keeps no flight born after its last
+    living one: a seek back checks the inputs only up to then, so a flight kept from later would survive a key
+    changed after then (`a_key_changed_after_a_seek_back_bends_every_flight_as_a_cold_seek_does`). Unlike a whole-system simulation (EffectCraft's `SimCache`, After Effects'
+    particle plug-ins), particles here never act on each other, so a cold seek costs at most the longest life,
+    not the time since the layer began: no periodic checkpoints are kept for seeks. Check with
+    `cargo test --manifest-path engine/Cargo.toml -p moga-format --test particle_forces`.
+  - **Fly the flights on every core (#2085).** Flights never act on each other, so from 1,024 particles a frame's
+    flights split over as many threads as the computer has, at the drawing thread's priority since it waits for
+    them, and on one thread in the web's Wasm build. The runs are cut by the steps each has left, not by count: on
+    a cold seek the oldest flights hold most of the work. 100,000 turbulent particles living 10 s: a cold seek from
+    3.9 s to 1.3 s on four cores. Splitting changes no number (`flights_split_over_threads_come_out_bit_for_bit_as_on_one`).
+  - **Keep 100,000 particle candidates (#2081).** With each flight resumed and the flights flown on every core, the
+    cap is no longer what makes a turbulent spray slow, and drawing scales linearly (100,000 copies ~243 ms on
+    lavapipe). An emitter keeps the newest 100,000 candidates and `rate` accepts up to 100,000 a second, so a
+    one-second life can fill it. A cold seek still integrates every living flight from birth: ~1.3 s for 100,000
+    turbulent particles living 10 s on four cores. Each copy's shapes are a row in one storage table of the GPU,
+    which holds 128 MiB on most devices (about 700,000 shapes, so 100,000 copies of a seven-shape picture): a
+    frame past it is not drawn and fails with a message saying so (`Renderer::refused_frame`), where the device
+    would have refused it.
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
@@ -428,6 +456,48 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     with keyframes, its refusals and the lint; `engine/fixture/source/shaders.tsx` (every preset, compiled with no
     finding and rendered).
 
+    Then filters drawn in steps (#2253, 2026-12-20): a glow or a good blur cannot be one shader, so a filter may hold
+    `<Step>`s, shaders drawn in order before it, each into a picture of its own:
+
+    ```tsx
+    <Shader id="bloom" linear reach={radius} uLight={ref('soft')} frag={`uniform sampler2D uIn; uniform sampler2D uLight; …`}>
+      <Step id="bright" resolution={0.5} uThreshold={threshold} frag={`uniform sampler2D uIn; …`} />
+      <Step id="soft" resolution={0.25} uFrom={ref('bright')} uRadius={radius} frag={`uniform sampler2D uFrom; uniform float uPx; …`} />
+    </Shader>
+    ```
+
+    - A step reads the layer's picture as `uIn`, and the picture of any step above it under the name its attribute
+      gives (`uFrom={ref('bright')}`, declared `uniform sampler2D uFrom;`). Named by the reader and not by the step, one
+      blur's source serves any picture. A step it is not below is `node-missing`, a picture no attribute names
+      `bad-shader`, a step nothing reads `unused`. At most 12 steps, each reading `uIn` and up to 4 more.
+    - A filter or step can also bind a project picture directly with `uNoise="media/noise.png"` and
+      `uniform sampler2D uNoise;`. Use a literal PNG, JPEG or WebP path under `media/`. Each counts toward
+      the same four pictures. Each side must fit the WebGPU baseline of 8192 pixels. Sampling returns the
+      premultiplied texture values with no colour conversion. The project package and a copied composition bring
+      the file even when only an imported shader names it.
+    - A step's picture holds half floats as they were written: not clamped, not encoded. `resolution` is its share of
+      the filter's size (0.05 to 1): a wide blur at a quarter costs a sixteenth of the pixels. Reading a much larger
+      picture skips pixels, so go down by halves. For a fixed picture give both `w={64} h={32}` instead of
+      `resolution`. Each side is a whole number from 1 to 2048, independent of preview scale. Fixed pictures share
+      4,194,304 pixels per filter (32 MiB of half floats before allocation rounding). Exceeding either limit is
+      `out-of-range` on the step.
+    - `reach` is how far the filter draws outside what its layer drew, in px of the layer, keyframed like any value;
+      without it a glow ends at the picture's edge.
+    - `linear` gives `uIn` as premultiplied linear light and takes the result as that, above 1 too, in place of sRGB
+      held to 0 to 1. Light added in sRGB turns dull and clips early.
+      For compatibility, a filter without steps, `linear` or a declaration of `uIn` keeps the original shader's
+      coordinates and clamped premultiplied output, with no sRGB decode.
+    - `uPx`, when declared, is how many of the pixels being drawn are one px of the layer, the step's `resolution`
+      counted in: a radius in px is `uRadius * uPx`, and looks the same whatever size the layer or the step is drawn at.
+    - A frame depends only on its time: step pictures are drawn anew for each frame and nothing is read from the frame
+      before (that is #2255). Filters of one frame share the textures, which go two frames after their last use.
+
+    `engine/library/shaders/bloom.tsx` is the first. At 1080p on an M2 Pro it adds 0.8 ms a frame with an 80 px radius,
+    where `<Blur>` of the same softness, at full size, adds 5.1 ms. A filter without steps draws the same bytes as
+    before. Filters can read picture files. A standalone `<Shader>` box still cannot contain steps. Checks:
+    `engine/tests/shader_steps.rs`, the format tests beside `stepped`, and `engine/fixture/source/bloom.tsx` native and in
+    the browser.
+
   Each adds its table rows, its lint tests, its catalogue entries and a fixture.
 
 **The panels: as the [mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23) draws them.**
@@ -451,9 +521,17 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 
   Then the tab: the library lists each composition in TSX (`browse`, a row with its `tsx` file), opened in a `tsx` tab.
   What the tab does with its file is one state machine, `studio/features/tsx-phase.ts`: reading, ready, writing or
-  failed (with why), said in the column at all times; one request in flight at a time, a read asked for meanwhile (the
-  project changed) owed until it is answered, edits made meanwhile sent in order, each written or refused with why
-  (shown until the next edit). `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
+  failed (with why), said in the column at all times; one request in flight per file, a read asked for meanwhile (the
+  project changed) owed until it is answered, unless a read sent since the change was heard already has it (so a file
+  just opened, while the project's own files settle, is read once and not twice), edits made meanwhile sent in order, each written or refused with why
+  (shown until the next edit). Closing a tab lets its accepted edits finish. Reopening joins the same queue.
+  Deleting the composition or leaving the project cancels unsent edits. The Studio saves the origin returned by
+  `info` with each TSX pin. It follows that origin across renames within this copy and supplies it as `ifOrigin`
+  on reads and edits. The operation checks it again under the write lock before changing the file. A new
+  composition at the old path therefore cannot inherit the old edits. Older pins without an origin can only
+  follow a missing path through history until their first refresh.
+
+  `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
   which goes up only when the text changed, after it was written. The column lists the layers, a layer's nodes with
   what each is (drawn, used, unused) and a node's values by kind (`core/tsx-values.ts`): a number with its
   ◇ (keyframes started at the playhead) or, keyed, its ◆ (a keyframe set there) and its value at the playhead (the engine's, `valuesAt`, asked for the playhead, the file's revision and the open nodes;
@@ -564,8 +642,11 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   line; tokens lose no character; a monkey: the lines changed are exactly the lines put in; what flashes when) and
   `studio/test/tsx-code.test.tsx` (a node's line and a layer's line picked, a write flashed, light and dark).
 
-- **Then (TB13).** Several layers picked: the header of [§7](#states) with a chip per layer, only the transform they
-  share, 混合 where they differ, a drag adding the same amount to each in one write.
+- **Then (TB13).** Several layers picked: the header of [§7](#states) with a chip per layer, the transform they share,
+  混合 where they differ, a drag adding the same amount to each in one write. Since #2438 every value they share, not
+  only the transform: any other number, a colour, a switch or a word written plainly in each, and any element of the
+  composition can be in the pick, a caption's `<Text>` as well as a `<Layer>`. What names an element and when it plays
+  (`id`, `start`, `duration`) and a text's own words are left out (`studio/features/tsx-layers.ts`).
 - **Then (TB14).** Layout B: the properties panel, a column of its own with the same rows as TB7–TB13, and the
   setting that switches between A and B (A by default), kept per device.
 
@@ -705,7 +786,7 @@ stroke and Trim rules apply, including `each` for a simultaneous reveal. No emit
 
 Proposed limits are safety budgets, pending profiling. Accept 1–256 seeds and a literal integer step count of
 1–1,200. Reject malformed seeds and out-of-range counts at compile time. This caps one Path at 307,200 segments.
-Retain the existing newest 10,000 particle candidates. Limit a field-driven particle to 1,200 steps (10 s of
+Retain the existing newest particle candidates (10,000, raised to 100,000 by #2081). Limit a field-driven particle to 1,200 steps (10 s of
 elapsed life). A longer declared life is allowed until a living particle would exceed that age. Then fail the
 whole consumer with the requested and allowed step counts. Leave flights without a field unrestricted by this rule.
 

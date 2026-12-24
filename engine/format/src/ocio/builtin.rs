@@ -2,7 +2,7 @@
 //! OpenColorIO builds them (`BuiltinTransformRegistry`, `ACES.cpp`, `Displays.cpp`, the camera files): the same
 //! matrices from the same primaries and adaptations in double precision, the same ranges, logarithms and gammas, and
 //! the curves and fixed functions of [`super::fixed`]. MOGA has the styles the Academy's ACES configs (the CG and
-//! studio configs for ACES 2.0 and 2.1) use, except the ACES 2.0 output transforms, which come next (#2007); any
+//! studio configs for ACES 2.0 and 2.1) use, the ACES 2.0 output transforms among them ([`super::aces2`]); any
 //! other style is reported unusable, with its name.
 //!
 //! The matrices' arithmetic (`ColorMatrixHelpers.cpp`) follows OpenColorIO's and the `ocio` crate's port of it:
@@ -37,6 +37,20 @@ const REC2020: Primaries = Primaries([
     [0.3127, 0.329],
 ]);
 const P3_D65: Primaries = Primaries([[0.68, 0.32], [0.265, 0.69], [0.15, 0.06], [0.3127, 0.329]]);
+const REC709_D60: Primaries =
+    Primaries([[0.64, 0.33], [0.3, 0.6], [0.15, 0.06], [0.32168, 0.33767]]);
+const REC2020_D60: Primaries = Primaries([
+    [0.708, 0.292],
+    [0.17, 0.797],
+    [0.131, 0.046],
+    [0.32168, 0.33767],
+]);
+const P3_D60: Primaries = Primaries([
+    [0.68, 0.32],
+    [0.265, 0.69],
+    [0.15, 0.06],
+    [0.32168, 0.33767],
+]);
 const CIE_XYZ_E: Primaries =
     Primaries([[1.0, 0.0], [0.0, 1.0], [0.0, 0.0], [1.0 / 3.0, 1.0 / 3.0]]);
 const CANON_CINEMA_GAMUT: Primaries =
@@ -258,12 +272,272 @@ fn adx(scale: f64, offset: f64) -> Vec<Transform> {
     ]
 }
 
+/// An ACES 2.0 output transform (`ACES-OUTPUT - ACES2065-1_to_CIE-XYZ-D65 - …_2.0`), as OpenColorIO's
+/// `ACES2OutputTransform` builds it: clamp to AP1's 0 to its upper bound, the display rendering for a peak and a
+/// limiting gamut, clamp to the peak, optionally scale so the limiting white fits the encoding gamut (a D60 white
+/// simulated in D65), a linear scale (cinema's 48 nits as 100), then to XYZ from the limiting primaries.
+fn aces2_output(
+    peak: f32,
+    limiting: &Primaries,
+    encoding: &Primaries,
+    linear_scale: f32,
+    scale_white: bool,
+) -> Vec<Transform> {
+    let to_ap1 = conversion(&ACES_AP0, &ACES_AP1, None, None, Adaptation::None);
+    // in single precision, as OpenColorIO computes it
+    let upper =
+        8.0f32 * (128.0f32 + 768.0f32 * ((peak / 100.0f32).ln() / (10000.0f32 / 100.0f32).ln()));
+    let p = limiting.0;
+    let mut out = vec![
+        matrix(to_ap1, false),
+        range(Some((0.0, 0.0)), Some((upper as f64, upper as f64))),
+        matrix(to_ap1, true),
+        Transform::Fixed {
+            function: Fixed::Aces2Output([
+                peak as f64,
+                p[0][0],
+                p[0][1],
+                p[1][0],
+                p[1][1],
+                p[2][0],
+                p[2][1],
+                p[3][0],
+                p[3][1],
+            ]),
+            inverse: false,
+        },
+    ];
+    let norm_peak = (peak / 100.0f32) as f64;
+    out.push(range(Some((0.0, 0.0)), Some((norm_peak, norm_peak))));
+    if scale_white {
+        let white = mul_v(
+            &conversion(limiting, encoding, None, None, Adaptation::None),
+            [1.0; 3],
+        );
+        out.push(scale_offset(
+            1.0 / white[0].max(white[1]).max(white[2]),
+            0.0,
+        ));
+    }
+    if linear_scale != 1.0 {
+        out.push(scale_offset(linear_scale as f64, 0.0));
+    }
+    out.push(matrix(
+        conversion(limiting, &CIE_XYZ_E, None, Some(D65_XYZ), Adaptation::None),
+        false,
+    ));
+    out
+}
+
+/// The ACES 2.0 output transforms: style (after `ACES-OUTPUT - ACES2065-1_TO_CIE-XYZ-D65 - `), peak luminance,
+/// limiting and encoding primaries, linear scale, white scaled.
+const ACES2_OUTPUTS: [(&str, f32, Primaries, Primaries, f32, bool); 31] = [
+    ("SDR-100NIT-REC709_2.0", 100.0, REC709, REC709, 1.0, false),
+    ("SDR-100NIT-P3-D65_2.0", 100.0, P3_D65, P3_D65, 1.0, false),
+    // 108 and 300 nits of cinema: 108 · 100 / 48 and 300 · 100 / 48 with 48 nits as 100
+    ("HDR-108NIT-P3-D65_2.0", 225.0, P3_D65, P3_D65, 0.48, false),
+    ("HDR-300NIT-P3-D65_2.0", 625.0, P3_D65, P3_D65, 0.48, false),
+    ("HDR-500NIT-P3-D65_2.0", 500.0, P3_D65, P3_D65, 1.0, false),
+    ("HDR-1000NIT-P3-D65_2.0", 1000.0, P3_D65, P3_D65, 1.0, false),
+    ("HDR-2000NIT-P3-D65_2.0", 2000.0, P3_D65, P3_D65, 1.0, false),
+    ("HDR-4000NIT-P3-D65_2.0", 4000.0, P3_D65, P3_D65, 1.0, false),
+    (
+        "HDR-500NIT-REC2020_2.0",
+        500.0,
+        REC2020,
+        REC2020,
+        1.0,
+        false,
+    ),
+    (
+        "HDR-1000NIT-REC2020_2.0",
+        1000.0,
+        REC2020,
+        REC2020,
+        1.0,
+        false,
+    ),
+    (
+        "HDR-2000NIT-REC2020_2.0",
+        2000.0,
+        REC2020,
+        REC2020,
+        1.0,
+        false,
+    ),
+    (
+        "HDR-4000NIT-REC2020_2.0",
+        4000.0,
+        REC2020,
+        REC2020,
+        1.0,
+        false,
+    ),
+    (
+        "SDR-100NIT-REC709-D60-IN-REC709-D65_2.0",
+        100.0,
+        REC709_D60,
+        REC709,
+        1.0,
+        true,
+    ),
+    (
+        "SDR-100NIT-REC709-D60-IN-P3-D65_2.0",
+        100.0,
+        REC709_D60,
+        P3_D65,
+        1.0,
+        true,
+    ),
+    (
+        "SDR-100NIT-REC709-D60-IN-REC2020-D65_2.0",
+        100.0,
+        REC709_D60,
+        REC2020,
+        1.0,
+        true,
+    ),
+    (
+        "SDR-100NIT-P3-D60-IN-P3-D65_2.0",
+        100.0,
+        P3_D60,
+        P3_D65,
+        1.0,
+        true,
+    ),
+    (
+        "SDR-100NIT-P3-D60-IN-XYZ-E_2.0",
+        100.0,
+        P3_D60,
+        CIE_XYZ_E,
+        1.0,
+        false,
+    ),
+    (
+        "HDR-108NIT-P3-D60-IN-P3-D65_2.0",
+        225.0,
+        P3_D60,
+        P3_D65,
+        0.48,
+        true,
+    ),
+    (
+        "HDR-300NIT-P3-D60-IN-XYZ-E_2.0",
+        625.0,
+        P3_D60,
+        CIE_XYZ_E,
+        0.48,
+        true,
+    ),
+    (
+        "HDR-500NIT-P3-D60-IN-P3-D65_2.0",
+        500.0,
+        P3_D60,
+        P3_D65,
+        1.0,
+        true,
+    ),
+    (
+        "HDR-1000NIT-P3-D60-IN-P3-D65_2.0",
+        1000.0,
+        P3_D60,
+        P3_D65,
+        1.0,
+        true,
+    ),
+    (
+        "HDR-2000NIT-P3-D60-IN-P3-D65_2.0",
+        2000.0,
+        P3_D60,
+        P3_D65,
+        1.0,
+        true,
+    ),
+    (
+        "HDR-4000NIT-P3-D60-IN-P3-D65_2.0",
+        4000.0,
+        P3_D60,
+        P3_D65,
+        1.0,
+        true,
+    ),
+    (
+        "HDR-500NIT-P3-D60-IN-REC2020-D65_2.0",
+        500.0,
+        P3_D60,
+        REC2020,
+        1.0,
+        true,
+    ),
+    (
+        "HDR-1000NIT-P3-D60-IN-REC2020-D65_2.0",
+        1000.0,
+        P3_D60,
+        REC2020,
+        1.0,
+        true,
+    ),
+    (
+        "HDR-2000NIT-P3-D60-IN-REC2020-D65_2.0",
+        2000.0,
+        P3_D60,
+        REC2020,
+        1.0,
+        true,
+    ),
+    (
+        "HDR-4000NIT-P3-D60-IN-REC2020-D65_2.0",
+        4000.0,
+        P3_D60,
+        REC2020,
+        1.0,
+        true,
+    ),
+    (
+        "HDR-500NIT-REC2020-D60-IN-REC2020-D65_2.0",
+        500.0,
+        REC2020_D60,
+        REC2020,
+        1.0,
+        true,
+    ),
+    (
+        "HDR-1000NIT-REC2020-D60-IN-REC2020-D65_2.0",
+        1000.0,
+        REC2020_D60,
+        REC2020,
+        1.0,
+        true,
+    ),
+    (
+        "HDR-2000NIT-REC2020-D60-IN-REC2020-D65_2.0",
+        2000.0,
+        REC2020_D60,
+        REC2020,
+        1.0,
+        true,
+    ),
+    (
+        "HDR-4000NIT-REC2020-D60-IN-REC2020-D65_2.0",
+        4000.0,
+        REC2020_D60,
+        REC2020,
+        1.0,
+        true,
+    ),
+];
+
 /// The transforms a built-in style is made of, forward; `None` for a style MOGA does not have.
 pub(crate) fn transforms(style: &str) -> Option<Vec<Transform>> {
     use Adaptation::{Bradford, Cat02};
     let ap1_to_ap0 = || conversion(&ACES_AP1, &ACES_AP0, None, None, Adaptation::None);
     // OpenColorIO matches styles without regard to case
-    Some(match style.to_ascii_uppercase().as_str() {
+    let style = style.to_ascii_uppercase();
+    if let Some(rest) = style.strip_prefix("ACES-OUTPUT - ACES2065-1_TO_CIE-XYZ-D65 - ") {
+        let (_, peak, lim, enc, scale, white) = ACES2_OUTPUTS.iter().find(|o| o.0 == rest)?;
+        return Some(aces2_output(*peak, lim, enc, *scale, *white));
+    }
+    Some(match style.as_str() {
         "UTILITY - ACES-AP0_TO_CIE-XYZ-D65_BFD" => {
             vec![matrix(to_xyz_d65(&ACES_AP0, Bradford), false)]
         }

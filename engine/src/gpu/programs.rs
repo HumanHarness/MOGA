@@ -19,7 +19,7 @@ pub(crate) struct Programs {
     texels: Vec<[f32; 4]>,
     /// where each program starts, by its texels' hash
     starts: HashMap<u64, u32>,
-    /// rows of the texture
+    /// rows of the texture; none while it has to be made again
     pub(crate) rows: u32,
     /// the texture was made again: the frame's group binds the old view
     pub(crate) rebind: bool,
@@ -73,18 +73,35 @@ impl Programs {
         let start = self.texels.len() as u32;
         self.texels.extend_from_slice(texels);
         self.starts.insert(k, start);
-        let need = (self.texels.len() as u32).div_ceil(WIDTH);
-        let first = if need > self.rows {
-            // grown by doubling, so a project adding programs one by one makes the texture again a few times only
-            self.rows = need.next_power_of_two();
-            (self.texture, self.view) = texture(device, self.rows);
-            self.rebind = true;
-            0
-        } else {
-            start / WIDTH
-        };
-        self.upload(queue, first, need);
+        if !self.fit(device, queue) {
+            self.upload(queue, start / WIDTH, self.used());
+        }
         start
+    }
+
+    /// Makes the texture again, with every program, when it does not hold them; whether it did.
+    pub(crate) fn fit(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+        let need = self.used().max(1);
+        if need <= self.rows {
+            return false;
+        }
+        // grown by doubling, so a project adding programs one by one makes the texture again a few times only
+        self.rows = need.next_power_of_two();
+        (self.texture, self.view) = texture(device, self.rows);
+        self.rebind = true;
+        self.upload(queue, 0, need);
+        true
+    }
+
+    /// Has the texture made again before the next frame, each program where it was: starts are kept by who asked.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn forget(&mut self) {
+        self.rows = 0;
+    }
+
+    /// Rows the programs take.
+    fn used(&self) -> u32 {
+        (self.texels.len() as u32).div_ceil(WIDTH)
     }
 
     /// Rows `first..last` written from `texels`.

@@ -30,7 +30,7 @@ import type { Point } from '../ui/spot';
 import { Segmented } from '../ui/tabs';
 import { DRAG_SLOP } from './double-press';
 import { LINE } from './wheel-scrub';
-import { cancelCamera, dropCamera, holdCamera, type CameraDrag, type Rigged } from './held-camera';
+import { cancelCamera, dropCamera, holdCamera, readRig, type CameraDrag, type Rigged } from './held-camera';
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
 import { frameOwner, inThisWindow } from './frame-owner';
@@ -57,8 +57,9 @@ const TURN_PER_POINT = 0.3;
 /** Halvings of the distance to what the camera frames for a drag across the whole frame (dollyBy). */
 const DOLLY_PER_FRAME = 2;
 
-/** Whether the composition shown has a camera: its tools show only then. */
-export const hasCamera = () => !!rows()?.rows.some((r) => r.tsx?.tag === 'Camera');
+/** Whether the composition shown has a camera: its tools show only then. A track composition never has them: it is
+ * fixed 2D, a camera being a layer composition's (the compiler's `track/compositing`). */
+export const hasCamera = () => rows()?.layout !== 'tracks' && !!rows()?.rows.some((r) => r.tsx?.tag === 'Camera');
 
 /** The next tool (Shift+V), round to select; nothing without a camera. */
 export function nextCameraTool() {
@@ -182,7 +183,7 @@ function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: nu
   }
   // a viewpoint's drag reads no camera (formal/frame-gesture/Viewpoint.tla NavNeverWrites)
   if (view) return d;
-  const rig = op<Rigged>('camera_rig', { composition: name, at }, w);
+  const rig = readRig(name, at, w);
   rigs.set(d, rig);
   rig.then(
     (r) =>
@@ -298,19 +299,14 @@ export function cameraRelease(): boolean {
   if (d.move) void dropCamera();
   // let go before the rig was read: nothing was drawn, and the camera filming then is moved as the drag said
   else if (d.to) {
-    const [w, to] = [here(), d.to];
-    Promise.all([rigs.get(d)!, abouts.get(d) ?? null])
-      .then(([r, about]) => {
-        if (r.orient === 'path') throw new Error(tr('timeline.camera_path_edit'));
-        // the camera the rig read, by name: whichever films at d.at when the write lands may be another by then (an
-        // undo, an agent or an MCP client moved a cut meanwhile; formal/frame-gesture NamedCamera), about this drag's
-        // own point
-        return op('move_camera', { composition: d.composition, camera: r.camera, at: d.at, ...moveOf({ ...d, about }, r, to) }, w);
-      })
-      .then(
-        () => void w.run(refresh),
-        (e: unknown) => w.run(() => tell(errorWords(e))),
-      );
+    const to = d.to;
+    const pending = Promise.all([rigs.get(d)!, abouts.get(d) ?? null]).then(([rig, about]) => {
+      if (rig.orient === 'path') throw new Error(tr('timeline.camera_path_edit'));
+      return { rig, move: moveOf({ ...d, about }, rig, to) };
+    });
+    // Commit now, before the answer can arrive over a newer drag.
+    holdCamera(d, pending);
+    void dropCamera();
   }
   return true;
 }

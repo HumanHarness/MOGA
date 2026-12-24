@@ -2,7 +2,7 @@
 // registry and the Studio's Hono client share for pin, render, jobs and cancel, and what each answers.
 import type { SoundReport } from './sound-track.ts';
 import { timeFields } from './timeline-rpc.ts';
-import { CODECS, COLOURS, PRESETS } from '../ops/encode.ts';
+import { AUDIO_CODECS, CODECS, COLOURS, PRESETS, SOUND_FORMATS } from '../ops/encode.ts';
 import type { DeliveredView } from './project-colour.ts';
 
 /** Input properties every render-like operation shares (ops/registry/inputs.ts S spreads them). */
@@ -63,7 +63,7 @@ export const renderInputs = {
       encode: {
         type: 'object',
         description:
-          'Advanced encoding, over quality: codec (h264; h265 for smaller files; vp9 writes a WebM and prores a ProRes .mov, the two that keep transparency), crf (0-51, lower is better; h264 18 looks lossless, 23 is the usual default; ProRes has none) or bitrate (kbps, a target instead of a constant quality), preset (encoder speed: slower makes smaller files of the same quality), keyframe (seconds between keyframes), audio (the sound in kbps), colour (the colour the film leaves in: sdr, BT.709, the default; p3, Display P3; pq or hlg, HDR in BT.2020, 10-bit, codec h265 or prores; anything but sdr is drawn by the MOGA engine, which must draw the composition exactly, and is refused for a transparent, scaled or cut render). The web version encodes by bitrate: a crf there becomes a bitrate and preset does not apply; it has no ProRes and writes only sdr.',
+          'Advanced encoding, over quality: codec (h264; h265 for smaller files; vp9 writes a WebM and prores a ProRes .mov, the two that keep transparency), crf (0-51, lower is better; h264 18 looks lossless, 23 is the usual default; ProRes has none) or bitrate (kbps, a target instead of a constant quality), preset (encoder speed: slower makes smaller files of the same quality), keyframe (seconds between keyframes), audioCodec (how the sound is written: aac, the default in MP4 and .mov; opus, a WebM’s; pcm, 24-bit lossless, in a ProRes .mov; none, no sound track), audio (the sound in kbps, AAC or Opus), colour (the colour the film leaves in: sdr, BT.709, the default; p3, Display P3; pq or hlg, HDR in BT.2020, 10-bit, codec h265 or prores; anything but sdr is drawn by the MOGA engine, which must draw the composition exactly, and is refused for a transparent, scaled or cut render). The web version encodes by bitrate: a crf there becomes a bitrate and preset does not apply; it has no ProRes and writes only sdr.',
         additionalProperties: false,
         properties: {
           codec: { enum: [...CODECS] },
@@ -76,6 +76,7 @@ export const renderInputs = {
           },
           keyframe: { type: 'number', minimum: 0.1, maximum: 60 },
           audio: { type: 'number', minimum: 32, maximum: 512 },
+          audioCodec: { enum: [...AUDIO_CODECS] },
           colour: { enum: [...COLOURS] },
         },
       },
@@ -103,6 +104,32 @@ export const renderInputs = {
       background: renderFields.background,
     },
   },
+  export_sound: {
+    type: 'object',
+    required: ['composition'],
+    properties: {
+      composition: timeFields.composition,
+      element: renderFields.element,
+      from: timeFields.time,
+      to: timeFields.time,
+      format: {
+        enum: [...SOUND_FORMATS],
+        default: 'wav',
+        description:
+          'wav and flac: lossless (depth 16 or 24 bits); m4a (AAC), mp3 and opus (Ogg): lossy, at a bitrate. The web version writes wav, m4a and opus',
+      },
+      kbps: {
+        type: 'number',
+        minimum: 32,
+        maximum: 512,
+        description: 'm4a, mp3 and opus: the bitrate (default 192; opus 128). An mp3 takes 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256 or 320',
+      },
+      depth: { enum: [16, 24], description: 'wav and flac: bits a sample (default 24)' },
+      rate: { enum: [44100, 48000], description: 'Samples a second (default 48000, the mix’s; opus is always 48000; the web version writes 48000)' },
+      out: { type: 'string', description: "Where to write it, its extension the format's. Default: out/<composition>[-part].<format>" },
+      absolute_out: { type: 'boolean', description: 'Return the saved file’s absolute path in out (default: project-relative).' },
+    },
+  },
   jobs: {
     type: 'object',
     properties: {
@@ -118,11 +145,15 @@ export const renderInputs = {
 /** ops/render-jobs.ts's Job, as the Studio reads it (test/operation-rpc.types.ts keeps the two the same). */
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
 export type Job = {
+  code?: import('./error-code.ts').ErrorCode;
+  args?: Record<string, string>;
   id: string;
   kind: string;
   input: unknown;
   status: JobStatus;
-  stage?: 'queued' | 'probing' | 'encoding' | 'validating' | 'transcribing';
+  saved?: false;
+  /** A transcription fetching its model counts bytes; transcribing, it counts to 100. */
+  stage?: 'queued' | 'probing' | 'encoding' | 'validating' | 'fetching' | 'transcribing';
   reason?: string;
   done: number;
   total: number;
@@ -149,10 +180,22 @@ export type VideoResult = {
   /** The sound's loudness as written, after the composition's master (docs/decisions/media.md#loudness); a warning when
    * its true peak passes 0 dBTP (it clips once decoded). Left out of a video with no sound. */
   sound?: SoundReport;
+  /** files its `<Html>` pages name that the project does not have: it is drawn without them */
+  missing?: string[];
+};
+/** ops/sound-export.ts's SoundWritten: the sound file export_sound wrote, how, and its loudness. */
+export type SoundWritten = {
+  out: string;
+  format: (typeof SOUND_FORMATS)[number];
+  seconds: number;
+  rate: number;
+  kbps?: number;
+  depth?: 16 | 24;
+  sound?: SoundReport;
 };
 /** What the written file holds, as ffprobe reads it back. */
 export type FileCheck =
-  | { playable: false; error: string }
+  | { playable: false | null; error: string }
   | { playable: boolean; codec?: string; fps: number; frames?: number; seconds: number; bytes: number; audio: string | null; see: string };
 /** One rendered video, as render answers it. */
 export type RenderedVideo = VideoResult & { lang?: string; from: number; to: number; check: FileCheck; view?: DeliveredView };
@@ -160,6 +203,7 @@ export type RenderedVideo = VideoResult & { lang?: string; from: number; to: num
 export type RenderResults = {
   pin: { pin: string } | { released: boolean };
   render: NotedJob | RenderedVideo | RenderedVideo[];
+  export_sound: SoundWritten & { from: number; to: number };
   jobs: Job[] | NotedJob;
   cancel: Job;
 };

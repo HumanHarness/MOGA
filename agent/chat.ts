@@ -12,7 +12,8 @@ import { noteAsks } from './note-asks.ts';
 export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library } from '../ops/library.ts';
-import { elementsAbout, keysTags, mentionAttrs, noteOnTag, notesOf, type Keys } from '../ops/feedback.ts';
+import { elementsAbout, keysTags, nodePaths, nodesAttr, noteOnTag, notesOf } from '../ops/feedback.ts';
+import { noteAttrs } from './note-attrs.ts';
 import { elementTimeAttrs, whereAttrs, whereOf } from '../ops/where.ts';
 import { tsxElementRef, tsxPointed, tsxShown, POINT_STYLE, type Shown } from './tsx-pointed.ts';
 import { tsxWhere } from '../ops/tsx-where.ts';
@@ -26,7 +27,7 @@ import { filePath } from '../ops/media-ids.ts';
 import { mediaLines } from './media-lines.ts';
 import { describedLine, descriptionOf, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
-import { documentRef, GUIDE, siteRef } from './ref-material.ts';
+import { documentRef, GUIDE } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
@@ -34,81 +35,28 @@ import { timeTurn } from '../ops/usage.ts';
 import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { findElement, migrate } from '../core/core.ts';
-import type { Ref } from '../core/chat-ref.ts';
+import { CHAT_REF_KINDS, type Ref } from '../core/chat-ref.ts';
 export type { Ref } from '../core/chat-ref.ts';
 import type { Doc, Layer } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { turnWrites } from './files.ts';
-import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
-import type { Answers, Question, Thinking, Transcript, WriteChecks } from './turn.ts';
+import { ENGINES, type EngineId, type TurnEvent, type TurnResult } from './engines.ts';
+import type { Answers, Thinking, Transcript, WriteChecks } from './turn.ts';
 import { designSystem } from './design-system.ts';
 import { modeSystem, type ChatMode, modeOf } from './modes.ts';
 import { orchestratorSystem } from './orchestrate.ts';
 import { Assignments } from './assignments.ts';
-import { Held, type Later } from './held.ts';
+import { Held } from './held.ts';
 import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
 import { compositionNow, isPointed, pickLists, tsxMention, tsxShownLines } from './composition-index.ts';
-import { failure, type Failure } from './limits.ts';
+import { failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
 import { answered, askGate, userMessage } from './ask-turn.ts';
-export type Region = { x: number; y: number; w: number; h: number };
-/** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
-export type Quote =
-  | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string; keys?: Keys[] }
-  | { kind: 'example'; id: string }
-  | { kind: 'note'; composition: string; on?: string /* a library item's comment: composition '' */; id: string };
-/** Where an orchestrator passed a message of the person's: an assignment it started for it, or one it sent it on to. */
-export type Routed = { chat: string; title: string; how: 'started' | 'sent' };
-/** A question or permission a turn waits on the person for. */
-type Asking = Omit<NonNullable<Message['asks']>[number], 'answers'>;
-export type Message = Failure & {
-  id: string;
-  role: 'user' | 'agent';
-  text: string;
-  at: string;
-  refs?: Ref[];
-  quotes?: Quote[];
-  skill?: string;
-  engine?: EngineId;
-  model?: string;
-  /** The api engine's model service that answered (OpenRouter, OpenCode Go …). */
-  provider?: string;
-  tools?: ToolCall[];
-  /** What the model thought, each at the length of the text and the number of tools that came before it. */
-  thinking?: { text: string; at: number; tools: number }[];
-  /** Once done: tokens in and out, how long the reply took (ms), and what it cost in US dollars (`costSource`: what the
-   * service reported, else at the models' official prices; none when a call had no price). */
-  usage?: { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
-  /** What the model read on the reply's latest request, and its window when the engine says (chat_context). */
-  context?: { tokens: number; window?: number };
-  /** What the agent asked the person before doing something their settings do not allow by themselves; `allow` once answered. */
-  asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Answers }[];
-  status?: 'running' | 'done' | 'error';
-  error?: string;
-  /** The error's reference in the log (logs <ref>), shown beside it. */
-  ref?: string;
-  /** The version the project was at when this reply started: going back to before the reply restores it. */
-  checkpoint?: string;
-  /** Who sent a user message that the person did not write: an orchestrator (to its assignment), or the reports of
-   * its assignments (to the orchestrator). */
-  from?: 'orchestrator' | 'report';
-  /** A message of the person's to an orchestrator: the assignments it was handed to (started, or sent on). */
-  to?: Routed[];
-  /** A report message: the assignments it reports on. */
-  reports?: { chat: string; title: string; status: 'done' | 'error' }[];
-  /** An assignment's reply its orchestrator has had as a report. */
-  reported?: boolean;
-  /** What the person said to an assignment directly, once its orchestrator has been told on its next turn. */
-  relayed?: boolean;
-  /** A report answered without a turn (assignments.ts): the orchestrator reads it on its next one. */
-  quick?: boolean;
-  /** Sent while a turn ran (held.ts): waiting to steer it (pending), read by it (steered), or waiting for its own turn (queued). */
-  later?: Later;
-};
+import type { Asking, Message, Quote, Region } from './chat-message.ts';
+export type { Message, Quote, Region, Routed } from './chat-message.ts';
 /** A conversation, and who answers in it: an engine, the model it answers with (the engine's default without one), and
  * for the api engine the model service (the one Settings made active without one). */
 export type Chat = {
@@ -167,8 +115,11 @@ export class Chats {
   readonly held = new Held<Message, Chat>();
   /** What the agent asked and waits on: question id → its chat and the answer to give. */
   private asks = new Map<string, { chat: string; reply: Message; answer: (allow: boolean, answers?: Answers) => void }>();
+  /** The tab starts saving even when nobody is listening. Only the stream waits, outside the turn. */
+  beginTurnSave?: () => { write: <T>(run: () => T) => T; finish: () => Promise<boolean> };
+  private lastSave = new Map<string, Promise<boolean>>();
   // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
-  private live = new Map<string, { reply: string; events: TurnEvent[]; end?: Message; listeners: Set<() => void> }>();
+  private live = new Map<string, { saved?: Promise<boolean>; reply: string; events: TurnEvent[]; end?: Message; listeners: Set<() => void> }>();
   /** What the agent's file writes are checked against (files.ts turnWrites); none in a test that opens them alone. */
   private checks?: WriteChecks;
   constructor(project: Project, repo: string, checks?: WriteChecks) {
@@ -324,16 +275,16 @@ export class Chats {
   }
 
   /** The words the engine gets for one message: the skill it invokes (agent/note-asks.ts), what was quoted and mentioned, then the text.
-   * brief: an earlier message replayed as history, where a skill, a site or a layer's fields once said are only named
+   * brief: an earlier message replayed as history, where a skill or a layer's fields once said are only named
    * (they were for that turn; the model reads what is current from the latest message and its tools).
    * now: what to say of the composition the person is on instead of its whole index (an api conversation that has
    * the index already gets only what changed since; '' says nothing). */
   compose(c: Chat, m: Message, brief = false, now?: string): string {
     const parts: string[] = [];
     const asks = noteAsks(this.project, m.quotes);
-    for (const skill of m.skill ? [m.skill] : asks.skills.length ? asks.skills : m.refs?.some((r) => r.kind === 'site') ? ['site-promo'] : []) {
+    for (const skill of m.skill ? [m.skill] : asks.skills) {
       const s = this.skills().find((x) => x.name === skill);
-      if (!s && m.skill) throw new Error(`unknown skill "/${m.skill}"`);
+      if (!s && m.skill && !brief) throw new Error(`unknown skill "/${m.skill}"`);
       if (s) parts.push(brief ? `<skill name="${s.name}"/>` : `<skill name="${s.name}">\n${s.body}\n</skill>`);
     }
     if (!brief) parts.push(...asks.look, ...this.guide(c, m));
@@ -366,8 +317,8 @@ export class Chats {
     if (q.kind === 'message') return `<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`;
     if (q.kind === 'moment') {
       const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
-      const about = { t: q.t, to: q.to, layers: q.layers, track: q.track, region: q.region };
-      const short = `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${q.track ? ` track="${q.track}"` : ''}/>`;
+      const about = { t: q.t, to: q.to, layers: q.layers, nodes: q.nodes, track: q.track, region: q.region };
+      const short = `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${nodesAttr(q.nodes)}${q.track ? ` track="${q.track}"` : ''}/>`;
       return (brief ? short : this.pointed('moment', attrs, q.composition, about, '', undefined, shown)) + keysTags(q.keys);
     }
     if (q.kind === 'note') {
@@ -397,7 +348,7 @@ export class Chats {
     tag: string,
     attrs: string,
     composition: string,
-    about: { t: number; to?: number; layer?: string; layers?: string[]; track?: string; region?: Region },
+    about: { t: number; to?: number; layer?: string; layers?: string[]; nodes?: string[]; track?: string; region?: Region },
     text = '',
     self?: string,
     inPrompt?: Shown,
@@ -466,14 +417,15 @@ export class Chats {
   }
 
   private noteRef(tag: 'note' | 'mention' | 'looking-at', composition: string, n: ReturnType<typeof notesOf>[number], brief = false, shown?: Shown): string {
-    const attrs = `id="${n.id}" composition="${composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''}${n.layers?.length ? ` elements="${n.layers.join(', ')}"` : ''}${n.track ? ` track="${n.track}"` : ''}${n.region ? ` region="x ${Math.round(n.region.x)}, y ${Math.round(n.region.y)}, w ${Math.round(n.region.w)}, h ${Math.round(n.region.h)} (composition pixels)"` : ''}${mentionAttrs(n.mentions)}${n.frames?.length ? ` picture="${n.frames.join(', ')}"` : ''} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
-    const head = tag === 'note' ? attrs : `kind="note" ${attrs}`;
-    return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, n, n.text, n.id, shown)) + keysTags(n.targets);
+    const [head, about] = [(tag === 'note' ? '' : 'kind="note" ') + noteAttrs(n, composition), { ...n, nodes: nodePaths(n.targets, composition) }];
+    return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, about, n.text, n.id, shown)) + keysTags(n.targets);
   }
 
   /** One @-mention as the agent reads it (compose, and its chip's hover): what it is, and what is known about it (its
    * judged examples first); brief, only named. */
   refPart(r: Ref, composition?: string, brief = false): string {
+    // an older conversation may mention a kind MOGA no longer has (a website): only the words are left
+    if (!CHAT_REF_KINDS.includes(r.kind)) return `@${r.label ?? r.id}`;
     if (brief) return `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>`;
     const tag = r.focus ? 'looking-at' : 'mention';
     const esc = (x: string) => x.replace(/"/g, "'");
@@ -528,8 +480,6 @@ export class Chats {
         const folder = fs.statSync(f).isDirectory();
         return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
       }
-      // the person's material: a website for its look, a document to read
-      if (r.kind === 'site') return siteRef(this.project.dir, r.id, tag);
       if (r.kind === 'document') return documentRef(this.project.dir, r.id, tag);
       if (r.kind === 'token') {
         // one of the project's own design tokens: layers take it by its ref, and changing it changes every one of them
@@ -622,6 +572,7 @@ export class Chats {
     /** The api engine's model service to answer with from here on. */
     provider?: string;
     background?: boolean;
+    stream?: boolean;
     /** A message the person did not write (Message.from). */
     from?: Message['from'];
     reports?: Message['reports'];
@@ -641,7 +592,12 @@ export class Chats {
     const again = had && answered(had.messages, i.chat, i.message, !!this.held.running(i.chat), (r) => this.live.get(i.chat)?.reply === r);
     if (again) return { chat: had, reply: again };
     // under the lock (history.checkpointLocked), and before what follows, which runs in one go
-    const checkpoint = await versions.checkpointLocked(this.project);
+    const save = i.background ? this.beginTurnSave?.() : undefined;
+    const write = save?.write ?? (<T>(run: () => T) => run());
+    // A background request acknowledges the initial message separately. A
+    // stream has only its terminal receipt, which includes the initial writes.
+    const initial = i.stream ? write : <T>(run: () => T) => run();
+    const checkpoint = await versions.checkpointLocked(this.project, initial);
     const held = this.held.running(i.chat);
     if (held) {
       const m = this.held.add(held, userMessage(i, held.messages), !!i.queue);
@@ -655,7 +611,7 @@ export class Chats {
       // a new engine cannot resume another engine's session, nor answer with the last one's model
       c.engine = to;
       delete c.session;
-      fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true });
+      initial(() => fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true }));
       delete c.model;
       delete c.provider;
     }
@@ -700,17 +656,23 @@ export class Chats {
     };
     if (!c.messages.length && c.title === '新对话') c.title = i.text.slice(0, 24) || (i.skill ? '/' + i.skill : c.title);
     this.held.after(c, user, reply);
-    this.save(c);
+    initial(() => this.save(c));
     this.held.start(c);
     const abort = new AbortController();
     this.running.set(c.id, abort);
     const here = startWorking(this.project.dir, () => this.stop(c.id));
-    const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
+    const live = {
+      saved: undefined as Promise<boolean> | undefined,
+      reply: reply.id,
+      events: [] as TurnEvent[],
+      end: undefined as Message | undefined,
+      listeners: new Set<() => void>(),
+    };
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
     // what the turn's model calls used; `read`: how much the model read on its last request, how big the conversation has grown
     const used = turnUsage(c.engine, { chat: c.id, turn: reply.id }, this.project.name);
-    const flush = throttled(() => this.save(c));
+    const flush = throttled(() => write(() => this.save(c)));
     // every step of the turn, and every operation it runs in this process, carries the turn in the log (FR11)
     const scope = { chat: c.id, turn: reply.id };
     log('info', 'agent.turn', { ...scope, data: { engine: c.engine, skill: i.skill ?? null, chars: i.text.length } });
@@ -790,11 +752,12 @@ export class Chats {
           reply.usage = timeTurn(reply.usage, reply.at, this.project.name);
           if (r.model) reply.model = r.model;
           const seen = on ? { composition: on, index: this.current(on, form), ...(form ? { pointed: true } : {}) } : undefined;
-          if (api && r.transcript) this.keep(c.id, { transcript: r.transcript, tokens: used.read, ...(seen ? { seen } : {}) });
+          const transcript = r.transcript;
+          if (api && transcript) write(() => this.keep(c.id, { transcript, tokens: used.read, ...(seen ? { seen } : {}) }));
           // a session the engine started over read only this turn's change: the next message brings the whole index
           if (!api && r.session)
-            if (seen && (!c.session || r.session === c.session)) this.keep(c.id, { seen });
-            else fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true });
+            if (seen && (!c.session || r.session === c.session)) write(() => this.keep(c.id, { seen }));
+            else write(() => fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true }));
           if (r.session) c.session = r.session;
           log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { ...used.totals(r.model), tools: r.tools.length, ...reply.usage } });
         })
@@ -808,13 +771,15 @@ export class Chats {
           });
         })
         .finally(async () => {
-          // what the agent changed with its own tools since its last operation is this turn's (history.settleLocked); history
-          // that cannot be written does not end the turn badly, the next change records it
-          await versions.settleLocked(this.project, { kind: 'agent', surface: 'mcp', by: { chat: c.id, message: reply.id } }).catch(() => {});
+          // what it wrote with its own file tools is recorded as it writes (TurnInput.wrote); anything else changed is
+          // nobody's known. History that cannot be written does not end the turn badly, the next change records it
+          await versions.checkpointLocked(this.project, write).catch(() => {});
           this.running.delete(c.id);
           this.held.end(c);
           stopWorking(here);
           flush(true);
+          live.saved = save?.finish();
+          if (live.saved) this.lastSave.set(c.id, live.saved);
           live.end = reply;
           tell();
           if (this.live.get(c.id) === live) this.live.delete(c.id);
@@ -861,7 +826,10 @@ export class Chats {
     const live = this.live.get(id);
     return createUIMessageStream({
       execute: async ({ writer }) => {
-        if (!live) return;
+        const report = async (saved?: Promise<boolean>) => {
+          if (saved && !(await saved)) writer.write({ type: 'data-unconfirmed', data: { applied: true, saved: false }, transient: true });
+        };
+        if (!live) return report(this.lastSave.get(id));
         writer.write({ type: 'start', messageId: live.reply });
         let sent = 0;
         let n = 0;
@@ -906,6 +874,7 @@ export class Chats {
             live.listeners.add(f);
           });
         }
+        await report(live.saved);
         if (live.end?.status === 'error') writer.write({ type: 'error', errorText: live.end.error ?? 'error' });
         else writer.write({ type: 'finish' });
       },

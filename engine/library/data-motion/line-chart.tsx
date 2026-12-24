@@ -12,8 +12,10 @@
 // as light in linear light as the stage's 0.28. The stage's start is `delay`: the grid fades up from it, the line
 // draws 0.35 s later over `draw` seconds; it holds 1.5 s at least (or `hold` seconds) and leaves so it is gone at
 // the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":4.5}};
 export const params = {
-  items: { type: 'list', default: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], group: 'Data' },
+  items: { type: 'list', default: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], group: 'Data', translate: true },
   values: { type: 'list', default: ['12', '15', '14', '21', '26', '34'], group: 'Data' },
   tans: { type: 'list', default: ['3', '1', '0', '6', '6.5', '8'], group: 'Data' },
   ticks: { type: 'list', default: ['0', '10', '20', '30', '40'], group: 'Data' },
@@ -21,7 +23,7 @@ export const params = {
   peak: { type: 'number', default: 40, group: 'Data' },
   high: { type: 'number', default: 34, group: 'Data' },
   places: { type: 'number', default: 0, min: 0, max: 6, group: 'Data' },
-  title: { type: 'string', default: '', group: 'Text' },
+  title: { type: 'string', default: '', group: 'Text', translate: true },
   valueText: { type: 'string', default: '{}', group: 'Text' },
   draw: { type: 'number', default: 1.8, min: 0.4, group: 'Timing' },
   area: { type: 'number', default: 1, min: 0, max: 1, group: 'Look' },

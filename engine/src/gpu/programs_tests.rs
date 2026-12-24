@@ -118,6 +118,7 @@ fn run(gpu: &mut Renderer, colours: &[([f32; 3], u32)]) -> Vec<[f32; 3]> {
         .map_async(wgpu::MapMode::Read, |r| r.unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     let bytes = read.slice(..).get_mapped_range().unwrap().to_vec();
+    read.unmap();
     bytes
         .as_chunks::<16>()
         .0
@@ -254,6 +255,13 @@ fn builtin_programs() -> Vec<(String, Program)> {
     out
 }
 
+/// How close the GPU must land to the CPU on an ACES 2.0 output transform read backwards. Near the edge of the
+/// display's gamut and past its peak (white scaled for a D60 white, light above the display's), the inverse gains
+/// up small differences several hundred times: the GPU's `pow`, `log2` and `atan2` a few ULP off become 5e-4 of
+/// the scene colour (measured on llvmpipe, at XYZ 16 through the 300-nit cinema transform); forward, every output
+/// transform lands within 1e-5.
+const ACES2_INVERSE_TOLERANCE: f32 = 2e-3;
+
 #[test]
 fn every_built_in_transform_lands_on_the_gpu_where_it_does_on_the_cpu() {
     let mut gpu = renderer();
@@ -275,20 +283,36 @@ fn every_built_in_transform_lands_on_the_gpu_where_it_does_on_the_cpu() {
     }
     let got = run(&mut gpu, &asked);
     let mut worst = (0.0f32, String::new());
+    let mut compared = 0;
     for ((name, c, cpu), gpu) in want.iter().zip(&got) {
         if cpu.iter().any(|v| !v.is_finite() || v.abs() > 1e30) {
             continue;
         }
-        let d = off(*cpu, *gpu);
         assert!(
-            d <= TOLERANCE,
+            gpu.iter().all(|v| v.is_finite()),
+            "{name} of {c:?}: CPU {cpu:?}, GPU {gpu:?}"
+        );
+        compared += 1;
+        let d = off(*cpu, *gpu);
+        let allowed = if name.starts_with("ACES-OUTPUT") && name.ends_with("(inverse)") {
+            ACES2_INVERSE_TOLERANCE
+        } else {
+            TOLERANCE
+        };
+        assert!(
+            d <= allowed,
             "{name} of {c:?}: CPU {cpu:?}, GPU {gpu:?} ({d:e})"
         );
         if d > worst.0 {
             worst = (d, name.clone());
         }
     }
-    eprintln!("{} colours, worst {:e} ({})", got.len(), worst.0, worst.1);
+    eprintln!(
+        "{compared} of {} colours compared, worst {:e} ({})",
+        got.len(),
+        worst.0,
+        worst.1
+    );
 }
 
 #[test]
@@ -343,4 +367,115 @@ fn programs_past_the_first_row_are_read_where_they_were_put() {
         let cpu = p.apply_rgb(c);
         assert!(off(cpu, *g) <= TOLERANCE, "{cpu:?} {g:?}");
     }
+}
+
+#[test]
+fn aces_13_inverse_near_the_magenta_limit() {
+    let mut gpu = renderer();
+    let (_, program) = builtin_programs()
+        .into_iter()
+        .find(|(name, _)| name == "ACES-LMT - ACES 1.3 Reference Gamut Compression (inverse)")
+        .unwrap();
+    // AP0 → AP1 → inverse compression → AP0 evaluated at 65 decimal digits
+    // from the ACES primaries and the exact f32 input. The magenta denominator is about 9.526e-5.
+    let rgb = [0.018, 0.002, 0.09];
+    let reference = [-8.095855, -49.56684, -0.14207551];
+    let cpu = program.apply_rgb(rgb);
+    let start = gpu.colour_program(&program);
+    let actual = run(&mut gpu, &[(rgb, start)])[0];
+    eprintln!("reference {reference:?}, CPU {cpu:?}, GPU {actual:?}");
+    for result in [cpu, actual] {
+        assert!(result.iter().all(|v| v.is_finite()));
+        assert!(off(reference, result) <= TOLERANCE, "{result:?}");
+    }
+    assert!(off(cpu, actual) <= TOLERANCE);
+    // Scaling by powers of two preserves the AP1 channel ratios exactly.
+    let inputs: Vec<_> = (-12..=12)
+        .map(|e| (rgb.map(|v| v * 2.0_f32.powi(e)), start))
+        .collect();
+    for ((input, _), pixel) in inputs.iter().zip(run(&mut gpu, &inputs)) {
+        let scale = input[2] / rgb[2];
+        let expected = reference.map(|v| v * scale);
+        let cpu = program.apply_rgb(*input);
+        assert!(cpu.iter().chain(&pixel).all(|v| v.is_finite()));
+        assert!(
+            off(expected, pixel) <= TOLERANCE && off(cpu, pixel) <= TOLERANCE,
+            "{input:?} {cpu:?} {pixel:?}"
+        );
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let texture = gpu.programs.view.texture().as_core().unwrap();
+        let held = std::sync::Arc::downgrade(&texture);
+        drop(texture);
+        let device = gpu.device.clone();
+        drop(gpu);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        assert!(
+            held.upgrade().is_none(),
+            "renderer retained the colour program texture"
+        );
+    }
+}
+
+/// A device that will not build the shader of the project's colour configuration leaves the frames that need it
+/// undrawn and says why, as it did when the renderer made that shader itself (#2262); the other frames are drawn.
+#[test]
+fn a_frame_whose_configuration_the_device_refuses_says_why() {
+    let mut gpu = renderer();
+    let program = std::sync::Arc::new(programs().remove(0).1);
+    let frame = |cst: Option<crate::LayerCst>| Prims {
+        width: 8,
+        height: 8,
+        ops: vec![Op::Picture(PicturePrim {
+            log: None,
+            cst,
+            paint: None,
+            stroke_paint: None,
+            transform: Affine::IDENTITY,
+            size: [8.0, 8.0],
+            radius: 0.0,
+            border: 0.0,
+            fill: [0.0; 4],
+            stroke: [0.0; 4],
+            opacity: 1.0,
+            picture: 0,
+            uv: [0.125, 0.0, 0.0, 0.125, 0.0, 0.0],
+            dest: [0.0, 0.0, 8.0, 8.0],
+        })],
+        pictures: vec![std::sync::Arc::new(crate::media::Picture::new(
+            8,
+            8,
+            crate::media::Layout::Rgba8,
+            vec![128; 8 * 8 * 4],
+            0,
+        ))],
+        cst_targets: vec![program.clone()],
+        ..Default::default()
+    };
+    let configured = frame(Some(crate::LayerCst {
+        source: [0.0; 2],
+        target: [-1.0, 0.0],
+        target_program: Some(program.key()),
+        strength: 1.0,
+    }));
+    let target = gpu.target(8, 8).create_view(&Default::default());
+    gpu.draw_target(&configured, &target);
+    assert_eq!(gpu.refused_frame(), None);
+
+    // a shader without the entry stands for one the backend's compiler refuses
+    let broken = gpu
+        .device
+        .create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(
+                "@vertex fn picture_vs() -> @builtin(position) vec4f { return vec4f(); }".into(),
+            ),
+        });
+    gpu.config_pictures = pipelines::Config::new(&gpu.device, &broken, &gpu.with_picture);
+    gpu.draw_target(&configured, &target);
+    let why = gpu.refused_frame().expect("the frame is refused");
+    assert!(why.contains("config_picture_fs"), "{why}");
+    gpu.draw_target(&frame(None), &target);
+    assert_eq!(gpu.refused_frame(), None);
 }

@@ -1,7 +1,7 @@
 import { Scroll, signal, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { base, rpc, stillInProject, WEB, type CompareView } from '../api';
+import { base, rpc, stillInProject, type CompareView } from '../api';
 import { ask } from '../query';
 import { here } from '../scope';
 import { info, loadVersions, playing, refresh, reviseProject, tell } from '../store';
@@ -22,7 +22,7 @@ export function branchChoices() {
     load(composition?: string) {
       const id = ++request;
       choices.set(null);
-      if (WEB || !composition || !info()?.compositions.some((c) => c.name === composition && 'format' in c && c.format === 'tsx')) return;
+      if (!composition || !info()?.compositions.some((c) => c.name === composition && 'format' in c && c.format === 'tsx')) return;
       const w = here();
       const current = stillInProject(w);
       void ask(['list_branches', base(), composition], () => rpc('list_branches', { composition }, w), 0)
@@ -41,7 +41,7 @@ type Item = NonNullable<CompareView['grid']>[number];
 export function UseBranch(props: { item?: Item; slot: string; ready: boolean }) {
   const choice = signal<Item | null>(null);
   const working = signal(false);
-  const active = () => !WEB && props.item?.branch && props.item.composition && !viewOnlyNow();
+  const active = () => props.item?.branch && props.item.composition && !viewOnlyNow();
   const current = () => !!choice() && choice() === props.item && active() && props.ready;
   const cancel = () => {
     if (!working()) choice.set(null);
@@ -66,7 +66,7 @@ export function UseBranch(props: { item?: Item; slot: string; ready: boolean }) 
         return Promise.all([refresh(), loadVersions()]);
       });
     } catch (e) {
-      if (same()) w.run(() => tell((e as Error).message));
+      if (same()) w.run(() => tell(errorWords(e)));
     } finally {
       choice.set(null);
       working.set(false);

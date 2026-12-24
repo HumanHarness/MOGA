@@ -9,6 +9,7 @@ examples/sample/golden/
 examples/sample-en/golden/
 web/dist/
 web/stage.html
+web/engine-stage.html
 .wrangler/
 **/.wrangler.*.generated.json
 web/.studio/

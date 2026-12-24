@@ -15,6 +15,7 @@
     ready = false;
   let shown = 0,
     waiting = 0,
+    asks = 0,
     state = null,
     dirty = false;
   Math.random = () => {
@@ -226,7 +227,8 @@
       shown = frame + 1;
       return;
     }
-    const mine = ++waiting,
+    // a number no other wait had: the timer below outlives its frame, and is not to call a later one late
+    const mine = (waiting = ++asks),
       at = frame;
     shown = 0;
     if (state && state.limit > 0)
@@ -273,6 +275,11 @@
       }
       root.appendChild(row);
       document.documentElement.appendChild(host);
+      // a page that reaches past its own edge gets no scrollbars: they would be in the picture, and the one along the
+      // bottom lies over the marker (#2416)
+      const bare = new CSSStyleSheet();
+      bare.replaceSync('html{scrollbar-width:none!important}');
+      document.adoptedStyleSheets.push(bare);
     }
     for (let i = 0; i < 16; i++) cells[i].style.background = (v >> (15 - i)) & 1 ? '#fff' : '#000';
   };

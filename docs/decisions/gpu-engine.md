@@ -106,6 +106,13 @@ On lavapipe (4 CPU cores) the engine draws `film` at 75 frames per second at 192
 texture, 85 with an 8-bit one: the cost of 16-bit float blending on a CPU rasteriser, which a GPU does not pay the same
 way. In SwiftShader the browser build plays at the display's rate with 0.4 ms of script per frame.
 
+On a fallback adapter (SwiftShader: `isFallbackAdapter`, which wgpu reports as `DeviceType::Cpu`) the browser build
+does not present to its canvas: Chromium draws and reads back WebGPU there correctly, but a canvas it presents to stays
+blank and the adapter stops answering afterwards, so the web Studio's stage was blank on a machine with no GPU. There
+`createEngine` takes the canvas's 2D context instead, and each shown frame is drawn into the renderer's own texture,
+read back and put on the canvas (`engine/src/web.rs`, `Shown::Picture`). The texture is in CPU memory already, so the
+read back costs a copy; on a GPU the canvas is presented as before.
+
 Of the 1,701 elements and groups in `examples/*` (eight frames of every composition, `node engine/coverage.ts
 examples/*`), the engine draws 985 exactly. The rest, by first reason:
 
@@ -139,6 +146,38 @@ times the sum of the composite areas. These limits bound the empty space we clea
 shared surface its own size budget at this depth. Count the original sizes in the ordinary budget without
 allocating them so an unrelated picture or filter keeps the same origin and texture size.
 [Compare both paths](../ax/gpu.md#compare-sibling-batching) on the same composition.
+
+## A frame in several submissions (#2467)
+
+A frame can be any number of passes: particles that each need a layer cost about two, so tens of thousands of particles
+are tens of thousands of passes (40,000 took 1.4 s on an RTX 3090). All of them used to be one submission, and Windows
+resets the graphics driver when one keeps the GPU for about 2 s, which ends the preview or the export.
+
+- **What a submission holds** (`engine/src/gpu/submissions.rs`): at most 256 passes and 2^30 reads, where a draw's reads
+  are the pixels it covers times what its shader reads for each (a path's segments, a blur's taps, a motion blur's
+  travel). Passes alone would miss the other way there: many large shapes, one over another, in a single pass. An author's
+  shader cannot be known and counts as 64 a pixel. An ordinary frame is well within it and stays one submission.
+- **Where it is cut**: between passes, or between two instances of one pass, whose rest goes on over what was drawn. The
+  order is the same and the working texture keeps its half floats, so the pixels are the same to the bit (tested with a
+  submission for nearly every instance).
+- **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
+  can still lose the device. It does not make the frame faster either, and an
+  export still gives up on a frame whose GPU work passes 5 s.
+- **A lost device is an error, not a panic** (`gpu::LOST`). Vulkan reports it in a wait, where wgpu panics; D3D12 lets
+  the wait succeed and reports it at the next submission. `gpu::wait`, which reading back and exporting go through, takes
+  both. A frame asks when it begins and when it is submitted, and what the device refuses in between is caught too
+  (`Renderer::draw_into`). The renderer then lets go of everything a refused frame can leave broken. Still a panic,
+  inside wgpu: a loss in the instant between a frame's last submission and making the buffer it is read back into, or
+  an export's first conversion; and running out of memory making a texture or buffer outside a frame.
+  `moga-gpu` names the frame, and `--serve` answers and ends for any frame the device refused, so the next still starts
+  an engine on a new device
+  (`ops/engine-session.ts`). wgpu does not report a command buffer Metal ended with an error.
+- **A process opens one device at a time** (`OPENING` in `engine/src/gpu.rs`, #2580). The first look for GPUs on an
+  instance makes Vulkan's loader free the drivers that found none, and opening a device makes it walk the drivers of
+  every instance in the process. Loaders before 1.4.345 (Ubuntu 26.04 has 1.4.341) guard the two with different locks,
+  so the walk could read a freed driver and the process ended with SIGSEGV, about 1 in 50 runs of the engine's tests.
+  A device opened without `gpu::device`, as nsh-gpu does the Studio's, is outside this.
+- `moga-gpu --observe --json` says how many submissions each frame took (`work.submissions`).
 
 ## Pictures and video
 
@@ -207,7 +246,11 @@ preview and choose the page:
    lands, and tunes that come meanwhile are taken together. A tuned placing number (`x`, `y`, `rotate`, `scale`,
    `opacity`, `z`, `blur`), which the converter writes as the value itself, is instead set in the untuned source at
    the spans the engine reports as editable, every key of a keyed one, and compiled again in the page
-   (`runtime/engine-tune.ts`): within a frame or two rather than a second.
+   (`runtime/engine-tune.ts`): within a frame or two rather than a second. The engine keeps a load's spans and
+   answers them by element and prop as a tune asks (`editable`; a tuned load, `tune: true`, keeps them), rather than
+   all of them with every load: a composition keyed at every frame has hundreds of thousands, and answering them whole
+   built a JSON tree of their own that set the Wasm memory's high mark (the 1,349-shape poster of `pnpm ui:heavy`:
+   378 MB at its peak natively against 208 MB for the compile, 328 MB kept by the page's Wasm against 148 MB without).
 5. **Sound, video and baked frames**: the media thread's decoders feed the engine's pictures; sound stays in the
    page's audio, timed by the engine's clock.
 6. **The native surface on the desktop**, when the Wasm page measures slower than native by more than the frame
@@ -341,6 +384,9 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
     clock shim, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
     A page that reads files outside its own folder is not followed there.
+  - **An edit reaches a page that is open** (#2550). A browser kept open shows the files it was opened from, so when a
+    page's files are others than it was opened with, it is closed and the next frame opens it again. The files are looked at again once a
+    frame is drawn: one drawn while they changed is not kept, as nobody can say which files it shows.
   - **A preview takes an export's frame** of the same size (the same frame, waited for), never the other way round:
     a page may draw less in a preview (`moga.mode`).
   - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a preview's late frames (only
@@ -348,6 +394,10 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Where**: `out/baked/pages/<XXH3-128>.rgba.z`, MOG2 (`engine/src/baked.rs`), written off the drawing thread and
     renamed into place. At most 1 GiB (`PAGE_FRAME_BUDGET`, ops/disk-budget.ts), beside the rest of out/baked/;
     past it the frames used longest ago go first, down to four fifths. A frame read back counts as used.
+  - **Drawing never waits for the disk**: at most 4 frames wait for the writer, and their copies are counted in the
+    memory account. A frame past either limit is drawn and not kept, so it is drawn again the next time; an export
+    says how many (`… kept, … skipped`). Its end waits for those already queued. A page baked ahead is there to be on
+    disk, so a bake does wait for the writer (at most 2 s) and calls a frame baked only once it is written.
   - **Built in** `engine/src/outside/cache.rs`, around any outside renderer: `moga-gpu --outside cef --page-cache`
     (exports and stills) and `moga-gpu --pages … --page-cache` (the desktop's preview, server/pages.ts). An export
     fills it for the preview and for the next export.
@@ -408,6 +458,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Every picture carries its frame.** The viewport is 4 CSS px taller than the element, and 16 cells there hold
     frame + 1. A paint is used only when its marker is the frame asked for. An export fails on a page that passes it
     or never reaches it (30 s), and a preview keeps the frame before.
+    A page that reaches past its element gets no scrollbars: they would be in the picture, and the bottom one lies
+    over the cells (#2416). A box inside the page that scrolls keeps its own.
   - **The fixture** (`engine/fixture/outside`, 1280×720) has a rAF particle loop, an inline tween timeline, a CSS
     animation, timers and text from `performance.now` and `Date`. Two exports of 0–2 s at 30 fps are byte-identical,
     60 of 60, and frames reached by skipping ahead (`--step 7`) are those of a full run. The check is
@@ -471,14 +523,19 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     frames. The clock shim is `engine/src/outside/shim.js`, so a browser page can inject the same file CEF does.
   - **The page server** is `moga-gpu --pages <project>`: the CEF outside renderer in `Mode::Preview`, as moga-play
     uses it, in a process of its own, never in the Studio server's. Each request names the wanted pages and a budget.
-    All the pages are asked, pumped together for the budget, then read back. Only frames that changed come back, with
-    the frame number, or -1 for an older frame from a late page.
+    All the pages are asked and pumped together for the budget. Only frames that changed come back, with
+    the frame number, or -1 for an older frame from a late page. It draws nothing itself, so it opens no GPU device: a
+    page's picture goes from CEF straight into memory (`outside::Target::Pixels`; an export's goes into a texture),
+    and on macOS CEF's IOSurface is read there. Until #2525 it had a device, only to copy each picture up and back.
   - **The relay** (`server/pages.ts`, `POST /api/pages`) starts one page server per project the first time a preview
-    asks, and stops it when the project closes. The engine worker (`runtime/engine-serve.ts`) asks after each draw,
+    asks. It stops when the project closes or 30 seconds after the last outstanding request settles, matching
+    the still engine's idle period. The next request starts a fresh relay with its own pipes. The disk cache
+    survives this restart. The engine worker (`runtime/engine-serve.ts`) asks after each draw,
     one request at a time, and hands back what came. Playing never waits: it asks for the page's next frame, so the
     answer lands while the current frame shows. A still frame is drawn again when its pages land, and asks again
     while a page is loading.
-  - **Measured** (2026-12-14, M2 Pro, `fixture/outside/page.html`, 30 fps, budget 12 ms):
+  - **Measured** (2026-12-14, M2 Pro, `fixture/outside/page.html`, 30 fps, budget 12 ms, with the read back from the
+    GPU that is gone since):
 
     | where                                                   | frames on time      | copy cost (per frame)                       |
     | ------------------------------------------------------- | ------------------- | ------------------------------------------- |
@@ -494,6 +551,14 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     item 6), where moga-play's IOSurface import applies. CEF is not packaged with the app yet: the Studio needs
     `CEF_PATH` and a moga-gpu built `--features cef` (`MOGA_GPU`, or `engine/target/release`). Without one, a page is
     drawn as nothing and the console says why once.
+  - **The native desktop preview** (`studio/ext/moga-native/src/pages.rs`) asks the same relay as the engine worker:
+    after each frame it draws with pages, one request at a time on a thread of its own, the next frame's pages while
+    playing, the owed ones again (at most 100 times) while still. What comes is handed into its session (`outside`) and
+    the frame drawn again. A frame with pages is not kept in its frame cache, since the page server keeps their frames.
+    On D3D12, whose shaders are compiled at every start, the first frame's pages are asked for and its clips opened
+    while the renderer is still being made on a thread of its own (`gpu::Making`); `loaded` is told once it can draw.
+    A page the server cannot draw, or the server itself failing, is told as the engine page tells it (`unplayable`).
+    The page server paints in software on Linux and Windows, so `<Html>` pages show on a machine with no GPU too.
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
   GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
   export the same bytes twice. CI's `cef` job builds `--features cef` (the code macOS shares) and runs `outside_cef`.
@@ -727,7 +792,21 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   on it shows in no retain count.
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
-- Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
+- **Sound and size, one encode** (#2238): `render` mixes the film's sound first (`moga-gpu --mix … mix.wav`, 32-bit
+  float) and hands it to the encoder with the picture (`--sound`, `--audio-bitrate`): AAC by AVAssetWriter, Media
+  Foundation's sink writer (which takes 16-bit PCM only, at 96/128/160/192 kbps) or ffmpeg, cut at the last frame
+  (`encode/sound.rs`, formal/export). A scale below 1 draws each frame at the film's size (`--size`,
+  `Painter::paint_at`: the frame's matrix scaled, so outlines, strokes, blurs, text, pictures and pages are drawn at
+  that size as they are for a scaled layer), and the browser's export asks `planes` at that size. Nothing runs after
+  the encoder: no ffmpeg mux, no libx264 resize, no second generation of loss.
+- **Which sound** (`encode.audioCodec`, `export_sound`): an MP4 from the engine carries AAC or no sound
+  (`audioCodec: "none"` skips the mix). On Windows an AAC rate Media Foundation does not take (above 192 kbps, or
+  between its steps) is not snapped to one: the picture is encoded without sound and ffmpeg muxes the mix as AAC at that
+  rate beside it, the video copied (`ops/engine-draw.ts` MF_AAC_KBPS). The sound alone (`export_sound`) is the same mix
+  written by ffmpeg as WAV, FLAC, M4A, MP3 or Opus (`ops/sound-export.ts`), and in the browser by Mediabunny as WAV,
+  M4A or Opus (`web/src/sound-export.ts`). The hardware backends' other codecs (ALAC and HE-AAC on Apple, MP3 and
+  AC-3 in Media Foundation) are not offered yet.
+- Next ([media.md](media.md#backlog-in-order)): `render` through this route, NVENC or Media Foundation on
   Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
   in the browser.
 - Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: Q = 1.077 − 0.021·CRF, equal VMAF with libx264; 18 → 0.70, 26 → 0.53; fitted in [media.md](media.md#backlog-in-order), item 3).
@@ -861,7 +940,8 @@ faded and blended as any picture is. The same path serves the web, as naga is pu
 
 A filter is written once as a shader file, a component whose one element is a `<Shader>` reading `uIn`, and imported
 where it is used; its instance is that `<Shader>` as an effect of its layer, its `params` the node's values
-([nodes](nodes.md#node-catalogue)). MOGA's presets are files of that kind in `engine/library/shaders/`.
+([nodes](nodes.md#node-catalogue)). MOGA's presets are files of that kind in `engine/library/shaders/`. A filter may be
+drawn in several `<Step>`s, each reading the pictures of those before it ([nodes](nodes.md#node-catalogue)); bloom is.
 
 ## Before and after: the comparison video (#1238)
 
@@ -1057,7 +1137,9 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
     4. **Cache keys only on what a subtree reads** (1–2 weeks). Partly done: an outline that reads neither `t` nor `i`
        is kept on its element (PR 1052), and the path cache is keyed by parameter values. Still to do: the same static
        check for whole drawn subtrees (Graphite), with a many-entry LRU rather than Graphite's single entry, so
-       scrubbing back and forth doesn't redo work. Decided by: CPU sample time per frame while playing and while scrubbing back and forth.
+       scrubbing back and forth doesn't redo work. Done for top-level elements that read no time (#2228,
+       [layer cache](media.md#layer-cache)): sampled once and kept as GPU textures; nested steady subtrees
+       under a moving parent are not yet kept. Decided by: CPU sample time per frame while playing and while scrubbing back and forth.
     5. **GPUI's Slug-style analytic coverage for paths** (2–3 weeks): the CPU bins segments and records each bin's
        starting winding, the fragment shader works out exact coverage. No MSAA or triangulation, independent of scale,
        and it draws skrifa glyph outlines too. The engine already draws paths and glyphs with exact coverage and no
@@ -1075,6 +1157,13 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
     9. **Blur** (about 1 week). Downsample, then a separable Gaussian using linear sampling to halve the taps, then
        upsample; σ in device space; bounds grown before allocating (vello_gpu). Today: a full-resolution separable
        Gaussian with a stride of σ/8, σ already in screen pixels. Decided by: frame time at large σ and PSNR against today's full-resolution blur.
+       Done for σ ≥ 8 px (#2058): the layer is averaged into a copy at 1/k size (k the largest power of two at most
+       σ/4, up to 32), blurred there across and down with σ' = √(σ²/k² − ¼) (the box and the tent drawing back add
+       k²/12 and k²/6 of variance), and drawn back between its texels (`blur_scale`, `shrink_fs`, `grow_fs`). The
+       capped taps had made every pixel pay 2 × 49 reads past σ = 8 whatever the radius: a 1080p frame of 24 cards on
+       lavapipe took 451–496 ms at σ 8–150 and now 55–102 ms, and inside the frame it is nearer the exact Gaussian than
+       the strided taps were (σ 60: mean error 0.36 against 0.97 of 255, p99 1.5 against 3.5), since averaging first
+       leaves no line between taps. Linear-sampling tap halving is not needed at these sizes.
     10. **At most 2–4 submissions in flight** (Rerun), and rebuilding GPU resources from the paths kept on the CPU when
         the device is lost (Bevy) (days). Decided by: latency and frame time under load; recovery after a forced device loss.
 

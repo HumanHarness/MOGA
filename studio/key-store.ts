@@ -2,11 +2,14 @@
 // on this device, and the keys an action has in a scope now (key-presets.ts says how they combine; shortcuts.ts binds
 // them).
 import { keymap, platform, signal, Storage } from 'nsh';
+import { t as tr } from 'nsh/i18n';
 import MOGA_KEYS from './presets/keys/moga.json';
 import RESOLVE_KEYS from './presets/keys/resolve.json';
 import PREMIERE_KEYS from './presets/keys/premiere.json';
 import AE_KEYS from './presets/keys/aftereffects.json';
-import { CHOICES, keysIn, migrate, presetKeys, scopesHere, scopesOf, type Preset, type Scope } from './key-presets';
+import FINALCUT_KEYS from './presets/keys/finalcut.json';
+import JIANYING_KEYS from './presets/keys/jianying.json';
+import { CHOICES, keysIn, presetOf, migrate, presetKeys, scopesHere, scopesOf, type Preset, type Scope } from './key-presets';
 import { graphHere } from './features/graph-tools';
 import { rows } from './features/timeline-rows';
 
@@ -16,11 +19,16 @@ export const PRESETS: Record<string, Preset> = {
   resolve: RESOLVE_KEYS as Preset,
   premiere: PREMIERE_KEYS as Preset,
   aftereffects: AE_KEYS as Preset,
+  finalcut: FINALCUT_KEYS as Preset,
+  jianying: JIANYING_KEYS as Preset,
 };
 /** The platform the presets' per-platform keys are read for (⌘ in mod's label: a Mac, in a browser too). */
 const hereOs = () => ({ web: platform.os === 'web', apple: /⌘/.test(shown('mod+a') ?? '') });
 
-/** The preset chosen for each scope that has a choice (CHOICES); MOGA's when none. Kept on this device. */
+/** The preset `scope` uses now. */
+export const presetNow = (scope: Scope) => presetOf(scope, chosen());
+/** The preset chosen for each scope that has a choice (CHOICES); the scope's default when none (presetOf). Kept on
+ * this device. */
 export const chosen = signal<Partial<Record<Scope, string>>>({});
 /** The person's own keys, by `scope:action`; '' takes a key away. An action without one has its preset's. */
 export const custom = signal<Record<string, string>>({});
@@ -65,7 +73,7 @@ export const same = (a: string, b: string) => (shown(a) ?? a) === (shown(b) ?? b
 export function choosePreset(scope: Scope, preset: string) {
   if (!CHOICES[scope]?.includes(preset)) return;
   const next = { ...chosen(), [scope]: preset };
-  if (preset === 'moga') delete next[scope];
+  if (preset === CHOICES[scope]![0]) delete next[scope];
   chosen.set(next);
   void Storage.setItem('moga.keys.presets', JSON.stringify(next));
 }
@@ -75,4 +83,17 @@ export function resetScope(scope: Scope) {
   const next = Object.fromEntries(Object.entries(custom()).filter(([k]) => !k.startsWith(`${scope}:`)));
   custom.set(next);
   void Storage.setItem('moga.keys', JSON.stringify(next));
+}
+
+/** Action `id`'s keys here as this platform writes them (⇧C), for a tooltip; '' when it has none here. */
+export function keysHere(id: string): string {
+  const has = scopesOfAction(id);
+  const s = scopesNow().find((x) => has.includes(x)) ?? has[0];
+  return (s && shown(keysAt(s, id))) || '';
+}
+
+/** A tooltip names the action even when the person has cleared its keys. */
+export function withKeys(label: string, id: string) {
+  const keys = keysHere(id);
+  return keys ? tr('preview.with_keys', { label, keys }) : label;
 }

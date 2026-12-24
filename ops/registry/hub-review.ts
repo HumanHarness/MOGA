@@ -3,6 +3,7 @@
 // and marks people trusted. Part of the operation registry (DP6): registry/packages.ts lists these after the Hub and cloud operations.
 import { rpcOperation, type Operation } from '../operation.ts';
 import * as billing from '../hub-billing.ts';
+import { giveOrg } from '../hub-orgs.ts';
 import * as review from '../hub-review.ts';
 import { becomeCreator } from '../hub-creator.ts';
 
@@ -131,7 +132,7 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "A person's or an organization's plan on MOGA Hub (a person who runs the Hub, signed in as themselves: hub_me staff; the Hub records who did it). With only user, reads it: plan, trial, until, quota and devices (a person) or plan, seats and quota (an organization). With plan, until, trial, seats or grants, sets them first. A person's plan is free, plus, pro or studio (Free 1 GB 1 device, Plus 10 GB 3, Pro 100 GB 5, Studio 500 GB 10); an organization's team or enterprise. until: when a paid plan ends (ISO time; null: never). trial: when a Plus trial ends (null: none). grants: extra storage for a while, [{ bytes, until }], replacing what was granted. user is a user_… or org_… id (hub_users finds a person by name or email).",
+      "A person's or an organization's plan on MOGA Hub (a person who runs the Hub, signed in as themselves: hub_me staff; the Hub records who did it). With only user, reads it: plan, trial, until, quota and devices (a person) or plan, seats and quota (an organization). With plan, until, trial, seats or grants, sets them first. A person's plan is free, plus, pro or studio (Free 1 GB 1 device, Plus 10 GB 3, Pro 100 GB 5, Studio 500 GB 10); an organization's team or enterprise. until: when a person's paid plan, or an organization MOGA gave, ends (ISO time; null: never). trial: when a Plus trial ends (null: none). grants: extra storage for a while, [{ bytes, until }], replacing what was granted. user is a user_… or org_… id (hub_users finds a person by name or email).",
     input: {
       type: 'object',
       required: ['user'],
@@ -153,6 +154,49 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
       for (const k of ['plan', 'until', 'trial', 'seats', 'grants'] as const) if (i[k] !== undefined) set[k] = i[k];
       return review.plan(i.user, Object.keys(set).length ? set : undefined);
     },
+  },
+  {
+    name: 'hub_org_ending',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "The memberships removals from an organization have not ended at WorkOS yet, which keep their people out (a person who runs the Hub, signed in as themselves: hub_me staff; the Hub records who did it). With only org, lists them: held (membership, user, tries, error, refused: WorkOS refuses the delete for good) and kept (cleared ones). With membership and act: retry asks WorkOS to end it now (result ended, refused or failing: an outage, tried again later); clear stops trying, keeping its person out (result cleared). Either way an admin's invitation of that person later takes it back. A membership not held fails with not_held.",
+    input: {
+      type: 'object',
+      required: ['org'],
+      properties: {
+        org: { type: 'string', description: 'org_…' },
+        membership: { type: 'string', description: 'om_…, from the list' },
+        act: { type: 'string', enum: ['retry', 'clear'] },
+      },
+    },
+    positional: ['org', 'membership', 'act'],
+    run: (_ctx, i) => {
+      if ((i.membership === undefined) !== (i.act === undefined)) throw new Error('give membership and act together, or neither to list');
+      return review.orgEnding(i.org, i.membership ? { membership: i.membership, act: i.act } : undefined);
+    },
+  },
+  {
+    name: 'hub_org_give',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'Give someone an organization on MOGA Hub with no payment (a person who runs the Hub, signed in as themselves: hub_me staff; the Hub records who did it). It is made with them as its owner and works at once, so they invite people right away. owner is their email or user_… id; they must have signed in to MOGA once. until: when the gift ends (ISO time): it is then read only until its owner pays for it; left out, it has no end. Change it later with hub_plan on its org_… id (seats, until; plan null takes it back). Only when the person asked for it, naming who gets it.',
+    input: {
+      type: 'object',
+      required: ['owner', 'name'],
+      properties: {
+        owner: { type: 'string', description: 'Their email or user_… id' },
+        name: { type: 'string', description: '1 to 80 characters' },
+        seats: { type: 'number', description: "How many people it holds, its owner included (default: the plan's least)" },
+        plan: { type: 'string', enum: ['team', 'enterprise'], description: 'Default team (at least 1 seat); enterprise has at least 20' },
+        until: { type: ['string', 'null'] },
+      },
+    },
+    positional: ['owner', 'name'],
+    run: (_ctx, i) => giveOrg({ owner: i.owner, name: i.name, seats: i.seats, plan: i.plan, until: i.until }),
   },
   rpcOperation('hub_checkout', {
     writes: true,

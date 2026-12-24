@@ -35,6 +35,7 @@ export const PROJECT_WRITES = new Set([
   'inbox',
   'wait_feedback',
   'hand_feedback',
+  'edit_held_note',
   'mark_read',
   'fetch_media',
   'refetch_media',
@@ -134,7 +135,7 @@ export async function syncNow(dir: string, o: { ask?: boolean } = {}): Promise<S
 export const localCopy: { of?: (dir: string) => LocalCopy } = {};
 /** core/cloud-rpc.ts LocalCopy, as this level may not import it. */
 type LocalCopy = {
-  state: 'stored' | 'unsaved' | 'memory';
+  state: 'stored' | 'pending' | 'unsaved' | 'memory';
   why?: string;
   files?: string[];
   elsewhere?: number;

@@ -6,7 +6,6 @@ import { isGroup } from './core.ts';
 import { MAX_HOLD } from './tsx-freeze.ts';
 import { LABELS } from './labels.ts';
 import type { Compiled, Layer } from './types.ts';
-import type { KeyShape } from './key-shape.ts';
 import { timeFields } from './timeline-rpc.ts';
 
 /** A signed amount of time: seconds (-0.5), frames ("-12f") or beats ("2b"). */
@@ -34,6 +33,14 @@ const KEYS = {
 /** A point { x, y } in pixels. */
 const point = <D extends string>(description: D) =>
   ({ type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } }, description }) as const;
+
+/** Read by the operations that name it, which compare a composition with `base` (othersSince, ops/history.ts). */
+const own = {
+  type: 'array',
+  items: { type: 'string' },
+  maxItems: 50,
+  description: "Commits of the caller's own changes since base (the version each answered): what they changed is no reason to refuse",
+} as const;
 
 export const editFields = {
   composition: timeFields.composition,
@@ -103,6 +110,8 @@ export const timelineEditInputs = {
     required: ['composition', 'elements', 'by'],
     properties: {
       ...editFields,
+      own,
+      ifOrigin: { type: 'string', description: 'Only move elements in the TSX composition with this origin.' },
       by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-); their keyframes go with them' },
       track: { type: 'string', description: 'Track compositions only: the track they go to (its id)' },
       new_track: {
@@ -114,7 +123,7 @@ export const timelineEditInputs = {
       ripple: {
         type: 'boolean',
         description:
-          'Track compositions (TSX), one element moved onto another track: what came after it on the track it leaves, and on the tracks that sync, moves earlier by its length, closing the gap it leaves (the magnetic main track)',
+          'Track compositions (TSX), one element: what came after it on its track, and on the tracks that sync, moves earlier by its length, closing the gap it leaves. Onto another track (the magnetic main track) it lands by along as given; on its own track with insert it is taken out and spliced back in (extract/splice-in): by is where it lands on the track as it was, so landing past its own end it lands its length earlier, and landing inside its own stretch it stays; on its own track without insert it does nothing more',
       },
       row: {
         type: 'string',
@@ -132,6 +141,7 @@ export const timelineEditInputs = {
     required: ['composition', 'elements'],
     properties: {
       ...editFields,
+      cut: { type: 'boolean', description: 'Cut top-level layers. Returns fromVersion for paste_elements and refuses anything that cannot be pasted.' },
       ripple: {
         type: 'boolean',
         description:
@@ -145,6 +155,7 @@ export const timelineEditInputs = {
     properties: {
       composition: timeFields.composition,
       base: editFields.base,
+      own,
       element: { type: 'string', description: 'Element id or name' },
       at: {
         ...timeFields.time,
@@ -217,6 +228,13 @@ export const timelineEditInputs = {
         anyOf: [{ enum: [...LABELS] }, { type: 'null' }],
         description: "A TSX track's label colour on the timeline, one of the eight labels; null: none",
       },
+      volume: {
+        type: 'number',
+        minimum: 0,
+        maximum: 2,
+        description:
+          "A TSX track's fader: what is heard of every sound on it, multiplying each clip's own volume (keyed or not); 1, the default, takes it out; 0 is silent; 2 is +6 dB",
+      },
     },
   },
   freeze_frame: {
@@ -227,6 +245,50 @@ export const timelineEditInputs = {
       element: { type: 'string', description: 'The video element, by id' },
       at: { type: ['number', 'string'], description: 'The frame to hold: a time on the composition clock, seconds or frames ("48f")' },
       duration: { type: 'number', exclusiveMinimum: 0, maximum: MAX_HOLD, description: 'How long it is held, in seconds (default 2)' },
+    },
+  },
+  add_captions: {
+    type: 'object',
+    required: ['composition'],
+    properties: {
+      composition: { type: 'string', description: 'The composition (written in TSX)' },
+      elements: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The clips to caption, by id (default: every sound heard)' },
+      from: { type: 'string', description: 'A track whose clips to caption, by id' },
+      into: { type: 'string', description: 'A track (or group) of captions to make again: its texts are replaced, in the look of its first' },
+      subtitles: {
+        type: 'string',
+        description: 'A subtitle file (.srt, .vtt, .ass, .ssa: media:<id> or its path) whose lines are placed as written, instead of a transcript',
+      },
+      at: {
+        type: 'number',
+        description: "With subtitles and no clips named: the second on the composition's clock its times count from (default 0)",
+      },
+    },
+  },
+  export_captions: {
+    type: 'object',
+    required: ['composition', 'track'],
+    properties: {
+      composition: { type: 'string', description: 'The composition (written in TSX)' },
+      track: { type: 'string', description: 'The captions track, or in a layer composition the group of captions, by id' },
+      format: { type: 'string', enum: ['srt', 'vtt'], description: 'srt (default) or vtt' },
+      out: { type: 'string', description: 'The file to write (default out/<composition>-<track>.<format>)' },
+    },
+  },
+  apply_look: {
+    type: 'object',
+    required: ['composition', 'from'],
+    properties: {
+      composition: { type: 'string', description: 'The composition the source text is in (written in TSX)' },
+      from: { type: 'string', description: 'The text whose look is given' },
+      scope: {
+        type: 'string',
+        enum: ['elements', 'track', 'tracks', 'project'],
+        description: 'elements (named), track (its track or group), tracks (every track of only texts), project (every text; attrs required)',
+      },
+      elements: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'With scope elements: the texts' },
+      attrs: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Only these attributes (required with scope project)' },
+      dry: { type: 'boolean', description: 'Count only, write nothing' },
     },
   },
   separate_audio: {
@@ -256,6 +318,11 @@ export const timelineEditInputs = {
     properties: {
       composition: { ...editFields.composition, description: 'The composition the copies go into' },
       base: editFields.base,
+      fromVersion: {
+        type: 'string',
+        minLength: 1,
+        description: 'Read the source at this history commit (from timeline_rows or delete_elements cut). Use start for rows read before the first edit.',
+      },
       from: { type: 'string', description: 'The composition the elements are in (default: the same one, as a duplicate)' },
       elements: { ...editFields.elements, description: 'Element ids or names to copy (top-level), keeping their times to each other' },
       at: {
@@ -295,6 +362,11 @@ export const timelineEditInputs = {
             kind: { enum: ['text', 'shape', 'adjustment', 'composition'], description: 'A new element of a kind (composition: an empty one, nested)' },
             media: { type: 'string', description: 'A media id of the project: a video, picture or sound' },
             composition: { type: 'string', description: 'A composition of the project to nest' },
+            package: {
+              type: 'string',
+              description:
+                'A shared layer of an imported layer package (TSX compositions): "@scope/name", or "@scope/name/<component>" when it holds several. It plays for its own length with its keyframes (hub_import brings it in first)',
+            },
           },
         },
       },
@@ -331,6 +403,7 @@ export const timelineEditInputs = {
     properties: {
       composition: editFields.composition,
       base: editFields.base,
+      own,
       elements: editFields.elements,
       at: { type: 'number', minimum: 0, description: 'Composition seconds: the moment changed (the playhead)' },
       move: point('Frame pixels to move by'),
@@ -362,6 +435,26 @@ export const timelineEditInputs = {
         required: ['w', 'h'],
         properties: { w: { type: 'number' }, h: { type: 'number' } },
         description: 'With anchor, for an element that sizes itself (a text): its size as drawn, whose centre its anchor is now',
+      },
+      each: {
+        type: 'object',
+        additionalProperties: {
+          type: 'object',
+          properties: {
+            move: point('Frame pixels to move by'),
+            scale: { type: 'number', exclusiveMinimum: 0 },
+            stretch: {
+              type: 'object',
+              properties: { x: { type: 'number', exclusiveMinimum: 0 }, y: { type: 'number', exclusiveMinimum: 0 } },
+              additionalProperties: false,
+            },
+            rotate: { type: 'number' },
+            pivot: point('Frame pixels its scale, stretch and rotate go around'),
+          },
+          additionalProperties: false,
+        },
+        description:
+          "By element: its own move, scale, stretch (a TSX composition's), rotate and pivot, in place of the shared ones, as the Studio's fit to frame sizes each picked element by its own size; not with anchor, shift or rotate by x, y and z",
       },
       shift: {
         type: 'object',
@@ -408,6 +501,17 @@ export const timelineEditInputs = {
         description:
           'A time inside the gap to close, on the composition\'s clock (seconds, "80f" or "4b"); left out: every gap on the track, from the start of the composition to its last clip',
       },
+    },
+  },
+  insert_gap: {
+    type: 'object',
+    required: ['composition', 'at', 'length'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      at: { ...timeFields.time, description: 'Where the gap opens, on the composition\'s clock (seconds, "80f" or "4b")' },
+      length: { ...timeFields.time, description: 'How long the gap is (seconds, "30f" or "2b"), at least a frame' },
+      track: { type: 'string', description: 'The track (id) it opens on, with every track that syncs; left out: the bottom track' },
     },
   },
   delete_track: {
@@ -498,9 +602,6 @@ export type TimedElement = {
 export type RowClip = {
   /** A track composition's clip: how many of its values have keyframes, and how many there are (its keyframe chip). */
   keys?: LayerSwitches['keys'];
-  /** A track composition's clip: its keyframes as the small diamonds along its foot (core/key-shape.ts keyMarks), in
-   * seconds from its start. */
-  marks?: { t: number; shape: KeyShape }[];
   /** A track composition in TSX: the clip's element as its layer row would carry it (TimelineRow.tsx), for the
    * keyframe rows it opens under its track. */
   tsx?: TimelineRow['tsx'];
@@ -574,6 +675,8 @@ export type TimelineRow = {
   muted?: boolean;
   locked?: boolean;
   sync?: boolean;
+  /** A TSX track's fader (1 when not written): what is heard of every sound on it. */
+  volume?: number;
   /** A layer composition's row: its element's kind, switches and colour. */
   layer?: { type: string } & LayerSwitches;
   /** A TSX composition's row: its path of ids from the composition (what element_params takes), its tag, its
@@ -615,7 +718,8 @@ export type ClipStillsResult = {
   height: number;
   /** its key frames' times, seconds from its first frame (with no stills asked) */
   keys?: number[];
-  /** its frame rate when every frame is a key frame (with no stills asked) */
+  lastFrame?: number;
+  /** its frame rate when every frame is a key frame. Use keys when present for variable timing. */
   intra?: number;
   /** the stills there are of those asked, each a WebP under out/strips/: a time not among them is asked again later */
   stills: { t: number; file: string }[];
@@ -631,6 +735,23 @@ export type TimelineEditResults = {
   ungroup_elements: { elements: string[] };
   set_group: { group: string };
   freeze_frame: { element: string; start?: number; end?: number; later: string | null };
+  add_captions: {
+    tracks: { track: string; lines: number }[];
+    start?: number;
+    untranscribed?: string[];
+    /** with subtitles: the format read (srt, vtt, ass) */
+    format?: string;
+    /** with subtitles: what of the file was not carried over (an ASS file's look, inline italic or bold, lines skipped) */
+    left_out?: string[];
+  };
+  apply_look: {
+    texts: number;
+    changed: number;
+    compositions: { composition: string; texts: number; changed: number }[];
+    locked?: { composition: string; element: string }[];
+    dry?: true;
+  };
+  export_captions: { out: string; lines: number; skipped?: number };
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
@@ -640,8 +761,9 @@ export type TimelineEditResults = {
   move_track: { tracks: string[] };
   delete_track: { tracks: string[]; removed: string[] };
   close_gaps: { moved: TimedElement[] };
+  insert_gap: { moved: TimedElement[] };
   split_element: { elements: TimedElement[]; added: string };
-  delete_elements: { elements: string[]; moved?: TimedElement[] };
+  delete_elements: { elements: string[]; fromVersion?: string; moved?: TimedElement[] };
   move_elements: { elements: TimedElement[]; tracks?: string[]; removed?: string[]; moved?: TimedElement[] };
   move_keyframes: { keys: number };
   paste_keyframes: { keys: number };

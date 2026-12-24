@@ -12,11 +12,13 @@ import { bakedFile, serveBaked } from './serve-baked.ts';
 import { dataUrl, inlineMedia, mediaPaths } from './inline.ts';
 import { inlineCode } from './stage.ts';
 import fs, { written } from './node/fs.ts';
-import { ensureProject, unloadedProjects } from './store.ts';
+import { storePreviewFrame } from './preview-frame.ts';
+import { ensureProject, flush, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
 import { stageDocAt } from '../../ops/review.ts';
 import { sendFile } from '../../ops/stage-server.ts';
+import { tellsStudio } from '../../ops/told-files.ts';
 import { PROJECT_FILES } from './pages-host.ts';
 import { downloadEvents, type Download } from '../../ops/download.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../../ops/presence.ts';
@@ -88,6 +90,8 @@ class Res extends EventEmitter {
     this.flushHead();
     this.writableEnded = this.writableFinished = true;
     this.sink.end();
+    // Reads can refresh the signed-in profile. Queue incidental Home writes in request order too.
+    void flush(false);
     this.emit('finish');
     this.emit('close');
     return this;
@@ -134,7 +138,8 @@ export function server(o: { registry: typeof Registry; projectDir: string; conte
 function projectServer(o: { ctx: () => Context; registry: typeof Registry; projectDir: string }) {
   let handler: ReturnType<typeof createHandler> | null = null;
   const live = new Set<Res>();
-  // live updates, as the desktop server's fs.watch sends them: a project JSON file changed, or an agent pointed the
+  let jobs: unknown;
+  // live updates, as the desktop server's fs.watch sends them: a project file changed, or an agent pointed the
   // Studio at something (out/show.json)
   let timer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Set<string>();
@@ -151,7 +156,7 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       return;
     }
     if (isPresenceFile(f)) return readFiles(o.projectDir);
-    if (f.startsWith('out') || !(f.endsWith('.json') || f.startsWith('components/'))) return;
+    if (!tellsStudio(f)) return;
     pending.add(f);
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -288,12 +293,33 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       res.write('retry: 1000\n\n');
       res.write(`data: ${JSON.stringify({ presence: participants(o.projectDir) })}\n\n`);
       live.add(res);
+      // how far a transcription has got: a tab's jobs tell it on the same stream as a server's (server/http.ts)
+      jobs ??= o.ctx().renderer.on('job', (job: unknown) => live.forEach((r) => r.write(`data: ${JSON.stringify({ job })}\n\n`)));
       return;
     }
     // a frame the engine preview baked (ops/engine-baked.ts), read from storage; its PUT and the stamp its key takes
     // are the handler's (server/http.ts)
+    if (w.method === 'PUT' && w.headers['x-moga-frame'] === 'confirm') {
+      const match = /^\/baked\/(engine|pages)\/([0-9a-f]{32}\.rgba\.z)$/.exec(w.url);
+      if (!match || !w.body) {
+        res.writeHead(400, {});
+        res.end();
+        return;
+      }
+      const data = new Uint8Array(w.body);
+      void ready(o.projectDir)
+        .then(() => storePreviewFrame(o.projectDir, match[1] as 'engine' | 'pages', match[2]!, data, closed))
+        .catch(() => false)
+        .then((ok) => {
+          if (!closed.aborted) {
+            res.writeHead(ok ? 204 : 507, { 'cache-control': 'no-store' });
+            res.end();
+          }
+        });
+      return;
+    }
     const baked = bakedFile(u, w.method, o.projectDir);
-    if (baked) return serveBaked(baked, res);
+    if (baked) return serveBaked(baked, res, w.method === 'HEAD');
     if (u.pathname === '/footage') {
       // a video layer's still for one frame, decoded here (media.ts)
       const src = (u.searchParams.get('src') ?? '').replace(/^\//, '');

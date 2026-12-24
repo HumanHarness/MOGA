@@ -7,14 +7,14 @@ import { signal, Storage, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Switch } from '../ui/switch';
-import { base, rpc } from '../api';
+import { base, localStatus, rpc } from '../api';
 import type { RpcInput, RpcName, RpcResults } from '../../core/operation-rpc.ts';
 import type { CloudSyncStatus, LiveState } from '../../core/cloud-rpc.ts';
 import { info, launching, tell, tellError } from '../store';
-import { here, onScope, scopedComputed, type Win } from '../scope';
+import { here, onScope, scopes, scoped, scopedComputed, type Win } from '../scope';
 import { account } from './account';
 import { when } from './history';
-import { cancelHeld } from './held-value';
+import { cancelHeld } from './held-stage';
 
 type Status = CloudSyncStatus;
 type Live = LiveState;
@@ -67,14 +67,45 @@ export const cloudStatusNow = () => {
   if (again) again();
   else void load();
 };
+localStatus.refresh = (at) => {
+  for (const w of scopes()) if (!w.closed && base.of(w)() === at) w.run(cloudStatusNow);
+};
+const latest = new WeakMap<Win, object>();
 const load = (w = here()) => {
+  const request = {};
+  latest.set(w, request);
   // an answer about the project that was in front: kept only if it still is
   const id = w.run(() => info()?.id);
   return rpc('cloud_sync_status', {}, w).then(
-    (s) => w.run(() => info()?.id === id && status.set(s)),
+    (s) => w.run(() => latest.get(w) === request && info()?.id === id && (status.set(s), heard(w, s))),
     () => {},
   );
 };
+
+/** How long a change of this copy's waits on the room before the rail says so (ms). Each edit waits a moment (sent,
+ * then answered) and a drag sends one after another, so 待上传 → 待确认 → 已同步 would flicker on every edit. Until
+ * then the rail says only its plain name (cloud-panel.tsx word), never 已同步; the status itself (the panel,
+ * sync_state, formal/sync/Status.tla) says the waiting at once. */
+export const WAIT_SAY_MS = 1500;
+const waitLasted = scoped(false);
+const waitTimers = new WeakMap<Win, ReturnType<typeof setTimeout>>();
+/** Whether this window's status has said a change waits (pending or unconfirmed) for WAIT_SAY_MS without a break. */
+export const waitSaid = () => waitLasted();
+/** Times how long the status has said a change waits: from the first status that says so, across what it waits on
+ * (pending, then unconfirmed), until one says nothing waits or there is none. */
+function heard(w: Win, s: Status | null) {
+  const l = s?.liveSync;
+  const waits = !!l && l.state !== 'off' && !!(l.pending?.length || l.unconfirmed?.length);
+  if (waits && waitTimers.has(w)) return;
+  clearTimeout(waitTimers.get(w));
+  waitTimers.delete(w);
+  w.run(() => waitLasted.set(false));
+  if (waits)
+    waitTimers.set(
+      w,
+      setTimeout(() => !w.closed && w.run(() => waitLasted.set(true)), WAIT_SAY_MS),
+    );
+}
 
 /** The room's kept values (sync.md#offline) this device already told of, by cloud project and id, with when: the room keeps them 30 days
  * and says them on every join, and a notice said once is not said again at each launch. Kept on this device only. */
@@ -95,10 +126,21 @@ const seeOver = (ids: string[]) => {
   void Storage.setItem(SEEN_KEY, JSON.stringify(overSeen));
 };
 
+/** What the Studio says of undos the room skipped (LiveSyncStatus.undoSkipped): how many, or the one by its file and,
+ * in a composition, the element (the last id of its path). */
+export function undoSkippedLine(skips: { file: string; at?: string }[]): string {
+  const [u] = skips;
+  if (skips.length !== 1 || !u) return tr('cloud.live_undo_skipped', { n: skips.length });
+  const element = u.at && u.file.endsWith('.tsx') ? u.at.split('/').at(-1) : undefined;
+  return element ? tr('cloud.live_undo_skipped_at', { file: u.file, element }) : tr('cloud.live_undo_skipped_file', { file: u.file });
+}
+
 /** Asks again what the project's last sync did; a new conflict says so once, with what the person can do. */
 onScope((s) => {
   let told = '';
   let dropped = 0;
+  /** the skipped undos said in this window, by cloud project, revision and place */
+  const undone = new Set<string>();
   let gone = '';
   let over = 0;
   let reader = false;
@@ -114,7 +156,7 @@ onScope((s) => {
     if (s.closed) return;
     const id = s.run(() => info()?.id);
     if (asked && asked.id === id && Date.now() - asked.at < asked.wait) return void (timer = setTimeout(look, SOON));
-    if (asked && asked.id !== id) s.run(() => status.set(null));
+    if (asked && asked.id !== id) s.run(() => (status.set(null), heard(s, null)));
     ask();
   };
   const ask = () => {
@@ -123,7 +165,7 @@ onScope((s) => {
     // not on the start screen, nor before it is known whether it shows (null): it asks about the project. Until then
     // it says nothing of the cloud (what it said was another project's)
     if (s.run(() => launching() !== false)) {
-      s.run(() => status() && status.set(null));
+      s.run(() => status() && (status.set(null), heard(s, null)));
       asked = null;
       return void (timer = setTimeout(look, SOON));
     }
@@ -133,7 +175,8 @@ onScope((s) => {
         const l = status()?.liveSync;
         // sooner while live sync moves a file, up or down, so its percentage moves
         const moving = l && l.state !== 'off' && (l.uploading || Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length);
-        if (asked) asked.wait = status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY;
+        if (asked)
+          asked.wait = status()?.local?.state === 'pending' || status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY;
         clearTimeout(timer);
         timer = setTimeout(look, SOON);
         // this copy became a reader (past the plan's limit, the organization unpaid): a value held now is let go, not
@@ -156,6 +199,11 @@ onScope((s) => {
         const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
         if (n > dropped) tell(tr('cloud.live_dropped', { n: n - dropped }));
         dropped = n;
+        // undos the room skipped since another device had changed those values since: said once each, apart from the
+        // edits above (nothing was lost: the values they meant to bring back are versions in the history)
+        const skips = (l && l.state !== 'off' ? (l.undoSkipped ?? []) : []).filter((u) => !undone.has(`${status()?.project}|${u.rev}|${u.file}|${u.at}`));
+        for (const u of skips) undone.add(`${status()?.project}|${u.rev}|${u.file}|${u.at}`);
+        if (skips.length) tell(undoSkippedLine(skips));
         // values overwritten on reconnect, one way or the other: said once, with a way to put them back (what it puts
         // back is what it counts: live_sync_restore with no id); not again on a later launch for values told already
         const o = l && l.state !== 'off' ? l.over : undefined;
@@ -213,13 +261,17 @@ export const openTheirs = () =>
 /** This computer's version, saved over the other one (which stays in the cloud's history). */
 export const keepMine = () => act('cloud_save', { force: true }, () => tr('cloud.sync_kept'));
 
+/** The files named in a line: the first three, then … when there are more (the line says how many). */
+export const named = (files: string[]) => files.slice(0, 3).join(', ') + (files.length > 3 ? ', …' : '');
+
 export function lastLine(s: Status): string {
   const l = s.last;
   // only in this browser tab, not saved to the browser: said before anything about the cloud
   const tab = localLine(s);
   if (tab) return tab;
   if (!s.signedIn) return tr('cloud.sync_signed_out');
-  if (s.liveSync.state === 'error') return tr('cloud.sync_error', { error: s.liveSync.error ?? '' });
+  if (s.liveSync.state === 'error')
+    return tr('cloud.sync_error', { error: s.liveSync.code ? errorWords({ code: s.liveSync.code, args: {} }) : (s.liveSync.error ?? '') });
   if (s.liveSync.state !== 'off' && s.liveSync.full) return tr('cloud.live_full', { file: s.liveSync.full });
   if (s.liveSync.state !== 'off' && s.liveSync.held?.length) {
     const held = s.liveSync.held;
@@ -230,6 +282,10 @@ export function lastLine(s: Status): string {
   }
   // saved here, not in the cloud yet: what offline edits wait for
   if (s.liveSync.state === 'offline') return tr('cloud.local_waiting');
+  if (s.liveSync.state !== 'off' && s.liveSync.unconfirmed?.length)
+    return tr('cloud.unconfirmed_body', { n: s.liveSync.unconfirmed.length, files: named(s.liveSync.unconfirmed) });
+  if (s.liveSync.state !== 'off' && s.liveSync.pending?.length)
+    return tr('cloud.pending_body', { n: s.liveSync.pending.length, files: named(s.liveSync.pending) });
   if (s.liveSync.state !== 'off') return tr('cloud.live_on');
   if (!l) return s.project ? tr('cloud.sync_never') : tr('cloud.sync_not_yet');
   if (l.state === 'conflict') return tr('cloud.sync_conflict');

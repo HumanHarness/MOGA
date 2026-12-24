@@ -67,6 +67,13 @@ const EXPECT = {
   DeafSend: 'Kept violated',
   // ...and an edit whose every event was dropped waited for good (nothing else heard, nothing sent)
   DeafLate: 'temporal violated',
+  // #2042: the room's fence for a copy's id passes its own numbers (another process as the same copy, a kept record
+  // behind): the room answers a change at or below it ("ignored") and a hello's answer says it, so the copy numbers
+  // past it and sends again at once; every rule holds, and no copy waits on the watchdog (NoWait)
+  Twin: 'pass',
+  TwinShared: 'Kept or Knows violated',
+  // before: the room answered nothing, and the copy waited ANSWER_MS (a minute) for the watchdog
+  TwinSilent: 'NoWait violated',
 };
 
 // ops/history.ts after delivery. The room's wire protocol is checked separately above.
@@ -96,6 +103,8 @@ const COLLECTIONS = {
   Collections: 'pass',
   WholeThread: 'Kept violated', // First replies overwrite each other on a note with no thread.
   WholeTags: 'Kept violated', // A tag change writes back an older set of tags.
+  WholeNames: 'Kept violated', // Two devices each make a library folder: the later list replaces the other's.
+  WholeTable: 'Kept violated', // Two devices each bring in the project's first file: one loses its id.
   WholeLocale: 'Kept violated', // Both copies created the same locale file with different keys.
   StaleCollection: 'Agree violated', // The room publishes the sender's original value after merging.
 };
@@ -128,6 +137,7 @@ const LONG_AWAY = {
   LongAwayForgot: 'NoReplay violated', // Before: a forgotten copy heard 0 applied and sent a landed change again.
   LongAwayGuess: 'NoReplay violated', // Sending it again when the room's value is the agreed one: a write set it back.
   LongAwayLost: 'NoReplay violated', // Before: after a lost forgot answer the room kept 0 applied, and said so again.
+  LongAwayGone: 'NoSilentLoss violated', // Before: a change on its way to what was deleted meanwhile was gone unsaid.
   LongAwayWitness: 'NoAside violated', // Reachability: the room forgot the copy and it kept its change aside.
 };
 
@@ -144,11 +154,69 @@ const CRASH_WRITE = {
   CrashTempNoSync: 'WholeFile violated', // Before: the body was flushed only at the commit, so a power cut after the rename left it empty.
 };
 
+// #2051. What a copy says of its own changes: never synced unless the room has everything and said so.
+const STATUS = {
+  Status: 'pass', // The code: unconfirmed and pending are said before synced.
+  StatusBefore: 'Honest violated', // Before: the rail said synced whenever the link was live with no media moving.
+  StatusRestartBefore: 'Honest violated', // Before: after a restart nothing measured counted as written, so an edit made before it was not said.
+  StatusReadBefore: 'Honest violated', // Before: a send cleared every write seen up to it, so an edit between its read and the send was not said.
+};
+
+// #2042. A member let go of an organization while their copy is open, then added back: the copy turned away says hello
+// again, and a change on its way when it was turned away stays unsure, so it lands once.
+const REJOIN = {
+  Rejoin: 'pass', // The code: a refused copy asks again (backoff, 重新连接), its change on its way kept unsure.
+  RejoinBefore: 'temporal violated', // Before: nothing moved the link out of error; only a restart reconnected.
+  RejoinForget: 'NoReplay violated', // Before: the refusal forgot the change on its way, sent again over a later edit.
+  RejoinWitness: 'NoUnsureRefused violated', // Reachability: turned away holding a change the room had applied.
+};
+
 const models = [
+  {
+    module: 'Upgrade',
+    expect: {
+      Upgrade: 'pass',
+      UpgradeSockets: 'Safe violated',
+      UpgradeLog: 'Safe violated',
+      UpgradeLegacy: 'Safe violated',
+      UpgradeSeat: 'Free violated',
+      UpgradeOverwrite: 'Safe violated',
+    },
+  },
+  {
+    module: 'StreamFetch',
+    expect: {
+      StreamFetch: 'pass',
+      StreamUnlink: 'Atomic violated',
+      StreamDirect: 'Atomic violated',
+      StreamUnchecked: 'Verified violated',
+      StreamLate: 'Stopped violated',
+      StreamLeak: 'Released violated',
+      StreamDuplicate: 'Once violated',
+    },
+  },
   { module: 'Room', expect: EXPECT },
+  { module: 'Session', expect: { Session: 'pass', SessionRetry: 'Legal violated', SessionLeak: 'Takeover violated' } },
   { module: 'LongAway', expect: LONG_AWAY },
+  { module: 'Status', expect: STATUS },
+  { module: 'Rejoin', expect: REJOIN },
   { module: 'MultiFile', expect: MULTI_FILE },
   { module: 'CrashWrite', expect: CRASH_WRITE },
+  {
+    module: 'Ownership',
+    expect: {
+      Ownership: 'pass',
+      OwnershipClock: 'NoStaleWrite violated',
+      OwnershipOutside: 'NoStaleWrite violated',
+      OwnershipSilent: 'Review violated',
+      OwnershipTruncate: 'NoStaleWrite violated',
+      OwnershipIgnore: 'NoStaleWrite violated',
+      OwnershipAside: 'Personal violated',
+    },
+  },
+  { module: 'Fence', expect: { Fence: 'pass', FenceClock: 'Safe violated', FenceMemory: 'Review violated' } },
+  { module: 'Wake', expect: { Wake: 'pass', WakeBefore: 'Own violated', WakeReplay: 'Own violated', WakeDrop: 'Kept violated' } },
+  { module: 'Busy', expect: { Busy: 'pass', BusyEnglish: 'Actionable violated', BusyStorm: 'Manual violated' } },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },
   { module: 'Collections', expect: COLLECTIONS },

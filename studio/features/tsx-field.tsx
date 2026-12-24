@@ -25,6 +25,7 @@ import { ColorValue } from '../ui/color';
 import { ReferenceField } from './tsx-reference';
 import { attributeOffset } from '../../core/tool-bindings.ts';
 import { numberPrecision } from '../../core/number-precision.ts';
+import { errorWords } from './error-words';
 /** A number's held value: written as the number, or as a keyframe at the playhead when it has keyframes. */
 export function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Value, offset: number): TsxValueAt {
   const keys = v.kind === 'keys' ? v.stops : null;
@@ -32,12 +33,10 @@ export function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Val
     ...at,
     read: (src) => {
       const now = src === undefined ? undefined : valueOf(src);
-      return now?.kind === 'number' ? now.n : now?.kind === 'keys' && now.numeric ? valueAt(now.stops, Math.max(0, untracked(playhead) - offset)) : undefined;
+      return now?.kind === 'number' ? now.n : now?.kind === 'keys' && now.numeric ? valueAt(now.stops, untracked(playhead) - offset) : undefined;
     },
     source: (n) =>
-      sourceOf(
-        keys ? { kind: 'keys', stops: keyAt(keys, Math.max(0, untracked(playhead) - offset), n as number), numeric: true } : { kind: 'number', n: n as number },
-      ),
+      sourceOf(keys ? { kind: 'keys', stops: keyAt(keys, untracked(playhead) - offset, n as number), numeric: true } : { kind: 'number', n: n as number }),
   };
 }
 const colorAt = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>): TsxValueAt => ({
@@ -81,7 +80,7 @@ const cstChoices = (name: string, now: string) =>
   withCurrent([...choices[name]!, ...(name === 'cstTarget' ? targetSpaces() : inputSpaces()).map((n) => CONFIG_SPACE + n)], now);
 
 export function Field(props: {
-  engineValue: (node: string, name: string) => unknown;
+  engineValue: (name: string) => unknown;
   param?: Param;
   control: () => ReturnType<typeof propertyControl>;
   v: Value;
@@ -98,7 +97,7 @@ export function Field(props: {
     const focus = () => {
       if (props.param && filtered() !== props.param.name) focusParam(props.param.name);
     };
-    const local = () => Math.max(0, playhead() - offset);
+    const local = () => playhead() - offset;
     const held = numberAt(props.at, v, offset);
     const keys = v.kind === 'keys' ? v.stops : null;
     const precision = () => numberPrecision(name, props.control().declared?.step);
@@ -132,6 +131,7 @@ export function Field(props: {
           max={props.control().declared?.max ?? 1e6}
           step={precision().step}
           decimals={precision().decimals}
+          fits={props.control().slider ?? undefined}
           onChange={(n) => {
             focus();
             holdTsx(held, n);
@@ -201,7 +201,7 @@ export function Field(props: {
   // text, and anything that is no kind of its own (an expression, keyframes of text): edited as written, with what the
   // engine works it out to at the playhead beside it
   const worked = () => {
-    const e = v.kind === 'text' ? null : props.engineValue(props.at.node, name);
+    const e = v.kind === 'text' ? null : props.engineValue(name);
     return e === null || e === undefined ? '' : `= ${typeof e === 'number' ? +e.toFixed(2) : String(e)}`;
   };
   return (
@@ -242,7 +242,7 @@ function SpeedField(props: { at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>; v:
         await w.run(refresh);
         return true;
       } catch (e) {
-        w.run(() => tell(String((e as Error)?.message ?? e)));
+        w.run(() => tell(errorWords(e)));
         return false;
       }
     },

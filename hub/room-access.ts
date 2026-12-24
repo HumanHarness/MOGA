@@ -1,6 +1,8 @@
 // A connection may stay open longer than a person's membership (DP17). Check both directions,
 // including a passive copy that only ever hears the other members.
 import type { FromRoom, ProjectSupport } from '../core/sync-patch.ts';
+import { ACCESS_ENDED, COPY_BUSY } from '../ops/sync-kinds.ts';
+export { ACCESS_ENDED };
 import type { SharePart } from '../ops/package-format.ts';
 import type { Env, Who } from './base.ts';
 import type { MetaCore } from './room-meta.ts';
@@ -39,6 +41,8 @@ export type Attachment = ProjectSupport & {
   copy?: string | null;
   /** the process its hello named (a chat ask's lease ends with the process that took it: room-asks.ts) */
   proc?: string;
+  /** Older Workers truncated longer ids to 64 characters. */
+  fullProc?: true;
   keys?: boolean;
   /** reads birth stamps (BORN); a copy from before gets none */ born?: boolean;
   view?: Viewer;
@@ -95,9 +99,7 @@ export class RoomAccess {
     }
   }
   private withdraw(ws: Socket, a: Attachment, retry: boolean) {
-    const message: FromRoom = retry
-      ? { t: 'error', error: 'the room could not verify membership', code: 'retry' }
-      : { t: 'error', error: 'this project is not yours' };
+    const message: FromRoom = retry ? { t: 'error', error: 'the room could not verify membership', code: 'retry' } : ACCESS_ENDED;
     ws.serializeAttachment({ ...a, who: null, departed: true });
     try {
       ws.send(JSON.stringify(message));
@@ -118,4 +120,24 @@ export class RoomAccess {
     this.withdraw(ws, a, admitted === null);
     return false;
   }
+}
+
+// The same proc can reconnect before its old socket closes. A different
+// process could mistake the first one's applied (by, seq) for its own.
+// Check before joining, taking a seat or fencing the current process.
+export function sameSender(a: Attachment, b: Attachment) {
+  return !!a.proc && a.proc === b.proc && (a.proc.length < 64 || (a.proc.length === 64 && a.fullProc && b.fullProc));
+}
+
+export function competingSender(ws: Socket, a: Attachment, copy: unknown, sockets: Attachment[]) {
+  if (!a.who || typeof copy !== 'string') return false;
+  const busy = sockets.some((x) => {
+    // Without two process ids even a reconnect must wait for the old
+    // socket to leave. Two legacy senders could otherwise share a seq.
+    return !sameSender(a, x) && x.id !== a.id && !x.departed && x.who?.id === a.who?.id && x.copy === copy;
+  });
+  if (!busy) return false;
+  ws.serializeAttachment({ ...a, who: null, copy: null });
+  ws.send(JSON.stringify(COPY_BUSY satisfies FromRoom));
+  return true;
 }

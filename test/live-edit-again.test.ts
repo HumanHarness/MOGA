@@ -8,7 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { LOOK_MS } from '../ops/live-stamps.ts';
-import { F, memoryRoom, project, settle, write } from './live-room.ts';
+import { F, memoryRoom, project, settle, write, virtualClock, wait } from './live-room.ts';
+
+virtualClock();
 
 const start = { meta: { title: 'Launch' }, scenes: [{ id: 's1', layers: [{ id: 'a', props: { x: 0 } }] }] };
 const x = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, F), 'utf8')).scenes[0].layers[0].props.x as number;
@@ -60,7 +62,7 @@ test("an edit made again while the first is on its way is sent, though another c
   h.hold = false;
   for (const t of h.held.splice(0)) h.inner!.send(t);
   // longer than the copy's own look at its stamps (live-stamps.ts LOOK_MS): no look finds it, the file is unchanged
-  await new Promise((r) => setTimeout(r, LOOK_MS + 500));
+  await wait(LOOK_MS + 500);
   assert.equal(x(two.dir), 2, 'the second copy keeps its later edit');
   assert.equal(x(one.dir), 2, 'and it reaches the other copy');
   one.stop();
@@ -80,8 +82,51 @@ test('a change the room never had, across a dropped socket, is sent again though
   h.held.splice(0);
   h.hold = false;
   room.drop(); // the held change never reaches the room; the copy says hello again
-  await new Promise((r) => setTimeout(r, LOOK_MS + 500));
+  await wait(LOOK_MS + 500);
   assert.equal(x(one.dir), x(two.dir), 'the copies agree');
   one.stop();
   two.stop();
+});
+
+// #2051, formal/sync/Status.tla Read, Send. A change is read under the project's lock, then kept (live-keep.ts) and its
+// media uploaded before it goes; an edit to its file meanwhile is not on the wire. Once the room answers the older
+// value, the file still differs from the room's, so it is pending: never synced, even while nothing sends it yet.
+test('a file written again after its change was read and before it was sent stays pending once the room answers', async (t) => {
+  const room = memoryRoom();
+  let gate: (() => void) | undefined;
+  let slow = false;
+  const held = new Set<string>();
+  const dir = project({ 'moga.json': { name: 'P' }, [F]: start });
+  const sync = new LiveSync(dir, 'room-0011', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    // the change kept before it goes takes a while (a slow disk)
+    keep: (c) => (slow && c.unsure ? new Promise<void>((r) => (gate = r)) : Promise.resolve()),
+    // a running turn holds the file after the second edit, so nothing sends it again for now
+    holds: (f) => held.has(f),
+  });
+  sync.start();
+  t.after(() => sync.stop());
+  await settle();
+  assert.equal(sync.status().state, 'live');
+  slow = true;
+  write(sync, F, at(1)); // read, numbered, waiting to be kept
+  await settle();
+  assert.ok(gate, 'the change waits to be kept');
+  assert.deepEqual(sync.status().pending, [F], 'not sent yet');
+  write(sync, F, at(2)); // written again before the first goes
+  held.add(F);
+  await settle();
+  slow = false;
+  gate!();
+  await settle();
+  const s = sync.status();
+  assert.equal(s.unconfirmed, undefined, 'the room answered the first');
+  assert.equal(x(dir), 2);
+  assert.deepEqual(s.pending, [F], 'the second edit is still here only');
+  held.clear();
+  sync.poke();
+  await settle();
+  assert.equal(sync.status().pending, undefined, 'sent once nothing holds it');
 });

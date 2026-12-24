@@ -149,6 +149,20 @@ then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick.
   the node is deleted. One mechanism with the frame and the timeline, never a panel of its own.
   Enforced by: `studio/features/node-pick.ts` (the TSX pick followed into the selection), `add_note`'s `node`,
   `core/tsx-world.ts` `node`; `test/feedback-targets.test.ts`, `studio/test/graph-node-note.test.tsx`.
+- **Only this step** (_added 2026-12-19_, VeReach). A node's toolbar also has 只看这一步: the preview shows its layer
+  up to that node and leaves every other layer out, two holds at once (the layer alone, and it only up to the step).
+  The look holds while the graph shows that layer, whatever node of it is picked or let go with Esc, and lets go by
+  itself once the graph turns to another layer, is hidden or closed, or another file comes in front: the graph is
+  where a look is made, and one kept out of its sight would leave the preview missing layers with no reason on screen.
+  While it holds, the graph's header and the preview's header name it (只看 title › shadow), the preview's chip saying
+  on hover what it holds back, each with × to see the whole picture again; the boxes its picture does not use are
+  dimmed, and the button on the node looked at turns it off. A layer soloed by hand is the person's own choice and
+  gets no such chip. A node before Draw is drawn alone; Draw or an effect is what Output shows, with the effects after it left out. Nothing is written: the step is held over the
+  file as written, as a held control mapping is, and a value tuned meanwhile keeps it. Particles have no picture of
+  their own and are not shown alone.
+  Enforced by: `core/node-edits.ts` `lookAt` and `lookShown`, `ops/engine-preview.ts` `lookOnly` (`$look`),
+  `studio/features/held-mapping.ts` `lookingAt`, `studio/features/graph-look.tsx`; `test/node-edits.test.ts`,
+  `test/engine-tune.test.ts`, `studio/test/graph-node-look.test.tsx`.
 - **Where it sits** (_changed 2026-12-16_, #1653). Picked on the frame, it sits under the picked box (over it when there
   is no room below), never where the pointer let go, so it never covers a handle; it follows the box as the stage draws
   it, and hides while the box is moved, scaled or turned, coming back when the hand lets go. Picked anywhere else (the
@@ -209,13 +223,12 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
   groups holding them), each with its icon; a row picks it. Hide (H) is offered for any element picked on the frame,
   the timeline's tracks or not, so a veil can be hidden and clicked through.
 
-- **A circled part is an edge with nothing inside** (Vain, 2026-12-17, #1800): the marquee, the lasso, the region
-  they leave and a part circled on a picture's tab are a solid 2 pt edge in the annotation red (`core/labels.ts`
-  `ANNOTATION`), the same in every scheme and mode, and an agent sees the same red box on the note's frame. A person
-  circles a part to talk about how it looks, and a tint over it would change the very colours being judged; red reads
-  as "look here" on any frame, where the theme colour means "picked" and can vanish on a dark or blue frame. Any other
-  outline over a picture (the crop box, the library's drag box) is an edge alone too, in the theme colour. Layer boxes
-  keep the theme colour.
+- **Preview selection uses the theme colour** (#2314). A moving marquee briefly tints its area and outlines
+  the elements it touches. On release, the picked elements keep their transform box, with a handle above it for
+  rotation. The region stays available to quote. An empty region, a region being annotated or covering a stretch,
+  and a part circled on a picture keep a thin edge without a tint so the person can judge the colours. The lasso uses the same edge.
+  The screenshot kept with a note and the frame shown to an agent still use the red annotation edge
+  (`core/labels.ts` `ANNOTATION`, #1800).
 
 The Alt-click cycle is gone. Pointing at a row of 选择图层 does not yet outline it on the frame: the desktop's own menu
 reports no highlighted row (an NSH feature to ask for upstream).
@@ -286,6 +299,25 @@ more on demand); later turns get only what changed since the agent's last turn, 
 Enforced by: `ops/tsx-where.ts`, `agent/tsx-pointed.ts`, `agent/composition-index.ts` (`indexFor`), the conversation's
 `seen` index in `agent/chat.ts`. `test/note-where.test.ts`, `test/chat.test.ts`; measured with
 `scripts/agent-pointed-ab.ts` and `scripts/agent-context-ab.ts` (issue #1749).
+
+<a id="agent-nodes"></a>
+
+A note or a quote about a node of a layer's graph names the node beside the layer (`nodes="title/title-shadow"`), and
+the layer's cited block says which of its lines write it (`nodes="title-shadow (line 25)"`), so the agent edits that
+node and not the layer around it (_added 2026-12-19_, VeReach). Nodes picked together in the graph go into one note
+or quote. A graph is not on the clock, so a node pick has no time of its own: its note or quote is at the playhead
+wherever it is then, or over the stretch I and O (or the words' ends) give it, and the node stays picked through them. Over a stretch, the keyframes of those nodes inside it follow the layer's block, in the layer's time
+(`<keys node="title-shadow" value="opacity" at="1.5"/>`), since a node's values change over time as a layer's do. A
+picked layer's own nodes are in its lines already and are not listed again among the others on screen.
+
+<a id="agent-words-complete"></a>
+
+Whatever a person can point at reaches the agent: every field `add_note`, a quote or an @-mention takes is either said
+in the words the agent reads, brief and in full, or named with what carries it instead, and the chips show the same
+words on hover (prompt_preview). A field added without either fails the check (_added 2026-12-19_, VeReach).
+
+Enforced by: `nodePaths` and `nodesAttr` in `core/feedback-targets.ts`, `tsxPointed` in `agent/tsx-pointed.ts`,
+`quoteSelection` in `studio/features/feedback.ts`; `test/pointing-words.test.ts`, `test/chat-tsx.test.ts`.
 
 ## 12. Every piece of feedback belongs to one composition, on that composition's own clock
 
@@ -391,6 +423,9 @@ which say who works rather than what the person does here.
 - Above it, a field takes a note with nothing picked: about what the tab shows at the playhead, naming what it is about
   by @, a skill by / and a look by a reference picture, as the selection toolbar's words do
   ([below](#note-skill)). It waits in the batch like any note.
+- A note still kept is reworded from the batch: its pencil puts its words back in that field, which says so over them
+  and saves them in place (`edit_held_note`, the person's alone: no agent has seen the note). A note handed or deleted
+  from the batch leaves the field empty again; a handed note keeps its words and is followed up instead.
 - The header's controls look and act as the preview header's: small icon buttons, standard while off and tonal while on
   or open; the agent mode is a menu under its button, each choice with a line on what it means.
 - The rail's figure counts what waits for the person: open feedback, fixes waiting for their look among it.
@@ -401,14 +436,16 @@ which say who works rather than what the person does here.
 working with it mostly talks) or with an agent outside MOGA over MCP or the CLI (批注 alone, its batch handed to the
 agent waiting in `wait_feedback`). The first run asks, and the header's menu changes it at any time. It is the person's
 own way of working, so it is kept per person and per project, never in the project: two people on one cloud project
-each keep theirs, and every piece of feedback still says who handed it and to which agent.
+each keep theirs, and every piece of feedback still says who handed it and to which agent. The first time an agent outside MOGA
+waits in `wait_feedback` while the person works with the built-in agent, the panel asks once on this device whether to
+show 批注 alone (`moga.mcp-switch-asked`); it never switches without asking.
 
 The panel keeps the conversation's id (`chat`), so layouts, the rail's order and what a person took off the rail carry
 over. 批注's own place in a saved layout goes, as any retired panel's does; nothing else of the old panel is read
 (1.0 keeps compatibility only in the project and user-data migration).
 
 Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `Detail` in `studio/features/feedback-panel.tsx` (a piece as a thread), `NoteActions` in `studio/features/note-detail.tsx`, `studio/features/hub-view.ts` (the side
-last turned to; quoting into the composer brings the conversation forward), `agentMode` and `hubShown` in
+last turned to; quoting into the composer brings the conversation forward), `agentMode`, `hubShown` and `switchAsked` in
 `studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, `RETIRED` in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
 Each person's choice is kept on the device for now; following it across their devices waits for account settings.
 

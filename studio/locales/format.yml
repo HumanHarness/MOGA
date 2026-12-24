@@ -1,6 +1,26 @@
 # The Studio's words for format, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
+format.layers:
+  en: 'Layer composition'
+  zh: '图层合成'
+  zh-Hant: '圖層合成'
+  ja: 'レイヤーコンポジション'
+  ko: '레이어 컴포지션'
+  es: 'Composición de capas'
+  de: 'Ebenenkomposition'
+  fr: 'Composition en calques'
+  pt: 'Composição de camadas'
+format.tracks:
+  en: 'Track composition'
+  zh: '轨道合成'
+  zh-Hant: '軌道合成'
+  ja: 'トラックコンポジション'
+  ko: '트랙 컴포지션'
+  es: 'Composición de pistas'
+  de: 'Spurkomposition'
+  fr: 'Composition en pistes'
+  pt: 'Composição de faixas'
 format.changed:
   en: '%{name} is now %{size} · %{fps} fps'
   zh: '%{name} 现在是 %{size} · %{fps} fps'

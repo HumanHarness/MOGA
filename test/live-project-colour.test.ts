@@ -11,7 +11,9 @@ import { registry } from '../ops/registry.ts';
 import { adopt, LiveSync, type Agreed, type MediaMover } from '../ops/live-sync.ts';
 import { projectWorking } from '../ops/project-working.ts';
 import { syncedBytes, syncKind } from '../ops/sync-kinds.ts';
-import { memoryRoom, project, settle } from './live-room.ts';
+import { memoryRoom, project, settle, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const FIXTURE = path.resolve(import.meta.dirname, '../engine/fixture/ocio/mini-v1');
 const COPY = 'media/colour/mini-v1';
@@ -37,7 +39,7 @@ function setup(t: TestContext) {
     upload: async (abs, _rel, f) => {
       data.set(f.sha256, fs.readFileSync(abs));
     },
-    fetch: async (_rel, f) => data.get(f.sha256)!,
+    fetch: async (_rel, f, into) => (fs.writeFileSync(into, data.get(f.sha256)!), 'fetched'),
   });
   const join = async (dir: string, o: { lazy?: boolean; agreed?: Agreed } = {}) => {
     let latest: Agreed;

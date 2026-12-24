@@ -25,7 +25,7 @@ import { openTeamFlow } from './team-flow';
 import { bytes, mine } from './cloud';
 import { loadRenders, readyCount } from './cloud-renders';
 import { pickFolder } from './folder';
-import { folderName, homeQuery, homeView, indexed, ownSpace, type HomeView } from './home-nav';
+import { folderName, chooseHome, homeQuery, homeView, indexed, ownSpace, type HomeView } from './home-nav';
 import { launchNote } from './launch-menus';
 
 /** The logo's tile at the sidebar's top: the launch glides onto it (splash.tsx). */
@@ -36,8 +36,8 @@ function Place(props: { view: HomeView; icon: IconName; label: string; count?: n
   const on = () => homeView() === props.view;
   return (
     <Press
-      ref={spot(props.testID, () => () => homeView.set(props.view))}
-      onPress={() => homeView.set(props.view)}
+      ref={spot(props.testID, () => () => chooseHome(props.view))}
+      onPress={() => chooseHome(props.view)}
       selected={on()}
       accessibilityLabel={props.label}
       class="group h-9 flex-row items-center gap-(--space-3) rounded-(--radius-full) px-(--space-4) hover:bg-surface-container-high selected:bg-secondary-container"
@@ -80,7 +80,7 @@ async function addFolder() {
   if (!dir) return;
   try {
     indexed.set(await rpc('index_folder', { dir }));
-    homeView.set(`folder:${indexed().find((f) => f === dir || f.endsWith(dir.replace(/[\\/]+$/, ''))) ?? dir}`);
+    chooseHome(`folder:${indexed().find((f) => f === dir || f.endsWith(dir.replace(/[\\/]+$/, ''))) ?? dir}`);
   } catch (e) {
     launchNote.set({ text: (e as Error).message, error: true });
   }

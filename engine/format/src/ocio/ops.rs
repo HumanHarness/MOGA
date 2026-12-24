@@ -8,6 +8,7 @@
 //! under the BSD-3-Clause licence (<https://github.com/AcademySoftwareFoundation/OpenColorIO/blob/main/LICENSE>),
 //! credited in the Studio's licences (scripts/studio-licenses.ts).
 
+use super::aces2::output::Output;
 use super::config::Fixed;
 use super::fixed::{Curve, GamutComp13, Surround};
 use super::{Error, ErrorCode};
@@ -20,6 +21,7 @@ pub(crate) enum Op {
     Matrix {
         m: [[f32; 3]; 3],
         offset: [f32; 3],
+        fused: bool,
     },
     /// `ExponentTransform`: a power per channel; what happens below 0 is `negative`.
     Power {
@@ -62,6 +64,8 @@ pub(crate) enum Op {
     GamutComp13(GamutComp13),
     /// BT.2100's surround: RGB gained by its luminance to a power.
     Surround(Surround),
+    /// The ACES 2.0 display rendering, with its tables.
+    Aces2Output(Arc<Output>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -405,6 +409,7 @@ impl Op {
         Op::Matrix {
             m: m.map(|r| r.map(|v| v as f32)),
             offset: offset.map(|v| v as f32),
+            fused: false,
         }
     }
 
@@ -626,8 +631,8 @@ impl Op {
     }
 
     /// A built-in transform's curve or fixed function.
-    pub(crate) fn fixed(function: Fixed, inverse: bool) -> Op {
-        match function {
+    pub(crate) fn fixed(function: Fixed, inverse: bool) -> Result<Op, Error> {
+        Ok(match function {
             Fixed::Curve(curve) => Op::Curve {
                 curve,
                 inverse,
@@ -635,17 +640,31 @@ impl Op {
             },
             Fixed::GamutComp13(params) => Op::GamutComp13(GamutComp13::new(params, inverse)),
             Fixed::Surround(gamma) => Op::Surround(Surround::new(gamma, inverse)),
-        }
+            Fixed::Aces2Output(params) => {
+                Op::Aces2Output(Arc::new(Output::new(params, inverse).ok_or_else(|| {
+                    unsupported(
+                        "an ACES 2.0 output transform",
+                        "has limiting primaries with no inverse matrix",
+                    )
+                })?))
+            }
+        })
     }
 
     /// The op applied to one colour (red, green, blue; alpha is never touched).
     #[inline]
     pub(crate) fn apply(&self, p: &mut [f32; 3]) {
         match self {
-            Op::Matrix { m, offset } => {
+            Op::Matrix { m, offset, fused } => {
                 let v = *p;
                 for i in 0..3 {
-                    p[i] = m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2] + offset[i];
+                    let [r, g, b] = m[i];
+                    let dot = if *fused {
+                        b.mul_add(v[2], g.mul_add(v[1], r * v[0]))
+                    } else {
+                        r * v[0] + g * v[1] + b * v[2]
+                    };
+                    p[i] = dot + offset[i];
                 }
             }
             Op::Power { exponent, negative } => {
@@ -778,6 +797,7 @@ impl Op {
             }
             Op::GamutComp13(g) => g.apply(p),
             Op::Surround(s) => s.apply(p),
+            Op::Aces2Output(o) => o.apply(p),
         }
     }
 }
@@ -866,6 +886,7 @@ pub(crate) mod kind {
     pub const CURVE: f32 = 10.0;
     pub const GAMUT_COMP_13: f32 = 11.0;
     pub const SURROUND: f32 = 12.0;
+    pub const ACES2_OUTPUT: f32 = 13.0;
 }
 
 impl Op {
@@ -879,7 +900,7 @@ impl Op {
             out.extend(body);
         };
         match self {
-            Op::Matrix { m, offset } => op(
+            Op::Matrix { m, offset, .. } => op(
                 kind::MATRIX,
                 0.0,
                 0.0,
@@ -1013,7 +1034,12 @@ impl Op {
                 kind::GAMUT_COMP_13,
                 g.inverse as u8 as f32,
                 g.power,
-                vec![v3(g.threshold), v3(g.scale)],
+                vec![
+                    v3(g.threshold),
+                    v3(g.scale),
+                    v3(g.limit_offset),
+                    v3(g.limit_tail),
+                ],
             ),
             Op::Surround(s) => op(
                 kind::SURROUND,
@@ -1021,6 +1047,7 @@ impl Op {
                 s.exponent,
                 vec![[s.min_luminance, 0.0, 0.0, 0.0]],
             ),
+            Op::Aces2Output(o) => op(kind::ACES2_OUTPUT, o.inverse as u8 as f32, 0.0, o.encode()),
         }
     }
 }

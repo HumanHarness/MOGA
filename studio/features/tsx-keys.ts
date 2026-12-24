@@ -5,10 +5,12 @@
 // is worked out here on its keyframe list, into the source write_tsx_nodes writes, or refused with why: nothing is
 // silently left out. Pure.
 import { visibleTransform } from '../../core/layer-depth.ts';
-import { TRANSFORM } from './tsx-layers.ts';
+import { attributes } from '../../core/tsx-properties.ts';
+export { attributes };
 import { windowOf } from '../../core/tsx-time.ts';
 import { attributeOffset } from '../../core/tool-bindings.ts';
-import { layerLogAttrs, layerCstAttrs, instanceAttrs, trackKind, isDiscrete, keyable, resting } from '../../core/tsx-inputs.ts';
+import { trackKind, isDiscrete, keyable, lensPx, resting } from '../../core/tsx-inputs.ts';
+import { checkKeyStops, keyClockOffset, keyDomain, resolveKeyAt } from '../../core/keyframe-domain.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { keysOf, SLIDER_RANGES } from '../../core/params.ts';
@@ -16,7 +18,7 @@ import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { SoundEffectKind } from '../../core/sound-effect.ts';
 import type { NodeAt, Param, Params } from '../param-data.ts';
 import type { PropertyField } from './preview-layout.ts';
-import { sourceOf, valueOf, type Stop, type Value } from '../../core/tsx-values.ts';
+import { sourceOf, textSource, valueOf, type Stop, type Value } from '../../core/tsx-values.ts';
 
 /** The layers of a file, wherever they are in it. */
 export function layersOf(els: TsxEl[]): TsxEl[] {
@@ -31,16 +33,6 @@ function rootNumber(tree: TsxTree, attr: string, or: number): number {
 
 // Include the layer when siblings reuse a node id.
 export const nameOf = (at: NodeAt) => ('layer' in at ? at.layer + '/' + at.node : at.element) + '/' + at.attr;
-export function attributes(n: TsxEl, tree?: TsxTree) {
-  const attrs = { ...n.attrs, ...layerLogAttrs(n), ...layerCstAttrs(n), ...instanceAttrs(n, tree) };
-  if (n.tag === 'Layer') for (const key of TRANSFORM) attrs[key] ??= key === 'scale' || key === 'opacity' ? '{1}' : '{0}';
-  // a clip's speed is always there to change, 1 where it does not write one, and at another speed whether its sound
-  // keeps its pitch (docs/decisions/media.md#speed)
-  if ((n.tag === 'Video' || n.tag === 'Audio') && n.attrs.time === undefined) attrs.speed ??= '{1}';
-  if ((n.tag === 'Video' || n.tag === 'Audio') && (n.attrs.time !== undefined || attrs.speed !== '{1}')) attrs.pitch ??= '"keep"';
-  return attrs;
-}
-
 /** A slider's step for a span: a power of ten about a hundredth of it, so a few hundred stops cover it. */
 const stepOf = (span: number) => 10 ** Math.floor(Math.log10(span / 100));
 
@@ -132,14 +124,18 @@ export function tsxParams(
     rows.set(l, '');
     for (const n of l.children) rows.set(n, l.id);
   }
-  for (const [n, layer] of rows)
+  for (const [n, layer] of rows) {
+    const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id);
     for (const [attr, src] of Object.entries(includeResting ? attributes(n, tree) : n.attrs)) {
       if (!visibleTransform(tree, n, attr)) continue;
       const v = valueOf(src);
       const type = trackKind(tree, n, attr, src);
       if (!type || (!includeResting && v.kind !== 'keys')) continue;
-      const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id);
-      const node: NodeAt = layer ? { layer, node: n.id, attr, ...(offset ? { offset } : {}) } : { element: n.id, node: n.id, attr, offset };
+      const stopOffset = keyClockOffset(n.tag, attr, offset);
+      const domainTag = keyDomain(n.tag, attr).kind !== 'clock' ? { tag: n.tag } : {};
+      const node: NodeAt = layer
+        ? { layer, node: n.id, attr, ...domainTag, ...(stopOffset ? { offset: stopOffset } : {}) }
+        : { element: n.id, node: n.id, attr, ...domainTag, offset: stopOffset };
       const stops = v.kind === 'keys' ? v.stops : [];
       if (bound.get(n)?.has(attr)) continue;
       params.push({
@@ -147,16 +143,17 @@ export function tsxParams(
         prop: attr,
         label: [layer, n.id, named(n.tag, attr)].filter(Boolean).join(' · '),
         type,
-        value: resting(v)!,
+        value: n.tag === 'Camera' && attr === 'lens' && v.kind === 'text' ? lensPx(src, rootNumber(tree, 'width', 1920)) : resting(v)!,
         keyable: keyable(n.tag, attr),
         stops: stops.map((s, i) => ({
-          t: s.at + offset,
+          t: s.at + stopOffset,
           v: s.value,
           ...(isDiscrete(type) && !(n.tag === 'Path' && attr === 'd') ? { ease: 'hold' } : s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}),
         })),
         node,
       });
     }
+  }
   if (effects) params.push(...effectParams(tree, rows.keys(), effects, includeResting, named));
   return {
     element: path,
@@ -209,6 +206,7 @@ export function effectParams(
           type: 'options' in look ? 'choice' : 'number',
           value: resting(v)!,
           ...look,
+          keyable: look.keyable && v.kind !== 'source' && v.kind !== 'ref',
           stops: stops.map((s, i) => ({ t: s.at + offset, v: s.value, ...(s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}) })),
           node,
         });
@@ -245,13 +243,32 @@ export type KeyAsk = {
   fit?: unknown;
 };
 
-/** Why a change to a node value's keyframes is not made (preview.tsx_key_refused.<why>). */
-export type KeyRefusal = 'not_keyed' | 'no_key' | 'taken' | 'eased_split' | 'bad_value' | 'bad_ease' | 'no_fit';
+/** Why a change to a node value's keyframes is not made (preview.tsx_key_refused.<why>, or error.key_life_range). */
+export type KeyRefusal = 'not_keyed' | 'no_key' | 'taken' | 'eased_split' | 'bad_value' | 'bad_ease' | 'no_fit' | 'life_range';
 
 const frame = (t: number, fps: number) => Math.round(t * fps);
-const onFrame = (t: number, fps: number) => frame(t, fps) / fps;
+const onFrame = (t: number, fps: number) => frame(t, fps) / fps + 0;
+const localAt = (t: number, offset: number, fps: number) =>
+  Math.abs(offset * fps - Math.round(offset * fps)) < 1e-6 ? onFrame(t - offset, fps) : +(t - offset).toFixed(6) + 0;
 const isEase = (e: unknown): e is Stop['ease'] =>
   typeof e === 'string' || (Array.isArray(e) && e.length === 4 && e.every((n) => typeof n === 'number' && Number.isFinite(n)));
+
+// Sound effects can get their resting value from the effect table alone.
+export function editParamKeys(x: Param, src: string | undefined, ask: KeyAsk, fps: number): ReturnType<typeof keyEdit> {
+  if (!x.keyable) return { refused: 'not_keyed' };
+  if (ask.ease && ask.ease !== 'hold' && isDiscrete(x.type)) return { refused: 'bad_ease' };
+  const offset = x.node?.offset ?? 0;
+  const domain = x.node?.tag ? { tag: x.node.tag, attr: x.node.attr } : undefined;
+  const v = src === undefined ? undefined : valueOf(src);
+  if (src !== undefined && v?.kind === 'keys') return keyEdit(src, ask, fps, offset, domain);
+  if (v?.kind === 'source' || v?.kind === 'ref' || ask.t === undefined) return { refused: 'not_keyed' };
+  const value = ask.value;
+  if (typeof value !== 'string' && typeof value !== 'boolean' && !(typeof value === 'number' && Number.isFinite(value))) return { refused: 'bad_value' };
+  const local = domain && !keyDomain(domain.tag, domain.attr).shiftsWithClock ? ask.t : localAt(onFrame(ask.t, fps), offset, fps);
+  const resolved = resolveKeyAt(domain?.tag, domain?.attr ?? x.prop, local, fps);
+  if (!resolved.ok) return { refused: resolved.refusal.code === 'key/life_range' ? 'life_range' : 'no_key' };
+  return { src: sourceOf({ kind: 'keys', numeric: typeof value === 'number', stops: [{ at: resolved.at, value }] }) };
+}
 
 /** One change of a value's keyframes (`src`, its source) on a whole frame at `fps`: the source to write, or why not.
  * - a value at t: the keyframe there takes it, or one is made there (a number in a list of numbers, a text in one of
@@ -264,19 +281,24 @@ const isEase = (e: unknown): e is Stop['ease'] =>
  *   keyframe after has no ease), where the value is the straight line's; on an eased stretch it is refused, not
  *   approximated;
  * - fit is not offered for a node value yet, and is refused. */
-export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0): { src: string } | { refused: KeyRefusal } {
+export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0, domain?: { tag?: string; attr: string }): { src: string } | { refused: KeyRefusal } {
   const v = valueOf(src);
   if (v.kind !== 'keys') return { refused: 'not_keyed' };
-  if (offset && (ask.to ?? ask.t ?? offset) < offset) return { refused: 'no_key' };
+  const bounded = !!domain && keyDomain(domain.tag, domain.attr).range !== null;
   const stops = v.stops.map((s) => ({ ...s, at: s.at + offset })).sort((a, b) => a.at - b.at);
-  const at = (t: number) => stops.findIndex((s) => frame(s.at, fps) === frame(t, fps));
-  const out = (next: Stop[]) => ({
-    src: sourceOf({
-      kind: 'keys',
-      stops: offset ? next.map((s) => ({ ...s, at: s.at - offset })) : next,
-      numeric: next.every((s) => typeof s.value === 'number'),
-    }),
-  });
+  const at = (t: number) => stops.findIndex((s) => (bounded ? Math.abs(s.at - t) < 1e-6 : frame(s.at, fps) === frame(t, fps)));
+  const out = (next: Stop[]): { src: string } | { refused: KeyRefusal } => {
+    const localStops = offset ? next.map((s) => ({ ...s, at: localAt(s.at, offset, fps) })) : next;
+    const bad = domain ? checkKeyStops(domain.tag, domain.attr, localStops) : null;
+    if (bad) return { refused: bad.code === 'key/life_range' ? 'life_range' : 'no_key' };
+    return {
+      src: sourceOf({
+        kind: 'keys',
+        stops: localStops,
+        numeric: next.every((s) => typeof s.value === 'number'),
+      }),
+    };
+  };
   if (ask.fit !== undefined) return { refused: 'no_fit' };
   if (ask.ts && ask.ease !== undefined) {
     if (!isEase(ask.ease)) return { refused: 'bad_ease' };
@@ -312,7 +334,7 @@ export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0): { sr
           ? sourceOf({ kind: 'number', n: last })
           : typeof last === 'boolean'
             ? sourceOf({ kind: 'switch', on: last })
-            : JSON.stringify(last),
+            : textSource(last),
     };
   }
   if (ask.to !== undefined) {
@@ -320,7 +342,7 @@ export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0): { sr
     const j = at(ask.to);
     if (j === i) return { src };
     if (j >= 0) return { refused: 'taken' };
-    return out(stops.map((s, k) => (k === i ? { ...s, at: onFrame(ask.to!, fps) } : s)).sort((x, y) => x.at - y.at));
+    return out(stops.map((s, k) => (k === i ? { ...s, at: bounded ? ask.to! : onFrame(ask.to!, fps) } : s)).sort((x, y) => x.at - y.at));
   }
   if (ask.ease !== undefined) {
     if (i < 0) return { refused: 'no_key' };
@@ -332,7 +354,7 @@ export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0): { sr
     if (v.numeric ? typeof value !== 'number' || !Number.isFinite(value) : typeof value !== typeof stops[0]?.value) return { refused: 'bad_value' };
     // narrowed above: a number in a list of numbers, a text in one of texts
     if (i >= 0) return out(stops.map((s, k) => (k === i ? { ...s, value: value as Stop['value'] } : s)));
-    return out([...stops, { at: onFrame(ask.t, fps), value: value as Stop['value'] }].sort((x, y) => x.at - y.at));
+    return out([...stops, { at: bounded ? ask.t : onFrame(ask.t, fps), value: value as Stop['value'] }].sort((x, y) => x.at - y.at));
   }
   return { refused: 'no_key' };
 }

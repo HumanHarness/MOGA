@@ -24,6 +24,7 @@ import {
 } from '../../core/text-animator.ts';
 import { isTsxPath } from '../../core/tsx-tree.ts';
 import { TO_OUTLINE, TO_UNITS, type TextConversion } from '../../core/text-convert.ts';
+import { editOrigin } from './tsx-open';
 import { op } from '../api';
 import { here, scoped } from '../scope';
 import { playhead, refresh, tell } from '../store';
@@ -33,7 +34,7 @@ import { MiddleText } from '../ui/middle-text';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { NumberField } from '../ui/scrub';
 import { Picker } from '../ui/select';
-import { heldField } from './held-timing';
+import { heldField } from './held-stage';
 import { errorWords } from './error-words';
 
 /** The engine's stagger when a split text writes none (format.rs: one frame at 30 fps). */
@@ -91,7 +92,9 @@ export function unitsWriter(element: string, composition: () => string, w = here
   return (sets) => {
     const c = untracked(composition);
     const path = isTsxPath(c) ? c : `compositions/${c}.tsx`;
-    return op('set_tsx_attrs', { path, sets: sets.map((s) => ({ element, ...s })) }, w).then(
+    const ifOrigin = editOrigin(path, w);
+    if (!ifOrigin) return Promise.resolve(false);
+    return op('set_tsx_attrs', { path, ifOrigin, sets: sets.map((s) => ({ element, ...s })) }, w).then(
       async () => {
         await w.run(refresh);
         return true;
@@ -112,9 +115,11 @@ export function unitsConverter(element: string, composition: () => string, w = h
   return (to) => {
     const c = untracked(composition);
     const path = isTsxPath(c) ? c : `compositions/${c}.tsx`;
-    return op('convert_text', { path, element, to }, w).then(
+    const ifOrigin = editOrigin(path, w);
+    if (!ifOrigin) return Promise.resolve(false);
+    return op('convert_text', { path, ifOrigin, element, to }, w).then(
       () => w.run(refresh),
-      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+      (e: unknown) => w.run(() => tell(errorWords(e))),
     );
   };
 }

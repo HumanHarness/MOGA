@@ -10,8 +10,8 @@
 // it pays for; its quota is its seats' storage, pooled, unless MOGA sets another.
 //
 // Lifecycle (org-life.ts, docs/decisions/hub.md#lifecycle): a new organization is pending, usable by nobody, until its
-// owner pays for its seats (at least 1, theirs), by a subscription that renews or a period paid once; unpaid for
-// PENDING_DAYS it is deleted. What it may do in each state is org-life.ts's allowed(state, role, act). A person owns
+// owner pays for its seats (at least 1, theirs), by a subscription that renews or a period paid once; unpaid it
+// stays until its owner deletes it, and counts no more after PENDING_DAYS. What it may do in each state is org-life.ts's allowed(state, role, act). A person owns
 // at most MAX_OWNED organizations, at most MAX_PENDING of them unpaid; their own plan or trial never pays for one.
 //
 //   GET    /v1/me/orgs                                   the organizations you belong to                  (signed in)
@@ -29,38 +29,28 @@
 //   DELETE /v1/orgs/<id>/invitations/<invitation>        take an invitation back                          (admin)
 //   PUT    /v1/orgs/<id>/members/<user> { role }         admin or member; owner hands the organization on  (admin; owner)
 //   DELETE /v1/orgs/<id>/members/<user>                  remove someone, or leave (yourself)              (admin; anyone)
+//   POST   /v1/admin/orgs { owner, name, seats?, plan?, until? }
+//                                                        MOGA gives someone (email or user id) an organization
+//                                                        that works at once, unpaid, until then or for good  (MOGA)
 //   PUT    /v1/admin/orgs/<id> { seats?, quota? }        MOGA changes an organization's seats or quota     (MOGA)
+//   GET    /v1/admin/orgs/<id>/ending                    memberships removals have not ended at WorkOS     (MOGA)
+//   POST   /v1/admin/orgs/<id>/ending { membership, act } retry one now, or clear it (kept out)       (MOGA)
 import { profileOf } from './people.ts';
-import { fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
-import { billingRoute, cancelOrder, openOrgCheckout, type OrgBuy } from './billing-pay.ts';
+import { emailKey, fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
+import { renews } from './org-pay.ts';
+import { billingRoute, cancelOrg, openOrgCheckout, paymentHeld, type OrgBuy } from './billing-pay.ts';
 import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
+import type { Ending } from './space-orgs.ts';
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
-import { orgQuota, planOf, planRoute } from './plans.ts';
-import { endMemberships, memberLeft, refreshOrgs, workos, workosEvents, workosGone, workosList, workosPages, WorkosError } from './workos.ts';
-import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, orgStateOf, type OrgAct } from './org-life.ts';
+import { ORG_PLANS, orgPlanFault, orgQuota, planOf, planRoute, type OrgPlanName } from './plans.ts';
+import { beginOrg, finishOrg, identifyOrg } from './org-recovery.ts';
+import { deleteOrg } from './org-delete.ts';
+import { endMemberships, memberLeft, refreshOrgs, workos, workosEvents, workosList, pendingInvitations, type Invitation, WorkosError } from './workos.ts';
+import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, moveOrg, orgStateOf, type OrgAct } from './org-life.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
 export { orgQuota, planOf };
-
-type Invitation = { id: string; email: string; state: string; expires_at?: string; created_at?: string };
-
-/** The longest an invitation stays open: WorkOS's expires_in_days is 1 to 30 (default 7), and a day more for clocks. */
-const OPEN_DAYS = 31;
-
-/** An organization's open invitations, and whether they are all of them. WorkOS lists every invitation the
- * organization ever sent (accepted, expired and taken back too) and filters them by no state, so the list only grows.
- * It lists newest first by created_at, so once a page reaches one sent longer ago than an invitation stays open, none
- * after it can be open and the read stops; otherwise past workosPages's pages the newest are read and the rest left
- * (docs/decisions/hub.md#org-records). */
-async function pendingInvitations(env: Env, org: string): Promise<{ list: Invitation[]; whole: boolean }> {
-  const before = Date.now() - OPEN_DAYS * 86_400_000;
-  // newest first asked for, not left to WorkOS's default: the early stop below holds only in that order
-  const r = await workosPages<Invitation>(env, `/user_management/invitations?organization_id=${encodeURIComponent(org)}&order=desc`, (page) =>
-    page.some((i) => !!i.created_at && Date.parse(i.created_at) < before),
-  );
-  return { list: r.data.filter((i) => i.state === 'pending'), whole: r.whole };
-}
 
 /** An organization as its members see it: profile, members (with the names they show on the Hub), invitations, use. */
 async function view(env: Env, id: string, u: URL) {
@@ -81,7 +71,10 @@ async function view(env: Env, id: string, u: URL) {
   }
   const { list: invitations, whole } = await pendingInvitations(env, id);
   const state = orgStateOf(o);
-  const sub = o.sub ?? null;
+  // while MOGA gives it, what its owner once paid by says nothing of it, unless it may still charge them
+  const sub = o.gift && !renews(o.sub) ? null : (o.sub ?? null);
+  const at = now();
+  const scheduled = sub?.nextSeats ? [sub.nextSeats] : sub?.periods?.filter((p) => p.since > at).map(({ since, seats }) => ({ since, seats }));
   return {
     id,
     name: o.name,
@@ -90,8 +83,18 @@ async function view(env: Env, id: string, u: URL) {
     seats: o.seats,
     plan: o.plan ?? null,
     billing: sub
-      ? { pay: sub.pay, interval: sub.pay === 'subscription' ? sub.interval : null, seats: sub.seats, status: sub.status, period_end: sub.periodEnd }
+      ? {
+          pay: sub.pay,
+          interval: sub.pay === 'subscription' ? sub.interval : null,
+          seats: sub.seats,
+          status: sub.status,
+          period_end: sub.periodEnd,
+          // paid for another way only once this one is over (billing-pay.ts openOrgCheckout)
+          ...(state === 'suspended' && renews(sub) ? { earlier: sub.stopping ? 'canceling' : 'may_charge' } : {}),
+          ...(scheduled?.length ? { scheduled } : {}),
+        }
       : null,
+    ...(o.gift ? { gift: o.gift } : {}),
     ...(state === 'pending' ? { expires: new Date(Date.parse(o.created) + PENDING_DAYS * 86_400_000).toISOString() } : {}),
     ...(state === 'past_due' && sub?.periodEnd ? { suspends: new Date(Date.parse(sub.periodEnd) + GRACE_DAYS * 86_400_000).toISOString() } : {}),
     // the open invitations read: all of them unless invitations_complete is false
@@ -115,7 +118,7 @@ async function mayOwnAnother(env: Env, who: Who): Promise<string | null> {
     const v = await orgAsk(env, id, { op: 'org' });
     if (!v.org || v.org.owner !== who.id) continue;
     const state = orgStateOf(v.org);
-    if (state === 'deleted' || expired(v.org)) continue;
+    if (state === 'deleted' || (expired(v.org) && !(await paymentSeen(env, id)))) continue;
     owned++;
     if (state === 'pending') unpaid++;
   }
@@ -124,21 +127,97 @@ async function mayOwnAnother(env: Env, who: Who): Promise<string | null> {
   return null;
 }
 
+/** A new organization, pending, with `owner` its owner and only member: at WorkOS, in its space and in theirs. */
+async function make(env: Env, owner: string, name: string, held?: () => Promise<boolean>) {
+  const external_id = await beginOrg(env);
+  const org = await workos<{ id: string }>(env, '/organizations', { method: 'POST', body: JSON.stringify({ name, external_id }) });
+  await identifyOrg(env, external_id, org.id);
+  // Discard only this call's new organization, before publishing a Hub profile.
+  const discard = () => workos(env, '/organizations/' + encodeURIComponent(org.id), { method: 'DELETE' });
+  const lost = async () => {
+    await discard();
+    return fail(409, 'organization gift claim expired');
+  };
+  if (held && !(await held())) return lost();
+  const m = await workos<{ id: string }>(env, '/user_management/organization_memberships', {
+    method: 'POST',
+    body: JSON.stringify({ user_id: owner, organization_id: org.id }),
+  }).catch(async (error: unknown) => {
+    // No Hub profile yet, so the pending-organization sweep cannot find this one.
+    await discard();
+    throw error;
+  });
+  if (held && !(await held())) return lost();
+  const profile: OrgProfile = { name, owner, seats: 0, quota: null, plan: null, created: now(), state: 'pending', sub: null };
+  const saved = await orgAsk(env, org.id, { op: 'org', expected: null, change: profile, firstMembership: m.id });
+  if (saved.ok !== true || !saved.org) return fail(409, 'organization creation expired');
+  // A lost acknowledgement here is safe: recovery will find the profile.
+  await finishOrg(env, external_id).catch(() => undefined);
+  await orgAsk(env, owner, { op: 'orgs', add: { org: org.id, role: 'owner', membership: m.id } });
+  return { org, profile };
+}
+
+/** The id of someone who has signed in to this Hub, by id or by the email they sign in with. */
+async function personOf(env: Env, owner: string): Promise<string | null> {
+  let id = owner;
+  if (owner.includes('@')) {
+    const found = await workos<{ data?: { id: string; email?: string }[] }>(env, `/user_management/users?email=${encodeURIComponent(owner)}`);
+    id = found.data?.find((x) => x.email?.toLowerCase() === owner.toLowerCase())?.id ?? '';
+  }
+  return /^user_[A-Za-z0-9_]+$/.test(id) && (await profileOf(env, id)) ? id : null;
+}
+
+/** MOGA gives someone an organization (docs/decisions/hub.md#org-gift): made with them its owner and working at once,
+ * with no payment, until `until` or for good. Opened last, so one that fails part way is an unpaid organization like
+ * any other. MOGA decides this one, so how many they own already does not refuse it; one of the
+ * same name does, since that is a second try of a gift that went through. */
+async function give(env: Env, who: Who, req: Request, u: URL): Promise<Response> {
+  const b = (await req.json().catch(() => ({}))) as { owner?: string; name?: string; seats?: number; plan?: string; until?: string | null };
+  const name = typeof b?.name === 'string' ? b.name.trim() : '';
+  if (!name || name.length > 80) return fail(400, 'an organization is named in 1 to 80 characters');
+  const plan = b.plan ?? 'team';
+  const bad = orgPlanFault({ plan, until: b.until });
+  if (bad) return fail(400, bad);
+  const least = ORG_PLANS[plan as OrgPlanName].minSeats;
+  const seats = b.seats === undefined ? least : b.seats;
+  if (!Number.isInteger(seats) || seats < least || seats > 1000) return fail(400, `seats is a whole number from ${least} to 1000`);
+  if (typeof b.owner !== 'string') return fail(400, 'owner is an email or user id');
+  const owner = await personOf(env, b.owner.trim());
+  if (!owner) return fail(404, 'nobody with that email or id has signed in to this Hub: ask them to sign in to MOGA once, then give it');
+  const claim = { name, token: crypto.randomUUID() };
+  if (!(await orgAsk(env, owner, { op: 'orgs', giftClaim: claim })).ok) return fail(409, 'already giving them an organization of that name');
+  try {
+    for (const [id, role] of Object.entries(await refreshOrgs(env, owner))) {
+      if (role !== 'owner') continue;
+      const o = (await orgAsk(env, id, { op: 'org' })).org;
+      if (o && o.name === name && orgStateOf(o) !== 'deleted' && (!expired(o) || (await paymentSeen(env, id))))
+        return fail(409, `they already own an organization named ${name} (${id}): set its plan and seats instead (hub_plan)`);
+    }
+    const held = async () => (await orgAsk(env, owner, { op: 'orgs', giftClaim: { ...claim, check: true } })).ok === true;
+    const made = await make(env, owner, name, held);
+    if (made instanceof Response) return made;
+    // Once published, a later claimant sees the pending organization. Never delete it on an uncertain write.
+    if (!(await held())) return fail(409, 'organization gift claim expired');
+    const { org, profile } = made;
+    const gift = { until: b.until ? new Date(b.until).toISOString() : null };
+    const opened = await orgAsk(env, org.id, { op: 'org', expected: profile, change: { plan, seats, gift, state: moveOrg('pending', 'active') } });
+    if (opened.ok !== true) return fail(409, 'organization changed while giving it');
+    await audit(env, who, 'org_give', org.id, { name, owner, plan, seats, until: gift.until });
+    return json(await view(env, org.id, u), 201, 'no-store');
+  } finally {
+    await orgAsk(env, owner, { op: 'orgs', giftClaim: { ...claim, release: true } });
+  }
+}
+
 async function create(env: Env, who: Who, req: Request, u: URL): Promise<Response> {
   const b = (await req.json().catch(() => ({}))) as { name?: string } & OrgBuy;
   const name = String(b.name ?? '').trim();
   if (!name || name.length > 80) return fail(400, 'an organization is named in 1 to 80 characters');
   const limit = await mayOwnAnother(env, who);
   if (limit) return fail(409, limit);
-  const org = await workos<{ id: string }>(env, '/organizations', { method: 'POST', body: JSON.stringify({ name }) });
-  const m = await workos<{ id: string }>(env, '/user_management/organization_memberships', {
-    method: 'POST',
-    body: JSON.stringify({ user_id: who.id, organization_id: org.id }),
-  });
-  const profile: OrgProfile = { name, owner: who.id, seats: 0, quota: null, plan: null, created: now(), state: 'pending', sub: null };
-  await orgAsk(env, org.id, { op: 'org', set: profile });
-  await orgAsk(env, org.id, { op: 'member', user: who.id, role: 'owner', membership: m.id, add: true });
-  await orgAsk(env, who.id, { op: 'orgs', add: { org: org.id, role: 'owner', membership: m.id } });
+  const made = await make(env, who.id, name);
+  if (made instanceof Response) return made;
+  const { org, profile } = made;
   await audit(env, who, 'org_create', org.id, { name });
   // with a way to pay, the checkout that opens it comes back with it; without one it waits (a checkout later)
   let checkout: unknown = null;
@@ -152,17 +231,22 @@ async function create(env: Env, who: Who, req: Request, u: URL): Promise<Respons
   return json({ ...(await view(env, org.id, u)), checkout, ...(note ? { note } : {}) }, 201, 'no-store');
 }
 
+/** Whether verified news of an order for it ever came, applied or not, ended since or not: a checkout gets its order from
+ * the first one. Such an organization still counts as one its owner has. */
+async function paymentSeen(env: Env, id: string) {
+  return !!(await env.DB.prepare("SELECT 1 FROM billing_test_checkouts WHERE org_id = ? AND (status = 'review' OR order_id IS NOT NULL) LIMIT 1")
+    .bind(id)
+    .first());
+}
+
+/** A person's organizations. Looking deletes none: one never paid for stays until its owner deletes it, since a payment
+ * for it may be anywhere on its way (docs/decisions/hub.md#lifecycle). */
 async function mine(env: Env, who: Who): Promise<Response> {
   const orgs = await refreshOrgs(env, who.id);
   const out = [];
   for (const [id, role] of Object.entries(orgs)) {
     const v = await orgAsk(env, id, { op: 'org' });
     if (!v.org) continue;
-    if (expired(v.org)) {
-      // unpaid for PENDING_DAYS: deleted as its owner would (it owns nothing and has nobody else)
-      if (v.org.owner === who.id) await teardown(env, who, id, 'expired').catch(() => undefined);
-      continue;
-    }
     const state = orgStateOf(v.org);
     if (state === 'deleted') continue;
     out.push({
@@ -182,39 +266,73 @@ async function mine(env: Env, who: Who): Promise<Response> {
 
 async function invite(env: Env, who: Who, id: string, req: Request, u: URL): Promise<Response> {
   const b = (await req.json().catch(() => ({}))) as { email?: string };
-  const email = String(b.email ?? '')
-    .trim()
-    .toLowerCase();
+  const email = emailKey(String(b.email ?? ''));
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, 'an email address to invite');
+  const { revision } = await orgAsk(env, id, { op: 'org' });
   const v = await view(env, id, u);
   if (!allowed(v.state, 'admin', 'invite'))
     return fail(402, v.state === 'pending' ? 'pay for its seats first: an organization opens once paid' : `it is ${v.state}: pay for it again before inviting`);
   if (!v.invitations_complete)
     return fail(409, 'this organization has sent more invitations than the Hub reads at once, so its free seats cannot be counted; ask MOGA');
   if (v.taken >= v.seats) return fail(409, `all ${v.seats} seats are taken (members and open invitations); remove someone or take an invitation back`);
-  if (v.invitations.some((i) => i.email === email) || v.members.some((m) => m.email?.toLowerCase() === email))
+  if (v.invitations.some((i) => emailKey(i.email) === email) || v.members.some((m) => emailKey(m.email) === email))
     return fail(409, `${email} is already here or invited`);
-  // a membership of theirs a removal here has not ended at WorkOS yet would come back with the invitation, and their
-  // next read of WorkOS would end it (space-orgs.ts ending_memberships), throwing them out again: end what removals
-  // here left at WorkOS first, theirs even when WorkOS refused it before, and invite only once theirs is ended
-  const held = (await orgAsk(env, id, { op: 'ending' })).held ?? [];
-  const users = [...new Set(held.map((h) => h.user))];
-  const emails = await Promise.all(users.map(async (user) => [user, (await profileOf(env, user))?.email?.toLowerCase() ?? null] as const));
-  const theirs = new Set(emails.filter(([, e]) => e === email).map(([user]) => user));
-  if (held.length) {
-    const still = (
-      await endMemberships(
-        env,
-        id,
-        held.filter((h) => !h.refused || theirs.has(h.user)).map((h) => h.membership),
-      )
-    ).filter((h) => theirs.has(h.user));
-    if (still.some((h) => h.refused))
-      return fail(409, `WorkOS refuses to end ${email}'s earlier membership of this organization, so they cannot be invited again yet; ask MOGA`);
-    if (still.length) return fail(503, `WorkOS has not ended ${email}'s earlier membership of this organization yet; try again in a few minutes`);
+  const token = crypto.randomUUID();
+  const claim = await orgAsk(env, id, { op: 'invite', token, revision, invitations: v.invitations.length });
+  if (!claim.ok) return fail(409, claim.reason ?? 'Seats changed while inviting. Check open invitations and try again.');
+  let back;
+  try {
+    back = await settleRemoved(env, id, email);
+    if (back instanceof Response) return back;
+    if (!back)
+      await workos(env, '/user_management/invitations', { method: 'POST', body: JSON.stringify({ email, organization_id: id, inviter_user_id: who.id }) });
+  } finally {
+    await orgAsk(env, id, { op: 'invite', token, release: true });
   }
-  await workos(env, '/user_management/invitations', { method: 'POST', body: JSON.stringify({ email, organization_id: id, inviter_user_id: who.id }) });
+  if (back) {
+    const roster = await refreshOrgs(env, back);
+    if (!roster?.[id]) return fail(409, 'Seats changed. Check invitations and free a seat before inviting again.');
+    return json({ ...(await view(env, id, u)), rejoined: back }, 200, 'no-store');
+  }
   return json(await view(env, id, u), 201, 'no-store');
+}
+
+/** Before inviting `email` again: the memberships removals here left at WorkOS (space-orgs.ts ending_memberships, and
+ * those MOGA's staff cleared), found for the person whose profile email it is. A membership of theirs left at WorkOS
+ * would come back with the invitation beside a new one, and their next read of WorkOS would end it, throwing them out
+ * again; so what removals left is ended first, theirs even when WorkOS refused it before. While WorkOS is out of reach
+ * the invitation waits (503). One WorkOS refuses to end and still has is taken back instead (settle): the person
+ * rejoins with it, as a member, and no invitation is sent (null: invite them; a user id: they rejoined). */
+async function settleRemoved(env: Env, id: string, email: string): Promise<Response | string | null> {
+  const ask = await orgAsk(env, id, { op: 'ending' });
+  const held = ask.held ?? [];
+  const kept = ask.kept ?? [];
+  const users = [...new Set([...held, ...kept].map((h) => h.user))];
+  const emails = await Promise.all(users.map(async (user) => [user, emailKey((await profileOf(env, user))?.email)] as const));
+  const theirs = new Set(emails.filter(([, e]) => e === email).map(([user]) => user));
+  const still = held.length
+    ? (
+        await endMemberships(
+          env,
+          id,
+          held.filter((h) => !h.refused || theirs.has(h.user)).map((h) => h.membership),
+        )
+      ).filter((h) => theirs.has(h.user))
+    : [];
+  if (still.some((h) => !h.refused))
+    return fail(503, `WorkOS has not ended ${email}'s earlier membership of this organization yet; try again in a few minutes`);
+  const stuck = [...still, ...kept.filter((k) => theirs.has(k.user))];
+  if (!stuck.length) return null;
+  // what WorkOS still has of theirs here: the memberships it refuses to end, unless it let one go meanwhile
+  const live = new Set<string>();
+  for (const user of new Set(stuck.map((h) => h.user))) {
+    const q = `user_id=${encodeURIComponent(user)}&organization_id=${encodeURIComponent(id)}`;
+    for (const m of await workosList<{ id: string; status: string }>(env, `/user_management/organization_memberships?${q}`))
+      if (m.status === 'active') live.add(m.id);
+  }
+  await orgAsk(env, id, { op: 'ending', settle: stuck.map((h) => h.membership) });
+  const rejoined = stuck.find((h) => live.has(h.membership))?.user ?? null;
+  return rejoined;
 }
 
 async function setRole(env: Env, who: Who, id: string, user: string, req: Request, u: URL): Promise<Response> {
@@ -281,47 +399,46 @@ async function removeMember(env: Env, who: Who, id: string, user: string, u: URL
   return json(after, 200, 'no-store');
 }
 
-/** Deletes an organization once it owns nothing. Every step may have been done by an earlier try that failed later
- * (E-C280: WorkOS had deleted it, and the Hub never marked it deleted), so each is safe to repeat: a subscription that
- * still renews is canceled first (nothing is charged again; no refund), open invitations are taken back, every
- * member's WorkOS membership and the organization at WorkOS go (a 404 is gone already), its people let go of it, and
- * an empty owner marks it deleted, so a WorkOS membership left behind does not bring it back. */
+/** Deletes an organization once it owns nothing (org-delete.ts). */
 async function remove(env: Env, who: Who, id: string): Promise<Response> {
   // its cloud projects are in its space's list (space-projects.ts), its packages in D1
   const listed = (await listAsk(env, id, { op: 'projects' })).count;
   const pkgs = await env.DB.prepare(`SELECT count(*) AS n FROM packages WHERE owner = ?`).bind(id).first<{ n: number }>();
   const owns = { n: listed + Number(pkgs?.n ?? 0) };
   if (owns.n) return fail(409, `it still owns ${owns.n} projects and packages; delete or move them first`);
-  const gone = await teardown(env, who, id, 'deleted');
-  return gone instanceof Response ? gone : json({ id, deleted: true }, 200, 'no-store');
+  return deleteOrg(env, who, id);
 }
 
-async function teardown(env: Env, who: Who, id: string, why: 'deleted' | 'expired'): Promise<Response | null> {
-  const v = await orgAsk(env, id, { op: 'org' });
-  const sub = v.org?.sub ?? null;
-  if (sub?.pay === 'subscription' && sub.orderId && (sub.status === 'active' || sub.status === 'past_due')) {
-    const r = await cancelOrder(env, sub.orderId);
-    if (!r.ok && r.status !== 503) return fail(502, `its subscription could not be canceled (${r.message}); try again`);
+/** GET and POST /v1/admin/orgs/<id>/ending { membership, act: retry | clear } (MOGA): the memberships removals from
+ * the organization have not ended at WorkOS yet (held) and those staff cleared (kept). retry asks WorkOS to end one
+ * now, refused before or not: result ended (it left the list), refused (WorkOS refuses it again) or failing (an
+ * outage; tried again later as before). clear stops trying it: result cleared, its person kept out all the same
+ * until an admin invites them again. A membership not held answers 404, result not_held. Audited (org_ending). */
+async function endingRoute(env: Env, who: Who, id: string, req: Request): Promise<Response> {
+  if (req.method === 'GET') {
+    const r = await orgAsk(env, id, { op: 'ending' });
+    return json({ id, held: r.held ?? [], kept: r.kept ?? [] }, 200, 'no-store');
   }
-  const members = v.members ?? [];
-  // what can be read of them: the organization goes at WorkOS below, and its invitations with it
-  const invitations = await pendingInvitations(env, id).then(
-    (r) => r.list,
-    () => [] as Invitation[],
-  );
-  for (const i of invitations) await workos(env, `/user_management/invitations/${encodeURIComponent(i.id)}/revoke`, { method: 'POST' }).catch(() => undefined);
-  for (const m of members) if (m.membership) await workosGone(env, `/user_management/organization_memberships/${m.membership}`);
-  await workosGone(env, `/organizations/${id}`);
-  for (const m of members) await orgAsk(env, id, { op: 'member', user: m.user, role: null, deleting: true });
-  await orgAsk(env, id, { op: 'org', set: { owner: '', state: 'deleted', deleted: now() } });
-  for (const m of members) if (m.user !== who.id) await refreshOrgs(env, m.user).catch(() => undefined);
-  await refreshOrgs(env, who.id).catch(() => undefined);
-  await audit(env, who, why === 'expired' ? 'org_expire' : 'org_delete', id, {
-    name: v.org?.name ?? null,
-    members: members.length,
-    invitations: invitations.length,
-  });
-  return null;
+  if (req.method !== 'POST') return fail(405, 'not a method this route answers');
+  const b = (await req.json().catch(() => ({}))) as { membership?: string; act?: string };
+  const membership = String(b.membership ?? '');
+  if (!membership || (b.act !== 'retry' && b.act !== 'clear')) return fail(400, 'a membership, and act retry or clear');
+  const before = (await orgAsk(env, id, { op: 'ending' })).held?.find((h) => h.membership === membership);
+  if (!before) return json({ error: `${membership} is not a membership this organization still has to end`, result: 'not_held' }, 404, 'no-store');
+  let result: 'ended' | 'refused' | 'failing' | 'cleared';
+  let held: Ending[];
+  if (b.act === 'clear') {
+    const r = await orgAsk(env, id, { op: 'ending', clear: membership });
+    result = 'cleared';
+    held = r.held ?? [];
+  } else {
+    held = await endMemberships(env, id, [membership]);
+    const now = held.find((h) => h.membership === membership);
+    result = !now ? 'ended' : now.refused ? 'refused' : 'failing';
+  }
+  const after = held.find((h) => h.membership === membership);
+  await audit(env, who, 'org_ending', id, { membership, user: before.user, act: b.act, result });
+  return json({ id, membership, user: before.user, result, ...(after ? { error: after.error, tries: after.tries } : {}), held }, 200, 'no-store');
 }
 
 /** WorkOS down or out of reach (its 5xx, or no answer: fetch itself failed, a TypeError), as against a refusal of
@@ -343,10 +460,19 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
   // a person's or an organization's plan, as MOGA (later billing) sets it
   if (p.startsWith('/v1/admin/plans/')) return planRoute(req, env, u);
   const admin = /^\/v1\/admin\/orgs\/([^/]+)$/.exec(p);
-  if (!(p === '/v1/me/orgs' || p.startsWith('/v1/orgs') || admin)) return null;
+  const ending = /^\/v1\/admin\/orgs\/(org_[A-Za-z0-9]+)\/ending$/.exec(p);
+  if (!(p === '/v1/me/orgs' || p.startsWith('/v1/orgs') || p === '/v1/admin/orgs' || admin || ending)) return null;
   const who = await whoIs(req, env);
   if (!who) return fail(401, 'sign in first');
   if (!env.WORKOS_API_KEY || !env.SPACES) return fail(503, 'organizations are not set up on this hub');
+  if (p === '/v1/admin/orgs') {
+    if (!governs(who)) return fail(403, 'only MOGA gives an organization');
+    return req.method === 'POST' ? give(env, who, req, u) : fail(405, 'not a method this route answers');
+  }
+  if (ending) {
+    if (!governs(who)) return fail(403, "only MOGA retries or clears an organization's removals");
+    return endingRoute(env, who, ending[1]!, req);
+  }
   if (admin) {
     if (!governs(who)) return fail(403, "only MOGA changes an organization's seats or quota");
     const b = (await req.json().catch(() => ({}))) as { seats?: number; quota?: number | null };
@@ -364,7 +490,11 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
   const [, id, part, sub] = m as unknown as [string, string, string | undefined, string | undefined];
   if (!may(who, id)) return fail(404, 'no such organization');
   if (!part) {
-    if (req.method === 'GET') return json(await view(env, id, u), 200, 'no-store');
+    if (req.method === 'GET') {
+      const org = await view(env, id, u);
+      const review = org.owner === who.id && (await paymentHeld(env, id, org.state));
+      return json(review ? { ...org, payment_review: true } : org, 200, 'no-store');
+    }
     if (req.method === 'PATCH') {
       if (!may(who, id, 'admin')) return fail(403, 'only an admin renames the organization');
       const name = String(((await req.json().catch(() => ({}))) as { name?: string }).name ?? '').trim();
@@ -381,13 +511,7 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
     if (!v.org) return fail(404, 'no such organization');
     const no = owns(who, id, orgStateOf(v.org), 'billing');
     if (no) return fail(403, no);
-    if (part === 'cancel') {
-      const s = v.org.sub;
-      if (!s || s.pay !== 'subscription' || !s.orderId || (s.status !== 'active' && s.status !== 'past_due'))
-        return fail(409, 'it has no renewing subscription to cancel');
-      const r = await cancelOrder(env, s.orderId);
-      return r.ok ? json({ id, canceling: true, until: s.periodEnd }, 200, 'no-store') : fail(r.status, r.message);
-    }
+    if (part === 'cancel') return cancelOrg(env, id, v.org);
     const body = (await req.json().catch(() => ({}))) as OrgBuy;
     // the least seats it may pay for counts every open invitation: a count from part of them, or none while WorkOS
     // is down, would let it pay for fewer seats than are taken
@@ -397,7 +521,10 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
     });
     if (!open) return fail(503, 'its open invitations cannot be read from WorkOS now, so its seats cannot be counted; try again');
     if (!open.whole) return fail(409, 'this organization has sent more invitations than the Hub reads at once, so its seats cannot be counted; ask MOGA');
-    const taken = (v.members?.length ?? 0) + open.list.length;
+    const latest = await orgAsk(env, id, { op: 'org' });
+    if (latest.revision !== v.revision || latest.inviting || JSON.stringify(latest.org) !== JSON.stringify(v.org))
+      return fail(409, 'Seats or invitations changed. Check the organization and try again.');
+    const taken = (latest.members?.length ?? 0) + open.list.length;
     return openOrgCheckout(env, who, { id, profile: v.org, taken }, body);
   }
   if (part === 'invitations') {

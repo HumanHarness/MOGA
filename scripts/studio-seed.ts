@@ -7,8 +7,12 @@
 // `--comparison` includes the two versions of the press in the saved reply (studio/test/reply-comparison.test.tsx).
 // `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx), `street`, `mix`
 // and `voice` (a video with its own sound and music under it: studio/test/timeline-clip-wave.test.tsx).
+// `--timeline-layers` adds three timed layers for timeline-panel and timeline-range.
 // `--units` adds `type`, a text with a text animator and one without (studio/test/timeline-units.test.tsx).
-//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--units]   then   node cli/moga.ts serve --project <dir> --port 8790
+// `--subtitles` adds `subs`, a track composition with three subtitles on tracks of their own over a ground and under a
+// logo (studio/test/timeline-nest-clips.test.tsx).
+// `--said` (with --tracks) adds what talk.mp4 says and a subtitle file (studio/test/palette-said.test.tsx).
+//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--timeline-layers] [--units] [--subtitles] [--said]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,6 +22,8 @@ import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { showcase } from './showcase.ts';
 import { cut, mix, street, voice } from './studio-seed-cut.ts';
+import { idOf } from '../ops/media-ids.ts';
+import { transcriptPath } from '../core/transcript.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const flag = process.argv.indexOf('--reference');
@@ -27,7 +33,13 @@ const L = (zh: string, english: string) => (en ? english : zh);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-studio-'));
 fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
 const ctx = createContext(dir);
-const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+// Seed in order. Two overlapping feedback renders can leave no room for the next
+// media probe under the 4 GiB cap, even though each operation fits on its own.
+const run = async (name: string, input: Record<string, unknown>): Promise<any> => {
+  const result = await registry.run(name, input, ctx);
+  if (name === 'mark_example' || name === 'add_note') await clipsSettled();
+  return result;
+};
 
 // feedback said before
 const good = await run('mark_example', {
@@ -81,8 +93,13 @@ fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
 const ref = path.join(dir, 'media', 'reference.mp4');
 if (flag > 0) fs.copyFileSync(process.argv[flag + 1], ref.replace(/\.mp4$/, path.extname(process.argv[flag + 1])));
 else execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=8', '-pix_fmt', 'yuv420p', ref]);
-// a picture and a sound from the sample project: the library shows the one and plays the other
-for (const f of ['coffee.webp', 'music.mp3']) fs.copyFileSync(path.join(REPO, 'examples/sample/media', f), path.join(dir, 'media', f));
+// a picture and a sound from the sample project: the library shows the one and plays the other. Imported, not copied,
+// so each gets its id and `mix` names them by the src the import answers (a copied file has no id until something
+// asks for it, and a `media:<id>` that names no file is drawn as nothing); one after the other, as each import writes
+// the media table
+const sample = { coffee: '', music: '' };
+for (const f of ['coffee', 'music'] as const)
+  sample[f] = (await run('import_file', { path: path.join(REPO, 'examples/sample/media', f === 'coffee' ? 'coffee.webp' : 'music.mp3') })).src;
 const [r] = await run('list_references', {});
 await run('mark_example', {
   scope: 'reference',
@@ -336,7 +353,18 @@ if (process.argv.includes('--tracks')) {
     '-filter_complex', "[1:a]volume='if(between(t,1.5,2.2)+between(t,3.6,4),0,4+3*sin(t*5))':eval=frame[a]", '-map', '0:v', '-map', '[a]', '-shortest',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', path.join(dir, 'media', 'talk.mp4')]);
   await run('put_composition', { name: 'voice', composition: voice(L) });
-  await run('put_composition', { name: 'mix', composition: mix(L) });
+  await run('put_composition', { name: 'mix', composition: mix(L, sample) });
+}
+if (process.argv.includes('--timeline-layers')) {
+  const tsx = `export default (
+  <Composition id="timed" width={1920} height={1080} fps={30} duration={10}>
+    <Rect id="endcard" start={7} duration={3} w={800} h={400} fill="{md.sys.color.secondary}" />
+    <Rect id="team" start={3} duration={4} w={800} h={400} fill="{md.sys.color.primary}" />
+    <Rect id="intro" duration={3} scale={1} x={960} y={540} w={800} h={400} fill="{md.sys.color.tertiary}" />
+  </Composition>
+);
+`;
+  await run('put_composition', { name: 'timed', tsx });
 }
 if (process.argv.includes('--units')) {
   const tsx = `export default (
@@ -359,6 +387,57 @@ if (process.argv.includes('--units')) {
 );
 `;
   await run('put_composition', { name: 'type', tsx });
+}
+if (process.argv.includes('--subtitles')) {
+  const line = (id: string, text: string, start: number, y: number) =>
+    `<Text id="${id}" text="${text}" size={64} x={960} y={${y}} color="{md.sys.color.on-surface}" start={${start}} duration={2} />`;
+  const tsx = `export default (
+  <Composition id="subs" timeline="tracks" width={1920} height={1080} fps={30} duration={8}>
+    <Track id="main">
+      <Rect id="ground" w={1920} h={1080} x={960} y={540} fill="{md.sys.color.surface-container}" start={0} duration={8} />
+    </Track>
+    <Track id="sub1">
+      ${line('line1', L('第一句字幕', 'The first line'), 0.5, 900)}
+    </Track>
+    <Track id="sub2">
+      ${line('line2', L('第二句字幕', 'The second line'), 2.5, 900)}
+    </Track>
+    <Track id="sub3">
+      ${line('line3', L('第三句字幕', 'The third line'), 4.5, 900)}
+    </Track>
+    <Track id="logo">
+      <Ellipse id="mark" w={120} h={120} x={1760} y={160} fill="{md.sys.color.primary}" start={0} duration={8} />
+    </Track>
+  </Composition>
+);
+`;
+  await run('put_composition', { name: 'subs', tsx });
+}
+// `--said` (with --tracks): what talk.mp4 says, written down as transcribe writes it, and a subtitle file of three
+// lines, for the palette's moments said (studio/test/palette-said.test.tsx)
+if (process.argv.includes('--said')) {
+  const talk = path.join(dir, 'media', 'talk.mp4');
+  const id = idOf(dir, talk);
+  if (!id) throw new Error('--said needs --tracks (media/talk.mp4)');
+  const lines = [
+    L('先把水烧开。', 'First boil the water.'),
+    L('水温到九十二度。', 'Wait for ninety two degrees.'),
+    L('再慢慢倒进滤杯。', 'Then pour it into the filter.'),
+  ];
+  // each line two seconds, its words (a character, or an English word) one after another
+  const words = lines.flatMap((l, k) => {
+    const parts = en ? l.split(' ') : [...l];
+    return parts.map((text, n) => ({ text: en && n ? ' ' + text : text, start: k * 2 + n * 0.2, end: k * 2 + (n + 1) * 0.2 }));
+  });
+  const f = path.join(dir, transcriptPath(id));
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ version: 1, media: id, hash: '', duration: 6, lang: en ? 'en' : 'zh', by: 'seed', made: '', segments: [], words }));
+  fs.writeFileSync(
+    path.join(dir, 'media', 'steps.srt'),
+    [L('第一步：称豆子', 'Step one: weigh the beans'), L('第二步：磨粉', 'Step two: grind them'), L('第三步：闷蒸', 'Step three: let it bloom')]
+      .map((t, k) => `${k + 1}\n00:00:0${k * 2},000 --> 00:00:0${k * 2 + 1},500\n${t}\n`)
+      .join('\n'),
+  );
 }
 // The revert-row test compares edits made after the Studio upgrade, at the paths it can revert today.
 if (process.argv.includes('--review-changes')) {

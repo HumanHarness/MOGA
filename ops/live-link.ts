@@ -6,6 +6,10 @@
 //        │                     a catchup's changes apply)       ▼                             │
 //   offline{unsure?} ◀────────── the socket drops, from any state but error ◀─────────────────┘
 //
+//   error{unsure?}: the room turned this copy away (from any state but offline); rejoin (live_sync_reconnect, or the
+//   backoff of live-rejoin.ts after an access refusal) says hello again: connecting{unsure?}. The change on its way
+//   stays unsure through the refusal, as through a drop, so the hello's answer still says whether it landed.
+//
 // A change on its way when the socket drops is unsure: the room may or may not have applied it. This copy has an id for
 // as long as it runs and numbers its changes; its hello says both, and the room's answer says the last number it
 // applied from it (`last`), after which the room ignores every number up to the hello's. So the copy knows: applied, it
@@ -31,7 +35,7 @@ export type Link =
   | { s: 'idle' }
   | { s: 'uploading'; flight: Flight }
   | { s: 'sending'; flight: Flight }
-  | { s: 'error' };
+  | { s: 'error'; unsure?: Flight; applied?: true };
 /** Where the link may go from each state: the drawing at the top as a table. */
 export const LINK: Record<Link['s'], Link['s'][]> = {
   connecting: ['connecting', 'catching', 'idle', 'offline', 'error'],
@@ -51,6 +55,15 @@ export const flightOf = (l: Link): Flight | undefined => (l.s === 'uploading' ||
 export const unsureOf = (l: Link): Flight | undefined =>
   l.s === 'sending' || l.s === 'catching' ? l.flight : l.s === 'connecting' || l.s === 'offline' ? l.unsure : undefined;
 
+/** What stays unsure when the room turns this copy away: the change on its way, or the one unsure from before. One a
+ * catchup still applying said the room applied (catching) is kept for the hello all the same, but marked applied: it
+ * is not said as unconfirmed (live-report.ts). */
+export const refusedOf = (l: Link): Link => {
+  if (l.s === 'error') return l;
+  const unsure = unsureOf(l);
+  return { s: 'error', ...(unsure ? { unsure } : {}), ...(unsure && l.s === 'catching' ? { applied: true as const } : {}) };
+};
+
 const machineOf = machine('live sync: the link', LINK);
 /** The link's next state; a move not in LINK is a bug. */
 export function move(from: Link, to: Link): Link {
@@ -60,3 +73,13 @@ export function move(from: Link, to: Link): Link {
 
 /** What the Studio shows of the link. */
 export const stateOf = (l: Link): SyncState => (l.s === 'idle' || l.s === 'uploading' || l.s === 'sending' ? 'live' : l.s === 'catching' ? 'connecting' : l.s);
+
+/** What the room's whole project (state) says of the change on its way: in it (inState; the room `forgot` this copy: taken
+ * as landed, never sent over later ones), still to be answered (onWay), or neither: measured again from disk (retry). */
+export function fateOf(l: Link, m: { refused?: unknown; forgot?: boolean; last?: number }) {
+  const flight = l.s === 'connecting' ? l.unsure : flightOf(l);
+  const forgot = !!flight && !m.refused && m.forgot === true;
+  const inState = forgot || (!!flight && !m.refused && typeof m.last === 'number' && m.last >= flight.seq);
+  const onWay = !!flight && !inState && !m.refused && typeof m.last === 'number' && (l.s === 'sending' || l.s === 'uploading');
+  return { flight, forgot, inState, onWay, retry: !inState && !onWay ? flight : undefined };
+}

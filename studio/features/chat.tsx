@@ -35,10 +35,8 @@ import {
   shownNotes,
   timeline,
   sendKey,
-  keepTyped,
-  typedKey,
-  typedOf,
 } from '../store';
+import { keepTyped, typedKey, typedOf } from './typed-drafts';
 import { viewOnlyNow } from './read-only';
 
 import { ModelMenu } from './model-menu';
@@ -62,7 +60,7 @@ import { phone } from './phone-mode';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, FADING_EDGES, Messages, type Pane } from './chat-list';
 import { PromptPeek } from './prompt-peek';
-import { codeHits, codebases, mentionRows, mentionOptions, rank, sites, tabTitle, type Option } from './chat-mentions';
+import { codeHits, codebases, mentionRows, mentionOptions, rank, tabTitle, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
 const MODEL_ICON_BELOW = 300;
@@ -313,9 +311,7 @@ function Composer() {
     const at = !!a && a.sign === '@';
     if (at && !open) {
       const setCodebases = codebases.set;
-      const setSites = sites.set;
       void rpc('list_codebases', {}).then(setCodebases, () => setCodebases([]));
-      void rpc('list_sites', {}).then(setSites, () => setSites([]));
       const setRows = mentionRows.set;
       void rpc('browse', { deep: true, kind: ['composition', 'document', 'rule', 'component', 'token', 'template'] }).then(
         (r) => setRows(r.items),
@@ -740,7 +736,7 @@ export function ChatPane() {
                 contentStyle={{ paddingBottom: FADE + pane.overlay() }}
                 testID="chat-empty"
               >
-                <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
+                <Empty icon="chat-spark" title={tr('chat.empty')} body={tr('chat.empty_body')} />
                 {/* only once a model can answer: until then the composer asks for one, and nothing else competes with it */}
                 <If when={modelReady()}>
                   <Starters />

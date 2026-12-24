@@ -15,7 +15,7 @@
 //!   differ.
 //! - `ffmpeg` on Linux: the same pipe to ffmpeg's NVENC or VA-API encoder ([`ffmpeg::Ffmpeg::hardware`]).
 //! - `windows`: Media Foundation's sink writer (H.264, HEVC) through the GPU's hardware MFT (NVENC, Quick Sync, AMF),
-//!   fed planes read back to memory for now.
+//!   fed D3D11 textures on the GPU (`d3d11`), or planes read back to memory where wgpu cannot share them.
 //! - next: MediaCodec on Android.
 
 use std::path::{Path, PathBuf};
@@ -25,6 +25,8 @@ use crate::colour::Output;
 
 #[cfg(target_vendor = "apple")]
 pub mod apple;
+#[cfg(windows)]
+pub mod d3d11;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod faststart;
 #[cfg(not(target_arch = "wasm32"))]
@@ -162,6 +164,11 @@ pub struct Settings {
     /// picture as AAC, 48 kHz stereo, cut at the film's end (a shorter one ends early, silent after). None: a silent
     /// film.
     pub sound: Option<PathBuf>,
+    /// Number of pictures in a planned export. None for a stream whose end is unknown at open.
+    pub frame_count: Option<usize>,
+    /// The sound's AAC bitrate, kbps: 192 (a final render's) unless set; 128 for a draft (ops/encode.ts). Media
+    /// Foundation's AAC encoder takes 96, 128, 160 or 192 only and is given the nearest.
+    pub audio_kbps: u32,
     /// The colour space the film is written in and tagged with: BT.709 SDR (sRGB-encoded values, as the stage shows
     /// them) unless set. The frames handed to [`Encoder::frame`] must be drawn in it ([`crate::gpu::Renderer::output`]).
     pub colour: Output,
@@ -174,6 +181,9 @@ pub struct Settings {
     pub ten_bit: bool,
     /// Ask VideoToolbox to favour speed over quality for HEVC when supported.
     pub prioritize_speed: bool,
+    /// Threads a software encoder runs on: the export's share of the device's cores (`ops/cores.ts`, #2103). None:
+    /// the encoder's own choice (libx264's is 1.5 per core, past what the computer has beside anything else).
+    pub threads: Option<u32>,
 }
 
 impl Settings {
@@ -187,11 +197,14 @@ impl Settings {
             rate: Rate::Crf(18.0),
             keyframe: 2.0,
             sound: None,
+            frame_count: None,
+            audio_kbps: 192,
             colour: Output::Srgb,
             working: crate::colour::Working::BT709,
             encoded: false,
             ten_bit: false,
             prioritize_speed: false,
+            threads: None,
         }
     }
 
@@ -603,7 +616,7 @@ impl Encoder {
     ) -> Result<(), String> {
         // The next draw is already queued behind the previous conversion. Return the previous
         // planes to the encoder before borrowing another pair.
-        self.drain(device)?;
+        self.drain(device, queue)?;
         let start = Instant::now();
         let planes = self.backend.planes()?;
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -625,10 +638,13 @@ impl Encoder {
             (queue.submit([commands]), None)
         };
         #[cfg(target_vendor = "apple")]
-        let index = crate::gpu::taken(index, &format!("frame {n}'s conversion"))?;
+        let index = crate::gpu::taken(queue, index, &format!("frame {n}'s conversion"))?;
         #[cfg(not(target_vendor = "apple"))]
-        let index =
-            crate::gpu::taken(queue.submit([commands]), &format!("frame {n}'s conversion"))?;
+        let index = crate::gpu::taken(
+            queue,
+            queue.submit([commands]),
+            &format!("frame {n}'s conversion"),
+        )?;
         if wait {
             self.pending = Some(Pending {
                 index,
@@ -645,7 +661,7 @@ impl Encoder {
 
     /// Submit any pending in-place frame before reading the complete stage timings.
     /// Calling finish also drains the last frame, even for a single-frame export.
-    pub fn drain(&mut self, device: &wgpu::Device) -> Result<(), String> {
+    pub fn drain(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), String> {
         let Some(pending) = self.pending.take() else {
             return Ok(());
         };
@@ -661,12 +677,15 @@ impl Encoder {
         } else {
             timeout
         };
-        device
-            .poll(wgpu::PollType::Wait {
+        crate::gpu::wait(
+            device,
+            queue,
+            wgpu::PollType::Wait {
                 submission_index: Some(pending.index),
                 timeout: Some(timeout),
-            })
-            .map_err(|e| format!("frame {n}: the GPU did not finish the plane conversion: {e}"))?;
+            },
+        )
+        .map_err(|e| format!("frame {n}: the GPU did not finish the plane conversion: {e}"))?;
         self.submit(n, start, pending.recorded)
     }
 
@@ -686,7 +705,7 @@ impl Encoder {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<(Summary, Option<light::Light>), String> {
-        self.drain(device)?;
+        self.drain(device, queue)?;
         let measured = match &self.light {
             Some((meter, path)) => Some((meter.light(device, queue)?, path.clone())),
             None => None,

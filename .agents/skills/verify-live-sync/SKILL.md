@@ -26,9 +26,11 @@ WEAK_SCALE=20,50 node --import ./test/home.ts --test test/live-sync-weak-scale.t
 | `Forget.cfg` | the copy before it kept who it is (`Keeps = FALSE`): a new id each start, the old id never fenced | `Once` broken |
 | `DeafFull.cfg`, `DeafQuit.cfg`, `DeafFail.cfg` | the folder's watcher may drop any of an edit's events (`Deaf = TRUE`: a Mac's FSEvents in a burst, an edit outside MOGA); the copy looks at its files' stamps before it sends, every `LOOK_MS` and before it measures what the room sent against what changed here (`Rescan = "full"`, `ops/live-stamps.ts`); with a quit, and with the room failing | every rule holds, and `Converge` (liveness, `FairSpec`): every edit reaches every copy (about 1.3M, 62K and 204K states) |
 | `Deaf.cfg` | the copy before it looked at stamps (`Rescan = "none"`): it sent only what the watcher reported | `Kept` broken: the room's next change to the file is written over the edit |
+| `Twin.cfg` | the room's fence for a copy's id passes its own numbers (`Twins = TRUE`: another process as the same copy, a kept record behind); the room answers a change at or below it (`ignored`) and a hello's answer says it (`fence`), so the copy numbers past it at once (`AnswerStale = TRUE`) | every rule holds, and `NoWait`: no copy waits on an answer only the watchdog ends |
+| `TwinSilent.cfg` | the room before #2042: a change at or below the fence answered nothing | `NoWait` broken: the copy waits `ANSWER_MS` (a minute; 68 s on UAT) |
 | `DeafSend.cfg`, `DeafLate.cfg` | stamps looked at only before a send (`Rescan = "send"`, #1058 at first) | `Kept` broken as above; with `Kept` left out, `Converge` broken: an edit whose every event was dropped is never sent |
 
-**A copy away for long** (`formal/sync/LongAway.tla`, run by the same command, alone with `node formal/sync/check.mjs LongAway`; `test/live-sync-long-offline.test.ts`): its link paused after ten minutes offline and started again, or its process ended, while the room's log and its record of the copy (30 days) let go. **`NoSilentLoss`**: once quiet, the copy's last edit landed or is kept aside (`.moga/dropped/<rev>/`); **`NoReplay`**: a landed edit is never applied again over a later value.
+**A copy away for long** (`formal/sync/LongAway.tla`, run by the same command, alone with `node formal/sync/check.mjs LongAway`; `test/live-sync-long-offline.test.ts`; random, over days to months: `test/long-away-monkey.test.ts`, more with `AWAY_SEEDS`, `AWAY_STEPS`, `AWAY_FROM`): its link paused after ten minutes offline and started again, or its process ended, while the room's log and its record of the copy (30 days) let go. **`NoSilentLoss`**: once quiet, the copy's last edit landed or is kept aside (`.moga/dropped/<rev>/`); **`NoReplay`**: a landed edit is never applied again over a later value.
 
 | Config | Models | Expected |
 | --- | --- | --- |
@@ -37,7 +39,26 @@ WEAK_SCALE=20,50 node --import ./test/home.ts --test test/live-sync-weak-scale.t
 | `LongAwayForgot.cfg` | the room answered 0 applied for a copy it forgot | `NoReplay` broken |
 | `LongAwayLost.cfg` | the answer to a forgotten copy's hello lost (`LostAnswer`), and the room kept 0 applied after it (`KeepAnswer = FALSE`) | `NoReplay` broken: the second hello heard nothing landed |
 | `LongAwayGuess.cfg` | the change sent again when the room's value is still the one the copy agreed | `NoReplay` broken: another write set it back |
+| `LongAwayGone.cfg` | the change on its way was made to an element deleted meanwhile, and neither the room nor a forgotten copy said it had no place (`SaysGone = FALSE`) | `NoSilentLoss` broken |
 | `LongAwayWitness.cfg` | the code | `NoAside` broken: the kept-aside path is reached |
+
+**What a copy says of its changes** (`formal/sync/Status.tla`, alone with `node formal/sync/check.mjs Status`; `test/live-sync-order.test.ts`, the unconfirmed test): the word the rail and `sync_state` give from the copy's `pending` and `unconfirmed` (`ops/live-report.ts`). **`Honest`**: it says synced only when the room has the copy's value and the copy heard so, across drops that lose answers and the change on the wire, a restart (memory lost, files measured again; `test/live-sync-restart.test.ts`), and an edit between a change's read and its send (`test/live-edit-again.test.ts`).
+
+| Config | Models | Expected |
+| --- | --- | --- |
+| `Status.cfg` | the code: unconfirmed and pending said before synced | `Honest` holds |
+| `StatusBefore.cfg` | the rail before: synced whenever the link was live with no media moving | `Honest` broken: an edit not yet sent |
+| `StatusRestartBefore.cfg` | the copy before: after a restart nothing measured counted as written | `Honest` broken: an edit made before the restart, joined, said synced |
+| `StatusReadBefore.cfg` | the copy before: a send cleared every write seen up to it, though it carried only what it read (the change is read under the lock, then kept and its media uploaded) | `Honest` broken: edit, read, edit, send, the first answered, said synced |
+
+**A member let go, then added back** (`formal/sync/Rejoin.tla`, alone with `node formal/sync/check.mjs Rejoin`; `test/live-rejoin.test.ts`): the room turns copy B away for access (`ACCESS_ENDED`, its link to error) while another member writes, B edits meanwhile, and B is added back. **`Rejoins`** (liveness, `FairSpec`): once B is a member for good, its link is not turned away for good (`LiveSync.rejoin`: the backoff in `ops/live-rejoin.ts`, or `live_sync_reconnect`). **`NoReplay`** and **`NoSilentLoss`** as in `LongAway`: the change on its way when B was turned away lands once and never over a later edit, and B's last edit lands.
+
+| Config | Models | Expected |
+| --- | --- | --- |
+| `Rejoin.cfg` | the code: a refused copy says hello again; its error state keeps the change on its way unsure (`ops/live-link.ts` `refusedOf`) | every rule holds |
+| `RejoinBefore.cfg` | nothing moved the link out of error (only a restart reconnected) | `Rejoins` broken |
+| `RejoinForget.cfg` | the refusal forgot the change on its way and marked its files changed here | `NoReplay` broken: sent again over the other member's later edit |
+| `RejoinWitness.cfg` | the code | `NoUnsureRefused` broken: B is turned away holding a change the room had applied |
 
 `Room.cfg` also checks **`Noticed`**: with every write heard, a copy with nothing on its way knows of every file that differs from what the room last agreed. It found two bugs the model could not see while a copy sent whatever differed (below, 5 and 6).
 
@@ -102,7 +123,7 @@ The model abstracts a curve to four cells and the merge rule to "no common cell"
 | --- | --- |
 | `Edit` | an operation writing the project on one copy (`LiveSync.noteWrite`) |
 | `Flush` | `ops/live-copy.ts` `flush()`: one change in flight (`Link` idle → sending, `waiting`/`sent` its number and value) |
-| `Take` | `hub/room.ts` `RoomCore.answer` "change": a number at or below `seen` ignored, else `applyAll`, `rev++`, `save` (with `seen`), to every joined copy |
+| `Take` | `hub/room.ts` `RoomCore.answer` "change": a number at or below `seen` ignored (answered `ignored` with the fence on the socket it came on), else `applyAll`, `rev++`, `save` (with `seen`), to every joined copy |
 | `TakeMedia`, `Number` | the same before the fix: `bytes()` awaited between the files changing and `rev++` |
 | `Hear` | `ops/live-copy.ts` `receive()` "applied" (`applyRemote`), "state", "catchup" and its changes (`catching`), then live |
 | `Drop`, `Back` | a socket cut (`onclose`, `gone()`: sending → offline unsure; `up` moves to `late`), then `hello` with `copy`, `seq`, and `RoomCore.join` sending `state` or `catchup` with `last`, then the fence |

@@ -16,7 +16,8 @@ so it reads the same on any machine with nothing installed.
 
 - [`builtins.py`](builtins.py) wrote `builtins.json`: OpenColorIO 2.6.0's own conversion of 18 colours through each
   built-in transform MOGA has, forward and inverse
-  ([decision](../../../docs/decisions/colour.md#ocio-builtin)). It needs no files: the styles are built in code.
+  ([decision](../../../docs/decisions/colour.md#ocio-builtin), ACES 2.0 output transforms
+  [here](../../../docs/decisions/colour.md#ocio-aces2)). It needs no files: the styles are built in code.
 
 A fixture's existing spaces, views, looks and files are never edited in place: the references would no longer be
 OpenColorIO's figures for them. Change one as a new version (`mini-v2/`) with its own `reference.json`, and keep the old

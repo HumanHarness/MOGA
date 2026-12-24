@@ -11,13 +11,14 @@ import { rows } from './timeline-rows';
 const KEY = 'moga.timeline.track-heights';
 /** A row's lane's height (px): every layer row's, and a track's unless it is sized. */
 export const LANE = 32;
-/** The quick sizes of a track's menu (px); medium is the lane's own height. */
-export const TRACK_HEIGHTS = { small: 24, medium: LANE, large: 64 } as const;
+/** The quick sizes of a track's menu (px), each drawn its own way (the clip style prototype, option A): small is
+ * its clips' strip alone, medium a thin line of stills under the strip, large (a track's own) stills 44 px high. */
+export const TRACK_HEIGHTS = { small: 24, medium: 32, large: 64 } as const;
 export type TrackSize = keyof typeof TRACK_HEIGHTS;
 const MIN = 24;
 const MAX = 160;
 
-/** Each track's height, by `<composition>/<track>`; a track not in it has the lane's. */
+/** Each track's height, by `<composition>/<track>`; a track not in it is large. */
 const heights = signal<Record<string, number>>({});
 void Storage.getItem(KEY)
   .then((v) => {
@@ -32,10 +33,10 @@ void Storage.getItem(KEY)
 const keyOf = (track: string) => `${untracked(timelineComposition)}/${track}`;
 const isTrack = (r: TimelineRow) => rows()?.layout === 'tracks' && !r.layer;
 
-/** How tall a row's lane is: a track's as set on this device, anything else the lane's. */
+/** How tall a row's lane is: a track's as set on this device (large unless set), anything else the lane's. */
 export function laneHeight(r: TimelineRow): number {
   if (!isTrack(r)) return LANE;
-  return heights()[`${timelineComposition()}/${r.id}`] ?? LANE;
+  return heights()[`${timelineComposition()}/${r.id}`] ?? TRACK_HEIGHTS.large;
 }
 
 /** Sets a track's height (px, kept between MIN and MAX), on this device (`keep` false: drawn only, while its foot is

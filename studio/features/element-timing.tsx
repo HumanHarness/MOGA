@@ -8,7 +8,7 @@ import { NumberField } from '../ui/scrub';
 import { openGroup } from './layer-focus';
 import { editJsonComposition } from './json-composition';
 import { findElement } from '../../core/core.ts';
-import { heldField } from './held-timing';
+import { heldField } from './held-stage';
 import { errorWords } from './error-words';
 
 type Field = 'start' | 'end' | 'position';

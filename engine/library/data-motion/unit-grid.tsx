@@ -8,13 +8,15 @@
 // engine/convert.ts). Each expression repeats the timeline: the grid ripples in `delay` seconds in, the cells fill
 // from 0.55 s over up to 1.4 s (longer for more cells), the number fades up 0.3 s in and counts as they fill; it holds
 // 1.5 s at least (or `hold` seconds) and leaves so it is gone at the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":4}};
 export const params = {
   amount: { type: 'number', default: 73, min: 0, group: 'Data' },
   total: { type: 'number', default: 100, min: 1, max: 400, group: 'Data' },
   columns: { type: 'number', default: 10, min: 1, group: 'Look' },
   shape: { type: 'string', default: 'square', group: 'Look' },
   suffix: { type: 'string', default: '%', group: 'Text' },
-  label: { type: 'string', default: 'of renders finish under a minute', group: 'Text' },
+  label: { type: 'string', default: 'of renders finish under a minute', group: 'Text', translate: true },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },
   exit: { type: 'number', default: 1, min: 0, max: 1, group: 'Timing' },

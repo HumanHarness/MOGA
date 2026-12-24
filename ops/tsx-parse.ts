@@ -1,58 +1,8 @@
-// Reads a MOGA 1.0 TSX file into the tree live sync carries (core/tsx-tree.ts) with the engine's own reader: the
-// moga-format crate (engine/format) as Wasm, the same module in Node, the web version and any bundle of them
-// (docs/decisions/web.md#tsx). Throws a TsxError for a file that is not the format: it is then held on its copy and
-// not sent (docs/decisions/tsx-format.md#recommend). In Node the module is ready when this file is imported; the web
-// version loads it when a project's sync starts (web/src/node/format-load.ts, through core/sync-patch.ts tsxReady).
-import { tree, print, check, lines } from '../engine/format/dist/moga_format.js';
-import { formatReady, loadFormat } from './format-load.ts';
-import type { TsxLines, TsxTree } from '../core/tsx-tree.ts';
+// Live sync installs the same format reader that the preview uses on its own.
 import { useTsxParser } from '../core/sync-patch.ts';
-import { useTsxReader } from '../core/tsx-reader.ts';
+import { loadFormat } from './format-load.ts';
+import { parseTsx } from './tsx-format-reader.ts';
 
-export class TsxError extends Error {
-  readonly code: string;
-  /** where it is, in UTF-16 units from the start of the file */
-  readonly at: number;
-  constructor(code: string, message: string, at: number) {
-    super(message);
-    this.code = code;
-    this.at = at;
-  }
-}
-
-type Why = { code: string; message: string; at: number };
-
-const ready = () => {
-  if (!formatReady()) throw new Error('the TSX parser is still loading');
-};
-
-export function parseTsx(text: string): TsxTree {
-  ready();
-  const r = JSON.parse(tree(text)) as { tree?: TsxTree; error?: Why };
-  if (r.error) throw new TsxError(r.error.code, r.error.message, r.error.at);
-  return r.tree!;
-}
-
-/** Which lines write each element of `text`'s tree, in the order a walk of it depth first meets them, read by the same
- * parse as parseTsx (docs/decisions/nodes.md TB12, the code panel). Throws as parseTsx does. */
-export function tsxLines(text: string, focused?: Uint32Array): TsxLines[] {
-  ready();
-  const r = JSON.parse(lines(text, focused)) as { lines?: TsxLines[]; error?: Why };
-  if (r.error) throw new TsxError(r.error.code, r.error.message, r.error.at);
-  return r.lines!;
-}
-
-/** The tree's bytes, printed by the engine: the same as core/tsx-tree.ts printTree, which the room and the Hub use. */
-export function printTsx(t: TsxTree): string {
-  ready();
-  return print(JSON.stringify(t));
-}
-
-/** Why a file is not the format, empty when it is. */
-export function checkTsx(text: string): Why[] {
-  ready();
-  return JSON.parse(check(text)) as Why[];
-}
+export { checkTsx, parseTsx, printTsx, TsxError, tsxLines } from './tsx-format-reader.ts';
 
 useTsxParser(parseTsx, loadFormat);
-useTsxReader({ tree: parseTsx, lines: tsxLines });

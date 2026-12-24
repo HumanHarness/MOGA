@@ -4,6 +4,7 @@
 // clip is on a track (I4), none of a track overlap (I5), titles and music are where they were (I6, I7), and a refused
 // operation leaves the file as it was.
 import { test } from 'node:test';
+import { errorCode } from '../core/error-code.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -82,6 +83,7 @@ function project() {
 
 test('a ripple delete closes the gap on the tracks that sync, and leaves titles alone', async () => {
   const p = project();
+  await p.refused('delete_elements', { elements: ['a'], cut: true }, /layer compositions/);
   const r = (await p.run('delete_elements', { elements: ['a'], ripple: true })) as { elements: string[]; moved: { element: string }[] };
   assert.deepEqual(r.elements, ['a']);
   assert.deepEqual(r.moved.map((m) => m.element).sort(), ['b', 'c', 'vo']);
@@ -147,6 +149,11 @@ test('closing every gap of a track is one ripple, refused when it would run a cl
   const p = project();
   // voice's gap runs from 0 to 6; main, which syncs, has b in that stretch, so c would jump over it
   await p.refused('close_gaps', { track: 'voice' }, /would move `c` past `b` on track 1 \(`main`\)/);
+  // the Studio names the real reason, not only that clips may not overlap (#2461)
+  await assert.rejects(p.run('close_gaps', { track: 'voice' }), (e: unknown) => {
+    const c = errorCode(e);
+    return c?.code === 'timeline/ripple_blocked' && c.args.id === 'c' && c.args.blocker === 'b' && c.args.track === '1';
+  });
   await p.run('set_track', { tracks: ['main'], sync: false });
   await p.run('close_gaps', { track: 'voice' });
   assert.deepEqual(
@@ -154,6 +161,27 @@ test('closing every gap of a track is one ripple, refused when it would run a cl
     [
       ['voice', 0, 2],
       ['main', 8, 10],
+    ],
+  );
+  p.kept();
+});
+
+test('a gap inserted at a time cuts what it falls inside and pushes the rest later on the tracks that sync (#1890)', async () => {
+  const p = project();
+  await p.refused('insert_gap', { at: 2, length: 0 }, /at least one frame/);
+  const r = (await p.run('insert_gap', { at: 2, length: 1 })) as { moved: { element: string }[] };
+  assert.deepEqual(r.moved.map((m) => m.element).sort(), ['a', 'a-2', 'b', 'c', 'vo']);
+  const w = p.where();
+  assert.deepEqual(
+    [w.a, w['a-2'], w.b, w.c, w.vo, w.t1, w.m],
+    [
+      ['main', 0, 2],
+      ['main', 3, 5],
+      ['main', 5, 9],
+      ['main', 9, 11],
+      ['voice', 7, 9],
+      ['titles', 5, 7],
+      ['music', 0, 12],
     ],
   );
   p.kept();
@@ -339,6 +367,133 @@ test('a clip moved off the main track with ripple closes the gap it leaves there
   assert.deepEqual(p.where().c, ['main', 5, 7]);
 });
 
+test("a clip taken out and spliced back in on its own track: ripple with insert (Avid extract/splice-in, a clip's lower half)", async () => {
+  const p = project();
+  // a (0 to 4) dropped at b's end (8, as the track was): the gap it leaves closes, so b and c come back 4 s, and it lands
+  // 4 s earlier, between b and c, which it pushes back; vo (on b, a track that syncs) moves with b, titles (sync off) stays
+  await p.run('move_elements', { elements: ['a'], by: 240, insert: true, ripple: true });
+  let w = p.where();
+  assert.deepEqual(
+    [w.b, w.a, w.c, w.vo, w.t1],
+    [
+      ['main', 0, 4],
+      ['main', 4, 8],
+      ['main', 8, 10],
+      ['voice', 2, 4],
+      ['titles', 5, 7],
+    ],
+  );
+  p.kept();
+  // back to the start (0, before b): the order is as it was, and so is everything that syncs
+  await p.run('move_elements', { elements: ['a'], by: -120, insert: true, ripple: true });
+  w = p.where();
+  assert.deepEqual(
+    [w.a, w.b, w.c, w.vo],
+    [
+      ['main', 0, 4],
+      ['main', 4, 8],
+      ['main', 8, 10],
+      ['voice', 6, 8],
+    ],
+  );
+  // dropped inside its own stretch: it stays
+  await p.run('move_elements', { elements: ['b'], by: 30, insert: true, ripple: true });
+  assert.deepEqual(p.where().b, ['main', 4, 8]);
+  p.kept();
+});
+
+test("a clip's lower half dropped on a track that syncs lands where it was aimed, after that track closed the gap too", async () => {
+  const p = project();
+  // a (0 to 4) dropped on voice at vo's start (6, as it was): closing a's gap brings vo 4 s earlier, so a lands at vo's
+  // new start (2) and pushes it back, rather than 2 s into it
+  await p.run('move_elements', { elements: ['a'], by: 180, track: 'voice', insert: true, ripple: true });
+  const w = p.where();
+  assert.deepEqual(
+    [w.a, w.vo, w.t1],
+    [
+      ['voice', 2, 6],
+      ['voice', 6, 8],
+      ['titles', 5, 7],
+    ],
+  );
+  p.kept();
+});
+
+test("a cut in a clip that runs past the composition's end keeps all of it: the second part runs to its end", async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['c'], by: 90 });
+  // c is 11 to 13 s, past film's 12 s; cut at 11.5 s, nothing of it is lost
+  await p.run('split_element', { element: 'c', at: 11.5 });
+  const w = p.where();
+  const parts = Object.entries(w).filter(([id]) => id.startsWith('c'));
+  assert.deepEqual(
+    parts.map(([, v]) => v),
+    [
+      ['main', 11, 11.5],
+      ['main', 11.5, 13],
+    ],
+  );
+});
+
+test("a clip that runs past the composition's end is cut past it too, by a split or by what lands in it", async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['c'], by: 90 });
+  await p.run('split_element', { element: 'c', at: 12.5 });
+  let w = p.where();
+  assert.deepEqual(
+    Object.entries(w)
+      .filter(([id]) => id.startsWith('c'))
+      .map(([, v]) => v),
+    [
+      ['main', 11, 12.5],
+      ['main', 12.5, 13],
+    ],
+  );
+  // vo lands over c from 12.5 s, past film's 12 s end: it trims what it covers, the rest of c is kept
+  const q = project();
+  await q.run('move_elements', { elements: ['c'], by: 90 });
+  await q.run('move_elements', { elements: ['vo'], by: 195, overwrite: true, track: 'main' });
+  w = q.where();
+  assert.deepEqual(
+    [w.vo, w.c],
+    [
+      ['main', 12.5, 14.5],
+      ['main', 11, 12.5],
+    ],
+  );
+});
+
+test("a clip's lower half dropped on a track that does not sync lands where it was aimed", async () => {
+  const p = project();
+  // titles kept its place while main closed a's gap, so a lands at 3 as aimed, and the insert pushes t1 back
+  await p.run('move_elements', { elements: ['a'], by: 90, track: 'titles', insert: true, ripple: true });
+  const w = p.where();
+  assert.deepEqual(
+    [w.a, w.t1],
+    [
+      ['titles', 3, 7],
+      ['titles', 9, 11],
+    ],
+  );
+  p.kept();
+});
+
+test("a clip dropped over what it lands on: overwrite takes out what it covers and leaves its own gap (a clip's upper half)", async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['a'], by: 150, overwrite: true });
+  const w = p.where();
+  // a (0 to 4) onto 5 to 9: b (4 to 8) keeps 4 to 5, c (8 to 10) keeps 9 to 10, and 0 to 4 is left empty
+  assert.deepEqual(
+    [w.b, w.a, w.c],
+    [
+      ['main', 4, 5],
+      ['main', 5, 9],
+      ['main', 9, 10],
+    ],
+  );
+  p.kept();
+});
+
 test('add_elements onto a new track, and with stack one new track each (issue 2166)', async () => {
   const p = project();
   const one = (await p.run('add_elements', { items: [{ kind: 'shape' }, { kind: 'text' }], start: 1, end: 2, new_track: 0 })) as {
@@ -403,6 +558,25 @@ test('tracks are added, moved, set and deleted, and a locked or last one is kept
   await p.refused('delete_track', { track: 'music' }, /locked/);
   assert.deepEqual(await p.run('delete_track', { track: 'voice' }), { tracks: ['main', 'cutaways', 'titles', 'music'], removed: ['vo'] });
   await p.refused('add_track', { name: '旁白' }, /called by its id/);
+});
+
+test("a track's fader is written as its volume, read back on its row, and 1 takes it out", async () => {
+  const p = project();
+  await p.run('set_track', { tracks: ['music'], volume: 0.5 });
+  const music = () => parseTsx(p.read()).root[0]!.children.find((t) => t.id === 'music')!;
+  assert.equal(music().attrs.volume, '{0.5}');
+  const rows = (await p.run('timeline_rows', {})) as TimelineRows;
+  assert.equal(rows.rows.find((r) => r.id === 'music')!.volume, 0.5);
+  await p.refused('set_track', { tracks: ['music'], volume: 3 }, /volume must be <= 2/);
+  await p.run('set_track', { tracks: ['music'], volume: 1 });
+  assert.equal(music().attrs.volume, undefined);
+});
+
+test('a camera, a null or an adjustment is refused in a track composition: it is fixed 2D, for cutting', async () => {
+  const p = project();
+  await p.refused('add_camera', {}, /a camera is for a layer composition/);
+  await p.refused('add_null', {}, /a null is for a layer composition/);
+  await p.refused('add_adjustment', {}, /an adjustment \(grade\) is for a layer composition/);
 });
 
 test("separate_audio puts a video's sound on a new track under it and mutes the video", async () => {

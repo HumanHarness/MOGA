@@ -12,14 +12,17 @@ import { createContext } from '../ops/context.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { dropRemote, heardRemote, reportHere } from '../ops/presence.ts';
 import { watchPresenceRequests } from '../ops/presence-view.ts';
-import { checkpoint, commitsAfter, head, settleLocked, show } from '../ops/history.ts';
+import { checkpoint, checkpointLocked, commitsAfter, head, show } from '../ops/history.ts';
+import { nameChanges } from '../ops/history-names.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import type { TurnInput } from '../agent/turn.ts';
 import { comparisonsOf } from '../studio/features/call-touches.ts';
 import { REPO } from './helpers.ts';
 import { edit, file, member, ready } from './collaboration-member.ts';
 import { schedules } from './collaboration-seeds.ts';
-import { memoryRoom, project } from './live-room.ts';
+import { memoryRoom, project, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-agent-presence-'));
 process.env.MOGA_HOME = home;
@@ -182,6 +185,13 @@ test('a chat turn pins the directions it wrote, finds the person’s branches an
   const directions = ['dir-a', 'dir-b', 'dir-c'];
   for (const [k, n] of directions.entries()) fs.writeFileSync(path.join(dir, `compositions/${n}.tsx`), src(n, 100 * (k + 1)));
   const input = { compare: directions.map((composition) => ({ composition })), t: 0.5 };
+  // each file its own tools wrote is the turn's as it writes it (TurnInput.wrote)
+  const author = { kind: 'agent' as const, surface: 'mcp' as const, by: { chat: conversation, message: 'm1' } };
+  await nameChanges(
+    p,
+    author,
+    directions.map((n) => `compositions/${n}.tsx`),
+  );
   const linked = await call('link', input);
   const made = commitsAfter(p, base);
   assert.equal(made.length, 1, 'the turn’s files are one commit');
@@ -192,13 +202,12 @@ test('a chat turn pins the directions it wrote, finds the person’s branches an
     turn!.changes.map((c) => c.path).sort(),
     directions.map((n) => `compositions/${n}.tsx`),
   );
-  assert.equal(linked.commit, turn!.id);
   assert.deepEqual(
     linked.compare,
     directions.map((composition) => ({ composition, version: turn!.id })),
   );
-  // the turn's end settles nothing more
-  assert.equal(await settleLocked(p, { kind: 'agent', surface: 'mcp', by: { chat: conversation, message: 'm1' } }), null);
+  // the turn's end finds nothing more
+  assert.equal(await checkpointLocked(p), turn!.id);
   assert.equal(commitsAfter(p, base).length, 1);
   // the saved call reopens those versions, even after a later edit
   const saved = comparisonsOf([{ name: 'link', input, ok: true, result: linked }]);
@@ -334,8 +343,88 @@ schedules('a chat turn’s pins show what it wrote, whatever another writer does
     }
   }
   // the turn's end
-  await settleLocked(p, { kind: 'agent', surface: 'mcp', by: { chat: conversation, message: 'm1' } });
-  assert.equal(await settleLocked(p, { kind: 'agent', surface: 'mcp', by: { chat: conversation, message: 'm1' } }), null, 'nothing left after the turn’s end');
+  const end = await checkpointLocked(p);
+  assert.equal(await checkpointLocked(p), end, 'nothing left after the turn’s end');
   for (const c of commitsAfter(p, base)) assert.ok(c.changes.length > 0, `commit ${c.id} (${c.op}) records a change`);
   for (const pin of pins) assert.equal(show(p, pin.version, `compositions/${pin.composition}.tsx`), pin.text);
+});
+
+// #2051. Whether the person's edits reached the cloud is read by built-in Chat and an outside MCP client alike, through
+// sync_state: one word, the files it names relative to the project, a code for an error and the next step, never device
+// names, error text or absolute paths; and never synced while a change waits to go or waits for the room's answer.
+test('built-in Chat and external MCP read sync_state, redacted, and it never says synced before the room confirmed', async (t) => {
+  const dir = project({ 'moga.json': { name: 'Sync state' } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = createContext(dir);
+  t.after(() => ctx.renderer.close());
+  const conversation = ctx.chats.create('api', 'main').id;
+  const input = { repo: REPO, projectDir: dir, conversation, system: '', prompt: '' };
+  const chat = mcpTools({ ...input, turn: 'm1' });
+  const external = mcpTools(input);
+  t.after(() => (chat.close(), external.close()));
+  assert.ok(toolset(await chat.list()).has('sync_state'), 'built-in Chat has it');
+  assert.ok((await external.list()).find((f) => f.name === 'load_tools')!.description!.includes('sync_state'), 'outside MCP finds it');
+  for (const client of [chat, external]) {
+    const r = await client.call('run', { name: 'sync_state', input: {} });
+    assert.ok(r.ok, r.text);
+    const s = JSON.parse(r.text);
+    assert.ok(['local', 'signed-out'].includes(s.state), s.state);
+    assert.equal(typeof s.next, 'string');
+    assert.ok(!r.text.includes(dir), 'no absolute path');
+  }
+  const { syncOverview } = await import('../ops/sync-state.ts');
+  const live = { room: 'pj-secret-room', state: 'live' as const, rev: 7 };
+  const status = (liveSync: object) =>
+    ({ auto: false, signedIn: true, project: 'pj-secret-room', snapshot: null, last: null, syncing: false, liveSync }) as never;
+  const review = syncOverview(status({ ...live, fenced: [{ dir: '.moga/fenced/a', review: ['compositions/main.tsx'] }] }));
+  assert.equal(review.state, 'review');
+  assert.deepEqual(review.review, ['.moga/fenced/a/compositions/main.tsx']);
+  const told = syncOverview(
+    status({
+      ...live,
+      state: 'error',
+      error: 'this project is not yours',
+      code: 'sync/access_ended',
+      over: { n: 2, by: ['Ada’s MacBook'], mine: false },
+      incoming: { 'media/a.mp4': { done: 1, total: 2, name: 'Ada’s MacBook' } },
+      aside: [{ rev: 3, dir: path.join(dir, '.moga/dropped/3'), files: ['compositions/main.tsx'] }],
+      fenced: [{ ask: 'a', chat: 'c', files: [], dir: path.join(dir, '.moga/fenced') }],
+      dropped: 1,
+      undoSkipped: [{ file: 'compositions/main.tsx', at: 'layer/bar', rev: 6 }],
+    }),
+  );
+  const text = JSON.stringify(told);
+  for (const secret of ['MacBook', 'not yours', dir, 'pj-secret-room']) assert.ok(!text.includes(secret), secret);
+  assert.equal(told.state, 'error');
+  assert.equal(told.error, 'sync/access_ended');
+  assert.match(told.next, /owner/);
+  assert.deepEqual(told.overwritten, { n: 2, mine: false });
+  assert.deepEqual(told.moving.down, ['media/a.mp4']);
+  // an undo the room skipped (another device changed the value since) is said apart from an edit with no place left
+  assert.equal(told.dropped, 1);
+  assert.deepEqual(told.undoSkipped, [{ file: 'compositions/main.tsx', at: 'layer/bar' }]);
+  const skipped = syncOverview(status({ ...live, undoSkipped: [{ file: 'moga.json', at: '/title', rev: 6 }] }));
+  assert.equal(skipped.state, 'synced');
+  assert.equal(skipped.dropped, undefined);
+  assert.match(skipped.next, /version history/, 'it says where the value the undo meant to bring back is');
+  // listed for the session on every read, so it says so: an agent reading it again is not told of a new one
+  assert.match(skipped.next, /^The room has every change made here\..*since this copy started.*nothing is waiting/i);
+  // a change sent with no answer, then one saved and not sent: neither is synced
+  assert.equal(syncOverview(status({ ...live, unconfirmed: ['compositions/main.tsx'] })).state, 'unconfirmed');
+  assert.deepEqual(syncOverview(status({ ...live, pending: ['moga.json'] })).pending, ['moga.json']);
+  assert.equal(syncOverview(status({ ...live, pending: ['moga.json'] })).state, 'pending');
+  assert.equal(syncOverview(status(live)).state, 'synced');
+  // media held for the project's key (an end-to-end encrypted project, this device without it): not something that goes
+  // by itself, so it says so and what unlocks it, before pending
+  const locked = syncOverview(status({ ...live, pending: ['media/a.mp4', 'moga.json'], locked: ['media/a.mp4'] }));
+  assert.equal(locked.state, 'locked');
+  assert.deepEqual(locked.locked, ['media/a.mp4']);
+  assert.deepEqual(locked.pending, ['moga.json'], 'a locked file is said once, as locked');
+  assert.match(locked.next, /e2ee_unlock/);
+  assert.equal(syncOverview(status({ ...live, unconfirmed: ['moga.json'], locked: ['media/a.mp4'] })).state, 'locked');
+  assert.deepEqual(syncOverview(status(live)).locked, []);
+  const odd = syncOverview(status({ ...live, state: 'error', error: 'odd', pending: ['moga.json'] }));
+  assert.equal(odd.error, 'other');
+  assert.match(odd.next, /cloud panel/, 'an error with no code: the person reads what stopped it in the cloud panel');
+  assert.deepEqual(odd.pending, ['moga.json'], 'a refused change is still named as waiting');
 });

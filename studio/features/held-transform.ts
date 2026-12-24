@@ -5,46 +5,58 @@
 import { untracked } from 'nsh';
 import type { PreviewBox } from '../../core/preview-boxes.ts';
 import { changed, placementOf, type Change } from '../../core/transform-gesture.ts';
-import { rpc } from '../api';
-import { refresh, tell } from '../store';
-import { here, scoped } from '../scope';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
-import { tuneAll, untune } from './preview-stage';
+import { refresh, selection, tell, timelineComposition } from '../store';
+import { here, scopedComputed, scopedLinked } from '../scope';
+import { held, picture, type Adapter } from './held-stage';
+import { st } from './preview-stage';
+import { followed } from './stage-follow';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 
 /** A drag of the picked elements' box: in which composition, at what moment, their boxes as pressed, and the version of
  * the rows it was pressed on. */
 export type TransformDrag = { composition: string; at: number; boxes: PreviewBox[]; version: string | null };
-/** The change drawn on the box while it is held or being written (null: the boxes as the stage draws them). */
-export const transformShown = scoped<{ boxes: PreviewBox[]; change: Change } | null>(null);
+/** The handles, name tab and hit testing share the same in-memory placement as the stage tune. */
+const draft = scopedLinked<{ boxes: PreviewBox[]; change: Change; untilLoad?: number } | null>(() => (timelineComposition(), selection(), null));
+
+// untune hands the written document to the stage before its boxes arrive. Keep the draft until that
+// load supplies geometry, unless the user has already left the selection behind.
+export const transformShown = scopedComputed(() => {
+  const d = draft();
+  if (d?.untilLoad === undefined) return d;
+  const measured = followed();
+  return measured && (measured.load ?? 0) < d.untilLoad ? d : null;
+});
 
 export function transformHeld(d: TransformDrag): Adapter {
   const w = here();
-  return {
+  return picture({
     key: 'transform-box',
-    frame: 'tuned',
     doc: () => ({}),
     draw: (v) => {
       const change = v as Change;
-      w.run(() => transformShown.set({ boxes: d.boxes, change }));
+      const boxes = changed(d.boxes, change);
+      w.run(() => draft.set({ boxes, change }));
       // flat boxes only: under a camera's perspective the frame's numbers are not the element's
       const over: Record<string, Record<string, unknown>> = {};
       // only what the drag changes: a prop the element does not have (a Text's anchorX) would not draw, and one
       // left as it is need not be set (the engine tunes a written value in place, without the server)
-      const pressed = new Map(d.boxes.map((b) => [b.id, placementOf(b)] as const));
-      for (const b of changed(d.boxes, change)) {
-        const was = pressed.get(b.id);
-        if (!b.flat || !was) continue;
-        const props = Object.entries(placementOf(b)).filter(([k, v]) => Math.abs(v - was[k as keyof typeof was]) > 1e-6);
-        if (props.length) over[b.id] = Object.fromEntries(props);
+      for (const [i, b] of boxes.entries()) {
+        if (!b.flat) continue;
+        const was = placementOf(d.boxes[i]!);
+        const next = placementOf(b);
+        const props = Object.fromEntries(Object.entries(next).filter(([k, v]) => Math.abs(v - was[k as keyof typeof was]) > 1e-6));
+        // The document can split scale across three props. Replace the whole product when resizing,
+        // or a second stretch multiplies the first one's scaleX into the preview again.
+        if ('scale' in props || 'scaleY' in props) Object.assign(props, { scale: next.scale, scaleX: next.scaleX, scaleY: next.scaleY });
+        if (Object.keys(props).length) over[b.id] = props;
       }
-      tuneAll(over);
+      return over;
     },
     write: (v) => {
       const change = v as Change;
       const one = d.boxes[0]!;
-      return rpc(
+      return writeOnRows(
         'transform_elements',
         {
           composition: d.composition,
@@ -61,15 +73,16 @@ export function transformHeld(d: TransformDrag): Adapter {
         (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
-    settle: (written) => untune(written),
     drop: (v) => {
-      if (w.run(() => untracked(transformShown))?.change === v) w.run(() => transformShown.set(null));
+      w.run(() => {
+        const current = untracked(draft);
+        if (current && current.change === v) draft.set({ ...current, untilLoad: st().loadSeq });
+      });
     },
     undraw: () => {
-      w.run(() => transformShown.set(null));
-      void untune();
+      w.run(() => draft.set(null));
     },
-  };
+  });
 }
 
 /** The box dragged to `change`: drawn, nothing written. */

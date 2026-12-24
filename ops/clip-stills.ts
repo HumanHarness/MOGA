@@ -3,6 +3,14 @@
 // - Fast frames first. A key frame is decoded alone: the decoder skips every frame that is not one (skip_frame nokey)
 //   and its loop filter, and the demuxer seeks straight to it. Where key frames lie too far apart for a slot (a
 //   long-GOP camera file), the slot's grid point is decoded exactly later, as the Studio asks for it after the key frames.
+// - From the H.264 proxy where one is made (ops/proxy.ts anyProxy): a 720p H.264 file with a key frame every half
+//   second, decoded exactly at the asked time in 40-55 ms, against 170-360 ms for a key frame of a 4K source (Mac mini,
+//   M2 Pro, #2164). Its colour is read through the same look as the source's.
+// - Otherwise an HEVC source's key frame is decoded in hardware, its frame back in memory and scaled on the CPU:
+//   VideoToolbox on macOS (half the time, about 60 % less CPU with the system's decoder service counted), Direct3D 11
+//   on Windows (a third less time; BEAR-PC, i5-12600KF, RTX 3090). Other codecs stay in software, where opening a
+//   hardware decoder per still costs as much as or more than the frame (H.264 the same or 50 % slower, ProRes slower or
+//   not decoded in hardware at all), and VideoToolbox's own scaler is slower than scaling the decoded frame on the CPU.
 // - Decoded small: scaled to the lane's height in the decoder's process and handed back as raw pixels, so no full-size
 //   picture is written or read.
 // - Kept on disk as small WebPs in out/strips/ within its share of the cache disk (ops/disk-budget.ts stripBudget),
@@ -15,15 +23,16 @@
 //   needs it. Its decoder runs below the drawing thread (`background`).
 import fs from 'node:fs';
 import path from 'node:path';
-import { msOf, type Asked, type FileLadder } from '../core/clip-stills.ts';
+import { type Asked, type FileLadder } from '../core/clip-stills.ts';
 import { log } from '../core/log.ts';
 import { cacheFolder } from './cache-store.ts';
 import { noteHeld, stripBudget, within } from './disk-budget.ts';
-import { ffmpeg, runFfmpegBytes } from './ffmpeg.ts';
+import { withFfmpegBudget, ffmpeg, runFfmpegBytes } from './ffmpeg.ts';
 import { lookOf, type Look } from './input-look.ts';
 import { colourAt, fingerprint } from './media-ids.ts';
 import { logLook, probeMedia } from './media-read.ts';
 import { holdPlace } from './proxy-jobs.ts';
+import { anyProxy } from './proxy.ts';
 import { keyFramesAsync, referenceFile } from './references.ts';
 import { readPng } from './png-work.ts';
 import { encodeWebp } from './webp.ts';
@@ -57,7 +66,11 @@ export function clipStrip(dir: string, src: string): Promise<ClipStrip> {
     p = keyFramesAsync(dir, src).catch(() => {
       const v = probeMedia(f);
       if (!v.video || !v.duration) throw new Error(`${src} has no video frames`);
-      return { ladder: { duration: v.duration, keys: [] }, width: v.video.width, height: v.video.height };
+      return {
+        ladder: { duration: v.duration, keys: [], ...(v.video.fps ? { lastFrame: Math.max(0, v.duration - 1 / v.video.fps) } : {}) },
+        width: v.video.width,
+        height: v.video.height,
+      };
     });
     p.catch(() => strips.delete(key));
     strips.set(key, p);
@@ -101,8 +114,26 @@ function rgba(rgb: Uint8Array, n: number): Uint8ClampedArray {
   return out;
 }
 
-/** The ffmpeg arguments that decode one still of `f` at `a`, `w`×`h`, as raw RGB. */
-export function stillArgs(f: string, a: Asked, w: number, h: number, look: Look | undefined): string[] {
+/** Where a still is decoded from: the file, whether its time is decoded exactly (a proxy, whose key frames are not
+ * the source's), and whether the platform's hardware decoder reads it. */
+export type StillSource = { file: string; exact?: boolean; hw?: string };
+
+/** The hardware decoder an HEVC file's still is read by, where it measured faster than software (#2164): VideoToolbox
+ * on macOS, Direct3D 11 on Windows (any GPU's; NVIDIA's CUDA is faster still but only there). None on Linux, not yet
+ * measured. */
+const HEVC_HW: Partial<Record<NodeJS.Platform, string>> = { darwin: 'videotoolbox', win32: 'd3d11va' };
+
+/** Where `src`'s stills come from: its proxy, else the file itself, through the hardware decoder when it is HEVC. */
+export function stillSource(dir: string, src: string, f: string): StillSource {
+  const proxy = anyProxy(dir, src);
+  if (proxy && fs.existsSync(proxy)) return { file: proxy, exact: true };
+  const hw = HEVC_HW[process.platform];
+  return hw && probeMedia(f).video?.codec === 'hevc' ? { file: f, hw } : { file: f };
+}
+
+/** The ffmpeg arguments that decode one still of `s` at `a`, `w`×`h`, as raw RGB. */
+export function stillArgs(s: StillSource | string, a: Asked, w: number, h: number, look: Look | undefined): string[] {
+  const { file: f, exact, hw } = typeof s === 'string' ? { file: s } : s;
   const scale = `scale=${w}:${h}:flags=fast_bilinear`;
   return [
     '-v',
@@ -112,7 +143,9 @@ export function stillArgs(f: string, a: Asked, w: number, h: number, look: Look 
     '1',
     '-skip_loop_filter',
     'all',
-    ...(a.key
+    // decoded in hardware, handed back in memory; a decoder that cannot open falls back to software
+    ...(hw ? ['-hwaccel', hw] : []),
+    ...(a.key && !exact
       ? // the key frame at or before t (named by its own time), nothing else decoded
         ['-skip_frame', 'nokey', '-noaccurate_seek', '-ss', String(a.t + 5e-4)]
       : ['-ss', String(a.t)]),
@@ -149,7 +182,7 @@ export async function clipStills(
   const w = Math.max(2, Math.round((height * strip.width) / Math.max(1, strip.height) / 2) * 2);
   const { name, look } = await nameOf(dir, src, f, height);
   const store = storeOf(outDir, dir);
-  const keyOf = (a: Asked) => `${name}-${msOf(a.t)}`;
+  const keyOf = (a: Asked) => `${name}-t${a.t}`;
   const seen = new Set<string>();
   const wanted = asked.filter((a) => {
     const k = keyOf(a);
@@ -158,7 +191,7 @@ export async function clipStills(
     return true;
   });
   const missing = wanted.filter((a) => !store.has(keyOf(a))).slice(0, BATCH);
-  if (missing.length) {
+  if (missing.length && !o.signal?.aborted) {
     const stop = new AbortController();
     const abort = () => stop.abort(o.signal?.reason);
     o.signal?.addEventListener('abort', abort, { once: true });
@@ -166,6 +199,7 @@ export async function clipStills(
     try {
       // sched: later via jobs
       leave = await holdPlace({ gib: STILL_GIB, signal: stop.signal, class: 'later', giveBack: () => stop.abort(new Error('memory asked back')) });
+      const from = o.tab ? { file: f } : await withFfmpegBudget(async () => stillSource(dir, src, f));
       let made = 0;
       for (const a of missing) {
         if (stop.signal.aborted) break;
@@ -173,7 +207,9 @@ export async function clipStills(
         if (store.has(k)) continue;
         let p = making.get(k);
         if (!p) {
-          p = makeOne(f, a, w, height, look, (bytes) => store.put(k, bytes), stop.signal, o.tab, outDir).finally(() => making.delete(k));
+          p = withFfmpegBudget(() => makeOne(from, a, w, height, look, (bytes) => store.put(k, bytes), stop.signal, o.tab, outDir)).finally(() =>
+            making.delete(k),
+          );
           making.set(k, p);
         }
         await p.then(
@@ -195,7 +231,7 @@ export async function clipStills(
 
 /** Decodes one still and hands its WebP to `put`. */
 async function makeOne(
-  f: string,
+  from: StillSource,
   a: Asked,
   w: number,
   h: number,
@@ -209,13 +245,13 @@ async function makeOne(
     // the tab decodes the frame with the browser's own decoder; shrunk here
     const tmp = path.join(outDir, 'tmp', 'strips');
     fs.mkdirSync(tmp, { recursive: true });
-    const out = await tab(f, path.join(tmp, `${process.pid}-${msOf(a.t)}.png`), { t: a.t, ...(look ? { look } : {}) });
+    const out = await tab(from.file, path.join(tmp, `${process.pid}-${a.t}.png`), { t: a.t, ...(look ? { look } : {}) });
     const png = await readPng(fs.readFileSync(out), w);
     fs.rmSync(out, { force: true });
     return put(Buffer.from(await encodeWebp(new Uint8ClampedArray(png.data), png.width, png.height, QUALITY)));
   }
   // sched: later via jobs
-  const rgb = await runFfmpegBytes(ffmpeg(), stillArgs(f, a, w, h, look), { signal, background: true });
+  const rgb = await runFfmpegBytes(ffmpeg(), stillArgs(from, a, w, h, look), { signal, background: true });
   if (rgb.length < w * h * 3) throw new Error(`ffmpeg gave ${rgb.length} bytes for a ${w}x${h} still`);
   await put(Buffer.from(await encodeWebp(rgba(rgb, w * h), w, h, QUALITY)));
 }

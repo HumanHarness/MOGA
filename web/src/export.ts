@@ -108,7 +108,8 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const first = o.range?.fromFrame ?? 0;
     const total = Math.max(1, (o.range?.toFrame ?? Math.round(duration * fps)) - first);
     // the sound track, mixed as the desktop mixes it (ops/render.ts mixSounds): every audio element over the range
-    const sounds = o.silent ? [] : (((compiled ?? project.compiled(tg)).meta.sounds ?? []) as Sound[]);
+    // a film asked for without sound (audioCodec none) gets no track
+    const sounds = o.silent || e.audioCodec === 'none' ? [] : (((compiled ?? project.compiled(tg)).meta.sounds ?? []) as Sound[]);
     const mix = sounds.length ? await mixSounds(project.dir, sounds, first / fps, total / fps) : null;
     const audioCodec =
       mix && (await getFirstEncodableAudioCodec(mp4 ? ['aac', 'opus'] : ['opus', 'vorbis'], { numberOfChannels: 2, sampleRate: mix.sampleRate }));
@@ -197,7 +198,7 @@ export function fitted(p: Pixels, cut: { x: number; y: number; w: number; h: num
 /** The sound track (compiled meta.sounds) over [from, from + len) seconds as one stereo buffer: each sound trimmed (in, dur), faded, at its
  * volume and placed at its time, summed without normalising, the filter graph mixSounds gives ffmpeg on the desktop.
  * Web Audio is the page's: the engine worker sends it the sounds' bytes to mix (mixHandlers). */
-async function mixSounds(dir: string, sounds: Sound[], from: number, len: number): Promise<Mix | null> {
+export async function mixSounds(dir: string, sounds: Sound[], from: number, len: number): Promise<Mix | null> {
   const parts: Part[] = [];
   for (const s of sounds) {
     const f = path.resolve(dir, s.src.replace(/^\//, ''));

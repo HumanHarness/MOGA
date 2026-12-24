@@ -21,13 +21,62 @@ const EXPECT = process.env.ONLY
       // the code: one write with base as the hand lets go, refused when what it read changed since, the stage kept
       // until this copy has the write, a refused hold dropped
       TimelineHeld: 'pass',
+      // rows read again while held end the hold, its view drawn anew: the move is lost (#2457)
+      DropOnRead: 'NoLostHold violated',
+      MoveContent: 'pass',
+      ClockOnly: 'KeepReplacement violated',
       // no base check: a write replaces what another device or an agent set meanwhile
       NoBase: 'NoSilentOverwrite violated',
       // the held value let go as the answer comes back, before this copy has the write: the old times flash
       NoWait: 'NoFlashBack violated',
       // a refused write keeps the held value on screen: it never settles back to the document
       KeepOnRefuse: 'temporal violated',
+      // a clip let go, drawn over the rows until they have it: once, with its keyframes, whatever is read or held meanwhile
+      MoveHandover: 'pass',
+      // ended by any change in the rows: another's edit elsewhere takes the clip back to where it was
+      EndOnChange: 'Once violated',
+      // ended only after the answer: rows read before it have the move, which is drawn twice
+      EndOnAnswer: 'Once violated',
+      // a refusal ends only what was not taken again since: put back, the clip stays drawn where the write was refused
+      KeepRefused: 'Once violated',
+      // a clip given up goes on from the rows as they are now: they may have the move, which is drawn twice
+      FromAgain: 'Once violated',
+      // keyframes follow once their values are read
+      KeysAfter: 'KeysTogether violated',
+      // a move told by its end going as far: with no duration written the end stays, and the move is taken for a trim
+      MoveAsTrim: 'KeysTogether violated',
+      // another clip the move changes, shown before its values are read: moved and cut, it is taken for a trimmed one
+      OtherByEnd: 'OtherTogether violated',
+      // moved as far as its start: also trimmed at its head, its keyframes went less far
+      OtherByStart: 'OtherTogether violated',
+      // rows read before the answer have the move too
+      WaitForAnswer: 'OtherTogether violated',
+      // the wait over without the values, the other clip's keyframes stay on, taken for a trimmed one's
+      LateKept: 'OtherTogether violated',
+      // only the open rows' values are read: a curve of a clip no longer picked loses its keyframes for good
+      RowsOnly: 'temporal violated',
     };
+
+const HANDOVER = [
+  'MoveHandover',
+  'EndOnChange',
+  'EndOnAnswer',
+  'KeepRefused',
+  'FromAgain',
+  'KeysAfter',
+  'MoveAsTrim',
+  'OtherByEnd',
+  'OtherByStart',
+  'WaitForAnswer',
+  'LateKept',
+  'RowsOnly',
+];
+/** The model of a config, where it is not TimelineHeld. */
+const MODEL = {
+  MoveContent: 'MoveContent.tla',
+  ClockOnly: 'MoveContent.tla',
+  ...Object.fromEntries(HANDOVER.map((c) => [c, 'MoveHandover.tla'])),
+};
 
 function jar() {
   if (process.env.TLA2TOOLS) return process.env.TLA2TOOLS;
@@ -51,7 +100,8 @@ const java = process.env.JAVA ?? 'java';
 let wrong = 0;
 for (const [cfg, want] of Object.entries(EXPECT)) {
   const meta = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tlc-'));
-  const r = spawnSync(java, ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, 'TimelineHeld.tla'], {
+  const model = MODEL[cfg] ?? 'TimelineHeld.tla';
+  const r = spawnSync(java, ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, model], {
     cwd: here,
     encoding: 'utf8',
   });
@@ -65,8 +115,9 @@ for (const [cfg, want] of Object.entries(EXPECT)) {
   }
   const got = broken ? `${broken} violated` : 'pass';
   const ok = want === 'pass' ? passed : !!broken && want.includes(broken);
-  const states = /([\d,]+) distinct states found/.exec(out)?.[1];
-  console.log(`${ok ? 'ok  ' : 'DIFF'} ${cfg.padEnd(12)} ${got.padEnd(32)} expected: ${want} (${states} states)`);
+  // the last count: a slow run says how far it is on the way
+  const states = [...out.matchAll(/([\d,]+) distinct states found/g)].at(-1)?.[1];
+  console.log(`${ok ? 'ok  ' : 'DIFF'} ${cfg.padEnd(13)} ${got.padEnd(32)} expected: ${want} (${states} states)`);
   if (!ok) {
     wrong++;
     console.log(out.slice(out.indexOf('Error:'), out.indexOf('states generated')));

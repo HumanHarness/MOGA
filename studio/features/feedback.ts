@@ -43,7 +43,9 @@ export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 import { layerName } from './labels';
-import { pickedNode } from './node-pick';
+import { openComposition } from './open-composition';
+import { carryNodePick, pickedNode } from './node-pick';
+import { pickedNodes } from './graph-select';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
@@ -60,7 +62,10 @@ export const timeless = () => !composition() && !!noteOn() && !timeline() && !so
 /** How long the clock a comment's time is on runs: the film's (a composition in TSX has no timeline response; its own
  * `duration` says), a reference video's or a sound's. */
 export const clockEnd = () => duration();
+/** A seek can pause at exactly the last sampled playhead in the same batch. */
+export const seekCount = scoped(0);
 export const seek = (t: number) => {
+  if (untracked(playing)) seekCount.set(untracked(seekCount) + 1);
   playing.set(false);
   playhead.set(Math.max(0, t));
 };
@@ -114,7 +119,7 @@ export function opensLayer(_scene: string, layer: string) {
 export function openLayer(scene: string, layer: string) {
   if (!opensLayer(scene, layer)) return;
   const track = timeline()?.tracks.find((x) => x.parts.some((p) => p.layer === layer));
-  if (track?.composition) return openTab({ kind: 'composition', name: track.composition });
+  if (track?.composition) return openComposition(track.composition);
   const c = composition();
   if (c) {
     const t = playhead(),
@@ -369,8 +374,10 @@ export const levels = scopedComputed((): Level[] => {
   // a node picked in the graph view: its layer › the node, the one thing its 批注 is about (a composition in TSX, which
   // has no timeline rows of its own here)
   const node = pickedNode();
-  if (s?.scope === 'layer' && s.layer && node)
-    return [{ key: 'node', label: `${layerName(s.layer)} › ${node}`, detail: tr('pick.node_word'), active: true, go: () => {}, element: s.layer, node }];
+  if (s?.scope === 'layer' && s.layer && node) {
+    const label = `${layerName(s.layer)} › ${pickedNodes().join(tr('common.list_sep'))}`;
+    return [{ key: 'node', label, detail: tr('pick.node_word'), active: true, go: () => {}, element: s.layer, node }];
+  }
   const tl = timeline();
   // a part circled on a picture: the picture, whole (it has no frame or elements around the part)
   const on = noteOn();
@@ -458,8 +465,11 @@ export function setSpan(from: number, to: number, at = from) {
   }
   // a circled region keeps its region as it stretches over time; what is in it then follows (PreviewPane)
   if (s?.scope === 'frame' && s.region) selection.set({ ...s, t: next.from, ...next });
-  else if (s && s.scope !== 'frame') selection.set({ ...s, ...next });
-  else if (ranged) selection.set({ scope: 'range', ...next, label: tr('pick.range') });
+  else if (s && s.scope !== 'frame') {
+    const n = { ...s, ...next };
+    selection.set(n);
+    carryNodePick(s, n);
+  } else if (ranged) selection.set({ scope: 'range', ...next, label: tr('pick.range') });
   else selection.set({ scope: 'frame', t: next.from, label: tr('scope.frame') });
   seek(at0(at));
 }
@@ -637,8 +647,8 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
             // a nested composition picked whole: the note is on it, not on the film
             // on an item (an asset, a video): about the item at its moment or in its circled part, not its elements
             ...(item ? {} : { layer: about ? about.element : (s.layer ?? (s.scope === 'scene' ? s.scene : undefined)) }),
-            // a node picked in the graph view: the note is about it too, after its layer
-            ...(!item && !about && s.layer && pickedNode() ? { node: pickedNode() } : {}),
+            // nodes picked in the graph view: the note is about them too, after their layer
+            ...(!item && !about && s.layer && pickedNodes().length ? { nodes: pickedNodes() } : {}),
             ...(!about && s.region ? { region: s.region } : {}),
             ...(!item && (layers.length > 1 || (layers.length && !s.layer)) ? { layers } : {}),
             ...(!item && s.scope === 'track' && s.track ? { track: s.track } : {}),
@@ -687,6 +697,8 @@ export function quoteSelection(s: Selection | null) {
     ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
     ...(s?.region ? { region: s.region } : {}),
     ...(layers.length ? { layers } : {}),
+    // nodes picked in the graph view: the quote is about them, in their layer
+    ...(s?.layer && pickedNodes().length ? { nodes: pickedNodes().map((n) => `${s.layer}/${n}`) } : {}),
     ...(s?.scope === 'track' && s.track ? { track: s.track } : {}),
     ...(keys.size ? { keys: [...keys.values()] } : {}),
   });

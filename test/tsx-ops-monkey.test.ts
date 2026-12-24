@@ -25,6 +25,7 @@ import { createContext, type Context } from '../ops/context.ts';
 import { forgetMemos } from '../ops/memo.ts';
 import { REPO } from '../ops/project.ts';
 import { checkpoint, tracked } from '../ops/history.ts';
+import { filed } from '../ops/organize.ts';
 import { letGoOfEngine } from '../ops/engine-session.ts';
 import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
 import type { Lint } from '../core/chat-rpc.ts';
@@ -98,8 +99,6 @@ async function lookAt(ctx: Context): Promise<Look> {
   const dir = ctx.project.dir;
   const run = (op: string, input: Record<string, unknown>) => registry.run(op, input, ctx) as Promise<any>;
   const text = fs.readFileSync(path.join(dir, FILE), 'utf8');
-  const filing = path.join(dir, 'library', 'folders.json');
-  const folders = (fs.existsSync(filing) ? JSON.parse(fs.readFileSync(filing, 'utf8')) : {}) as { items?: Record<string, string> };
   let plan = null;
   if (text.includes('<Camera'))
     try {
@@ -112,7 +111,7 @@ async function lookAt(ctx: Context): Promise<Look> {
     text,
     tree: parseTsx(text),
     media: await run('list_media', {}),
-    feedback: Object.entries(folders.items ?? {})
+    feedback: Object.entries(filed(ctx.project))
       .filter(([k, f]) => f === FEEDBACK && k.startsWith('media:'))
       .map(([k]) => k.slice('media:'.length)),
     notes: ((await run('list_notes', { composition: 'film' })) as { id: string; mentions?: string[]; frames?: string[]; t?: number }[]).map((n) => ({
@@ -433,12 +432,12 @@ if (!REPLAY && ONLY === null)
 // (unref'd ones too), handles by getActiveResourcesInfo, listeners on process by name. Each must be back where it was.
 // Limits, measured on an M-series Mac (Node 26.15, this file alone under the shared heavy-test lock, other machines'
 // work still running): 4 warm walks, then 20 (seeds 1001–1020), after two full collections, three runs: the heap moved
-// by −2.3, +2.6 and −2.1 MB, RSS by +24.8, +19.6 and −65.4 MB (V8 and the allocator keep and give back pages in
-// lumps, so RSS moves by tens of MB with no leak), external by under 0.02 MB. A project kept in memory is about 0.4 MB
-// of heap a walk (#1829), so 20 walks keeping theirs grow it by 8 MB: the heap cap of 4 MB sits above the noise and
-// below that (and a kept walk is caught by its held entries first). RSS is capped well above its noise, to catch a
-// native leak of a large buffer a walk, not drift.
-const LIMITS: Limits = { heapMB: 4, rssMB: 96, externalMB: 8 };
+// by −2.3, +2.6 and −2.1 MB, external by under 0.02 MB. A project kept in memory is about 0.4 MB of heap a walk (#1829),
+// so 20 walks keeping theirs grow it by 8 MB: the heap cap of 4 MB sits above the noise and below that (and a kept walk
+// is caught by its held entries first). Memory in use (inUse in test/tsx-ops/resources.ts) moved by −6 to 37 MB in seven runs,
+// and no further over the next 40 walks; with 8 MB kept a walk outside the heap, 163 to 193 MB. Its cap is there to
+// catch a native leak of a large buffer a walk, not drift.
+const LIMITS: Limits = { heapMB: 4, nativeMB: 96, externalMB: 8 };
 
 if (!REPLAY && ONLY === null)
   test('walking more seeds holds no more memory, handles, timers, listeners or entries than walking a few', async () => {
@@ -452,7 +451,7 @@ if (!REPLAY && ONLY === null)
     console.log(`leak walks (${extra} seeds, 1001–${1000 + extra}): ${describe(worst)}`);
     console.log(`held before: ${JSON.stringify(before)}\nheld after:  ${JSON.stringify(now)}`);
     console.log(
-      `heap ${(now.heapMB - before.heapMB).toFixed(2)} MB, RSS ${(now.rssMB - before.rssMB).toFixed(1)} MB, external ${(now.externalMB - before.externalMB).toFixed(2)} MB`,
+      `heap ${(now.heapMB - before.heapMB).toFixed(2)} MB, in use ${(now.nativeMB - before.nativeMB).toFixed(1)} MB, external ${(now.externalMB - before.externalMB).toFixed(2)} MB`,
     );
     assert.deepEqual(kept(before, now, LIMITS), [], `after ${extra} walks`);
   });
@@ -487,7 +486,7 @@ if (!REPLAY && ONLY === null)
     await open.release!();
     const back = await held();
     assert.deepEqual(
-      kept(before, back, LIMITS).filter((x) => !x.startsWith('RSS')),
+      kept(before, back, LIMITS).filter((x) => !x.startsWith('memory in use')),
       [],
       'what was kept, let go, still shows',
     );

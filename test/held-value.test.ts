@@ -3,7 +3,7 @@
 // value over a newer hold, one value held at a time, and every move in the HELD table.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cancelHeld, HELD, holder, type Adapter } from '../studio/features/held-value.ts';
+import { cancelHeld, HELD, holder, pictures, type Adapter } from '../studio/features/held-value.ts';
 
 /** A value whose writes and stage loads are answered by hand. */
 function value(key: string, doc: unknown) {
@@ -191,19 +191,79 @@ test('the project turning read-only lets go of every value held, in every window
   assert.equal(x.drawn, 0);
 });
 
-test('an adapter that says the picture follows it tunes the stage, and one that does not says why', async () => {
-  const fs = await import('node:fs');
-  const path = await import('node:path');
-  const dir = path.join(import.meta.dirname, '../studio/features');
-  for (const f of fs.readdirSync(dir).filter((f) => /^held-.*\.ts$/.test(f) && f !== 'held-value.ts')) {
-    const text = fs.readFileSync(path.join(dir, f), 'utf8');
-    const tuned = (text.match(/frame: 'tuned'/g) ?? []).length;
-    const not = (text.match(/frame: \{\s*not: (?:'[^']{20,}'|"[^"]{20,}"|`[^`]{20,}`),?\s*\}/g) ?? []).length;
-    // each adapter has one undraw
-    const adapters = (text.match(/^\s+undraw[:(]/gm) ?? []).length;
-    assert.equal(tuned + not, adapters, `${f}: every adapter says what holding it does to the picture`);
-    if (tuned) assert.match(text, /import \{[^}]*\b(tune|tuneAll)\b[^}]*\} from '\.\/preview-stage'/, `${f}: says tuned, so it tunes the stage`);
-  }
+test('the shared picture adapter draws each move, waits for the saved frame and never writes on cancellation', async () => {
+  const h = holder();
+  const x = value('x', 10);
+  const shown: unknown[] = [];
+  const row = x.adapter();
+  let submitted = 0;
+  const stage = pictures({
+    run: (f) => f(),
+    show: (change) => shown.push(change),
+    release: async (written) => {
+      if (written) await row.settle(written);
+      shown.push(null);
+    },
+  });
+  const a = stage.picture({
+    ...row,
+    onSubmit: () => submitted++,
+    draw: (v) => {
+      row.draw(v);
+      return { card: { x: v } };
+    },
+  });
+  for (const n of [11, 12, 13]) h.hold(a, n);
+  assert.equal(x.writes.length, 0);
+  assert.deepEqual(
+    shown,
+    [11, 12, 13].map((n) => ({ card: { x: n } })),
+  );
+  const done = h.commit('x');
+  assert.equal(submitted, 1);
+  await h.commit('x');
+  assert.deepEqual(
+    x.writes.map((w) => w.v),
+    [13],
+  );
+  x.writes[0]!.done(true);
+  await tick();
+  assert.equal(h.state('x'), 'settling');
+  assert.deepEqual(shown.at(-1), { card: { x: 13 } });
+  x.loads[0]!();
+  await done;
+  assert.equal(shown.at(-1), null);
+  h.hold(a, 14);
+  h.cancel('x');
+  assert.equal(shown.at(-1), null);
+  assert.equal(x.drawn, 13);
+  assert.equal(x.writes.length, 1);
+  assert.equal(submitted, 1);
+});
+
+test('a refused earlier edit cannot clear another element under the hand', async () => {
+  const h = holder();
+  const a = value('width', 10),
+    b = value('rotation', 0);
+  const releases: string[] = [];
+  const stage = pictures({
+    run: (f) => f(),
+    show: () => {},
+    release: async (written) => {
+      releases.push(written ? 'after write' : 'now');
+      await written;
+    },
+  });
+  const adapter = (v: ReturnType<typeof value>) => stage.picture({ ...v.adapter(), draw: (n) => ['card', 'x', n] });
+  h.hold(adapter(a), 15);
+  const done = h.commit('width');
+  h.hold(adapter(b), 45);
+  a.writes[0]!.done(false);
+  await done;
+  assert.deepEqual(releases, ['after write']);
+  assert.equal(h.state('rotation'), 'holding');
+  h.cancel('rotation');
+  assert.deepEqual(releases, ['after write', 'now']);
 });
 
 test('a rejected write releases the preview and leaves no pending hold', async () => {
@@ -223,4 +283,77 @@ test('a rejected write releases the preview and leaves no pending hold', async (
   assert.equal(hand.state('x'), 'idle');
   assert.equal(x.drawn, 10);
   assert.equal(errors.length, 1);
+});
+
+test('an edit released before its target is available waits for its own write without touching another preview', async () => {
+  const hand = holder();
+  const camera = value('camera', null);
+  const stage = pictures({
+    run: (f) => f(),
+    show: () => assert.fail('no rig yet'),
+    release: async () => assert.fail('nothing drawn by this edit'),
+  });
+  const a = stage.picture({ ...camera.adapter(), draw: () => null });
+  hand.hold(a, { dx: 32 });
+  const done = hand.commit(a.key);
+  await tick();
+  assert.equal(hand.state(a.key), 'writing');
+  assert.equal(camera.writes.length, 1);
+  camera.writes[0]!.done(true);
+  await done;
+  assert.equal(hand.state(a.key), 'idle');
+});
+
+test('a recording clears its final sample on Apply and remains busy until the write returns', async () => {
+  const hand = holder();
+  const take = value('take', null);
+  const frames: unknown[] = [];
+  const stage = pictures({
+    run: (f) => f(),
+    show: (change) => frames.push(change),
+    release: async (written) => {
+      assert.equal(written, undefined);
+      frames.push(null);
+    },
+  });
+  const a = stage.picture({ ...take.adapter(), draw: (x) => ['card', 'x', x] }, true);
+  hand.hold(a, 100);
+  assert.deepEqual(frames, [['card', 'x', 100]]);
+  const done = hand.commit(a.key);
+  assert.equal(frames.at(-1), null);
+  await tick();
+  assert.equal(hand.state(a.key), 'writing');
+  take.writes[0]!.done(true);
+  await done;
+  assert.equal(hand.state(a.key), 'idle');
+});
+
+test('a failed refresh after the write releases the draft once the stage loads', async () => {
+  const errors: string[] = [];
+  const hand = holder((message) => errors.push(message));
+  const x = value('x', 1);
+  const row = x.adapter();
+  const stage = pictures({
+    run: (f) => f(),
+    show: () => {},
+    release: async (written) => {
+      if (written) await row.settle(written);
+    },
+  });
+  const a = stage.picture({
+    ...row,
+    draw: (n) => ['e', 'x', n],
+    refresh: async () => {
+      throw new Error('refresh refused');
+    },
+  });
+  hand.hold(a, 2);
+  const done = hand.commit(a.key);
+  x.writes[0]!.done(true);
+  await tick();
+  assert.equal(hand.state(a.key), 'settling');
+  x.loads[0]!();
+  await done;
+  assert.equal(hand.state(a.key), 'idle');
+  assert.match(errors.join(' '), /refresh refused/);
 });

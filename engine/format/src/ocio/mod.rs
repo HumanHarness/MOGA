@@ -11,6 +11,7 @@
 //! Everything a conversion depends on is in its [`Processor::fingerprint`]: the config's bytes, every file it
 //! uses, and the two spaces, so a cache keyed by it never serves a frame from a LUT that has since changed.
 
+mod aces2;
 mod builtin;
 mod config;
 mod fixed;
@@ -695,7 +696,17 @@ impl Config {
             Transform::Fixed {
                 function,
                 inverse: inv,
-            } => out.push(Op::fixed(*function, inverse != *inv)),
+            } => {
+                let op = Op::fixed(*function, inverse != *inv)?;
+                // Only the matrix feeding the inverse pole needs the low product bits.
+                // Fusing unrelated matrices can overflow on half-domain curves at f32::MAX.
+                if matches!(&op, Op::GamutComp13(g) if g.inverse)
+                    && let Some(Op::Matrix { fused, .. }) = out.last_mut()
+                {
+                    *fused = true;
+                }
+                out.push(op);
+            }
             Transform::Unsupported { tag, why } => return Err(ops::unsupported(tag, why)),
         }
         Ok(())

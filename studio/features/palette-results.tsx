@@ -5,7 +5,7 @@
 // for once is kept, so typing never waits on pictures. The arrows move in two directions in the grid: across a row, and up and down a column
 // within a kind's group of cards. Each card and row carries the quote button (引用到对话, as Shift+Enter does: shown while
 // hovered or highlighted, always on a touch screen) and a menu on a right click or a held finger.
-import { cleanup, computed, effect, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
+import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View, type ImageAsset, type JSX, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { KeyCap } from '../ui/keycap';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -22,11 +22,14 @@ import { Picture } from '../ui/surface';
 import type { Ref } from '../api';
 import { Cover, frameKey, Thumb, wantSoon } from './library-cover';
 import { ElementCover, elementFrameKey, ElementThumb } from './element-cover';
+import { SaidCover, saidFrameKey, SaidThumb } from './said-cover';
+import type { SaidMoment } from '../../core/element-search.ts';
+import { SoundCover } from './palette-sound-cover';
 
 /** An element as the search operation finds it (search kind element). */
-export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group'> & { at?: number };
-/** What the chips narrow by: the library's kinds, and elements. */
-export type ChipKind = Kind | 'element' | 'feedback';
+export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group' | 'clip'> & { at?: number };
+/** What the chips narrow by: the library's kinds, elements, moments by what is said in them, effects to add and feedback. */
+export type ChipKind = Kind | 'element' | 'said' | 'effect' | 'feedback';
 export type Entry = {
   key: string;
   chip: ChipKind;
@@ -35,24 +38,34 @@ export type Entry = {
   fields: string[];
   row?: Row;
   el?: El;
+  /** A moment found by what is said in it (palette-said.tsx): its ref (lookup) and where it is. */
+  said?: { ref: string; moment: SaidMoment };
   /** Feedback already given (a comment, a good or bad example), as @ in the chat offers it: what it names, its icon and
    * colour, and the frame saved with it. */
   ref?: Ref;
   icon?: IconName;
   ink?: Tone;
   thumb?: string;
+  /** An effect preset's id (core/effect-presets.ts): Enter adds it to the layers picked (palette-effects.ts). */
+  effect?: string;
+  /** A picture shipped with the Studio for its cover (an effect's before and after). */
+  preview?: ImageAsset;
+  /** Sounds shipped with the Studio for its cover (a sound effect's test sound as it is and with it): their addresses. */
+  sound?: { effect: string; original: string };
 };
 export type Group = ChipKind | 'open' | 'recent' | 'now';
 export type Item = { entry: Entry; group: Group };
 export type Layout = 'grid' | 'list';
 
 /** An entry's icon and its colour: a library row's as the library draws it, an element's as the timeline draws its track. */
-export const iconOfEntry = (e: Entry): IconName => (e.icon ? e.icon : e.row ? iconOf(e.row) : lookOfHit(e.el).icon);
-export const inkOfEntry = (e: Entry): Tone => (e.ink ? e.ink : e.row ? inkOf(e.row) : LOOK[lookOfHit(e.el).label].ink);
+export const iconOfEntry = (e: Entry): IconName => (e.icon ? e.icon : e.row ? iconOf(e.row) : e.said ? 'captions' : lookOfHit(e.el).icon);
+/** A moment's colour: a text track's, as its captions are drawn on the timeline. */
+export const saidInk = (): Tone => LOOK[lookOfHit({ type: 'text' }).label].ink;
+export const inkOfEntry = (e: Entry): Tone => (e.ink ? e.ink : e.row ? inkOf(e.row) : e.said ? saidInk() : LOOK[lookOfHit(e.el).label].ink);
 
 /** The key an entry's picture is kept under while it is made: none for what has no picture to make, or one in another
  * project. */
-const soonKeyOf = (e: Entry) => (e.el ? elementFrameKey(e.el) : e.row && !e.row.project ? frameKey(e.row) : null);
+const soonKeyOf = (e: Entry) => (e.el ? elementFrameKey(e.el) : e.said ? saidFrameKey(e.said.moment) : e.row && !e.row.project ? frameKey(e.row) : null);
 
 /** The gap between cards (--space-3), as the library's grid has it. */
 const GAP = 8;
@@ -107,6 +120,8 @@ export function Results(props: {
   empty?: string;
   /** Picking several (@ in a note): whether each is checked, drawn as a check in place of the quote button. */
   checked?: (key: string) => boolean;
+  /** What a card is dragged with, when it can be dragged (an effect, onto a layer: palette-effects.ts). */
+  hold?: (e: Entry) => object | undefined;
   /** The key that checks the highlighted card, drawn on it beside its check. */
   checkKey?: string;
 }) {
@@ -162,6 +177,7 @@ export function Results(props: {
                   onCite={props.onCite}
                   citable={props.citable}
                   menu={props.menu}
+                  hold={props.hold}
                   refs={props.refs}
                   checked={props.checked}
                   checkKey={props.checkKey}
@@ -183,6 +199,9 @@ const sameEntry = (a: Entry, b: Entry) =>
   a.detail === b.detail &&
   a.row === b.row &&
   a.thumb === b.thumb &&
+  a.preview === b.preview &&
+  a.sound?.effect === b.sound?.effect &&
+  a.said?.ref === b.said?.ref &&
   (a.el === b.el || (!!a.el && !!b.el && a.el.type === b.el.type && a.el.in === b.el.in && a.el.time === b.el.time && a.el.text === b.el.text));
 
 /** One thing found: a card in the grid, a row in the list. Its picture is drawn once it has come near the screen, and
@@ -201,16 +220,21 @@ function Found(props: {
   refs: ViewRef[];
   checked?: (key: string) => boolean;
   checkKey?: string;
+  hold?: (e: Entry) => object | undefined;
 }) {
   const box = signal<{ y: number; h: number } | null>(null);
   const hovered = signal(false);
-  const shown = signal(false);
-  // once on screen its picture is drawn, ahead of other background work while the card is there: a person waits on it
+  // once on screen its picture is drawn, ahead of other background work while the card is there: a person waits on it.
+  // A latch, not a signal an effect writes: once true it reads nothing more, and no run sets off another
+  let seen = false;
+  const shown = computed(() => {
+    if (seen) return true;
+    const b = box();
+    return (seen = !!b && props.near(b.y, b.h));
+  });
   let release = () => {};
   effect(() => {
-    const b = box();
-    if (shown() || !b || !props.near(b.y, b.h)) return;
-    shown.set(true);
+    if (!shown()) return;
     const k = untracked(() => soonKeyOf(props.item().entry));
     if (k) release = wantSoon(k);
   });
@@ -262,6 +286,7 @@ function Found(props: {
           <TileCard
             fill={on() ? 'bg-primary-container' : props.selected() ? 'bg-secondary-container' : CARD_IDLE}
             width={props.width}
+            hold={props.hold?.(e())}
             testID={`palette-row-${e().key}`}
             onPress={() => props.onChoose(props.index())}
             onLongPress={opener.hold}
@@ -269,10 +294,23 @@ function Found(props: {
             cover={
               e().row ? (
                 <Cover r={e().row!} shown={shown()} testID={shown() ? `palette-cover-${e().key}` : undefined} />
+              ) : e().preview ? (
+                <View class="overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
+                  <Image src={e().preview!} class="absolute inset-0 h-full w-full object-cover" testID={`palette-preview-${e().key}`} />
+                </View>
+              ) : e().sound ? (
+                <SoundCover id={e().key} sound={e().sound!} icon={iconOfEntry(e())} tone={inkOfEntry(e())} />
               ) : e().thumb ? (
                 <View class="overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
                   <Picture src={e().thumb!} class="absolute inset-0 h-full w-full object-cover" />
                 </View>
+              ) : e().said ? (
+                <SaidCover
+                  moment={e().said!.moment}
+                  shown={shown()}
+                  fallback={<Icon name={iconOfEntry(e())} size={24} tone={inkOfEntry(e())} />}
+                  testID={`palette-picture-${e().key}`}
+                />
               ) : e().el ? (
                 <ElementCover
                   el={e().el!}
@@ -320,6 +358,13 @@ function Found(props: {
           {quote()}
           {e().row ? (
             <Thumb r={e().row!} shown={shown()} testID={shown() ? `palette-thumb-${e().key}` : undefined} />
+          ) : e().said ? (
+            <SaidThumb
+              moment={e().said!.moment}
+              shown={shown()}
+              fallback={<Icon name={iconOfEntry(e())} size={16} tone={inkOfEntry(e())} />}
+              testID={`palette-picture-${e().key}`}
+            />
           ) : e().el ? (
             <ElementThumb
               el={e().el!}

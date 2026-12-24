@@ -14,6 +14,8 @@ pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
 pub mod colr;
+#[cfg(not(target_arch = "wasm32"))]
+mod disk_room;
 pub mod effects;
 pub mod encode;
 pub mod loudness;
@@ -24,6 +26,7 @@ pub mod clock;
 pub mod files;
 pub mod fonts;
 pub mod frame_cache;
+pub mod layer_cache;
 pub use moga_format::format;
 pub mod gpu;
 pub use moga_format::html_page;
@@ -168,6 +171,106 @@ pub struct FilterOp {
     pub shader: Arc<shader::Prepared>,
     pub time: f32,
     pub uniforms: Vec<(String, Vec<f64>)>,
+    /// the steps drawn before it, in order
+    pub steps: Vec<StepOp>,
+    /// the step each picture its shader names is, in [`shader::Prepared::pictures`]' order
+    pub reads: Vec<ShaderRead>,
+    /// how far it draws outside what its layer drew, in screen pixels
+    pub reach: f32,
+    /// how many screen pixels one of its layer's is (`uPx`)
+    pub px: f32,
+}
+
+/// A filter at a time, its shaders read: why not, when one of them does not compile or names a step it was not given.
+fn filter_op(
+    shaders: &mut shader::Cache,
+    f: &scene::Filter,
+    placed: Affine,
+    mut picture: impl FnMut(&str) -> Result<ShaderRead, String>,
+) -> Result<FilterOp, String> {
+    let mut read = |shader: &shader::Prepared,
+                    given: &[(String, usize)],
+                    files: &[(String, String)],
+                    above: usize| {
+        shader
+            .pictures
+            .iter()
+            .map(|name| {
+                if let Some((_, src)) = files.iter().find(|(n, _)| n == name) {
+                    if !scene::picture_path(src) {
+                        return Err(format!("invalid shader picture {src}"));
+                    }
+                    return picture(src);
+                }
+                given
+                    .iter()
+                    .find(|(n, i)| n == name && *i < above)
+                    .map(|(_, i)| ShaderRead::Step(*i))
+                    .ok_or_else(|| format!("`{name}` names no step before it"))
+            })
+            .collect::<Result<Vec<ShaderRead>, String>>()
+    };
+    let linear = f.linear;
+    let step_role = shader::Role {
+        filter: false,
+        step: true,
+        linear,
+    };
+    if f.steps.len() > scene::MAX_FILTER_STEPS {
+        return Err("more than 12 shader steps".into());
+    }
+    let mut steps = Vec::with_capacity(f.steps.len());
+    let mut pixels = 0;
+    for (i, s) in f.steps.iter().enumerate() {
+        if let Some([w, h]) = s.size {
+            if !(1..=scene::MAX_STEP_SIDE).contains(&w)
+                || !(1..=scene::MAX_STEP_SIDE).contains(&h)
+                || {
+                    pixels += w * h;
+                    pixels > scene::MAX_FIXED_PIXELS
+                }
+            {
+                return Err("fixed shader picture exceeds its limits".into());
+            }
+        }
+        let shader = shaders.get_as(&s.frag, step_role)?;
+        steps.push(StepOp {
+            reads: read(&shader, &s.reads, &s.files, i)?,
+            shader,
+            uniforms: s.uniforms.clone(),
+            size: s.size,
+            resolution: s.resolution as f32,
+        });
+    }
+    let role = shader::Role::final_shader(!steps.is_empty() || !f.files.is_empty(), linear);
+    let shader = shaders.get_as(&f.frag, role)?;
+    let k = placed.as_coeffs();
+    let px = (k[0] * k[3] - k[1] * k[2]).abs().sqrt();
+    Ok(FilterOp {
+        reads: read(&shader, &f.reads, &f.files, steps.len())?,
+        shader,
+        time: f.time as f32,
+        uniforms: f.uniforms.clone(),
+        steps,
+        reach: (f.reach * px) as f32,
+        px: px as f32,
+    })
+}
+
+#[derive(Clone, Copy)]
+pub enum ShaderRead {
+    Step(usize),
+    File { id: u64, size: [u32; 2] },
+}
+
+/// One step of a filter, drawn into a picture of its own that later steps read.
+pub struct StepOp {
+    pub shader: Arc<shader::Prepared>,
+    pub uniforms: Vec<(String, Vec<f64>)>,
+    pub reads: Vec<ShaderRead>,
+    pub size: Option<[u32; 2]>,
+    /// its picture's share of the filter's size
+    pub resolution: f32,
 }
 
 /// A layer's colour grade (core/grade.ts) as the shader applies it.
@@ -270,6 +373,8 @@ pub enum Op {
         /// a displacement map's reach (x, y, screen px): with `mask` Displace, how far the mask's red and green move
         /// the content
         displace: [f32; 2],
+        /// a steady element's layer (`layer_cache`): plain, kept by the renderer by its name
+        cached: Option<layer_cache::CachedLayer>,
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
@@ -365,6 +470,7 @@ pub struct PicturePrim {
     pub dest: [f32; 4],
 }
 
+#[derive(Clone)]
 pub struct PathPrim {
     /// The pixels it may touch: x0, y0, x1, y1.
     pub bounds: [f32; 4],
@@ -445,15 +551,26 @@ pub struct Painter {
     /// The project's working space (`colour::Working`), which every frame it paints is drawn in: BT.709's unless
     /// the host says otherwise (`working` in the protocol).
     pub working: colour::Working,
+    /// the layers the renderer drawing its frames keeps (`layer_cache`, [`gpu::Renderer::kept_layers`]): a steady
+    /// element whose layer is kept is not painted
+    pub kept_layers: Option<Arc<layer_cache::KeptKeys>>,
+    /// faces added so far: a steady element sampled or kept with other faces is not the same
+    faces: u64,
+    /// the host's stamp for the project's files ([`Painter::set_stamp`]), in each cached layer's name
+    stamp: u128,
 }
 
 impl format::Lay for Painter {
-    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4] {
-        Painter::laid(self, item, run, None)
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>, lang: Option<&str>) -> [f64; 4] {
+        Painter::laid(self, item, run, lang)
     }
 
-    fn outline(&mut self, item: &Item) -> BezPath {
-        self.text_outline(item, None)
+    fn outline(&mut self, item: &Item, lang: Option<&str>) -> BezPath {
+        self.text_outline(item, lang)
+    }
+
+    fn measured(&self) -> u64 {
+        self.faces
     }
 }
 
@@ -480,7 +597,31 @@ impl Painter {
             no_glyph: String::new(),
             unsupported_glyphs: vec![],
             working: colour::Working::BT709,
+            kept_layers: None,
+            faces: 0,
+            stamp: 0,
         }
+    }
+
+    /// Paints for `gpu`: a steady element whose layer it keeps is not painted ([`gpu::Renderer::kept_layers`]), and
+    /// steady elements sampled on this thread from now on keep their items in its ledger.
+    pub fn draws_with(&mut self, gpu: &gpu::Renderer) {
+        // steady elements are sampled on this thread, into the renderer's ledger
+        format::set_steady_account(Some(gpu.steady_room()));
+        let kept = gpu.kept_layers();
+        if self
+            .kept_layers
+            .as_ref()
+            .is_none_or(|k| !Arc::ptr_eq(k, &kept))
+        {
+            self.kept_layers = Some(kept);
+        }
+    }
+
+    /// The host's stamp for the project's files (as a frame cache's content key takes it): a cached layer drawn under
+    /// another stamp is not laid down again, as a picture it shows may have changed.
+    pub fn set_stamp(&mut self, stamp: &str) {
+        self.stamp = xxhash_rust::xxh3::xxh3_128(stamp.as_bytes());
     }
 
     /// Adds a face (TTF, OTF or WOFF2), under `family` when given (an @font-face's own name) and only for the code
@@ -511,6 +652,7 @@ impl Painter {
         // falls back to its emoji font
         let colour = skrifa::FontRef::from_index(&data, 0)
             .is_ok_and(|f| skrifa::raw::TableProvider::colr(&f).is_ok());
+        self.faces += 1;
         let families = self
             .fonts
             .collection
@@ -757,6 +899,14 @@ impl Painter {
     }
 
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
+        self.paint_at(frame, None)
+    }
+
+    /// [`Painter::paint`], drawn at `size` (width, height) in place of the frame's own: the whole frame scaled to
+    /// fill it, each axis on its own, so a smaller film is drawn at its size rather than drawn whole and resized
+    /// (one pass, no second resampling). Everything the painter turns into screen pixels — outlines, strokes, blurs,
+    /// text, pictures, pages, shaders — follows the frame's matrix, as it follows a scaled layer's.
+    pub fn paint_at(&mut self, frame: &Frame, size: Option<(u32, u32)>) -> (Prims, Tally) {
         self.no_glyph.clear();
         self.unsupported_glyphs.clear();
         if let Some(m) = &mut self.media {
@@ -765,9 +915,17 @@ impl Painter {
         let [before, now] = &mut self.held;
         std::mem::swap(before, now);
         now.clear();
+        let (width, height) =
+            size.unwrap_or((frame.width.round() as u32, frame.height.round() as u32));
+        let root = match size {
+            Some((w, h)) if frame.width > 0.0 && frame.height > 0.0 => {
+                Affine::scale_non_uniform(f64::from(w) / frame.width, f64::from(h) / frame.height)
+            }
+            _ => Affine::IDENTITY,
+        };
         let mut out = Prims {
-            width: frame.width.round() as u32,
-            height: frame.height.round() as u32,
+            width,
+            height,
             blend_space: frame.blend_space,
             ground: frame.ground.as_deref().and_then(color).unwrap_or([0.0; 4]),
             working: self.working,
@@ -794,11 +952,36 @@ impl Painter {
             std::hash::BuildHasherDefault<format::Fx>,
         > = HashMap::default();
         // the matrices pushed so far, innermost last, and whether each opened a layer to close with it
-        let mut stack: Vec<(Affine, bool)> = vec![(Affine::IDENTITY, false)];
+        let mut stack: Vec<(Affine, bool)> = vec![(root, false)];
         let locale = frame.lang.as_deref();
         // inside a push at no opacity: nothing up to its pop can show, so none of it is drawn (it would cost a layer)
         let mut unseen = 0usize;
-        for item in &frame.items {
+        // a push whose only effect is its opacity, around one shape drawn in a single pass: the opacity goes into
+        // that shape's own (it multiplies the shape's colour once, as the layer would have), and no layer is opened
+        let mut faded: Option<f64> = None;
+        // the items to paint, a steady element's inside its own layer: each run with the layer it closes, where that
+        // layer's push is in `ops` and how much was missing as it opened
+        type Run<'a> = (std::slice::Iter<'a, Item>, Option<(usize, usize)>);
+        let mut runs: Vec<Run> = vec![(frame.items.iter(), None)];
+        while let Some((run, _)) = runs.last_mut() {
+            let Some(item) = run.next() else {
+                if let Some((_, Some((push, missing)))) = runs.pop() {
+                    // a layer with something missing is drawn and not kept
+                    if out.missing.len() != missing
+                        && let Some(Op::Push {
+                            cached: Some(cached),
+                            ..
+                        }) = out.ops.get_mut(push)
+                    {
+                        cached.keep = false;
+                    }
+                    stack.pop();
+                    out.ops.push(Op::Pop);
+                }
+                continue;
+            };
+            // what follows this item in its own run (a steady element's inside is a run of its own)
+            let rest = run.as_slice();
             if unseen > 0 {
                 match item {
                     Item::Push { .. } => unseen += 1,
@@ -807,8 +990,44 @@ impl Painter {
                 }
                 continue;
             }
+            let fade = faded.take().unwrap_or(1.0);
             let parent = stack.last().unwrap().0;
             match item {
+                Item::Steady { key, items } => {
+                    let key = layer_cache::key(
+                        *key,
+                        parent,
+                        [out.width, out.height],
+                        &self.working,
+                        out.blend_space,
+                        self.stamp ^ u128::from(self.faces),
+                    );
+                    let reuse = self.kept_layers.as_ref().is_some_and(|k| k.has(key));
+                    out.ops.push(Op::Push {
+                        opacity: 1.0,
+                        clip: None,
+                        grade: None,
+                        blend: scene::LayerBlend::Normal,
+                        blend_space: None,
+                        mask: None,
+                        streak: None,
+                        blur: 0.0,
+                        warp: None,
+                        filter: None,
+                        displace: [0.0; 2],
+                        cached: Some(layer_cache::CachedLayer {
+                            key,
+                            reuse,
+                            keep: true,
+                        }),
+                    });
+                    if reuse {
+                        out.ops.push(Op::Pop);
+                    } else {
+                        stack.push((parent, true));
+                        runs.push((items.iter(), Some((out.ops.len() - 1, out.missing.len()))));
+                    }
+                }
                 Item::Push {
                     matrix,
                     opacity,
@@ -835,19 +1054,38 @@ impl Painter {
                         [(x * k[0].hypot(k[1])) as f32, (y * k[2].hypot(k[3])) as f32]
                     });
                     // a filter's shader, read once; one that does not read is left out, and said
-                    let filter = filter
-                        .as_ref()
-                        .and_then(|f| match self.shaders.get(&f.frag) {
-                            Ok(shader) => Some(FilterOp {
-                                shader,
-                                time: f.time as f32,
-                                uniforms: f.uniforms.clone(),
-                            }),
+                    let filter = filter.as_ref().and_then(|f| {
+                        match filter_op(&mut self.shaders, f, m, |src| {
+                            let pic = self
+                                .media
+                                .as_mut()
+                                .ok_or_else(|| format!("no media for {src}"))?
+                                .picture(src)
+                                .map_err(|e| format!("{src}: {e}"))?;
+                            if [pic.width, pic.height]
+                                .iter()
+                                .any(|v| !(1..=8192).contains(v))
+                            {
+                                return Err(format!(
+                                    "{src}: shader pictures must be 1 to 8192 pixels on each side"
+                                ));
+                            }
+                            let read = ShaderRead::File {
+                                id: pic.id,
+                                size: [pic.width, pic.height],
+                            };
+                            if !out.pictures.iter().any(|p| p.id == pic.id) {
+                                out.pictures.push(pic);
+                            }
+                            Ok(read)
+                        }) {
+                            Ok(op) => Some(op),
                             Err(e) => {
                                 out.missing.push(format!("shader: {e}"));
                                 None
                             }
-                        });
+                        }
+                    });
                     // the turn, from the flat layer's frame pixels to where it is seen: m · H · m⁻¹
                     let warp = warp.map(|h| {
                         let a = m.as_coeffs();
@@ -887,9 +1125,7 @@ impl Painter {
                     };
                     let blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
                     let streak = streak.and_then(|motion| motion.in_frame(parent));
-                    // a layer only where it changes something: each one costs a pass and a texture
-                    let opens = *opacity < 1.0
-                        || blend_space.is_some()
+                    let effects = blend_space.is_some()
                         || clip.is_some()
                         || *blend != scene::LayerBlend::Normal
                         || mask.is_some()
@@ -898,6 +1134,17 @@ impl Painter {
                         || grade.is_some()
                         || warp.is_some()
                         || filter.is_some();
+                    // each layer is a pass that loads and stores its parent's whole target to lay itself down:
+                    // ten thousand particles, each a shape at its own opacity, were twenty thousand passes
+                    let lone = matches!(
+                        rest.first(),
+                        Some(Item::Box { .. } | Item::Path { .. } | Item::Geometry { .. })
+                    ) && matches!(rest.get(1), Some(Item::Pop));
+                    if *opacity < 1.0 && !effects && lone {
+                        faded = Some(opacity.clamp(0.0, 1.0));
+                    }
+                    // a layer only where it changes something: each one costs a pass and a texture
+                    let opens = (*opacity < 1.0 && faded.is_none()) || effects;
                     if opens {
                         out.ops.push(Op::Push {
                             opacity: opacity.clamp(0.0, 1.0) as f32,
@@ -919,6 +1166,7 @@ impl Painter {
                             warp,
                             filter,
                             displace,
+                            cached: None,
                         });
                     }
                     stack.push((m, opens));
@@ -969,7 +1217,7 @@ impl Painter {
                         },
                         fill: fill.unwrap_or([0.0; 4]),
                         stroke: stroke.unwrap_or([0.0; 4]),
-                        opacity: place.opacity.min(1.0) as f32,
+                        opacity: (place.opacity * fade).min(1.0) as f32,
                     }));
                 }
                 Item::Shape {
@@ -1130,7 +1378,7 @@ impl Painter {
                         stroke: if stroke.is_some() { s } else { (0, 0) },
                         fill_color: fill.unwrap_or([0.0; 4]),
                         stroke_color: stroke.unwrap_or([0.0; 4]),
-                        opacity: place.opacity.min(1.0) as f32,
+                        opacity: (place.opacity * fade).min(1.0) as f32,
                         text: false,
                         matrix: k.map(|v| v as f32),
                         paint,
@@ -1165,7 +1413,7 @@ impl Painter {
                         fill,
                         stroke,
                         *stroke_width,
-                        place.opacity.min(1.0) as f32,
+                        (place.opacity * fade).min(1.0) as f32,
                     );
                 }
                 Item::Shader {
@@ -1584,6 +1832,7 @@ impl Painter {
                     tabular,
                     stroke,
                     stroke_width,
+                    stroke_behind,
                     glyphs,
                     mark_line,
                     unit_origin_y,
@@ -1640,6 +1889,7 @@ impl Painter {
                         stretch: *stretch,
                         tabular: *tabular,
                         stroke: outlined.map(|c| (c, *stroke_width)),
+                        stroke_behind: *stroke_behind,
                         glyphs: glyphs.as_deref(),
                         mark_line: mark_line.unwrap_or(1.0),
                         unit_origin_y: *unit_origin_y,
@@ -1722,6 +1972,7 @@ impl Painter {
         }
         let mut layout = b.build(text);
         layout.break_all_lines(if s.wrap { s.w.map(|w| w as f32) } else { None });
+        unfaced(&layout, text, &mut self.no_glyph);
         let alignment = match s.align {
             Some("left") | Some("start") => Alignment::Left,
             Some("right") | Some("end") => Alignment::Right,
@@ -1826,6 +2077,7 @@ impl Painter {
             stretch: *stretch,
             tabular: *tabular,
             stroke: None,
+            stroke_behind: false,
             glyphs: None,
             mark_line: 1.0,
             unit_origin_y: None,
@@ -1941,6 +2193,7 @@ impl Painter {
             stretch: *stretch,
             tabular: *tabular,
             stroke: None,
+            stroke_behind: false,
             glyphs: None,
             mark_line: 1.0,
             unit_origin_y: None,
@@ -2119,6 +2372,7 @@ impl Painter {
                 warp: None,
                 filter: None,
                 displace: [0.0; 2],
+                cached: None,
             });
         }
         // One paint space for the whole text, across glyphs and lines.
@@ -2126,6 +2380,27 @@ impl Painter {
         let along = along.map(|(path, offset)| Along::new(path, offset, alignment, box_w, &layout));
         // the blur of the layer the glyphs are going into now (0: none open)
         let mut soft = 0.0f32;
+        // an outline behind the words: every glyph's outline goes down first and the glyphs themselves wait here, so
+        // none covers its neighbour. Faded, the two fade as one picture, or the outline would show through
+        let behind = s.stroke_behind && s.stroke.is_some();
+        let mut faces: Vec<Op> = vec![];
+        let faded = behind && s.mark.is_none() && place.opacity < 1.0;
+        if faded {
+            out.ops.push(Op::Push {
+                opacity: place.opacity as f32,
+                clip: None,
+                grade: None,
+                blend: scene::LayerBlend::Normal,
+                blend_space: None,
+                mask: None,
+                streak: None,
+                blur: 0.0,
+                warp: None,
+                filter: None,
+                displace: [0.0; 2],
+                cached: None,
+            });
+        }
         for line in layout.lines() {
             // the white space a wrapped line ends with hangs past it, as CSS lets it: not aligned with the line
             let lw = (line.metrics().advance - line.metrics().hanging_advance) as f64;
@@ -2240,21 +2515,6 @@ impl Painter {
                 let font = r.font();
                 let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
                 let run_brush = run.style().brush;
-                // a character no face in its family list has is shaped with the first face's .notdef (glyph 0)
-                if run.glyphs().any(|g| g.id == 0) {
-                    for c in r.visual_clusters() {
-                        if c.glyphs().any(|g| g.id == 0) {
-                            for ch in text[c.text_range()].chars() {
-                                if !ch.is_whitespace()
-                                    && !ch.is_control()
-                                    && !self.no_glyph.contains(ch)
-                                {
-                                    self.no_glyph.push(ch);
-                                }
-                            }
-                        }
-                    }
-                }
                 // each glyph's place in the text, for a split text's units
                 let starts: Vec<(usize, f32)> = if unit_of.is_empty()
                     && char_at.is_empty()
@@ -2356,7 +2616,7 @@ impl Painter {
                         }
                         None => m * Affine::translate((g.x as f64 + dx + swap_dx, g.y as f64)),
                     };
-                    let mut opacity = place.opacity.min(1.0);
+                    let mut opacity = if faded { 1.0 } else { place.opacity.min(1.0) };
                     if let (Some(n), Some(&(byte, _))) = (typed, starts.get(gi)) {
                         let ci = char_at.get(byte).copied().unwrap_or(0) as f64;
                         if ci >= n.ceil() {
@@ -2421,6 +2681,7 @@ impl Painter {
                     }
                     // glyphs in a row as soft as one another share one blurred layer
                     if blur != soft {
+                        out.ops.append(&mut faces);
                         if soft > 0.0 {
                             out.ops.push(Op::Pop);
                         }
@@ -2437,6 +2698,7 @@ impl Painter {
                                 warp: None,
                                 filter: None,
                                 displace: [0.0; 2],
+                                cached: None,
                             });
                         }
                         soft = blur;
@@ -2483,6 +2745,7 @@ impl Painter {
                                 warp: None,
                                 filter: None,
                                 displace: [0.0; 2],
+                                cached: None,
                             });
                         }
                         let alpha = if layer { 1.0 } else { opacity as f32 };
@@ -2508,6 +2771,7 @@ impl Painter {
                                         warp: None,
                                         filter: None,
                                         displace: [0.0; 2],
+                                        cached: None,
                                     });
                                     continue;
                                 }
@@ -2599,7 +2863,7 @@ impl Painter {
                     if f.1 == 0 && sk.1 == 0 {
                         continue;
                     }
-                    out.ops.push(Op::Path(PathPrim {
+                    let glyph = PathPrim {
                         paint: glyph_paint,
                         stroke_paint,
                         bounds: bounds_of(&out.segments, &[f, sk]),
@@ -2610,11 +2874,28 @@ impl Painter {
                         opacity: opacity as f32,
                         text: true,
                         matrix: IDENTITY,
-                    }));
+                    };
+                    if behind && f.1 > 0 && sk.1 > 0 {
+                        faces.push(Op::Path(PathPrim {
+                            stroke: (0, 0),
+                            bounds: bounds_of(&out.segments, &[f]),
+                            ..glyph.clone()
+                        }));
+                        out.ops.push(Op::Path(PathPrim {
+                            fill: (0, 0),
+                            ..glyph
+                        }));
+                    } else {
+                        out.ops.push(Op::Path(glyph));
+                    }
                 }
             }
         }
+        out.ops.append(&mut faces);
         if soft > 0.0 {
+            out.ops.push(Op::Pop);
+        }
+        if faded {
             out.ops.push(Op::Pop);
         }
         // the caret (the stage's .caret): 0.07em wide and 1em tall, 0.04em after the text, its foot 0.12em under the
@@ -2809,6 +3090,7 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
                 warp: None,
                 filter: None,
                 displace: [0.0; 2],
+                cached: None,
             });
         }
         let opacity = if layer { 1.0 } else { b.opacity };
@@ -2939,6 +3221,8 @@ struct TextStyle<'a> {
     tabular: bool,
     /// its outline's colour and width
     stroke: Option<(Rgba, f64)>,
+    /// that outline drawn behind all the words, not over each
+    stroke_behind: bool,
     /// what a unit's `glyph` picks from
     glyphs: Option<&'a str>,
     /// the mark's underline thickness, times its own
@@ -3018,6 +3302,42 @@ fn turned(path: &BezPath, cx: f64, cy: f64, a: f64, p: f64) -> BezPath {
         });
     }
     out
+}
+
+/// Adds to `out` each character of `text` that no face draws, once: shaped with a face's .notdef (glyph 0) when its
+/// family list has a face but none with that character, or in no glyph run at all when no face of its list (nor a
+/// fallback) is registered, which leaves it blank.
+fn unfaced(layout: &parley::Layout<Rgba>, text: &str, out: &mut String) {
+    let mut drawn = vec![false; text.len()];
+    for line in layout.lines() {
+        for item in line.items() {
+            let PositionedLayoutItem::GlyphRun(run) = item else {
+                continue;
+            };
+            for c in run.run().visual_clusters() {
+                // a ligature's later characters are clusters with no glyphs of their own: drawn by the first
+                if c.glyphs().all(|g| g.id != 0) {
+                    drawn[c.text_range()].fill(true);
+                }
+            }
+        }
+    }
+    for (i, ch) in text.char_indices() {
+        if !drawn[i] && !ch.is_whitespace() && !ch.is_control() && !unseen(ch) && !out.contains(ch)
+        {
+            out.push(ch);
+        }
+    }
+}
+
+/// A character that draws nothing in any font (Unicode's Default_Ignorable_Code_Point): direction marks, joiners,
+/// variation selectors. No face having it leaves nothing out.
+fn unseen(ch: char) -> bool {
+    matches!(ch,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+        | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fff8}'
+        | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// A character's glyph in a face, and its advance at `size` px: none when the face has no glyph for it.
@@ -3251,6 +3571,21 @@ pub fn fitted(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_filter_without_steps_or_uin_keeps_the_original_shader_output() {
+        let mut cache = shader::Cache::default();
+        let mut f: scene::Filter = serde_json::from_str(
+            r#"{"frag":"void main() { gl_FragColor = vec4(0.5, 0.25, 0.0, 1.0); }"}"#,
+        )
+        .unwrap();
+        let original = cache.get(&f.frag).unwrap();
+        let legacy = filter_op(&mut cache, &f, Affine::IDENTITY, |_| unreachable!()).unwrap();
+        assert_eq!(legacy.shader.wgsl, original.wgsl);
+        f.linear = true;
+        let linear = filter_op(&mut cache, &f, Affine::IDENTITY, |_| unreachable!()).unwrap();
+        assert_ne!(linear.shader.wgsl, original.wgsl);
+    }
+
     /// what edges cover, signed (the shoelace sum over them)
     fn area(segs: &[[f32; 4]]) -> f64 {
         segs.iter()
@@ -3313,7 +3648,8 @@ mod unseen_tests {
             let pops = ops.iter().filter(|o| matches!(o, Op::Pop)).count();
             (pushes, pops, ops.len() - pushes - pops)
         };
-        assert_eq!(count(&ops(0.5)), (2, 2, 3));
+        // the inner group holds one box at an opacity: the box is drawn at it, with no layer of its own
+        assert_eq!(count(&ops(0.5)), (1, 1, 3));
         // only the box beside the group is left
         assert_eq!(count(&ops(0.0)), (0, 0, 1));
     }
@@ -3360,6 +3696,52 @@ mod span_tests {
 mod outline_tests {
     use super::*;
 
+    /// Each path a text draws, in order: whether it fills and whether it strokes; and how many layers it opens.
+    fn drawn(attrs: &str) -> (Vec<(bool, bool)>, usize) {
+        let out = crate::format::compile(&format!(
+            r##"export default (<Composition id="film" width={{320}} height={{240}} fps={{30}} duration={{1}}>
+              <Text id="t" text="MOGA" x={{160}} y={{120}} size={{60}} color="#fff" stroke="#000" strokeWidth={{8}} {attrs} />
+            </Composition>);"##
+        ));
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let mut painter = Painter::new(false);
+        let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let faces = fonts::stage_faces(&runtime).unwrap();
+        assert!(fonts::add_used(&mut painter, &faces, "MOGA").unwrap() > 0);
+        let frame = out.comp.unwrap().frame_lay(0.0, &mut painter);
+        let (prims, _) = painter.paint(&frame);
+        let paths = prims
+            .ops
+            .iter()
+            .filter_map(|o| match o {
+                Op::Path(p) => Some((p.fill.1 > 0, p.stroke.1 > 0)),
+                _ => None,
+            })
+            .collect();
+        (
+            paths,
+            prims
+                .ops
+                .iter()
+                // the layer a steady text is kept in (#2228) is not one the outline asks for
+                .filter(|o| matches!(o, Op::Push { cached: None, .. }))
+                .count(),
+        )
+    }
+
+    #[test]
+    fn an_outline_behind_a_text_is_under_every_glyph_and_fades_with_them() {
+        assert_eq!(drawn("").0, vec![(true, true); 4]);
+        let (paths, layers) = drawn("strokeBehind");
+        // every outline first, so no letter's covers the one before it
+        assert_eq!(
+            paths,
+            [vec![(false, true); 4], vec![(true, false); 4]].concat()
+        );
+        assert_eq!(layers, 0);
+        assert_eq!(drawn("strokeBehind opacity={0.5}").1, 1);
+    }
+
     /// #1728: an `<Outline>` sampled with the painter is the glyphs it draws, a ring's hole and all, where the text is.
     #[test]
     fn an_outline_is_the_text_s_glyphs_where_it_is_drawn() {
@@ -3368,7 +3750,7 @@ mod outline_tests {
         // the machine's own faces: the repository carries none
         let mut p = Painter::new(true);
         let frame = comp.frame_lay(0.0, &mut p);
-        let Some(Item::Geometry { path, .. }) = frame.items.first() else {
+        let Some(Item::Geometry { path, .. }) = frame.flat_items().first().copied() else {
             panic!("{:#?}", frame.items)
         };
         if path.elements().is_empty() {
@@ -3398,7 +3780,7 @@ mod outline_tests {
         let comp = out.comp.unwrap();
         let mut p = Painter::new(true);
         let frame = comp.frame_lay(0.0, &mut p);
-        let Some(path) = frame.items.iter().find_map(|i| match i {
+        let Some(path) = frame.flat_items().into_iter().find_map(|i| match i {
             Item::Geometry { path, .. } => Some(path.clone()),
             _ => None,
         }) else {
@@ -3452,6 +3834,14 @@ mod no_glyph_tests {
         .unwrap();
         p.paint(&comp.frame(0.0));
         assert_eq!(p.no_glyph(), "ᚠ");
+        // a mark that is never seen is not a missing character: direction marks, joiners, variation selectors
+        let marks = crate::format::compile("export default (<Composition id=\"t\" width={400} height={200} fps={10} duration={1}><Text id=\"hi\" text={\"😀\u{200e}\u{2060}😀\u{fe0f}\u{200d}\u{feff}\u{ad} \u{200b}\u{2066}ᚠ\u{2069}\"} size={40} font=\"sans\" /></Composition>);").comp.unwrap();
+        p.paint(&marks.frame(0.0));
+        assert_eq!(p.no_glyph(), "ᚠ");
+        // nor when there is no face at all
+        let mut bare = Painter::new(false);
+        bare.paint(&marks.frame(0.0));
+        assert_eq!(bare.no_glyph(), "😀ᚠ");
         // each frame says its own
         let none = crate::format::compile(r##"export default (<Composition id="t" width={400} height={200} fps={10} duration={1}><Text id="hi" text={"😀"} size={40} font="sans" /></Composition>);"##).comp.unwrap();
         p.paint(&none.frame(0.0));

@@ -10,7 +10,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setImmediate as tick } from 'node:timers/promises';
 import { build } from 'esbuild';
-import { poolState } from '../ops/memory-lease.ts';
+import { heldCores } from '../ops/cores.ts';
+import { holdMemory, poolState } from '../ops/memory-lease.ts';
 import { setMemoryCap } from '../ops/memory.ts';
 import { proxyDemand, queueProxy } from '../ops/proxy-jobs.ts';
 import type { QueueReason } from '../ops/render-jobs.ts';
@@ -110,7 +111,15 @@ test('a transcription takes one of the two places, so one proxy runs beside it a
 test('with the memory cap too small for the model, a transcription with nothing else running goes on', async (t) => {
   setMemoryCap(2);
   t.after(() => setMemoryCap(0));
-  await transcribe({ file: 'a', signal: signal(), program: program('small', ANSWER) });
+  let held = 0;
+  await transcribe({
+    file: 'a',
+    signal: signal(),
+    program: program('small', "process.send({ step: 'find', done: 0, total: 1 });" + ANSWER),
+    progress: () => (held = poolState().held),
+  });
+  assert.equal(held, 1.1);
+  assert.equal(heldCores(), 0);
   assert.equal(poolState().held, 0);
 });
 
@@ -128,6 +137,13 @@ test('cancelling while queued starts no process and leaves the queue', async () 
   proxyDemand(tmp, { window: 'speech', busy: false, playing: false, late: false, clips: [] });
   await transcribe({ file: 'a', signal: signal(), program: program('next', ANSWER) });
   assert.equal(fs.existsSync(marker), false);
+  await until(() => poolState().held === 0);
+});
+
+test('a synchronous fork failure returns the speech place, its memory and its threads', async () => {
+  await assert.rejects(transcribe({ file: 'a', signal: signal(), program: 'bad\0path' }), { code: 'ERR_INVALID_ARG_VALUE' });
+  assert.equal(heldCores(), 0);
+  assert.equal(poolState().held, 0);
 });
 
 test('a process that fails or dies fails the transcription with what it said', async () => {
@@ -140,6 +156,79 @@ test('a process that fails or dies fails the transcription with what it said', a
     /3.*out of memory/,
   );
   assert.equal(poolState().held, 0);
+});
+
+/** A stand-in that stays after it answers, as the real process does, naming itself. `find` steps say how many readers it
+ * was allowed; asked for `waits`, it answers once it has been told to let one go. */
+const STAYS = `let crew = 1; let fewer; const shrunk = new Promise((r) => (fewer = r));
+  const work = async ({ file }) => {
+    process.send({ step: 'transcribe', done: 0, total: file === 'waits' ? 40 : 4 });
+    if (file === 'waits') await shrunk;
+    process.send({ result: { duration: 1, lang: 'en', by: String(process.pid), segments: [], words: [] } });
+  };
+  process.on('message', (m) => {
+    if (!('crew' in m)) return work(m);
+    process.send({ step: 'find', done: m.crew, total: 0 });
+    if (m.crew < crew) { process.send({ left: true }); fewer(); }
+    crew = m.crew;
+  });
+  process.once('disconnect', () => process.exit());
+  work(ask);`;
+test('files after one another share one process, whose memory anything else may have back', async () => {
+  const stays = program('keeps', STAYS);
+  const run = (file: string) => transcribe({ file, signal: signal(), program: stays });
+  const first = await run('one');
+  assert.equal(poolState().held, 1.1, 'kept, and counted');
+  const second = await run('two');
+  assert.equal(second.by, first.by);
+  // a cap with room for nothing beside it: the next borrowing takes the kept process's memory
+  const { pool } = poolState();
+  assert.equal(holdMemory(pool - 0.5), undefined);
+  await until(() => poolState().held === 0);
+  const third = await run('three');
+  assert.notEqual(third.by, first.by);
+  assert.equal(holdMemory(poolState().pool - 0.5), undefined);
+  await until(() => poolState().held === 0);
+});
+
+test('a second reader joins when nothing else wants the place, and goes when the Studio plays', async (t) => {
+  t.mock.method(os, 'availableParallelism', () => 8);
+  const crews: number[] = [];
+  const told = (step: string, done: number) => step === 'find' && crews.push(done);
+  const stays = program('readers', STAYS);
+  const long = transcribe({ file: 'waits', signal: signal(), program: stays, progress: told });
+  await until(() => crews.length === 1);
+  assert.deepEqual(crews, [2]);
+  assert.equal(poolState().held, 2.2);
+  proxyDemand(tmp, { window: 'reader', busy: false, playing: true, late: false, clips: [] });
+  await long;
+  assert.deepEqual(crews, [2, 1]);
+  proxyDemand(tmp, { window: 'reader', busy: false, playing: false, late: false, clips: [] });
+  await until(() => poolState().held === 1.1);
+  // too short to be worth loading the model again
+  await transcribe({ file: 'short', signal: signal(), program: stays, progress: told });
+  assert.deepEqual(crews, [2, 1]);
+  assert.equal(holdMemory(poolState().pool - 0.5), undefined);
+  await until(() => poolState().held === 0);
+});
+
+test('a proxy that waits for a place gets the second reader’s', async (t) => {
+  t.mock.method(os, 'availableParallelism', () => 8);
+  const crews: number[] = [];
+  const long = transcribe({
+    file: 'waits',
+    signal: signal(),
+    program: program('yields', STAYS),
+    progress: (step, done) => step === 'find' && crews.push(done),
+  });
+  await until(() => crews.length === 1);
+  const runner = new JobRunner();
+  const proxy = queueProxy(runner, { dir: tmp, src: 'mid', key: 'speech/mid', size: 720, format: 'h264', manual: false, run: async () => ({}) as never })!;
+  await runner.wait(proxy.id);
+  await long;
+  assert.equal(crews[1], 1);
+  assert.equal(holdMemory(poolState().pool - 0.5), undefined);
+  await until(() => poolState().held === 0);
 });
 
 test('the process runs below the Studio, and Windows may not throttle it to the efficiency cores', () => {

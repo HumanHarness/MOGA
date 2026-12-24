@@ -20,7 +20,7 @@ import { coded } from '../../core/error-code.ts';
 /** How long a new element, a picture or a component lasts unless told (docs/decisions/timeline.md §7.3: 3 s). */
 export const LASTS = 3;
 
-type Item = { kind?: string; media?: string; composition?: string };
+type Item = { kind?: string; media?: string; composition?: string; package?: string };
 
 /** A media file of the project: its element (fitted in the frame, centred) and how long it plays (seconds, null: 3 s). */
 export async function mediaElement(dir: string, id: string, w: number, h: number): Promise<{ el: Omit<Layer, 'id'>; seconds: number | null }> {
@@ -57,7 +57,7 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
   rpcOperation('add_elements', {
     fr: 'FR1',
     description:
-      "Add elements as the timeline's ＋ and a drop from the library do, in one change. Each item is a kind (a text, centred; a shape, a rectangle a quarter of the frame; an adjustment element, grading what is drawn under it; or an empty composition, made at this one's size and frame rate and nested), a media id (a video or a picture fitted in the frame and centred, or a sound; a video or sound plays its whole file, a picture lasts 3 s) or a composition to nest (its own length). They start at start (seconds): layout after (default) puts each where the one before ends, stack all at start. A kind lasts to end, default 3 s. Track compositions: on track (default the top track); one that lands on another goes up to the nearest track free over its time, onto a new track on top when none is, covering nothing. Layer compositions: just above row (an element id; default on top), each above the one before. base: the version it was worked out on. Answers each new element's window (and the compositions made, the tracks added).",
+      "Add elements as the timeline's ＋ and a drop from the library do, in one change. Each item is a package (a shared layer from an imported layer package, \"@scope/name\": it plays for its own length with its keyframes; TSX compositions), a kind (a text, centred, or on a track after another text in that text's look, its words and time its own; a shape, a rectangle a quarter of the frame; an adjustment element, grading what is drawn under it; or an empty composition, made at this one's size and frame rate and nested), a media id (a video or a picture fitted in the frame and centred, or a sound; a video or sound plays its whole file, a picture lasts 3 s) or a composition to nest (its own length). They start at start (seconds): layout after (default) puts each where the one before ends, stack all at start. A kind lasts to end, default 3 s. Track compositions: on track (default the top track); one that lands on another goes up to the nearest track free over its time, onto a new track on top when none is, covering nothing. Layer compositions: just above row (an element id; default on top), each above the one before. base: the version it was worked out on. Answers each new element's window (and the compositions made, the tracks added).",
     mutates: true,
     async run(ctx, i) {
       if (i.overwrite || i.insert) throw new Error('overwrite and insert are for a TSX track composition: this one is in JSON');
@@ -87,8 +87,9 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
       // each item: its element (no id yet), the id it would like, and how many frames it lasts
       const items = await Promise.all(
         (i.items as Item[]).map(async (it) => {
-          const given = [it.kind, it.media, it.composition].filter((x) => x !== undefined).length;
-          if (given !== 1) throw new Error('an item is one of kind, media or composition');
+          const given = [it.kind, it.media, it.composition, it.package].filter((x) => x !== undefined).length;
+          if (given !== 1) throw new Error('an item is one of kind, media, composition or package');
+          if (it.package !== undefined) throw new Error('a shared layer goes into a TSX composition: this one is in JSON (convert_project)');
           if (it.media !== undefined) {
             const m = await mediaElement(ctx.project.dir, it.media, width, height);
             return { el: m.el, want: it.media, frames: m.seconds ? Math.max(1, Math.round(m.seconds * fps)) : LASTS * fps };

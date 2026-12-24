@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { tsxPreview } from '../ops/engine-preview.ts';
+import { previewTimeline, tsxPreview } from '../ops/engine-preview.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { tunedSource, type Editable } from '../runtime/engine-tune.ts';
 
@@ -60,6 +60,29 @@ test('a TSX composition is served as written, with what is tuned set in its tree
   assert.throws(() => tsxPreview(dir, 'compositions/missing.tsx', parseTsx));
 });
 
+test('a step looked at shows its layer up to it and leaves every other layer out, in the preview only', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'look-preview-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  const rel = 'compositions/layers.tsx';
+  const original = fs.readFileSync(path.join(import.meta.dirname, '../engine/fixture/source/layers.tsx'), 'utf8');
+  fs.writeFileSync(path.join(dir, rel), original);
+  const made = tsxPreview(dir, rel, parseTsx, { $look: { layer: 'title', node: 'title-shadow' } });
+  assert.ok('entry' in made);
+  const layers = parseTsx(made.files[made.entry]!).root[0]!.children.filter((c) => c.tag === 'Layer');
+  const title = layers.find((l) => l.id === 'title')!;
+  assert.equal(title.children.find((c) => c.tag === 'Output')!.attrs.in, '{ref("title-shadow")}');
+  assert.ok(!title.children.some((c) => c.id === 'title-glow'));
+  assert.notEqual(title.attrs.opacity, '{0}');
+  assert.deepEqual(
+    layers.filter((l) => l !== title).map((l) => l.attrs.opacity),
+    ['{0}', '{0}'],
+  );
+  assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), original);
+  // a step that is not one leaves the file as written
+  const none = tsxPreview(dir, rel, parseTsx, { $look: { layer: 'title', node: 'nope' } });
+  assert.ok('entry' in none && none.files[none.entry]!.includes('title-glow'));
+});
+
 test('the stage resolves held and saved project token values in the requested theme without changing the TSX file', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'token-preview-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
@@ -104,6 +127,26 @@ test('legacy previews derive from the original document and leave its source tim
   assert.equal(tokens.brand.red.$value, '#123456');
   assert.equal(doc.elements[0]!.props!.in, 1);
   assert.equal(doc.elements[1]!.start, 2);
+});
+
+test('a held move drawn over a document that has an earlier move of it already moves it only the rest of the way (#2457)', () => {
+  // held 80 frames from where it started at 30; the stage then loads the first move, which put it at 60
+  const at = (start: number) => ({ meta: { fps: 30, duration: 10 }, elements: [{ id: 'a', start: start + 'f', end: start + 30 + 'f' }] });
+  const held = { $timeline: { edit: 'move', elements: ['a'], by: 80, from: 30 } };
+  assert.equal(previewDocument(at(30), {}, held).doc.elements![0]!.start, '110f');
+  assert.equal(previewDocument(at(60), {}, held).doc.elements![0]!.start, '110f');
+  const tree = (start: number) =>
+    parseTsx(`export default (
+  <Composition id="film" timeline="tracks" width={640} height={360} fps={30} duration={10}>
+    <Track id="v1">
+      <Rect id="a" w={10} h={10} start={${start / 30}} duration={1} />
+    </Track>
+  </Composition>
+);
+`);
+  const startOf = (t: ReturnType<typeof parseTsx>) => t.root[0]!.children[0]!.children[0]!.attrs.start;
+  assert.equal(startOf(previewTimeline(tree(30), held.$timeline)), startOf(previewTimeline(tree(60), held.$timeline)));
+  assert.equal(startOf(previewTimeline(tree(60), held.$timeline)), startOf(previewTimeline(tree(30), { ...held.$timeline, from: undefined })));
 });
 
 test('WebGPU edits only the named keys locally and sends copies and crossings to the tree editor', () => {

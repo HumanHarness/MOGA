@@ -8,6 +8,8 @@
 // converter reads from the file. The stage types about 14 characters a second with a person's uneven rhythm; here
 // they land evenly, 14 a second, and the caret is the text's own (its colour, not primary). Its shadow is black at the
 // opacity that darkens in linear light as the stage's sRGB blend does. A transparent page is not drawn yet.
+// prettier-ignore
+export const meta = {"preview":{"duration":8}};
 export const params = {
   src: { type: 'string', default: '', group: 'Page' },
   srcW: { type: 'number', default: 1, min: 1, group: 'Page' },
@@ -15,7 +17,7 @@ export const params = {
   scroll: { type: 'number', default: 0, min: 0, group: 'Page' },
   screen: { type: 'color', default: '{md.sys.color.surface}', group: 'Page' },
   url: { type: 'string', default: 'example.com', group: 'Content' },
-  title: { type: 'string', default: 'Home', group: 'Content' },
+  title: { type: 'string', default: 'Home', group: 'Content', translate: true },
   typed: { type: 'number', default: 1, min: 0, max: 1, group: 'Content' },
   typeAt: { type: 'number', default: -1, min: -1, group: 'Timing' },
   tiltX: { type: 'number', default: 0, min: -30, max: 30, group: 'Look' },

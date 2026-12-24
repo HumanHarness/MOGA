@@ -12,7 +12,7 @@ import { sourcePackageFile, PACKAGE_BYTES } from '../core/source-package-file.ts
 import { SOURCE_KINDS } from './sync-source-kinds.ts';
 import type { ProjectSupport } from '../core/sync-patch.ts';
 import { BRANCH_FILE } from '../core/branch-file.ts';
-import { ATOMIC_TEMP } from '../core/atomic-temp.ts';
+import { ATOMIC_TEMP, HALF_COPY } from '../core/atomic-temp.ts';
 
 export type SyncRead = 'json' | 'tsx' | 'text' | 'bytes' | 'log';
 export type SyncWhen = 'live' | 'local' | `#${number}`;
@@ -33,6 +33,7 @@ export const SYNC_KINDS: SyncKind[] = [
     what: 'caches and tools',
   },
   { pattern: ATOMIC_TEMP, read: 'bytes', when: 'local', what: 'a body a killed write left beside its file' },
+  { pattern: HALF_COPY, read: 'bytes', when: 'local', what: 'media still being copied in, or left by a copy that was cut' },
   { pattern: /^out\//, read: 'bytes', when: 'local', what: 'renders and exports' },
   { pattern: /^\.moga\//, read: 'bytes', when: 'local', what: "what a chat ask's run wrote after its lease ended, kept aside on its home (live-fence.ts)" },
   { pattern: /^history\/lock(\/|$)/, read: 'bytes', when: 'local', what: "the project's lock" },
@@ -157,6 +158,11 @@ export function keepView<F extends Record<string, unknown>>(have: F, want: F): F
 
 // A 0.3 copy keeps the room's shadow even for files it cannot put on disk. On restart it then
 // tells the room to delete them. Refuse the whole batch, never just the apparently missing files.
-export const UPGRADE = { t: 'error', error: 'Update MOGA to sync this project. This version cannot read all of its files.' } as const;
+export const UPGRADE = { t: 'error', error: 'Update MOGA to sync this project. This version cannot read all of its files.', code: 'upgrade' } as const;
+/** What a room says to a person the project is not, or no longer, theirs (someone else's; removed from its
+ * organization). Both refusals carry a code a copy words with the next step (#2051), and the English a copy from
+ * before shows as it did. */
+export const COPY_BUSY = { t: 'error', error: 'Another process is syncing this copy. Close it and reconnect.', code: 'busy' } as const;
+export const ACCESS_ENDED = { t: 'error', error: 'this project is not yours', code: 'access' } as const;
 export const requiresUpgrade = (files: Record<string, unknown>, copy: ProjectSupport) =>
   !(copy.projectFiles === true && copy.projectSources === true) && Object.keys(files).some((f) => unsupported(f, copy));

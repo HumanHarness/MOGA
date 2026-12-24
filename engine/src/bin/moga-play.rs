@@ -344,6 +344,7 @@ impl App {
                 .as_ref()
                 .zip(key)
                 .is_some_and(|(c, k)| c.holds(k));
+        self.painter.draws_with(&r.gpu);
         let prims = match &frame {
             Some(frame) if !cached => self.painter.paint(frame).0,
             _ => moga_gpu::Prims::default(),
@@ -434,6 +435,10 @@ impl App {
                 cache.draw(&mut r.gpu, key, Some(place), &prims, whole, &view);
             }
             _ => r.gpu.draw(&prims, &view),
+        }
+        // too much for one of the GPU's tables: nothing was drawn, and a benchmark of it would time nothing
+        if let Some(why) = r.gpu.refused_frame() {
+            return Err(why.to_owned());
         }
         // a film frame counts as fresh when, at some draw while it was due, every page was at its time
         if !prims.outside.is_empty() {

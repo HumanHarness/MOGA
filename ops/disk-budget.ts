@@ -63,8 +63,27 @@ export const coverBudget = (dir: string) => diskShare(dir, 0.01, 256 * MIB, 2 * 
 /** The bytes out/strips/ may take on the disk holding `dir`: 1 % of it, 256 MiB–2 GiB. */
 export const stripBudget = (dir: string) => diskShare(dir, 0.01, 256 * MIB, 2 * GIB, 'MOGA_STRIP_CACHE_MB');
 
-/** The bytes all of a project's caches may take together on the disk holding `dir`: 15 % of it, 8–80 GiB. */
+/** The bytes the caches of every project on the disk holding `dir` may take together: 15 % of it, 8–80 GiB. A sweep of
+ * them all keeps it (ops/cache-sweep.ts); between two sweeps each project keeps its own caches under it (within). */
 export const cacheTotal = (dir: string) => diskShare(dir, 0.15, 8 * GIB, 80 * GIB, 'MOGA_CACHE_TOTAL_MB');
+
+/** What stays free on a volume of `size` bytes whatever the caches hold: 5 % of it, 2–10 GiB (MOGA_DISK_FREE_MB sets
+ * it; docs/decisions/frame-supply.md#disk-total rule 2). */
+export function freeFloor(size: number): number {
+  const mb = Number(process.env.MOGA_DISK_FREE_MB);
+  return mb > 0 ? mb * MIB : Math.min(10 * GIB, Math.max(2 * GIB, size * 0.05));
+}
+
+/** Whether a preview's frame of `bytes` may be kept in `dir`: the volume keeps its floor free after it. Where the
+ * volume says nothing it may. */
+export function leavesRoom(dir: string, bytes: number): boolean {
+  try {
+    const s = fs.statfsSync(dir);
+    return !s.blocks || s.bavail * s.bsize - bytes >= freeFloor(s.blocks * s.bsize);
+  } catch {
+    return true;
+  }
+}
 
 /** A project's caches, by the folder under out/ each keeps. */
 export type CacheKind = 'footage' | 'baked' | 'pages' | 'frames' | 'covers' | 'strips';
@@ -113,4 +132,27 @@ export function leftBehind(name: string, mtimeMs: number, now = Date.now()): boo
     }
   }
   return /(\.part|\.tmp)$|^\.part-/.test(name) && now - mtimeMs > 60 * 60_000;
+}
+
+/** The timeline may read one burst (roughly three compressed 4K frames) per second across
+ * all windows. Charge before issuing I/O, including failed and cancelled reads. */
+export function frameReadBudget(burst = 8 * MIB, now = () => performance.now()) {
+  let left = burst;
+  let at = now();
+  function available() {
+    const time = now();
+    left = Math.min(burst, left + ((time - at) * burst) / 1000);
+    at = time;
+    return Math.floor(left);
+  }
+  return function begin() {
+    let remaining = available();
+    return (want: number, minimum: number) => {
+      const bytes = Math.min(want, remaining, available());
+      if (bytes < minimum) return 0;
+      left -= bytes;
+      remaining -= bytes;
+      return bytes;
+    };
+  };
 }

@@ -3,6 +3,12 @@ import type { DownloadResult } from '../core/download-rpc.ts';
 import { hc } from 'hono/client';
 import type { OperationsApp, Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
 
+/** An older Host can discard unknown properties. Keep the required edit arguments
+ * inside the guard so that such a Host has no valid edit to execute. */
+export function operationBody(name: string, input: object) {
+  return name !== 'read_tsx' && 'ifOrigin' in input ? { tsxEdit: input } : input;
+}
+
 /** Each project window supplies its current base; fetch is the desktop, tab or in-app transport installed by api.ts. */
 export function requestOperation(
   base: string,

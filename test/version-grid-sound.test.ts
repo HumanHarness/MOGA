@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { comparisonSound } from '../runtime/compare-sound.ts';
+import { handSoundTo } from '../runtime/sound.ts';
 import { gridSoundRoute } from '../studio/features/version-grid-sound.ts';
 
 test('only the selected version can hand over sound, even if replies arrive late or in reverse order', () => {
@@ -99,10 +100,74 @@ test('a paused stage cannot start late after decoding, and a fresh start skips t
   const start = mix.sync({ t: 2, at: 1000 });
   await decoding;
   await mix.sync({});
+  const cancelled = mix.play(2);
+  mix.stop();
   finish();
+  assert.equal(await cancelled, false);
   await start;
   assert.deepEqual(calls, []);
   await mix.sync({ t: 3, at: 1000 });
   await mix.sync({});
   assert.deepEqual(calls, [4.5, 'stop']);
+  assert.equal(await mix.play(0), true);
+  mix.stop();
+  assert.deepEqual(calls, [4.5, 'stop', 1, 'stop']);
+});
+
+test('play, replay, load and comparison cancel older starts without doubling the handed sound', async (t) => {
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { baseURI: 'https://example.com/runtime/engine-stage.html' } });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'document');
+  });
+  let handed = false;
+  let comparisons = 0;
+  handSoundTo((m) => {
+    if ('voices' in m) {
+      assert.equal(handed, false);
+      assert.equal(m.voices.length, 1);
+      handed = true;
+    } else {
+      assert.equal(handed, true);
+      handed = false;
+    }
+  });
+  t.after(() => handSoundTo(null));
+  const sound = [{ src: 'data:audio/wav;base64,AAAA', dur: 6 }];
+  const mix = comparisonSound(() => {
+    assert.equal(handed, false);
+    comparisons++;
+  });
+  mix.load(sound);
+  let seed = 2333;
+  for (let round = 0; round < 100; round++) {
+    const pending: Promise<boolean>[] = [];
+    let latest = -1;
+    for (let step = 0; step < 5; step++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      latest = -1;
+      switch (seed % 5) {
+        case 0:
+          mix.stop();
+          break;
+        case 1:
+          mix.load(sound);
+          break;
+        case 2:
+          void mix.sync({ t: 0, at: 100, hand: true });
+          break;
+        default:
+          latest = pending.length;
+          pending.push(mix.play(step));
+      }
+    }
+    assert.deepEqual(
+      await Promise.all(pending),
+      pending.map((_, i) => i === latest),
+      'round ' + round,
+    );
+    assert.equal(handed, latest !== -1);
+  }
+  mix.stop();
+  assert.equal(handed, false);
+  assert.ok(comparisons > 0);
 });

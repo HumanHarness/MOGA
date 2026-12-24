@@ -5,7 +5,7 @@
 //! The budget is meant to be the preview's share of MOGA's one memory account (the person's cap in Settings, else half
 //! the machine: `ops/memory.ts`), which the process owning that account hands this one (#2102,
 //! `docs/decisions/resources.md`) through [`Ledger::set_budget`]. Until then, and in a player with no Studio around
-//! it (`moga-play`, an export), it is [`DEFAULT_BUDGET`].
+//! it (`moga-play`, a standalone export), it is [`DEFAULT_BUDGET`].
 //!
 //! Each charge has a priority [`Class`]. Past the budget, holders of the lowest class holding anything give back
 //! first ([`Ledger::sheds`]); a higher class never waits on a lower one.
@@ -16,6 +16,10 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+
+/// What this process holds, said to the device's other MOGA processes, and its budget sized to what they leave.
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+pub mod device;
 
 /// The budget of a ledger nobody sized: what the video readers held ahead before there was a ledger.
 // sched: ahead via ledger
@@ -32,21 +36,33 @@ pub enum Class {
     Asked,
     /// work for later: filling a frame cache
     Later,
+    /// held elements' layers kept between frames (`layer_cache`): what a frame cache gives a frame first
+    Layers,
     /// sweeps and indexing
     Upkeep,
 }
 
-const CLASSES: usize = 5;
+const CLASSES: usize = 6;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct RoomWake {
+    pub ready: std::sync::atomic::AtomicBool,
+    pub fits: Box<dyn Fn(&Ledger) -> bool + Send + Sync>,
+    pub wake: Box<dyn Fn() + Send + Sync>,
+}
 
 #[derive(Debug)]
 pub struct Ledger {
     budget: AtomicU64,
     used: AtomicU64,
+    uncovered: AtomicU64,
     /// bytes held by each class, by [`Class`] as an index
     by_class: [AtomicU64; CLASSES],
     peak: AtomicU64,
     /// room set aside for one frame of each reader playing ([`Ledger::set_aside`])
     aside: AtomicU64,
+    #[cfg(not(target_arch = "wasm32"))]
+    waiting: std::sync::Mutex<Vec<std::sync::Weak<RoomWake>>>,
 }
 
 impl Default for Ledger {
@@ -60,9 +76,12 @@ impl Ledger {
         Self {
             budget: AtomicU64::new(budget),
             used: AtomicU64::new(0),
+            uncovered: AtomicU64::new(0),
             by_class: Default::default(),
             peak: AtomicU64::new(0),
             aside: AtomicU64::new(0),
+            #[cfg(not(target_arch = "wasm32"))]
+            waiting: Default::default(),
         }
     }
 
@@ -74,11 +93,47 @@ impl Ledger {
 
     /// Sizes the budget (bytes). What is held past a smaller one is shed as its holders next look.
     pub fn set_budget(&self, bytes: u64) {
-        self.budget.store(bytes, Ordering::Relaxed);
+        if self.budget.swap(bytes, Ordering::Relaxed) < bytes {
+            self.released();
+        }
+    }
+
+    /// Install first, then check under the same lock as releases. A return
+    /// between failed admission and registration must also wake the view.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn when_room(&self, waiter: &Arc<RoomWake>) {
+        self.waiting.lock().unwrap().push(Arc::downgrade(waiter));
+        self.released();
+    }
+
+    fn released(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut ready = Vec::new();
+            self.waiting.lock().unwrap().retain(|weak| {
+                let Some(waiter) = weak.upgrade() else {
+                    return false;
+                };
+                if !(waiter.fits)(self) {
+                    return true;
+                }
+                ready.push(waiter);
+                false
+            });
+            for waiter in ready {
+                waiter.ready.store(true, Ordering::Release);
+                (waiter.wake)();
+            }
+        }
     }
 
     pub fn budget(&self) -> u64 {
         self.budget.load(Ordering::Relaxed)
+    }
+
+    /// Charges made beyond the current allowance stay separate until their own drop.
+    pub fn uncovered(&self) -> u64 {
+        self.uncovered.load(Ordering::Relaxed)
     }
 
     /// Bytes held now.
@@ -115,10 +170,14 @@ impl Ledger {
     /// Whether `bytes` more of `class` fit, counting what the classes below it hold as room: they give it back as
     /// they next look ([`Ledger::over`]).
     pub fn room_for(&self, class: Class, bytes: u64) -> bool {
-        let below: u64 = (class as usize + 1..CLASSES)
+        self.used().saturating_sub(self.below(class)) + bytes <= self.budget()
+    }
+
+    /// Bytes the classes below `class` hold: room for it, given back as their holders next look.
+    pub fn below(&self, class: Class) -> u64 {
+        (class as usize + 1..CLASSES)
             .map(|c| self.by_class[c].load(Ordering::Relaxed))
-            .sum();
-        self.used().saturating_sub(below) + bytes <= self.budget()
+            .sum()
     }
 
     /// Sets `bytes` of the budget aside for as long as the guard lives: room every reader playing keeps for the one
@@ -143,10 +202,13 @@ impl Ledger {
     pub fn charge(self: &Arc<Self>, class: Class, bytes: u64) -> Charge {
         self.by_class[class as usize].fetch_add(bytes, Ordering::Relaxed);
         let used = self.used.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        let uncovered = used.saturating_sub(self.budget()).min(bytes);
+        self.uncovered.fetch_add(uncovered, Ordering::Relaxed);
         self.peak.fetch_max(used, Ordering::Relaxed);
         Charge {
             ledger: self.clone(),
             class,
+            uncovered,
             bytes,
         }
     }
@@ -162,6 +224,7 @@ pub struct Aside {
 impl Drop for Aside {
     fn drop(&mut self) {
         self.ledger.aside.fetch_sub(self.bytes, Ordering::Relaxed);
+        self.ledger.released();
     }
 }
 
@@ -170,6 +233,7 @@ impl Drop for Aside {
 pub struct Charge {
     ledger: Arc<Ledger>,
     class: Class,
+    uncovered: u64,
     bytes: u64,
 }
 
@@ -181,8 +245,12 @@ impl Charge {
 
 impl Drop for Charge {
     fn drop(&mut self) {
+        self.ledger
+            .uncovered
+            .fetch_sub(self.uncovered, Ordering::Relaxed);
         self.ledger.by_class[self.class as usize].fetch_sub(self.bytes, Ordering::Relaxed);
         self.ledger.used.fetch_sub(self.bytes, Ordering::Relaxed);
+        self.ledger.released();
     }
 }
 

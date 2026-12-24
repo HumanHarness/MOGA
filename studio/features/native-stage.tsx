@@ -7,18 +7,26 @@
 // (`asks`, answered with `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`,
 // `values` and `solo`. A tune is set in the source the renderer loaded, as the engine page sets it. The
 // composition's sound plays from the renderer too (ext/moga-native/src/sound.rs), at the listening volume (`volume`).
+import type { MotionLevel } from './preview-quality';
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
-import type { PreviewBox } from '../../core/preview-boxes.ts';
+import { drawnBoxes, followedBoxes, type PreviewBox } from '../../core/preview-boxes.ts';
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
 import { picks, type Box, type Outline } from '../../runtime/region.ts';
-import { base } from '../api';
+import { base, rpc, server } from '../api';
+import { viewFrom, shownLength } from './timeline-view';
+import { cacheStrip } from './cache-state';
+import { watchCache, type CacheBatch } from './cache-strip';
 import { stageNames } from './media-state';
+
+/** A server on this computer, which keeps the device's memory account the preview shares. */
+const LOCAL_SERVER = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/;
 import { bind, here } from '../scope';
 
 type Rate = { num: number; den: number };
 type Loaded = {
+  seq?: number;
   width: number;
   height: number;
   fps: number;
@@ -57,24 +65,48 @@ const makeStage = () =>
       realTime: boolean | null;
       tune: Tune | null;
       volume: number | null;
+      memory: number | null;
       view: Placed | null;
+      resolution: number;
+      still: boolean;
+      cacheView: number[] | null;
       viewpoint: StageViewpoint | null;
     },
     {
+      cached: CacheBatch;
       loaded: Loaded;
-      error: { message: string };
-      time: { t: number; boxes?: EngineBox[]; viewpoint?: number };
-      ended: Record<string, never>;
+      error: { message: string; seq?: number };
+      time: { t: number; plays?: number; boxes?: EngineBox[]; viewpoint?: number };
+      ended: { plays?: number };
       shown: { request: number; t: number };
       answer: Answer;
       waiting: { waiting: boolean };
       tuned: { error?: string };
       viewpoint: { n: number };
+      unplayable: { src: string; message: string; html: true; failed: true };
     }
   >('moga/stage', {
-    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'view', 'viewpoint'],
-    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint'],
+    props: [
+      'load',
+      't',
+      'plays',
+      'playing',
+      'request',
+      'follow',
+      'asks',
+      'realTime',
+      'tune',
+      'volume',
+      'memory',
+      'view',
+      'resolution',
+      'still',
+      'viewpoint',
+      'cacheView',
+    ],
+    events: ['cached', 'loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint', 'unplayable'],
   });
+let generation = 0;
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
 let made: ReturnType<typeof makeStage> | null = null;
 const Stage = (props: Parameters<ReturnType<typeof makeStage>>[0]) => (made ??= makeStage())(props);
@@ -87,6 +119,8 @@ type Msg = {
   /** a reference video, drawn as a composition of its own (/api/engine-source?reference=) */
   reference?: string;
   held?: boolean;
+  /** the video a proxy was made of (`proxy-ready`) */
+  src?: string;
   t?: number;
   to?: number;
   request?: number;
@@ -99,6 +133,8 @@ type Msg = {
   theme?: string;
   version?: string;
   branch?: string;
+  /** the language to draw a composition's words in; none: as written */
+  lang?: string;
   picks?: Pick[];
   x?: number;
   y?: number;
@@ -115,6 +151,9 @@ type Msg = {
   /** a load's or a `tune` message's values tuned and not yet written */
   tune?: Tuned | null;
   volume?: number;
+  /** a load's resolution (preview-quality.ts `previewScale`) */
+  previewScale?: number;
+  motion?: MotionLevel;
   /** a "view" message's frame, in a viewport of the size given (runtime/protocol.ts `PreviewFrame`) */
   width?: number;
   height?: number;
@@ -138,6 +177,7 @@ function sourceUrl(m: Msg): string {
     ...what,
     ...(m.version !== undefined ? { version: m.version } : {}),
     ...(m.branch !== undefined ? { branch: m.branch } : {}),
+    ...(m.lang && !m.package && !m.reference ? { lang: m.lang } : {}),
     ...(m.tune ? { tune: JSON.stringify(m.tune) } : {}),
   });
   return `${base()}/api/engine-source?${q}`;
@@ -146,25 +186,6 @@ function sourceUrl(m: Msg): string {
 /** The frame that holds `seconds` (runtime/engine-client.ts `frameOf`), and its start. */
 const frameOf = (s: number, r: Rate) => Math.max(0, Math.floor((s * r.num) / r.den + 1e-6));
 const secondsOf = (f: number, r: Rate) => (f * r.den) / r.num;
-
-/** Boxes as the engine answers them, each as the box around its corners. */
-const toBoxes = (got: EngineBox[]) =>
-  got
-    // drawn, on the frame or on the canvas around it (preview-view.ts)
-    .filter((b) => b.drawn ?? b.visible)
-    .map((b) => {
-      const xs = b.quad.map((q) => q[0]),
-        ys = b.quad.map((q) => q[1]);
-      const x = Math.min(...xs),
-        y = Math.min(...ys);
-      // the box as drawn (turned, through a camera) goes along: the transform box's edge and handles are drawn from it
-      return {
-        id: b.id,
-        box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
-        frame: b,
-        within: b.within ?? [],
-      };
-    });
 
 /** One engine stage, spoken to as a stage page is: `attach` gets what takes its messages (as a web view's ref takes
  * them, `postMessage` of a JSON string), `release` gets it back when the view goes, and each answer comes to `onMessage`
@@ -179,6 +200,7 @@ export function EngineView(props: {
   viewpoint?: () => StageViewpoint | null;
 }) {
   const w = here();
+  let strip: ReturnType<typeof watchCache> | undefined;
   const load = signal<string | null>(null);
   const t = signal(0);
   /** how many plays were asked: each starts the renderer's clock again from `t`, the same time too (Home while playing
@@ -195,6 +217,19 @@ export function EngineView(props: {
   const volume = signal<number | null>(null);
   /** where the frame is in the view (the preview's canvas), or null to fit it whole */
   const view = signal<Placed | null>(null);
+  /** the preview's picked resolution, as a share of the composition's (preview-quality.ts) */
+  const resolution = signal(1);
+  /** its motion blur is off */
+  const still = signal(false);
+  /** the device's memory account in GiB (ops/memory.ts), which the preview's ledger shares with MOGA's other processes
+   * on this computer (#2102): only a server on this computer answers for it, so a remote one leaves it unset */
+  const memory = signal<number | null>(null);
+  if (LOCAL_SERVER.test(server()))
+    void rpc('memory', {}).then(
+      (m) => memory.set(m.budget),
+      // a server too old to answer: the preview keeps the engine's own budget, as with no Studio around it
+      () => memory.set(null),
+    );
   /** the last load, which a tune redraws with its values */
   let loaded: Msg | null = null;
   let seq: number | undefined;
@@ -210,7 +245,12 @@ export function EngineView(props: {
   let hidden: string[] = [];
   const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
   // in the window's scope, after an await too
-  const say = (m: object) => w.run(() => props.onMessage(JSON.stringify(m)));
+  let closed = false;
+  // Rust stamps events before frame.emit queues them. Check before changing the renderer's own state.
+  const stale = (id?: number) => closed || (id !== undefined && id !== untracked(plays));
+  const say = (m: object) => {
+    if (!closed) w.run(() => props.onMessage(JSON.stringify(m)));
+  };
 
   // requests of the renderer's protocol session, each answered once by its id
   let nextAsk = 0;
@@ -241,19 +281,14 @@ export function EngineView(props: {
     rate: rate(),
   });
   const owners = () => meta?.pickable ?? {};
-  const withScenes = (got: { id: string; box: Box; frame: PreviewBox }[]) =>
-    got.flatMap(({ id, box, frame }) => {
-      const p = follow.find((f) => f.layer === id);
-      return p ? [{ scene: p.scene, layer: id, box, frame }] : [];
-    });
-  /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
-  const boxesAt = async (seconds: number, ids: string[]) => (meta && ids.length ? toBoxes(await ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })) : []);
+  const boxesAt = async (seconds: number, ids: string[]) =>
+    meta && ids.length ? drawnBoxes(await ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })) : [];
   /** The followed elements' boxes now, said with the viewpoint they were measured from. */
   const sayFollowed = async () => {
     const ids = follow.map((p) => p.layer);
     if (!meta || !ids.length) return say({ type: 'boxes', t: now, boxes: [] });
     const got = await askSeen<EngineBox[]>({ op: 'boxes', at: at(now), ids });
-    say({ type: 'boxes', t: now, boxes: withScenes(toBoxes(got.answer)), viewpoint: got.viewpoint });
+    say({ type: 'boxes', t: now, boxes: followedBoxes(drawnBoxes(got.answer), follow), viewpoint: got.viewpoint });
   };
   /** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
   const drawnAt = async (seconds: number) =>
@@ -266,6 +301,11 @@ export function EngineView(props: {
       follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
       followIds.set(follow.map((p) => p.layer));
       return sayFollowed();
+    }
+    // the clips open now move to the proxy just made, or to the one chosen
+    if (m.type === 'proxy-ready' || m.type === 'proxy-settings') {
+      await ask({ op: 'proxies', ...(m.src ? { src: m.src } : {}) });
+      return;
     }
     if (!meta) return;
     const { width, height } = meta;
@@ -375,6 +415,7 @@ export function EngineView(props: {
       } catch {
         return;
       }
+      if (closed) return;
       if (m.type === 'load') {
         seq = m.seq;
         loaded = m;
@@ -383,8 +424,27 @@ export function EngineView(props: {
           ...(m.branch !== undefined ? { branch: m.branch } : {}),
         };
         playing.set(false);
+        resolution.set(m.previewScale ?? 1);
+        still.set(m.motion === 'off');
         // its number first: each load is answered, the same source again too
-        load.set(`${m.seq ?? 0} ${sourceUrl(m)}`);
+        strip?.close();
+        strip = undefined;
+        const composition = m.composition;
+        if (props.viewpoint && composition && !m.reference && !m.package && !m.version && !m.branch) {
+          const project = base.of(w)();
+          const id = ++generation;
+          cacheStrip.of(w).set(null);
+          const active = () => !w.closed && project === base.of(w)();
+          strip = watchCache(
+            id,
+            (names, signal) => (active() ? rpc('cached_frames', { names }, w, signal) : Promise.resolve([])),
+            (value) => {
+              if (active()) cacheStrip.of(w).set(value ? { project, composition, value } : null);
+            },
+            w,
+          );
+        }
+        load.set(`${strip ? `strip-${generation}:${m.seq ?? 0}` : (m.seq ?? 0)} ${sourceUrl(m)}`);
       } else if (m.type === 'frame') {
         playing.set(false);
         now = m.t ?? 0;
@@ -429,6 +489,8 @@ export function EngineView(props: {
   queueMicrotask(() => say({ type: 'hello', engine: true }));
   cleanup(() =>
     w.run(() => {
+      closed = true;
+      strip?.close();
       props.release?.(ref);
       for (const [, p] of waiting) p.fail(new Error('stage closed'));
       waiting.clear();
@@ -446,9 +508,15 @@ export function EngineView(props: {
       realTime={realTime()}
       tune={tuned()}
       volume={volume()}
+      memory={memory()}
       view={view()}
+      resolution={resolution()}
+      still={still()}
+      cacheView={props.viewpoint ? [viewFrom(), shownLength()] : null}
       viewpoint={props.viewpoint?.() ?? null}
+      onCached={bind((batch: CacheBatch) => strip?.sample(batch))}
       onLoaded={bind(async (d: Loaded) => {
+        if (closed || (d.seq !== undefined && d.seq !== (seq ?? 0))) return;
         meta = d;
         stageNames(d.media ?? null);
         say({
@@ -468,14 +536,21 @@ export function EngineView(props: {
         // drawn after it asks no answer (`frame` without `request`), so nothing else would tell
         if (follow.length) await sayFollowed();
       })}
-      onError={bind((d: { message: string }) => say({ type: 'error', seq, message: d.message }))}
+      onError={bind((d: { message: string; seq?: number }) => {
+        if (d.seq === undefined || d.seq === (seq ?? 0)) say({ type: 'error', seq, message: d.message });
+      })}
       onShown={bind(async (d: { request: number; t: number }) => {
         if (follow.length) await sayFollowed();
         say({ type: 'shown', ...d });
       })}
-      onTime={bind((d: { t: number; boxes?: EngineBox[]; viewpoint?: number }) => {
+      onTime={bind((d: { t: number; plays?: number; boxes?: EngineBox[]; viewpoint?: number }) => {
+        if (stale(d.plays)) return;
         now = d.t;
-        say(d.boxes && follow.length ? { type: 'time', t: d.t, boxes: withScenes(toBoxes(d.boxes)), viewpoint: d.viewpoint ?? 0 } : { type: 'time', t: d.t });
+        say(
+          d.boxes && follow.length
+            ? { type: 'time', t: d.t, boxes: followedBoxes(drawnBoxes(d.boxes), follow), viewpoint: d.viewpoint ?? 0 }
+            : { type: 'time', t: d.t },
+        );
       })}
       onAnswer={bind(answered)}
       onTuned={bind(async (d: { error?: string }) => {
@@ -488,7 +563,10 @@ export function EngineView(props: {
         if (follow.length) await sayFollowed();
       })}
       onWaiting={bind((d: { waiting: boolean }) => say({ type: 'waiting', waiting: d.waiting }))}
-      onEnded={bind(() => {
+      // an <Html> page the page server could not draw, or the page server itself: told as the engine page tells it
+      onUnplayable={bind((d: { src: string; message: string; html: true; failed: true }) => say({ type: 'unplayable', ...d }))}
+      onEnded={bind((d: { plays?: number }) => {
+        if (stale(d?.plays)) return;
         playing.set(false);
         now = meta?.duration ?? now;
         t.set(now);

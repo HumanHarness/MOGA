@@ -9,7 +9,7 @@ import { t as tr } from 'nsh/i18n';
 import type { TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here, scoped } from '../scope';
-import { refresh, selection, tell, timelineComposition } from '../store';
+import { refresh, selection, tell, timelineComposition, moveTarget } from '../store';
 import { IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
@@ -21,7 +21,8 @@ import { inContent } from '../ui/zoom';
 import { deletable } from './delete-elements';
 import { secondPress } from './double-press';
 import { pickMany } from './feedback';
-import { cancelMove, dropMove, holdMove, moveDraft, type MoveDrag } from './held-timing';
+import { clipPress } from './timeline-clip-press';
+import { aheadOf, cancelMove, dropMove, holdMove, moveBy, moveDraft, type MoveDrag } from './held-timing';
 import { DRAG_PX } from './param-looks';
 import { opened, rows, type RowEdit } from './timeline-rows';
 import { treeRows } from './timeline-tree';
@@ -193,7 +194,7 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
   const look = () => LOOK[labelOf(b().label)];
   const shift = () => {
     const m = moveDraft();
-    return m?.element === b().id ? m.by : 0;
+    return m?.element === b().id ? moveBy() : 0;
   };
   let x0 = 0;
   let drag: MoveDrag | null = null;
@@ -203,25 +204,31 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
     x0 = inContent(e).pageX;
     moving = false;
     const locked = b().members.some((m) => m.layer?.locked);
+    const target = r && !locked ? moveTarget(timelineComposition()) : null;
     drag =
-      r && !locked
+      r && target
         ? {
-            composition: timelineComposition(),
+            ...target,
             element: b().id,
             members: b().members.map((m) => m.id),
             start: from(),
             fps: r.fps,
             version: r.version,
             tracks: false,
+            // taken again before the rows have its last move: it goes on from there (#2457)
+            ahead: aheadOf(b().id),
           }
         : null;
   };
   const move = (e: GestureResponderEvent) => {
     if (!drag) return;
+    // the rows read again under the hand: it goes on from where they have it now, against their version
+    const r = rows();
+    if (r && r.version !== drag.version) Object.assign(drag, { start: from(), version: r.version, ahead: aheadOf(b().id) });
     const dx = inContent(e).pageX - x0;
     if (!moving && Math.abs(dx) < DRAG_PX) return;
     moving = true;
-    const at = Math.max(0, from() + Math.round(dx * props.per() * drag.fps) / drag.fps);
+    const at = Math.max(0, from() + (drag.ahead?.to.by ?? 0) + Math.round(dx * props.per() * drag.fps) / drag.fps);
     holdMove(drag, { by: at - from(), track: null, dy: 0 });
   };
   const release = () => {
@@ -235,6 +242,7 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
     drag = null;
     moving = false;
   };
+  const press = clipPress({ grant, move, release, terminate });
   return (
     <View class="relative" style={{ height: props.height }} testID={`timeline-row-group-${b().id}`}>
       <If when={clips().length}>
@@ -242,10 +250,10 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
           class={`absolute top-(--space-1) bottom-(--space-1) flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${look().fillSoft}`}
           style={{ left: props.x(from() + shift()), width: Math.max(2, props.x(to()) - props.x(from())) }}
           onStartShouldSetResponder={() => true}
-          onResponderGrant={grant}
-          onResponderMove={move}
-          onResponderRelease={release}
-          onResponderTerminate={terminate}
+          onResponderGrant={press.grant}
+          onResponderMove={press.move}
+          onResponderRelease={press.release}
+          onResponderTerminate={press.terminate}
           testID={`timeline-group-bar-${b().id}`}
         >
           <Icon name="folder" size={12} tone={look().onTone} />

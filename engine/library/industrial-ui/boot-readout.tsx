@@ -3,12 +3,14 @@
 // Chinese one wiped on instead). Anchored at the top left of its box (`boxW` × `boxH`). The converter splits the
 // stage's `rows` (`LABEL|中文|value`) into `labels` (`LABEL 中文`, an en and a thin space apart) and the values in `vals` or, when Chinese, `cjkVals`
 // ("" in the other), with a tag for each row in `tags`.
+// prettier-ignore
+export const meta = {"preview":{"duration":4.5}};
 export const params = {
-  heading: { type: 'string', default: '// BOOT SEQUENCE 进程 · 冷启动', group: 'Text' },
+  heading: { type: 'string', default: '// BOOT SEQUENCE 进程 · 冷启动', group: 'Text', translate: true },
   tags: { type: 'list', default: ['01', '02', '03', '04'], group: 'Text' },
-  labels: { type: 'list', default: ['NAME  名称', 'VERSION  版本', 'DATE  日期', 'PARTS  部件'], group: 'Text' },
-  vals: { type: 'list', default: ['industrial-ui', '1.0.0', '2026.12.04', ''], group: 'Text' },
-  cjkVals: { type: 'list', default: ['', '', '', '16 个'], group: 'Text' },
+  labels: { type: 'list', default: ['NAME  名称', 'VERSION  版本', 'DATE  日期', 'PARTS  部件'], group: 'Text', translate: true },
+  vals: { type: 'list', default: ['industrial-ui', '1.0.0', '2026.12.04', ''], group: 'Text', translate: true },
+  cjkVals: { type: 'list', default: ['', '', '', '16 个'], group: 'Text', translate: true },
   pace: { type: 'number', default: 0.9, min: 0.038, max: 4, group: 'Timing' },
   zoom: { type: 'number', default: 1, min: 0.3, max: 3, group: 'Look' },
   exit: { type: 'string', default: 'none', group: 'Look' },

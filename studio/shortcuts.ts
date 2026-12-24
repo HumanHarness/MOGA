@@ -1,25 +1,17 @@
 // Keyboard shortcuts: one set for the window that has the focus, each one changeable in Settings. Each key applies
 // everywhere, on a track composition, on a layer composition or over the graph view (key-presets.ts), and a scope's
 // keys come from the preset chosen for it (MOGA's, DaVinci Resolve's, Premiere Pro's or After Effects',
-// presets/keys/*.json) with the person's own on top. The preview here is
-// for watching and commenting, not for moving things, so the keys play, step, jump, pick a stretch and comment on it
-// (an editor's cut, trim and move keys have nothing to do here). Defaults follow common editors: Space plays, the
-// arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, C comments on the frame
-// and Shift+C quotes it. The one edit is Delete (Backspace), which takes what is picked out, as its right-click menu
-// does, undone by ⌘Z.
+// presets/keys/*.json) with the person's own on top.
 import { effect, keymap, signal, Storage } from 'nsh';
-import { actionsIn, normal, slot, type Scope } from './key-presets';
+import { actionsIn, normal, slot, type Action, type Scope } from './key-presets';
 import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction, shown } from './key-store';
 
-export { choosePreset, chosen, custom, keysAt, PRESETS, resetScope, shown } from './key-store';
-import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
+import { composition, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline } from './store';
+import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
-import { rpc } from './api';
-import { paramWrites } from './timeline-read';
-import { here } from './scope';
 import { newWindow } from './windows';
-import { opName } from './features/history';
-import { undoLook } from './features/visibility';
+import { step } from './features/undo-step';
 import {
   focusSay,
   commentOnPreviewed,
@@ -41,17 +33,21 @@ import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
-import { deletePickedKeys, keyPicked, pasteKeys } from './features/held-picked';
+import { deletePickedKeys, keyPicked } from './features/held-picked';
 import { cameraCuts } from './features/timeline-rows';
 import { closePickedGap, toggleMagnetic } from './features/timeline-gaps';
 import { moveLayer, moveToPlayhead, splitPicked, trimToPlayhead } from './features/timeline-split';
 import { shuttleBack, shuttleForward, shuttleStop } from './features/shuttle';
-import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
+import { TRACK_ACTIONS } from './track-actions';
+import { toggleSnapping } from './features/timeline-say';
+import { duplicatePicked } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { finishPen, undoPoint } from './features/pen-tool';
 import { cancelGesture } from './features/frame-owner';
 import { nextCameraTool, selectTool } from './features/camera-tool';
-import { setParamsView, snapping } from './features/params';
+import { edgePreview } from './features/timeline-edge-follow';
+import { setParamsView } from './features/params';
+import { centrePicked, fitPicked } from './features/transform-box';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
 import { canvasZoom, spaceOverPreview } from './features/preview-zoom';
 import { spaceOverGraph } from './features/graph-select';
@@ -59,21 +55,9 @@ import { spaceOverCurve } from './features/curve-tools';
 import { columnTabs } from './features/pins';
 import { graphHere, toggleCut } from './features/graph-tools';
 
-/** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
- * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
- * before the press of a button a click focused (Space plays after a click on a menu button), not one Tab focused.
- * `passThrough`: the page still gets the keys (⌘C still copies text that is selected). */
-export type Action = {
-  id: string;
-  label: string;
-  run: () => void;
-  repeat?: boolean;
-  always?: boolean;
-  over?: boolean;
-  overClicked?: boolean;
-  passThrough?: boolean;
-};
+export type { Action } from './key-presets';
 
+const deleteSelection = () => void (undoPoint() || deleteFocusedKey() || deletePickedKeys() || closePickedGap() || deletePicked());
 const fps = () => timeline()?.fps ?? 30;
 const end = () => timeline()?.duration ?? 0;
 /** Moves the playhead to a frame, kept inside the film. */
@@ -81,30 +65,6 @@ const toFrame = (f: number) => seek(Math.max(0, Math.min(Math.round(f), Math.max
 const frameNow = () => Math.round(playhead() * fps());
 /** Scene starts (and the end), for jumping cut to cut. */
 const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start), ...cameraCuts(), end()])].sort((a, b) => a - b);
-
-/** Undo or redo the last change to the project, a person's or an agent's, and say which (its keys, and the play
- * bar's buttons). */
-export async function step(name: 'undo' | 'redo') {
-  // showing everything again (visibility.tsx) is the newest step until the project changes
-  if (name === 'undo' && undoLook()) return;
-  const w = here();
-  try {
-    const r = await (name === 'undo' ? rpc('undo', {}, w) : rpc('redo', {}, w));
-    await w.run(() => {
-      // An element tab can read from the parameter cache when the timeline
-      // only includes its children. Invalidate that cache before the reload.
-      paramWrites.update((n) => n + 1);
-      return loadProject();
-    });
-    // the server says "撤回：set_format teaser"; in words, in the app's language: Undid: change format teaser
-    const m = /^(撤回|重做)：([a-z_]+)(.*)$/s.exec(r.message);
-    w.run(() => tell(m ? tr(m[1] === '撤回' ? 'shortcut.undid' : 'shortcut.redid', { what: opName(m[2]!) + m[3] }) : r.message));
-  } catch (e) {
-    w.run(() =>
-      /nothing to/.test(String(e)) ? tell(name === 'undo' ? tr('shortcut.nothing_to_undo') : tr('shortcut.nothing_to_redo')) : tellError(String(e), e),
-    );
-  }
-}
 
 /** Zooms the interface and says to what, for a moment, as a browser shows its zoom. */
 export function zoomAndSay(how: () => void) {
@@ -337,6 +297,52 @@ export const ACTIONS: Action[] = [
     },
     run: toggleHide,
   },
+  // the picked elements to the middle of the frame (transform-box.tsx): both ways as After Effects' Center In View, across
+  // or down as Figma's align with one element picked
+  {
+    id: 'centre',
+    get label() {
+      return tr('shortcut.centre');
+    },
+    run: () => centrePicked('both'),
+  },
+  {
+    id: 'centre-x',
+    get label() {
+      return tr('shortcut.centre_x');
+    },
+    run: () => centrePicked('x'),
+  },
+  {
+    id: 'centre-y',
+    get label() {
+      return tr('shortcut.centre_y');
+    },
+    run: () => centrePicked('y'),
+  },
+  // each picked element sized to the frame and centred, as After Effects' Fit to Comp: stretched to fill it, or its
+  // shape kept as wide or as tall as the frame
+  {
+    id: 'fit-fill',
+    get label() {
+      return tr('shortcut.fit_fill');
+    },
+    run: () => fitPicked('fill'),
+  },
+  {
+    id: 'fit-width',
+    get label() {
+      return tr('shortcut.fit_width');
+    },
+    run: () => fitPicked('width'),
+  },
+  {
+    id: 'fit-height',
+    get label() {
+      return tr('shortcut.fit_height');
+    },
+    run: () => fitPicked('height'),
+  },
   {
     id: 'canvas-fit',
     get label() {
@@ -357,8 +363,9 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.snap');
     },
-    // the magnet (the play bar's and the timeline's): drags stop at the playhead, edges, keyframes and whole seconds
-    run: () => setParamsView({ snap: !snapping() }),
+    // the magnet (the play bar's, the timeline's and the canvas's): drags stop at the playhead, edges, keyframes and whole
+    // seconds, and an element moved on the frame at the frame's and the other elements' edges and centres
+    run: toggleSnapping,
   },
   // the timeline's time zoom (timeline-view.ts), as the keys of §7.6: = in, - out, \ the whole composition
   {
@@ -390,7 +397,14 @@ export const ACTIONS: Action[] = [
     // the Mac's delete key (Backspace elsewhere): the keyframe picked out on the play bar goes (key-edit.ts), else the
     // keyframes picked on the timeline (held-picked.ts), else what is picked leaves the composition; one undo brings it
     // back
-    run: () => void (undoPoint() || deleteFocusedKey() || deletePickedKeys() || closePickedGap() || deletePicked()),
+    run: deleteSelection,
+  },
+  {
+    id: 'forward-delete',
+    get label() {
+      return tr('shortcut.delete');
+    },
+    run: deleteSelection,
   },
   {
     id: 'ripple-delete',
@@ -444,12 +458,20 @@ export const ACTIONS: Action[] = [
     },
     run: () => void moveToPlayhead('tail'),
   },
+  ...TRACK_ACTIONS,
   {
     id: 'split',
     get label() {
       return tr('shortcut.split');
     },
     // the picked element cut in two at the playhead (timeline-split.ts), as B does in Premiere and DaVinci
+    run: () => void splitPicked(),
+  },
+  {
+    id: 'split-alternate',
+    get label() {
+      return tr('shortcut.split');
+    },
     run: () => void splitPicked(),
   },
   {
@@ -475,23 +497,6 @@ export const ACTIONS: Action[] = [
     },
     // the picked layers' group layer taken away, the layers left where they are
     run: () => void ungroupPicked(),
-  },
-  {
-    id: 'copy',
-    get label() {
-      return tr('shortcut.copy');
-    },
-    // the picked keyframes, else what is picked, kept for ⌘V (timeline-paste.ts); text selected on the page still copies
-    passThrough: true,
-    run: () => void copyPicked(),
-  },
-  {
-    id: 'paste-keys',
-    get label() {
-      return tr('shortcut.paste_keys');
-    },
-    // the keyframes copied, else the elements copied, at the playhead (held-picked.ts, timeline-paste.ts)
-    run: () => void (pasteKeys() || pasteElements()),
   },
   {
     id: 'shape-tool',
@@ -558,7 +563,7 @@ export const ACTIONS: Action[] = [
     run: () => {
       // a gesture on the frame (a camera drag or the wheel's dolly, the transform box's drag, a stroke, a marquee) is
       // let go first, writing nothing, then the pick (docs/decisions/timeline.md §7.6; features/frame-gesture.ts)
-      if (cancelGesture()) return;
+      if (edgePreview().blur() || cancelGesture()) return;
       // the words opened on a pick close first, leaving the pick
       if (finishPen()) return;
       if (subject()) subject.set(null);
@@ -609,6 +614,15 @@ export const ACTIONS: Action[] = [
         },
       ] satisfies Action[])
     : []),
+  {
+    id: 'new-composition',
+    get label() {
+      return tr('preview.new_composition');
+    },
+    run: () => {
+      if (free()) openNewComposition();
+    },
+  },
   {
     // a start screen in a window of its own: a project to open there, or a new one (not on the web: one window)
     id: 'new-window',

@@ -64,7 +64,7 @@ export function BillingPage(props: { Row: (p: RowProps) => JSX.Element }) {
               <Chip label={tr(o.plan === 'enterprise' ? 'orgs.plan_enterprise' : 'orgs.plan_team')} icon="badge-check" tone="primary" />
               <Chip label={tr('billing.seats', { seats: o.seats })} icon="users" />
             </View>
-            <OrgStateNote o={o} />
+            <OrgStateNote o={o} mine />
             <OrgBilling o={o} busy={busy} act={act} done={again} />
           </View>
         </Row>

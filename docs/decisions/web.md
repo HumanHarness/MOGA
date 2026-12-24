@@ -278,7 +278,10 @@ How it works (`runtime/engine-bake.ts`, `engine/src/protocol.rs`, `ops/engine-ba
 
 - The engine names a frame: `key` hashes (XXH3-128) the frame's description with the engine's version and the
   project's media stamp (`GET /api/baked-stamp`, a hash of the paths, sizes and times of `media/`, `fonts/` and
-  `sites/`). A frame that does not change, such as a hold, keeps its key, so it is baked once.
+  `sites/`), and the folder hash of every `<Html>` page the frame shows (`pageFolders`), wherever its `src` is in the
+  project. A frame that does not change, such as a hold, keeps its key, so it is baked once. The hashes are asked for
+  again before a play, a bake and each write, so an edited page is never shown from an old frame. A page with no hash
+  (an `http(s)` address) leaves its frames unnamed: they are drawn each time.
 - While playing, the engine worker counts each second's slow frames (drawn later than a frame's time, or waiting for
   `<Html>` pages). A second becomes heavy once at least half its frames were played and over 10% were slow.
 - When the playhead rests (600 ms after a pause or a still), the worker bakes the heavy seconds nearest the playhead
@@ -326,8 +329,12 @@ not run browsers to draw pages for web users, because it costs too much to run.
   page under it, with the same clock shim the CEF renderer injects (`engine/src/outside/cef.rs`: rAF, timers,
   `performance.now`, `Date`, seeded `Math.random`, animations and videos set to `t`) and the same `window.moga`
   params and `onFrame` (html-pages.md). For each frame the page is stepped to `t`, drawn, and handed to the engine
-  worker as an `ImageBitmap` (transferred, no copy), which the engine draws as it draws any picture. Whether a page
-  can sit under the canvas as an iframe or has to be inlined is settled by the prototype (row 20).
+  worker as an `ImageBitmap` (transferred, no copy), which the engine draws as it draws any picture.
+- **The page draws itself (#2430).** An `<Html>` layer draws itself in a frame of its own and hands the picture back
+  over a private port (`runtime/page-document.ts`). The page around it reads the files the page names and hands them
+  in with it (`runtime/page-files.ts`): project files from the project, and an https address written in the page from
+  there, fetched by MOGA beforehand. The preview, a still, look, a cover and an export all draw this way. What differs
+  from a page opened in a tab is in [web-page-capture.md](../web-page-capture.md#what-a-page-can-use).
 - **Where it does not** (Firefox and Safari today), a composition with an `<Html>` page the engine would have to draw
   live is not drawn. The preview and export say, in place of the frame:
   > 你的工程用到了 HTML 图层，当前浏览器无法渲染。请换用较新版本的 Chrome 或 Edge，或使用 MOGA 桌面端。
@@ -337,10 +344,9 @@ not run browsers to draw pages for web users, because it costs too much to run.
   > The check is a feature test, not the browser's name: `drawElementImage` on `CanvasRenderingContext2D.prototype`.
   > An `<Html>` element with baked frames (`frames`, an old project's own component baked on the desktop) is a run of
   > pictures and draws everywhere.
-- **A Chromium limit found building it (#1275).** In Chrome and Edge 159 and Chromium 160, `drawElementImage` leaves
-  out a page's `<canvas>` that sits away from the page's left edge by layout (`left`, or a canvas after another in a
-  row); one placed by `transform`, or at the left edge, draws. A full-page canvas (three.js, a particle field) draws;
-  `engine/web/pages-check.ts --contract` shows the one fixture page this hits (13 of its 15 checks pass).
+- **A Chromium limit, worked around (#1275).** In Chrome and Edge 159 and Chromium 160, `drawElementImage` paints a
+  page's `<canvas>` from the page's corner, so one that sits elsewhere by layout was cut or left out. MOGA gives such a
+  canvas paint containment (`contain: paint`), with which it is painted in its place.
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.
@@ -452,8 +458,9 @@ them with Mediabunny into an MP4 tagged as the desktop tags its films. `engine/w
 `moga-gpu --encode`: the planes match the desktop's at 74–79 dB (`layers.tsx`, SwiftShader); the two films at CRF 18
 are 50.5–54 dB apart, each about as far from the true frames (web 56.7, x264 55.0 median), since only the encoders
 differ. Chromium on Linux encodes with OpenH264, which has no quantizer mode and spends well under the bitrate asked;
-a GPU's encoder (Chrome on Windows and macOS) is still to be measured. Not yet: the film's sound (row 9), HEVC,
-ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
+a GPU's encoder (Chrome on Windows and macOS) is still to be measured. H.265 is written the same way where the browser
+has an encoder for the film's size; where it has none, the export says so before it draws a frame. Not yet: the film's
+sound (row 9), ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
 
 Row 9, first part: `engine/src/mix.rs` is the one mixer (trim, fades, volume or keyframed gain, placement, summed
 without normalising, 48 kHz stereo floats, evaluated at every sample); the host decodes each sound and hands its

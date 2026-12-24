@@ -6,6 +6,10 @@
 //   node scripts/setup-nsh.ts            # checkout and build once per revision, then print the folder to put on PATH
 //   node scripts/setup-nsh.ts --link     # the same, then link it as ~/.local/bin/nsh (scripts/dev-tools.sh); on Windows
 //                                        # ~/.cache/moga-nsh/current becomes its folder, to put on PATH once
+//   node scripts/setup-nsh.ts --link --if-stale
+//                                        # only when the pinned CLI is not built or not the linked one: what the Git hooks
+//                                        # (.githooks/post-merge, post-checkout) run, so a pull that moves the pin moves
+//                                        # each computer's nsh with it; with --dry it only exits 1 when there is work
 //
 // The checkout stays next to its build (~/.cache/moga-nsh/<rev>, or MOGA_NSH_DIR), as NSH's own `install.sh --source`
 // keeps it: the CLI builds development hosts and runtimes from it. On Linux x86_64 (the cloud, CI) the CLI itself is
@@ -48,6 +52,13 @@ function onPath(tool: string): boolean {
   return (process.env.PATH ?? '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, tool)));
 }
 
+export function setupWebTools(): void {
+  if (process.platform !== 'linux') return;
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    if (!onPath('llvm-ar') || !onPath('clang')) execFileSync('sh', [path.join(ROOT, 'scripts/nsh-llvm.sh')], { stdio: 'inherit' });
+  } else if (!onPath('llvm-ar')) console.warn('packaging for the web needs clang and llvm (llvm-ar): install them from your distribution');
+}
+
 /** The fork's prebuilt CLI for this revision, where one is released (Linux x86_64: the cloud and CI; the fork's
  * `MOGA CLI` workflow publishes `cli-<rev>` for each commit of its main), put where `cargo build --release` would put
  * it: nsh finds its checkout from the binary's own path, a cargo profile folder (`.cargo-lock`) in the checkout's
@@ -74,7 +85,17 @@ function prebuilt(rev: string, bin: string): boolean {
   }
 }
 
+/** Drops the variables that tie Git to one repository (`git rev-parse --local-env-vars`: GIT_DIR, GIT_WORK_TREE,
+ * GIT_INDEX_FILE, …) from this process, so every git this script starts, and cargo's, acts on the NSH checkout it is
+ * pointed at. Git sets them for hooks (GIT_DIR in a linked worktree), and the post-checkout hook runs this script:
+ * with them kept, the `git init` below re-initialised the MOGA repository itself and wrote `core.bare = true` there. */
+export function leaveRepository(env: NodeJS.ProcessEnv = process.env): void {
+  const vars = execFileSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' });
+  for (const name of vars.split('\n')) if (name) delete env[name];
+}
+
 function setup(): string {
+  leaveRepository();
   const rev = pinnedRev();
   const { dir, bin, nsh } = kept(rev);
   const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'inherit' });
@@ -104,25 +125,44 @@ function setup(): string {
   execFileSync('rustup', ['target', 'add', 'wasm32-unknown-unknown'], { cwd: dir, stdio: 'inherit' });
   // and the runtime's C code (zstd) is compiled for wasm32 by clang and archived by llvm-ar, as NSH's own website
   // workflow installs them: GitHub's Ubuntu runners have clang but no llvm-ar
-  if (process.platform === 'linux' && !onPath('llvm-ar')) {
-    if (process.env.GITHUB_ACTIONS) execFileSync('sh', ['-c', 'sudo apt-get update -q && sudo apt-get install -y -q clang llvm'], { stdio: 'inherit' });
-    else console.warn('packaging for the web needs clang and llvm (llvm-ar): install them from your distribution');
-  }
+  setupWebTools();
   if (process.env.GITHUB_PATH) fs.appendFileSync(process.env.GITHUB_PATH, `${bin}\n`);
   return bin;
 }
 
+/** Where `--link` puts the CLI. */
+const linkPath = () =>
+  process.platform === 'win32' ? path.join(os.homedir(), '.cache', 'moga-nsh', 'current') : path.join(os.homedir(), '.local', 'bin', 'nsh');
+
+/** Whether the pinned CLI is missing here, or (link) is not the one linked. */
+export function stale(link: boolean): boolean {
+  const { bin, nsh } = kept(pinnedRev());
+  if (!fs.existsSync(nsh)) return true;
+  if (!link) return false;
+  try {
+    const to = fs.realpathSync(linkPath());
+    return to !== fs.realpathSync(process.platform === 'win32' ? bin : nsh);
+  } catch {
+    return true;
+  }
+}
+
 if (import.meta.filename === process.argv[1]) {
+  // --dry: only say, by the exit code, whether there is anything to do (1) or not (0)
+  if (process.argv.includes('--if-stale')) {
+    const behind = stale(process.argv.includes('--link'));
+    if (!behind || process.argv.includes('--dry')) process.exit(behind ? 1 : 0);
+  }
   const bin = setup();
   console.log(`${execFileSync(path.join(bin, 'nsh'), ['-V'], { encoding: 'utf8' }).trim()} from ${bin}`);
   if (process.argv.includes('--link') && process.platform === 'win32') {
     // a junction needs no administrator; nsh finds its checkout through one
-    const current = path.join(os.homedir(), '.cache', 'moga-nsh', 'current');
+    const current = linkPath();
     fs.rmSync(current, { force: true, recursive: false });
     fs.symlinkSync(bin, current, 'junction');
     console.log(`linked ${current}: keep it on PATH, before any other nsh`);
   } else if (process.argv.includes('--link')) {
-    const link = path.join(os.homedir(), '.local', 'bin', 'nsh');
+    const link = linkPath();
     fs.mkdirSync(path.dirname(link), { recursive: true });
     fs.rmSync(link, { force: true });
     fs.symlinkSync(path.join(bin, 'nsh'), link);

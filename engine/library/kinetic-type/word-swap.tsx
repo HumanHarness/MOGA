@@ -7,10 +7,12 @@
 // The slot is a box in a Row, its words shown through a mask (rounded for the pill),
 // between the lead and the trail; its width is read from an unseen copy of each word
 // (`sizer`), and the space beside it from an unseen "M M" less "MM".
+// prettier-ignore
+export const meta = {"preview":{"duration":6}};
 export const params = {
-  lead: { type: 'string', default: 'Make it', group: 'Text' },
-  words: { type: 'list', default: ['faster', 'clearer', 'yours'], group: 'Text' },
-  trail: { type: 'string', default: '', group: 'Text' },
+  lead: { type: 'string', default: 'Make it', group: 'Text', translate: true },
+  words: { type: 'list', default: ['faster', 'clearer', 'yours'], group: 'Text', translate: true },
+  trail: { type: 'string', default: '', group: 'Text', translate: true },
   look: { type: 'string', default: 'plain', group: 'Look' },
   every: { type: 'number', default: 1.4, min: 0.6, group: 'Timing' },
   index: { type: 'number', default: -1, min: -1, group: 'Timing' },

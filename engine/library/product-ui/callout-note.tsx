@@ -7,8 +7,10 @@
 // `accent` is a colour (the primary colour unless given); the label's ink on it is `onAccent`, white on a colour of
 // one's own, which the converter works out (`implied` in engine/convert.ts). The dot and label pop on the stage's felt
 // spring (bounce 0.25 over half a second), the line draws 0.12 s in over 0.5 s, the label lands 0.42 s in.
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
-  text: { type: 'string', default: 'Live preview', group: 'Text' },
+  text: { type: 'string', default: 'Live preview', group: 'Text', translate: true },
   tx: { type: 'number', default: 900, group: 'Points' },
   ty: { type: 'number', default: 560, group: 'Points' },
   lx: { type: 'number', default: 1180, group: 'Points' },

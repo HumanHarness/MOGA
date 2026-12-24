@@ -5,13 +5,15 @@
 //   members(user, role, ...)    an organization's roster: who belongs (WorkOS keeps the memberships, the space their roles)
 //   meta gone_memberships       an organization's: the WorkOS memberships the Hub removed, so a read of WorkOS that
 //                               started before a removal cannot put the person back on the roster (join); the last
-//                               GONE_KEPT, and every one still in ending_memberships
+//                               GONE_KEPT, and every one still in ending_memberships or kept_out
 //   ending_memberships(...)     an organization's: the memberships a removal has to end at WorkOS that WorkOS has not
 //                               ended yet (its delete failed), with whose they are, how often a delete failed and why.
 //                               Never trimmed, so no read of WorkOS brings the person back however many removals come
 //                               after; one that failed for a while (an outage) is tried again later (workos.ts
 //                               endMemberships), one WorkOS refused (a 4xx) is kept as refused and tried again only
-//                               when that person is invited again; each goes once WorkOS answers that it ended or is gone
+//                               when that person is invited again; each goes once WorkOS answers that it ended or is gone,
+//                               when MOGA's staff clear it (meta kept_out: still kept out, for good), or when an invitation
+//                               of its person takes it back (settle: WorkOS still has it, so they rejoin with it)
 //   meta orgs, orgs_at, staff   a person's: their organizations and roles, when WorkOS was last read whole, whether they
 //                               run the Hub
 //   meta orgs_n, orgs_floor,    a person's: the numbers that order what changes that record (formal/access/Roster.tla).
@@ -25,7 +27,8 @@
 //                               the Hub took away, nor takes away what they added, and a role change never gives back an
 //                               organization WorkOS ended (put changes only one the record has).
 import type { Role } from './base.ts';
-import type { OrgProfile } from './org-pay.ts';
+import { allowed, orgStateOf } from './org-life.ts';
+import { currentSeats, seatLimit, type OrgProfile } from './org-pay.ts';
 
 type Row = Record<string, unknown>;
 type Sql = { all(q: string, ...a: unknown[]): Row[]; tx<T>(fn: () => T): T };
@@ -33,8 +36,11 @@ type Sql = { all(q: string, ...a: unknown[]): Row[]; tx<T>(fn: () => T): T };
 export type Member = { user: string; role: Role; membership: string | null };
 
 export type OrgsAsk =
-  /** an organization: make or change its profile (set), and read it with its members */
-  | { op: 'org'; set?: Partial<OrgProfile> }
+  | { op: 'invite'; token: string; release: true }
+  | { op: 'invite'; token: string; release?: false; revision?: number; invitations: number }
+  /** Guarded changes require an explicit acknowledgement. Older spaces only understand set. */
+  | { op: 'org'; abandon?: boolean; set?: Partial<OrgProfile>; change?: never; expected?: never; firstMembership?: never }
+  | { op: 'org'; abandon?: never; set?: never; change: Partial<OrgProfile>; expected: OrgProfile | null; firstMembership?: string }
   /** an organization's member: omit role to check, give a role to change the one they have (ok: whether they were
    * there; membership: the one it changed) or null to remove (ok: removed or not there). A change or a removal of its
    * owner is refused (ok false, owner true): an admin's ask read the roster before a hand-on may have made them the
@@ -49,6 +55,8 @@ export type OrgsAsk =
       membership?: string;
       add?: boolean;
       join?: boolean;
+      revision?: number;
+      invitations?: number;
       ended?: string[];
       deleting?: boolean;
     }
@@ -59,8 +67,17 @@ export type OrgsAsk =
   | { op: 'hand'; from: string; to: string }
   /** an organization's memberships a removal still has to end at WorkOS: done, the ones WorkOS has ended (or found
    * gone) since; failed, the ones it failed to end now, and why (lasting: WorkOS refused it, so it is not tried again
-   * at each removal); answers those to try again (ending) and all of them (held) */
-  | { op: 'ending'; done?: string[]; failed?: { membership: string; error: string; lasting: boolean }[] }
+   * at each removal); clear, one MOGA's staff stop trying to end, its person kept out all the same (kept); settle,
+   * ones an invitation of their person takes back: held or kept no more, and no longer removed, so the next read of
+   * WorkOS that lists one puts its person back as a member. Answers those to try again (ending), all of them (held),
+   * the cleared ones (kept) and, with clear, the one cleared (cleared: null when it was not held) */
+  | {
+      op: 'ending';
+      done?: string[];
+      failed?: { membership: string; error: string; lasting: boolean }[];
+      clear?: string;
+      settle?: string[];
+    }
   /** a person's organizations and roles. begin: a number for a read of WorkOS about to start; set with that ticket:
    * what it read (set without one replaces the record outright), with the membership it found in each (found); the
    * Hub's own change of one: add (a new organization), put (a role, of the membership given, in an organization the
@@ -68,6 +85,7 @@ export type OrgsAsk =
   | {
       op: 'orgs';
       begin?: boolean;
+      giftClaim?: { name: string; token: string; check?: boolean; release?: boolean };
       set?: Record<string, Role>;
       found?: Record<string, string>;
       staff?: boolean;
@@ -85,6 +103,9 @@ type Change = { org: string; role: Role; membership: string | null };
 type Stamp = { at: number; role: Role | null; membership: string | null; added?: number };
 
 export type OrgsAnswer = {
+  revision?: number;
+  reason?: string;
+  inviting?: boolean;
   org?: OrgProfile | null;
   members?: Member[];
   ok?: boolean;
@@ -106,7 +127,14 @@ export type OrgsAnswer = {
   ending?: string[];
   /** ending: every membership still to end at WorkOS, refused ones too */
   held?: Ending[];
+  /** ending: the memberships MOGA's staff stopped trying to end, whose they are; still kept out */
+  kept?: Kept[];
+  /** ending with clear: the one cleared, as it was held; null when it was not */
+  cleared?: Ending | null;
 };
+
+/** A membership MOGA's staff stopped trying to end at WorkOS (clear): its person stays out until invited again. */
+export type Kept = { membership: string; user: string };
 
 /** A membership a removal still has to end at WorkOS: whose, how many deletes failed, the last one's error, and
  * whether WorkOS refused it (a 4xx: no outage, so it is not tried again at each removal). */
@@ -114,6 +142,10 @@ export type Ending = { membership: string; user: string; tries: number; error: s
 
 /** How many removed memberships an organization remembers: enough for any read still under way. */
 const GONE_KEPT = 200;
+
+function seatMessage(limit: { seats: number; since: string }) {
+  return `All ${limit.seats} seats from ${limit.since} are taken. Withdraw an invitation or free a seat before inviting.`;
+}
 
 export class OrgRecords {
   private sql: Sql;
@@ -144,9 +176,39 @@ export class OrgRecords {
     };
   }
 
-  org(): Pick<OrgsAnswer, 'org' | 'members'> {
+  revision() {
+    return Number(this.meta('invite_revision') ?? 0);
+  }
+
+  inviting() {
+    const claim = this.json<{ token: string; until: number } | null>('inviting', null);
+    return claim && claim.until > Date.now() ? claim : null;
+  }
+
+  private invite(a: Extract<OrgsAsk, { op: 'invite' }>): OrgsAnswer {
+    return this.sql.tx(() => {
+      const held = this.inviting();
+      if (a.release) {
+        if (held?.token !== a.token) return { ok: false };
+        this.setMeta('inviting', 'null');
+      } else {
+        if (a.revision !== this.revision() || held) return { ok: false };
+        const { org, members } = this.org();
+        if (!org || !allowed(orgStateOf(org), 'admin', 'invite')) return { ok: false };
+        const limit = seatLimit(org);
+        if (members!.length + a.invitations >= limit.seats) return { ok: false, reason: seatMessage(limit) };
+        this.setMeta('inviting', JSON.stringify({ token: a.token, until: Date.now() + 300_000 }));
+      }
+      this.setMeta('invite_revision', this.revision() + 1);
+      return { ok: true };
+    });
+  }
+
+  org(): Pick<OrgsAnswer, 'org' | 'members' | 'revision' | 'inviting'> {
     return {
-      org: this.json<OrgProfile | null>('org', null),
+      revision: this.revision(),
+      inviting: !!this.inviting(),
+      org: currentSeats(this.json<OrgProfile | null>('org', null)),
       members: this.sql.all(`SELECT user, role, membership FROM members ORDER BY rowid`).map((r) => ({
         user: String(r.user),
         role: r.role as Role,
@@ -163,6 +225,18 @@ export class OrgRecords {
 
   private orgs(a: Extract<OrgsAsk, { op: 'orgs' }>): OrgsAnswer {
     return this.sql.tx(() => {
+      // Serialize same-name gifts across Workers. Discard abandoned claims on the next request.
+      if (a.giftClaim) {
+        const { name, token, check, release } = a.giftClaim;
+        const now = Date.now();
+        const claims = this.json<{ name: string; token: string; end: number }[]>('gift_claims', []).filter((c) => c.end > now);
+        if (check) return { ok: claims.some((c) => c.name === name && c.token === token) };
+        if (claims.some((c) => c.name === name && c.token !== token)) return { ok: false };
+        const remaining = claims.filter((c) => c.name !== name);
+        if (!release) remaining.push({ name, token, end: now + 300_000 });
+        this.setMeta('gift_claims', JSON.stringify(remaining));
+        return { ok: true };
+      }
       if (a.begin) return { ...this.mine(), ticket: this.next() };
       const stamps = this.json<Record<string, Stamp>>('orgs_stamps', {});
       const change = a.add ?? a.put;
@@ -253,24 +327,82 @@ export class OrgRecords {
       .map((h) => h.membership);
   }
 
+  /** The memberships staff cleared: never trimmed from gone_memberships, so no read of WorkOS brings them back. */
+  private kept(): Kept[] {
+    return this.json<Kept[]>('kept_out', []);
+  }
+
+  private endingAsk(a: Extract<OrgsAsk, { op: 'ending' }>): OrgsAnswer {
+    return this.sql.tx(() => {
+      for (const m of a.done ?? []) this.sql.all(`DELETE FROM ending_memberships WHERE membership = ?`, m);
+      for (const f of a.failed ?? [])
+        this.sql.all(
+          `UPDATE ending_memberships SET tries = tries + 1, error = ?, refused = ? WHERE membership = ?`,
+          f.error.slice(0, 300),
+          f.lasting ? 1 : 0,
+          f.membership,
+        );
+      let cleared: Ending | null | undefined;
+      if (a.clear !== undefined) {
+        cleared = this.held().find((h) => h.membership === a.clear) ?? null;
+        if (cleared) {
+          // no longer tried, but still removed: it stays in gone_memberships for good, or a read of WorkOS that
+          // lists it once GONE_KEPT later removals have trimmed it would put its person back
+          this.sql.all(`DELETE FROM ending_memberships WHERE membership = ?`, a.clear);
+          this.setMeta('kept_out', JSON.stringify([...this.kept(), { membership: cleared.membership, user: cleared.user }]));
+          const gone = this.json<string[]>('gone_memberships', []);
+          if (!gone.includes(a.clear)) this.setMeta('gone_memberships', JSON.stringify([...gone, a.clear]));
+        }
+      }
+      if (a.settle?.length) {
+        // an admin invited their person again: the removal of these is taken back, and a read of WorkOS that lists one
+        // puts them on the roster as a member (join)
+        const back = new Set(a.settle);
+        for (const m of back) this.sql.all(`DELETE FROM ending_memberships WHERE membership = ?`, m);
+        this.setMeta('kept_out', JSON.stringify(this.kept().filter((k) => !back.has(k.membership))));
+        this.setMeta('gone_memberships', JSON.stringify(this.json<string[]>('gone_memberships', []).filter((m) => !back.has(m))));
+      }
+      const held = this.held();
+      return {
+        ending: held.filter((h) => !h.refused).map((h) => h.membership),
+        held,
+        kept: this.kept(),
+        ...(cleared !== undefined ? { cleared } : {}),
+      };
+    });
+  }
+
   answer(a: OrgsAsk): OrgsAnswer {
+    if (a.op === 'invite') return this.invite(a);
     if (a.op === 'orgs') return this.orgs(a);
-    if (a.op === 'ending')
-      return this.sql.tx(() => {
-        for (const m of a.done ?? []) this.sql.all(`DELETE FROM ending_memberships WHERE membership = ?`, m);
-        for (const f of a.failed ?? [])
-          this.sql.all(
-            `UPDATE ending_memberships SET tries = tries + 1, error = ?, refused = ? WHERE membership = ?`,
-            f.error.slice(0, 300),
-            f.lasting ? 1 : 0,
-            f.membership,
-          );
-        const held = this.held();
-        return { ending: held.filter((h) => !h.refused).map((h) => h.membership), held };
-      });
+    if (a.op === 'ending') return this.endingAsk(a);
     if (a.op === 'hand') return this.hand(a.from, a.to);
     if (a.op === 'org') {
-      if (a.set) this.setMeta('org', JSON.stringify({ ...this.org().org, ...a.set }));
+      // A delayed first write and recovery serialize in the same space, even across restarts.
+      if (a.abandon) {
+        const current = this.org().org;
+        if (current) return { org: current };
+        this.setMeta('abandoned', '1');
+        return { ok: true };
+      }
+      // Older spaces interpret set unconditionally. They read a change without applying it.
+      const patch = a.change ?? a.set;
+      if (patch) {
+        if (this.meta('abandoned')) {
+          // Older callers ignore a negative acknowledgement and would publish a phantom membership.
+          if (a.expected === undefined) throw new Error('organization creation expired');
+          return { ok: false };
+        }
+        const current = this.org().org;
+        if (a.expected !== undefined && JSON.stringify(current) !== JSON.stringify(a.expected)) return { ok: false };
+        const profile = { ...current, ...patch };
+        this.sql.tx(() => {
+          this.setMeta('org', JSON.stringify(profile));
+          if (a.firstMembership && !current && profile.owner)
+            this.answer({ op: 'member', user: profile.owner, role: 'owner', membership: a.firstMembership, add: true });
+        });
+        return { ...this.org(), ok: true };
+      }
       return this.org();
     }
     // a member. A live room checks one person. Do not return the organization's entire roster on every edit.
@@ -284,6 +416,12 @@ export class OrgRecords {
       // told what is left to try ending
       if (a.membership && this.held().some((h) => h.membership === a.membership)) return { ...this.org(), ending: this.ending() };
       if (a.membership && gone.includes(a.membership)) return this.org();
+      const { org, members } = this.org();
+      if (org?.sub && !org.gift && !members!.some((m) => m.user === a.user)) {
+        const limit = seatLimit(org);
+        if (a.revision !== this.revision() || a.invitations === undefined || this.inviting() || members!.length + a.invitations >= limit.seats)
+          return { ...this.org(), ok: false, reason: seatMessage(limit) };
+      }
       // a membership other than the one the roster has is a new one (ended at WorkOS, then invited again): it starts
       // as a member, as any invitation does; the owner's stays the owner's
       // nor does an older one replace a newer one another read put here first (WorkOS's ids are ULIDs in time
@@ -312,7 +450,7 @@ export class OrgRecords {
         if (ended.length) {
           const all = [...new Set([...this.json<string[]>('gone_memberships', []), ...ended])];
           // the last GONE_KEPT, and older ones only while WorkOS still has them
-          const pending = new Set(this.held().map((h) => h.membership));
+          const pending = new Set([...this.held(), ...this.kept()].map((h) => h.membership));
           const kept = all.filter((m, i) => i >= all.length - GONE_KEPT || pending.has(m));
           this.setMeta('gone_memberships', JSON.stringify(kept));
         }

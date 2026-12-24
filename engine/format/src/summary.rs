@@ -11,6 +11,12 @@ use crate::format::{Comp, Diagnostic, Node, Output, Param, Value, shifted};
 pub struct Element {
     pub id: String,
     pub kind: String,
+    /// An extra draw made by Glow or Shadow, never an authored group.
+    #[serde(rename = "effectPass", skip_serializing_if = "std::ops::Not::not")]
+    pub effect_pass: bool,
+    /// The group Glow, Shadow or Displace puts the picture it takes in: not authored, though what it holds is.
+    #[serde(rename = "effectPicture", skip_serializing_if = "std::ops::Not::not")]
+    pub effect_picture: bool,
     /// seconds from its parent's start, when written as a number
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<f64>,
@@ -42,6 +48,9 @@ pub struct Summary<'a> {
     /// none when the file did not compile (the diagnostics say why)
     pub composition: Option<Composition>,
     pub diagnostics: &'a [Diagnostic],
+    /// the words a person reads, as written (`crate::format::Words`)
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub words: &'a [crate::format::Words],
 }
 
 fn number(n: &Node, k: &str) -> Option<f64> {
@@ -55,6 +64,8 @@ fn element(n: &Node, c: &Comp) -> Element {
     Element {
         id: n.id.clone(),
         kind: format!("{:?}", n.kind),
+        effect_pass: n.effect_pass,
+        effect_picture: n.effect_picture,
         start: number(n, "start"),
         duration: number(n, "duration"),
         children: n.children.iter().map(|k| element(k, c)).collect(),
@@ -92,12 +103,7 @@ pub struct Prop {
 /// Each attribute the compiler read on element `id`, by name, with its value at composition time `t`; none when
 /// there is no such element.
 pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
-    fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
-        nodes
-            .iter()
-            .find_map(|n| (n.id == id).then_some(n).or_else(|| find(&n.children, id)))
-    }
-    let n = find(&c.nodes, id)?;
+    let (n, _, _) = c.node_at(id, t)?;
     // its keys are read on its container's clock; they are shown from its own start, as written
     let own = match n.props.get("start") {
         Some(Param::Fixed(Value::Num(s))) if n.kind != crate::format::Kind::Trim => *s,
@@ -106,7 +112,7 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
     let mut out: Vec<Prop> = n
         .props
         .iter()
-        .chain(c.instance_inputs.get(id).into_iter().flatten())
+        .chain(c.instance_inputs.get(&n.id).into_iter().flatten())
         .map(|(name, p)| {
             let kind = match p {
                 Param::Fixed(Value::Num(_)) => "number",
@@ -197,6 +203,7 @@ pub fn summary(out: &Output) -> Summary<'_> {
     Summary {
         composition: out.comp.as_ref().map(composition),
         diagnostics: &out.diagnostics,
+        words: &out.words,
     }
 }
 
@@ -237,5 +244,52 @@ mod tests {
         let drawn = super::at(&c, 1.0);
         assert!(!drawn.is_empty());
         assert!(drawn.iter().any(|b| b.visible), "{drawn:?}");
+    }
+    #[test]
+    fn node_paths_keep_local_and_imported_ids_and_their_group_clocks() {
+        let main = r#"import End from "./end.tsx";
+import Wrapper from "./wrapper.tsx";
+export default <Composition id="main" width={320} height={180} fps={30} duration={10}>
+  <Layer id="left"><Rect id="g" w={11} h={10}/><Draw id="draw" in={[ref("g")]}/><Output id="out" in={ref("draw")}/></Layer>
+  <Layer id="right"><Rect id="g" w={22} h={10}/><Draw id="draw" in={[ref("g")]}/><Output id="out" in={ref("draw")}/></Layer>
+  <Layer id="empty"><Rect id="other" w={33} h={10}/><Draw id="draw" in={[ref("other")]}/><Output id="out" in={ref("draw")}/></Layer>
+  <End id="end" start={1}/>
+  <Wrapper id="outer" start={2}/>
+</Composition>;"#;
+        let wrapper = r#"import End from "./end.tsx";
+export default <Composition id="wrapper" width={320} height={180} fps={30} duration={10}>
+  <End id="inner" start={1}/>
+</Composition>;"#;
+        let end = r#"export default <Composition id="end" width={320} height={180} fps={30} duration={10}>
+  <Group id="shift" start={1} speed={2}><Rect id="g" w={(t)=>40+t} h={10}/></Group>
+</Composition>;"#;
+        let out = crate::format::compile_files("main.tsx", &|p| match p {
+            "main.tsx" => Some(main.into()),
+            "wrapper.tsx" => Some(wrapper.into()),
+            "end.tsx" => Some(end.into()),
+            _ => None,
+        });
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let c = out.comp.unwrap();
+        for (id, w) in [
+            ("g", 11.),
+            ("left/g", 11.),
+            ("right/g", 22.),
+            ("end/g", 46.),
+            ("outer/inner/g", 42.),
+        ] {
+            let expected = Some(serde_json::json!(w));
+            assert_eq!(c.value_at(id, "w", 5.), expected, "{id}");
+            let props = super::props(&c, id, 5.).unwrap();
+            assert_eq!(
+                props.iter().find(|p| p.name == "w").unwrap().value,
+                expected,
+                "{id}"
+            );
+        }
+        for id in ["empty/g", "missing/g", "outer/missing/g", "left/other"] {
+            assert!(c.value_at(id, "w", 5.).is_none(), "{id}");
+            assert!(super::props(&c, id, 5.).is_none(), "{id}");
+        }
     }
 }

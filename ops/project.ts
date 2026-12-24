@@ -20,7 +20,7 @@ import path from 'node:path';
 import * as MG from '../core/core.ts';
 import { translate, type Messages } from '../core/i18n.ts';
 import { isolate, withoutGround } from '../core/isolate.ts';
-import { listSites, sitesTokens } from './sites.ts';
+import { sitesFonts, sitesTokens } from './sites.ts';
 import { readTaste, styleFiles, type Taste } from './taste.ts';
 import { fileMemo, stamp } from './memo.ts';
 import { checkWrite, inChange, noteRead, noteWrite } from './disk-guard.ts';
@@ -29,6 +29,7 @@ import { putCompositionFiles } from './separate-compositions.ts';
 import { projectSchemas, stageComponents } from './components.ts';
 import { lookedIn, mediaIds, mediaTable, mediaTableFile, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Layer, Note, TokenTree } from '../core/types.ts';
+import { sortedKeys } from '../core/json-tables.ts';
 
 export { MG };
 export const REPO = path.resolve(import.meta.dirname, '..');
@@ -405,12 +406,16 @@ export class Project {
     return fs.existsSync(f) ? readJSON(f) : {};
   }
   putMessages(lang: string, m: Messages): void {
-    writeJSON(this.localeFile(lang), Object.fromEntries(Object.entries(m).sort(([a], [b]) => a.localeCompare(b))));
+    writeJSON(this.localeFile(lang), sortedKeys(m));
+  }
+  /** Refuses a language the project has no translations for. */
+  needLang(lang: string): void {
+    if (!this.langs().includes(lang)) throw new Error(`no translations for "${lang}" (add locales/${lang}.json; languages: ${this.langs().join(', ')})`);
   }
   // The doc in a language; the source language (or none) returns it unchanged.
   localize(doc: Doc, lang?: string): Doc {
     if (!lang || lang === this.sourceLang) return doc;
-    if (!this.langs().includes(lang)) throw new Error(`no translations for "${lang}" (add locales/${lang}.json; languages: ${this.langs().join(', ')})`);
+    this.needLang(lang);
     return translate(doc, this.components(), this.messages(lang)).doc;
   }
 
@@ -436,7 +441,7 @@ export class Project {
   // the project's own fonts (fonts/fonts.css) and the kept sites', so a text layer can name one and an html layer draws in it
   private withFonts(meta: Doc['meta']): Doc['meta'] {
     const own = projectSheet(this.dir);
-    const fonts = [...(own ? [own] : []), ...listSites(this.dir).flatMap((s) => (s.fonts ? [s.fonts] : []))];
+    const fonts = [...(own ? [own] : []), ...sitesFonts(this.dir)];
     return fonts.length ? { ...meta, fonts } : meta;
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.

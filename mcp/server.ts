@@ -4,13 +4,15 @@ import { changedRules } from '../ops/tsx-rules.ts';
 // One server can work on any of the person's projects: it starts on the one it was given (--project, or the folder it
 // runs in), else the one opened last, and use_project (or open_project / new_project) moves it to another. So an
 // agent set up once, anywhere, can pick a project, make one, and import into it.
+import { noteCaches } from '../ops/cache-sweep.ts';
 import { keepSynced } from '../ops/cloud-sync.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { ANY_PROJECT, registry, OPS, renamedArgs } from '../ops/registry.ts';
+import { ANY_PROJECT, registry, OPS } from '../ops/registry.ts';
+import { renamedArgs } from '../ops/registry/renamed-args.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { findProject, REPO } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
@@ -23,9 +25,8 @@ import { compositionNow, pickLists } from '../agent/composition-index.ts';
 import { compositionNames } from '../ops/tsx-list.ts';
 import { compactEdit } from './compact.ts';
 import { unreadCount } from '../ops/inbox.ts';
-import { commitsAfter, exclusive, head, settleLocked } from '../ops/history.ts';
+import { brokenNow, checkpointLocked, commitsAfter, exclusive, head } from '../ops/history.ts';
 import type { Doc } from '../core/types.ts';
-import type { Author } from '../core/history.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
@@ -90,10 +91,13 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   let ctx = start;
   // this connection: its commits form one batch to review, named after the program that connected
   const session = 's' + Math.random().toString(36).slice(2, 10);
+  /** Versions that do not parse this connection was told of, by content. */
+  const toldBroken = new Set<string>();
   const use = async (dir: string) => {
     if (ctx && path.resolve(dir) === ctx.project.dir) return ctx;
     // a project an outside agent opens is converted to TSX; a chat's own tool server leaves that to moga serve
     const next: Context = { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) };
+    noteCaches(dir);
     await ctx?.renderer.close();
     ctx = next;
     return ctx;
@@ -196,6 +200,18 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     }
     return call(steps[0]!.name, steps[0]!.input, req.params._meta?.progressToken, extra, via);
   });
+  /** Who is connected here, as the history and the notes know it. */
+  const caller = () => {
+    const client = server.getClientVersion()?.name;
+    return { surface: 'mcp' as const, session, ...(client ? { client } : {}) };
+  };
+  /** The files whose version now does not parse, said once to each connection: the preview keeps the one before. */
+  const broken = (on: Context | null) => {
+    if (!on?.project?.dir) return {};
+    const files = [...brokenNow(on.project)].filter(([f, h]) => !toldBroken.has(`${on.project.dir}:${f}:${h}`));
+    for (const [f, h] of files) toldBroken.add(`${on.project.dir}:${f}:${h}`);
+    return files.length ? { broken: files.map(([f]) => f) } : {};
+  };
   /** One operation's answer as MCP sends it. via: called through run, so a wrong input answers with its schema. */
   const call = async (
     name: string,
@@ -258,18 +274,8 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       // an edit answers with what changed (compactEdit): the composition as it was before it
       const edits = !!OPS[name]?.mutates && !!ctx;
       const named = edits ? (((args as Record<string, unknown>)?.composition ?? (args as Record<string, unknown>)?.name) as string | undefined) : undefined;
-      // an outside agent edits a composition with its own file tools: what it changed since its last call is its own
-      // commit, in its session's batch for review, before this call runs, and the answer names it so a reply can cite
-      // it. A MOGA conversation's turn settles its files at its end instead, except before it pins versions in a
-      // comparison: what it wrote so far is then the turn's commit (the turn's end finds nothing more to settle), so
-      // the directions it wrote in this turn are saved versions it can pin (issue #2043)
-      const client = server.getClientVersion()?.name;
-      const author: Author | null = !by
-        ? { kind: 'agent', surface: 'mcp', session, ...(client ? { client } : {}) }
-        : name === 'link' && (args as Record<string, unknown>)?.compare !== undefined
-          ? { kind: 'agent', surface: 'mcp', by }
-          : null;
-      const settled = author && ctx ? await settleLocked(ctx.project, author) : null;
+      // versions are pinned from the history: what was written by nobody named is recorded first (issue #2043)
+      if (name === 'link' && (args as Record<string, unknown>)?.compare !== undefined && ctx) await checkpointLocked(ctx.project);
       // read under the project's lock, as the change's own reads are: another process (an assignment's MCP server) may
       // be half way through writing it
       const project = edits ? ctx?.project : undefined;
@@ -281,32 +287,25 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       const was = project ? (head(project)?.id ?? null) : undefined;
       const called: Context = {
         ...(ctx ?? ({} as Context)),
-        surface: 'mcp',
-        session,
+        ...caller(),
         signal: extra.signal,
         ...progressOf(token, extra),
-        ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
       };
       const raw = await registry.run(name, args || {}, called);
       const writes = project && was !== undefined ? commitsAfter(project, was).filter((c) => c.author.session === session) : [];
       const made = writes.map((c) => c.id);
-      const result = edits
-        ? compactEdit(raw, named, before, settled ? [settled.id, ...made] : made)
-        : settled && raw && typeof raw === 'object' && !Array.isArray(raw)
-          ? { ...raw, commit: settled.id }
-          : raw;
-      // a person reviewing while the agent edits: each edit, and the first call after it changed a file, says how many
-      // notes have news for it (ops/inbox.ts)
-      if ((edits || settled) && result && typeof result === 'object' && !Array.isArray(result)) {
-        const paths = [...writes, ...(settled ? [settled] : [])]
-          .flatMap((c) => c.changes.map((x) => x.path))
-          .filter((f) => f.endsWith('.tsx') || f === 'lint/rules.json');
+      const result = edits ? compactEdit(raw, named, before, made) : raw;
+      if (result && typeof result === 'object' && !Array.isArray(result)) {
+        const paths = writes.flatMap((c) => c.changes.map((x) => x.path)).filter((f) => f.endsWith('.tsx') || f === 'lint/rules.json');
         if (paths.length) {
           const notes = await changedRules(called.project.dir, paths).catch((e: Error) => 'Check failed after saving: ' + e.message);
           if (notes) (result as Record<string, unknown>).diagnostics = notes;
         }
-        const n = unreadCount(called);
+        // a person reviewing while the agent edits: each edit, and the lint an outside agent calls after writing a file
+        // itself, says how many notes have news for it (ops/inbox.ts)
+        const n = edits || (name === 'lint' && !by) ? unreadCount(called) : 0;
         if (n) (result as Record<string, unknown>).inbox = n;
+        Object.assign(result, broken(ctx));
       }
       if (SWITCHES.has(name)) await use((result as { dir: string }).dir);
       // compact: an agent reads every answer again on each later step of its turn
@@ -473,6 +472,7 @@ function startDir(projectDir?: string): string | null {
 export async function serveStdio(projectDir?: string, by?: Context['by'], lintAtEnd = false) {
   const dir = startDir(projectDir);
   const start: Context | null = dir ? { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) } : null;
+  if (dir) noteCaches(dir);
   const { server, current } = createMcpServer(start, { by, lintAtEnd });
   await server.connect(new StdioServerTransport());
   // an outside agent's MOGA keeps its project synced (auto sync); a chat's own tool server leaves that to moga serve

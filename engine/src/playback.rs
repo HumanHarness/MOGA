@@ -17,6 +17,11 @@ use crate::time::Rate;
 /// Media Foundation). [`Playback::read_ahead`] samples [`crate::media::PREROLL_STEPS`] times this far apart.
 pub const PREROLL: f64 = 0.5;
 
+/// How far the film moves, in seconds, before [`Playback::read_ahead`] samples one of its times ahead again: a cut
+/// sampled that late is still read from its first frame ([`Painter::preroll_from`]), and still more than a seek ahead
+/// of being shown (each time ahead is at least [`PREROLL`] − this).
+pub const READ_EVERY: f64 = PREROLL / 4.0;
+
 /// How fast exact playing's pace follows what it aims at, in seconds (EffectCraft's `PACE_TAU`): over about half a
 /// second, so one slow frame barely moves it and a heavy stretch slows the film within a few frames' notice.
 pub const PACE_TAU: f64 = 0.5;
@@ -48,6 +53,8 @@ pub struct Playback {
     playing: bool,
     /// when playing started, on the host's clock: set by the first draw playing
     started: Option<Duration>,
+    /// Latest accepted display prediction within this play, independent of card corrections.
+    target: Option<Duration>,
     /// whether the clips of the first half second were cued since the last play
     cued: bool,
     /// plays round from the end to the start, never stopping
@@ -60,6 +67,10 @@ pub struct Playback {
     pace: f64,
     /// the pace the host's frames ahead allow ([`Playback::aim_pace`]; 0 is not yet set: the full rate)
     aim: f64,
+    /// the film's time at which each time ahead ([`Playback::read_ahead`]) was sampled last, since the play started
+    read: [Option<f64>; crate::media::PREROLL_STEPS],
+    /// the time ahead [`Playback::read_ahead`] looks at first next
+    turn: usize,
 }
 
 impl Playback {
@@ -76,18 +87,25 @@ impl Playback {
         }
     }
 
+    fn reset_clock(&mut self) {
+        self.started = None;
+        self.target = None;
+        self.laps = 0;
+        self.paced = None;
+    }
+
     /// Shows `t` (seconds) while paused; playing, plays on from it.
     pub fn seek(&mut self, t: f64) {
         self.from = t.max(0.0);
-        self.started = None;
-        self.paced = None;
+        self.reset_clock();
+        self.read = Default::default();
     }
 
     /// Plays from where the play started again, with its clips cued again (a play asked while playing).
     pub fn restart(&mut self) {
-        self.started = None;
-        self.paced = None;
+        self.reset_clock();
         self.cued = false;
+        self.read = Default::default();
     }
 
     /// Cues the clips again before the next frame, the clock left as it is (a new source loaded).
@@ -101,12 +119,12 @@ impl Playback {
             return false;
         }
         self.playing = playing;
-        self.started = None;
-        self.paced = None;
+        self.reset_clock();
         // a new play starts at the pace its frames allowed last, rather than catch up to it over half a second of
         // holds
         self.pace = self.aim;
         self.cued = false;
+        self.read = Default::default();
         true
     }
 
@@ -119,6 +137,21 @@ impl Playback {
     /// How fast exact playing's film runs, as a fraction of its rate.
     pub fn pace(&self) -> f64 {
         if self.pace > 0.0 { self.pace } else { 1.0 }
+    }
+
+    /// Plays on a clock outside the host's, while playing in real time: the film is at `t` at `clock` on the host's
+    /// clock, by that one (the sound card's, which the sound plays by: #2227). The next [`Self::now`] at `clock`
+    /// answers `t` for a new target (old or repeated predictions are ignored), and if that clock stops telling, the host's runs on from it. Exact playing keeps its own pace.
+    pub fn follow(&mut self, clock: Duration, t: f64) {
+        if !self.playing || self.paced.is_some() || self.target.is_some_and(|last| clock <= last) {
+            return;
+        }
+        let ahead = t - self.from;
+        self.started = Some(if ahead >= 0.0 {
+            clock.saturating_sub(Duration::from_secs_f64(ahead))
+        } else {
+            clock + Duration::from_secs_f64(-ahead)
+        });
     }
 
     /// When on the host's clock the film reaches `t` playing at its present pace, once a draw has started the play.
@@ -161,6 +194,11 @@ impl Playback {
         if !self.playing {
             return now;
         }
+        // A prediction can move earlier or give way to the render instant.
+        // Keep elapsed time measured from started, and never charge exact
+        // playing for the same interval twice when predictions recover.
+        let clock = clock.max(self.target.unwrap_or(clock));
+        self.target = Some(clock);
         let started = *self.started.get_or_insert(clock);
         let mut t = self.from + clock.saturating_sub(started).as_secs_f64();
         if self.looping {
@@ -191,8 +229,7 @@ impl Playback {
         now.t = t;
         if t >= duration {
             self.playing = false;
-            self.started = None;
-            self.paced = None;
+            self.reset_clock();
             self.from = duration;
             now.ended = true;
         }
@@ -213,29 +250,53 @@ impl Playback {
             return None;
         }
         self.cued = true;
-        Some(painter.cue(t, PREROLL, until, |p, s| comp.frame_lay(s, &mut *p)))
+        Some(painter.cue(t, PREROLL, until, |p, s| comp.clip_frame_lay(s, &mut *p)))
     }
 
     /// Reads ahead the clips of the cuts the film shows in the next [`crate::media::PREROLL_STEPS`] × [`PREROLL`]
     /// seconds after `t`, so a cut waits on nothing ([`Painter::preroll_from`]). A play that stops reads nothing past
     /// the end; a looping one reads on from the start.
-    pub fn read_ahead(&self, painter: &mut Painter, comp: &Comp, t: f64) {
-        for step in 1..=crate::media::PREROLL_STEPS {
-            let lead = PREROLL * step as f64;
+    ///
+    /// Each time ahead is a whole frame sampled, as dear as sampling the frame drawn, so a draw samples one at most,
+    /// and each only once the film has moved [`READ_EVERY`] since it was last: on a film whose frames the cache holds,
+    /// sampling three frames ahead every draw cost thirty times what showing the frame did. A film without clips has
+    /// nothing to read and samples nothing.
+    pub fn read_ahead(&mut self, painter: &mut Painter, comp: &Comp, t: f64) {
+        if !comp.has_clips() {
+            return;
+        }
+        if let Some(at) = self.ahead_due(t, comp.duration) {
+            let soon = comp.clip_frame_lay(at, &mut *painter);
+            painter.preroll_from(t, at, &soon, |p, s| comp.clip_frame_lay(s, &mut *p));
+        }
+    }
+
+    /// The time ahead of `t` to sample at this draw ([`Playback::read_ahead`]), in a film of `duration` seconds: the
+    /// next in turn the film has moved [`READ_EVERY`] past since it was sampled (or gone back before), if any.
+    fn ahead_due(&mut self, t: f64, duration: f64) -> Option<f64> {
+        let steps = self.read.len();
+        for _ in 0..steps {
+            let step = self.turn;
+            self.turn = (self.turn + 1) % steps;
+            if self.read[step].is_some_and(|was| t >= was && t - was < READ_EVERY) {
+                continue;
+            }
+            self.read[step] = Some(t);
+            let lead = PREROLL * (step + 1) as f64;
             let at = if self.looping {
-                if lead >= comp.duration {
-                    break;
+                if lead >= duration {
+                    continue;
                 }
-                (t + lead) % comp.duration
+                (t + lead) % duration
             } else {
-                if t + lead >= comp.duration {
-                    break;
+                if t + lead >= duration {
+                    continue;
                 }
                 t + lead
             };
-            let soon = comp.frame_lay(at, &mut *painter);
-            painter.preroll_from(t, at, &soon, |p, s| comp.frame_lay(s, &mut *p));
+            return Some(at);
         }
+        None
     }
 }
 
@@ -379,10 +440,106 @@ pub fn exact(t: f64, last: i64, rate: Rate) -> (f64, f64) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn preroll_selects_the_draws_video_frames_through_seeks_and_cuts() {
+        use crate::scene::{Frame, Item};
+        let videos = |frame: Frame| {
+            frame
+                .items
+                .into_iter()
+                .filter_map(|item| match item {
+                    Item::Video {
+                        src,
+                        id,
+                        still,
+                        fps,
+                        ..
+                    } => Some((src, id, still, fps)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut painter = Painter::new(false);
+        for extra in ["", r#"<Camera id="camera" x={320} y={180} zoom={1}/>"#] {
+            let src = format!(
+                r#"export default <Composition id="film" width={{640}} height={{360}} fps={{30}} duration={{8}}>
+                <Repeat id="stars" count={{100}} columns={{10}} gap={{10}}><Rect id="star" w={{2}} h={{2}}/></Repeat>
+                <Group id="shift" start={{1}} offset={{0.5}} speed={{2}} duration={{3}}>
+                  <Video id="inside" src="one.mp4" start={{0.5}} offset={{1}} speed={{0.5}} duration={{4}}/>
+                  <Video id="hidden" src="hidden.mp4" when={{0}}/>
+                </Group>
+                <Video id="second" src="two.mp4" start={{3}} duration={{3}}/>
+                {extra}
+            </Composition>;"#
+            );
+            let out = crate::format::compile(&src);
+            assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+            let comp = out.comp.unwrap();
+            let mut seed = 2284_u32;
+            let mut seen = std::collections::HashSet::new();
+            for frame in [0, 29, 30, 89, 90, 91, 179, 180, 239, 0, 90, 29]
+                .into_iter()
+                .chain((0..256).map(|_| {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    seed % 240
+                }))
+            {
+                let t = f64::from(frame) / 30.;
+                let full = comp.frame_lay(t, &mut painter);
+                let ahead = comp.clip_frame_lay(t, &mut painter);
+                if extra.is_empty() {
+                    assert!(ahead.items.len() < full.items.len());
+                }
+                let expected = videos(full);
+                seen.extend(expected.iter().map(|v| v.0.clone()));
+                assert_eq!(videos(ahead), expected, "frame {frame}");
+            }
+            assert_eq!(seen, ["one.mp4".to_owned(), "two.mp4".to_owned()].into());
+        }
+    }
+
     const R30: Rate = Rate { num: 30, den: 1 };
 
     fn secs(s: f64) -> Duration {
         Duration::from_secs_f64(s)
+    }
+
+    /// Reading ahead samples one time ahead a draw at most, each again once the film has moved [`READ_EVERY`], and
+    /// all of them again at once after a seek.
+    #[test]
+    fn reading_ahead_samples_one_time_ahead_a_draw_at_most() {
+        let mut p = Playback::new();
+        p.set_playing(true);
+        let mut last = [None::<f64>; crate::media::PREROLL_STEPS];
+        let mut sampled = 0;
+        for f in 0..300 {
+            let t = f as f64 / 30.0;
+            if let Some(at) = p.ahead_due(t, 60.0) {
+                sampled += 1;
+                let step = ((at - t) / PREROLL).round() as usize - 1;
+                last[step] = Some(t);
+            }
+            if f < 3 {
+                continue;
+            }
+            for (step, was) in last.iter().enumerate() {
+                let was = was.unwrap_or_else(|| panic!("step {step} never read by frame {f}"));
+                // each time ahead is no older than READ_EVERY and the draws it waited its turn for
+                assert!(
+                    t - was <= READ_EVERY + 3.0 / 30.0 + 1e-9,
+                    "frame {f} step {step}"
+                );
+            }
+        }
+        assert!(sampled < 300, "{sampled} samples in 300 draws");
+        assert!(sampled >= 300 / 4, "{sampled} samples in 300 draws");
+        // a seek back reads every time ahead again, one a draw
+        p.seek(1.0);
+        let again: Vec<_> = (0..3).filter_map(|_| p.ahead_due(1.0, 60.0)).collect();
+        assert_eq!(again.len(), 3);
+        // past the end of a play that stops, nothing
+        p.seek(59.9);
+        assert!((0..3).all(|_| p.ahead_due(59.9, 60.0).is_none()));
     }
 
     #[test]
@@ -444,6 +601,73 @@ mod tests {
         assert!(end.ended && !p.playing());
         assert_eq!(p.from(), 4.0);
         assert_eq!(p.now(secs(9.0), 4.0, None).t, 4.0);
+    }
+
+    /// Real-time playing on the sound card's clock (#2227): a card that runs 0.1 % fast against the display's clock
+    /// is followed, every frame drawn is the one the card is at, and the film never jumps; when the card stops
+    /// telling, the display's clock runs on from where it was.
+    #[test]
+    fn real_time_playing_follows_the_sound_cards_clock() {
+        let mut p = Playback::new();
+        p.seek(2.0);
+        p.set_playing(true);
+        let start = secs(10.0);
+        let card = |clock: f64| 2.0 + (clock - 10.0) * 1.001;
+        let mut last = 2.0;
+        // 5 minutes at 60 Hz
+        for k in 0..60 * 300 {
+            let clock = 10.0 + k as f64 / 60.0;
+            if k > 0 {
+                p.follow(secs(clock), card(clock));
+            }
+            let now = p.now(secs(clock), 1000.0, None);
+            assert!(
+                (now.t - card(clock)).abs() < 1e-6,
+                "{k}: {} against {}",
+                now.t,
+                card(clock)
+            );
+            assert!(
+                now.t >= last && now.t - last < 2.0 / 60.0,
+                "{k}: jumped from {last} to {}",
+                now.t
+            );
+            last = now.t;
+        }
+        assert!(
+            p.started().is_some_and(|s| s < start),
+            "the card ran ahead of the display"
+        );
+        // the card stops telling: the display's clock goes on from where the card left it
+        let clock = 10.0 + 300.0;
+        let at = p.now(secs(clock), 1000.0, None).t;
+        let later = p.now(secs(clock + 1.0), 1000.0, None).t;
+        assert!((later - at - 1.0).abs() < 1e-9);
+    }
+
+    /// The card may say a time just before the play's start (its first buffer leaves before the first frame shows):
+    /// the film holds at the start until then.
+    #[test]
+    fn a_card_before_the_start_holds_the_film_there() {
+        let mut p = Playback::new();
+        p.seek(1.0);
+        p.set_playing(true);
+        p.now(secs(5.0), 10.0, None);
+        p.follow(secs(5.01), 0.99);
+        assert_eq!(p.now(secs(5.01), 10.0, None).t, 1.0);
+        assert!((p.now(secs(5.03), 10.0, None).t - 1.01).abs() < 1e-9);
+    }
+
+    /// Exact playing keeps its own pace: the card's clock does not move it.
+    #[test]
+    fn exact_playing_does_not_follow_a_card() {
+        let rate = Rate { num: 30, den: 1 };
+        let mut p = Playback::new();
+        p.set_playing(true);
+        p.now(secs(0.0), 10.0, Some((0, rate)));
+        p.now(secs(0.02), 10.0, Some((0, rate)));
+        p.follow(secs(0.02), 5.0);
+        assert!(p.now(secs(0.03), 10.0, Some((0, rate))).t < 0.1);
     }
 
     #[test]
@@ -659,3 +883,6 @@ mod tests {
         assert_eq!(p.cue(&mut painter, &comp, 0.0, until), Some(true));
     }
 }
+
+#[cfg(test)]
+mod targets;

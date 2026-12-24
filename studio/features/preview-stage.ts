@@ -2,16 +2,37 @@
 import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
-import type { PreviewFrame } from '../../runtime/protocol.ts';
 import { base, inAppStage, rpc, WEB, type Region } from '../api';
+import { timelineName } from './history-list';
 import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
+import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
+import type { LoadStep, LoadTrace } from './stage-trace';
+export type { LoadStep, LoadTrace } from './stage-trace';
 import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
+import { noteStageFormat } from './preview-format';
 import { previewMapping } from './held-mapping';
-import { loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
+import {
+  asksItself,
+  fetchStageHtml,
+  loadRevision,
+  loadWhat,
+  namedTsx,
+  nativeStageShown,
+  refusedByEngine,
+  remountStage,
+  stageAddress,
+  stageHtml,
+  stageFrame,
+  stageLoads,
+  stagePage,
+  viewMessage,
+  tsxShown,
+  unplayable,
+} from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
-import { looking, playFrom, workArea } from './feedback';
+import { looking, playFrom, seekCount, workArea } from './feedback';
 import { drawnId, followed, followList, onBoxes, picksKey, type FollowedBox } from './stage-follow';
 import { comparing } from './compare';
 import { compareClock } from './compare-clock';
@@ -23,23 +44,20 @@ import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
+import { clearHover, hoverAgain } from './element-hover';
 import { hoverPick, pickedNow } from './frame-pick';
 import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
-import { frameGate } from './value-tune';
+import { stageTune, type Tuned } from './stage-tune';
 
 export type { Hit, Near, Picked } from './geometry-queries';
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
   web: null as WebViewRef | null,
   lastView: null as string | null,
-  /** The web version's media files the stage page has (path → stamp): each handed over once per page, not per load. */
   handed: new Map<string, string>(),
-  /** When the last load was sent, for how long the stage took to answer it (the log's stage.loaded). */
   loadAt: 0,
-  /** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
   loadSeq: 0,
-  /** What the last load asks the stage to show (`target()`), and what the stage has drawn: while they are the same, a
-   * new load is a refresh, drawn over the frame on screen with no cover. */
+  frameHost: null as FrameHost | null,
   observedInputs: undefined as string | null | undefined,
   loadKey: '',
   drawnKey: '',
@@ -52,28 +70,24 @@ export const st = perScope(() => ({
   unionKey: '',
   unionWait: undefined as ReturnType<typeof setTimeout> | undefined,
   nowAt: -1,
-  /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
   helloAt: 0,
-  /** The kind of page the preview last asked its web view for (`stagePage`): a hello counts only from that kind. */
+  /** The last page address requested. A different project needs a fresh hello even for the same kind. */
   page: '' as string,
   slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-  /** How many times in a row the stage page was started again for staying silent; back to 0 once it draws. */
   restarts: 0,
-  /** When the current stage page was started, when it last said anything, and the last load handed to it (its seq,
-   * and when): what the watchdog measures silence from. */
   startedAt: 0,
   heardAt: 0,
   sentSeq: 0,
   sentAt: 0,
-  /** Frames reported by the stage during the current playback run, and when the first landed (ms). */
   playFrames: 0,
   playAt: 0,
-  /** When the Studio's playhead last followed the playing stage (ms), the time it was set to, and the stage's last time. */
   headAt: 0,
   headT: -1,
   lastT: -1,
+  /** Each play, including a loop within the same load, owns its reports. */
+  playId: 0,
+  seeksAtPlay: 0,
   record: null as null | ((t: number, ended: boolean) => boolean),
-  /** The stall last noted from the stage's heartbeat (its phase), so one stall is one log entry. */
   stalled: '',
 }));
 /** Stage start and playback stall thresholds in ms (#679). */
@@ -86,15 +100,27 @@ const HEAD_MS = 1000 / 15;
 export const post = (m: object) => {
   if (!untracked(comparing)) st().web?.postMessage(JSON.stringify(m));
 };
-/** Where the whole frame is in the stage, which is only the part of it inside the preview's canvas (preview-zoom.tsx). */
-export const stageFrame = scoped<(() => PreviewFrame) | null>(null);
+/** Between Studio redraws the stage can already be several frames ahead. A moved playhead takes precedence. */
+function heldTime() {
+  const own = st();
+  const t = untracked(playhead);
+  return own.lastT >= 0 && t === own.headT && own.seeksAtPlay === untracked(seekCount) ? own.lastT : t;
+}
+function playAt(t: number) {
+  const own = st();
+  own.seeksAtPlay = untracked(seekCount);
+  own.headT = t;
+  own.lastT = -1;
+  playhead.set(t);
+  post({ type: 'play', t, playId: ++own.playId });
+}
 /** Tells the stage where the frame is (host.ts "view", native-stage.tsx): zoomed in, it costs no more pictures than the
  * whole one. */
 function sendView() {
   const f = stageFrame()?.();
   const own = st();
   if (!f || !own.web || comparing()) return;
-  const view = JSON.stringify({ type: 'view', ...f });
+  const view = viewMessage(f);
   if (view === own.lastView) return;
   own.web.postMessage(view);
   own.lastView = view;
@@ -114,84 +140,19 @@ const fromHere = (m: SoundMsg): SoundMsg =>
     ? { ...m, voices: m.voices.map((v) => (v.url.startsWith('media/') ? { ...v, url: `${base()}/${v.url.split('/').map(encodeURIComponent).join('/')}` } : v)) }
     : m;
 
-/** Values tuned by hand and not yet written, by element and prop: the stage draws them in place of the document's own
- * (the host's `tune`). */
-type Tuned = Record<string, Record<string, unknown>>;
-const frame = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16));
-const tuneOf = perScope(() => ({
-  over: null as Tuned | null,
-  on: '', // what the stage showed when it was tuned (loadWhat)
-  /** What was tuned is written: the next load carries none (until then the stage keeps drawing it). */
-  ends: false,
-  gate: frameGate<Tuned | null>((over) => post({ type: 'tune', tune: over }), frame),
-  /** Who waits for the stage to draw the document's own values again (untune). */
-  back: [] as (() => void)[],
-}));
-/** The stage draws the document's own values again: whoever waited for it hears so. */
-const backNow = (s: ReturnType<typeof tuneOf>) => {
-  const b = s.back;
-  s.back = [];
-  for (const f of b) f();
-};
-const untuneNow = (s: ReturnType<typeof tuneOf>) => {
-  s.over = null;
-  s.ends = false;
-  s.gate.drop();
-  post({ type: 'tune', tune: null });
-  backNow(s);
-};
-/** A value of an element drawn on the stage as tuned, before anything is written: once a display frame at most. */
-export function tune(element: string, prop: string, value: unknown) {
-  tuneAll({ [element]: { ...tuneOf().over?.[element], [prop]: value } });
-}
-/** Several elements' values drawn as tuned (the transform box's drag), in place of any tuned before. */
-export function tuneAll(over: Tuned) {
-  const s = tuneOf();
-  s.on = JSON.stringify(untracked(loadWhat));
-  s.ends = false;
-  s.gate.push((s.over = over));
-}
-/** The stage draws the document's own values again: at once, or, with `written` (the write of what was tuned; false
- * when it failed), once the stage has loaded what was written, so the old value never shows in between. */
-export function untune(written?: Promise<boolean>): Promise<void> {
-  const s = tuneOf();
-  const over = s.over;
-  if (!over) return Promise.resolve();
-  if (!written) {
-    untuneNow(s);
-    return Promise.resolve();
-  }
-  const w = here();
-  const r = untracked(loadRevision);
-  return new Promise<void>((back) => {
-    void written.then((ok) =>
-      w.run(() => {
-        // tuned again meanwhile: that is what shows now, and this tune is over
-        if (s.over !== over) return back();
-        s.back.push(back);
-        const own = st();
-        // the write's reload is already with the stage (it carried this tune): the document now says the same
-        if (!ok || (untracked(loadRevision) !== r && own.sentSeq === own.loadSeq)) return untuneNow(s);
-        s.ends = true;
-        // a write that reloads nothing here (another composition's file) still lets the stage go back to the document
-        setTimeout(() => w.run(() => (s.ends && s.over === over ? untuneNow(s) : back())), 3000);
-      }),
-    );
-  });
-}
-/** What a load carries: the values tuned, or none once what was tuned is written; none into another composition (a copy
- * has the same ids), where a tune waiting for its frame is not posted either (formal/frame-gesture DrawnOnFront). */
-function tuneForLoad(): Tuned | null {
-  const s = tuneOf();
-  if (s.ends) {
-    s.over = null;
-    s.ends = false;
-    s.gate.drop();
-    backNow(s);
-  }
-  // tuned on another composition: not carried, nor posted when its frame comes
-  return s.over && s.on !== JSON.stringify(untracked(loadWhat)) ? (s.gate.drop(), null) : s.over;
-}
+const tuning = perScope((w) =>
+  stageTune({
+    post: (over) => w.run(() => post({ type: 'tune', tune: over })),
+    frame: (f) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16)),
+    shows: () => w.run(() => JSON.stringify(untracked(loadWhat))),
+    revision: () => w.run(() => untracked(loadRevision)),
+    sent: () => w.run(() => st().sentSeq === st().loadSeq),
+    drawn: (done) => w.run(() => stageLoads().afterWrite(done)),
+  }),
+);
+export const tune = (element: string, prop: string, value: unknown) => tuning().tuneProp(element, prop, value);
+export const tuneAll = (over: Tuned) => tuning().tuneAll(over);
+export const untune = (written?: Promise<boolean>) => tuning().untune(written);
 
 export const ready = scoped(false);
 /** The document load the current stage has finished drawing. Its measurements belong to this load. */
@@ -213,16 +174,19 @@ export function usesStageComponent(tag: string): boolean {
 /** Nothing is drawn any more (a new page, a page gone): the next load covers the frame until it draws. */
 function forget() {
   const own = st();
+  own.headT = own.lastT = -1;
   own.geometry.reset();
+  own.frameHost = null;
   own.lastView = null;
   own.drawnKey = '';
   own.componentTags = null;
+  noteStageFormat(null);
   clearTimeout(own.refreshTimer);
   refreshing.set(false);
   refreshSlow.set(false);
   ready.set(false);
+  tuning().endWritten();
 }
-export const stageHtml = scoped('');
 /** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
 export const playbackFps = scoped<number | null>(null);
 /** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
@@ -258,17 +222,6 @@ export function detachStage() {
   forget();
 }
 
-/** How the last load went, step by step: the preview's own state (loading, slow, failed) and the diagnosis a person
- * copies to report it. `document` is the web version reading the document to hand over; `sent` is the load reaching
- * the stage's frame; `drawn` is the stage's answer. */
-export type LoadStep = 'document' | 'sent' | 'drawn';
-export type LoadTrace = {
-  seq: number;
-  what: string;
-  started: number;
-  steps: { step: LoadStep; ms: number }[];
-  error?: { step: 'document' | 'stage'; message: string; ref: string };
-};
 export const trace = scoped<LoadTrace | null>(null);
 /** Playing on from the start when it reaches the end, instead of stopping there: off until the loop button is pressed. */
 export const looping = scoped(false);
@@ -312,6 +265,7 @@ export function fail(seq: number, step: 'document' | 'stage', message: string) {
     ms: Date.now() - st().loadAt,
   });
   trace.set({ ...t, error: { step, message, ref } });
+  stageLoads().finish(seq);
   tellError(
     tr('preview.failed_toast', { why: tr(`preview.step.${step}`) }),
     Object.assign(new Error(message || 'the stage could not load'), { ref }),
@@ -351,10 +305,7 @@ export function copyDiagnosis() {
 export function retry() {
   if (!st().helloAt) {
     st().startedAt = now();
-    const w = here();
-    const html = untracked(stageHtml);
-    stageHtml.set('');
-    queueMicrotask(() => w.run(() => stageHtml.set(html)));
+    remountStage();
     forget();
   }
   reload();
@@ -389,7 +340,7 @@ export function owed(): 'hello' | 'load' | null {
   const t = untracked(trace);
   return t && own.sentSeq === t.seq && (!untracked(ready) || untracked(refreshing)) && !t.error ? 'load' : null;
 }
-scopeEffect(() => {
+scopeEffect(function watchStage() {
   if (!stageHtml()) return;
   const w = here();
   const own = st();
@@ -429,54 +380,36 @@ scopeEffect(() => {
   post({ type: 'follow', picks: picks.map((p) => ({ ...p, layer: drawnId(p.layer) })) });
 });
 
-// the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
-// only the answer for the server the window uses now counts: an older one (the server it started with, before the
-// one in Storage was read) can land later, and would blank the stage
-scopeEffect(() => {
-  const at = base();
-  const current = base.of(here());
-  // a page of another kind is coming: the one there now no longer counts as listening (see `send` in load)
-  const page = stagePage();
-  if (page !== st().page) {
-    st().page = page;
+// A new address needs its own hello. Start the watchdog only when its page arrives.
+scopeEffect(function fetchStage() {
+  const url = stageAddress();
+  if (url !== st().page) {
+    st().page = url;
     st().helloAt = 0;
   }
-  const set = (html: string) => {
-    if (untracked(current) !== at) return;
-    // a new page starts with this HTML: the watchdog measures its silence from here
+  return fetchStageHtml(() => {
     st().startedAt = now();
-    stageHtml.set(html);
-  };
-  const w = here();
-  // MOGA in the phone app: the stage opens as a page of the engine's site (stageSrc), not as this HTML
-  if (inAppStage(at)) {
-    set('in-app');
-    return;
-  }
-  // a desktop draws natively (stage-view.tsx), with no page to fetch
-  if (nativeStageShown()) {
-    set('native');
-    return;
-  }
-  fetch(`${at}/runtime/${stagePage()}.html`)
-    .then((r) => r.text())
-    .then((html) => w.run(() => set(html)))
-    .catch(() => w.run(() => set('')));
+  });
 });
 
-export function onMessage(data: string) {
-  let m: { type: string; engine?: boolean; componentTags?: string[]; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
+export function onMessage(data: string, source?: WebViewRef | null) {
+  if (source !== undefined && (!source || source !== st().web)) return;
+  let m: { type: string; playId?: number; engine?: boolean; componentTags?: string[]; seq?: number; message?: string };
   try {
     m = JSON.parse(data);
   } catch {
     return;
   }
+  if (
+    (m.type === 'time' || m.type === 'ended') &&
+    ((m.playId !== undefined && m.playId !== st().playId) || !playing() || !st().web || !st().drawnKey || st().drawnKey !== st().loadKey)
+  )
+    return;
   st().heardAt = now();
   if (m.seq === undefined || m.seq === st().loadSeq) proxyFeedback(m);
   if (unplayable(m)) return;
   if (m.type === 'hello') {
-    // a page of the other kind is the one the web view is leaving (stage-view.tsx keeps it until the new page's HTML
-    // arrives): what it would be handed it cannot draw. The page that replaces it says hello in its turn.
+    // A late hello from the previous page cannot authorize a load on its replacement.
     if ((m.engine ? 'engine-stage' : 'stage') !== untracked(stagePage)) return;
     st().helloAt = now();
     // a new page has none of the files the one before was handed
@@ -491,13 +424,15 @@ export function onMessage(data: string) {
     load();
   } else if (m.type === 'loaded') {
     // a late answer to a load that a newer one replaced: the newer one answers for itself
-    if (m.seq !== undefined && m.seq !== st().loadSeq) return;
+    if (!st().web || (m.seq !== undefined && m.seq !== st().loadSeq)) return;
+    const refresh = st().drawnKey === st().loadKey;
     note('info', 'stage.loaded', { ok: true, ms: Date.now() - st().loadAt, data: { seq: m.seq ?? null } });
     st().restarts = 0;
     mark(st().loadSeq, 'drawn');
     clearTimeout(st().slowTimer);
     slow.set(false);
     st().drawnKey = st().loadKey;
+    noteStageFormat(m as { width?: number; height?: number; fps?: number; duration?: number });
     stageTracks.set(!!(m as { tracks?: boolean }).tracks);
     const chosen = paceChoices()[target()];
     post({ type: 'pace', realTime: chosen ?? null });
@@ -510,18 +445,23 @@ export function onMessage(data: string) {
     if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
     ready.set(true);
     drawnRevision.set(st().loadSeq);
+    stageLoads().finish(st().loadSeq);
     if (reference() && showingOriginal()) post({ type: 'previewOriginal', held: true });
-    if (playing()) post({ type: 'play', t: playhead() });
-    else post({ type: 'frame', t: playhead() });
+    if (playing()) playAt(refresh ? heldTime() : playhead());
+    else {
+      post({ type: 'frame', t: playhead() });
+      hoverAgain();
+    }
   } else if (m.type === 'shown') {
     const { request, t } = m as { request?: number; t?: number };
     shown(request, t);
+    if (!playing()) hoverAgain();
   } else if (m.type === 'progress') {
     const p = m as { done?: number; total?: number };
     if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
   } else if (m.type === 'error' && m.seq !== undefined) {
     if (m.seq === st().loadSeq && !refusedByEngine(m.message ?? '')) fail(m.seq, 'stage', m.message ?? '');
-  } else if (m.type === 'time' && playing()) {
+  } else if (m.type === 'time') {
     const own = st();
     const at = performance.now();
     if (!own.playAt) {
@@ -537,8 +477,7 @@ export function onMessage(data: string) {
     // a layer's tab plays its element's stretch over and over, and with loop on the work area (timeline.md §7.5)
     const span = layerSpan() ?? (looping() ? workArea() : null);
     if (span && t >= span.to - 1e-6) {
-      playhead.set(span.from);
-      post({ type: 'play', t: span.from });
+      playAt(span.from);
       return;
     }
     const b = (m as { boxes?: FollowedBox[] }).boxes;
@@ -551,6 +490,7 @@ export function onMessage(data: string) {
     tick('playhead.follow');
     playhead.set(t);
   } else if (m.type === 'sound') onStageSound(fromHere(m as SoundMsg));
+  else if (m.type === 'keepFrame' && WEB && source) keepFrameFor(st(), m, source, base());
   else if (m.type === 'fetch') answerAsk(m as { id?: number; url?: string; range?: string }, post);
   else if (m.type === 'beat') {
     // the stage's heartbeat while it plays (runtime/host.ts): a start or a clock that stopped is noted once
@@ -570,11 +510,11 @@ export function onMessage(data: string) {
     const from = layerSpan()?.from ?? (looping() ? (workArea()?.from ?? 0) : null);
     if (from === null) {
       // it stops on the last frame, where the next play starts it again from the beginning
+      st().lastT = -1;
       playhead.set(lastFrame());
       return playing.set(false);
     }
-    playhead.set(from);
-    post({ type: 'play', t: from });
+    playAt(from);
   } else if (['hit', 'near', 'drawn', 'values', 'point', 'poses'].includes(m.type)) st().geometry.receive(m as GeometryReply);
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'pick') {
@@ -587,6 +527,7 @@ export function load() {
   const w = here();
   st().geometry.reset();
   const seq = ++st().loadSeq;
+  stageLoads().start(seq);
   st().loadAt = Date.now();
   note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
   const l = lang() ? { lang: lang() } : {};
@@ -594,6 +535,7 @@ export function load() {
   trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
   const own = st();
   own.loadKey = untracked(target);
+  if (own.loadKey !== own.drawnKey) own.headT = own.lastT = -1;
   own.componentTags = null;
   clearTimeout(own.slowTimer);
   slow.set(false);
@@ -611,7 +553,8 @@ export function load() {
     // posted earlier would reach whatever page the web view still holds, such as the DOM stage on its way out while the
     // engine's page for a TSX file is fetched. The page's hello loads again.
     if (seq !== own.loadSeq || !own.helloAt) return;
-    post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuneForLoad(), group: untracked(openGroup) ?? '' });
+    own.frameHost = WEB && own.web && asksItself() && keepsFrames(m, reference()) && base() === server ? { server, seq, view: own.web } : null;
+    post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuning().forLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');
@@ -620,7 +563,7 @@ export function load() {
   if (reference()) {
     const ref = reference();
     const colour = mediaColour(ref);
-    if (!handsDoc()) return send({ type: 'load', reference: ref, seq });
+    if (!handsDoc() || asksItself()) return send({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays,
     // and a colour configuration's look as its table (a built-in interpretation's it finds by its id)
     return void Promise.all([referenceFiles(server, ref, own.handed), colour?.config ? rpc('media_look', { media: ref }, w) : colour?.id])
@@ -637,7 +580,7 @@ export function load() {
   const what = loadWhat();
   if (!what) return;
   const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), ...l, seq };
-  if (!handsDoc()) return send(msg);
+  if (!handsDoc() || asksItself()) return send(msg);
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
   const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: 'refs' });
@@ -662,6 +605,7 @@ scopeEffect(() => {
     ? null
     : JSON.stringify([
         composition(),
+        namedTsx(),
         asset(),
         reference(),
         reference() && mediaColour(reference())?.id,
@@ -692,7 +636,7 @@ scopeEffect(() => {
   if (ready()) post({ type: 'volume', volume: heardVolume() });
 });
 scopeEffect(() => {
-  if (!ready() || (composition() && timeline()?.composition !== composition())) return;
+  if (!ready() || (composition() && timelineName(timeline()) !== composition())) return;
   post({
     type: 'solo',
     ...looking(),
@@ -704,6 +648,8 @@ scopeEffect(() => {
 scopeEffect(() => {
   if (playing()) {
     frameReset();
+    // the picture leaves what was outlined under a still pointer; `shown` asks again once it stops
+    clearHover();
     // the probe samples frames while a stage page plays (it shares the main thread on the web); the native stage draws
     // at the film's rate on its own thread, and a frame loop here would hold the display at its highest rate
     return untracked(nativeStageShown) ? undefined : watch();
@@ -733,7 +679,7 @@ scopeEffect(() => {
     own.playAt = 0;
     own.playFrames = 0;
     // paused, the playhead lands on the frame the stage last showed, unless it was moved meanwhile
-    if (own.lastT >= 0 && untracked(playhead) === own.headT) playhead.set(own.lastT);
+    playhead.set(heldTime());
     own.headT = own.lastT = -1;
     return;
   }
@@ -745,7 +691,7 @@ scopeEffect(() => {
     // a layer's tab played from the end of its stretch starts it again
     const span = untracked(layerSpan);
     if (span && untracked(playhead) >= span.to - 1 / (untracked(timeline)?.fps ?? 30)) playhead.set(span.from);
-    if (untracked(ready)) post({ type: 'play', t: untracked(playhead) });
+    if (untracked(ready)) playAt(untracked(playhead));
     return;
   }
   st().timer = compareClock(looping);

@@ -1,8 +1,9 @@
 // The tab column's header with several layers picked (docs/decisions/nodes.md §7, the "Several" row; TB13, issue 1243):
-// “n 个图层” with a chip per layer (pressed, that layer alone is picked; its × takes it out of the pick), then only the
-// transform they share (tsx-layers.ts), 混合 where the layers differ. A drag on a value adds the same amount to each,
-// drawn on the stage as it goes and written once as it is let go; a number typed sets each to it. Both are one
-// set_tsx_attrs.
+// “n 个图层” with a chip per layer (pressed, that layer alone is picked; its × takes it out of the pick), then every value
+// they share (tsx-layers.ts; #2438): the transform, the other numbers, then colours, switches and words, 混合 where the
+// layers differ. Any element of the composition can be in the pick, a caption's text as well as a layer. A drag on a
+// number adds the same amount to each, drawn on the stage as it goes and written once as it is let go; a number typed,
+// a colour or a word picked sets each to it (tsx-layers-fixed.tsx). Each is one set_tsx_attrs.
 import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Chip } from '../ui/chip';
@@ -10,8 +11,9 @@ import { IconButton } from '../ui/button';
 import { NumberField } from '../ui/scrub';
 import { addLayers, holdLayers, layersDrafts, setLayers } from './held-layers';
 import { tsxOpen } from './tsx-open';
-import { sharedTransform, type Shared } from './tsx-layers';
-import { layerAt, layersPick, pickedLayers } from './tsx-pick';
+import { FixedRow } from './tsx-layers-fixed';
+import { sharedFixed, sharedNow, sharedNumbers, type Fixed, type Shared } from './tsx-layers';
+import { findLayer, layersPick, pickedLayers } from './tsx-pick';
 import { pickTsx, tsxPick } from './tsx-picked';
 
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
@@ -20,8 +22,12 @@ const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)'
 /** `reveal` opens a layer's row in the list below (tsx-nodes.tsx hands it in). */
 export function LayersHeader(props: { reveal: (layer: string) => void }) {
   const ids = () => pickedLayers(tsxPick());
-  const layers = () => ids().flatMap((id) => layerAt(tsxOpen()?.tree, id) ?? []);
-  const shared = () => sharedTransform(layers());
+  const layers = () => ids().flatMap((id) => findLayer(tsxOpen()?.tree, id) ?? []);
+  const shared = () => sharedNumbers(layers());
+  const fixed = () => {
+    const tree = tsxOpen()?.tree;
+    return tree ? sharedFixed(tree, layers()) : [];
+  };
   return (
     <View class="mx-(--space-2) gap-(--space-2) rounded-(--radius-lg) bg-surface-container-low px-(--space-3) py-(--space-2)" testID="tsx-layers">
       <View class="flex-row items-center gap-(--space-2)">
@@ -47,7 +53,7 @@ export function LayersHeader(props: { reveal: (layer: string) => void }) {
       </View>
       <Text class={`${SMALL} text-muted-foreground`}>{tr('graph.layers_shared')}</Text>
       <If
-        when={shared().length}
+        when={shared().length || fixed().length}
         else={
           <Text class={`${SMALL} text-muted-foreground`} testID="tsx-layers-none">
             {tr('graph.layers_none_shared')}
@@ -56,6 +62,9 @@ export function LayersHeader(props: { reveal: (layer: string) => void }) {
       >
         <Each of={shared()} key={(s: Shared) => s.attr}>
           {(s: () => Shared) => <SharedRow shared={s()} />}
+        </Each>
+        <Each of={fixed()} key={(f: Fixed) => f.attr}>
+          {(f: () => Fixed) => <FixedRow fixed={f()} />}
         </Each>
       </If>
     </View>
@@ -74,7 +83,7 @@ function SharedRow(props: { shared: Shared }) {
     <View class="min-h-8 flex-row items-center gap-(--space-2)" testID={id()}>
       <Text class={`w-20 truncate ${SMALL} text-muted-foreground`}>{s().attr}</Text>
       <NumberField
-        value={draft()?.mode === 'set' ? draft()!.v : base() + (by() ?? 0)}
+        value={sharedNow(s(), draft())}
         shown={!draft() && !s().same ? tr('graph.mixed') : by() !== null && !s().same ? `${by()! >= 0 ? '+' : ''}${+by()!.toFixed(2)}` : undefined}
         min={-1e6}
         max={1e6}

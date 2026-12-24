@@ -12,6 +12,22 @@
 // names, and an action it leaves out keeps no key there. A person's own keys (`scope:action`) sit on top of the chosen
 // preset and survive a switch of preset.
 
+/** One key action (shortcuts.ts ACTIONS). */
+/** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
+ * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
+ * before the press of a button a click focused (Space plays after a click on a menu button), not one Tab focused.
+ * `passThrough`: the page still gets the keys (⌘C still copies text that is selected). */
+export type Action = {
+  id: string;
+  label: string;
+  run: () => void;
+  repeat?: boolean;
+  always?: boolean;
+  over?: boolean;
+  overClicked?: boolean;
+  passThrough?: boolean;
+};
+
 export type Scope = 'all' | 'tracks' | 'layers' | 'graph';
 /** In the order Settings lists them. */
 export const SCOPES: readonly Scope[] = ['all', 'tracks', 'layers', 'graph'];
@@ -32,11 +48,14 @@ export type Preset = {
   sections: Partial<Record<Scope, Record<string, PresetKeys>>>;
 };
 
-/** The presets a scope can choose from, MOGA's first. Scopes not listed keep MOGA's. */
+/** The presets a scope can choose from, its default first. Scopes not listed keep MOGA's. */
 export const CHOICES: Partial<Record<Scope, readonly string[]>> = {
-  tracks: ['moga', 'resolve', 'premiere'],
+  tracks: ['jianying', 'moga', 'premiere', 'resolve', 'finalcut'],
   layers: ['moga', 'aftereffects'],
 };
+/** The preset a scope has until one is chosen: 剪映's on track compositions, the editor most people come from, so no
+ * key there is one MOGA made up; MOGA's elsewhere. */
+export const presetOf = (scope: Scope, chosen: Partial<Record<Scope, string>>) => chosen[scope] ?? CHOICES[scope]?.[0] ?? 'moga';
 
 /** Where the person is, for which scope's key wins. */
 export type Where = { graph: boolean; tracks: boolean };
@@ -78,7 +97,7 @@ export function keysIn(
 
 /** The keys the chosen preset gives `action` in `scope` (what "reset" goes back to). */
 export function presetKeys(scope: Scope, action: string, presets: Record<string, Preset>, chosen: Partial<Record<Scope, string>>, os: Os) {
-  const id = chosen[scope] ?? 'moga';
+  const id = presetOf(scope, chosen);
   const p = presets[id]?.sections[scope] ? presets[id] : presets.moga;
   return keysOn(p?.sections[scope]?.[action], os) ?? null;
 }
@@ -91,7 +110,7 @@ export function takes(
   chosen: Partial<Record<Scope, string>>,
   same: (a: string, b: string) => boolean,
 ) {
-  const p = presets[chosen[scope] ?? 'moga'];
+  const p = presets[presetOf(scope, chosen)];
   return !!p?.sections[scope] && !!p.over?.some((k) => same(k, keys));
 }
 

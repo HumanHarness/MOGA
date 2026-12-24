@@ -47,7 +47,7 @@ import { missingOf, openMissing } from './missing';
 import { iconOfTrack, trackLabel } from './labels';
 import { colorsOf, drawn, type Near } from './preview-stage';
 import { beginHover, clearHover, diffHovered, showHover } from './element-hover';
-import { peek } from './peek';
+import { drawnOf, peek } from './peek';
 import { rowSweep } from './row-sweep';
 import { ColorDots } from '../ui/color-dots';
 import { elementsOpen, iconsOnly, liveWidth, setTabs } from './tab-layout';
@@ -219,8 +219,9 @@ export function ElementList() {
     const b = boxes().find((x) => x.element === id);
     return b ? { layer: id, box: b.box } : null;
   };
-  // the mouse: the row under it is outlined; a finger: held on a row, then slid, the outline follows it
-  const peekOf = (r: Row) => peek(() => drawnRow(r.id));
+  // the mouse: the row under it is outlined where the stage has the element now (`boxes` are of the last frame the
+  // playhead settled on, and there are none before the first); a finger: held on a row, then slid, the outline follows it
+  const peekOf = (r: Row) => peek(() => drawnOf([r.id]));
   // in compare mode the frames are its own: the row rested or held on is outlined there in its change's colour
   const stress = (id: string | null) => diffHovered.set(id && !layoutDragging() && diffStatus().has(id) ? id : null);
   const sweep = rowSweep({

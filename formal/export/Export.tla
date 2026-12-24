@@ -15,6 +15,13 @@
 (* an m4a's short); after each frame it is written up to that frame's     *)
 (* end, and at the film's end it is cut there.                            *)
 (*                                                                         *)
+(* On Windows, an AAC bitrate Media Foundation does not take (it takes 96, *)
+(* 128, 160 and 192 kbps) is written by the other route, Rule "mux": the   *)
+(* encoder writes the picture alone, then ffmpeg muxes the whole mix       *)
+(* (cut at the film's end, atrim) beside it (ops/engine-draw.ts            *)
+(* MF_AAC_KBPS, ops/sound-mix.ts muxFilmSound). "muxuncut" is that route   *)
+(* with the mix not cut at the film's end.                                *)
+(*                                                                         *)
 (* Code: engine/src/encode/readback.rs (Readback::push, pop: SLOTS copies *)
 (* in flight, the oldest waited for and handed over), windows.rs          *)
 (* (write_frame, Sound::write, MediaFoundation::finish).                   *)
@@ -27,7 +34,9 @@ CONSTANTS
     Slots,      \* copies in flight (readback.rs SLOTS)
     Newest,     \* TRUE: pop hands over the newest copy, not the oldest
     Rule        \* "hold": the code; "whole": a sample starting before the frame's end is written whole (before 7ab26e99);
-                \* "cut": the sample crossing a frame's end is cut there and the sound ends (before 2c0264da)
+                \* "cut": the sample crossing a frame's end is cut there and the sound ends (before 2c0264da);
+                \* "mux": no sound per frame, the whole mix muxed after the picture, cut at the film's end;
+                \* "muxuncut": the same, not cut there
 
 End == Frames * Tick
 
@@ -72,6 +81,9 @@ Write(until, end, nx, hd, dn, wr) ==
 
 Infinity == End * 100
 
+\* the route where ffmpeg muxes the sound after the encoder has written the picture alone
+Muxed == Rule \in {"mux", "muxuncut"}
+
 Init ==
     /\ sound \in Sounds
     /\ pushed = 0
@@ -91,7 +103,8 @@ Pop ==
        IN flight[k][2]
     /\ LET k == IF Newest THEN Len(flight) ELSE 1
            f == flight[k][1]
-           w == Write((f + 1) * Tick, Infinity, next, held, done, written)
+           \* muxed: the encoder writes no sound
+           w == IF Muxed THEN <<next, held, done, written>> ELSE Write((f + 1) * Tick, Infinity, next, held, done, written)
        IN /\ handed' = Append(handed, f)
           /\ flight' = [j \in 1..Len(flight) - 1 |-> IF j < k THEN flight[j] ELSE flight[j + 1]]
           /\ next' = w[1] /\ held' = w[2] /\ done' = w[3] /\ written' = w[4]
@@ -112,10 +125,11 @@ Back ==
         /\ flight' = [flight EXCEPT ![j][2] = TRUE]
     /\ UNCHANGED <<sound, pushed, handed, next, held, done, written, finished>>
 
-\* every frame pushed and handed over: the sound is written to the film's end and cut there
+\* every frame pushed and handed over: the sound is written to the film's end and cut there (muxed: the whole mix
+\* written now, by ffmpeg, cut at the film's end unless "muxuncut")
 Finish ==
     /\ pushed = Frames /\ flight = <<>> /\ ~finished
-    /\ LET w == Write(End, End, next, held, done, written)
+    /\ LET w == IF Rule = "muxuncut" THEN Write(Infinity, Infinity, next, held, done, written) ELSE Write(End, End, next, held, done, written)
        IN next' = w[1] /\ held' = w[2] /\ done' = w[3] /\ written' = w[4]
     /\ finished' = TRUE
     /\ UNCHANGED <<sound, pushed, flight, handed>>

@@ -12,7 +12,17 @@ import type { SoundEffectKind } from '../core/sound-effect.ts';
 
 /** One element of a compiled composition. start and duration are seconds, as written (absent when an expression). */
 /** composition: the file of the composition it places (`<Intro id="intro" />`). */
-export type TsxElement = { id: string; kind: string; start?: number; duration?: number; children?: TsxElement[]; composition?: string };
+/** effectPass, effectPicture: what an effect draws of its own, written nowhere: its extra copy, the group its picture is in. */
+export type TsxElement = {
+  id: string;
+  kind: string;
+  effectPass?: boolean;
+  effectPicture?: boolean;
+  start?: number;
+  duration?: number;
+  children?: TsxElement[];
+  composition?: string;
+};
 
 /** A compiler finding: where it is (1-based lines and columns) and, when it is about one, the element and param. */
 export type TsxDiagnostic = {
@@ -35,12 +45,19 @@ export type TsxSummary = {
   /** null when the file does not compile (diagnostics say why) */
   composition: { id: string; width: number; height: number; fps: number; duration: number; elements: TsxElement[] } | null;
   diagnostics: TsxDiagnostic[];
+  words?: TsxWords[];
 };
+
+/** Words a person reads as the source writes them (engine/format `Words`): a <Text>'s, or a parameter's that says
+ * `translate: true`. path: `title/text`, `badge/label`, `params/label`; file: none for the composition's own;
+ * missing: the language asked has no translation of them. */
+export type TsxWords = { source: string; path: string; file?: string; missing?: boolean };
 
 /** An element drawn on a frame (core/preview-boxes.ts PreviewBox): its own box, the matrix to frame pixels, and the
  * box's corners in frame pixels (top left, top right, bottom right, bottom left). */
 export type TsxBox = {
   id: string;
+  within: string[];
   w: number;
   h: number;
   anchorX: number;
@@ -52,21 +69,22 @@ export type TsxBox = {
   visible: boolean;
 };
 
-function files(dir: string, at: string) {
+function files(dir: string, at: string, lang?: string) {
   const file = path.resolve(dir, at);
   // a path this computer wrote (path.join, path.relative) has its own separators: backslashes on Windows
   const rel = at.split(path.sep).join('/');
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
-  return sourceFiles(file);
+  return sourceFiles(file, undefined, lang);
 }
 
-/** The composition at `rel` compiled with the files it imports. Pass proposed source to check an edit before writing it. */
-export async function compileTsx(dir: string, rel: string, proposed?: string): Promise<TsxSummary> {
+/** The composition at `rel` compiled with the files it imports. Pass proposed source to check an edit before writing it,
+ * lang to compile it in another language (`locales/<lang>.json`). */
+export async function compileTsx(dir: string, rel: string, proposed?: string, lang?: string): Promise<TsxSummary> {
   const m = await load();
-  const got = files(dir, rel);
+  const got = files(dir, rel, lang);
   if (proposed !== undefined) got.files[got.entry] = proposed;
-  return JSON.parse(m.compile(got.entry, JSON.stringify(got.files))) as TsxSummary;
+  return JSON.parse(m.compile(got.entry, JSON.stringify(got.files), lang)) as TsxSummary;
 }
 
 /** Compile a pinned project version without consulting any files in the working project. */
@@ -77,10 +95,10 @@ export async function compileTsxSources(entry: string, sources: Record<string, s
 
 /** At each time (seconds), every element drawn then and where, in drawing order; the diagnostics instead when the
  * composition does not compile. */
-export async function tsxBoxesAt(dir: string, rel: string, times: number[]): Promise<{ frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] }> {
+export async function tsxBoxesAt(dir: string, rel: string, times: number[], lang?: string): Promise<{ frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] }> {
   const m = await load();
-  const got = files(dir, rel);
-  return JSON.parse(m.at(got.entry, JSON.stringify(got.files), JSON.stringify(times))) as { frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] };
+  const got = files(dir, rel, lang);
+  return JSON.parse(m.at(got.entry, JSON.stringify(got.files), JSON.stringify(times), lang)) as { frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] };
 }
 
 /** An attribute as the compiler read it: its kind (number, text, switch, keys, expression, colour keys…), its value at

@@ -1,6 +1,13 @@
 // Paths in the tab's browser storage folder (OPFS): the folder a path is in, removing a path, and every file under a
 // folder. store.ts mirrors the project through these.
 
+/** The folder everything the tab keeps is under. */
+export const OPFS_DIR = 'moga';
+export async function opfs(): Promise<FileSystemDirectoryHandle> {
+  const root = await navigator.storage.getDirectory();
+  return root.getDirectoryHandle(OPFS_DIR, { create: true });
+}
+
 export async function dirFor(root: FileSystemDirectoryHandle, rel: string, create: boolean) {
   let d = root;
   const parts = rel.split('/');
@@ -13,7 +20,9 @@ export async function removeOpfs(root: FileSystemDirectoryHandle, rel: string) {
   try {
     const { dir, name } = await dirFor(root, rel, false);
     await dir.removeEntry(name, { recursive: true });
-  } catch {}
+  } catch (err) {
+    if ((err as Error).name !== 'NotFoundError') throw err;
+  }
 }
 
 export async function* walk(d: FileSystemDirectoryHandle, prefix = ''): AsyncGenerator<[string, File, FileSystemFileHandle]> {

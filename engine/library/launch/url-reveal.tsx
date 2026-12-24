@@ -7,9 +7,11 @@
 // Each expression repeats the reveal's timeline: the bar springs open `delay` in, the address types from 0.85 s later a
 // character every 70 ms (the whole address within 1.4 s), the pointer clicks 0.55 s after the last one. The address
 // is measured whole by an unseen copy (`measure`), so the bar knows its final width from the first frame.
+// prettier-ignore
+export const meta = {"preview":{"duration":4}};
 export const params = {
-  url: { type: 'string', default: 'lumen.app', group: 'Text' },
-  kicker: { type: 'string', default: 'Available now', group: 'Text' },
+  url: { type: 'string', default: 'lumen.app', group: 'Text', translate: true },
+  kicker: { type: 'string', default: 'Available now', group: 'Text', translate: true },
   click: { type: 'number', default: 1, min: 0, max: 1, group: 'Timing' },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },

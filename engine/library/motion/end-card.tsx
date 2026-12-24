@@ -4,10 +4,12 @@
 //
 // Each expression repeats the card's timeline: the title from `delay`, the button once the title has mostly landed,
 // the note 0.35 s after it.
+// prettier-ignore
+export const meta = {"preview":{"duration":5}};
 export const params = {
-  title: { type: 'string', default: 'MOGA', group: 'Text' },
-  action: { type: 'string', default: 'Try it free', group: 'Text' },
-  note: { type: 'string', default: 'trymoga.app', group: 'Text' },
+  title: { type: 'string', default: 'MOGA', group: 'Text', translate: true },
+  action: { type: 'string', default: 'Try it free', group: 'Text', translate: true },
+  note: { type: 'string', default: 'trymoga.app', group: 'Text', translate: true },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   press: { type: 'number', default: 0, group: 'Look' },
   focus: { type: 'number', default: 1, group: 'Look' },

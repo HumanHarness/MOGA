@@ -5,9 +5,11 @@
 //
 // Each expression repeats the countdown's timeline: second i starts `delay` + i × `each` in, its flip takes the first
 // 40 % of it (at most 0.32 s): the old top folds down (0 → -90°), then the new bottom unfolds (90° → 0).
+// prettier-ignore
+export const meta = {"preview":{"duration":5}};
 export const params = {
   from: { type: 'number', default: 3, min: 1, max: 99, group: 'Text' },
-  word: { type: 'string', default: 'Live', group: 'Text' },
+  word: { type: 'string', default: 'Live', group: 'Text', translate: true },
   each: { type: 'number', default: 1, min: 0.4, group: 'Timing' },
   delay: { type: 'number', default: 0.4, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },

@@ -5,20 +5,30 @@
 //!
 //!   { op: "font", family?, ranges: [[first, last], …], weight?, italic? } + the face's bytes   → {}
 //!   { op: "faces", css }                       → [CssFace, …]: the faces a stylesheet declares (fonts::faces_in)
-//!   { op: "load", entry, files: { path: text } } → the compile's output: { diagnostics, editable, params? }
+//!   { op: "load", entry, files: { path: text }, tune? } → the compile's output: { diagnostics, params? }; the spans
+//!                                              of the source an editor can set in place are kept for `editable`.
+//!                                              `tune: true`: the source is the last load's with values set in
+//!                                              place (runtime/engine-tune.ts), so that load's spans stay
+//!   { op: "tune", over: { id: { prop: value } } | null } → true if applied to the compiled composition,
+//!                                              false if the host needs to compile. Each replaces the last.
+//!   { op: "editable", props: [[id, prop], …] } → [Editable, …]: the spans the last load (not a tune) keeps of each
+//!                                              element's prop, fixed (`id/prop`) or keyed (`id/prop/keys/…`)
 //!   { op: "meta" }                             → { width, height, rate: { num, den }, frames, duration } or null
 //!   { op: "sounds" }                           → { sounds: [Sound, …] }: what the loaded
 //!                                              composition plays, on the film's clock (moga_format::sounds), as
 //!                                              `mix` takes it; null when none is loaded
 //!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
-//!   { op: "draw", at }                         → { items, glyphs }: drawn and shown on the host's surface
-//!   { op: "pixels", at, width?, ground? }      → { width, height } + RGBA bytes, premultiplied, row by row; with
+//!   { op: "draw", at, scale?, still? }         → { items, glyphs }: drawn and shown on the host's surface; with `scale`
+//!                                              (under 1), drawn at that share of its pixels (a preview's resolution);
+//!                                              with `still`, without motion blur
+//!   { op: "pixels", at, scale?, still?, width?, ground? } → { width, height } + RGBA bytes, premultiplied, row by row; with
 //!                                              `width` (less than the frame's), shrunk on the GPU to that width and
 //!                                              its height in proportion before it is read (a cover, ops/covers.ts);
 //!                                              `ground: false` leaves the composition's background out (transparent)
-//!   { op: "planes", at }                       → { width, height, layout: "nv12" } + the frame as an export encodes it:
+//!   { op: "planes", at, size? }                → { width, height, layout: "nv12" } + the frame as an export encodes it:
 //!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
-//!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs
+//!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs;
+//!                                              with `size` ([width, height], even), drawn at that size (a render's scale)
 //!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
 //!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha, point? }, …]: what is drawn under the point,
@@ -50,6 +60,8 @@
 //!                                              interpretation's id (colour::camera, such as "slog3-sgamut3cine"),
 //!                                              "ocio:" and a space of the project's colour configuration, or null to
 //!                                              go by its tags again; its frames are asked for again
+//!   { op: "proxies", src? }                    → {}: a proxy of the file was made or, with no `src`, another was chosen:
+//!                                              the clips open now move to it as the preview rests (media::Media::rest)
 //!   { op: "colourConfig", config, working, paths, lengths } + the files' bytes one after another → {}: the
 //!                                              project's colour configuration for an engine that reads no files (the
 //!                                              web's), as ops/colour-config.ts bundles it: the config's text (`config`)
@@ -64,21 +76,25 @@
 //!   { op: "baked", name, size } + a baked frame's file → {} + its `size` bytes of RGBA (crate::baked: MOG2 or the
 //!                                              layouts before it), or { miss: "corrupt" | "unreadable" }: the host drops
 //!                                              that file and bakes it again
-//!   { op: "key", at, stamp }                   → { key }: the name a baked copy of frame `at` is kept under, 32 hex
+//!   { op: "key", at, stamp, scale?, still? }   → { key, pages: { src: hash } }: the name a baked copy of frame `at` is kept under, 32 hex
 //!                                              digits of an XXH3-128 over the engine's version, everything the frame
 //!                                              draws and `stamp`, the host's word for the project's files (their
-//!                                              revision); a frame whose key is kept draws as that file does
+//!                                              revision); a frame whose key is kept draws as that file does.
+//!                                              `pages`: the `<Html>` pages it shows, each with its folder's hash, which
+//!                                              the key covers; `{ unhashed: [src] }` and no key while one has none
+//!                                              (`pageFolders`; an http(s) page never has)
 //!   { op: "encode", name, width } + RGBA → {} + the frame as a baked file named `name` (MOG2, crate::baked::encode)
 //!   { op: "show", name, width, height } + a baked frame's file → `draw`'s answer: those pixels drawn and shown in
 //!                                              place of a frame (a stretch played from its bake), or `{ miss }` as
 //!                                              `baked` answers it
 //!   { op: "pageFolders", folders: { src: hash } } → {}: each `<Html>` page folder's XXH3-128 (hex, as
-//!                                              crate::outside::folder_hash makes it), so `wants` can name page frames
+//!                                              crate::outside::folder_hash makes it), so `wants` can name page frames;
+//!                                              null: none now. A page whose files changed is owed its frames again
 //!   { op: "outsideKept", key, frame, name, width, height } + a kept page frame's file → {} with that frame handed in
 //!                                              as the page's, or `{ miss }` when the file does not decode
 //!   { op: "encodePage", name, width } + straight RGBA → {} + the page frame as a kept file (premultiplied, MOG2)
-//!   { op: "pageBake", at, count }              → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
-//!                                              (at most PAGE_BAKE_MOST), as an export asks for them, named, once each;
+//!   { op: "pageBake", at, count, preview?, scale? } → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
+//!                                              (at most PAGE_BAKE_MOST), named once each in the requested mode (default export);
 //!                                              laid out only, for a host baking `<Html>` elements ahead of the playhead;
 //!                                              `unhashed`: pages whose folders it should hash first (`pageFolders`);
 //!                                              `none: true` when the composition has no `<Html>` element at all
@@ -114,6 +130,24 @@ const fn yes() -> bool {
     true
 }
 
+/// `frame` as a preview's picked quality draws it: at `scale` of its own pixels each way, and `still`, without motion
+/// blur.
+fn draw_at(mut frame: Frame, scale: Option<f64>, still: bool) -> Frame {
+    if still {
+        frame.stop();
+    }
+    if let Some(scale) = scale.filter(|s| *s > 0.0 && *s < 1.0)
+        && frame.width > 0.0
+        && frame.height > 0.0
+    {
+        let part = |n: f64| (n * scale).round().max(1.0);
+        let (w, h) = (part(frame.width), part(frame.height));
+        let matrix = [w / frame.width, 0.0, 0.0, h / frame.height, 0.0, 0.0];
+        frame.lay_in(matrix, (w, h));
+    }
+    frame
+}
+
 fn has_pages(nodes: &[moga_format::format::Node]) -> bool {
     nodes
         .iter()
@@ -125,11 +159,18 @@ const PAGE_BAKE_MOST: u32 = 120;
 
 /// What a baked frame's key covers beyond the frame: raise it when the same frame would draw differently (a change
 /// to the renderer's output), so frames baked before are not shown for it.
-const KEY_VERSION: &str = "moga-baked-frame-1";
+const KEY_VERSION: &str = "moga-baked-frame-2";
 
 /// The key a baked copy of `frame` is kept under (`key`): everything it draws, the engine that draws it and the host's
 /// stamp for the project's files, which a frame names but does not hold (a clip, a picture, a page, a face).
-pub fn frame_key(frame: &Frame, stamp: &str, working: &crate::colour::Working) -> String {
+/// `pages`: each `<Html>` page it shows with its folder's hash, as a page can be anywhere in the project, out of the
+/// stamp's sight.
+pub fn frame_key(
+    frame: &Frame,
+    stamp: &str,
+    working: &crate::colour::Working,
+    pages: &std::collections::BTreeMap<String, u128>,
+) -> String {
     let mut h = xxhash_rust::xxh3::Xxh3Default::new();
     for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
         h.update(part.as_bytes());
@@ -139,6 +180,12 @@ pub fn frame_key(frame: &Frame, stamp: &str, working: &crate::colour::Working) -
     if !working.is_bt709() {
         h.update(format!("{:?}", working.from_bt709).as_bytes());
         h.update(&[0]);
+    }
+    for (src, folder) in pages {
+        h.update(b"page\0");
+        h.update(src.as_bytes());
+        h.update(&[0]);
+        h.update(&folder.to_le_bytes());
     }
     h.update(format!("{frame:?}").as_bytes());
     format!("{:032x}", h.digest128())
@@ -190,6 +237,17 @@ pub enum Request {
     Load {
         entry: String,
         files: HashMap<String, String>,
+        /// the language its words are drawn in, whose `locales/<lang>.json` is among `files`; none as written
+        #[serde(default)]
+        lang: Option<String>,
+        #[serde(default)]
+        tune: bool,
+    },
+    Tune {
+        over: Option<Value>,
+    },
+    Editable {
+        props: Vec<(String, String)>,
     },
     Meta,
     Sounds,
@@ -203,9 +261,20 @@ pub enum Request {
         #[serde(default)]
         preview: bool,
         at: At,
+        /// the preview's picked resolution, as a share of the composition's
+        #[serde(default)]
+        scale: Option<f64>,
+        /// the preview's motion blur is off
+        #[serde(default)]
+        still: bool,
     },
     Pixels {
         at: At,
+        /// as `draw`'s: a frame the preview bakes. An export asks for none
+        #[serde(default)]
+        scale: Option<f64>,
+        #[serde(default)]
+        still: bool,
         #[serde(default)]
         width: Option<u32>,
         /// false: the composition's background left out, transparent there (an exported picture that keeps alpha)
@@ -214,6 +283,9 @@ pub enum Request {
     },
     Planes {
         at: At,
+        /// the film's size when not the composition's (a render's scale), even sides: the frame drawn at it
+        #[serde(default)]
+        size: Option<[u32; 2]>,
     },
     DrawList {
         frame: Frame,
@@ -275,6 +347,12 @@ pub enum Request {
         src: String,
         held: bool,
     },
+    /// A proxy of `src` was made, or with none another proxy was chosen: the clips open now move to it as the preview
+    /// rests.
+    Proxies {
+        #[serde(default)]
+        src: Option<String>,
+    },
     /// What a file was recorded in when its tags do not say: a colour interpretation's id (`colour::camera`, such as
     /// `slog3-sgamut3cine`), `ocio:` and a space of the project's colour configuration, or none to go by its tags
     /// again. `src` as the film names the file.
@@ -320,6 +398,11 @@ pub enum Request {
         at: At,
         #[serde(default)]
         stamp: String,
+        /// as `draw`'s
+        #[serde(default)]
+        scale: Option<f64>,
+        #[serde(default)]
+        still: bool,
     },
     Encode {
         name: String,
@@ -351,7 +434,7 @@ pub enum Request {
     /// The hash of each page's folder, by src, as the host read its files (crate::outside::folder_hash): 32 hex
     /// digits. From then on the pages a frame wants carry the names their frames are kept under.
     PageFolders {
-        folders: std::collections::HashMap<String, String>,
+        folders: std::collections::HashMap<String, Option<String>>,
     },
     /// A page's frame from where it was kept (out/baked/pages/<name>.rgba.z), in the bytes: shown as `outside` shows
     /// one drawn, or `{ miss }` for a file that does not read (the host drops it and draws the page).
@@ -369,10 +452,15 @@ pub enum Request {
         width: usize,
     },
     /// The page frames of `count` frames from `at` on, for a host baking `<Html>` elements whole ahead of the
-    /// playhead: each frame's pages as an export asks for them, named as they are kept, once each.
+    /// playhead: each frame's pages in the requested mode (export by default), named as they are kept, once each.
     PageBake {
         at: At,
         count: u32,
+        #[serde(default)]
+        preview: bool,
+        /// as `draw`'s
+        #[serde(default)]
+        scale: Option<f64>,
     },
 }
 
@@ -385,7 +473,8 @@ pub enum Step {
     Show(Frame),
     /// read back, at the width asked when it is smaller than the frame's
     Read(Frame, Option<u32>),
-    Planes(Frame),
+    /// drawn at the size asked when there is one ([`planes`])
+    Planes(Frame, Option<(u32, u32)>),
 }
 
 /// Everything the engine keeps between requests that is not the GPU: the faces, the composition loaded, solo and hide.
@@ -396,10 +485,15 @@ pub struct Session {
     /// the composition loaded (`load`), or one a host compiled on a thread of its own and set here (the Studio's
     /// native preview, studio/ext/moga-native/src/stage.rs)
     pub comp: Option<Comp>,
+    /// Values replaced in memory since the last load. A source compiled with edits cannot be restored this way.
+    tuned: Option<Vec<format::Tuned>>,
     solo: Vec<String>,
     hidden: Vec<String>,
     /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
     sounds: HashMap<String, Vec<f32>>,
+    /// the spans of the last load's source an editor can set in place (`editable`): asked for by prop rather than
+    /// answered whole with the load, where a composition keyed at every frame has hundreds of thousands
+    editable: Vec<format::Editable>,
 }
 
 /// Pixels handed in, rows packed, as a picture.
@@ -475,6 +569,27 @@ fn pixels(
     ))
 }
 
+/// Sets every element's values of a tune (`over`: by element id and prop) in place in `comp`, or none: None when one
+/// cannot be set that way, with `comp` as it was.
+pub fn tune_in_place(comp: &mut Comp, over: &Value) -> Option<Vec<format::Tuned>> {
+    let mut done = vec![];
+    for (id, props) in over.as_object()? {
+        let values: Option<Vec<(&str, &Value)>> = props
+            .as_object()
+            .map(|p| p.iter().map(|(k, v)| (k.as_str(), v)).collect());
+        match values.and_then(|v| comp.tune(id, &v)) {
+            Some(t) => done.push(t),
+            None => {
+                for t in done.into_iter().rev() {
+                    comp.untune(t);
+                }
+                return None;
+            }
+        }
+    }
+    Some(done)
+}
+
 impl Session {
     /// The fingerprint of what later frames draw ([`crate::changed::Fingerprint`]): the composition loaded, with
     /// what solo and hide leave out. None with no composition.
@@ -495,9 +610,11 @@ impl Session {
             painter,
             handed: Default::default(),
             comp: None,
+            tuned: None,
             solo: vec![],
             hidden: vec![],
             sounds: HashMap::new(),
+            editable: vec![],
         }
     }
 
@@ -540,10 +657,56 @@ impl Session {
                 json!({})
             }
             Request::Faces { css } => json!(crate::fonts::faces_in(&css)),
-            Request::Load { entry, files } => {
-                let mut out = format::compile_files(&entry, &|p| files.get(p).cloned());
+            Request::Load {
+                entry,
+                files,
+                lang,
+                tune,
+            } => {
+                let mut out =
+                    format::compile_in(&entry, lang.as_deref(), &|p| files.get(p).cloned());
                 self.comp = out.comp.take();
-                serde_json::to_value(&out).map_err(|e| e.to_string())?
+                self.tuned = (!tune).then(Vec::new);
+                let editable = std::mem::take(&mut out.editable);
+                if !tune {
+                    self.editable = editable;
+                }
+                let mut answer = serde_json::to_value(&out).map_err(|e| e.to_string())?;
+                if let Some(o) = answer.as_object_mut() {
+                    o.remove("editable");
+                }
+                answer
+            }
+            Request::Tune { over } => {
+                let comp = self.comp.as_mut().ok_or("no source loaded")?;
+                let Some(tuned) = &mut self.tuned else {
+                    return Ok(Step::Done(json!(false)));
+                };
+                for old in tuned.drain(..).rev() {
+                    comp.untune(old);
+                }
+                match over {
+                    None => json!(true),
+                    Some(values) => match tune_in_place(comp, &values) {
+                        Some(next) => {
+                            *tuned = next;
+                            json!(true)
+                        }
+                        None => json!(false),
+                    },
+                }
+            }
+            Request::Editable { props } => {
+                let of = |e: &format::Editable| {
+                    props.iter().any(|(id, prop)| {
+                        e.path
+                            .strip_prefix(id.as_str())
+                            .and_then(|r| r.strip_prefix('/'))
+                            .and_then(|r| r.strip_prefix(prop.as_str()))
+                            .is_some_and(|r| r.is_empty() || r.starts_with("/keys/"))
+                    })
+                };
+                json!(self.editable.iter().filter(|e| of(e)).collect::<Vec<_>>())
             }
             Request::Meta => match &self.comp {
                 Some(c) => json!({
@@ -565,15 +728,27 @@ impl Session {
                 self.hidden = hidden;
                 json!({})
             }
-            Request::Draw { at, .. } => return Ok(Step::Show(self.frame_at(at)?)),
-            Request::Pixels { at, width, ground } => {
-                let mut frame = self.frame_at(at)?;
+            Request::Draw {
+                at, scale, still, ..
+            } => {
+                return Ok(Step::Show(draw_at(self.frame_at(at)?, scale, still)));
+            }
+            Request::Pixels {
+                at,
+                scale,
+                still,
+                width,
+                ground,
+            } => {
+                let mut frame = draw_at(self.frame_at(at)?, scale, still);
                 if !ground {
                     frame.ground = None;
                 }
                 return Ok(Step::Read(frame, width));
             }
-            Request::Planes { at } => return Ok(Step::Planes(self.frame_at(at)?)),
+            Request::Planes { at, size } => {
+                return Ok(Step::Planes(self.frame_at(at)?, size.map(|[w, h]| (w, h))));
+            }
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
             Request::PixelsList { frame } => return Ok(Step::Read(frame, None)),
             Request::Boxes { at, ids } => {
@@ -638,6 +813,10 @@ impl Session {
             }
             Request::PreviewOriginal { src, held } => {
                 self.media().preview_original(&src, held);
+                json!({})
+            }
+            Request::Proxies { src } => {
+                self.media().proxies_changed(src.as_deref());
                 json!({})
             }
             Request::Working { from_bt709 } => {
@@ -740,9 +919,34 @@ impl Session {
                     } })),
                 });
             }
-            Request::Key { at, stamp } => {
-                let frame = self.frame_at(at)?;
-                json!({ "key": frame_key(&frame, &stamp, &self.painter.working) })
+            Request::Key {
+                at,
+                stamp,
+                scale,
+                still,
+            } => {
+                let frame = draw_at(self.frame_at(at)?, scale, still);
+                let mut pages = std::collections::BTreeMap::new();
+                let mut unhashed = std::collections::BTreeSet::new();
+                if has_pages(&self.comp()?.nodes) {
+                    let prims = self.painter.layout_only(&frame);
+                    let handed = self.handed.borrow();
+                    for job in &prims.outside {
+                        match handed.folder_of(&job.src) {
+                            Some(folder) => _ = pages.insert(job.src.clone(), folder),
+                            None => _ = unhashed.insert(job.src.clone()),
+                        }
+                    }
+                }
+                if !unhashed.is_empty() {
+                    return Ok(Step::Done(json!({ "unhashed": unhashed })));
+                }
+                let key = frame_key(&frame, &stamp, &self.painter.working, &pages);
+                let pages: std::collections::BTreeMap<_, _> = pages
+                    .into_iter()
+                    .map(|(src, f)| (src, format!("{f:032x}")))
+                    .collect();
+                json!({ "key": key, "pages": pages })
             }
             Request::Encode { name, width } => {
                 let px = bytes.ok_or("a frame to encode comes with its pixels")?;
@@ -809,8 +1013,13 @@ impl Session {
             Request::PageFolders { folders } => {
                 let mut handed = self.handed.borrow_mut();
                 for (src, hex) in folders {
-                    let hash = u128::from_str_radix(&hex, 16)
-                        .map_err(|_| format!("pageFolders {src}: {hex} is not 32 hex digits"))?;
+                    let hash = hex
+                        .map(|hex| {
+                            u128::from_str_radix(&hex, 16).map_err(|_| {
+                                format!("pageFolders {src}: {hex} is not 32 hex digits")
+                            })
+                        })
+                        .transpose()?;
                     handed.folder(&src, hash);
                 }
                 json!({})
@@ -847,7 +1056,12 @@ impl Session {
                     crate::baked::encode(&name, &px, width),
                 ));
             }
-            Request::PageBake { at, count } => {
+            Request::PageBake {
+                at,
+                count,
+                preview,
+                scale,
+            } => {
                 // a composition with no `<Html>` element has no page frames anywhere: the host stops at once, and no
                 // frame is laid out for nothing
                 let comp = self.comp()?;
@@ -865,6 +1079,8 @@ impl Session {
                         frame: at.frame + i,
                         rate: at.rate,
                     })?;
+                    // which pages it lays out is the same with motion blur and without
+                    let frame = draw_at(frame, scale, false);
                     // only what the frame lays out: nothing is drawn, no page is asked for, and the clips of the
                     // frame the preview shows stay as they are
                     let prims = self.painter.layout_only(&frame);
@@ -874,7 +1090,7 @@ impl Session {
                             unhashed.insert(job.src.clone());
                         }
                     }
-                    for w in handed.to_bake(&prims.outside) {
+                    for w in handed.to_bake(&prims.outside, !preview) {
                         if names.insert(w.names[0].clone()) {
                             pages.push(w);
                         }
@@ -963,9 +1179,7 @@ impl Session {
         }
         let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
         let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
-        Ok(comp.with_lay(&mut self.painter, |measure| {
-            comp.frame_shown(t, &solo, &hidden, Some(measure))
-        }))
+        Ok(comp.frame_shown_lay(t, &solo, &hidden, &mut self.painter))
     }
 }
 
@@ -979,6 +1193,7 @@ pub async fn read(
     frame: &Frame,
     width: Option<u32>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
+    painter.draws_with(gpu);
     let (prims, _) = painter.paint(frame);
     prims.whole()?;
     let (w, h) = (prims.width, prims.height);
@@ -987,6 +1202,9 @@ pub async fn read(
         &prims,
         &target.create_view(&wgpu::TextureViewDescriptor::default()),
     );
+    if let Some(why) = gpu.refused_frame() {
+        return Err(why.to_owned());
+    }
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -1000,20 +1218,22 @@ pub async fn read(
     };
     let copy = Copy::new(&gpu.device, &mut enc, &[(&read, 4)]);
     gpu.queue.submit([enc.finish()]);
-    Ok((w, h, copy.take(&gpu.device).await?))
+    Ok((w, h, copy.take(&gpu.device, &gpu.queue).await?))
 }
 
 /// Draws `frame` as [`read`] does and converts it into the planes an export encodes ([`crate::encode::Convert`], made
 /// the first time into `convert`, in the renderer's colour space): NV12, Y then CbCr, rows packed. Its size is the
-/// frame's, made even.
+/// frame's, or `size` when given: the frame drawn at it ([`Painter::paint_at`]), not drawn whole and resized.
 pub async fn planes(
     painter: &mut Painter,
     gpu: &mut Renderer,
     convert: &mut Option<crate::encode::Convert>,
     frame: &Frame,
+    size: Option<(u32, u32)>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
     use crate::encode::{Convert, Layout, Planes};
-    let (prims, _) = painter.paint(frame);
+    painter.draws_with(gpu);
+    let (prims, _) = painter.paint_at(frame, size);
     prims.whole()?;
     let (w, h) = (prims.width, prims.height);
     if !w.is_multiple_of(2) || !h.is_multiple_of(2) {
@@ -1022,6 +1242,9 @@ pub async fn planes(
         ));
     }
     let working = gpu.draw_working(&prims);
+    if let Some(why) = gpu.refused_frame() {
+        return Err(why.to_owned());
+    }
     // made again when the project's working space changed since (its matrix is in the conversion)
     if convert
         .as_ref()
@@ -1068,7 +1291,7 @@ pub async fn planes(
     );
     let copy = Copy::new(&gpu.device, &mut enc, &[(&y, 1), (&uv, 2)]);
     gpu.queue.submit([enc.finish()]);
-    Ok((w, h, copy.take(&gpu.device).await?))
+    Ok((w, h, copy.take(&gpu.device, &gpu.queue).await?))
 }
 
 /// Textures copied into one buffer to read back, each at rows padded to 256 bytes as wgpu copies them.
@@ -1121,7 +1344,11 @@ impl Copy {
     }
 
     /// The copies, once submitted, mapped and packed one after another, rows without padding.
-    pub(crate) async fn take(self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
+    pub(crate) async fn take(
+        self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Vec<u8>, String> {
         let (tx, rx) = futures_channel::oneshot::channel();
         self.buffer
             .slice(..)
@@ -1129,11 +1356,9 @@ impl Copy {
                 let _ = tx.send(r);
             });
         #[cfg(not(target_arch = "wasm32"))]
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| format!("poll: {e}"))?;
+        crate::gpu::wait(device, queue, wgpu::PollType::wait_indefinitely())?;
         #[cfg(target_arch = "wasm32")]
-        let _ = device;
+        let _ = (device, queue);
         rx.await
             .map_err(|_| "read back dropped".to_string())?
             .map_err(|e| format!("map: {e}"))?;
@@ -1175,6 +1400,180 @@ mod tests {
     <Rect id="box" x={10} y={10} w={100} h={50} fill="#ff0000" />
   </Composition>
 );"##;
+
+    #[test]
+    fn preview_tunes_replace_one_another_and_end_at_the_next_load() {
+        let mut s = Session::new(false);
+        let load = |s: &mut Session, src: &str| {
+            done(ask(
+                s,
+                json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": src } }),
+            ));
+        };
+        let tune =
+            |s: &mut Session, over: Value| done(ask(s, json!({ "op": "tune", "over": over })));
+        let corner = |s: &mut Session| {
+            let at = json!({"frame": 0, "rate": {"num": 30, "den": 1}});
+            let b = done(ask(s, json!({"op": "boxes", "at": at, "ids": ["box"]})));
+            b[0]["quad"][0].clone()
+        };
+        load(&mut s, FILM);
+        let original = corner(&mut s);
+        assert_eq!(tune(&mut s, json!({"box": {"x": 110, "rotate": 45}})), true);
+        assert_ne!(corner(&mut s), original);
+        assert_eq!(tune(&mut s, json!({"box": {"x": 110}})), true);
+        let moved = corner(&mut s);
+        assert_eq!(
+            moved[0].as_f64().unwrap() - original[0].as_f64().unwrap(),
+            100.0
+        );
+        assert_eq!(moved[1], original[1]);
+        assert_eq!(
+            tune(&mut s, json!({"box": {"x": 80}, "missing": {"x": 20}})),
+            false
+        );
+        assert_eq!(corner(&mut s), original);
+        assert_eq!(tune(&mut s, json!({"box": {"scaleY": 2}})), true);
+        assert_eq!(tune(&mut s, Value::Null), true);
+        assert_eq!(corner(&mut s), original);
+        assert_eq!(tune(&mut s, json!({"box": {"x": 90}})), true);
+        load(&mut s, &FILM.replace("x={10}", "x={110}"));
+        assert_eq!(tune(&mut s, Value::Null), true);
+        assert_eq!(corner(&mut s), moved);
+    }
+
+    #[test]
+    fn a_load_keeps_its_editable_spans_for_the_props_asked() {
+        let mut s = Session::new(false);
+        let src = FILM.replace("x={10}", "x={[{ at: 0, value: 10 }, { at: 1, value: 40 }]}");
+        let out = done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": src } }),
+        ));
+        assert!(
+            out.get("editable").is_none(),
+            "the spans are asked for, not answered with the load"
+        );
+        let spans = |s: &mut Session, props: Value| {
+            done(ask(s, json!({ "op": "editable", "props": props })))
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    let (a, b) = (
+                        e["start"].as_u64().unwrap() as usize,
+                        e["end"].as_u64().unwrap() as usize,
+                    );
+                    format!("{}={}", e["path"].as_str().unwrap(), &src[a..b])
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(spans(&mut s, json!([["box", "y"]])), ["box/y=10"]);
+        assert_eq!(
+            spans(&mut s, json!([["box", "x"]])),
+            [
+                "box/x/keys/0/at=0",
+                "box/x/keys/0/value=10",
+                "box/x/keys/1/at=1",
+                "box/x/keys/1/value=40"
+            ]
+        );
+        // an element's id and a prop's name are matched whole
+        assert!(
+            spans(&mut s, json!([["bo", "y"], ["box", "h"]]))
+                .iter()
+                .all(|p| p.starts_with("box/h="))
+        );
+        // a tune of that source (values set in place) keeps the load's spans; another load brings its own
+        let tuned = src.replace("y={10}", "y={1000}");
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": tuned }, "tune": true }),
+        ));
+        assert_eq!(spans(&mut s, json!([["box", "y"]])), ["box/y=10"]);
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": FILM } }),
+        ));
+        assert!(
+            spans(&mut s, json!([["box", "x"]]))
+                .iter()
+                .all(|p| !p.contains("keys"))
+        );
+    }
+
+    /// A preview's frame at a lower resolution has its share of the pixels and a name of its own; one asked for with no
+    /// scale, as an export does, is the composition's size.
+    #[test]
+    fn a_frame_drawn_at_a_scale_is_smaller_and_named_apart() {
+        let mut s = Session::new(false);
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": FILM } }),
+        ));
+        let at = json!({ "frame": 0, "rate": { "num": 30, "den": 1 } });
+        let mut size =
+            |scale: Value| match ask(&mut s, json!({ "op": "draw", "at": at, "scale": scale })) {
+                Ok(Step::Show(frame)) => (frame.width, frame.height),
+                _ => panic!("a frame"),
+            };
+        let full = size(json!(null));
+        assert_eq!(size(json!(0.5)), (full.0 / 2.0, full.1 / 2.0));
+        assert_eq!(size(json!(1)), full);
+        let mut key = |scale: Value| {
+            done(ask(
+                &mut s,
+                json!({ "op": "key", "at": at, "stamp": "", "scale": scale }),
+            ))["key"]
+                .clone()
+        };
+        let full = key(json!(null));
+        assert!(full.is_string());
+        assert_ne!(key(json!(0.5)), full);
+        assert_ne!(key(json!(0.5)), key(json!(0.25)));
+    }
+
+    /// Without motion blur a frame has a name of its own while something in it moves, and the same one where nothing does.
+    #[test]
+    fn a_still_frame_leaves_the_streaks_out() {
+        let film = r##"export default (
+  <Composition id="film" width={64} height={36} fps={30} duration={2}>
+    <Rect id="r" x={(t) => 60 * Math.min(t, 1)} y={18} w={10} h={10} fill="#fff" motionBlur={360} />
+  </Composition>
+);"##;
+        let mut s = Session::new(false);
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": film } }),
+        ));
+        let at = |frame: u32| json!({ "frame": frame, "rate": { "num": 30, "den": 1 } });
+        let mut streaks = |frame: u32, still: bool| match ask(
+            &mut s,
+            json!({ "op": "draw", "at": at(frame), "still": still }),
+        ) {
+            Ok(Step::Show(f)) => (f.flat_items().iter())
+                .filter(|i| {
+                    matches!(
+                        i,
+                        moga_format::scene::Item::Push {
+                            streak: Some(_),
+                            ..
+                        }
+                    )
+                })
+                .count(),
+            _ => panic!("a frame"),
+        };
+        assert_eq!((streaks(10, false), streaks(10, true)), (1, 0));
+        let mut key = |frame: u32, still: bool| {
+            done(ask(
+                &mut s,
+                json!({ "op": "key", "at": at(frame), "stamp": "", "still": still }),
+            ))["key"]
+                .clone()
+        };
+        assert_ne!(key(10, true), key(10, false));
+    }
 
     #[test]
     fn pixels_leave_the_ground_out_when_asked() {

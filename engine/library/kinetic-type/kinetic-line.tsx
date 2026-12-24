@@ -8,10 +8,12 @@
 // Each expression repeats the line's timeline (each unit's stagger and how long it takes to land, by effect; the hold
 // for its reading time). Texts carry it: the one with a mask under each unit shows for rise, and flip's own turns each unit
 // up on its baseline (unitRotateX about 85% of its height). `accent` is a mark with no line: that run in primary.
+// prettier-ignore
+export const meta = {"preview":{"duration":3.2}};
 export const params = {
-  text: { type: 'string', default: 'Make it move', group: 'Text' },
+  text: { type: 'string', default: 'Make it move', group: 'Text', translate: true },
   effect: { type: 'string', default: 'pop', group: 'Look' },
-  accent: { type: 'string', default: '', group: 'Text' },
+  accent: { type: 'string', default: '', group: 'Text', translate: true },
   size: { type: 'number', default: 0, min: 0, max: 320, group: 'Look' },
   align: { type: 'string', default: 'center', group: 'Look' },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },

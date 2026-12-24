@@ -9,7 +9,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { isTrackComposition, newTrackFor, trackIssues, onLockedTrack, trackLocked } from '../../core/tracks.ts';
 import { playsOf, sourceOf, type TimedElement, type TimelineRow } from '../../core/timeline-edit-rpc.ts';
-import { animMarks, keyCount } from './anim-keys.ts';
+import { keyCount } from './anim-keys.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
 
@@ -173,7 +173,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         const shows = el.props?.composition;
         return {
           element: el.id,
-          ...(tracks && el.anim?.length ? { keys: keyCount(el, fr) ?? undefined, marks: animMarks(el, fr, fps) } : {}),
+          ...(tracks && el.anim?.length ? { keys: keyCount(el, fr) ?? undefined } : {}),
           ...(el.name ? { name: el.name } : {}),
           type: el.type ?? (el.use ? 'asset' : 'shape'),
           ...(el.label ? { label: el.label } : {}),
@@ -466,7 +466,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('delete_elements', {
     fr: 'FR1',
     description:
-      "Delete elements as the timeline's Delete does, in one change (one undo brings them all back). ripple (Shift+Delete, track compositions only): what comes after each on every track that syncs (and its own) moves earlier by its length, closing the gap. Refused on a locked track or element (or, with ripple, when it would move a locked one or run an element into another), and for a part of a sequence. base: the version it was worked out on. Answers the elements deleted (and with ripple the ones it moved).",
+      "Delete elements as the timeline's Delete does, in one change (one undo brings them all back). ripple (Shift+Delete, track compositions only): what comes after each on every track that syncs (and its own) moves earlier by its length, closing the gap. Refused on a locked track or element (or, with ripple, when it would move a locked one or run an element into another), and for a part of a sequence. base: the version it was worked out on. With cut, only top-level layers can be deleted and fromVersion keeps the source for paste_elements. Answers the elements deleted (and with ripple the ones it moved).",
     mutates: true,
     run(ctx, i) {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
@@ -475,6 +475,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
       const length = raw.meta?.duration !== undefined ? fr(raw.meta.duration) : c.frames;
       const tracks = isTrackComposition(raw);
+      if (i.cut && tracks) throw new Error('cut is for layer compositions');
       if (i.ripple && !tracks) throw new Error('ripple is for track compositions: in a layer composition each element keeps its own time');
       const trackOf = new Map((raw.tracks ?? []).map((t) => [t.id, t]));
       const placed = placeAll(raw, fps, bpm, length);
@@ -485,6 +486,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         if (t.inSequence) throw new Error(`"${id}" is a part of a sequence: remove it from the sequence (edit_elements)`);
         if (lockedTrack(t.el)) throw onLockedTrack(raw.tracks ?? [], id, t.el.track!);
         if (t.el.locked) throw coded('element/locked', { id }, `"${id}" is locked: unlock it first (set_layers locked false)`);
+        if (i.cut && t.list !== raw.elements) throw new Error(`"${id}" is inside a group: copy the group`);
         if (i.ripple && t.list !== (raw.elements ?? [])) throw new Error(`"${id}" is inside a group: a ripple delete takes elements on a track`);
       }
       // with ripple, what moves: every element on the tracks that sync (and its own) starting at or after a deleted one's end
@@ -526,13 +528,17 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           if (overlap) throw new Error(`${overlap.message}: the ripple would run them into each other`);
         }
       });
-      return { elements: ids, ...(moved.size ? { moved: [...moved.values()] } : {}) };
+      return {
+        elements: ids,
+        ...(i.cut ? { fromVersion: history.head(ctx.project)?.id ?? 'start' } : {}),
+        ...(moved.size ? { moved: [...moved.values()] } : {}),
+      };
     },
   }),
   rpcOperation('split_element', {
     fr: 'FR1',
     description:
-      "Split an element in two at a composition time (at, strictly inside it), as B does on the timeline: the element ends there and a copy of it (id <id>-2, or the next free number) starts there, on the same track (track composition) or as the row right above it (layer composition), showing on from where the first stopped (a video's, sound's or nested composition's in moves on by as much). Every keyframed value gets a keyframe at the cut on both sides, holding the value there, and the motion each side keeps is what played, so no frame changes. Refused at or outside its edges, on a locked track or element, inside a sequence, or on a composition nested inline. base: the version it was worked out on. Answers both elements' windows and the new id (added).",
+      "Split an element in two at a composition time (at, strictly inside it), as B does on the timeline: the element ends there and a copy of it (id <id>-2, or the next free number) starts there, on the same track (track composition) or as the row right above it (layer composition), showing on from where the first stopped (a video's, sound's or nested composition's in moves on by as much). Layer splits divide linear and speed curves at the playhead and rebase the second part’s keyframes. Curves that need the original endpoints keep them beyond the visible edges so their motion continues. Refused at or outside its edges, on a locked track or element, inside a sequence, or on a composition nested inline. base: the version it was worked out on. Answers both elements' windows and the new id (added).",
     mutates: true,
     run(ctx, i) {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
@@ -563,6 +569,9 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       const cuts = params.flatMap((p) => {
         const stops = ('stops' in p ? (p.stops as Stop[]) : undefined) ?? [];
         if (!p.keyable || !stops.length) return [];
+        // Restarting a spring or a named curve on either side changes the motion. Keep its source segment on
+        // its original clock, as a head trim does (the right side rebases every untouched segment below).
+        if (stops.slice(1).some((s) => s.ease !== 'linear' && !Array.isArray(s.ease))) return [];
         const both = splitStop(stops, relS, fps, mix, at[p.prop] ?? p.value);
         const f = (s: Stop) => Math.round(s.t * fps);
         return [
@@ -659,7 +668,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('move_keyframes', {
     fr: 'FR1',
     description:
-      "Move keyframes as picked on the timeline: each named by its element, value (element_params' name) and moment t (seconds from the element's start), all by the same number of frames (by, signed); copy: true copies them there instead, leaving them where they were too. Several values and elements in one change. Refused onto a keyframe of the same value that does not move (copying: onto any), earlier to before the element's start, or on a locked element. base: the version it was worked out on.",
+      "Move keyframes as picked on the timeline: each named by its element, value (element_params' name) and moment t (seconds from the element's start), all by the same number of frames (by, signed); copy: true copies them there instead, leaving them where they were too. Several values and elements in one change. A keyframe may go before the element's start or after its end, as in After Effects: it still shapes the value the element shows. Refused onto a keyframe of the same value that does not move (copying: onto any), or on a locked element. base: the version it was worked out on.",
     mutates: true,
     run: (ctx, i) =>
       keyframesEdit(ctx, i.composition, i.keys, i.base, (stops, ts, fps, where) => {
@@ -668,8 +677,8 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         const stay = i.copy ? stops : stops.filter((s) => !moving.has(f(s.t)));
         const moved = stops.filter((s) => moving.has(f(s.t))).map((s) => ({ ...s, t: (f(s.t) + i.by) / fps }));
         for (const m of moved) {
-          if (m.t < 0 && i.by < 0) throw new Error(`${where}: a keyframe would move before the element's start`);
-          if (stay.some((s) => f(s.t) === f(m.t))) throw new Error(`${where}: a keyframe would land on another at ${m.t.toFixed(3)} s`);
+          if (stay.some((s) => f(s.t) === f(m.t)))
+            throw coded('key/collision', { attr: where }, `${where}: a keyframe would land on another at ${m.t.toFixed(3)} s`);
         }
         return [...stay, ...moved].sort((a, b) => a.t - b.t);
       }),
@@ -677,7 +686,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('paste_keyframes', {
     fr: 'FR1',
     description:
-      "Paste keyframes copied on the timeline: each named by its element, value (element_params' name), the moment t it was copied from (seconds on the composition's clock), its value v and ease as element_params gives a stop. The earliest goes at at (seconds on the composition's clock, the playhead), the rest as far after as they were; onto elements when given (each taking every value copied), else each onto the element it came from. A keyframe already on that frame of the value is replaced. One change. Refused before an element's start, onto an element without that value, with a value the value cannot take, or on a locked element. base: the version it was worked out on.",
+      "Paste keyframes copied on the timeline: each named by its element, value (element_params' name), the moment t it was copied from (seconds on the composition's clock), its value v and ease as element_params gives a stop. The earliest goes at at (seconds on the composition's clock, the playhead), the rest as far after as they were; onto elements when given (each taking every value copied), else each onto the element it came from. A keyframe already on that frame of the value is replaced; one may land before an element's start or after its end. One change. Refused onto an element without that value, with a value the value cannot take, or on a locked element. base: the version it was worked out on.",
     mutates: true,
     run: (ctx, i) => {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
@@ -699,9 +708,10 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         (stops, _ts, fps, where, ks, p) => {
           const f = (t: number) => Math.round(t * fps);
           const pasted = ks.map((k) => {
-            if (f(k.t) < 0) throw new Error(`${where}: a keyframe would go before the element's start`);
-            if (p.type === 'number' && !(typeof k.v === 'number' && Number.isFinite(k.v))) throw new Error(`${where} takes a finite number`);
-            if (p.type === 'choice' && !p.options?.includes(String(k.v))) throw new Error(`${where} is one of ${p.options?.join(', ')}`);
+            if (p.type === 'number' && !(typeof k.v === 'number' && Number.isFinite(k.v)))
+              throw coded('param/invalid_value', { name: p.name }, `${where} takes a finite number`);
+            if (p.type === 'choice' && !p.options?.includes(String(k.v)))
+              throw coded('param/invalid_value', { name: p.name }, `${where} is one of ${p.options?.join(', ')}`);
             return { t: f(k.t) / fps, v: k.v, ...(k.ease !== undefined ? { ease: k.ease } : {}) };
           });
           const at = new Set(pasted.map((s) => f(s.t)));
@@ -766,12 +776,13 @@ function keyframesEdit<K extends { element: string; value: string; t: number }>(
       id,
       changes: [...values].map(([name, ks]) => {
         const p = params.find((x) => x.name === name);
-        if (!p?.keyable) throw new Error(`"${id}" has no keyframed value "${name}"`);
+        if (!p?.keyable) throw coded('key/not_keyable', { attr: name }, `"${id}" has no keyframed value "${name}"`);
         const stops = ('stops' in p ? (p.stops as Stop[]) : []) ?? [];
         const ts = ks.map((k) => k.t);
         if (there)
           for (const t of ts)
-            if (!stops.some((s) => Math.round(s.t * fps) === Math.round(t * fps))) throw new Error(`"${id}" ${name} has no keyframe at ${t} s`);
+            if (!stops.some((s) => Math.round(s.t * fps) === Math.round(t * fps)))
+              throw coded('key/missing', { attr: name }, `"${id}" ${name} has no keyframe at ${t} s`);
         return { prop: p.prop, stops: next(stops, ts, fps, `"${id}" ${name}`, ks, p) };
       }),
     };

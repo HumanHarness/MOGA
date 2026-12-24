@@ -1,10 +1,10 @@
 // The preview's stage page in its web view. Gone (a text, a picture or a compare shown instead, or started again), it
 // is released: nothing waits on a page that is no longer there (the covers' hold, the watchdog in preview-stage.ts).
 import { cleanup, WebView, type WebViewRef } from 'nsh';
-import { base } from '../api';
+import { base, SERVED } from '../api';
 import { bind, here } from '../scope';
-import { attachStage, onMessage, releaseStage, stageHtml, stageSrc } from './preview-stage';
-import { nativeStageShown, stagePage } from './stage-page';
+import { attachStage, onMessage, releaseStage, stageSrc } from './preview-stage';
+import { nativeStageShown, stagePage, stageHtml } from './stage-page';
 import { EngineView } from './native-stage';
 import { stageViewpoint } from './viewpoint';
 
@@ -30,9 +30,9 @@ function WebStageView() {
       })}
       src={stageSrc() || undefined}
       html={stageSrc() ? undefined : stageHtml()}
-      baseUrl={`${base()}/runtime/${stagePage()}.html`}
+      baseUrl={`${base()}/runtime/${stagePage()}.html${SERVED ? '?served=1' : ''}`}
       scrollable={false}
-      onMessage={bind((e) => onMessage(e.data))}
+      onMessage={bind((e) => onMessage(e.data, mine))}
       class="absolute inset-0"
       testID="stage"
     />

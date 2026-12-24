@@ -97,26 +97,60 @@ export const choices: Record<string, string[]> = {
   cstTarget: CST_SPACES,
   align: ['left', 'center', 'right'],
   fit: ['cover', 'contain', 'fill', 'none', 'scale-down'],
-  blend: ['normal', 'multiply', 'screen', 'add'],
+  // engine/format BLENDS, in its order (test/tsx-inputs-choices.test.ts holds them together)
+  blend: [
+    'normal',
+    'multiply',
+    'screen',
+    'add',
+    'overlay',
+    'softLight',
+    'difference',
+    'exclusion',
+    'darken',
+    'lighten',
+    'colorDodge',
+    'colorBurn',
+    'hardLight',
+    'subtract',
+    'divide',
+    'hue',
+    'saturation',
+    'color',
+    'luminosity',
+  ],
   // a clip at another speed: its pitch kept (time stretched) or moved with its speed (docs/decisions/media.md#speed)
   pitch: ['keep', 'shift'],
 };
 /** Choices written once, never keyed: a sound's pitch is the same all along it (engine/format `PITCHES`). */
 const unkeyed: Record<string, string[]> = { Video: ['pitch'], Audio: ['pitch'] };
 export const keyable = (tag: string, attr: string) => !unkeyed[tag]?.includes(attr);
+export { isLifeCurve } from './keyframe-domain.ts';
 const fixed: Record<string, string[]> = {
   Camera: ['shutter', 'orient'],
   Audio: ['offset', 'fadeIn', 'fadeOut'],
   Shader: ['resolution'],
   // a clip's and a group's speed are keyed (their source time is its integral: docs/decisions/media.md#speed)
-  Video: ['offset'],
-  Text: ['weight', 'stagger', 'lineHeight', 'unitOriginY'],
+  Video: ['offset', 'fadeIn', 'fadeOut'],
+  Html: ['offset'],
+  Track: ['volume'],
+  Text: ['weight', 'stagger', 'staggerSeed', 'lineHeight', 'unitOriginY'],
   Group: ['offset'],
-  Layer: ['offset', 'speed'],
+  Layer: ['offset'],
   Emitter: ['seed'],
+  Repeat: ['stagger'],
 };
-const colorNames = ['color', 'fill', 'stroke', 'markColor', 'markText'];
+const colorNames = ['color', 'fill', 'stroke', 'gradientMap', 'markColor', 'markText'];
 export const isDiscrete = (type: string) => type === 'text' || type === 'boolean' || type === 'choice';
+/** A lens as px: a number, or "50mm" on a 36 mm film across the composition's width. */
+export function lensPx(src: string | undefined, width: number): number | null {
+  if (src === undefined) return 0;
+  const v = valueOf(src);
+  if (v.kind === 'number') return v.n;
+  const mm = v.kind === 'text' ? /^\s*([\d.]+)\s*mm\s*$/.exec(v.text) : null;
+  return mm ? +((width * Number(mm[1])) / 36).toFixed(4) : null;
+}
+
 export function trackKind(tree: TsxTree, el: TsxEl, attr: string, src: string) {
   const d = tree.definitions?.[el.tag]?.inputs?.[attr];
   const v = valueOf(src);
@@ -126,17 +160,19 @@ export function trackKind(tree: TsxTree, el: TsxEl, attr: string, src: string) {
   if (d) return d.type === 'list' || d.type === 'layout' ? undefined : d.type === 'string' ? 'text' : d.type;
   if (
     el.tag === 'Composition' ||
-    ['id', 'threeD', 'fixed', 'motionBlur', 'motionBlurOff', 'start', 'end', 'duration', 'fps'].includes(attr) ||
+    ['id', 'threeD', 'fixed', 'motionBlur', 'motionBlurOff', 'miterLimit', 'duration', 'fps'].includes(attr) ||
+    (el.tag !== 'Trim' && (attr === 'start' || attr === 'end')) ||
     fixed[el.tag]?.includes(attr)
   )
     return;
   if ((el.tag === 'Video' || el.tag === 'Image') && (attr === 'logEnabled' || attr === 'cstEnabled')) return 'boolean';
+  if (el.tag === 'Camera' && attr === 'lens' && lensPx(src, 36) !== null) return 'number';
   if (el.tag === 'Text' && attr === 'text') return 'text';
   if (el.tag === 'Path' && attr === 'd') return 'text';
   if (
     (el.tag === 'Text' && attr === 'align') ||
     (['Video', 'Image'].includes(el.tag) && ['fit', 'logPreset', 'cstSource', 'cstTarget'].includes(attr)) ||
-    (['Group', 'Layer'].includes(el.tag) && attr === 'blend') ||
+    attr === 'blend' ||
     (['Video', 'Audio'].includes(el.tag) && attr === 'pitch')
   )
     return 'choice';
