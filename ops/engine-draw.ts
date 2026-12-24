@@ -25,7 +25,6 @@ import type { Target } from './project.ts';
 import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
 import { componentPixels } from './engine-page.ts';
 import { sessionStills } from './engine-session.ts';
-import type { Progress } from './render-jobs.ts';
 import { drawnLang, tsxTarget } from './tsx-target.ts';
 import { sourceFiles } from './engine-preview.ts';
 
