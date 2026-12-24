@@ -12,7 +12,8 @@ export const PROJECT = 'https://project.invalid/';
 /** The shim's marker: a strip this many CSS pixels tall under the page, which the page's viewport is taller by. */
 export const MARKER = 4;
 export const FAILED = 0xffff,
-  LATE = 0xfffe;
+  LATE = 0xfffe,
+  LOST = 0xfffd;
 /** The marker's cells, read back from a paint this wide at least. */
 const CELLS = 64;
 /** Paints asked for one frame before a marker that does not match means the page is not painted at all. */
@@ -41,11 +42,13 @@ export type PageJob = {
   width: number;
   height: number;
 };
-/** What a page says: a picture, why there is none, that it must be opened again to go back, or a file it needs. */
+/** What a page says: a picture, why there is none, that it must be opened again to go back or because it lost its WebGL
+ * context, or a file it needs. */
 export type PageSays =
   | { id: number; frame: number; width: number; height: number; bitmap: ImageBitmap; live?: string | null }
   | { id: number; error: string }
   | { id: number; again: true }
+  | { id: number; lost: true }
   | { ask: string };
 
 const LOADS =
@@ -77,7 +80,7 @@ export function framed(page: string): string {
 
 /** The document a page starts from: it waits for the page's parts, then becomes the page. */
 export function pageDocument(): string {
-  const k = JSON.stringify({ PROJECT, MARKER, FAILED, LATE, CELLS, PAINTS, BODY });
+  const k = JSON.stringify({ PROJECT, MARKER, FAILED, LATE, LOST, CELLS, PAINTS, BODY });
   return (
     `<!doctype html><meta http-equiv="Content-Security-Policy" content="${inAttribute(POLICY)}">` + `<script>(${inScript(realm.toString())})(${k})</script>`
   );
@@ -88,8 +91,8 @@ const BODY = '__mogaBody';
 export const bodyScript = `<script>${BODY}();document.currentScript.remove()</script>`;
 export const headScript = (shim: string, base: string) => `<base href="${inAttribute(base)}"><script>${inScript(shim)}</script>`;
 
-type Shim = { goto(n: number, fps: number, state: unknown): void; shown(): number; frame(): number; live(): string | null };
-type Kit = { PROJECT: string; MARKER: number; FAILED: number; LATE: number; CELLS: number; PAINTS: number; BODY: string };
+type Shim = { goto(n: number, fps: number, state: unknown): void; shown(): number; frame(): number; live(): string | null; whole(): boolean };
+type Kit = { PROJECT: string; MARKER: number; FAILED: number; LATE: number; LOST: number; CELLS: number; PAINTS: number; BODY: string };
 
 function realm(k: Kit) {
   const w = window as unknown as Record<string, any> & Window;
@@ -568,6 +571,7 @@ function realm(k: Kit) {
         if (gone()) return;
         const shown = clock.shown();
         if (shown === m.frame + 1 && clock.frame() === m.frame && !pending) break;
+        if (shown === k.LOST) return port.postMessage({ id: m.id, lost: true });
         if (shown === k.FAILED) throw new Error(d.documentElement.dataset.mogaComponentError || said || `frame ${m.frame}: its seek or moga.onFrame failed`);
         if (shown === k.LATE) throw new Error(`frame ${m.frame}: moga.onFrame or a video did not settle`);
         await next();
@@ -575,6 +579,12 @@ function realm(k: Kit) {
       asRoot();
       inPlace();
       const bitmap = await paint(m);
+      // asked after the picture: a context can go just before it, and the page is told later
+      if (!clock.whole()) {
+        bitmap.close();
+        if (!gone()) port.postMessage({ id: m.id, lost: true });
+        return;
+      }
       if (problems.length) {
         bitmap.close();
         throw new Error(problems.join('; '));

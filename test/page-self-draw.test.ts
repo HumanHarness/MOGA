@@ -149,6 +149,37 @@ test('a page is drawn with its layout, images, styles, animations, modules and W
   assert.deepEqual(await colours('three.html', [3, 45, 3], [[5, 5]]), [['1001'], ['0011'], ['1001']]);
 });
 
+test('a page whose WebGL context is taken away draws that frame anew, and one that loses it each time says so', async (t) => {
+  // green, losing its context just after it drew frame 2: the browser keeps 16, and takes the oldest away for another
+  const page_ = (head: string, loses: boolean) => `${head}<style>html,body,canvas{margin:0;display:block;width:100%;height:100%}</style>
+    <canvas width=160 height=94></canvas><script>
+      const c = document.querySelector('canvas'), g = c.getContext('webgl', { preserveDrawingBuffer: true }), more = [];
+      moga.onFrame(() => {
+        g.clearColor(0, 1, 0, 1); g.clear(g.COLOR_BUFFER_BIT); moga.present?.(c);
+        while (${loses} && moga.frame === 2 && more.length < 16) more.push(document.createElement('canvas').getContext('webgl'));
+      });
+    </script>`;
+  let read = 0;
+  const files = {};
+  for (const [name, head] of [
+    ['page', '<!doctype html>'],
+    ['declared', '<!doctype html><meta name="moga-capture" content="canvas-v1">'],
+  ] as const) {
+    Object.defineProperty(files, `${name}-once.html`, { get: () => page_(head, read++ === 0) });
+    Object.defineProperty(files, `${name}-always.html`, { value: page_(head, true) });
+  }
+  const { page, can } = await open(t, files);
+  if (!can) return t.skip('this browser draws no page');
+  const lost = 'the page lost its WebGL context, and again once it was opened again (a page keeps 16 at most)';
+  const got = async (src: string, frames: number[]) => (await draw(page, src, frames)).map((r) => r.at?.[0] ?? r.error);
+  for (const name of ['page', 'declared']) {
+    read = 0;
+    assert.deepEqual(await got(`${name}-once.html`, [1, 2, 3]), ['0101', '0101', '0101'], name);
+    assert.equal(read, 2, `${name}: opened again once`);
+    assert.deepEqual(await got(`${name}-always.html`, [1, 2, 2, 3]), ['0101', lost, lost, '0101'], name);
+  }
+});
+
 test('a page that starts slowly is kept until it draws, and one that cannot load says so at every frame', async (t) => {
   const { page, s, can } = await open(t, {
     'slow.html': `<!doctype html><style>body{margin:0;background:red}</style><script>window.moga?.onFrame(async () => { if (!window.up) { await new Promise((r) => { const c = new MessageChannel(); const end = performance.timeOrigin; let n = 0; c.port1.onmessage = () => ++n < 40000 ? c.port2.postMessage(0) : r(); c.port2.postMessage(0) }); window.up = true } })</script>`,

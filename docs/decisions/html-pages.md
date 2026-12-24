@@ -114,6 +114,27 @@ Lint reads the page's source and flags, each with how to write it exactly:
 - `html/unexact` (error, by rendering): an optional check renders the same `t` twice, in different orders, and
   compares the pictures. A page that differs is not exact; the check names the frame.
 
+### A lost WebGL context
+
+Date: 2026-12-24 · Status: built (#2619), in CEF and in the browser that draws pages itself
+
+A browser can take a page's WebGL context away: the graphics driver resets, the browser's GPU process ends, or the page
+opens more than it keeps (Chromium: 16). The page runs on and its clock steps, but its canvas is blank from then on. So:
+
+- **Nothing such a page draws is its picture.** The page is loaded again, stepped to the frame asked for and drawn anew.
+  When it loses a context again before it gives that frame, the page failed: an export stops and says so, a preview keeps
+  the picture before. In CEF the same holds when the page's own process ends.
+- **The page is asked after its picture, not before.** It is told of a loss some time after it, and a blank picture can
+  come in between: with only the event listened for, the frame drawn as the context went was exported blank, three times of
+  three. So the picture of a page with a WebGL context is taken once the page answers that it still has it, which it finds
+  out from the GPU process (`getError`, whose errors are kept for the page). Measured on Linux with software WebGL: about
+  2 ms a frame. Pages without WebGL are not asked.
+- **A context the page gives up itself** (`WEBGL_lose_context`, three.js's `forceContextLoss`) is not lost.
+- **Not seen:** a context in a worker or in a frame inside the page, and a WebGPU device.
+
+Chromium stops giving WebGL after its GPU process ended a few times in a row (three on Linux). A page that had a context
+and gets none when it is loaded again is then said to have lost it, rather than drawn without.
+
 ## 6. For agents
 
 A template page and a skill teach the contract in a few lines: write a normal page; declare what should be keyed in
