@@ -65,6 +65,25 @@ export const nextTry = (ms: number, signal?: AbortSignal): Promise<void> => brok
 /** Calls `heard` whenever the broker has said something: a try refused before may succeed. */
 export const whenAnswered = (heard: () => void) => broker.onAnswer(heard);
 
+/** Says that this process waits for memory, until the function it answers is called. The broker knows by itself; without
+ * one, or when it dies meanwhile, a file says it, with the place `need` has in the queue. */
+export function waiting(need?: Need): () => void {
+  let enough: (() => void) | undefined;
+  const say = () => {
+    if (!broker.on()) enough ??= wantMemory(need);
+    else {
+      enough?.();
+      enough = undefined;
+    }
+  };
+  say();
+  const deaf = broker.onAnswer(say);
+  return () => {
+    deaf();
+    enough?.();
+  };
+}
+
 /** `n` MiB from the broker, or down to `least`. */
 function borrow(n: number, cls: MemoryClass, least = n) {
   const got = broker.take(cls, n, least);

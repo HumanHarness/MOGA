@@ -56,9 +56,13 @@ export class Book {
     return c.hello.role === 'window' ? Math.max(0, n - this.rules.windowFree) : n;
   }
 
+  private connected() {
+    return new Set([...this.clients.values()].map((c) => c.hello.pid));
+  }
+
   /** MiB counted as held on the device. */
   total(): number {
-    const connected = new Set([...this.clients.values()].map((c) => c.hello.pid));
+    const connected = this.connected();
     let n = 0;
     for (const c of this.clients.values()) n += this.count(c);
     for (const [pid, mib] of this.byFile) if (!connected.has(pid)) n += mib;
@@ -70,9 +74,12 @@ export class Book {
     return this.open;
   }
 
-  /** Whether an ask waits for room that others keep for later. One of that class itself takes nothing from them. */
+  /** Whether an ask waits for room that processes which know only the files keep for later. One of that class itself takes
+   * nothing from them. */
   short(): boolean {
-    return this.open && this.waiting.some((w) => rank(w.class) < rank('later'));
+    if (!this.open || !this.waiting.some((w) => rank(w.class) < rank('later'))) return false;
+    const connected = this.connected();
+    return [...this.byFile.keys()].some((pid) => !connected.has(pid));
   }
 
   /** Connected processes, but for those `parent` started. */
@@ -229,10 +236,14 @@ export class Book {
         need -= o.mib;
         coming = true;
       }
-      for (const held of CLASSES.slice(rank(cls) + 1)) {
+      // of the window's, what the budget keeps for it is no room for others
+      let counted = this.count(c) - c.owes.reduce((n, o) => n + o.mib, 0);
+      for (const held of CLASSES.slice(rank(cls) + 1).reverse()) {
         const owed = c.owes.reduce((n, o) => n + (o.class === held ? o.mib : 0), 0);
-        const mib = Math.max(c.lent[held], c.said[held] ?? 0) - owed;
-        if (mib > 0) holders.push({ link, c, class: held, mib, late: late.has(held) });
+        const mib = Math.min(counted, Math.max(c.lent[held], c.said[held] ?? 0) - owed);
+        if (mib <= 0) continue;
+        counted -= mib;
+        holders.push({ link, c, class: held, mib, late: late.has(held) });
       }
     }
     holders.sort((a, b) => rank(b.class) - rank(a.class) || b.mib - a.mib);
