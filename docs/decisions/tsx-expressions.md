@@ -251,7 +251,9 @@ a stack of layers, as in After Effects; what changes a layer is written inside i
 - **The eye is `show={false}`**: computed, not put in the picture.
 - **Mattes.** A layer's own vector mask (`mask`) is applied before its effects; its track matte (`matte={ref("logo")}`,
   any other layer of the same composition) after its effects and transform, in the composition's space, as in After
-  Effects. Connecting a matte in the Studio turns off its source's eye. This is the one reference to another layer's
+  Effects. `matteMode` reads the source's alpha (the default), its light (`luma`) or where it is not drawn (`inverse`).
+  `ref` names the nearest layer of its id: in the same folder, then outward. A source that is `off` still mattes; one outside its time lets nothing through. Connecting a matte in the Studio turns
+  off its source's eye. This is the one reference to another layer's
   picture.
 - **An effect's side input is a reference** (`<Displace map={ref("grain")} />`, `grain` a node above it): the node
   it names is fed to it, never drawn alone.

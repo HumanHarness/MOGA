@@ -13,7 +13,8 @@ import type { SaidHit } from '../core/element-search.ts';
 import type { Doc } from '../core/types.ts';
 import { operationBody, requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
-import { signal, Storage } from 'nsh';
+import { platform, signal, Storage } from 'nsh';
+import { shellInfo } from 'nsh/updater';
 import { note, noteError } from './log';
 import { here, retainForSave, scoped, scopedComputed, type Win } from './scope';
 import { coded } from '../core/error-code.ts';
@@ -30,6 +31,11 @@ export const WEB = !!page.mogaInPage;
 /** Opened from `moga serve` (the npm package, no desktop app around it). */
 export const SERVED = !!page.mogaServed;
 export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin : 'http://127.0.0.1:8790';
+/** The released desktop app: it carries MOGA, and finds or starts the one that runs here (features/engine.ts). A
+ * development run has no version. */
+export const RELEASED = !WEB && !!shellInfo()?.version && platform.os !== 'ios' && platform.os !== 'android';
+/** Where nothing ever answers: the released app asks no MOGA before it has found the one to work with. */
+const NOWHERE = 'http://127.0.0.1:0';
 // the app's frame is not one the page's service worker answers for, so its requests go out through the page; one the
 // service worker no longer answers for (it lost the page) would reach the web Worker instead, a billed request that can
 // only fail: MOGA's own surface is refused here, before it leaves, and the page says to reload
@@ -45,7 +51,7 @@ if (WEB)
   };
 // the phone app: MOGA runs inside it (in-app.ts), answering IN_APP_ORIGIN; every other request goes out as before
 (globalThis as { fetch: typeof fetch }).fetch = inAppFetch(globalThis.fetch.bind(globalThis));
-export const server = signal(inApp() ? IN_APP_ORIGIN : DEFAULT_SERVER);
+export const server = signal(inApp() ? IN_APP_ORIGIN : RELEASED ? NOWHERE : DEFAULT_SERVER);
 if (!WEB && !page.mogaServed)
   void Storage.getItem('moga.server').then((v) => {
     if (inApp()) server.set(IN_APP_ORIGIN);

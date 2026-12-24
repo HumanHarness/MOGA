@@ -26,8 +26,13 @@ export type EngineFiles = { entry: string; files: Record<string, string> } | { s
 
 /** The source at `file` and each file it imports in turn, keyed by absolute path with forward slashes (the engine
  * resolves an import against the importing file's path), with the project's moga.json (the nearest up from it) and
- * the files of its packages a file imports by name (`@moga/motion/title-card.tsx`, from packages/@moga/motion/). */
-export function sourceFiles(file: string, at?: { root: string; read: (rel: string) => string }): { entry: string; files: Record<string, string> } {
+ * the files of its packages a file imports by name (`@moga/motion/title-card.tsx`, from packages/@moga/motion/).
+ * With `lang`, the project's translations into it too (`locales/<lang>.json`). */
+export function sourceFiles(
+  file: string,
+  at?: { root: string; read: (rel: string) => string },
+  lang?: string,
+): { entry: string; files: Record<string, string> } {
   const key = (f: string) => path.resolve(f).split(path.sep).join('/');
   const files: Record<string, string> = {};
   let root = at ? path.resolve(at.root) : path.dirname(path.resolve(file));
@@ -35,6 +40,14 @@ export function sourceFiles(file: string, at?: { root: string; read: (rel: strin
   const config = path.join(root, 'moga.json');
   const read = (f: string) => (at ? at.read(path.relative(root, f).split(path.sep).join('/')) : fs.readFileSync(f, 'utf8'));
   if (at || fs.existsSync(config)) files[key(config)] = read(config);
+  const said = lang && path.join(root, 'locales', `${lang}.json`);
+  if (said && (at || fs.existsSync(said)))
+    try {
+      files[key(said)] = read(said);
+    } catch (e) {
+      // an older version of the project can be from before its translations
+      if (!at) throw e;
+    }
   const walk = (f: string) => {
     const k = key(f);
     if (k in files || (!at && !fs.existsSync(f))) return;
@@ -81,7 +94,8 @@ export function enginePreview(dir: string, composition: string, compiled: Compil
 /** A TSX composition of the project (`compositions/<name>.tsx`) as the engine's source: the file as written, and each
  * file it imports, with no conversion. Values tuned and not yet written are set in the file's tree and printed
  * (core/tsx-tree.ts), so any attribute can be tuned, not only the placing numbers the page sets in place. Each element
- * is pickable, under the composition's id. `parse` reads the file into its tree (ops/tsx-parse.ts, which live sync
+ * is pickable, under the composition's id. `lang` in the answer: the language to compile it in, when the project has (at
+ * the version read) translations into it. `parse` reads the file into its tree (ops/tsx-parse.ts, which live sync
  * owns). */
 export function tsxPreview(
   dir: string,
@@ -91,11 +105,12 @@ export function tsxPreview(
   read?: (rel: string) => string,
   own: Tokens = {},
   theme = 'light',
-): EngineFiles & { pickable?: Record<string, string> } {
+  lang?: string,
+): EngineFiles & { pickable?: Record<string, string>; lang?: string } {
   const file = path.resolve(dir, rel);
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || (!read && !fs.existsSync(file)))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
-  const got = sourceFiles(file, read ? { root: dir, read } : undefined);
+  const got = sourceFiles(file, read ? { root: dir, read } : undefined, lang);
   let tree = parse(got.files[got.entry]!);
   const action = tune?.$timeline;
   if (action) tree = previewTimeline(tree, action);
@@ -171,7 +186,7 @@ export function tsxPreview(
     }
   };
   if (root) walk([root]);
-  return { ...got, pickable };
+  return { ...got, pickable, ...(lang && Object.keys(got.files).some((f) => f.endsWith(`locales/${lang}.json`)) ? { lang } : {}) };
 }
 
 /** One step of a layer's graph shown alone (the Studio's 只看这一步, core/node-edits.ts `lookAt`): the layer at that

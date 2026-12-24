@@ -8,7 +8,7 @@ import Icon from './icon.tsx';
 // prettier-ignore
 export const meta = {"preview":{"duration":3}};
 export const params = {
-  label: { type: 'string', default: 'Get started', group: 'Text' },
+  label: { type: 'string', default: 'Get started', group: 'Text', translate: true },
   icon: { type: 'string', default: '', group: 'Text' },
   variant: { type: 'string', default: 'filled', group: 'Look' },
   size: { type: 'string', default: 's', group: 'Look' },

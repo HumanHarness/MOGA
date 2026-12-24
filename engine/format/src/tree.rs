@@ -312,14 +312,63 @@ fn print_el(e: &El, ind: &str, out: &mut Vec<String>) {
     out.push(format!("{ind}</{}>", e.tag));
 }
 
-/// The file's bytes: the same tree always prints the same.
+/// Whether a statement is one string and nothing else (`'use client';`), spaces and comments before its `;` allowed: as
+/// core/tsx-tree.ts's `ALONE`.
+fn alone(src: &str) -> bool {
+    let Some(q) = src.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+        return false;
+    };
+    let mut escaped = false;
+    let Some(close) = src[1..].find(|c| {
+        let ends = c == q && !escaped;
+        escaped = c == '\\' && !escaped;
+        ends
+    }) else {
+        return false;
+    };
+    let mut rest = &src[close + 2..];
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        let after = if let Some(line) = rest.strip_prefix("//") {
+            line.split_once('\n')
+        } else if let Some(block) = rest.strip_prefix("/*") {
+            block.split_once("*/")
+        } else {
+            return matches!(rest, "" | ";");
+        };
+        match after {
+            Some((_, r)) => rest = r,
+            None => return false,
+        }
+    }
+}
+
+/// The file's bytes: the same tree always prints the same. Strings that lead the file stay above the imports, as a tool
+/// reads one as a directive only before every other statement; the same string after an import stays after it.
 pub fn print(t: &Tree) -> String {
     let mut out: Vec<String> = vec![];
-    for x in t.tops.iter().filter(|x| x.id.starts_with("import:")) {
+    let led = t
+        .tops
+        .iter()
+        .position(|x| !alone(&x.src))
+        .unwrap_or(t.tops.len());
+    let (led, rest) = t.tops.split_at(led);
+    for x in led {
+        if !out.is_empty() {
+            out.push(String::new());
+        }
         js_comments(&x.lead, "", &mut out);
         out.push(x.src.clone());
     }
-    for x in t.tops.iter().filter(|x| !x.id.starts_with("import:")) {
+    let import = |x: &&Top| x.id.starts_with("import:");
+    if !led.is_empty() && rest.iter().any(|x| import(&x)) {
+        out.push(String::new());
+    }
+    for x in rest.iter().filter(import) {
+        js_comments(&x.lead, "", &mut out);
+        out.push(x.src.clone());
+    }
+    for x in rest.iter().filter(|x| !import(x)) {
         if !out.is_empty() {
             out.push(String::new());
         }

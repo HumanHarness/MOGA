@@ -106,13 +106,47 @@ test('strings standing alone at the top of a file are kept, in place and as writ
   // nothing else in the file
   same("'use client';\n", 'alone');
   assert.equal(printOf(treeOf("'use client';\n")), "'use client';\n");
-  // spacing is the printer's, and so are the imports first: the strings are still there, and stay put from then on
-  for (const top of ["\n\n  'use client';\n", "/* a\n * b */ 'use client'; // c\n'x'\n", "'use client';\nimport Bars from './bars.tsx';\n"]) {
+  // spacing is the printer's: the strings are still there, and stay put from then on
+  for (const top of ["\n\n  'use client';\n", "/* a\n * b */ 'use client'; // c\n'x'\n"]) {
     same(top + film, top);
     const once = printOf(treeOf(top + film));
     assert.match(once, /'use client';/);
     assert.equal(printOf(treeOf(once)), once);
   }
+});
+
+test('strings that lead a file stay above its imports, and one written after an import stays after it', () => {
+  const bars = "import Bars from './bars.tsx';";
+  const dots = "import Dots from './dots.tsx';";
+  const kept = [
+    `'use client';\n\n${bars}\n\n`,
+    `// why\n'use client';\n\n// and this\n"use strict";\n\n// the bars\n${bars}\n${dots}\n\nconst a = 1;\n\n`,
+    `'use client' /* a * b */ // c\n;\n\n${bars}\n\n`,
+    `'it\\'s \\\\';\n\n${bars}\n\n`,
+    // a file saved in the old order
+    `${bars}\n\n'use client';\n\n`,
+    `'use client';\n\n${bars}\n\n'use client';\n\n`,
+  ];
+  for (const top of kept) {
+    same(top + film, top);
+    assert.equal(printOf(treeOf(top + film)), top + film);
+  }
+  // only strings that lead: not an expression that starts with one, nor a string after another statement
+  const moved: [string, string][] = [
+    [`'a'.length;\n${bars}\n`, `${bars}\n\n'a'.length;\n\n`],
+    [`'a' /* b */ + 1 /* c */;\n${bars}\n`, `${bars}\n\n'a' /* b */ + 1 /* c */;\n\n`],
+    [`('a');\n${bars}\n`, `${bars}\n\n('a');\n\n`],
+    [`const a = 1;\n'b';\n${bars}\n`, `${bars}\n\nconst a = 1;\n\n'b';\n\n`],
+  ];
+  for (const [top, want] of moved) {
+    same(top + film, top);
+    assert.equal(printOf(treeOf(top + film)), want + film);
+  }
+  // an import an edit adds goes below them
+  const tree = treeOf(kept[0]! + film);
+  const more = { ...tree, tops: [...tree.tops, { id: 'import:./dots.tsx', src: dots }] };
+  assert.equal(printOf(more), `'use client';\n\n${bars}\n${dots}\n\n` + film);
+  assert.equal(printTree(more), printOf(more));
 });
 
 test('a string standing alone in a component’s body is not the format, as any statement there but `const`', () => {

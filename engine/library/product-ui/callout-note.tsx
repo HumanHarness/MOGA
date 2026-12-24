@@ -10,7 +10,7 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":3}};
 export const params = {
-  text: { type: 'string', default: 'Live preview', group: 'Text' },
+  text: { type: 'string', default: 'Live preview', group: 'Text', translate: true },
   tx: { type: 'number', default: 900, group: 'Points' },
   ty: { type: 'number', default: 560, group: 'Points' },
   lx: { type: 'number', default: 1180, group: 'Points' },
