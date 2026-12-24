@@ -54,7 +54,7 @@ export const span = (from?: number, to?: number) => {
 };
 const named = (name: string, time?: string) => (time ? `${name} · ${time}` : name);
 /** Nodes in their layer as a chip says them: layer › node, node (a node path is the layer's path, then the node's id). */
-const nodeWords = (paths: string[]) =>
+export const nodeWords = (paths: string[]) =>
   `${layerName(paths[0]!.slice(0, paths[0]!.lastIndexOf('/')))} › ${paths.map((p) => p.slice(p.lastIndexOf('/') + 1)).join(tr('common.list_sep'))}`;
 /** The nodes a note is about in its layer, as the chip says them; none when it is about the layer itself. */
 const nodeOf = (n: Note, composition: string) => {

@@ -349,7 +349,7 @@ fn a_page_that_grows_past_its_edge_is_drawn_without_scrollbars() {
 #[test]
 #[ignore = "needs CEF"]
 fn a_page_that_draws_with_webgl_is_drawn_with_its_picture() {
-    // CEF paints in software on Linux and Windows (--disable-gpu): WebGL there is SwiftShader's (#1547)
+    // WebGL is SwiftShader's on Linux, and on Windows where there is no GPU (#1547)
     let out = scratch("webgl");
     let frames = export_of("webgl.tsx", &out, 1);
     let frame = pixels(&frames[0].1);

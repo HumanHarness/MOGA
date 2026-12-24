@@ -13,7 +13,7 @@ runs:
         echo "hash=$(node scripts/format-wasm.ts --hash)" >> "$GITHUB_OUTPUT"
         echo "bindgen=$(grep -A1 '^name = "wasm-bindgen"$' engine/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')" >> "$GITHUB_OUTPUT"
     - id: cache
-      uses: actions/cache@v6
+      uses: actions/cache/restore@v6
       with:
         path: engine/format/dist
         key: format-wasm-${{ steps.key.outputs.hash }}
@@ -27,3 +27,9 @@ runs:
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: node scripts/format-wasm.ts
+    # a pull request saves it too: it is 4 MB, and the other jobs of the run restore it
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: engine/format/dist
+        key: format-wasm-${{ steps.key.outputs.hash }}

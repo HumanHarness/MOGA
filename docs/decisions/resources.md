@@ -82,6 +82,21 @@ The engine is handed its pages' budget from there on the command line (`pageCach
 is only the default for a run by hand. What a cache holds is counted in the process that swept it; another process's
 sweep counts its own, and each counts again from the disk as it sweeps.
 
+<a id="disk-device"></a>
+**Every project together (#2380).** The total is one figure for all the projects on a volume. Each project a MOGA
+process opens is put on a list in the MOGA home (`<home>/caches/<hash>.json`, its `out/` folder), and
+`moga serve` sweeps them all two minutes after it starts and every half hour after (`ops/cache-sweep.ts`), as `upkeep`:
+past the total, files go from the end of `KEEP_ORDER`, in each kind the one used longest ago whichever project's, down
+to nine tenths. Nothing used in the last five minutes goes, and each is looked at again just before it would. One process
+sweeps at a time; the lock of one that ended is taken over. Between two sweeps each project still keeps its own caches
+under the total, so several filled at once can pass it until the next.
+
+**Room kept free.** 5 % of the volume, 2–10 GiB, stays free (`freeFloor`, `MOGA_DISK_FREE_MB`). A preview's frame that
+would take it is not written, by Node or by the engine (`engine/src/disk_room.rs`), and stays in memory; the sweep lets
+caches go below the total when the volume is short. What a person waits on is written all the same: a render's
+painted frames, a clip's stills and proxies, covers. A write looks, then writes, so writers at the same moment can pass
+the floor by what each was writing.
+
 ## 5. One memory budget for the device
 
 <a id="device"></a>
@@ -182,6 +197,19 @@ kept pages looks for one every quarter second and closes them, and the window le
 encoder of a Chromium export ask before their number is settled, for at most 1.5 seconds, or a full cache would leave
 the export one page. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
 speech process). The Node entry reports budget reservations. Resident memory can differ.
+
+<a id="memory-queue"></a>
+**Who gets what comes free.** The `.want` file also says how much each caller waits for, how pressing it is and since
+when, and that is one queue for the device's processes. A borrowing leaves room for all that is before it: what is more
+pressing, and what is as pressing and waits longer. Before there was a queue, each took what it found as it looked, so
+a render's first page (1 GiB) waited out its five seconds and failed while short ffmpeg runs came and went beside it,
+though their memory came free many times. Only a caller that goes on trying has a place (`retryForMemory`, ffmpeg's
+wait), from its first refusal until it stops: one that was refused and left would hold the others up for nothing. So
+would one larger than the whole pool, which nobody waits for, and one whose process died, whose file goes with the next
+read of the account. A job that holds memory and needs more may stand behind one that waits for that very memory; the
+places past the pool keep it going. The grants of the engines and of the preview's window do not go by the queue: the window leaves its
+landing room, as above. `formal/device-memory/Waiting.tla`.
+
 FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the parent claims
 512 MiB for FFmpeg or 102 MiB for ffprobe through holdMemory before starting the child.
 
@@ -241,5 +269,5 @@ _Planned; each is a sub-issue of #2100._
   effects, long-audio extraction #2083, renders). One helper lowers a process or thread on both sides.
 - **Video memory** (#2104): textures kept past a frame, CEF's shared textures, OCIO's LUTs and the engine processes'
   own devices in one ledger, as hardware decoding already checks.
-- **One disk total across projects** (#2105 leaves it): the total above is per project; the caches of every project
-  on a disk together have none yet.
+- **One folder for every project's caches** ([design](frame-supply.md#disk-total), D5a), with its size shown and a way to
+  empty it.

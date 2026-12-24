@@ -7,6 +7,7 @@
 // (`asks`, answered with `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`,
 // `values` and `solo`. A tune is set in the source the renderer loaded, as the engine page sets it. The
 // composition's sound plays from the renderer too (ext/moga-native/src/sound.rs), at the listening volume (`volume`).
+import type { MotionLevel } from './preview-quality';
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
@@ -32,6 +33,8 @@ type Loaded = {
   rate: Rate;
   duration: number;
   pickable: Record<string, string>;
+  /** What is locked: a click or a region on the frame passes it. */
+  locked: string[];
   tracks: boolean;
   /** The media files it names, as compiled; null when they cannot all be told. */
   media: string[] | null;
@@ -67,6 +70,7 @@ const makeStage = () =>
       memory: number | null;
       view: Placed | null;
       resolution: number;
+      still: boolean;
       cacheView: number[] | null;
       viewpoint: StageViewpoint | null;
     },
@@ -98,6 +102,7 @@ const makeStage = () =>
       'memory',
       'view',
       'resolution',
+      'still',
       'viewpoint',
       'cacheView',
     ],
@@ -150,6 +155,7 @@ type Msg = {
   volume?: number;
   /** a load's resolution (preview-quality.ts `previewScale`) */
   previewScale?: number;
+  motion?: MotionLevel;
   /** a "view" message's frame, in a viewport of the size given (runtime/protocol.ts `PreviewFrame`) */
   width?: number;
   height?: number;
@@ -215,6 +221,8 @@ export function EngineView(props: {
   const view = signal<Placed | null>(null);
   /** the preview's picked resolution, as a share of the composition's (preview-quality.ts) */
   const resolution = signal(1);
+  /** its motion blur is off */
+  const still = signal(false);
   /** the device's memory account in GiB (ops/memory.ts), which the preview's ledger shares with MOGA's other processes
    * on this computer (#2102): only a server on this computer answers for it, so a remote one leaves it unset */
   const memory = signal<number | null>(null);
@@ -323,6 +331,7 @@ export function EngineView(props: {
         (ids) => boxesAt(now, ids),
         owners(),
         m.picked ?? [],
+        meta.locked,
       );
       return say({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
     }
@@ -335,7 +344,7 @@ export function EngineView(props: {
       const r = m.region;
       const path = Array.isArray(m.path) ? m.path : null;
       // the whole box, outside the frame too: a region drawn on the canvas around it picks what lies there
-      const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ box }) => picks(box, r, path));
+      const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ element, box }) => !meta?.locked.includes(element) && picks(box, r, path));
       if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
         // a stretch: every frame of it
         const seen = new Set<string>();
@@ -419,6 +428,7 @@ export function EngineView(props: {
         };
         playing.set(false);
         resolution.set(m.previewScale ?? 1);
+        still.set(m.motion === 'off');
         // its number first: each load is answered, the same source again too
         strip?.close();
         strip = undefined;
@@ -504,6 +514,7 @@ export function EngineView(props: {
       memory={memory()}
       view={view()}
       resolution={resolution()}
+      still={still()}
       cacheView={props.viewpoint ? [viewFrom(), shownLength()] : null}
       viewpoint={props.viewpoint?.() ?? null}
       onCached={bind((batch: CacheBatch) => strip?.sample(batch))}

@@ -68,6 +68,7 @@ const KEEP = [
   '@jsquash/',
   'hash-wasm',
   'pngjs',
+  'utif2',
   'onnxruntime-web',
 ];
 
