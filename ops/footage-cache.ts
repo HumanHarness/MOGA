@@ -122,6 +122,28 @@ export function addedToClip(out: string, bytes: number, now = Date.now()): strin
   return sweep(root, now);
 }
 
+/** Lets go of one clip's folder, unless a proxy is being written or read there. Whether it went. */
+export function letGoClip(d: string): boolean {
+  try {
+    const release = d.endsWith('.proxy') ? claimProxy(d) : () => {};
+    if (!release) return false;
+    try {
+      if (d.endsWith('.proxy') && proxyInUse(d)) return false;
+      fs.rmSync(d, { recursive: true, force: true });
+    } finally {
+      release();
+    }
+  } catch {
+    return false;
+  }
+  roots.get(path.dirname(d))?.delete(d);
+  onGone(d);
+  return true;
+}
+
+/** When this process last asked for a clip's stills, which its folder's time follows by up to a minute. */
+export const clipUsed = (d: string): number => roots.get(path.dirname(d))?.get(d)?.used ?? 0;
+
 /** Sweeps one out/footage folder down under its budget; the clip folders it removed. */
 export function sweep(root: string, now = Date.now(), budget = within(path.dirname(root), 'footage', footageBudget(root))): string[] {
   const sum = (m: Map<string, Clip>) => [...m.values()].reduce((n, c) => n + c.bytes, 0);
@@ -139,23 +161,9 @@ export function sweep(root: string, now = Date.now(), budget = within(path.dirna
   const gone: string[] = [];
   for (const [d, c] of [...clips].sort((a, b) => a[1].used - b[1].used)) {
     if (total <= budget * DOWN_TO) break;
-    if (now - c.used < IN_USE_MS) continue;
-    try {
-      const release = d.endsWith('.proxy') ? claimProxy(d) : () => {};
-      if (!release) continue;
-      try {
-        if (d.endsWith('.proxy') && proxyInUse(d)) continue;
-        fs.rmSync(d, { recursive: true, force: true });
-      } finally {
-        release();
-      }
-    } catch {
-      continue;
-    }
-    clips.delete(d);
+    if (now - c.used < IN_USE_MS || !letGoClip(d)) continue;
     total -= c.bytes;
     gone.push(d);
-    onGone(d);
   }
   noteHeld(path.dirname(root), 'footage', total);
   return gone;

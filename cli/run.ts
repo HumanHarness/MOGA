@@ -11,6 +11,7 @@ import { runAsk } from '../agent/ask-turn.ts';
 import { keepNative } from '../ops/live-owner.ts';
 import { openDoor } from '../mcp/door.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
+import { keepSwept, noteCaches } from '../ops/cache-sweep.ts';
 import { readArgs } from './args.ts';
 import { shareServe, useServe } from './serve.ts';
 import { keyed, serveKey } from '../server/serve-key.ts';
@@ -119,15 +120,15 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
   keepLogOnDisk();
   startAnalytics();
   // the desktop app's own MOGA (studio/features/engine.ts): its ffmpeg and ffprobe sit beside it in bin/, and what is
-  // missing (Playwright's Chromium) downloads on first use
-  if (flags.desktop) {
+  // missing (Playwright's Chromium) downloads on first use. It is known by where it lies, <engine>/moga/dist beside
+  // <engine>/bin, and not told: an agent's `moga mcp` starts it too, and the app then uses the serve that made
+  const exe = process.platform === 'win32' ? '.exe' : '';
+  const bin = path.resolve(import.meta.dirname, '..', '..', 'bin');
+  if (path.basename(import.meta.dirname) === 'dist' && fs.existsSync(path.join(bin, `ffmpeg${exe}`))) {
     process.env.MOGA_DESKTOP = '1';
-    // the engine is <engine>/moga/dist/moga.js beside <engine>/bin and <engine>/node
-    const bin = path.resolve(import.meta.dirname, '..', '..', 'bin');
     process.env.PATH = [bin, process.env.PATH].join(path.delimiter);
     // its engine, moga-gpu (scripts/engine-build.ts): on Linux and Windows the build with CEF is a program of its own,
     // for <Html> pages, with the CEF the app carries beside bin/ (ops/cef.ts downloads one only if it is missing)
-    const exe = process.platform === 'win32' ? '.exe' : '';
     if (!process.env.MOGA_GPU && fs.existsSync(path.join(bin, `moga-gpu${exe}`))) process.env.MOGA_GPU = path.join(bin, `moga-gpu${exe}`);
     if (!process.env.MOGA_GPU_PAGES && fs.existsSync(path.join(bin, `moga-gpu-cef${exe}`))) process.env.MOGA_GPU_PAGES = path.join(bin, `moga-gpu-cef${exe}`);
     // and the program that takes a sound's noise out (ops/denoise.ts)
@@ -146,7 +147,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     };
     if (flags.background) {
       try {
-        const up = await wantServe(MOGA_VERSION, flags.desktop ? ['--desktop'] : [], waiting);
+        const up = await wantServe(MOGA_VERSION, waiting);
         return console.log(`MOGA ${up.ours ? 'started' : 'found'} → ${up.url}/`);
       } catch (e) {
         // the app shows it as it is
@@ -169,6 +170,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
   // a copy of the sample the first time
   const start = cmd === 'serve' && !placed && !none ? serveStart() : project;
   const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(start, { opened: cmd === 'serve' }), surface: 'cli' as const };
+  if (ctx.project) noteCaches(ctx.project.dir);
   if (cmd === 'serve') {
     // a project still in JSON opens in TSX: converted before the Studio reads it
     const main = none ? null : ctx;
@@ -189,6 +191,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     const served = servedProjects((dir, id) => {
       const c = { ...createContext(dir, { opened: true }), surface: 'cli' as const };
       c.renderer.baseUrl = `${base}/p/${id}`;
+      noteCaches(dir);
       return { handler: handlerFor(c), ctx: c };
     });
     let made: RequestListener | undefined;
@@ -231,6 +234,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     keepLive(opened);
     // auto sync: this project and every other one opened here, unless it is live
     keepSynced(() => opened().filter((d) => !isLive(d)));
+    // every project's caches keep to one total on their disk
+    keepSwept();
     shared.up(srv, base);
     console.log(`MOGA → ${base}/${main ? `  (${main.project.dir})` : ''}`);
     return;

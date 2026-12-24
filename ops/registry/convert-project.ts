@@ -10,7 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Context } from '../context.ts';
 import { runOperation, type Operation } from '../operation.ts';
-import { REPO } from '../project.ts';
+import { REPO, type Project } from '../project.ts';
+import { carried, collectText, saidIn } from '../../core/i18n.ts';
+import { sortedKeys } from '../../core/json-tables.ts';
 import type { Doc } from '../../core/types.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
@@ -332,8 +334,10 @@ export async function convertProject(
     }
     out.pages = [...pages].sort().map((t) => `pages/${t}/`);
     const errors: string[] = [];
+    const words = new Set<string>();
     for (const f of files.keys()) {
       const s = await compileTsx(dir, `compositions/${f}`);
+      for (const w of s.words ?? []) words.add(w.source);
       for (const d of s.diagnostics.filter((d) => d.severity === 'error')) errors.push(`compositions/${f}:${d.line}:${d.column} ${d.message}`);
     }
     if (errors.length) throw new Error(`the converted project would not compile, so nothing was changed: ${errors.slice(0, 5).join('; ')}`);
@@ -346,6 +350,7 @@ export async function convertProject(
       write(n.rel, JSON.stringify({ ...n.record, targets, time }, null, 2) + '\n');
     }
     out.notes.push(...(notes.length ? [`${notes.length} note${notes.length === 1 ? '' : 's'} anchored to the elements by their paths in the TSX`] : []));
+    out.notes.push(...translations(ctx.project, names, words, write));
     // the JSON kept aside, out of compositions/, so every operation reads the TSX
     for (const name of names) {
       const from = path.join(dir, 'compositions', `${name}.json`);
@@ -355,14 +360,41 @@ export async function convertProject(
     }
     out.kept = `${KEPT}/compositions/`;
     assetsAside(dir, write, before);
-    if (fs.existsSync(path.join(dir, 'locales')))
-      out.notes.push('translations (locales/) are not carried into the TSX yet: the films are in their own language');
     if (out.converted.some((c) => c.missing.length)) out.notes.push('missing lists what the engine does not draw yet, by composition');
     return out;
   } catch (e) {
     undo();
     throw e;
   }
+}
+
+/** The translations of the compositions `names`, found by their words as the TSX has them (`words`): those a translation
+ * is not under already are added to each locales/<lang>.json beside the JSON's own. Answers what a person has to
+ * translate again: words the TSX writes otherwise, a sentence drawn in pieces say. */
+function translations(p: Project, names: string[], words: Set<string>, write: (rel: string, data: string) => void): string[] {
+  const read = new Set(names.flatMap((n) => [...collectText(p.stageDoc(n), p.components()).keys()]));
+  const notes: string[] = [];
+  for (const lang of p.langs().filter((l) => l !== p.sourceLang)) {
+    const messages = p.messages(lang);
+    const find = carried(messages);
+    const add: Record<string, string> = {};
+    const kept = new Set<string>();
+    for (const w of words) {
+      const got = find(w);
+      for (const of of got?.of ?? []) kept.add(of);
+      if (got && !saidIn(messages, w)) add[w] = got.translation;
+    }
+    if (Object.keys(add).length) write(`locales/${lang}.json`, JSON.stringify(sortedKeys({ ...messages, ...add }), null, 2) + '\n');
+    const lost = [...read].filter((s) => saidIn(messages, s) && !kept.has(s));
+    if (lost.length)
+      notes.push(
+        `${lang}: ${lost.length} translation${lost.length === 1 ? ' is' : 's are'} of words the TSX writes otherwise (${lost
+          .slice(0, 3)
+          .map((s) => JSON.stringify(s))
+          .join(', ')}${lost.length > 3 ? ', …' : ''}): list_strings { lang: "${lang}", missing: true } names what to translate again`,
+      );
+  }
+  return notes;
 }
 
 export const CONVERT_PROJECT: Operation = {

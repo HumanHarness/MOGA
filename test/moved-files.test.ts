@@ -3,11 +3,12 @@
 // test/note-files-monkey.test.ts mixes them at random, formal/media-ids/TwoMoves.tla has every order of two moves.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Library } from '../ops/library.ts';
 import { mediaTable, pathOf } from '../ops/media-ids.ts';
-import { filed } from '../ops/organize.ts';
+import { filed, forgetGone, tagged } from '../ops/organize.ts';
 import { member, memoryMedia, ready, until, type Member } from './collaboration-member.ts';
 import { memoryRoom, settle, ticking, virtualClock } from './live-room.ts';
 
@@ -311,4 +312,75 @@ test('moving a file another device has just deleted says so, and leaves no folde
   fs.rmSync(path.join(a.dir, 'media/logo.glb'));
   await assert.rejects(move(a, id, 'media/new/logo.glb'), /is not on this device: it was deleted/);
   assert.equal(fs.existsSync(path.join(a.dir, 'media/new')), false);
+});
+
+for (const first of ['A', 'B'] as const)
+  test(`a file filed and tagged while another device moves it is so where it went, ${first} heard first`, async (t) => {
+    const { room, a, b, id } = await two(t);
+    for (const m of [a, b]) m.hold(true);
+    await move(a, id, 'media/from-a/logo.glb');
+    const items = [{ kind: 'media', name: 'media/logo.glb' }];
+    await run(b, 'move_to_folder', { folder: '品牌', items });
+    await run(b, 'tag', { items, add: ['主标志'] });
+    const [one, other] = first === 'A' ? [a, b] : [b, a];
+    one.hold(false);
+    await until([one], () => !one.sync.status().pending);
+    await settle();
+    other.hold(false);
+    await calm(room, [a, b]);
+    for (const m of [a, b]) {
+      assert.deepEqual(filed(m.ctx.project), { 'media:media/from-a/logo.glb': '品牌' }, m.name);
+      assert.deepEqual(tagged(m.ctx.project), { 'media:media/from-a/logo.glb': ['主标志'] }, m.name);
+    }
+  });
+
+test('a file another device moved is not filed or tagged at the path it left', async (t) => {
+  const { a, id } = await two(t);
+  await move(a, id, 'media/away/logo.glb');
+  const items = [{ kind: 'media', name: 'media/logo.glb' }];
+  await assert.rejects(run(a, 'tag', { items, add: ['主标志'] }), /moved or deleted/);
+  await assert.rejects(run(a, 'move_to_folder', { folder: '品牌', items }), /moved or deleted/);
+  assert.deepEqual([filed(a.ctx.project), tagged(a.ctx.project)], [{ 'media:media/away/logo.glb': '反馈' }, {}]);
+});
+
+test('a file filed by its path before it had an id is filed by its id once the library is written', async (t) => {
+  const { a, id } = await two(t);
+  const folders = path.join(a.dir, 'library/folders.json');
+  fs.writeFileSync(folders, JSON.stringify({ folders: ['旧'], items: { 'media:media/logo.glb': '旧' } }));
+  assert.deepEqual(filed(a.ctx.project), { 'media:media/logo.glb': '旧' });
+  await run(a, 'make_folder', { folder: '新' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(folders, 'utf8')).items, { [`media:${id}`]: '旧' });
+});
+
+test('a folder and tags that come before the file they are of are kept until it comes', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-filed-first-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'library'));
+  const gone = 'media:media/gone.glb';
+  fs.writeFileSync(
+    path.join(dir, 'library/folders.json'),
+    JSON.stringify({ folders: ['品牌'], items: { 'media:logo-04af': '品牌', [gone]: '品牌' }, tags: { 'media:logo-04af': ['主标志'], [gone]: ['旧'] } }),
+  );
+  forgetGone({ dir });
+  fs.writeFileSync(path.join(dir, 'library/media.json'), JSON.stringify({ 'logo-04af': { path: 'media/logo.glb', bytes: 1, hash: 'x' } }));
+  // what was kept by a path with no file is dropped: the next file there is another one
+  assert.deepEqual(filed({ dir }), { 'media:media/logo.glb': '品牌' });
+  assert.deepEqual(tagged({ dir }), { 'media:media/logo.glb': ['主标志'] });
+});
+
+test('the media table is read again when the file is replaced within a tick of the clock', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-table-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'library'));
+  const table = path.join(dir, 'library/media.json');
+  const when = new Date(1_700_000_000_000);
+  const write = (f: string, name: string) => {
+    fs.writeFileSync(f, JSON.stringify({ logo: { path: `media/${name}.png`, bytes: 1, hash: 'x' } }));
+    fs.utimesSync(f, when, when);
+  };
+  write(table, 'a');
+  assert.equal(mediaTable(dir).logo!.path, 'media/a.png');
+  write(`${table}.next`, 'b');
+  fs.renameSync(`${table}.next`, table);
+  assert.equal(mediaTable(dir).logo!.path, 'media/b.png');
 });

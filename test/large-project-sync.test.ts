@@ -92,7 +92,9 @@ async function pinsResolve(dir: string) {
 function localPaths(dir: string) {
   const roots = [dir + path.sep, dir.split(path.sep).join('/') + '/'];
   return (key: string, value: unknown) =>
-    key === 'composition' && typeof value === 'string' && roots.some((root) => value.startsWith(root)) ? '<dir>/' + value.slice(dir.length + 1) : value;
+    (key === 'composition' || key === 'file') && typeof value === 'string' && roots.some((root) => value.startsWith(root))
+      ? '<dir>/' + value.slice(dir.length + 1)
+      : value;
 }
 
 test('only a nested composition inside this folder loses the folder prefix', () => {
@@ -102,6 +104,7 @@ test('only a nested composition inside this folder loses the folder prefix', () 
   const file = root + '/one.tsx';
   assert.equal(local('composition', path.join(dir, 'one.tsx')), '<dir>/one.tsx');
   assert.equal(local('composition', file), '<dir>/one.tsx');
+  assert.equal(local('file', file), '<dir>/one.tsx');
   assert.notEqual(local('composition', root + '/nested/one.tsx'), local('composition', file));
   assert.equal(local('composition', root + '-copy/one.tsx'), root + '-copy/one.tsx');
   assert.equal(local('text', file), file);

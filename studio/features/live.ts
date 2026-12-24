@@ -88,7 +88,8 @@ const shows = (f: string) =>
   (!!composition() && f === `compositions/${composition()}.json`) ||
   (!!asset() && f.startsWith('assets/')) ||
   f.startsWith('tokens') ||
-  f.startsWith('components/');
+  f.startsWith('components/') ||
+  f.startsWith('pages/');
 /** What is on the stage changed: draw it again, once for the files heard of together (a component is several files,
  * a project read is all of them; each bump of the revision asks for the uses, the media states and the missing media
  * again and reloads the stage). */

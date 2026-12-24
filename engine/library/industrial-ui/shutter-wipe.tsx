@@ -18,7 +18,7 @@ export const params = {
   bars: { type: 'number', default: 9, min: 2, max: 24, group: 'Look' },
   palette: { type: 'string', default: 'ink', group: 'Look' },
   direction: { type: 'string', default: 'left', group: 'Look' },
-  label: { type: 'string', default: '', group: 'Text' },
+  label: { type: 'string', default: '', group: 'Text', translate: true },
   seed: { type: 'number', default: 11, group: 'Look' },
   rate: { type: 'number', default: 60, min: 1, group: 'Clock' },
   hold: { type: 'number', default: 0.12, min: 0, group: 'Timing' },

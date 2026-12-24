@@ -23,6 +23,8 @@ process.env.MOGA_HOME = fs.mkdtempSync(path.join(tmp, 'home-'));
 process.env.MOGA_KEY_STORE ??= 'file';
 // - File manager: reveal never opens Finder, Explorer or a folder window on the computer the tests run on (ops/reveal.ts).
 process.env.MOGA_FILE_MANAGER ??= 'off';
+// - Disk: a test keeps its frames on a nearly full disk too, whoever starts it (ops/disk-budget.ts freeFloor).
+process.env.MOGA_DISK_FREE_MB ??= '1';
 
 const clean = () => {
   // the serve a `moga mcp` of the test started goes on without it (ops/shared-serve.ts)

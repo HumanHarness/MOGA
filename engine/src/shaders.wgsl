@@ -665,7 +665,8 @@ fn blend_mode(code: f32, b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
     case 11: { return blend_set_lum(blend_set_sat(s, blend_sat(b)), blend_lum(b)); }
     case 12: { return blend_set_lum(blend_set_sat(b, blend_sat(s)), blend_lum(b)); }
     case 13: { return blend_set_lum(s, blend_lum(b)); }
-    default: { return blend_set_lum(b, blend_lum(s)); }
+    case 14: { return blend_set_lum(b, blend_lum(s)); }
+    default: { return b * s; }
   }
 }
 

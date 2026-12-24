@@ -26,6 +26,7 @@ import { askPermission, notify } from '../notify';
 import { exportPath } from '../file-url';
 import { deliverExport } from './export-delivery';
 import { workArea } from './feedback';
+import { projectOf } from '../windows';
 import { exportDestination } from './folder';
 import { DeckOptions, ExportKind, deckBusy, exportDeck, exportKind, resetDeck } from './export-deck';
 import { afterRender, type CloudFields } from './export-cloud';
@@ -55,6 +56,9 @@ type Theme = 'light' | 'dark';
 type Status = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
 export type Entry = CloudFields & {
   key: number;
+  /** The project it is of, and the window that exports it (which may have closed since). */
+  project: string;
+  win: Win;
   composition: string;
   /** The composition's title, as the library shows it. */
   title: string;
@@ -87,15 +91,28 @@ export type Entry = CloudFields & {
   error?: string;
 };
 
-export const queue = scoped<Entry[]>([]);
-export const patch = (key: number, p: Partial<Entry>) => queue.update((q) => q.map((e) => (e.key === key ? { ...e, ...p } : e)));
+/** Every video asked for since the app started, of every project: exports outlive the window they were asked for in, and
+ * a window opened on the project later shows them (./tray.tsx). */
+const all = signal<Entry[]>([]);
+/** The videos of this window's project. */
+export const queue = scopedComputed(() => {
+  const project = projectOf(here());
+  return all().filter((e) => e.project === project);
+});
+const active = (e: Entry) => e.status === 'waiting' || e.status === 'running';
+export const patch = (key: number, p: Partial<Entry>) => all.update((q) => q.map((e) => (e.key === key ? { ...e, ...p } : e)));
+/** An entry as it is now. */
+const now = (e: Entry) => untracked(all).find((x) => x.key === e.key) ?? e;
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 export const pct = (e: Pick<Entry, 'done' | 'total'>) => (e.total ? Math.floor((e.done / e.total) * 100) : 0);
 
 /** Rows the panel's guide shows for a while (one exporting, one done), so the list has something in it: never rendered,
  * never in the project, gone when the guide ends. Their keys are below zero, apart from real ones. */
 export function showDemoExports(rows: Pick<Entry, 'title' | 'part' | 'status' | 'done' | 'total' | 'encoding' | 'took'>[]) {
+  const w = here();
   const base = {
+    project: projectOf(w),
+    win: w,
     composition: '',
     pin: '',
     theme: 'light' as const,
@@ -109,9 +126,9 @@ export function showDemoExports(rows: Pick<Entry, 'title' | 'part' | 'status' | 
     at: new Date().toTimeString().slice(0, 5),
     input: { composition: '', background: true as const },
   };
-  queue.update((q) => [...rows.map((r, i) => ({ ...base, ...r, key: -1 - i })), ...q.filter((e) => e.key >= 0)]);
+  all.update((q) => [...rows.map((r, i) => ({ ...base, ...r, key: -1 - i })), ...q.filter((e) => e.key >= 0)]);
 }
-export const hideDemoExports = () => queue.update((q) => q.filter((e) => e.key >= 0));
+export const hideDemoExports = () => all.update((q) => q.filter((e) => e.key >= 0));
 
 export const running = scopedComputed(() => queue().find((e) => e.status === 'running') ?? null);
 export const waiting = scopedComputed(() => queue().filter((e) => e.status === 'waiting').length);
@@ -149,8 +166,7 @@ export const pickedLayer = () => {
 
 /** Every composition open in a tab, a TSX one (its file's tab) by its name. */
 export const openComps = () => [...new Set(tabs().flatMap((t) => tabComposition(t) ?? []))];
-/** Written in TSX: the render takes it whole, opaque and as written, so no layer alone, clear ground or other language
- * (ops/registry/render.ts). */
+/** Written in TSX: the render takes it whole and opaque, so no layer alone or clear ground (ops/registry/render.ts). */
 export const isTsx = (name: string) => info()?.compositions.find((c) => c.name === name)?.format === 'tsx';
 /** Whether any composition the dialog exports is written in TSX. */
 const written = () => targets().some(isTsx);
@@ -304,6 +320,7 @@ async function enqueue(folder?: string) {
   const alpha = transparent();
   const filename = file().trim();
   const added: Entry[] = [];
+  const project = w.run(() => projectOf(w));
   try {
     for (const name of names) {
       const d = w.run(() => formatOf(name)) ?? (await rpc('timeline', { composition: name }, w));
@@ -314,11 +331,14 @@ async function enqueue(folder?: string) {
       for (const l of ls) {
         // one pin per video, taken now (a render releases its pin when it ends): what is edited from here on does not
         // reach these videos. A TSX composition has none: the render reads its files (ops/registry/render.ts)
-        const pin = listen || w.run(() => isTsx(name)) ? name : (await rpc('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
+        const files = listen || w.run(() => isTsx(name));
+        const pin = files ? name : (await rpc('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
         const file = `${stem}${split && l ? '-' + l : ''}.${ext}`;
         const out = folder ? exportPath(folder, file) : `out/${file}`;
         added.push({
           key: nextKey(),
+          project,
+          win: w,
           composition: name,
           title: w.run(() => titleOf(name)),
           pin,
@@ -336,6 +356,8 @@ async function enqueue(folder?: string) {
           at: clock(),
           input: {
             composition: pin,
+            // a pin is in its language already
+            ...(files && l ? { lang: l } : {}),
             theme: chosenTheme,
             ...where,
             ...(alpha ? { transparent: true } : {}),
@@ -356,7 +378,7 @@ async function enqueue(folder?: string) {
       }
     }
     w.run(() => {
-      queue.update((q) => [...q, ...added]);
+      all.update((q) => [...q, ...added]);
       exportDialog.set(false);
       openPanel(EXPORTS);
       void drain();
@@ -373,19 +395,10 @@ export { EXPORTS, titleOf };
 
 /** The windows whose exports are being made: they go on after the window closes (./tray.tsx). */
 const draining = signal<Win[]>([]);
-/** Every video still to be exported, of every window, closed ones too. */
-export const exporting = computed(() =>
-  draining().flatMap((w) =>
-    queue
-      .of(w)()
-      .filter((e) => e.status === 'running' || e.status === 'waiting'),
-  ),
-);
+/** Every video still to be exported, of every window, closed ones too (the guide's rows are not videos). */
+export const exporting = computed(() => all().filter((e) => e.key >= 0 && active(e)));
 export const stopExports = () => {
-  for (const w of untracked(draining))
-    w.run(() => {
-      for (const e of queue()) if (e.status === 'running' || e.status === 'waiting') void stop(e);
-    });
+  for (const e of untracked(exporting)) e.win.run(() => void stop(e));
 };
 /** Renders the waiting entries one after another (each window its own project's). */
 async function drain() {
@@ -393,10 +406,7 @@ async function drain() {
   if (untracked(draining).includes(w)) return;
   draining.update((l) => [...l, w]);
   const release = retainForWork(w);
-  const next = () =>
-    queue
-      .of(w)()
-      .find((x) => x.status === 'waiting');
+  const next = () => untracked(all).find((x) => x.win === w && x.status === 'waiting');
   const finished: Entry[] = [];
   try {
     for (let e = next(); e; e = next()) {
@@ -452,18 +462,14 @@ async function runEntry(e: Entry): Promise<Entry> {
         // one element alone is its own size, not the composition's
         ...(r?.width && r.height ? { width: r.width, height: r.height } : {}),
       });
-      afterRender(w, queue.of(w)(), e.key, out, patch);
+      afterRender(w, untracked(all), e.key, out, patch);
     }
   } catch (err) {
     const error = errorWords(err);
     p({ status: 'failed', error });
     failed(e, error);
   }
-  return (
-    queue
-      .of(w)()
-      .find((x) => x.key === e.key) ?? e
-  );
+  return now(e);
 }
 
 /** A sound by itself: written at once by export_sound (a mix, not frames), then handed over as a video is. */
@@ -473,12 +479,8 @@ async function soundEntry(e: Entry, p: (x: Partial<Entry>) => void): Promise<Ent
   const r = await rpc('export_sound', e.soundInput!, w);
   await w.run(() => deliverExport(r.out));
   p({ status: 'done', done: 1, total: 1, out: r.out, took: (Date.now() - t0) / 1000 });
-  afterRender(w, queue.of(w)(), e.key, r.out, patch);
-  return (
-    queue
-      .of(w)()
-      .find((x) => x.key === e.key) ?? e
-  );
+  afterRender(w, untracked(all), e.key, r.out, patch);
+  return now(e);
 }
 
 const failed = (e: Entry, error?: string) =>
@@ -492,8 +494,9 @@ export async function stop(e: Entry) {
   if (e.status === 'running' && e.job) await rpc('cancel', { job: e.job }).catch(() => {});
 }
 export function retry(e: Entry) {
-  // the pin went with the render that used it: a retry renders the composition as it is now
+  // the pin went with the render that used it: a retry renders the composition as it is now, in the window it is asked in
   patch(e.key, {
+    win: here(),
     status: 'waiting',
     done: 0,
     total: 0,
@@ -503,7 +506,8 @@ export function retry(e: Entry) {
   void drain();
 }
 export const clearFinished = () => {
-  queue.update((q) => q.filter((e) => e.status === 'waiting' || e.status === 'running'));
+  const project = projectOf(here());
+  all.update((q) => q.filter((e) => e.project !== project || active(e)));
   files.update((q) => q.filter((e) => e.status === 'running'));
 };
 
@@ -564,7 +568,7 @@ async function exportImage() {
 export function ExportDialog() {
   const label = 'text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground';
   const note = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
-  const others = () => (written() ? [] : (info()?.langs ?? []).slice(1));
+  const others = () => (info()?.langs ?? []).slice(1);
   // several at once, one video each; the last one picked stays
   const toggleLang = (l: string) => langs.update((a) => (a.includes(l) ? (a.length > 1 ? a.filter((x) => x !== l) : a) : [...a, l]));
   const many = () => targets().length > 1;

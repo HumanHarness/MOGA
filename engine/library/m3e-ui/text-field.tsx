@@ -9,12 +9,12 @@ import Icon from './icon.tsx';
 export const meta = {"preview":{"duration":3}};
 export const params = {
   variant: { type: 'string', default: 'outlined', group: 'Look' },
-  label: { type: 'string', default: 'Bot 名字', group: 'Text' },
-  value: { type: 'string', default: '测试工程师', group: 'Text' },
+  label: { type: 'string', default: 'Bot 名字', group: 'Text', translate: true },
+  value: { type: 'string', default: '测试工程师', group: 'Text', translate: true },
   typed: { type: 'number', default: -1, min: -1, max: 1, group: 'State' },
   focused: { type: 'number', default: -1, min: -1, max: 1, group: 'State' },
   phase: { type: 'number', default: -1, group: 'State' },
-  supporting: { type: 'string', default: '', group: 'Text' },
+  supporting: { type: 'string', default: '', group: 'Text', translate: true },
   icon: { type: 'string', default: '', group: 'Text' },
   width: { type: 'number', default: 280, min: 0, group: 'Look' },
   zoom: { type: 'number', default: 2, min: 0, group: 'Look' },

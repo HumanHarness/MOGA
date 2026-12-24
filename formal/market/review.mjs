@@ -333,6 +333,8 @@ test('engine echoes the frame request and load sequence on success', async () =>
   assert.equal(await late, undefined);
   assert.deepEqual({ ...latest }, { type: 'shown', t: 1.5, seq: 3, request: 21 });
 });
+/** Values made in the other realm, as this one's. */
+const plain = (v) => JSON.parse(JSON.stringify(v));
 test('a second frame at the same time or a new load supersedes pending boxes and shown', async () => {
   const code =
     fragment(stage, 'async function reportBoxes(', '/** Every pickable') +
@@ -344,6 +346,7 @@ test('a second frame at the same time or a new load supersedes pending boxes and
     const delayed = Promise.withResolvers();
     const boot = Promise.withResolvers();
     const replies = [];
+    const loads = [];
     let calls = 0;
     const handle = runInNewContext(code, {
       ...transportState(),
@@ -351,7 +354,7 @@ test('a second frame at the same time or a new load supersedes pending boxes and
       draw: async () => {},
       comparison: { load() {} },
       boot: () => boot.promise,
-      source: async () => null,
+      source: async () => (loads.push('source'), null),
       follow: [{ scene: 'scene', layer: 'a' }],
       followedBoxes,
       boxesAt: async () => {
@@ -366,11 +369,13 @@ test('a second frame at the same time or a new load supersedes pending boxes and
     const frame = { type: 'frame', t: 1, request: 1, seq: 3 };
     const late = handle(frame);
     await started.promise;
-    const next = handle(replace === 'frame' ? { ...frame, request: 2 } : { type: 'load', seq: 4 });
-    boot.resolve({ ask: async () => ({ answer: {} }) });
+    const next = handle(replace === 'frame' ? { ...frame, request: 2 } : { type: 'load', seq: 4, previewScale: 0.5, motion: 'off' });
+    boot.resolve({ ask: async (m) => (loads.push(m), { answer: {} }) });
     await next;
     delayed.resolve([{ id: 'a', box: 'old' }]);
     await late;
+    // the picked quality is known before anything of the source is read or drawn
+    assert.deepEqual(plain(loads), replace === 'frame' ? [] : [{ op: 'quality', scale: 0.5, still: true }, 'source']);
     assert.deepEqual(
       replies.map((m) => [m.type, m.boxes?.[0]?.box ?? m.request]),
       replace === 'frame'
@@ -842,7 +847,7 @@ test('market draws wait for HTML and fail closed without consulting the project'
       media: { want() {} },
       playingNow: false,
       market: true,
-      atScale: () => ({}),
+      quality: {},
       shim: 'clock',
       queue: Promise.resolve(),
       drawPages,

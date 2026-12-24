@@ -218,7 +218,7 @@ Selection is one of: nothing, one layer, several layers, one node, one value (ro
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | Nothing   | the composition (size, length, fps); its layer list                                                                                             | the composition's graph: a box per layer, the references between them |
 | One layer | kind, id, a chip per value with keyframes (全部 n); time, then its sections, nested open                                                        | the layer's graph, by stage                                           |
-| Several   | “n 个图层” with a chip each; only the transform they share, 混合 where they differ; a drag adds the same amount to each, typing sets each to it | “one graph at a time”: a chip per layer picks which                   |
+| Several   | “n 个图层” with a chip each; each of the values they share, 混合 where they differ; a drag adds the same amount to each, typing sets each to it | “one graph at a time”: a chip per layer picks which                   |
 | One node  | layer › node, kind, output type; its inputs as chips, its values, its upstream nodes, its place in the stacking                                 | the layer's graph, the node's box marked                              |
 | Keyframes | n keyframes: value, time (one), ease for all; delete, go to                                                                                     | unchanged                                                             |
 | One wire  | unchanged                                                                                                                                       | the wire marked; Delete disconnects                                   |
@@ -642,8 +642,11 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   line; tokens lose no character; a monkey: the lines changed are exactly the lines put in; what flashes when) and
   `studio/test/tsx-code.test.tsx` (a node's line and a layer's line picked, a write flashed, light and dark).
 
-- **Then (TB13).** Several layers picked: the header of [§7](#states) with a chip per layer, only the transform they
-  share, 混合 where they differ, a drag adding the same amount to each in one write.
+- **Then (TB13).** Several layers picked: the header of [§7](#states) with a chip per layer, the transform they share,
+  混合 where they differ, a drag adding the same amount to each in one write. Since #2438 every value they share, not
+  only the transform: any other number, a colour, a switch or a word written plainly in each, and any element of the
+  composition can be in the pick, a caption's `<Text>` as well as a `<Layer>`. What names an element and when it plays
+  (`id`, `start`, `duration`) and a text's own words are left out (`studio/features/tsx-layers.ts`).
 - **Then (TB14).** Layout B: the properties panel, a column of its own with the same rows as TB7–TB13, and the
   setting that switches between A and B (A by default), kept per device.
 

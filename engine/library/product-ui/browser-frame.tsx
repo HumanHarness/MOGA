@@ -17,7 +17,7 @@ export const params = {
   scroll: { type: 'number', default: 0, min: 0, group: 'Page' },
   screen: { type: 'color', default: '{md.sys.color.surface}', group: 'Page' },
   url: { type: 'string', default: 'example.com', group: 'Content' },
-  title: { type: 'string', default: 'Home', group: 'Content' },
+  title: { type: 'string', default: 'Home', group: 'Content', translate: true },
   typed: { type: 'number', default: 1, min: 0, max: 1, group: 'Content' },
   typeAt: { type: 'number', default: -1, min: -1, group: 'Timing' },
   tiltX: { type: 'number', default: 0, min: -30, max: 30, group: 'Look' },
