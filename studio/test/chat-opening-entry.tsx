@@ -43,7 +43,7 @@ mount(() => (
       <Button label="first" onPress={() => held()[0]?.answer()} testID="answer-first" />
       <Button label="last" onPress={() => held().at(-1)?.answer()} testID="answer-last" />
     </View>
-    <Text>{`held ${held().length}`}</Text>
+    <Text class="tabular-nums">{`held ${held().length}`}</Text>
     <Text>{`shown ${store.chat()?.id ?? 'none'}`}</Text>
     <ChatPane />
   </View>
