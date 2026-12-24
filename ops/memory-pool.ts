@@ -90,13 +90,11 @@ function borrow(n: number, cls: MemoryClass, least = n) {
   if (typeof got === 'number') return void (standing = got);
   return taken(got.mib, cls, got.unclaim);
 }
-/** `lent`: by the broker, or held when it was first told, and so on its book until it hears of it again. */
-function taken(n: number, cls: MemoryClass, unclaim: () => void, lent = true) {
+function taken(n: number, cls: MemoryClass, unclaim: () => void) {
   hold(n, cls);
   const release = () => {
     unclaim();
     hold(-n, cls);
-    if (lent) broker.back(cls, n);
   };
   return Object.assign(release, { mib: n });
 }
@@ -108,14 +106,13 @@ function taken(n: number, cls: MemoryClass, unclaim: () => void, lent = true) {
 function tryTake(n: number, cls: MemoryClass, budget = memoryBudget(), now = false) {
   standing = undefined;
   if (n === 0) return () => {};
-  const asks = broker.on();
-  if (asks && !now) return borrow(n, cls);
+  if (broker.on() && !now) return borrow(n, cls);
   const pool = mib(budget - UI_GIB);
   const room = pool - held - reservedMiB();
   if (n + countedMiB(others()) + aheadMiB(rank(cls), pool) > room) return;
   const withdraw = claimMiB(n, room);
   if (!withdraw) return;
-  return taken(n, cls, withdraw, !asks);
+  return taken(n, cls, withdraw);
 }
 
 /** What the Studio's window makes room for while another process waits (engine/src/memory/device/admission.rs LANDING):
@@ -176,7 +173,7 @@ export function keepForLater(cost: number, giveBack: () => void): () => void {
   const move = (from: MemoryClass, to: MemoryClass) => {
     byClass[from] -= b.mib;
     byClass[to] += b.mib;
-    broker.moved(from, to, b.mib);
+    broker.changed();
   };
   move('asked', 'later');
   return () => {

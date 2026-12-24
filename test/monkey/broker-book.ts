@@ -1,12 +1,14 @@
 // The broker's book (ops/broker/book.ts) under the monkey of test/broker-book.test.ts: brokers that die and start again,
-// four clients that ask, are lent, asked back, cut off, die and come again, and messages on their way in between, in
-// order on one connection and in any order between two. The rules are those of formal/frame-supply/Broker.tla.
+// four clients that ask, are lent, take by the files, are asked back, cut off, die and come again, and messages on their
+// way in between, in order on one connection and in any order between two. What a client says of its holdings is
+// ops/broker/booked.ts's. The rules are those of formal/frame-supply/Broker.tla.
 import { Book } from '../../ops/broker/book.ts';
+import { Booked } from '../../ops/broker/booked.ts';
 import type { FromBroker, FromClient, Versions } from '../../ops/broker/messages.ts';
 import type { MemoryClass } from '../../ops/memory-classes.ts';
 
 const BUDGET = 8;
-/** What a client may take with no broker. */
+/** What a client may take by the files: with no broker, or as one that cannot wait for its answer. */
 const ALLOW = 1;
 const PATIENCE = 20;
 /** Frames for later that would fill the budget, two jobs a person asked for, and a program that speaks a newer version. */
@@ -22,7 +24,24 @@ const BROKERS: Versions[] = [
   [2, 2],
 ];
 
-export const OPS = ['start', 'end', 'connect', 'grace', 'look', 'ask', 'drop', 'hear', 'answer', 'give', 'keep', 'back', 'cut', 'die', 'time'] as const;
+export const OPS = [
+  'start',
+  'end',
+  'connect',
+  'grace',
+  'look',
+  'ask',
+  'reserve',
+  'drop',
+  'hear',
+  'answer',
+  'give',
+  'keep',
+  'back',
+  'cut',
+  'die',
+  'time',
+] as const;
 export type Op = (typeof OPS)[number];
 export type Step = [Op, number];
 
@@ -32,7 +51,11 @@ type Client = {
   link: number;
   version: number;
   held: number;
+  /** taken by the files, and of that what was taken on this connection */
   alone: number;
+  unasked: number;
+  welcome: boolean;
+  booked: Booked;
   /** its ask that is neither answered nor dropped: its id, and how much */
   asked?: { id: number; mib: number };
   /** what it was asked to give back */
@@ -52,7 +75,7 @@ export class World {
   down: { link: number; m: FromBroker }[] = [];
 
   private fresh(): Client {
-    return { pid: ++this.pids, alive: true, link: 0, version: 0, held: 0, alone: 0, owes: 0 };
+    return { pid: ++this.pids, alive: true, link: 0, version: 0, held: 0, alone: 0, unasked: 0, welcome: false, booked: new Booked(), owes: 0 };
   }
 
   /** What the files say: of those that live. */
@@ -64,12 +87,18 @@ export class World {
     const link = c.link;
     this.up = this.up.filter((x) => x.link !== link);
     this.down = this.down.filter((x) => x.link !== link);
-    Object.assign(c, { link: 0, asked: undefined, owes: 0 });
+    Object.assign(c, { link: 0, asked: undefined, owes: 0, unasked: 0, welcome: false });
     return link;
   }
 
   private tell(c: Client, m: FromClient) {
     this.up.push({ link: c.link, m });
+  }
+
+  /** Brings the broker's book to what is held, as ops/broker/client.ts does after each change. */
+  private settle(c: Client) {
+    if (!c.link || !c.welcome) return;
+    for (const m of c.booked.settle({ [KINDS[this.clients.indexOf(c)]!.class]: c.held })) this.tell(c, m);
   }
 
   /** The oldest message of one connection that has any. */
@@ -100,6 +129,7 @@ export class World {
       case 'connect':
         if (!this.book || !c.alive || c.link) break;
         c.link = ++this.links;
+        c.booked = new Booked({ [kind.class]: c.held });
         this.tell(c, { op: 'hello', speaks: kind.speaks, pid: c.pid, role: 'node', least: 0, most: kind.need, holds: { [kind.class]: c.held } });
         break;
       case 'grace':
@@ -113,10 +143,10 @@ export class World {
         if (c.link) {
           c.asked = { id: ++this.ids, mib: 1 + (a % (kind.need - c.held)) };
           this.tell(c, { op: 'ask', id: c.asked.id, class: kind.class, mib: c.asked.mib, ...(a % 2 ? { least: 1 } : {}) });
-        } else if (c.alone < ALLOW) {
-          c.held++;
-          c.alone++;
-        }
+        } else this.byFiles(c);
+        break;
+      case 'reserve':
+        if (c.alive && c.held < kind.need) this.byFiles(c);
         break;
       case 'drop':
         if (!c.asked) break;
@@ -138,7 +168,7 @@ export class World {
       case 'give': {
         const n = Math.min(c.owes, c.held);
         c.owes = 0;
-        if (n) this.free(c, n, kind.class);
+        if (n) this.free(c, n);
         break;
       }
       case 'keep':
@@ -149,7 +179,7 @@ export class World {
         this.tell(c, { op: 'moved', from: 'now', to: kind.class, mib: 1 });
         break;
       case 'back':
-        if (c.alive && c.held) this.free(c, 1 + (a % c.held), kind.class);
+        if (c.alive && c.held) this.free(c, 1 + (a % c.held));
         break;
       case 'cut':
         if (c.link) this.book!.closed(this.close(c), this.files().get(c.pid) ?? 0, this.now);
@@ -168,19 +198,33 @@ export class World {
     }
   }
 
-  private free(c: Client, mib: number, cls: MemoryClass) {
+  private byFiles(c: Client) {
+    if (c.alone >= ALLOW) return;
+    c.held++;
+    c.alone++;
+    if (c.link) c.unasked++;
+    this.settle(c);
+  }
+
+  private free(c: Client, mib: number) {
     c.held -= mib;
     c.alone = Math.min(c.alone, c.held);
-    if (c.link) this.tell(c, { op: 'back', class: cls, mib });
+    c.unasked = Math.min(c.unasked, c.held);
+    this.settle(c);
   }
 
   private answered(c: Client, m: FromBroker, cls: MemoryClass) {
-    if (m.op === 'welcome') c.version = m.version;
-    else if (m.op === 'lent') {
+    if (m.op === 'welcome') {
+      c.version = m.version;
+      c.welcome = true;
+      this.settle(c);
+    } else if (m.op === 'lent') {
+      c.booked.lent(cls, m.mib);
       if (c.asked?.id === m.id) {
         c.held += m.mib;
         c.asked = undefined;
-      } else this.tell(c, { op: 'back', class: cls, mib: m.mib });
+      }
+      this.settle(c);
     } else if (m.op === 'give') c.owes += m.mib;
   }
 
@@ -191,7 +235,10 @@ export class World {
     if (held > BUDGET + alone) return 'NoOverLend';
     for (const [i, c] of this.clients.entries()) {
       const counted = this.book?.counts(c.link);
-      if (counted !== undefined && c.held > counted) return 'BookCovers';
+      if (counted !== undefined && c.held - c.unasked > counted) return 'BookCovers';
+      // nothing on its way between the two: the book has what is held, however it was taken and first told of
+      const quiet = c.welcome && ![...this.up, ...this.down].some((x) => x.link === c.link);
+      if (counted !== undefined && quiet && counted !== c.held) return 'BookExact';
       const [lo, hi] = KINDS[i]!.speaks;
       if (counted !== undefined && c.version && (c.version < lo || c.version > hi)) return 'Spoken';
     }
@@ -218,7 +265,7 @@ export class World {
         this.step(['give', i]);
         const c = this.clients[i]!;
         // a job that waits for nothing ends; frames for later stay until they are asked back
-        if (KINDS[i]!.class !== 'later' && !c.asked && c.held) this.free(c, c.held, KINDS[i]!.class);
+        if (KINDS[i]!.class !== 'later' && !c.asked && c.held) this.free(c, c.held);
       }
     }
     return this.clients.every((c, i) => KINDS[i]!.class === 'later' || !c.asked);

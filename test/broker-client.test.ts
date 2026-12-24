@@ -12,6 +12,7 @@ import { Client } from '../ops/broker/client.ts';
 import type { FromClient } from '../ops/broker/messages.ts';
 import { home } from '../ops/home.ts';
 import { holdMemory, holdMemorySoon, keepForLater, leasePages, unanswered } from '../ops/memory-lease.ts';
+import { reserveChild } from '../ops/memory-ledger.ts';
 import { COST, setMemoryCap } from '../ops/memory.ts';
 import { seeded } from './monkey/broker.ts';
 
@@ -92,6 +93,37 @@ test('jobs borrow of the broker: all they want, what is left, and what others ke
   await all.end();
   await (await asked).end();
   await past.end();
+});
+
+test('what one broker was told of and the next lent goes back whichever way it was taken', { timeout: 60_000 }, async (t) => {
+  setMemoryCap(4);
+  const broker = startBroker();
+  t.after(() => broker.stop());
+  await broker.up;
+  const lends = (gib: number) =>
+    until(`${gib} GiB is lent`, () => {
+      const release = holdMemory(gib);
+      release?.();
+      return !!release && !unanswered();
+    });
+  const answers = () =>
+    until('a broker answers', () => {
+      const release = holdMemory(0.1, { class: 'upkeep' });
+      release?.();
+      return !release && unanswered();
+    });
+  const term = () => (JSON.parse(fs.readFileSync(path.join(home(), 'serve', 'broker.json'), 'utf8')) as { term: number }).term;
+  for (const take of [() => holdMemory(0.5), () => holdMemory(0.5, { now: true }), () => reserveChild(512)]) {
+    await answers();
+    let release: (() => void) | undefined;
+    await until('half a GiB is held', () => !!(release = take()));
+    const last = term();
+    void broker.thread()!.terminate();
+    await until('the next broker is up', () => term() > last);
+    await answers();
+    release!();
+    await lends(2.4);
+  }
 });
 
 const child = `

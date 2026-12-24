@@ -17,7 +17,9 @@
 (*     way when a broker died (NoOverLend).                                *)
 (*  3. A broker never counts a client it is connected to for less than    *)
 (*     the client holds (BookCovers).                                      *)
-(*  4. The job is served, or its process died (Served): through a broker  *)
+(*  4. Nor for more, but for the grant on its way to it: what it was told  *)
+(*     of in a `hello` goes back as what it lent does (BookExact).         *)
+(*  5. The job is served, or its process died (Served): through a broker  *)
 (*     that dies, a client that dies, and frames that must be given back.  *)
 (*                                                                         *)
 (* Switches, each one guard of the design turned off:                      *)
@@ -28,6 +30,8 @@
 (*  YieldFirst what is asked back is lent again only once it was given     *)
 (*  Offline    with no broker a client takes what the files leave          *)
 (*  Hangup     a client whose connection closed is dropped from the book   *)
+(*  SaysBack   what a job returns is taken off the book, whichever broker  *)
+(*             lent it                                                     *)
 (*                                                                         *)
 (* Left out: time (the grace a new broker waits is "every living client   *)
 (* reconnected"), the broker leaving when idle (to a client it is a       *)
@@ -37,7 +41,7 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Budget, Crashes, Deaths,
-          OneLock, Rebuild, Fenced, YieldFirst, Offline, Hangup
+          OneLock, Rebuild, Fenced, YieldFirst, Offline, Hangup, SaysBack
 
 C == {"a", "b"}
 Need == [c \in C |-> IF c = "a" THEN Budget ELSE 2]
@@ -185,7 +189,7 @@ Release(c) ==
   /\ done[c]
   /\ held[c] > 0
   /\ held' = [held EXCEPT ![c] = @ - 1]
-  /\ book' = IF conn[c] \in live /\ book[conn[c]][c] > 0
+  /\ book' = IF SaysBack /\ conn[c] \in live /\ book[conn[c]][c] > 0
                THEN [book EXCEPT ![conn[c]][c] = @ - 1] ELSE book
   /\ UNCHANGED <<term, live, phase, owe, conn, done, alive, msgs, crashed, died, woke>>
 
@@ -253,6 +257,10 @@ OneBroker == Cardinality(live) <= 1
 NoOverLend == Tot(held) <= Budget + crashed
 
 BookCovers == \A c \in C : conn[c] \in live => held[c] <= book[conn[c]][c]
+
+BookExact ==
+  \A c \in C : (alive[c] /\ conn[c] \in live) =>
+    book[conn[c]][c] <= held[c] + Cardinality({m \in msgs : m.to = c /\ m.term = conn[c]})
 
 Served == <>(done["b"] \/ ~alive["b"])
 =============================================================================
