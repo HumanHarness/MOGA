@@ -28,7 +28,7 @@ type Host = {
 };
 type Element = HTMLElement & { renderAt?: (t: number, props: Record<string, unknown>, ctx: unknown) => void };
 
-const moga = (window as unknown as { moga: Moga }).moga;
+const { moga, __moga: given } = window as unknown as { moga: Moga; __moga: { sheets?: string[] } };
 const host = JSON.parse(document.getElementById('moga-host')!.textContent!) as Host;
 document.documentElement.dataset.m3eMode = host.theme;
 
@@ -51,7 +51,23 @@ const colors: Record<string, string> = {};
 for (const [k, tok] of Object.entries(host.tokens)) if (tok.type === 'color') colors[k] = String(host.theme === 'dark' && tok.dark ? tok.dark : tok.value);
 const src = (p: string) => (/^[a-z]+:/i.test(p) ? p : new URL(p.replace(/^\.?\//, ''), new URL(host.project, document.baseURI)).href);
 
+/** MOGA's own style sheets (its faces and tokens), from the host that draws the page: the project does not say where they
+ * are, so it draws the same moved to another folder or computer. Before the page's own style, which may override them. */
+const styled = Promise.all(
+  (given.sheets ?? []).map((href) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    const done = new Promise((ok) => (link.onload = link.onerror = ok));
+    document.head.insertBefore(link, document.querySelector('style'));
+    return done;
+  }),
+);
+
 const ready = (async () => {
+  if (!given.sheets && !document.querySelector('link[rel="stylesheet"]'))
+    throw new Error(`<${host.tag}> draws with MOGA's own fonts, which the browser version cannot hand to a page yet: open it in the desktop app`);
+  await styled;
   // the component's module beside the page (written by the converter), loaded by URL: no build resolves it
   const m = (await import(/* @vite-ignore */ new URL('component.js', document.baseURI).href)) as { default?: CustomElementConstructor };
   if (typeof m.default !== 'function') throw new Error(`<${host.tag}>: component.js must export default its element class`);

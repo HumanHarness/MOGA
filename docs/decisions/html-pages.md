@@ -103,6 +103,11 @@ model's depth by it, since the engine stretches only the picture's x and y.
 
 - `src` is a project path (`pages/knot.html`, or a folder with an `index.html`). The page loads files relative to it,
   inside the project. Fonts and images the page uses are loaded before its first frame is taken.
+- A project's own component converted to a page draws in MOGA's faces and tokens, but its files never say where MOGA
+  is: the host gives the page the addresses of its own style sheets (`window.__moga.sheets`) and the page links them
+  before it draws. So a project moved to another folder or computer draws the same. Reading them does not keep a page's
+  frames from being kept. The browser version does not give them yet, and such a page says so instead of drawing in
+  another face.
 - A network load is allowed in a preview and flagged (`html/network`, warning: the render depends on that server);
   copy the file into the project instead.
 

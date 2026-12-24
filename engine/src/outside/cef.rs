@@ -145,16 +145,39 @@ fn load() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// The name a browser's `extra_info` gives [`Cef::sheets`] by, as JSON.
+const SHEETS: &str = "moga-sheets";
+
+thread_local! {
+    /// In a page's own process: the sheets each of its browsers was made with, by the browser's id.
+    static GIVEN: std::cell::RefCell<HashMap<i32, String>> = Default::default();
+}
+
 wrap_render_process_handler! {
     struct ShimHandler { _x: (), }
     impl RenderProcessHandler {
-        fn on_context_created(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+        fn on_browser_created(&self, browser: Option<&mut Browser>, extra_info: Option<&mut DictionaryValue>) {
+            let (Some(browser), Some(info)) = (browser, extra_info) else { return };
+            let sheets = CefString::from(&info.string(Some(&SHEETS.into()))).to_string();
+            GIVEN.with_borrow_mut(|g| g.insert(browser.identifier(), sheets));
+        }
+        fn on_browser_destroyed(&self, browser: Option<&mut Browser>) {
+            if let Some(browser) = browser {
+                GIVEN.with_borrow_mut(|g| g.remove(&browser.identifier()));
+            }
+        }
+        fn on_context_created(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
             let (Some(frame), Some(context)) = (frame, context) else { return };
             if frame.is_main() != 1 {
                 return;
             }
             let (mut ret, mut exc) = (None, None);
             context.eval(Some(&SHIM.into()), Some(&"moga:clock".into()), 1, Some(&mut ret), Some(&mut exc));
+            let sheets = browser.and_then(|b| GIVEN.with_borrow(|g| g.get(&b.identifier()).cloned()));
+            if let Some(sheets) = sheets.filter(|s| !s.is_empty()) {
+                let give = format!("window.__moga.sheets = {sheets};");
+                context.eval(Some(&give.as_str().into()), Some(&"moga:sheets".into()), 1, Some(&mut ret), Some(&mut exc));
+            }
         }
     }
 }
@@ -275,6 +298,8 @@ struct PageState {
     live: Option<String>,
     /// the URL of the folder of a page of the project: what its frames are named by
     folder: Option<String>,
+    /// the URLs of the folders MOGA's own sheets are in ([`Cef::sheets`]): what is read there comes with MOGA
+    ours: StdRc<[String]>,
     /// whether the page has `window.seek` (it says so once it is ready): it goes back in time without a reload
     seeks: bool,
     /// the marker of the picture last copied into the engine's texture
@@ -815,8 +840,9 @@ wrap_task! {
         // would know.
         fn execute(&self) {
             let outside = PAGES.with_borrow(|p| {
-                let folder = p.get(&self.id)?.folder.as_ref()?;
-                let inside = self.url.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with('/'));
+                let page = p.get(&self.id)?;
+                let within = |folder: &String| self.url.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with('/'));
+                let inside = within(page.folder.as_ref()?) || page.ours.iter().any(within);
                 (!inside).then(|| self.url.rsplit('/').next().unwrap_or_default().chars().take(200).collect::<String>())
             });
             if let Some(file) = outside {
@@ -961,6 +987,9 @@ struct Shown {
 /// The CEF outside renderer: a browser per page (its source, size and scale), kept between frames.
 pub struct Cef {
     base: PathBuf,
+    /// the URLs of MOGA's own style sheets (its faces and tokens), which a page that wants them links from
+    /// `window.__moga.sheets`: a project never says where MOGA is
+    sheets: Vec<String>,
     cache: PathBuf,
     pages: HashMap<(String, [u32; 2], u32), Page>,
     reloads: usize,
@@ -1061,8 +1090,9 @@ const IDLE_FRAMES: u64 = 30;
 
 impl Cef {
     /// Starts CEF in this process. `base` is the project's folder, which .html sources are found in. Once a process:
-    /// CEF cannot start again after it has shut down.
-    pub fn new(base: impl Into<PathBuf>) -> Result<Self, String> {
+    /// CEF cannot start again after it has shut down. `sheets`: MOGA's own style sheets
+    /// ([`crate::fonts::stage_sheets`]), for the pages that want them.
+    pub fn new(base: impl Into<PathBuf>, sheets: &[PathBuf]) -> Result<Self, String> {
         static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err("CEF runs once a process".into());
@@ -1111,6 +1141,10 @@ impl Cef {
         }
         Ok(Cef {
             base: base.into(),
+            sheets: sheets
+                .iter()
+                .filter_map(|s| Some(file_url(&s.canonicalize().ok()?.to_string_lossy())))
+                .collect(),
             cache,
             pages: HashMap::new(),
             reloads: 0,
@@ -1179,16 +1213,26 @@ impl Cef {
                     folder: url
                         .strip_prefix("file://")
                         .and_then(|_| Some(url.rsplit_once('/')?.0.to_owned())),
+                    ours: self
+                        .sheets
+                        .iter()
+                        .filter_map(|s| Some(s.rsplit_once('/')?.0.to_owned()))
+                        .collect(),
                     ..Default::default()
                 },
             )
         });
+        let mut given = dictionary_value_create();
+        if let Some(g) = &given {
+            let sheets = serde_json::to_string(&self.sheets).map_err(|e| e.to_string())?;
+            g.set_string(Some(&SHEETS.into()), Some(&sheets.as_str().into()));
+        }
         let browser = browser_host_create_browser_sync(
             Some(&info),
             Some(&mut client),
             Some(&url.as_str().into()),
             Some(&settings),
-            None,
+            given.as_mut(),
             None,
         )
         .ok_or_else(|| format!("{src}: CEF made no browser"))?;
