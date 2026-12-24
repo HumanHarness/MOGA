@@ -350,6 +350,8 @@ studio/test/toolbar-size.test.tsx
 studio/test/tour.test.tsx
 studio/test/transcribe-shots.test.tsx
 studio/test/transform-box.test.tsx
+studio/test/tray-agent.test.tsx
+studio/test/tray.test.tsx
 studio/test/trim-bar-layer.test.tsx
 studio/test/tsx-alone.test.tsx
 studio/test/tsx-code.test.tsx
