@@ -247,6 +247,15 @@ test(
       seen['half worst'] = Math.min(...halves);
       assert.ok(Math.min(...halves) >= 32, `the half-size film: ${halves.join(', ')} dB`);
 
+      // exported again, it is the same film frame for frame (#2638). Held at this size: Chromium's H.264 encoder does not
+      // write a 1080p film the same way twice, whatever draws it
+      const again = await op(page, 'render', { composition: 'film', quality: 'final', scale: 0.5, out: 'out/again.mp4' });
+      assert.ok(again.ok, JSON.stringify(again).slice(0, 600));
+      const againMp4 = path.join(tmp, 'again.mp4');
+      fs.writeFileSync(againMp4, await stored(page, 'out/again.mp4'));
+      const other = frameList(againMp4, 320, 180).flatMap((f, i) => (f.equals(small[i]!) ? [] : [i]));
+      assert.deepEqual(other, [], 'frames that differ between two exports');
+
       // an <Html> page: in the still and the film, at its frame, its stylesheet loaded from beside it
       const pagedStills = await op(page, 'still', { composition: 'paged', t: ['0f', '30f'] });
       assert.ok(pagedStills.ok, JSON.stringify(pagedStills).slice(0, 600));
