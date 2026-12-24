@@ -93,7 +93,7 @@ export const remaining = {
   ].join(' '),
   'Inspect and render': 'lint motion elements_at still look profile sheet preview compare measure_loudness list_sound_effects',
   'Device and settings':
-    'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders extensions',
+    'list_engines list_providers memory caches usage activity logs analytics list_prices list_projects working_projects indexed_folders extensions',
 };
 
 // Relayed tags have the same meaning in both directions, although the payloads can differ.
