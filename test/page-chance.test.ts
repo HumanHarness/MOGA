@@ -62,10 +62,8 @@ test('a page says what it does that its clock does not reach, and an ordinary pa
   await page.addInitScript(shim);
   const after = async (what: string) => {
     await page.goto('https://fixture.invalid/card');
-    return page.evaluate(async (what) => {
-      await (0, eval)(`(async () => { ${what} })()`);
-      return (window as unknown as { __moga: { live(): string | null } }).__moga.live();
-    }, what);
+    await page.evaluate(`(async () => { ${what} })()`);
+    return page.evaluate(() => (window as unknown as { __moga: { live(): string | null } }).__moga.live());
   };
   assert.equal(
     await after(
