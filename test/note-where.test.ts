@@ -83,7 +83,8 @@ test('in a composition written in TSX, a note points at its elements by file, li
     {
       id: 'sub',
       type: 'Text',
-      pointer: 'compositions/teaser.tsx#L47-57',
+      // the scene it is in was made a component when the project was converted
+      pointer: 'compositions/teaser/intro-frame.tsx#L29-39',
       nesting: [],
       start: 0,
       end: 3.167,
@@ -96,6 +97,7 @@ test('in a composition written in TSX, a note points at its elements by file, li
   const here = (await go('list_notes', { composition: 'teaser' })).find((x: any) => x.id === all.id).where;
   assert.equal(here.about, 'frame');
   const ids = here.elements.map((e: any) => e.id);
+  assert.deepEqual(ids.slice(0, 3), ['action', 'action-look', 'action-frame'], 'the scene on then, and none of the others');
   assert.ok(ids.includes('cta') && ids.includes('ask'), ids.join());
   assert.ok(!ids.some((id: string) => /-(draw|out)$/.test(id)), ids.join());
 });

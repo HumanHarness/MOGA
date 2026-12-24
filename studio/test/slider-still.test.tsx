@@ -2,8 +2,9 @@
 // is measured against the track it began on, so nothing the value changes in the row changes the value back.
 //   nsh test test/slider-still.test.tsx
 import { expect, open, test } from 'nsh/test';
+import { THEMES } from './pictures';
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a slider holds still as its number changes (${colorScheme})`, async () => {
     const app = await open('./slider-still-entry.tsx', { width: 360, height: 260, colorScheme });
     await app.waitFor('id:field-slider', { timeout: 10000 });

@@ -10,7 +10,7 @@ import { activeTab, composition, info, playhead, selection, shownComposition, ti
 import { frameCoverEntry } from './project-cover';
 import { keysFor } from '../shortcuts';
 import type { MenuEntries } from '../ui/menu';
-import { openLayer, opensLayer } from './open-layer';
+import { openLayer, opensLayer, sourceEntry } from './open-layer';
 import { copy } from './copy';
 import { deletable, deletePicked } from './delete-elements';
 import { openLayerExport } from './export';
@@ -121,6 +121,7 @@ export function previewMenu(): MenuEntries {
         onSelect: () => openLayer(one.scene, one.layer),
         testID: 'menu-open',
       },
+    one && sourceEntry(one.layer),
     json &&
       precomposable().length > 0 && {
         label: tr('menu.preview.precompose'),

@@ -2,8 +2,11 @@
 // `//`-separated items right to left at a steady pace, as a machine's status ticker. It wipes in from the left. Fills
 // its box (`boxW` × `boxH`). The converter writes the line out as the stage does, `//  item  ` for each item, repeated
 // `copies` times to cover the band twice over, as `run`; `pace` is the stage's `speed` (px a second).
+import TickerBandExit from './ticker-band/exit.tsx';
+
 // prettier-ignore
 export const meta = {"preview":{"duration":3}};
+
 export const params = {
   run: { type: 'string', default: '//  STATUS  //  STATUS  //  STATUS  ', group: 'Text' },
   copies: { type: 'number', default: 3, min: 1, group: 'Text' },
@@ -16,53 +19,32 @@ export const params = {
 };
 
 export default () => (
-  <Group
-    id="exit"
-    opacity={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
-      const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
-      return exit === 'fade' ? 1 - k : 1;
-    }}
-    x={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
-      const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
-      return -boxW / 2 + left - (exit === 'wipe' ? k * 24 : 0);
-    }}
-    y={(t) => -boxH / 2 - boxH}
-    w={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
-      const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
-      return 2 * boxW - left;
-    }}
-    h={(t) => 3 * boxH}
-    clip
-  >
-    <Group
-      id="box"
+  <Group id="root">
+    <TickerBandExit
+      id="exit"
+      bar={bar}
+      barText={barText}
+      boxH={boxH}
+      boxW={boxW}
+      clip={true}
+      copies={copies}
+      exit={exit}
+      h={(t) => 3 * boxH}
+      pace={pace}
+      run={run}
+      w={(t) => {
+        const k =
+          exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+        const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
+        return 2 * boxW - left;
+      }}
       x={(t) => {
         const k =
           exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
         const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
-        return -left;
+        return -boxW / 2 + left - (exit === 'wipe' ? k * 24 : 0);
       }}
-      y={(t) => boxH}
-    >
-      <Group id="band" clip w={(t) => ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0) / 0.42, 0, 1)) * boxW} h={(t) => boxH}>
-        <Rect id="ground" x={(t) => boxW / 2} y={(t) => boxH / 2} w={(t) => boxW} h={(t) => boxH} fill={bar} />
-        <Text
-          id="run"
-          text={run}
-          font="IU Saira"
-          size={(t) => max(20, boxH * 0.4)}
-          weight={600}
-          letterSpacing={0.14}
-          color={barText}
-          stretch={125}
-          upper
-          x={(t) => size('run').w / 2 - ((pace * t) % max(1, size('run').w / copies))}
-          y={(t) => boxH / 2}
-        />
-      </Group>
-    </Group>
+      y={(t) => -boxH / 2 - boxH}
+    />
   </Group>
 );

@@ -3,24 +3,24 @@
 // (docs/decisions/timeline.md#move). Pictures land in out/studio-nsh/timeline-move-row-*.png.
 // Against a running `moga serve` on port 8790 with the demo seeded (node scripts/studio-seed.ts --timeline-layers),
 // whose `timed` it opens: nsh test --target web test/timeline-move-row.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 /** A lane's height (timeline-panel.tsx). */
 const LANE = 32;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a layer dragged into another row (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.staged({ timeout: 30000 });
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', 'timed');
     await app.waitFor('id:palette-row-composition:timed', { timeout: 5000 });

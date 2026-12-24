@@ -100,6 +100,11 @@ const HEAD_MS = 1000 / 15;
 export const post = (m: object) => {
   if (!untracked(comparing)) st().web?.postMessage(JSON.stringify(m));
 };
+/** A menu of a layer's `attr` opened. One of blend modes: the preview makes the shader of those that read what is under
+ * them now, which it does not have for a film with none of them, so the one picked is drawn sooner (#2712). */
+export const choicesOpened = (attr: string) => {
+  if (attr === 'blend') post({ type: 'blend-modes' });
+};
 /** Between Studio redraws the stage can already be several frames ahead. A moved playhead takes precedence. */
 function heldTime() {
   const own = st();

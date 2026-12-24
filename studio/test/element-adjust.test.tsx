@@ -4,36 +4,32 @@
 // toggle shows its values with keyframes alone or all of them, and picking nothing ends it. A double click on a shape's
 // row opens nothing. Desktop size, light and dark; pictures land in out/studio-nsh/element-adjust-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/element-adjust.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 import { openWords } from './words';
-const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`adjust an element's values and keyframes in its composition (${colorScheme})`, async () => {
     const app = await open('./elements-entry.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
       storage: {
-        'moga.server': SERVER,
-        'moga.ask-analytics': 'off',
         'moga.settings': ZH,
-        'moga.launcher': 'off',
         'moga.tabs': JSON.stringify({ width: 300 }),
       },
     });
     const shot = (what: string) => app.screenshot(out(`element-adjust-${what}-${colorScheme}`));
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.staged({ timeout: 30000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
     // the project is shared with the other tests: the demo composition goes again whatever happens
     try {
-      await app.waitFor('id:tab-composition-list-demo', { timeout: 15000 });
+      await app.waitFor('id:tab-tsx-compositions/list-demo.tsx', { timeout: 15000 });
       await app.waitFor('id:element-row-demo-card', { timeout: 10000 });
       await app.wait(1500);
 
@@ -95,10 +91,9 @@ test('nest a picked element into a new composition from its menu', async () => {
     width: 1440,
     height: 900,
     colorScheme: 'light',
-    network: 'live',
-    storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 300 }) },
+    storage: { 'moga.settings': ZH, 'moga.tabs': JSON.stringify({ width: 300 }) },
   });
-  await app.waitFor('id:stage-ready', { timeout: 30000 });
+  await app.staged({ timeout: 30000 });
   await app.drag('id:rail-chat', { x: 0, y: 0 });
   await app.keyboard.press('f6');
   try {

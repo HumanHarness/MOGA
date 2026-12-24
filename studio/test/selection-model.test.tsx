@@ -3,10 +3,10 @@
 // on its chip in the selection toolbar; a press on nothing in the frame lets everything go. The list, the frame's outlines and the chips show one selection. The toolbar's
 // chips stand in two rows, 已选 over 附近: a press moves a chip from one to the other, and the other 附近 chips keep their places. Pictures land in out/studio-nsh/selection-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/selection-model.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 import { openWords } from './words';
-const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
@@ -40,7 +40,7 @@ const SIZES = [
 ] as const;
 
 for (const size of SIZES)
-  for (const colorScheme of ['light', 'dark'] as const)
+  for (const colorScheme of THEMES)
     test(`picking adds and toggles, everywhere (${size.name}, ${colorScheme})`, async () => {
       const shot = (name: string) => out(`selection-${name}-${size.name}-${colorScheme}`);
       const app = await open('./elements-entry.tsx', {
@@ -48,24 +48,20 @@ for (const size of SIZES)
         width: size.width,
         height: size.height,
         colorScheme,
-        network: 'live',
         // the toolbar kept at the window's top right, off the element list (clamped inside the window)
         storage: {
-          'moga.server': SERVER,
-          'moga.ask-analytics': 'off',
           'moga.settings': ZH,
-          'moga.launcher': 'off',
           'moga.pickMode': 'add',
           'moga.tabs': JSON.stringify({ width: 240 }),
           'moga.toolbar-at': JSON.stringify({ x: 4000, b: 4000 }),
         },
       });
-      await app.waitFor('id:stage-ready', { timeout: 30000 });
+      await app.staged({ timeout: 30000 });
       await app.drag('id:rail-chat', { x: 0, y: 0 });
       await app.keyboard.press('f6');
       // the project is shared with the other tests: the demo composition goes again whatever happens
       try {
-        await app.waitFor('id:tab-composition-list-demo', { timeout: 15000 });
+        await app.waitFor('id:tab-tsx-compositions/list-demo.tsx', { timeout: 15000 });
         await app.waitFor('id:element-row-demo-card', { timeout: 10000 });
         await app.wait(2500);
         await at(app, MID);

@@ -4,14 +4,15 @@
 // of the header, wide and narrow, land in out/studio-nsh/timeline-tools-*.png.
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks): nsh test --target web test/timeline-tools.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 // MOGA's own keys on track compositions, which these steps press (剪映's are the default)
 const MOGA_KEYS = JSON.stringify({ tracks: 'moga' });
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
-const STORAGE = { 'moga.keys.presets': MOGA_KEYS, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' };
+const STORAGE = { 'moga.keys.presets': MOGA_KEYS, 'moga.settings': ZH };
 /** Whether shot-a is cut in two: its second part is a clip of its own. */
 const cut = (app: App) => app.shows('id:timeline-clip-v1/shot-a-2');
 
@@ -26,9 +27,9 @@ async function openComposition(app: App, name: string, clip: string) {
   await app.wait(600);
 }
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`the timeline's editing tools on a track composition (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { locale: 'zh-CN', width: 1600, height: 1000, colorScheme, network: 'live', storage: STORAGE });
+    const app = await open('../App.tsx', { locale: 'zh-CN', width: 1600, height: 1000, colorScheme, storage: STORAGE });
     // the timeline reads the project, not the preview's stage, so a machine without a GPU runs this too
     await app.waitFor('id:rail-timeline', { timeout: 30000 });
     await openComposition(app, 'cut', 'v1/shot-a');

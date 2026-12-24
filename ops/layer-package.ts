@@ -7,6 +7,8 @@ import { dependencies, compLayers, reads } from '../core/tsx-dependencies.ts';
 import { printTree, formatOf, freeId, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import { controls } from '../core/tool-bindings.ts';
+import { upgrade } from '../core/tsx-upgrade.ts';
+import { partsFolder } from './tsx-files.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { loadFormat } from './format-load.ts';
 import { compileTsxSources } from './tsx-compile.ts';
@@ -162,6 +164,7 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
   const scoped = name ?? '@local/' + tag;
   if (!scoped.startsWith('@') || !NAME.test(scoped)) throw new Error('Expected @scope/name');
   const seen = new Set<string>();
+  const made = new Map<string, TsxTree>();
   let size = 0,
     media = 0;
   function collect(file: string, tree: TsxTree, out: string) {
@@ -202,8 +205,8 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
       if (!spec.startsWith('.') && !spec.startsWith('@')) throw new Error('Unresolved dependency ' + spec);
       const child = spec.startsWith('@') ? 'packages/' + spec : path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
       if (active.has(child)) throw new Error('Circular dependency ' + child);
-      const dest = 'deps/' + child;
-      if (!seen.has(child)) collect(child, parseTsx(read(dir, child)), dest);
+      const dest = made.has(child) ? tag + '/' + path.posix.basename(child) : 'deps/' + child;
+      if (!seen.has(child)) collect(child, made.get(child) ?? parseTsx(read(dir, child)), dest);
       const from = path.posix.relative(path.posix.dirname(out), dest);
       return [{ ...t, src: 'import ' + m[1] + ' from ' + JSON.stringify(from.startsWith('.') ? from : './' + from) + ';' }];
     });
@@ -213,7 +216,11 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
     files.set(out, text);
     active.delete(file);
   }
-  collect(rel, top, tag + '.tsx');
+  // what holds the placement is a folder, and what it places is in a file of its own (core/tsx-folders.ts)
+  const beside = fs.existsSync(path.join(dir, partsFolder(rel))) ? fs.readdirSync(path.join(dir, partsFolder(rel))).map((f) => `${partsFolder(rel)}/${f}`) : [];
+  for (const f of upgrade([{ path: rel, tree: top }], '2.0', beside).files) made.set(f.path, f.tree);
+  const placed = made.get(rel)!;
+  collect(rel, placed, tag + '.tsx');
   const entry = '/export/compositions/preview.tsx';
   const sources: Record<string, string> = { [entry]: componentSource('../components/' + tag + '.tsx', preview) };
   for (const [file, text] of files) sources['/export/components/' + file] = text;
@@ -225,7 +232,13 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
   for (const [file, text] of files) hash.update(JSON.stringify([file, text.replaceAll('packages/' + scoped + '/', 'packages/@local/' + tag + '/')]));
   for (const [file, bytes] of resources) hash.update(JSON.stringify([file, crypto.createHash('sha256').update(bytes).digest('hex')]));
   const revision = hash.digest('hex');
-  return { top, meta, files, resources, plan: { tag, start, ...preview, layers, dependencies: [...seen].slice(1).concat([...assets]), revision } };
+  return {
+    top: placed,
+    meta,
+    files,
+    resources,
+    plan: { tag, start, ...preview, layers, dependencies: [...seen].filter((f) => !made.has(f)).concat([...assets]), revision },
+  };
 }
 
 export async function layerDependencies(dir: string, pick: PickLayer) {

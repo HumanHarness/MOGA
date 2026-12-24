@@ -233,6 +233,22 @@ export function freeId(id: string, taken: Set<string>): string {
   for (let n = 2; ; n++) if (!taken.has(`${id}-${n}`)) return `${id}-${n}`;
 }
 
+/** The file a tag is imported from (`compositions/intro.tsx`), in the project, or undefined for a tag of the language's
+ * own. `path` is the importing file's. */
+export function importedFile(tree: TsxTree, path: string, tag: string): string | undefined {
+  for (const t of tree.tops) {
+    const m = t.id.startsWith('import:') && /^import\s+([\w$]+)\s+from\s+['"]([^'"]+)['"]/.exec(t.src);
+    if (!m || m[1] !== tag || !m[2]!.startsWith('.')) continue;
+    const out = path.split('/').slice(0, -1);
+    for (const part of m[2]!.split('/')) {
+      if (part === '..') out.pop();
+      else if (part !== '.') out.push(part);
+    }
+    return out.join('/');
+  }
+  return undefined;
+}
+
 /** Tags supplied by default imports in this file. */
 export const importedTags = (tree: TsxTree) =>
   new Set(tree.tops.filter((t) => t.id.startsWith('import:')).map((t) => /^import\s+(\w+)\s+from\s/.exec(t.src)?.[1]));

@@ -227,4 +227,4 @@ ind(D, `</Repeat>`);
 ind(2, `</Group>`);
 ind(1, `</Group>`);
 ind(0, `);`);
-write('hud-chrome.tsx', L);
+write('hud-chrome.tsx', L, 3);

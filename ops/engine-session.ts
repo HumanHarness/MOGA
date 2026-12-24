@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { Effect, Semaphore } from 'effect';
-import { engineBinary, engineMemoryArgs, ENGINE_MEMORY_UPGRADE } from './engine-render.ts';
+import { engineBinary, engineEnv, engineMemoryArgs, ENGINE_MEMORY_UPGRADE } from './engine-render.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { partReader } from './parts.ts';
 import { writePng } from './png-work.ts';
@@ -61,6 +61,7 @@ class Retired extends Error {}
 function start(dir: string, memory: string[]): Engine {
   const p: ChildProcessByStdio<Writable, Readable, Readable> = spawn(engineBinary(), ['--serve', '--media', dir, ...memory], {
     stdio: ['pipe', 'pipe', 'pipe'],
+    env: engineEnv(),
     windowsHide: true,
   });
   const waiting: ((a: Answer | Error) => void)[] = [];

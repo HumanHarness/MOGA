@@ -3,15 +3,16 @@
 // the composition. Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node
 // scripts/studio-seed.ts --tracks), whose `cut` (6 s) it changes and puts back:
 // nsh test --target web test/timeline-past-end.test.tsx. Pictures land in out/studio-nsh/timeline-past-end-*.png.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 import { openTimeline } from './open-timeline';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-const STORAGE = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' };
+const STORAGE = { 'moga.settings': ZH };
 
-for (const colorScheme of ['light', 'dark'] as const) {
+for (const colorScheme of THEMES) {
   test(`a clip past the composition's end is seen on the timeline (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { locale: 'zh-CN', width: 1600, height: 1000, colorScheme, network: 'live', storage: STORAGE });
+    const app = await open('../App.tsx', { locale: 'zh-CN', width: 1600, height: 1000, colorScheme, storage: STORAGE });
     await openTimeline(app, 'cut');
     const a = app.layout('id:timeline-clip-v1/shot-a')!;
     const clip = 'id:timeline-clip-v1/shot-b';

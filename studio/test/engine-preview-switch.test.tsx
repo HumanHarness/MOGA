@@ -2,8 +2,9 @@
 // a page (studio/features/stage-page.ts picks the stage page from it); a desktop always draws with the engine, natively,
 // and has no switch.
 import { expect, open, test } from 'nsh/test';
+import { THEMES } from './pictures';
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`the engine preview switch starts off and keeps the choice (${colorScheme})`, async () => {
     const options = {
       platform: 'ios' as const,

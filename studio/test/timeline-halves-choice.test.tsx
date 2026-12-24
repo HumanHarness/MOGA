@@ -1,5 +1,6 @@
 // Headless NSH with a live --tracks seed. Reopen with only the device's saved values.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 import { openTimeline } from './open-timeline';
 
 const choice = 'moga.timeline.halves';
@@ -7,7 +8,7 @@ const presets = 'moga.keys.presets';
 const upper = 'id:timeline-clip-over-v1/shot-b';
 
 async function start(storage: Record<string, string>) {
-  const app = await open('../App.tsx', { platform: 'macos', width: 1600, height: 1000, locale: 'zh-CN', network: 'live', storage });
+  const app = await open('../App.tsx', { platform: 'macos', width: 1600, height: 1000, locale: 'zh-CN', storage });
   await openTimeline(app, 'cut');
   return app;
 }
@@ -17,7 +18,7 @@ for (const [tracks, next, enabled] of [
   ['premiere', 'jianying', false],
 ] as const)
   test(`explicit halves survive switching from ${tracks} to ${next} and reopening`, async () => {
-    const app = await start({ 'moga.ask-analytics': 'off', 'moga.settings': '{"ui":"zh-CN"}', 'moga.launcher': 'off', [presets]: JSON.stringify({ tracks }) });
+    const app = await start({ 'moga.settings': '{"ui":"zh-CN"}', [presets]: JSON.stringify({ tracks }) });
     expect(app.shows(upper)).toBe(enabled);
     expect(choice in app.storage()).toBe(false);
     await app.press('id:rail-settings');
