@@ -7,7 +7,7 @@ import '../App';
 
 keymap.bind({
   f6: () => {
-    draftRefs.set([{ kind: 'composition', id: 'teaser', name: 'teaser' }]);
+    draftRefs.set([{ kind: 'composition', id: 'teaser' }]);
     // once the composer has taken it in, still in this turn
     void Promise.resolve().then(() => open('library'));
   },
