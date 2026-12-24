@@ -296,7 +296,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   not read are taken away, with their picks, until they are. What is read is what the panel shows: the open rows' values
   and those with a curve under the lanes, whatever is picked. A value set on one meanwhile is written only once the move
   landed and its keyframes' times have been read, never at a time worked out from where they were, though they still
-  show until it lands: in a keyframe row and in the values panel alike ([#2434](https://github.com/HumanHarness/MOGA/issues/2434)). Modelled in
+  show until rows that have it are shown with their values: in a keyframe row and in the values panel alike ([#2434](https://github.com/HumanHarness/MOGA/issues/2434)). Modelled in
   `formal/timeline-held/MoveHandover.tla`.
 - **Conflict.** The server compares the operation's `Reads` ([§5](#operations)) at `base` with now. If another device or
   an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.

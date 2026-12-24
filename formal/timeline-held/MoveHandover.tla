@@ -19,7 +19,8 @@
 (*     under the lanes, has them again in the end (OtherShown).            *)
 (*  5. A value set on that clip while the move is on its way is written at *)
 (*     the moment shown, from where the server has the clip once the move  *)
-(*     is: it waits for the move to land (TypedRight, TypedWritten; #2434). *)
+(*     is: it waits for rows that have it (TypedRight, TypedWritten;    *)
+(*     #2434).                                                             *)
 (*                                                                         *)
 (* Code: studio/features/held-timing.ts (moveHeld, placeOf),               *)
 (* timeline-rows.ts (carried, landWithRows). test/panel-handoff.test.ts    *)
@@ -120,8 +121,9 @@ ReadKeys == /\ keys' = rows /\ okeys' = IF use \notin Reads THEN okeys ELSE IF o
 Other == /\ others > 0 /\ others' = others - 1 /\ head' = head + 1
          /\ UNCHANGED <<write, hand, srv, rows, keys, seen, sub, since, grabs, open, change, use, other, okeys, typed>>
 
-\* The move is on its way until its write was refused, or rows read after its answer landed it (timeline-rows.ts moved).
-Moving == write \in {"sent", "taken", "denied"} \/ (write = "ok" /\ sub.on)
+\* The move is on its way until its write was refused, or rows read after its answer landed it (timeline-rows.ts moved),
+\* and the rows shown do not have it yet: rows that do were shown with their values or none (unshown).
+Moving == (write \in {"sent", "taken", "denied"} \/ (write = "ok" /\ sub.on)) /\ rows = 1
 \* A value set on the other clip (held-key.ts write, params.tsx moment): its keyframe time worked out from those shown, or
 \* when none are, read.
 Fresh == IF okeys = "gone" THEN IF other THEN "new" ELSE "old" ELSE okeys

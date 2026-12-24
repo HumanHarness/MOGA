@@ -70,7 +70,7 @@ export const onRows = (f: (before: TimelineRows | null, after: TimelineRows | nu
 const reads = perScope(() => ({
   order: latestRead(),
   picked: null as Picked,
-  moved: new Set<{ ids: readonly string[]; values: boolean; over: Promise<void> }>(),
+  moved: new Set<{ ids: readonly string[]; values: boolean; over: Promise<void>; shown: () => boolean }>(),
   /** Since when rows have waited for the values with them. */
   waiting: undefined as number | undefined,
 }));
@@ -85,11 +85,12 @@ export const landWithRows = (land: () => void, w = here(), values = true) => rea
 
 /** This window moves the clips `ids`: until what this answers is called (the move landed, or was refused), rows that have
  * one elsewhere have it moved, not trimmed (carried). `values`: the move changes other clips too, moving, trimming or
- * cutting them, which their rows do not tell apart, so rows wait for the values meanwhile. */
-export function movesClips(ids: readonly string[], values: boolean, w = here()): () => void {
+ * cutting them, which their rows do not tell apart, so rows wait for the values meanwhile. `shown`: the rows shown have
+ * it, before its write may be answered. */
+export function movesClips(ids: readonly string[], values: boolean, w = here(), shown = () => false): () => void {
   const { moved } = reads(w);
   let end = () => {};
-  const move = { ids, values, over: new Promise<void>((done) => (end = done)) };
+  const move = { ids, values, over: new Promise<void>((done) => (end = done)), shown };
   moved.add(move);
   return () => {
     moved.delete(move);
@@ -97,16 +98,19 @@ export function movesClips(ids: readonly string[], values: boolean, w = here()):
   };
 }
 
-/** Whether a move that changes other clips is on its way: values shown now may be one of those clips' from before it
- * (#2434). */
-export const valuesMoving = (w = here()) => [...reads(w).moved].some((m) => m.values);
+/** The moves on their way that change other clips and that the rows shown do not have yet: their values may be one of
+ * those clips' from before it (#2434). Rows that have it waited for the values (landWithRows), so those shown are as it
+ * left them. */
+const unshown = (w: ReturnType<typeof here>) => [...reads(w).moved].filter((m) => m.values && !w.run(() => untracked(m.shown)));
+/** Whether values shown now may be from before a move that changes other clips (unshown). */
+export const valuesMoving = (w = here()) => unshown(w).length > 0;
 
 /** An element's values as they are now, for a write at a time worked out from them: those shown, else read once no move
  * that changes other clips is on its way, which could still change them. None once the window left the project: another's
  * element may have the same name. */
 export async function valuesNow(composition: string, element: string, w = here()): Promise<ElementParams | undefined> {
   const inProject = stillInProject(w);
-  await Promise.all([...reads(w).moved].filter((m) => m.values).map((m) => m.over));
+  await Promise.all(unshown(w).map((m) => m.over));
   if (!inProject()) return undefined;
   const p = w.run(() => untracked(keyParams))[element] ?? ((await rpc('element_params', { composition, element }, w)) as ElementParams);
   return inProject() ? p : undefined;
