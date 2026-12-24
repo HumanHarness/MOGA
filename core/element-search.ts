@@ -39,6 +39,14 @@ export type ElementHit = {
   matched: string[];
 };
 
+/** An element's own id: the last of its path when it is in a component the composition places. */
+export const ownId = (e: Pick<ElementHit, 'id' | 'file'>): string => (e.file ? e.id.slice(e.id.lastIndexOf('/') + 1) : e.id);
+
+/** The element of a composition named by its id, its name, or, once it is in a component the composition places, the id
+ * it has there. */
+export const hitNamed = <T extends Pick<ElementHit, 'id' | 'file' | 'name'>>(els: readonly T[], name: string): T | undefined =>
+  els.find((e) => e.id === name) ?? els.find((e) => e.name === name) ?? els.find((e) => e.file && e.id.endsWith(`/${name}`));
+
 /** Where a moment found by what is said in it is: a transcribed file's line (from transcript), a subtitle file's line
  * (subtitle), each with the file's path in the project; or a caption a composition shows (caption), with the
  * composition's name. start and end are seconds of that file, or on that composition's clock. */

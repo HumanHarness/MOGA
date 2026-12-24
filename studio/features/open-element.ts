@@ -3,6 +3,7 @@
 // in, the element picked as a click on it in the preview picks it, and the playhead taken into its stretch (or, for a
 // composition opened alone, to the moment asked for). It is looked at as it is now: a tab in compare mode leaves it.
 import { untracked } from 'nsh';
+import { ownId } from '../../core/element-search.ts';
 import { rpc, timelineOf, type Timeline } from '../api';
 import { active, activeTab, composition, openTab, playhead, shownComposition, tabs, timeline, tsxOpen } from '../store';
 import { openSide, PREVIEW } from '../panels';
@@ -12,6 +13,7 @@ import { layerFocus } from './layer-focus';
 import { openComposition } from './open-composition';
 import { pickLayer, pickMany, seek } from './feedback';
 import { layersPick } from './tsx-pick';
+import { whenTsxReady } from './tsx-open';
 import { pickTsx } from './tsx-picked';
 
 /** How far into an element's stretch the playhead lands: at its very start it is often still coming in (behind a
@@ -28,6 +30,8 @@ export type Opened = {
   also?: string[];
   /** The nested composition it is in, when it is in one. */
   in?: string;
+  /** The file it is written in, when that is a component the composition places: it is picked in that file's tab. */
+  file?: string;
   /** 'always': the playhead goes into its stretch; 'outside': only when it is not already there; 'start': to the very
    * moment it starts (follow mode plays a change from there). */
   seek?: 'always' | 'outside' | 'start';
@@ -42,7 +46,18 @@ const pending = scoped<Opened | null>(null);
 /** The timeline a composition in TSX was asked for to land `el` in: its tab reads the file's tree and holds no timeline. */
 const asked = scoped<{ el: Opened; timeline: Timeline } | null>(null);
 
+/** An element of a component a composition places, picked in that component's file. */
+function openPart(el: Opened, file: string, layer: string) {
+  openTab({ kind: 'tsx', name: file });
+  if (!el.quiet) openSide(PREVIEW);
+  whenTsxReady(file, () => {
+    pickTsx({ kind: 'layer', layer });
+    el.done?.();
+  });
+}
+
 export function openElement(el: Opened) {
+  if (el.file && el.id !== undefined) return openPart(el, el.file, ownId({ id: el.id, file: el.file }));
   const w = here();
   openComposition(el.composition);
   pending.set(el);
