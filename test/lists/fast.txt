@@ -324,6 +324,7 @@ test/memo.test.ts
 test/memory-borrow.test.ts
 test/memory-lease.test.ts
 test/memory-ledger.test.ts
+test/memory-queue-monkey.test.ts
 test/memory.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts
