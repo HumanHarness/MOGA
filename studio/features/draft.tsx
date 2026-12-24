@@ -5,7 +5,7 @@
 // in the text, one deleted from the text leaves the draft.
 import { DEFAULT_ICON } from '../ui/labels';
 import { elementLook, layerName, refLook } from './labels';
-import { effect, Text, View } from 'nsh';
+import { cleanup, effect, Text, View } from 'nsh';
 import { createRichEditor, defineExtension, history, RichEditorPlugin, suggestion, type RichEditorSession, type RichNodeJSON } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note, Quote, Ref } from '../api';
@@ -224,6 +224,14 @@ const chipWord = (n: RichNodeJSON) => `${String(n.attrs?.key ?? '').startsWith('
 /** A note's words as text, each chip its @label or /skill (what the note says, and what a person reads back). */
 export const textOf = (doc: RichNodeJSON) =>
   (doc.content ?? []).map((b) => (b.content ?? []).map((n) => (n.type === 'text' ? (n.text ?? '') : n.type === 'chip' ? chipWord(n) : '')).join('')).join('\n');
+
+/** `does` after each `event` of the composer's editor. The editor tells of it a turn later, and by then the composer may
+ * have gone with its panel, and its editor with it: nothing is done then. */
+export function onEditor(ed: RichEditorSession, event: 'revision' | 'transaction', does: () => void) {
+  let gone = false;
+  cleanup(() => void (gone = true));
+  ed.on(event, () => void (gone || does()));
+}
 
 /** The composer's editor: paragraphs of text and chips, undo, and the @ and / lists' triggers; `onEnter` hears its Enter keys. */
 export function draftEditor(onEnter: (key: EnterKey) => void, recall?: RichEditorPlugin): RichEditorSession {

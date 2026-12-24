@@ -153,6 +153,8 @@ weigh most there, and a full cache beside them would pass the memory the machine
 least grant (128 MiB) asks the same way. A process that waits reads the account while the window is giving grants back,
 so a reading can catch it moving: such a reading is made again, and one that never settles counts as still short. It once
 counted as nothing held, which ended the wait early and left a whole export with fewer pages.
+Work that asks nobody for room (kept only in case, or with a place of its own) reads what is granted before it claims:
+the window makes room for any claim it sees, and one that looked in that moment gave up frames to a background job.
 
 Memory goes back in one order: the budget goes down, the frames and layers go, and the marker goes at least one read
 later. The GPU frees a texture only once it has finished with it. The window gives it that time, one or two reads of
@@ -208,7 +210,9 @@ wait), from its first refusal until it stops: one that was refused and left woul
 would one larger than the whole pool, which nobody waits for, and one whose process died, whose file goes with the next
 read of the account. A job that holds memory and needs more may stand behind one that waits for that very memory; the
 places past the pool keep it going. The grants of the engines and of the preview's window do not go by the queue: the window leaves its
-landing room, as above. `formal/device-memory/Waiting.tla`.
+landing room, as above. `formal/device-memory/Waiting.tla`. This is the queue of a device without a broker: while one
+runs it serves its clients in the same order from its own book, and does not read this queue, so a process that knows
+only the files has no place before the broker's clients.
 
 FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the parent claims
 512 MiB for FFmpeg or 102 MiB for ffprobe through holdMemory before starting the child.
@@ -218,9 +222,10 @@ When the pool has no room, the device has one place for an FFmpeg and one for an
 claims whose nonce starts with `d-` and `c-`), as it has one emergency page. A 4 GB machine's pool is smaller than one
 FFmpeg, and a device short of free memory grants nothing, yet both encoded before. The ffprobe has its own, so facts
 are still read beside a long encode. Background runs share one more place (`b-`), whichever of the two they are: the
-system may leave them without a core for minutes, and what a person asked for never waits on them. The most this takes
-past the budget is 614 MiB, and 512 more while a background run has its place; with the emergency page (973 MiB) the
-worst is about 2.05 GiB. An asynchronous FFmpeg waits for room or a place up to its stall limit, 60 seconds by
+system may leave them without a core for minutes, and what a person asked for never waits on them. An export that keeps
+its FFmpeg from start to end (`holdFfmpeg`) has one too (`1-`), so a still or a contact sheet asked for meanwhile does not
+wait for the film. The most this takes past the budget is 614 MiB, 512 more while such an export runs and 512 more while a
+background run has its place; with the emergency page (973 MiB) the worst is about 2.55 GiB. An asynchronous FFmpeg waits for room or a place up to its stall limit, 60 seconds by
 default, and can be stopped meanwhile. Pages and a Chromium export wait about five seconds. A synchronous call holds up its thread, so it waits at
 most two seconds and not at all for a place its own process holds. After that it is refused before spawn with a
 retryable `media/memory`, which is never kept as a fact about the file. An export keeps its encoder's reservation until
@@ -230,7 +235,10 @@ returns the claim. An error event alone can mean a failed kill, so it does not r
 already include their decoders in the job reservation. The speech process and each extra reader use
 their existing places, including the parent’s reservation for the idle process between files.
 One prepaid decoder can run at a time per job scope. Nested calls share that place and overlapping
-decoders need separate claims. After the queue's other checks, an asked holdPlace request can proceed
+decoders need separate claims. A proxy waits for the pool like any job, but not for
+memory other programs hold: with the device short of free memory (`deviceShort`) and nothing else running, one goes on in the background place.
+Reading what many files hold ends at the first file there is no memory for, and those left have no length until they are asked for again
+(`readAhead`, `knownMedia`). After the queue's other checks, an asked holdPlace request can proceed
 on refusal only when it is neither a proxy nor an extra reader and no non-later job is running locally.
 Later requests have their own admission path. This fallback reports its estimate through reserveChild,
 reducing local and peer room once without claiming a permit. It can exceed the device budget.

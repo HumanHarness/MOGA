@@ -101,6 +101,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sound-decode.ts`
   - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
+  - `ops/openh264.ts`
   - `ops/power-throttling.ts`
   - `ops/codebases.ts`
   - `ops/sites.ts`
@@ -155,6 +156,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/serve-info.ts`
   - `ops/memory.ts`
   - `ops/memory-pool.ts`
+  - `ops/memory-classes.ts`
+  - `ops/broker.ts`
+  - `ops/broker/book.ts`
+  - `ops/broker/booked.ts`
+  - `ops/broker/client.ts`
+  - `ops/broker/messages.ts`
+  - `ops/broker/process.ts`
   - `ops/memory-ledger.ts`
   - `ops/trash.ts`
   - `ops/reveal.ts`
@@ -290,6 +298,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/runtime.ts`
   - `runtime/stage-load.ts`
   - `runtime/stage-engine-wasm.ts`
+  - `runtime/stage-faces.ts`
   - `runtime/stage-fonts.ts`
   - `ops/engine-download.ts`
   - `runtime/batch.ts`
@@ -578,6 +587,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/ledger.ts`
   - `hub/billing.ts`
   - `hub/billing-live.ts`
+  - `hub/billing-amount.ts`
   - `hub/billing-dodo.ts`
   - `hub/billing-pay.ts`
   - `hub/billing-sold.ts`

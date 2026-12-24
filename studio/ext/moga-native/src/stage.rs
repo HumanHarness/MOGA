@@ -43,7 +43,7 @@
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -52,6 +52,7 @@ use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::disk::{DiskSlot, Store};
 use moga_gpu::frame_cache::{FrameCache, Place, Target, content_key, painted_whole};
 use moga_gpu::gpu::{Making, Renderer};
+use moga_gpu::outside::handed::{Handed, HandedRenderer};
 use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step, tune_in_place};
 use moga_gpu::time::Rate;
@@ -306,7 +307,7 @@ enum Fetched {
     Untuned(String, u64),
     /// the project's files as a kept frame's key takes them (`/api/baked-stamp`, of media the files the composition
     /// names), fetched with each load: a clip or a picture it uses changed under the same name changes it
-    Stamp(String),
+    Stamp(String, HashMap<String, u128>),
     /// the same source as the one compiled before it (by its hash): nothing compiled again
     Unchanged(u64),
     Failed(String),
@@ -370,11 +371,43 @@ impl Loader {
                 let mut untuned: Option<Untuned> = None;
                 // the files the composition compiled last names ([`files_named`]): None, every file
                 let mut named: Option<Vec<String>> = None;
+                let mut plan = crate::pages::Plan::default();
                 // the stamp of those files told last
                 let mut stamped = String::new();
-                let mut project = None;
+                let mut project: Option<String> = None;
+                // the load whose pages' folders were still being hashed when it was drawn, and when to ask again
+                let mut late: Option<(u64, Duration)> = None;
                 // ends once the stage lets its loader go
-                while let Ok(first) = asked.recv() {
+                loop {
+                    let first = match late {
+                        None => match asked.recv() {
+                            Ok(first) => first,
+                            Err(_) => return,
+                        },
+                        Some((seq, wait)) => match asked.recv_timeout(wait) {
+                            Ok(first) => first,
+                            Err(RecvTimeoutError::Disconnected) => return,
+                            Err(RecvTimeoutError::Timeout) => {
+                                let Some(origin) = &project else {
+                                    late = None;
+                                    continue;
+                                };
+                                let now = stamp(origin, named.as_deref(), &plan);
+                                late = now.late.then(|| (seq, (wait * 2).min(FOLDERS_MOST)));
+                                if now.stamp != stamped {
+                                    stamped = now.stamp;
+                                    let told = Fetched::Stamp(stamped.clone(), now.folders);
+                                    if answer.send((seq, told)).is_err() {
+                                        return;
+                                    }
+                                    if let Some(waker) = &waker {
+                                        waker.wake();
+                                    }
+                                }
+                                continue;
+                            }
+                        },
+                    };
                     // of those waiting, the newest load and the newest tune after it: a tune before a load is of
                     // what that load replaces
                     let (mut load, mut tune) = (None, None);
@@ -421,9 +454,9 @@ impl Loader {
                                     && {
                                         let now = origin
                                             .as_deref()
-                                            .map(|o| stamp(o, named.as_deref()))
+                                            .map(|o| stamp(o, named.as_deref(), &plan))
                                             .unwrap_or_default();
-                                        let same = now == stamped;
+                                        let same = now.stamp == stamped;
                                         stamp_now = Some(now);
                                         same
                                     };
@@ -436,6 +469,7 @@ impl Loader {
                                             last = if tuned { 0 } else { hash };
                                             untuned = (!tuned).then_some(base);
                                             named = files_named(&compiled.comp);
+                                            plan = crate::pages::Plan::new(&compiled.comp);
                                             Fetched::Compiled(last, Box::new(compiled))
                                         }
                                         Err(message) => Fetched::Failed(message),
@@ -446,8 +480,11 @@ impl Loader {
                         };
                         // the stamp of the files it names, before it is drawn: frames are kept under the stamp
                         if let Some(origin) = &origin {
-                            stamped = stamp_now.unwrap_or_else(|| stamp(origin, named.as_deref()));
-                            answered.push(Fetched::Stamp(stamped.clone()));
+                            let now =
+                                stamp_now.unwrap_or_else(|| stamp(origin, named.as_deref(), &plan));
+                            late = now.late.then_some((load_seq, FOLDERS_AGAIN));
+                            stamped = now.stamp;
+                            answered.push(Fetched::Stamp(stamped.clone(), now.folders));
                         }
                         answered.push(drawn);
                     }
@@ -487,19 +524,64 @@ fn fetch(url: &str) -> Result<String, String> {
         .map_err(|e| format!("engine source: {e}"))
 }
 
+/// How long after a load whose pages' folders were still being hashed the server is asked for them again: twice as long
+/// each time, up to [`FOLDERS_MOST`]. The server goes on with the hash meanwhile, and answers once it has it.
+// sched: exempt waits between asks, not a resource held here
+const FOLDERS_AGAIN: Duration = Duration::from_secs(1);
+// sched: exempt the same
+const FOLDERS_MOST: Duration = Duration::from_secs(8);
+
+/// The project's files as [`stamp`] found them.
+#[derive(Default)]
+struct Stamped {
+    stamp: String,
+    /// the hash of each page's folder, by the page's src
+    folders: HashMap<String, u128>,
+    /// a folder was still being hashed: it has a hash later
+    late: bool,
+}
+
 /// The server's stamp for the project's files (`/api/baked-stamp`), of media only those `named` (every one with None):
 /// a clip the composition does not use, added or replaced, leaves its frames kept. Empty when the server does not
 /// answer, so frames are kept under the source alone.
-fn stamp(origin: &str, named: Option<&[String]>) -> String {
+///
+/// A page whose folder has no hash in time is named as missing and left out of the folders, so what shows it is drawn
+/// and not kept ([`crate::pages::Delivery::complete`]), and the rest of the composition is kept as ever. The loader asks
+/// again until it has one.
+fn stamp(origin: &str, named: Option<&[String]>, plan: &crate::pages::Plan) -> Stamped {
     let url = format!("{origin}/api/baked-stamp");
-    match named {
+    let mut stamp = match named {
         Some(files) => ureq::post(url).send_json(json!({ "files": files })),
         None => ureq::get(url).call(),
     }
     .ok()
     .and_then(|mut r| r.body_mut().read_json::<JsonValue>().ok())
     .and_then(|j| j["stamp"].as_str().map(str::to_owned))
-    .unwrap_or_default()
+    .unwrap_or_default();
+    let mut folders = HashMap::new();
+    let mut late = false;
+    let until = Instant::now() + crate::pages::FOLDERS_LIMIT;
+    if !stamp.is_empty() {
+        for src in plan.sources() {
+            use crate::pages::Folder;
+            match crate::pages::folder(origin, src, until.saturating_duration_since(Instant::now()))
+            {
+                Folder::Hash(hash) => {
+                    folders.insert(src.clone(), hash);
+                    stamp.push_str(&format!("-{hash:032x}"));
+                }
+                missing @ (Folder::None | Folder::Later) => {
+                    late |= missing == Folder::Later;
+                    stamp.push_str(&format!("-missing:{src}"));
+                }
+            }
+        }
+    }
+    Stamped {
+        stamp,
+        folders,
+        late,
+    }
 }
 
 /// Fills in a row that keep nothing (a clip that never comes, a frame that never draws whole, no room) before a resting
@@ -1057,6 +1139,8 @@ pub struct Stage {
     seen_told: u64,
     /// the `<Html>` pages the frames drawn want, asked of the server's page server (made with the first that has any)
     pages: Option<crate::pages::Pages>,
+    page_plan: crate::pages::Plan,
+    page_versions: HashMap<String, u128>,
     /// the session whose pages the renderer draws (`Session::handed`, by address): set again for each one loaded
     attached: usize,
 }
@@ -1138,6 +1222,8 @@ impl Stage {
         }
         self.attached = 0;
         self.pages = None;
+        self.page_plan = Default::default();
+        self.page_versions.clear();
         self.ahead.opened = None;
         // an ask is answered once: the Studio waits for it whatever is loaded since
         self.ahead.events.retain(|(name, _)| *name == "answer");
@@ -1149,10 +1235,34 @@ impl Stage {
         self.reported = None;
     }
 
+    /// What was asked of the pages is of no use now. Their pictures stay on screen until the new ones come, and are
+    /// owed again: the renderer knows a picture by its page, size and frame, and could not tell the old one from the
+    /// new.
+    fn cancel_pages(&mut self) {
+        if let Some(pages) = &mut self.pages {
+            pages.cancel();
+        }
+        if let Some(shown) = &self.shown {
+            shown.session.handed.borrow_mut().owe_all();
+        }
+    }
+
     /// What is drawn may have changed: the cache finds frames by the places of the composition as it stands now,
     /// those of the film frames the edit did not change carried over, and the places it had when it last stood so (an
     /// undo, a solo turned off) included.
     fn edited(&mut self) {
+        self.cancel_pages();
+        if let Some(shown) = &self.shown {
+            self.page_plan = shown
+                .session
+                .comp
+                .as_ref()
+                .map(crate::pages::Plan::new)
+                .unwrap_or_default();
+            if self.page_plan.empty() {
+                self.pages = None;
+            }
+        }
         let Some(now) = self.shown.as_ref().and_then(|s| s.session.fingerprint()) else {
             return;
         };
@@ -1178,6 +1288,16 @@ impl Stage {
         if let Some(speaker) = &self.speaker {
             speaker.sounds(sounds, master, &self.origin);
         }
+    }
+
+    /// [`play_sounds`](Self::play_sounds) of a track as the engine places it.
+    fn play_track(&mut self, track: &moga_gpu::sounds::Track) {
+        let sounds: Vec<_> = track
+            .sounds
+            .iter()
+            .map(moga_gpu::mix::Sound::from)
+            .collect();
+        self.play_sounds(&sounds, &track.master);
     }
 
     /// Gets the frame at rest ready while its renderer is being made ([`Ahead`]), in a view of `view` pixels.
@@ -1207,15 +1327,24 @@ impl Stage {
         // each time: the view, a tune or what is hidden may have changed the pages since
         let jobs = session.painter.layout_only(&frame).outside;
         if !jobs.is_empty() {
-            if self.pages.is_none() {
+            if self.pages.is_none() && !self.origin.is_empty() && !self.page_plan.empty() {
                 self.pages = crate::pages::Pages::new(self.waker.clone());
+                if let Some(pages) = &mut self.pages {
+                    pages.bind(&self.page_versions);
+                }
             }
             if let Some(pages) = &mut self.pages {
-                pages.take(&session.handed, events);
-                // as the renderer asks for them
-                let wanted =
-                    (session.handed.borrow()).wants(&jobs, moga_gpu::outside::Mode::Export);
-                pages.want(&self.origin, wanted, film, false);
+                pages.take(false, events);
+                pages.follow(film, false);
+                // as the renderer asks for them; what has come is held for its first draw
+                let wanted = Handed::preview(&jobs);
+                if !pages.install(&mut session.handed.borrow_mut(), film, &wanted, false) {
+                    let persistent = !self.compiled_tuned
+                        && self.here.is_none()
+                        && !self.files.is_empty()
+                        && self.page_plan.eligible(&jobs);
+                    pages.want(&self.origin, wanted, film, false, persistent);
+                }
             }
         }
         // after its pages are asked for: painting waits for the first frame of a clip it opens
@@ -1255,7 +1384,7 @@ impl Stage {
                 && matches!(
                     fetched,
                     Fetched::Loading(..)
-                        | Fetched::Stamp(_)
+                        | Fetched::Stamp(..)
                         | Fetched::Compiled(..)
                         | Fetched::Unchanged(_)
                 )
@@ -1273,7 +1402,23 @@ impl Stage {
                     self.loading_strip = strip;
                     self.strip = None;
                 }
-                Fetched::Stamp(stamp) => {
+                Fetched::Stamp(stamp, folders) => {
+                    if self.page_versions != folders {
+                        // hashes that came late, with none known before changed: what is shown stays until its
+                        // pages have come again, named
+                        let more = (self.page_versions.iter())
+                            .all(|(src, hash)| folders.get(src) == Some(hash));
+                        if !more {
+                            self.cancel_pages();
+                        } else if let Some(shown) = &self.shown {
+                            shown.session.handed.borrow_mut().owe_all();
+                        }
+                        self.page_versions = folders;
+                        if let Some(pages) = &mut self.pages {
+                            pages.bind(&self.page_versions);
+                        }
+                        self.last = None;
+                    }
                     self.files = stamp;
                     self.restamp();
                 }
@@ -1284,7 +1429,15 @@ impl Stage {
                     let master = std::mem::take(&mut compiled.master);
                     match compiled.open(self.real_time) {
                         Ok(mut loaded) => {
-                            self.play_sounds(&sounds, &master);
+                            // what the Studio last asked to be shown and heard holds for the next source too: an
+                            // edit written while one element is looked at alone leaves it alone
+                            if let Some(before) = &self.shown {
+                                loaded.session.look_as(&before.session);
+                            }
+                            match loaded.session.heard_track() {
+                                Some(track) => self.play_track(&track),
+                                None => self.play_sounds(&sounds, &master),
+                            }
                             // a load that carried values tuned is compiled with them (hash 0)
                             self.compiled_tuned = hash == 0;
                             // values tuned here since the load was asked: set again in what it drew, which a tune
@@ -1315,6 +1468,9 @@ impl Stage {
                             if id != self.heavy_of {
                                 self.heavy.forget();
                                 self.heavy_of = id;
+                            } else if let Some(shown) = &self.shown {
+                                // its pages show the pictures they had until theirs come
+                                loaded.session.handed.swap(&shown.session.handed);
                             }
                             self.shown = Some(loaded);
                             self.restamp();
@@ -1478,6 +1634,7 @@ impl Stage {
             return;
         };
         let mut shown_asked = false;
+        let heard = shown.session.heard().to_vec();
         for (id, ask) in &self.asks {
             if *id <= self.answered {
                 continue;
@@ -1509,8 +1666,15 @@ impl Stage {
         // off) finds its places again. Only then: every draw answers, and boxes, hit and values asked while dragging
         // change nothing drawn, so hashing the composition for them took frame time from playing a heavy project.
         if shown_asked {
+            // one element looked at alone is heard alone; the same sounds asked again play on untouched
+            let track = (shown.session.heard() != heard)
+                .then(|| shown.session.sound_track())
+                .flatten();
             self.last = None;
             self.edited();
+            if let Some(track) = track {
+                self.play_track(&track);
+            }
         }
     }
 
@@ -1642,6 +1806,40 @@ fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::o
     from..end.min(from + 256)
 }
 
+/// How many film frames one draw may lay out to find a page to ask for: more than the one frame the playhead moves, so
+/// a page inside a longer scene is still found ahead of time. With one found, a single layout looks for the others.
+// sched: exempt a count of layouts, not a resource held here
+const LAYOUTS: usize = 4;
+
+/// Asks for each page at the next film frame that lacks it, laid out as it will be drawn.
+fn ask_ahead(
+    pages: &mut crate::pages::Pages,
+    session: &mut Session,
+    plan: &crate::pages::Plan,
+    origin: &str,
+    (rate, ends, sizes, placed): (RateIn, i64, Sizes, Option<Placed>),
+    persistent: bool,
+    kept: impl Fn(i64) -> bool,
+) {
+    if !pages.available() {
+        return;
+    }
+    let mut next = pages.upcoming(plan, ends, persistent, &kept);
+    for n in 0..LAYOUTS {
+        let Some(f) = next.layout.filter(|_| n == 0 || next.asks.is_empty()) else {
+            break;
+        };
+        let Ok(mut drawn) = session.frame_at(At { frame: f, rate }) else {
+            break;
+        };
+        lay_out(&mut drawn, sizes, placed);
+        let jobs = session.painter.layout_only(&drawn).outside;
+        pages.laid(f, Handed::preview(&jobs));
+        next = pages.upcoming(plan, ends, persistent, &kept);
+    }
+    pages.want_ahead(origin, next.asks, |wanted| persistent && plan.holds(wanted));
+}
+
 fn image_frame(t: f64, fps: f64, frames: Option<i64>) -> i64 {
     let frame = (t * fps + 1e-6).floor() as i64;
     frames.map_or(frame, |count| frame.min((count - 1).max(0)))
@@ -1699,12 +1897,16 @@ impl GpuRenderer for Stage {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
         self.waker = Some(cx.waker());
         self.ticker = Some(Ticker::new(cx.waker()));
-        let (waker, device, shelf) = (cx.waker(), cx.device().clone(), self.shelf.clone());
-        let shed: Arc<moga_gpu::memory::device::Shed> = Arc::new(move || {
+        let (waker, shelf) = (cx.waker(), self.shelf.clone());
+        let (device, queue) = (cx.device().clone(), cx.queue().clone());
+        let shed: Arc<moga_gpu::memory::device::Shed> = Arc::new(move |landing| {
             // held by a draw, which is not waited for: asked again in a moment
             if shelf.try_lock().is_ok_and(|mut s| s.give_back()) {
                 // the Studio's strip of kept frames follows
                 waker.wake();
+            }
+            if let Some(landing) = landing {
+                queue.on_submitted_work_done(move || drop(landing));
             }
             // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. A
             // lost device answers an error: what is kept is still given back the next time
@@ -1773,12 +1975,14 @@ impl GpuRenderer for Stage {
                 }
             },
             "t" => {
+                self.cancel_pages();
                 self.requested_t = value.and_then(JsonValue::as_f64).unwrap_or(0.0);
                 self.playback.seek(self.requested_t);
                 self.last = None;
             }
             // a play asked while playing (Home, a layer's stretch played over): from `t` again, its clips cued again
             "plays" => {
+                self.cancel_pages();
                 self.plays = value.and_then(JsonValue::as_f64).unwrap_or(0.0) as u64;
                 if !self.playback.playing() {
                     self.playback.seek(self.requested_t);
@@ -1789,6 +1993,7 @@ impl GpuRenderer for Stage {
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
             "view" => {
+                self.cancel_pages();
                 self.placed = value.and_then(|v| serde_json::from_value::<Placed>(v.clone()).ok());
                 self.last = None;
             }
@@ -1806,6 +2011,7 @@ impl GpuRenderer for Stage {
                 self.cache_view = value.and_then(|v| serde_json::from_value(v.clone()).ok());
             }
             "viewpoint" => {
+                self.cancel_pages();
                 let seen = value.and_then(|v| serde_json::from_value::<Seen>(v.clone()).ok());
                 if seen != self.seen {
                     self.seen_n = seen.map_or(0, |s| s.n);
@@ -2021,8 +2227,15 @@ impl GpuRenderer for Stage {
             )));
             self.attached = handed;
         }
+        let persistent = !self.compiled_tuned && self.here.is_none() && !self.files.is_empty();
+        if self.pages.is_none() && !self.origin.is_empty() && !self.page_plan.empty() {
+            self.pages = crate::pages::Pages::new(self.waker.clone());
+            if let Some(pages) = &mut self.pages {
+                pages.bind(&self.page_versions);
+            }
+        }
         if let Some(pages) = &mut self.pages {
-            pages.take(&session.handed, &mut events);
+            pages.take(self.playback.playing(), &mut events);
         }
         // The ended event and playhead own the duration. The image at that
         // boundary is still the final frame, including on paused redraws.
@@ -2034,6 +2247,31 @@ impl GpuRenderer for Stage {
             frame: film,
             rate: *rate,
         };
+        let (placed, seen) = (self.placed, self.seen_n);
+        if let Some(pages) = &mut self.pages {
+            let more = pages.follow(film, self.playback.playing());
+            if pages.arrived(film) {
+                self.last = None;
+            }
+            // at once, not at the next film frame: how pages catch up after a jump or a slow answer
+            if more {
+                let kept = |f: i64| {
+                    shelf
+                        .frames
+                        .as_ref()
+                        .is_some_and(|c| c.holds_place(place_of(f, sizes, placed, seen)))
+                };
+                ask_ahead(
+                    pages,
+                    session,
+                    &self.page_plan,
+                    &self.origin,
+                    (*rate, ends, sizes, placed),
+                    persistent,
+                    kept,
+                );
+            }
+        }
         if self.playback.playing() {
             // a display frame in the film frame shown: kept on screen, nothing drawn or presented; drawn again
             // only where NSH cannot keep one
@@ -2146,11 +2384,12 @@ impl GpuRenderer for Stage {
                 session.painter.draws_with(gpu);
                 session.painter.set_stamp(&self.stamp);
                 let (prims, _) = session.painter.paint(&drawn);
-                // a frame with no key is drawn and not kept, nor one with <Html> pages: they come later, from the page
-                // server, which keeps their frames itself
-                let whole = key.is_some()
-                    && painted_whole(&session.painter, &prims)
-                    && prims.outside.is_empty();
+                let installed = self.pages.as_mut().is_some_and(|pages| {
+                    let wanted = Handed::preview(&prims.outside);
+                    pages.install(&mut session.handed.borrow_mut(), film, &wanted, false)
+                });
+                let complete = prims.outside.is_empty() || (installed && persistent);
+                let whole = key.is_some() && painted_whole(&session.painter, &prims) && complete;
                 let key = key.unwrap_or_default();
                 // what it costs decides whether it is worth a file
                 if self.playback.playing() && whole {
@@ -2167,14 +2406,44 @@ impl GpuRenderer for Stage {
                 Some(prims)
             }
         };
-        // the pages this frame wanted, asked of the page server; the frame is drawn again when they land
-        if prims.as_ref().is_some_and(|p| !p.outside.is_empty()) {
-            let wanted = session.handed.borrow_mut().take_wanted();
-            if self.pages.is_none() {
-                self.pages = crate::pages::Pages::new(self.waker.clone());
-            }
-            if let Some(pages) = &mut self.pages {
-                pages.want(&self.origin, wanted, film, self.playback.playing());
+        // Sample the next layout rather than adding one frame to a page's local clock.
+        if let Some(pages) = &mut self.pages
+            && pages.available()
+        {
+            let playing = self.playback.playing();
+            if playing {
+                let kept = |f: i64| cache.holds_place(place_of(f, sizes, placed, seen));
+                ask_ahead(
+                    pages,
+                    session,
+                    &self.page_plan,
+                    &self.origin,
+                    (*rate, ends, sizes, placed),
+                    persistent,
+                    kept,
+                );
+                if self.page_plan.includes(film) {
+                    pages.keep_warm(&self.origin, || {
+                        let Ok(mut drawn) = session.frame_at(at) else {
+                            return vec![];
+                        };
+                        lay_out(&mut drawn, sizes, placed);
+                        Handed::preview(&session.painter.layout_only(&drawn).outside)
+                    });
+                }
+            } else if let Some(prims) = &prims
+                && !prims.outside.is_empty()
+            {
+                let wanted = session.handed.borrow_mut().take_wanted();
+                if wanted.iter().any(|w| w.owed) {
+                    pages.want(
+                        &self.origin,
+                        Handed::preview(&prims.outside),
+                        film,
+                        false,
+                        persistent && self.page_plan.eligible(&prims.outside),
+                    );
+                }
             }
         }
         // shown from the cache in real time: the clips still follow the clock (`Painter::follow_clips`)
@@ -2300,16 +2569,62 @@ impl GpuRenderer for Stage {
             // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back;
             // and once no clip is moving to another file, which wakes the draw through the same arrivals as a fill's
             let moving = (session.painter.media.as_ref()).is_some_and(|m| m.moving());
-            let next = (!moving && held(cache, film))
-                .then(|| {
-                    self.heavy.to_fill(film, fps, ends, |f| {
-                        held(cache, f)
-                            || self
-                                .unfillable
-                                .contains(&cache.place_key(place_of(f, sizes, placed, seen)))
-                    })
-                })
-                .flatten();
+            // a frame the cache has, or one the GPU refused as it was filled: neither is filled
+            let unfillable = &self.unfillable;
+            let settled = |c: &FrameCache, f: i64| {
+                held(c, f) || unfillable.contains(&c.place_key(place_of(f, sizes, placed, seen)))
+            };
+            let mut page_fill = None;
+            let due = rested + Duration::from_secs_f64(REST);
+            if persistent
+                && !moving
+                && held(cache, film)
+                && let Some(pages) = &mut self.pages
+                && let Some(f) = pages.next(&self.page_plan, film, ends)
+            {
+                if begun < due {
+                    if let Some(ticker) = &self.ticker {
+                        ticker.at(due);
+                    }
+                } else {
+                    // One layout per turn; no queue of future captures in front of a live ask. A frame let go from
+                    // memory is looked for on disk first: its pages would be drawn again for nothing.
+                    let there = if settled(cache, f) {
+                        Some(true)
+                    } else {
+                        cache.on_disk(place_of(f, sizes, placed, seen), size)
+                    };
+                    if there == Some(false)
+                        && let Ok(mut drawn) = session.frame_at(At {
+                            frame: f,
+                            rate: *rate,
+                        })
+                    {
+                        lay_out(&mut drawn, sizes, placed);
+                        let jobs = session.painter.layout_only(&drawn).outside;
+                        if self.page_plan.eligible(&jobs) {
+                            let wanted = Handed::preview(&jobs);
+                            let mut idle = Handed::default();
+                            if pages.install(&mut idle, f, &wanted, true) {
+                                page_fill = Some((f, idle));
+                            } else {
+                                pages.want(&self.origin, wanted, f, true, true);
+                            }
+                        }
+                    }
+                    if there.is_some() && pages.idle_ready() {
+                        pages.advance();
+                        if let Some(waker) = &self.waker {
+                            waker.wake();
+                        }
+                    }
+                }
+            }
+            let next = page_fill.as_ref().map(|(f, _)| *f).or_else(|| {
+                (!moving && held(cache, film))
+                    .then(|| self.heavy.to_fill(film, fps, ends, |f| settled(cache, f)))
+                    .flatten()
+            });
             if let Some(f) = next {
                 let due = rested + Duration::from_secs_f64(REST);
                 if begun < due {
@@ -2325,12 +2640,21 @@ impl GpuRenderer for Stage {
                     session.painter.set_stamp(&self.stamp);
                     let (prims, _) = session.painter.paint(&drawn);
                     let whole = painted_whole(&session.painter, &prims);
-                    // a frame with <Html> pages is never kept (above), so none is filled: drawing one would ask its
-                    // pages of the renderer, in place of the frame shown's
-                    let kept = prims.outside.is_empty()
+                    // Idle pages have their own renderer, so their textures never replace the live ones.
+                    let outside = page_fill.map(|(_, idle)| {
+                        gpu.outside
+                            .replace(Box::new(HandedRenderer(std::rc::Rc::new(
+                                std::cell::RefCell::new(idle),
+                            ))))
+                    });
+                    let eligible = prims.outside.is_empty() || outside.is_some();
+                    let kept = eligible
                         && cache.fill(gpu, place_of(f, sizes, placed, seen), &prims, whole, size);
-                    if !prims.outside.is_empty() {
-                        self.fill_failures = FILL_TRIES;
+                    if let Some(live) = outside {
+                        gpu.outside = live;
+                    }
+                    if !eligible {
+                        self.fill_failures += 1;
                     } else if kept {
                         self.fill_failures = 0;
                         if let Some(waker) = &self.waker {
@@ -2381,10 +2705,10 @@ impl GpuRenderer for Stage {
             let mut names = Vec::new();
             for f in window {
                 let p = place_of(f, sizes, self.placed, self.seen_n);
-                if !self.stamp.is_empty() && cache.holds_place(p) {
+                if !self.files.is_empty() && cache.holds_place(p) {
                     memory.push(f);
                 }
-                if !self.stamp.is_empty()
+                if !self.files.is_empty()
                     && frame.target().texture().format().block_copy_size(None) == Some(4)
                 {
                     names.push(moga_gpu::frame_cache::disk::name(
@@ -2494,6 +2818,8 @@ mod tests {
             }),
             ..Stage::default()
         };
+        // as `take_loaded` does with what it shows
+        stage.edited();
         stage.set_prop("t", Some(&json!(1.0)));
         stage.get_ready((128, 64), &mut vec![]);
         assert!(stage.gpu.is_none());
@@ -2526,6 +2852,74 @@ mod tests {
         stage.ahead.events.extend(held);
         stage.set_prop("load", None);
         assert_eq!(stage.ahead.events, [("answer", json!({ "id": 1 }))]);
+    }
+
+    /// A page's picture stays on screen, owed again, through any order of edits, seeks, plays and moves of the view,
+    /// until another film is drawn. Asked for once more, it is no longer taken for the frame wanted
+    /// (formal/page-cache/PageShown.tla).
+    #[test]
+    fn a_page_shows_its_last_picture_until_the_next_comes() {
+        const KEY: &str = "page.html#0";
+        let compiled = |id: &str, code: u32| {
+            let film = format!(
+                r#"export default <Composition id="{id}" width={{40}} height={{40}} fps={{30}} duration={{8}}><Html id="p" src="page.html" w={{4}} h={{4}} param:code={{{code}}}/></Composition>;"#
+            );
+            let body = json!({"entry":"film.tsx","files":{"film.tsx":film}});
+            Box::new(compile(&body.to_string()).unwrap().0)
+        };
+        let mut state = 2478u64;
+        let mut roll = move |n: u64| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 33) % n
+        };
+        let ((asks, _asked), (reply, answers)) = (channel(), channel());
+        let mut stage = Stage {
+            loader: Some(Loader { asks, answers }),
+            ..Stage::default()
+        };
+        let (mut load, mut id) = (0, "a");
+        for step in 0..600 {
+            let other = step == 0 || roll(20) == 0;
+            if !other {
+                // the page's picture comes, whole
+                let mut handed = stage.shown.as_ref().unwrap().session.handed.borrow_mut();
+                handed.hand(KEY, 0, 4, 4, vec![255; 64]).unwrap();
+            }
+            match roll(if other { 1 } else { 6 }) {
+                0 => {
+                    if other {
+                        id = if id == "a" { "b" } else { "a" };
+                    }
+                    load += 1;
+                    stage.set_prop("load", Some(&json!(format!("{load} film"))));
+                    let film = Fetched::Compiled(load, compiled(id, step));
+                    reply.send((load, film)).unwrap();
+                    stage.take_loaded(&mut vec![]);
+                }
+                1 => stage.set_prop("t", Some(&json!(roll(8)))),
+                2 => stage.set_prop("plays", Some(&json!(step))),
+                3 => stage.set_prop("viewpoint", None),
+                4 => {
+                    let folders = HashMap::from([("page.html".to_owned(), u128::from(step))]);
+                    let stamp = Fetched::Stamp(step.to_string(), folders);
+                    reply.send((load, stamp)).unwrap();
+                    stage.take_loaded(&mut vec![]);
+                }
+                _ => stage.edited(),
+            }
+            let session = &mut stage.shown.as_mut().unwrap().session;
+            let rate = RateIn { num: 30, den: 1 };
+            let drawn = session.frame_at(At { frame: 0, rate }).unwrap();
+            let jobs = session.painter.layout_only(&drawn).outside;
+            let handed = session.handed.borrow();
+            assert_eq!(handed.has(KEY), !other, "step {step}");
+            let budget = Duration::ZERO;
+            let wanted = handed.wants(&jobs, moga_gpu::outside::Mode::Preview { budget });
+            assert!(
+                wanted[0].owed,
+                "step {step}: an old picture taken for the new"
+            );
+        }
     }
 
     /// Films loaded, switched and let go of, and asks made, in any order while the renderer is being made
@@ -2618,6 +3012,83 @@ mod tests {
                 "seed {seed}: {told:?}"
             );
             assert!(stage.ahead.events.is_empty());
+        }
+    }
+
+    /// Elements shown and heard alone, everything again, and edits compiled, in any order (formal/look-alone): what the
+    /// Studio asked last holds in whatever source is drawn.
+    #[test]
+    fn look_alone_monkey() {
+        let compiled = |wide: u32| {
+            let film = format!(
+                r#"export default <Composition id="film" width={{40}} height={{40}} fps={{30}} duration={{8}}>
+                  <Rect id="box" w={{{wide}}} h={{4}} fill="red" />
+                  <Audio id="music" src="media/m.mp3" />
+                  <Group id="shot"><Rect id="in" w={{4}} h={{4}} fill="blue" /><Audio id="voice" src="media/v.mp3" /></Group>
+                </Composition>;"#
+            );
+            let body = json!({"entry":"film.tsx","files":{"film.tsx":film}});
+            Box::new(compile(&body.to_string()).unwrap().0)
+        };
+        let looks: [(&[&str], &[&str]); 5] = [
+            (&[], &["music", "voice"]),
+            (&["box"], &[]),
+            (&["music"], &["music"]),
+            (&["shot"], &["voice"]),
+            (&["voice"], &["voice"]),
+        ];
+        for seed in 1..=100u32 {
+            let mut random = seed.wrapping_mul(0x9e37_79b9) | 1;
+            let mut roll = |n: u32| {
+                random ^= random << 13;
+                random ^= random >> 17;
+                random ^= random << 5;
+                random % n
+            };
+            let ((asks_to, _asked), (send, answers)) = (channel(), channel());
+            let mut stage = Stage {
+                // no sound card is opened
+                mute: true,
+                loader: Some(Loader {
+                    asks: asks_to,
+                    answers,
+                }),
+                ..Stage::default()
+            };
+            let (mut load, mut asks, mut look, mut wide) = (0u64, vec![], 0, 4);
+            for _ in 0..roll(24) + 2 {
+                if load == 0 || roll(2) == 0 {
+                    load += 1;
+                    wide = 4 + roll(8);
+                    stage.set_prop("load", Some(&json!(format!("{load} film"))));
+                    send.send((load, Fetched::Compiled(load, compiled(wide))))
+                        .unwrap();
+                } else {
+                    look = roll(looks.len() as u32) as usize;
+                    let alone = looks[look].0;
+                    asks.push(json!({ "id": asks.len() + 1, "ask": { "op": "shown", "solo": alone, "heard": alone } }));
+                    stage.set_prop("asks", Some(&json!(asks)));
+                }
+                if roll(3) == 0 {
+                    continue;
+                }
+                let mut events = vec![];
+                stage.take_loaded(&mut events);
+                stage.answer(&mut events);
+                let session = &mut stage.shown.as_mut().unwrap().session;
+                let heard = session.sound_track().unwrap().sounds;
+                let heard: Vec<&str> = heard.iter().map(|s| s.id.as_str()).collect();
+                assert_eq!(heard, looks[look].1, "seed {seed}");
+                // drawn as a stage that opened this source and was then asked for this look alone draws it
+                let mut fresh = compiled(wide).open(None).unwrap().session;
+                let ask = json!({ "op": "shown", "solo": looks[look].0 });
+                let _ = fresh.answer(serde_json::from_value(ask).unwrap(), None);
+                assert_eq!(
+                    session.fingerprint().unwrap().identity(),
+                    fresh.fingerprint().unwrap().identity(),
+                    "seed {seed}"
+                );
+            }
         }
     }
 
@@ -2754,7 +3225,9 @@ mod tests {
                     _ => {
                         let (seq, view) = owed.remove(if step < 32 { pick(owed.len()) } else { 0 });
                         let (hash, stamp) = (seq * 8 + view as u64 + 1, format!("files {files}"));
-                        answer.send((seq, Fetched::Stamp(stamp))).unwrap();
+                        answer
+                            .send((seq, Fetched::Stamp(stamp, HashMap::new())))
+                            .unwrap();
                         answer
                             .send((seq, Fetched::Compiled(hash, compiled(views[view]))))
                             .unwrap();
@@ -2832,6 +3305,8 @@ mod tests {
     /// Rests a paused `size` view for `time` with room for its frame but not for the copy that writes it, drawing
     /// only when the view is woken, by its own ticker too. Answers the draws, and the writes once the room is back.
     fn rest_short_of_memory(size: (u32, u32), time: Duration) -> (usize, u64) {
+        // a stage holds the process's disk account, which another test sees let go
+        let _account = give_back::account();
         use moga_gpu::memory::{Class, Ledger};
         #[derive(Default)]
         struct Empty;
@@ -2932,6 +3407,8 @@ mod tests {
 
     #[test]
     fn paused_read_resumes_after_pressure_without_another_request() {
+        // a stage holds the process's disk account, which another test sees let go
+        let _account = give_back::account();
         use moga_gpu::memory::{Class, Ledger};
         struct Saved;
         impl Store for Saved {
@@ -3432,7 +3909,9 @@ mod tests {
         stage.set_prop("playing", Some(&json!(true)));
         stage.set_prop("load", Some(&json!("2 new")));
         stage.set_prop("t", Some(&json!(3.)));
-        reply.send((1, Fetched::Stamp("old".into()))).unwrap();
+        reply
+            .send((1, Fetched::Stamp("old".into(), HashMap::new())))
+            .unwrap();
         reply.send((1, compiled())).unwrap();
         reply
             .send((2, Fetched::Failed("try again".into())))

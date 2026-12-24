@@ -205,6 +205,8 @@ gives them.
 
 ### F14. A page frame's name leaves out the page renderer
 
+- **Closed**: the version of CEF is in the name (`RENDERER`, held to engine/Cargo.toml by a test), and a page seen
+  reading a file from outside its folder keeps no frame, as one that loads from the web (F24).
 - Evidence (direct): `engine/src/outside/mod.rs:103-128` hashes a frame version, the shim's text, the folder's
   hash, the src, the CSS size, the scale, the rate, the frame, the length, the parameters and export or preview.
   It has no version of the page renderer (CEF), and (survey) the folder hash covers the page's own folder only.
@@ -214,6 +216,9 @@ gives them.
 
 ### F24. A local page that is not exact is kept
 
+- **Closed**: the shim seeds `crypto.getRandomValues` and `crypto.randomUUID` too, and a page seen loading from the
+  web or starting real-time work is not kept (`OutsideRenderer::live`, `__moga.live()`). Open, as the standing check:
+  drawing one kept frame in many again and comparing.
 - Evidence (direct): `outside::kept` (`engine/src/outside/mod.rs:94-96`) refuses only an `http(s)` src. A page in
   the project that loads from the network, starts a worker or opens a socket when it runs is kept like any other.
   The lint sees it in the page's text (`html/network`, a warning; `html/clock`, for review;
@@ -285,6 +290,9 @@ gives them.
 
 ### F19. Root-relative addresses break a project opened by id (web)
 
+- **Closed**: the web stage reads its project's media, pages, folders and baked frames under the project's own address
+  (`root`, `runtime/engine-serve.ts`). Before, a project served at `/p/<id>/` asked the server's first project for them,
+  which could answer with a page or a clip of the same name.
 - Evidence (survey): bake addresses start at `/`, wrong under `/p/<id>`.
 - Recommendation: resolve against the project's base.
 

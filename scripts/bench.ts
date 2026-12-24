@@ -30,6 +30,8 @@ import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { accept, baselineOf, commit, compare, machine, print, type Metrics } from './baseline.ts';
 import { observePlayback, playbackMetrics } from './bench-playback.ts';
 
+process.env.MOGA_JSON_STAGE ??= '1'; // it measures the JSON stage
+
 process.env.MOGA_FILE_MANAGER = 'off';
 const windows = process.platform === 'win32' ? await import('./bench-windows.ts') : undefined;
 

@@ -4,8 +4,8 @@ import path from 'node:path';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { Effect, type Scope } from 'effect';
 import { errorCode } from '../core/error-code.ts';
-import { ffmpeg, FFMPEG_GIB, holdFfmpeg, startFfmpeg, type FfmpegJob } from './ffmpeg.ts';
-import { imagePipeArgs, type Crop, type Encode } from './encode.ts';
+import { checkSoftware, ffmpeg, FFMPEG_GIB, holdFfmpeg, softwareH264, startFfmpeg, type FfmpegJob } from './ffmpeg.ts';
+import { ENCODE_DEFAULTS, imagePipeArgs, type Crop, type Encode } from './encode.ts';
 import { firstPageGiB, holdPages, retryForMemory, roomForPages } from './memory-lease.ts';
 import { RenderError } from './render-jobs.ts';
 
@@ -20,15 +20,17 @@ export function encoderR(
   out: string,
   fps: number,
   fast: boolean,
-  e?: Encode,
-  o: { alpha?: boolean; crop?: Crop; workers?: number } = {},
+  e: Encode | undefined,
+  o: { size: { w: number; h: number }; alpha?: boolean; crop?: Crop; workers?: number },
 ): Effect.Effect<Encoder, RenderError, Scope.Scope> {
-  const args = imagePipeArgs(out, fps, fast, e, o);
   const take = (turn: <T>(borrow: () => T) => T) =>
     Effect.acquireRelease(
       Effect.try({
         try: () => {
           fs.mkdirSync(path.dirname(out), { recursive: true });
+          const { w, h } = o.crop ?? o.size;
+          checkSoftware(e?.codec ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].codec, w, h);
+          const args = imagePipeArgs(out, fps, fast, e, { ...o, h264: softwareH264() });
           // Synchronous pair acquisition. A busy page returns the encoder
           // reservation before the interruptible retry.
           const media = turn(() => holdFfmpeg('ffmpeg'));

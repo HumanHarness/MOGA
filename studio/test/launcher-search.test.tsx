@@ -1,15 +1,16 @@
 // The Home's projects: 最近 lists every one, the last opened first, in sections by when each was opened (today,
 // yesterday, the past week, earlier); typing in the sidebar's search lists only the projects that match, whatever place
 // is picked, and the sidebar stays where it is. 打开 offers a project folder or a .moga file.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
-const READY = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.onboarded': '1', 'moga.setup': 'done', 'moga.seen-version': '9.9.9' };
+const READY = { 'moga.launcher': 'on', 'moga.settings': ZH };
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`home projects: sections and search (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 1000, colorScheme, network: 'live', storage: READY });
+    const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 1000, colorScheme, storage: READY });
     await app.waitFor('id:launch-recent', { timeout: 20000 });
     await app.press('id:home-nav-recent');
     await app.waitFor('id:launch-when-today');

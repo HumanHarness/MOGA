@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Only pushes save the big caches; a pull request restores its base branch's. GitHub keeps 10 GB for the repository and
 # deletes what was read longest ago: copies that only one pull request can read pushed out the UAT deploy's (#2645).
+# For the same room, what is built for tests only carries no debug info (CARGO_PROFILE_DEV_DEBUG: 0): nobody debugs it here.
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -22,6 +23,7 @@ jobs:
       formal: ${{ steps.paths.outputs.formal }}
       sync: ${{ steps.paths.outputs.sync }}
       cef: ${{ steps.paths.outputs.cef }}
+      linux-ffmpeg: ${{ steps.paths.outputs.linux-ffmpeg }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -175,6 +177,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup show active-toolchain || rustup toolchain install
+      # native builds for release; set for it too, this would only give its cache another key
+      - if: matrix.target == 'wasm'
+        run: echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine
@@ -459,6 +464,49 @@ jobs:
             ~/.cargo/registry
             engine/target
           key: ${{ steps.rust.outputs.cache-primary-key }}
+  # The FFmpeg the Linux app carries (scripts/linux-ffmpeg.sh, issue #1257): built from its pinned sources, or restored
+  # when the script is as it was, linked into the engine, then decoded, exported and proxied with, since it has no x264.
+  linux-ffmpeg:
+    needs: [changes, format-wasm]
+    if: ${{ !cancelled() && needs.changes.outputs.linux-ffmpeg == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MOGA_FFMPEG_DIR: ${{ github.workspace }}/.cache/linux-ffmpeg
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pnpm
+      - uses: ./.github/actions/apt
+        with:
+          { packages: mesa-vulkan-drivers ffmpeg nasm meson ninja-build cmake pkg-config clang libfreetype-dev libharfbuzz-dev libfontconfig1-dev zlib1g-dev }
+      - id: ffmpeg
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/linux-ffmpeg
+          key: linux-ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/linux-ffmpeg.sh') }}
+      - run: scripts/linux-ffmpeg.sh
+      - if: github.event_name == 'push' && steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/linux-ffmpeg
+          key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
+      - name: No GPL part in it
+        run: |
+          "$MOGA_FFMPEG_DIR/bin/ffmpeg" -L | grep "GNU Lesser General Public"
+          if "$MOGA_FFMPEG_DIR/bin/ffmpeg" -v error -buildconf | grep -E "enable-(gpl|nonfree|libx26[45])"; then exit 1; fi
+          echo "$MOGA_FFMPEG_DIR/bin" >> "$GITHUB_PATH"
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+          save-if: ${{ github.event_name == 'push' }}
+      - name: Decode and export with it
+        run: |
+          export PKG_CONFIG_PATH="$MOGA_FFMPEG_DIR/libs/lib/pkgconfig"
+          cargo test --lib --features libav-static --manifest-path engine/Cargo.toml -- media::libav media::proxy encode::ffmpeg
+      - run: node scripts/tests.ts render test/proxy-formats.test.ts
+        env: { MOGA_FIXTURE_FFMPEG: /usr/bin/ffmpeg }
   # moga-native, the Studio's own Rust: its types as NSH checks them, and its native stage's tests. Each is on a runner
   # of its own beside ui-perf, which they held up by six minutes when the three ran one after another.
   studio-native:
@@ -474,6 +522,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pnpm
       - run: rustup show active-toolchain || rustup toolchain install
+      # nsh check builds without it already; set for it too, this would only give its cache another key
+      - if: matrix.part == 'stage'
+        run: echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
       # its dependencies, built once per lockfile. A PR reads what the branch it merges into saved, and saves none itself
       - uses: Swatinem/rust-cache@v2
         with:
@@ -511,7 +562,72 @@ jobs:
       - name: Test native stage playback, cleanup and memory given back
         if: matrix.part == 'stage'
         run: |
-          cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib stage:: -- --test-threads=1
+          cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib -- stage:: pages:: --test-threads=1
+  # The Studio's interface tests that need no window (studio/test/ci.txt), each file on a project and a `moga serve` of its
+  # own. They wait for most of their time, so two runners take the list in about the time one takes the UI budget.
+  studio-ui:
+    needs: [changes, format-wasm]
+    if: ${{ !cancelled() && needs.changes.outputs.ui != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45 # the first run of an NSH revision builds its CLI (scripts/setup-nsh.ts); later runs restore it
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
+    env:
+      CARGO_INCREMENTAL: 0 # each run builds once
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pnpm
+      - run: rustup show active-toolchain || rustup toolchain install
+      # The headless Studio nsh test builds, whole: rust-cache would keep moga-native's own crates and drop the 300 more
+      # its runner is made of (studio/.nsh/rust, written by nsh). A push that needs another build starts from nothing, so
+      # the cache does not grow; a pull request starts from the nearest one.
+      - id: rust
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            studio/target
+          key: studio-ui-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'studio/ext/moga-native/Cargo.toml', 'studio/ext/moga-native/Cargo.lock') }}
+          restore-keys: ${{ github.event_name != 'push' && format('studio-ui-{0}-', runner.os) || '' }}
+      # what moga-native and setup-nsh.ts need, and ffmpeg for the demo project's media
+      - uses: ./.github/actions/apt
+        with: { packages: ffmpeg libfontconfig1-dev libasound2-dev pkg-config clang llvm }
+      - id: nsh
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/moga-nsh
+          key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      - run: node scripts/setup-nsh.ts
+      # covers and pages are drawn in Chromium: the headless shell, cached as in `fast`
+      - id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: pnpm exec playwright install --only-shell chromium
+      - run: pnpm studio:ui
+        env:
+          MOGA_STUDIO_UI_PART: ${{ matrix.part }}
+          # nsh's profile names debug info crate by crate, which CARGO_PROFILE_DEV_DEBUG does not reach. The cache is 1 GB, not 2
+          RUSTFLAGS: -C debuginfo=0
+      # What is built does not depend on the tests' outcome; both parts build the same. MOGA's own crates are built anew by
+      # every run (a checkout's files are new), so they are left out.
+      - if: ${{ !cancelled() && matrix.part == '1/2' && github.event_name == 'push' && steps.rust.outputs.cache-hit != 'true' }}
+        run: rm -rf studio/target/debug/nsh-app-* studio/target/debug/build/{nsh-app,moga}-*
+      - if: ${{ !cancelled() && matrix.part == '1/2' && github.event_name == 'push' && steps.rust.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            studio/target
+          key: ${{ steps.rust.outputs.cache-primary-key }}
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
     needs: [changes, format-wasm]

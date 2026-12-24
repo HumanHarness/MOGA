@@ -836,7 +836,7 @@
         "title": "设置",
         "what": "语言、默认 Agent、系统通知、界面缩放，重新看新手引导。"
       },
-      "controls": ["settings-lang", "settings-engine", "settings-notify", "settings-zoom", "settings-guide"]
+      "controls": ["settings-lang", "settings-engine", "settings-notify", "settings-zoom", "settings-guide", "settings-caches-all", "settings-caches-project"]
     },
     {
       "id": "shortcuts",
@@ -10453,6 +10453,37 @@
       "file": "studio/features/orchestration.tsx"
     },
     {
+      "id": "settings-caches-all",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Empty all",
+        "zh": "清空全部"
+      },
+      "file": "studio/features/settings-caches.tsx",
+      "features": ["settings"]
+    },
+    {
+      "id": "settings-caches-held",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/settings-caches.tsx"
+    },
+    {
+      "id": "settings-caches-project",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Empty this project (%{bytes})",
+        "zh": "清空这个工程（%{bytes}）"
+      },
+      "file": "studio/features/settings-caches.tsx",
+      "features": ["settings"]
+    },
+    {
       "id": "settings-camera",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -11171,6 +11202,13 @@
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
       "kind": "Text",
+      "file": "studio/features/splash.tsx"
+    },
+    {
+      "id": "splash-zoom",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
+      "kind": "Canvas",
       "file": "studio/features/splash.tsx"
     },
     {

@@ -1,6 +1,7 @@
 // The selection toolbar's time chips: held with Shift, a drag moves an end ten frames a step (keys held down run
 // headless only). nsh test test/card-range-shift.test.tsx (headless), against a freshly seeded demo (node scripts/studio-seed.ts).
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 
 import { openWords } from './words';
 // the Studio in Chinese: on the web target the browser's language would win
@@ -10,10 +11,8 @@ test('held with Shift, an end moves ten frames a step', async () => {
   const app = await open('../App.tsx', {
     width: 1440,
     height: 900,
-    network: 'live',
-    platform: 'macos',
     locale: 'zh-CN',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.settings': ZH },
   });
   // headless draws no stage (it is a web view): the clock is enough to work the toolbar
   await app.waitFor('id:clock', { timeout: 20000 });

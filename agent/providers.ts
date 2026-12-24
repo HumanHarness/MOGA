@@ -66,6 +66,11 @@ export type Provider = {
   free?: { model: string; limits: string };
 };
 
+const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+/** OpenCode Go, or what stands in for it (MOGA_AGENT_URL: a test's model): where its engine (engines.ts) sends a turn
+ * is where its models are read. */
+export const OPENCODE_GO = env?.MOGA_AGENT_URL || 'https://opencode.ai/inference/go/v1';
+
 export const PROVIDERS: Provider[] = [
   {
     id: 'deepseek',
@@ -79,7 +84,7 @@ export const PROVIDERS: Provider[] = [
   {
     id: 'opencode-go',
     label: 'OpenCode Go',
-    url: 'https://opencode.ai/inference/go/v1',
+    url: OPENCODE_GO,
     keyUrl: 'https://opencode.ai/auth',
     models: ['deepseek-v4.1-flash', 'deepseek-v4-pro', 'kimi-k3.1-pro', 'glm-5.3'],
     browser: false,
@@ -401,7 +406,6 @@ function viaKnown(own: string): string | null {
 
 /** The key a provider runs on: the one saved in Settings, else its environment variable; a local one needs none. */
 export function keyOf(p: Provider, s: ProviderSettings): string | undefined {
-  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
   return s.keys[p.id] || (p.env ? env?.[p.env] : undefined) || undefined;
 }
 /** It needs no key: a server on this computer, or a custom one at a plain-http address, which is a server on the

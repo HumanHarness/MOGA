@@ -7,6 +7,11 @@ description = "The Studio's own native code: the app icon in the Dock and the ta
 
 [workspace]
 
+[features]
+# Linux: video decoded in the Studio's own process by the FFmpeg the app carries, on the GPU where it can. Only the
+# released app has it (scripts/studio-release.ts); without it the engine runs the ffmpeg on the PATH.
+libav = ["moga-gpu/libav-static"]
+
 [dependencies]
 # NSH's crates as an nshm asks for them, by version: the nsh CLI that builds the Studio (built from the project's fork
 # at the revision patched in below, scripts/setup-nsh.ts) sends them to its own checkout, so the Studio's hosts and

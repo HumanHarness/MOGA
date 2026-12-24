@@ -23,7 +23,7 @@ const DRAWN = 2n;
 /** The hash of a page's folder now, as the host works it out; null for a page it has none for. `drawn`: for frames
  * this browser draws, which are its own and not the desktop's (`DRAWN`). */
 export async function pageFolder(src: string, base: string, drawn = false): Promise<string | null> {
-  const r = await fetch(new URL(`/api/page-folder?src=${encodeURIComponent(src)}`, base).href);
+  const r = await fetch(new URL(`api/page-folder?src=${encodeURIComponent(src)}`, base).href);
   if (!r.ok) throw new Error(`${src}: ${r.status}`);
   const hash = ((await r.json()) as { hash?: string | null }).hash ?? null;
   return hash && drawn ? (BigInt(`0x${hash}`) ^ DRAWN).toString(16).padStart(32, '0') : hash;
@@ -146,7 +146,7 @@ export function pageFrames(
       for (const name of (ownMode ? w.names?.slice(-1) : w.names) ?? []) {
         if (absent.has(name)) continue;
         const file = `${name}.rgba.z`;
-        const res = await fetch(url(`/baked/pages/${file}`)).catch(() => null);
+        const res = await fetch(url(`baked/pages/${file}`)).catch(() => null);
         if (epoch !== at) break;
         if (!res?.ok) {
           absent.add(name);
@@ -178,7 +178,7 @@ export function pageFrames(
       // its files may have changed since it was named
       if (w.folder && !(await same({ [w.src]: w.folder }))) return false;
       if (signal?.aborted || at !== epoch) return false;
-      const res = await fetch(url(`/baked/pages/${file}`), { method: 'PUT', signal, body: enc.bytes as BufferSource }).catch(() => null);
+      const res = await fetch(url(`baked/pages/${file}`), { method: 'PUT', signal, body: enc.bytes as BufferSource }).catch(() => null);
       if (res?.status === 204) absent.delete(name);
       return res?.status === 204;
     } catch {

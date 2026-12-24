@@ -42,6 +42,7 @@ test/render.test.ts
 test/search-sample.test.ts
 test/shape-kinds-render.test.ts
 test/solo-grade.test.ts
+test/sound-conform.test.ts
 test/sound-effects.test.ts
 test/source-covers-render.test.ts
 test/stage-batch.test.ts

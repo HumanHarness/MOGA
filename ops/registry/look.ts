@@ -200,7 +200,7 @@ export async function look(
             .slice(0, 8)}`
         : `f${files[0].frame}-${files.at(-1)!.frame}-${cols}x${rows}`;
   const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
-  const file = await lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280 });
+  const file = await lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280, signal: ctx.signal });
   return {
     file: rel(ctx, file),
     frames: files.map((f) => ({
@@ -339,6 +339,7 @@ async function lookAgainst(ctx: Context, i: In) {
     cols: 3,
     rows: rows.length,
     maxEdge: i.max_edge ?? 1280,
+    signal: ctx.signal,
   });
   return {
     file: rel(ctx, file),

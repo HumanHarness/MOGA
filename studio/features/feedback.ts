@@ -25,7 +25,6 @@ import {
   refresh,
   type Rating,
   mention,
-  openTab,
   playhead,
   playing,
   quote,
@@ -42,7 +41,7 @@ export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 import { layerName } from './labels';
-import { openComposition } from './open-composition';
+import { aloneLook } from './alone';
 import { carryNodePick, pickedNode } from './node-pick';
 import { pickedNodes } from './graph-select';
 
@@ -105,29 +104,6 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
     label: tr('pick.layer', { name: layer }),
   });
   loadPicked(untracked(selection));
-}
-/**
- * The timeline, canvas and 打开 menu enter a nested composition. The tab column can also
- * isolate a single element on its parent's clock ([decision](docs/decisions/studio.md#only-compositions-open)).
- */
-export function opensLayer(_scene: string, layer: string) {
-  const tl = timeline();
-  if (tl?.compositions?.some((s) => s.id === layer)) return true;
-  return !!tl?.tracks.find((x) => x.parts.some((p) => p.layer === layer))?.composition;
-}
-export function openLayer(scene: string, layer: string) {
-  if (!opensLayer(scene, layer)) return;
-  const track = timeline()?.tracks.find((x) => x.parts.some((p) => p.layer === layer));
-  if (track?.composition) return openComposition(track.composition);
-  const c = composition();
-  if (c) {
-    const t = playhead(),
-      g = timeline()?.compositions?.find((g) => g.id === layer);
-    batch(() => {
-      openTab({ kind: 'doc', name: `layer:${c}#${g?.parent ?? scene}#${layer}` });
-      if (g) seek(t >= g.start && t < g.end ? t : g.start);
-    });
-  }
 }
 // element ids are unique in a composition, so an element is the same pick whichever scene the press named it in
 const samePick = (a: ElementPick, b: ElementPick) => a.layer === b.layer;
@@ -732,6 +708,8 @@ export function toggleHide() {
 }
 /** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks' (visibility.tsx). */
 export const looking = scopedComputed(() => {
+  const own = aloneLook();
+  if (own) return own;
   const tl = timeline();
   // a layer's tab draws its element alone, whatever else is soloed; a nested composition's tab draws what is in it
   const f = layerFocus();
