@@ -67,11 +67,11 @@ async function listed(): Promise<string[]> {
 
 type Entry = { kind: CacheKind; at: string; size: number; used: number };
 /** What is under a folder, in bytes. */
-async function bytesUnder(dir: string, now: number): Promise<number> {
+async function bytesUnder(dir: string): Promise<number> {
   let n = 0;
   for (const e of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])) {
     const at = path.join(dir, e.name);
-    if (e.isDirectory()) n += await bytesUnder(at, now);
+    if (e.isDirectory()) n += await bytesUnder(at);
     else n += (await fs.promises.stat(at).catch(() => undefined))?.size ?? 0;
   }
   return n;
@@ -88,7 +88,7 @@ async function held(out: string, now: number): Promise<Entry[]> {
       const st = await fs.promises.stat(at).catch(() => undefined);
       if (!st) continue;
       if (leftBehind(e.name, st.mtimeMs, now)) await fs.promises.rm(at, { recursive: true, force: true }).catch(() => {});
-      else if (!/(\.part|\.tmp)$|^\.part-/.test(e.name)) all.push({ kind, at, size: e.isDirectory() ? await bytesUnder(at, now) : st.size, used: st.mtimeMs });
+      else if (!/(\.part|\.tmp)$|^\.part-/.test(e.name)) all.push({ kind, at, size: e.isDirectory() ? await bytesUnder(at) : st.size, used: st.mtimeMs });
     }
   }
   return all;
