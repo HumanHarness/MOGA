@@ -84,8 +84,13 @@ export function Splash() {
     phase.set('settling');
     // the wordmark goes while the mark settles, from however far it had come in, so the zoom starts from the tile alone
     void word.play({ keyframes: { opacity: [{ offset: 1, value: 0 }] }, duration: 300, easing: 'easeOut' });
-    const target = untracked(() => (launchStyle() === 'glide' && launching() ? homeLogo() : null));
-    timers.push(setTimeout(() => void (target && tileRef ? glide(tileRef, target) : phase.set('zoom')), 500));
+    timers.push(
+      setTimeout(() => {
+        // looked for only now: the project can be there before the start screen is laid out
+        const target = untracked(() => (launchStyle() === 'glide' && launching() ? homeLogo() : null));
+        void (target && tileRef ? glide(tileRef, target) : phase.set('zoom'));
+      }, 500),
+    );
   });
   /** From the middle of the window onto the start screen's tile: moved and scaled on the expressive slow spatial spring,
    * the ground fading as it goes so the start screen is there when it lands. Whatever cannot be measured zooms. */
@@ -163,6 +168,7 @@ export function Splash() {
         <If when={zooming()}>
           <Canvas
             class="absolute inset-0"
+            testID="splash-zoom"
             draw={(cx, size) => {
               const { width: w, height: h } = size;
               // the tile grows from its place in the middle until the soft-burst on it is wider than the window
