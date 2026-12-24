@@ -82,6 +82,9 @@ export type MemoryState = {
   pool?: number;
   held?: number;
 };
+/** GiB every MOGA process on this device holds now, by what it is for; `spare`, a part of these, is given back when
+ * something needs it. */
+export type MemoryInUse = { preview: number; engines: number; rest: number; spare: number; total: number };
 /** How much an assignment's model thinks. */
 export type Thinking = 'off' | 'low' | 'medium' | 'high';
 /** Whether the Studio offers orchestrators, and the model their assignments answer with (none: the orchestrator's). */
@@ -116,7 +119,7 @@ export type ActivityReport = {
 };
 
 export type SettingsResults = {
-  memory: MemoryState;
+  memory: MemoryState & { in_use: MemoryInUse };
   set_memory: MemoryState;
   orchestration: Orchestration;
   set_orchestration: Orchestration;

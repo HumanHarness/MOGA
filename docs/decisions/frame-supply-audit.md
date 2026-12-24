@@ -300,6 +300,7 @@ gives them.
 
 ### F20. `formal/*/check.mjs` does not run on Windows
 
+- **Closed**: every one takes its folder from `import.meta.dirname`.
 - Evidence (**ran**): `new URL(import.meta.url).pathname` gives `/E:/…`; with it `formal/frame-supply/check.mjs`
   printed "TLC did not finish"; with `fileURLToPath` it runs. The other `check.mjs` files use the first form and
   were not run here.

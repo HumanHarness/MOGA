@@ -1,9 +1,8 @@
 // Model-checks formal/e2ee/Locked.tla (a live-synced, end-to-end encrypted project's media file on a device whose key
 // comes and goes: ops/live-sealed.ts) once per config and compares each result with EXPECT. See formal/tlc.mjs.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 /** What each config gives on the code as it is, and on the code before (#2050). */
 const EXPECT = process.env.ONLY
   ? { [process.env.ONLY]: 'pass' }
