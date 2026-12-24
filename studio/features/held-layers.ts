@@ -1,11 +1,11 @@
-// One transform value shared by several picked layers, held under the hand in the tab column's header
+// One value shared by several picked layers (a number; a colour, switch or word, #2438), held under the hand in the tab column's header
 // (tsx-layers-header.tsx; issue 1243): the `layers` adapter of held-value.ts. A drag holds the amount added to each
 // layer, a number typed the number each is set to; drawn in the row and tuned on the stage for every layer at once,
 // written once as one set_tsx_attrs, and tuned on the stage until the stage has loaded what was written.
 import { scoped } from '../scope';
 import { held, picture, type Adapter } from './held-stage';
 import { editTsx } from './tsx-open';
-import { addedTo, addSets, layersDraft, setSets, type LayersDraft, type Shared } from './tsx-layers';
+import { addedTo, addSets, fixedSets, layersDraft, setSets, type Fixed, type LayersDraft, type Shared } from './tsx-layers';
 
 /** What is held on each shared value, by attribute: an amount added (a drag) or a number set (typed). */
 export const layersDrafts = scoped<Record<string, LayersDraft>>({});
@@ -50,4 +50,43 @@ export function addLayers(s: () => Shared, by: number) {
 export function setLayers(s: () => Shared, n: number) {
   held().hold(layersHeld(s, 'set'), n);
   return held().commit(layersHeld(s, 'set').key);
+}
+
+/** A colour, switch or word held on several layers at once (tsx-layers-fixed.tsx, #2438), by attribute. */
+export const fixedDrafts = scoped<Record<string, string | boolean>>({});
+
+function fixedHeld(f: () => Fixed): Adapter {
+  const attr = f().attr;
+  const forget = () =>
+    fixedDrafts.update((x) => {
+      const { [attr]: _, ...rest } = x;
+      return rest;
+    });
+  return picture({
+    key: `layers:fixed:${attr}`,
+    // every layer at it already: letting go there writes nothing; 混合 is no value of its own
+    doc: () => (f().same ? f().values[0]!.v : null),
+    draw: (v) => {
+      fixedDrafts.update((d) => ({ ...d, [attr]: v as string | boolean }));
+      return Object.fromEntries(f().values.map((x) => [x.layer, { [attr]: v }]));
+    },
+    write: (v) => {
+      const sets = fixedSets(f(), v as string | boolean);
+      return sets.length ? editTsx({ sets }) : Promise.resolve(true);
+    },
+    drop: (v) => {
+      if (fixedDrafts()[attr] === v) forget();
+    },
+    undraw: () => {
+      forget();
+    },
+  });
+}
+
+/** A colour moved in the picker: shown on every layer at once, nothing written. */
+export const holdFixed = (f: () => Fixed, v: string | boolean) => held().hold(fixedHeld(f), v);
+/** A colour, switch or word set: each layer set to it, written once. */
+export function setFixed(f: () => Fixed, v: string | boolean) {
+  holdFixed(f, v);
+  return held().commit(fixedHeld(f).key);
 }
