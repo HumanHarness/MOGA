@@ -27,6 +27,7 @@ test/blur-steps.test.ts
 test/branch-sync.test.ts
 test/branches.test.ts
 test/broker-monkey.test.ts
+test/bundle.test.ts
 test/bundles.test.ts
 test/cache-store.test.ts
 test/call-touches.test.ts
@@ -300,6 +301,7 @@ test/local-guard.test.ts
 test/locales.test.ts
 test/log-hint.test.ts
 test/log.test.ts
+test/long-away-monkey.test.ts
 test/lut-fit.test.ts
 test/m3e-shape.test.ts
 test/market-preview.test.ts
