@@ -77,7 +77,7 @@ test('with the index by message, a conversation keeps the form its first message
     // a conversation that starts with nothing pointed at gets the source
     const other = await go('new_chat', { engine: 'claude', composition: 'teaser' });
     await go('chat_send', { chat: other.id, text: '做个结尾' });
-    assert.match(prompts[2], /<composition-now name="teaser" format="tsx" [^>]*">\nexport const meta/);
+    assert.match(prompts[2], /<composition-now name="teaser" format="tsx" [^>]*">\nimport [^>]*\nexport const meta/);
   } finally {
     ENGINES.claude = real;
     POINT_STYLE.index = was;

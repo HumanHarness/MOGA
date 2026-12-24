@@ -292,7 +292,7 @@ test("search kind branch lists a cloud project's branches as a computer's MCP do
   const token = await signIn();
   const local = path.join(tmp, 'branches');
   fs.mkdirSync(path.join(local, 'compositions'), { recursive: true });
-  fs.writeFileSync(path.join(local, 'moga.json'), JSON.stringify({ name: 'Branches', format: '2.0' }));
+  fs.writeFileSync(path.join(local, 'moga.json'), JSON.stringify({ name: 'Branches', format: '3.0' }));
   fs.writeFileSync(
     path.join(local, 'compositions/main.tsx'),
     'export default (\n  <Composition id="main" width={640} height={360} fps={30} duration={2}>\n    <Rect id="bar" x={0} y={0} w={60} h={60} />\n  </Composition>\n);\n',

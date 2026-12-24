@@ -1,9 +1,8 @@
 // Writes ../shape-reveal.tsx from the stage's component (examples/transitions/components/shape-reveal): each shape's
 // outline is its radiusAt sampled at 144 angles, as the stage's shapePath does, so edit the shapes there and run this
 // again (node engine/library/transitions/generate/shape-reveal.ts).
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
 import path from 'node:path';
+import { writeComponents } from '../../write.ts';
 // the stage component extends HTMLElement, which Node lacks; a stand-in lets it load for its pure radiusAt
 (globalThis as { HTMLElement?: unknown }).HTMLElement ??= class {};
 const { radiusAt } = await import('../../../../examples/transitions/components/shape-reveal/component.ts');
@@ -126,6 +125,4 @@ ${layer(0)}
   </Group>
 );
 `;
-fs.writeFileSync(path.join(import.meta.dirname, '../shape-reveal.tsx'), src);
-// laid out as every file of the repository is
-execFileSync('npx', ['oxfmt', path.join(import.meta.dirname, '../shape-reveal.tsx')], { stdio: 'inherit' });
+writeComponents([{ file: path.join(import.meta.dirname, '../shape-reveal.tsx'), src }]);

@@ -1,0 +1,58 @@
+export const params = {
+  from: { type: 'number', default: 3, min: 1, max: 99, group: 'Text' },
+  each: { type: 'number', default: 1, min: 0.4, group: 'Timing' },
+  delay: { type: 'number', default: 0.4, min: 0, group: 'Timing' },
+};
+
+export default () => (
+  <Group id="root">
+    <Layer
+      id="flap-top-box"
+      clip={true}
+      h={165}
+      w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)}
+      x={(t) => -(max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2}
+      y={-165}
+    >
+      <Rect
+        id="flap-top-bg"
+        fill="{md.sys.color.surface-container-highest}"
+        h={165}
+        radiusTopLeft={36}
+        radiusTopRight={36}
+        w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)}
+        x={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2}
+        y={82.5}
+      />
+      <Text
+        id="flap-top-num"
+        color="{md.sys.color.on-surface}"
+        font="flex"
+        lineHeight={1}
+        size={300}
+        text="{}"
+        value={(t) => {
+          const fr = max(1, min(99, floor(from + 0.5)));
+          const ea = max(0.4, each);
+          const flip = min(0.32, ea * 0.4);
+          const zeroAt = delay + fr * ea;
+          const done = t >= zeroAt;
+          const sec = floor((t - delay) / ea);
+          const n = t < delay ? fr : max(0, fr - sec);
+          const prev = t < delay || sec < 0.5 ? fr : min(fr, n + 1);
+          const k = t < delay || sec < 0.5 ? 1 : clamp((t - delay - sec * ea) / flip, 0, 1);
+          const shown = done ? 1 : n;
+          const old = done ? 1 : prev;
+          const enter = clamp(ease('outExpo', t - delay + 0.35, 0.32), 0, 1);
+          const away = done ? clamp(ease('in(3)', t - zeroAt, 0.4), 0, 1) : 0;
+          return old;
+        }}
+        weight={800}
+        x={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2}
+        y={165}
+      />
+      <Draw id="draw" in={[ref('flap-top-bg'), ref('flap-top-num')]} />
+      <Output id="out" in={ref('draw')} />
+    </Layer>
+  </Group>
+);

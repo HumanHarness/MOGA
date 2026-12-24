@@ -97,4 +97,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   cell('figure', 'figs', r, j, rowTop, 'rowHeight * zoom', `font="IU Saira" weight={700} stretch={112} tabular color={ink}`, '44 * zoom', `(i + ${nc})`);
 });
 ind(0, `);`);
-write('ledger-table.tsx', L);
+write('ledger-table.tsx', L, 3);

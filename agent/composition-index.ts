@@ -9,7 +9,7 @@ import type { Layer, Time } from '../core/types.ts';
 import { tsxSource, tsxSummary } from '../ops/tsx-list.ts';
 import { denseTree, overview } from './tsx-read.ts';
 import { labelOf, POINT_STYLE } from './tsx-pointed.ts';
-import { tsxWhere } from '../ops/tsx-where.ts';
+import { tsxElements, tsxWhere } from '../ops/tsx-where.ts';
 
 /** How much of a TSX composition's source its index carries; past it, read gives the rest. */
 export const TSX_SHOWN = 12_000;
@@ -27,10 +27,10 @@ export function tsxShownLines(project: Project, name: string, pointed = false): 
 function tsxOutline(project: Project, name: string): string {
   try {
     const w = tsxWhere(project, name)!;
-    return w.elements
+    return tsxElements(w)
       .map(
         (e) =>
-          `${'  '.repeat(e.ref.split('/').length - 1)}${e.name} ${e.tag}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''} ${e.to > e.from ? `${e.from}-${e.to}` : e.from} ${e.start}–${e.end}s`,
+          `${'  '.repeat(e.ref.split('/').length - 1)}${e.name} ${e.tag}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''} ${e.in ? `${e.in.file}:` : ''}${e.to > e.from ? `${e.from}-${e.to}` : e.from} ${e.start}–${e.end}s`,
       )
       .join('\n');
   } catch (err) {
