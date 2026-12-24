@@ -50,6 +50,7 @@ import {
   told,
   tsxWritten,
   unmounts,
+  valuesMoving,
   watch,
 } from './panel-rig.ts';
 
@@ -501,6 +502,34 @@ test('a value waiting for a move waits too for one let go meanwhile, which may c
   await turn();
   while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(2));
   while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(2, 1, 9));
+  await done;
+  loadSent();
+});
+
+test('a move whose rows were shown stays shown though rows read after it put the clip back, and a value set then goes out at once (#2434)', async () => {
+  await open(1, 0, 1);
+  const landed = movesClips(['title'], true, undefined, () => rows()?.rows[0]?.clips[0]?.start === 2);
+  // rows that have the move, then rows that put the card back (an edit after it), before its write is answered
+  for (const at of [2, 1]) {
+    const read = refresh();
+    await answer('timeline_rows', rowsAt(at));
+    await answer('element_params', paramsAt(at));
+    await read;
+  }
+  // as shown as it was: a value set now is worked out from the keyframes shown, never waits on the move again
+  assert.equal(valuesMoving(), false);
+  const a = keyAdapter('main', 'card', 'x', () => 3);
+  hand.hold(a as never, 9);
+  const done = hand.commit(a.key);
+  const sent = asked('set_param');
+  assert.equal(sent.input.t, 2);
+  sent.answer({});
+  landed();
+  await turn();
+  loadSent();
+  await turn();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(1));
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(1, 2, 9));
   await done;
   loadSent();
 });

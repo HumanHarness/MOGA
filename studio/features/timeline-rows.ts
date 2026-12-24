@@ -90,14 +90,16 @@ export const landWithRows = (land: () => void, w = here(), values = true) => rea
 /** This window moves the clips `ids`: until what this answers is called (the move landed, or was refused), rows that have
  * one elsewhere have it moved, not trimmed (carried). `values`: the move changes other clips too, moving, trimming or
  * cutting them, which their rows do not tell apart, so rows wait for the values meanwhile. `shown`: the rows shown have
- * it, before its write may be answered. */
+ * it, before its write may be answered; once they had it, later rows have it too. */
 export function movesClips(ids: readonly string[], values: boolean, w = here(), shown = () => false): () => void {
   const { moved } = reads(w);
   let end = () => {};
   let seen = () => {};
   const over = new Promise<void>((done) => (end = done));
   const ready = new Promise<void>((done) => (seen = done));
-  const move: Moving = { ids, values, over, shown, ready, seen };
+  // once rows had it, it stays shown: rows read later that put the clip back have it too, with an edit after it
+  let had = false;
+  const move: Moving = { ids, values, over, shown: () => had || (had = shown()), ready, seen };
   moved.add(move);
   return () => {
     moved.delete(move);
