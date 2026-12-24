@@ -44,6 +44,7 @@ export function overlap(mine: Change[], theirs: Change[], by: Device | undefined
       const over = { file: m.file, path, ...(by ? { device: by } : {}), ...base };
       out.set(key(over), over);
     };
+    if ('onto' in m) continue; // names and entries added side by side (core/sync-index.ts): nothing written over
     if (!('merge' in m)) {
       if (theirs.some((t) => touches(m, t) && (m.path.length !== t.path.length || !('value' in t) || mergedCurve(m, t.value) === undefined))) note(m.path);
       continue;
