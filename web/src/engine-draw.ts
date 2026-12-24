@@ -19,7 +19,7 @@ import { drawnLang, tsxTarget } from '../../ops/tsx-target.ts';
 import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-fonts.ts';
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
-import { load as mediabunny, mediabunnyFrom } from '../../runtime/engine-media.ts';
+import { load as mediabunny } from '../../runtime/engine-media.ts';
 import { exportFilm, mixSound } from '../../runtime/engine-export.ts';
 import { engine as engineBuild } from './engine-build.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
@@ -63,6 +63,11 @@ let pageErrors: string[] = [];
 const missing = new Set<string>();
 const without = () => (missing.size ? { missing: [...missing].sort() } : {});
 function heard(e: PlayEvent) {
+  // the work it was on fails with the reason, and the next opens another
+  if (e.moga === 'lost') {
+    engine = null;
+    facesAdded.clear();
+  }
   if (e.moga !== 'unplayable') return;
   if (e.missing) for (const file of e.missing) missing.add(file);
   else unplayable.push(e);
@@ -98,7 +103,6 @@ let engine: Promise<EngineServer> | null = null;
 /** The engine, opened the first time it is needed, headless: frames are only read back. */
 function open(): Promise<EngineServer> {
   engine ??= (async () => {
-    mediabunnyFrom(() => import('mediabunny'));
     try {
       const pages = (await pagesDrawable().catch(() => false)) ? 'canvas' : 'none';
       return await serveEngine(undefined, heard, { pages, files, wasm: await engineBuild?.load() }, drawPages);
