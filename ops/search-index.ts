@@ -12,6 +12,9 @@ export type Doc = { key: string; fields: string[] };
  * a source whose stamp is the one indexed is passed over without reading its docs, so 120,000 lines that did not
  * change cost nothing to a search; one whose stamp changed is indexed again whole. */
 export type Source = { source: string; stamp: string; docs: () => Doc[] };
+/** A source's doc a search found, with the words it was indexed by, as the index kept them: whoever asked shows it
+ * without reading the source. */
+export type Line = Doc & { source: string };
 
 type Bind = string | number;
 /** What the index asks of SQLite, the same of node:sqlite and of the WebAssembly build. */
@@ -26,14 +29,14 @@ export type IndexStore = { turn<T>(scope: string, f: (db: IndexDb) => T): Promis
 
 /** Raised when what is indexed of a name changes (bodyOf, the pinyin forms, the tokens): an index kept from before
  * is built again. */
-const VERSION = '2';
+const VERSION = '3';
 
 const SCHEMA = `
-CREATE VIRTUAL TABLE IF NOT EXISTS doc USING fts5(key UNINDEXED, body, tokenize = 'trigram');
+CREATE VIRTUAL TABLE IF NOT EXISTS doc USING fts5(body, tokenize = 'trigram');
 CREATE VIRTUAL TABLE IF NOT EXISTS pair USING fts5(body, content = '', contentless_delete = 1, detail = 'none', tokenize = 'unicode61 remove_diacritics 0');
 CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY, fields TEXT NOT NULL, row INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS source (source TEXT NOT NULL, stamp TEXT NOT NULL, key TEXT NOT NULL, row INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS source_by ON source (source);
+CREATE TABLE IF NOT EXISTS line (row INTEGER PRIMARY KEY, key TEXT NOT NULL, fields TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS source (source TEXT PRIMARY KEY, stamp TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);`;
 
 let store: IndexStore | undefined;
@@ -118,14 +121,17 @@ const FIELD = '\x1f';
 const PART = '\x1e';
 const RECORD = '\x1d';
 
-/** What this engine knows of a scope's index: each key's words as indexed, its row and the pass that last saw it;
- * each source's stamp and rows; the key of each row (what a match is read back as); and the stamp the index had then.
- * Another tab that changed the index since leaves another stamp, and what is known is read again. */
+/** What this engine knows of a scope's index: each key's words as indexed, its row and the pass that last saw it, and
+ * the key of each such row (what a match is read back as); each source's stamp and its rows, from `first` to `last`;
+ * the lines of sources found so far, by row, read from the index as a search finds them; and the stamp the index had
+ * then. Another tab that changed the index since leaves another stamp, and what is known is read again. */
 type Seen = { fields: string[]; row: number; pass: number };
+type Rows = { stamp: string; first: number; last: number };
 type Scope = {
   seen: Map<string, Seen>;
-  sources: Map<string, { stamp: string; rows: number[] }>;
+  sources: Map<string, Rows>;
   keyAt: Map<number, string>;
+  lines: Map<number, Line>;
   next: number;
   stamp: string;
   pass: number;
@@ -136,25 +142,23 @@ const stampOf = (db: IndexDb) => (db.all("SELECT v FROM meta WHERE k = 'stamp'")
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, k) => x === b[k]);
 const text = (db: IndexDb, sql: string) => (db.all(sql)[0]?.t as string | null) ?? '';
 
-/** Every key's words and row and every source's rows as the database has them, read as one text each: a row at a
- * time costs more than the rest of a search at 120,000 lines in the WebAssembly build. */
-function readSeen(db: IndexDb): Scope {
-  const s: Scope = { seen: new Map(), sources: new Map(), keyAt: new Map(), next: 1, stamp: '', pass: 0 };
+/** Every key's words and row as the database has them, read as one text (a row at a time costs more than the rest of a
+ * search in the WebAssembly build), and every source's stamp and rows. Not the lines of the sources: reading 120,000
+ * of them back took 0.9 s of the first search after a reload, which then needed the few it found. */
+function readSeen(db: IndexDb): Omit<Scope, 'stamp'> {
+  const s = { seen: new Map<string, Seen>(), sources: new Map<string, Rows>(), keyAt: new Map<number, string>(), lines: new Map(), next: 1, pass: 0 };
   const seen = text(db, `SELECT group_concat(key || '${PART}' || fields || '${PART}' || row, '${RECORD}') AS t FROM seen`);
   for (const r of seen ? seen.split(RECORD) : []) {
-    const [key, fields, row] = r.split(PART) as [string, string, string];
-    s.seen.set(key, { fields: fields.split(FIELD), row: Number(row), pass: 0 });
-    s.keyAt.set(Number(row), key);
+    const [key, fields, at] = r.split(PART) as [string, string, string];
+    const row = Number(at);
+    s.seen.set(key, { fields: fields.split(FIELD), row, pass: 0 });
+    s.keyAt.set(row, key);
+    s.next = Math.max(s.next, row + 1);
   }
-  const sources = text(db, `SELECT group_concat(source || '${PART}' || stamp || '${PART}' || key || '${PART}' || row, '${RECORD}') AS t FROM source`);
-  for (const r of sources ? sources.split(RECORD) : []) {
-    const [source, stamp, key, row] = r.split(PART) as [string, string, string, string];
-    const had = s.sources.get(source);
-    if (had) had.rows.push(Number(row));
-    else s.sources.set(source, { stamp, rows: [Number(row)] });
-    s.keyAt.set(Number(row), key);
+  for (const r of db.all('SELECT source, stamp, first, last FROM source') as (Rows & { source: string })[]) {
+    s.sources.set(r.source, { stamp: r.stamp, first: r.first, last: r.last });
+    s.next = Math.max(s.next, r.last + 1);
   }
-  for (const row of s.keyAt.keys()) s.next = Math.max(s.next, row + 1);
   return s;
 }
 
@@ -168,22 +172,34 @@ function byKey(docs: Doc[]): Map<string, string[]> {
   return out;
 }
 
+/** The databases whose tables are there: looked at once for each the store hands over (it may hand over another for a
+ * scope, or one another tab has had since: web/src/search-db.ts), not on every search. */
+const made = new WeakSet<IndexDb>();
+
+/** What is known of the scope's index as it is now: made if there is none, and read again when it is another's. */
+function known(scope: string, db: IndexDb): Scope {
+  let s = scopes.get(scope);
+  if (!made.has(db)) {
+    db.exec(SCHEMA);
+    const version = db.all("SELECT v FROM meta WHERE k = 'version'")[0]?.v;
+    if (version !== VERSION)
+      written(db, () =>
+        db.exec(
+          `DELETE FROM doc; DELETE FROM pair; DELETE FROM seen; DELETE FROM line; DELETE FROM source; DELETE FROM meta; INSERT INTO meta (k, v) VALUES ('version', '${VERSION}');`,
+        ),
+      );
+    made.add(db);
+  }
+  const stamp = stampOf(db);
+  if (!s || s.stamp !== stamp) scopes.set(scope, (s = { ...readSeen(db), stamp }));
+  return s;
+}
+
 /** The scope's index brought up to `docs` and `sources`, inside one turn: only a doc whose words changed is worked out
  * again (120,000 transcript lines took 4.3 s to build whole), and one that did not costs a lookup and a comparison; a
  * source whose stamp did not change costs nothing. Without `sources` the sources indexed stay as they are. */
 function update(scope: string, db: IndexDb, docs: Doc[], sources?: Source[]) {
-  let s = scopes.get(scope);
-  // each turn: the store may hand over another database for the scope (web/src/search-db.ts), made since
-  db.exec(SCHEMA);
-  const version = db.all("SELECT v FROM meta WHERE k = 'version'")[0]?.v;
-  if (version !== VERSION)
-    written(db, () =>
-      db.exec(
-        `DELETE FROM doc; DELETE FROM pair; DELETE FROM seen; DELETE FROM source; DELETE FROM meta; INSERT INTO meta (k, v) VALUES ('version', '${VERSION}');`,
-      ),
-    );
-  const stamp = stampOf(db);
-  if (!s || s.stamp !== stamp) scopes.set(scope, (s = { ...readSeen(db), stamp }));
+  const s = known(scope, db);
   const pass = ++s.pass;
   let kept = 0;
   let twice: Set<string> | undefined;
@@ -218,36 +234,27 @@ function update(scope: string, db: IndexDb, docs: Doc[], sources?: Source[]) {
       }
   // a source gone, or whose stamp changed: its rows go, and the second is indexed again whole
   const goneSources: Bind[][] = [];
+  const goneRows: Bind[][] = [];
   const fresh: { source: string; stamp: string; docs: Map<string, string[]> }[] = [];
   if (sources) {
     const now = new Map(sources.map((x) => [x.source, x]));
     for (const [source, had] of s.sources)
       if (now.get(source)?.stamp !== had.stamp) {
-        for (const row of had.rows) {
-          gone.push([row]);
-          s.keyAt.delete(row);
-        }
+        for (let row = had.first; row <= had.last; row++) s.lines.delete(row);
+        goneRows.push([had.first, had.last]);
         goneSources.push([source]);
         s.sources.delete(source);
       }
-    for (const x of now.values()) {
-      if (s.sources.has(x.source)) continue;
-      const docs = byKey(x.docs());
-      // a source with nothing in it (a silent recording's transcript) has no rows to keep its stamp by: known to this
-      // tab only, so it is never written, and another tab reading the index does not take it for a change
-      if (docs.size) fresh.push({ source: x.source, stamp: x.stamp, docs });
-      else s.sources.set(x.source, { stamp: x.stamp, rows: [] });
-    }
+    for (const x of now.values()) if (!s.sources.has(x.source)) fresh.push({ source: x.source, stamp: x.stamp, docs: byKey(x.docs()) });
   }
-  if (!gone.length && !changed.size && !fresh.length) return;
+  if (!gone.length && !changed.size && !goneSources.length && !fresh.length) return;
   const put: Bind[][] = [];
   const pairs: Bind[][] = [];
-  const add = (key: string, fields: string[]) => {
+  const add = (fields: string[]) => {
     const row = s.next++;
     const body = bodyOf(fields);
-    put.push([row, key, body]);
+    put.push([row, body]);
     pairs.push([row, pairsOf(body)]);
-    s.keyAt.set(row, key);
     return row;
   };
   const words: Bind[][] = [];
@@ -257,30 +264,38 @@ function update(scope: string, db: IndexDb, docs: Doc[], sources?: Source[]) {
       gone.push([had.row]);
       s.keyAt.delete(had.row);
     }
-    const row = add(key, fields);
+    const row = add(fields);
+    s.keyAt.set(row, key);
     s.seen.set(key, { fields, row, pass });
     words.push([key, fields.join(FIELD), row]);
   }
+  const lines: Bind[][] = [];
   const owned: Bind[][] = [];
   for (const x of fresh) {
-    const rows: number[] = [];
-    for (const [key, fields] of x.docs) {
-      const row = add(key, fields);
-      rows.push(row);
-      owned.push([x.source, x.stamp, key, row]);
-    }
-    s.sources.set(x.source, { stamp: x.stamp, rows });
+    // its rows are one run; one with nothing in it (a silent recording's transcript) has an empty run
+    const first = s.next;
+    for (const [key, fields] of x.docs) lines.push([add(fields), key, fields.join(FIELD)]);
+    const last = s.next - 1;
+    owned.push([x.source, x.stamp, first, last]);
+    s.sources.set(x.source, { stamp: x.stamp, first, last });
   }
   s.stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   written(db, () => {
     db.each('DELETE FROM doc WHERE rowid = ?', gone);
     db.each('DELETE FROM pair WHERE rowid = ?', gone);
     db.each('DELETE FROM seen WHERE key = ?', goneKeys);
+    for (const [table, row] of [
+      ['doc', 'rowid'],
+      ['pair', 'rowid'],
+      ['line', 'row'],
+    ])
+      db.each(`DELETE FROM ${table} WHERE ${row} BETWEEN ? AND ?`, goneRows);
     db.each('DELETE FROM source WHERE source = ?', goneSources);
-    db.each('INSERT INTO doc (rowid, key, body) VALUES (?, ?, ?)', put);
+    db.each('INSERT INTO doc (rowid, body) VALUES (?, ?)', put);
     db.each('INSERT INTO pair (rowid, body) VALUES (?, ?)', pairs);
     db.each('INSERT OR REPLACE INTO seen (key, fields, row) VALUES (?, ?, ?)', words);
-    db.each('INSERT INTO source (source, stamp, key, row) VALUES (?, ?, ?, ?)', owned);
+    db.each('INSERT INTO line (row, key, fields) VALUES (?, ?, ?)', lines);
+    db.each('INSERT INTO source (source, stamp, first, last) VALUES (?, ?, ?, ?)', owned);
     db.each('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', [['stamp', s.stamp]]);
   });
 }
@@ -304,11 +319,10 @@ function written(db: IndexDb, write: () => void) {
   }
 }
 
-/** The keys whose words hold `w`: from three characters by the trigram index, one or two letters or digits by the
- * pairs, anything else by LIKE over every body. Read back as one text of rows, each row's key known already: a word in
- * a tenth of 120,000 lines is 12,000 rows, and reading them a row at a time, with their keys, cost half a search in the
- * WebAssembly build. */
-function find(db: IndexDb, s: Scope, w: string): string[] {
+/** The rows whose words hold `w`: from three characters by the trigram index, one or two letters or digits by the
+ * pairs, anything else by LIKE over every body. Read back as one text of rows: a word in a tenth of 120,000 lines is
+ * 12,000 rows, and reading them a row at a time cost half a search in the WebAssembly build. */
+function find(db: IndexDb, w: string): number[] {
   const rows = (from: string) => `SELECT group_concat(rowid) AS t FROM ${from}`;
   const quoted = `"${w.replaceAll('"', '""')}"`;
   const t = (
@@ -318,45 +332,85 @@ function find(db: IndexDb, s: Scope, w: string): string[] {
         ? db.all(`${rows('pair')} WHERE pair MATCH ?`, [...w].length === 2 ? quoted : quoted + '*')
         : db.all(`${rows('doc')} WHERE body LIKE ? ESCAPE '\\'`, `%${w.replace(/[\\%_]/g, (c) => '\\' + c)}%`)
   )[0]?.t as string | null;
-  return t ? t.split(',').flatMap((r) => s.keyAt.get(Number(r)) ?? []) : [];
+  return t ? t.split(',').map(Number) : [];
 }
 
-/** The keys any of a word's alternatives finds. */
-const anyOf = (db: IndexDb, s: Scope, alts: string[]) => new Set(alts.flatMap((w) => find(db, s, w)));
+/** The rows any of a word's alternatives finds. */
+const anyOf = (db: IndexDb, alts: string[]) => new Set(alts.flatMap((w) => find(db, w)));
+
+/** The keys of rows, in their order. A source's line is read from the index the first time a search finds it, and put
+ * in `lines` when asked for. */
+function keysOf(db: IndexDb, s: Scope, rows: number[], lines?: Map<string, Line>): string[] {
+  const unread = rows.filter((r) => !s.keyAt.has(r) && !s.lines.has(r));
+  if (unread.length) {
+    const runs = [...s.sources].filter(([, x]) => x.last >= x.first).sort(([, a], [, b]) => a.first - b.first);
+    const sql = `SELECT group_concat(row || '${PART}' || key || '${PART}' || fields, '${RECORD}') AS t FROM line WHERE row IN (SELECT value FROM json_each(?))`;
+    let k = 0;
+    const read = (db.all(sql, JSON.stringify(unread.sort((a, b) => a - b)))[0]?.t as string | null)?.split(RECORD) ?? [];
+    for (const [row, key, fields] of read.map((r) => r.split(PART) as [string, string, string]).sort((a, b) => Number(a[0]) - Number(b[0]))) {
+      while (runs[k]![1].last < Number(row)) k++;
+      s.lines.set(Number(row), { source: runs[k]![0], key, fields: fields.split(FIELD) });
+    }
+  }
+  return rows.map((r) => {
+    const line = s.lines.get(r);
+    if (line) lines?.set(line.key, line);
+    return line?.key ?? s.keyAt.get(r)!;
+  });
+}
 
 const turn = <T>(scope: string, f: (db: IndexDb) => T) => (store ??= memoryStore()).turn(scope, f);
 
+/** The scope's index opened and what it holds known, ahead of a search: in the web version SQLite is loaded and the
+ * scope's file opened (0.15 s after a reload). Nothing is indexed. */
+export const ready = (scope: string) => turn(scope, (db) => void known(scope, db));
+
 /** The keys of the docs that hold every word (as written or by pinyin), a word being any of its alternatives (the word
- * and the words that ask for the same thing); all of them for no words. */
-export async function matching(scope: string, docs: Doc[], words: string[][], sources?: Source[]): Promise<Set<string>> {
+ * and the words that ask for the same thing); all of them for no words. The ones found in `sources` are put in `lines`,
+ * by key. */
+export async function matching(scope: string, docs: Doc[], words: string[][], sources?: Source[], lines?: Map<string, Line>): Promise<Set<string>> {
   const ws = words.map((alts) => alts.map(normalize).filter(Boolean)).filter((alts) => alts.length);
-  if (!ws.length) return new Set([...docs, ...(sources ?? []).flatMap((x) => x.docs())].map((d) => d.key));
+  if (!ws.length) {
+    const said = (sources ?? []).flatMap((x) => [...byKey(x.docs())].map(([key, fields]) => ({ source: x.source, key, fields })));
+    for (const l of said) lines?.set(l.key, l);
+    return new Set([...docs, ...said].map((d) => d.key));
+  }
   return turn(scope, (db) => {
     update(scope, db, docs, sources);
-    const s = scopes.get(scope)!;
-    let out: Set<string> | undefined;
+    let out: Set<number> | undefined;
     for (const alts of ws) {
-      const keys = anyOf(db, s, alts);
-      out = out ? new Set([...out].filter((k) => keys.has(k))) : keys;
+      const rows = anyOf(db, alts);
+      out = out ? new Set([...out].filter((r) => rows.has(r))) : rows;
       if (!out.size) break;
     }
-    return out ?? new Set<string>();
+    return new Set(keysOf(db, scopes.get(scope)!, [...(out ?? [])], lines));
   });
 }
 
 /** How much of the words each doc holds, when not all of them whole: each word is read as its pieces (a run of Chinese
  * as the words in it), each piece as any of its alternatives; a doc's share is the mean, over the words, of the share
- * of their pieces it holds. Only docs holding at least `least` of it. */
-export async function partly(scope: string, docs: Doc[], words: string[][][], least = 0.5, sources?: Source[]): Promise<Map<string, number>> {
+ * of their pieces it holds. Only docs holding at least `least` of it; `lines` as in matching. */
+export async function partly(
+  scope: string,
+  docs: Doc[],
+  words: string[][][],
+  least = 0.5,
+  sources?: Source[],
+  lines?: Map<string, Line>,
+): Promise<Map<string, number>> {
   const ws = words.map((ps) => ps.map((alts) => alts.map(normalize).filter(Boolean))).filter((ps) => ps.length);
-  const out = new Map<string, number>();
-  if (!ws.length) return out;
+  if (!ws.length) return new Map();
   return turn(scope, (db) => {
     update(scope, db, docs, sources);
-    const s = scopes.get(scope)!;
-    const shares = new Map<string, number>();
-    for (const ps of ws) for (const alts of ps) for (const key of anyOf(db, s, alts)) shares.set(key, (shares.get(key) ?? 0) + 1 / ps.length / ws.length);
-    for (const [key, share] of shares) if (share >= least - 1e-9) out.set(key, share);
-    return out;
+    const shares = new Map<number, number>();
+    for (const ps of ws) for (const alts of ps) for (const row of anyOf(db, alts)) shares.set(row, (shares.get(row) ?? 0) + 1 / ps.length / ws.length);
+    const held = [...shares].filter(([, share]) => share >= least - 1e-9);
+    const keys = keysOf(
+      db,
+      scopes.get(scope)!,
+      held.map(([row]) => row),
+      lines,
+    );
+    return new Map(keys.map((key, k) => [key, held[k]![1]]));
   });
 }
