@@ -103,6 +103,7 @@ test/convert-project.test.ts
 test/convert-sound.test.ts
 test/convert-space.test.ts
 test/convert-track.test.ts
+test/convert-turn.test.ts
 test/cores.test.ts
 test/cost-lint.test.ts
 test/covers.test.ts
@@ -252,6 +253,7 @@ test/inertia.test.ts
 test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/isolate.test.ts
+test/keep-same.test.ts
 test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
@@ -380,6 +382,7 @@ test/perf-lint.test.ts
 test/performance-keys.test.ts
 test/pick-under.test.ts
 test/place-link.test.ts
+test/placed-edits-monkey.test.ts
 test/playbar.test.ts
 test/plays.test.ts
 test/pointing-words.test.ts

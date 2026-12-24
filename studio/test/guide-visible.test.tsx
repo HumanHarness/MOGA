@@ -54,6 +54,9 @@ for (const colorScheme of THEMES)
     await settingsInTurn(app);
     await app.press('id:guide-step-pick');
     await litOn(app, 'stage-frame');
+    // the film that was open, in the tab it was open in, not in a second one of the kind a JSON composition has (#2695)
+    expect(app.shows('id:tab-tsx-compositions/cut.tsx')).toBe(true);
+    expect(app.shows('id:tab-composition-cut')).toBe(false);
     await app.screenshot(out(`guide-visible-jump-${colorScheme}`));
 
     // going back: Settings opened in a later step's turn, then the stepper goes back to picking

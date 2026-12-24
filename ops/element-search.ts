@@ -127,6 +127,7 @@ function tsxHits(project: Project, composition: string, test: (s: string) => boo
   const tracks = root.attrs.timeline === '"tracks"';
   const all = tsxElements(w);
   const byRef = new Map(all.map((e) => [e.ref, e]));
+  const compositions = new Map(tsxNames(project).map((n) => [`compositions/${n}.tsx`, n]));
   return all.flatMap((e): ElementHit[] => {
     const up = byRef.get(e.ref.split('/').slice(0, -1).join('/'));
     if (up && HOLDS_NODES.has(up.tag)) return [];
@@ -138,13 +139,15 @@ function tsxHits(project: Project, composition: string, test: (s: string) => boo
     const parent = e.ref.split('/').at(-2);
     const text = f.el.attrs.text?.replace(/^"(.*)"$/s, '$1');
     const label = f.el.attrs.label?.replace(/^"(.*)"$/s, '$1');
+    const shows = e.src && compositions.get(e.src);
     return [
       {
         kind: 'element',
         composition,
         id: e.in ? e.ref : e.name,
         ...(label ? { name: label } : {}),
-        type: e.tag.toLowerCase(),
+        // the composition it places: drawn with that one's icon and colour; a component's tag stays its type
+        ...(shows ? { type: 'composition', shows } : { type: e.tag.toLowerCase() }),
         path: `/${root.id}/${e.ref}`,
         ...(e.in ? { file: e.in.file } : {}),
         ...(parent && up?.tag !== 'Track' ? { in: parent } : {}),

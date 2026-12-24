@@ -65,6 +65,7 @@ const makeStage = () =>
       follow: string[];
       asks: Ask[];
       realTime: boolean | null;
+      blendModes: boolean;
       tune: Tune | null;
       volume: number | null;
       memory: number | null;
@@ -97,6 +98,7 @@ const makeStage = () =>
       'follow',
       'asks',
       'realTime',
+      'blendModes',
       'tune',
       'volume',
       'memory',
@@ -216,6 +218,8 @@ export function EngineView(props: {
   const asks = signal<Ask[]>([]);
   /** how it plays, as the person chose (preview-stage.ts `realTimeChoice`), or null for the composition's own */
   const realTime = signal<boolean | null>(null);
+  /** a menu of blend modes opened (preview-stage.ts `choicesOpened`): the stage makes their shader before one is picked */
+  const blendModes = signal(false);
   const tuned = signal<Tune | null>(null);
   /** the listening volume (volume.tsx), as preview-stage.ts tells it to each stage */
   const volume = signal<number | null>(null);
@@ -474,6 +478,8 @@ export function EngineView(props: {
         view.set(width > 0 && height > 0 && vw > 0 && vh > 0 ? { x: x / vw, y: y / vh, width: width / vw, height: height / vh } : null);
       } else if (m.type === 'pace') {
         realTime.set(typeof m.realTime === 'boolean' ? m.realTime : null);
+      } else if (m.type === 'blend-modes') {
+        blendModes.set(true);
       } else if (m.type === 'pause') {
         // held where playing got to
         t.set(now);
@@ -511,6 +517,7 @@ export function EngineView(props: {
       follow={followIds()}
       asks={asks()}
       realTime={realTime()}
+      blendModes={blendModes()}
       tune={tuned()}
       volume={volume()}
       memory={memory()}
