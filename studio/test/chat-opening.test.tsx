@@ -73,6 +73,19 @@ test('a new conversation is about the composition on show, a TSX one too', async
   await app.waitFor('text:about teaser', { timeout: 3000 });
 });
 
+test('the @ list stays while the conversation typed into comes', async () => {
+  const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+  await app.press('id:load');
+  await app.type('id:composer', 'see @ct');
+  // the list's own rows, asked last, are there before the conversation is
+  for (let i = 0; i < 4 && !app.shows('id:suggestions'); i++) await app.press('id:answer-last');
+  await app.waitFor('id:suggestions', { timeout: 3000 });
+  for (let i = 0; i < 8 && !app.shows('text:shown a'); i++) await app.press('id:answer-first');
+  await app.waitFor('text:shown a', { timeout: 3000 });
+  await app.wait(500);
+  expect(app.shows('id:suggestions')).toBe(true);
+});
+
 for (const seed of SEEDS)
   test(`the list opened while a conversation is on its way stays open, and closes for one picked with it open (seed ${seed})`, async () => {
     const next = random(seed);
@@ -100,4 +113,24 @@ test('the list opened while the project opens its last conversation stays open',
   for (let i = 0; i < 20 && !app.texts().includes('held 0'); i++) await app.press('id:answer-first');
   expect(app.texts()).toContain('shown a');
   expect(app.shows('id:session-list')).toBe(true);
+});
+
+test('what goes into the composer in the same turn as a conversation comes is kept', async () => {
+  const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+  const settle = async () => {
+    for (let i = 0; i < 20 && !app.texts().includes('held 0'); i++) await app.press('id:answer-first');
+  };
+  // before the project's last conversation is known: it comes along
+  await app.press('id:at-open-a');
+  await settle();
+  expect(app.value('id:composer')).toBe('@');
+  // from one conversation to another: it stays with the first
+  await app.press('id:open-b');
+  await settle();
+  await app.press('id:at-open-a');
+  await settle();
+  expect(app.value('id:composer')).toBe('@');
+  await app.press('id:open-b');
+  await settle();
+  expect(app.value('id:composer')).toBe('@');
 });
