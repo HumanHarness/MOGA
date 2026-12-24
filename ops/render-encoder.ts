@@ -6,7 +6,7 @@ import { Effect, type Scope } from 'effect';
 import { errorCode } from '../core/error-code.ts';
 import { ffmpeg, FFMPEG_GIB, holdFfmpeg, startFfmpeg, type FfmpegJob } from './ffmpeg.ts';
 import { imagePipeArgs, type Crop, type Encode } from './encode.ts';
-import { holdPages, retryForMemory, roomForPages } from './memory-lease.ts';
+import { firstPageGiB, holdPages, retryForMemory, roomForPages } from './memory-lease.ts';
 import { RenderError } from './render-jobs.ts';
 
 type Encoder = ChildProcessWithoutNullStreams & {
@@ -24,43 +24,44 @@ export function encoderR(
   o: { alpha?: boolean; crop?: Crop; workers?: number } = {},
 ): Effect.Effect<Encoder, RenderError, Scope.Scope> {
   const args = imagePipeArgs(out, fps, fast, e, o);
-  const take = Effect.acquireRelease(
-    Effect.try({
-      try: () => {
-        fs.mkdirSync(path.dirname(out), { recursive: true });
-        // Synchronous pair acquisition. A busy page returns the encoder
-        // reservation before the interruptible retry.
-        const media = holdFfmpeg('ffmpeg');
-        let pages: Encoder['pages'] | undefined;
-        let ff: Encoder;
-        try {
-          pages = holdPages('page', o.workers ?? 1);
-          // sched: asked via memory
-          const child = media.run(() => startFfmpeg('ffmpeg', () => spawn(ffmpeg(), args, { windowsHide: true })));
-          ff = Object.assign(child, { pages, media }) as Encoder;
-        } catch (error) {
-          pages?.release();
-          media.release();
-          throw error;
-        }
-        let stderr = '';
-        ff.on('error', (e) => (stderr += e.message));
-        ff.stderr.on('data', (d) => (stderr += d));
-        // a cancelled job kills ffmpeg while a frame is on its way: the broken pipe is the cancel, not a server crash
-        ff.stdin.on('error', () => {});
-        ff.finished = new Promise((r) => ff.on('close', (code) => r({ code: code ?? 1, stderr })));
-        return ff;
-      },
-      catch: (error) => new RenderError({ ...errorCode(error), message: String(error) }),
-    }),
-    // wait for the killed encoder to exit, so a cancel that returns has nothing left running
-    (ff) =>
-      Effect.promise(async () => {
-        if (ff.exitCode === null && ff.signalCode === null) ff.kill('SIGKILL');
-        await ff.finished;
-        ff.pages.release();
-        ff.media.release();
+  const take = (turn: <T>(borrow: () => T) => T) =>
+    Effect.acquireRelease(
+      Effect.try({
+        try: () => {
+          fs.mkdirSync(path.dirname(out), { recursive: true });
+          // Synchronous pair acquisition. A busy page returns the encoder
+          // reservation before the interruptible retry.
+          const media = turn(() => holdFfmpeg('ffmpeg'));
+          let pages: Encoder['pages'] | undefined;
+          let ff: Encoder;
+          try {
+            pages = turn(() => holdPages('page', o.workers ?? 1));
+            // sched: asked via memory
+            const child = media.run(() => startFfmpeg('ffmpeg', () => spawn(ffmpeg(), args, { windowsHide: true })));
+            ff = Object.assign(child, { pages, media }) as Encoder;
+          } catch (error) {
+            pages?.release();
+            media.release();
+            throw error;
+          }
+          let stderr = '';
+          ff.on('error', (e) => (stderr += e.message));
+          ff.stderr.on('data', (d) => (stderr += d));
+          // a cancelled job kills ffmpeg while a frame is on its way: the broken pipe is the cancel, not a server crash
+          ff.stdin.on('error', () => {});
+          ff.finished = new Promise((r) => ff.on('close', (code) => r({ code: code ?? 1, stderr })));
+          return ff;
+        },
+        catch: (error) => new RenderError({ ...errorCode(error), message: String(error) }),
       }),
-  );
-  return Effect.andThen(roomForPages('page', o.workers ?? 1, FFMPEG_GIB), retryForMemory(take));
+      // wait for the killed encoder to exit, so a cancel that returns has nothing left running
+      (ff) =>
+        Effect.promise(async () => {
+          if (ff.exitCode === null && ff.signalCode === null) ff.kill('SIGKILL');
+          await ff.finished;
+          ff.pages.release();
+          ff.media.release();
+        }),
+    );
+  return Effect.andThen(roomForPages('page', o.workers ?? 1, FFMPEG_GIB), retryForMemory(firstPageGiB('page') + FFMPEG_GIB, take));
 }

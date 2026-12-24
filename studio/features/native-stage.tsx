@@ -33,6 +33,8 @@ type Loaded = {
   rate: Rate;
   duration: number;
   pickable: Record<string, string>;
+  /** What is locked: a click or a region on the frame passes it. */
+  locked: string[];
   tracks: boolean;
   /** The media files it names, as compiled; null when they cannot all be told. */
   media: string[] | null;
@@ -329,6 +331,7 @@ export function EngineView(props: {
         (ids) => boxesAt(now, ids),
         owners(),
         m.picked ?? [],
+        meta.locked,
       );
       return say({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
     }
@@ -341,7 +344,7 @@ export function EngineView(props: {
       const r = m.region;
       const path = Array.isArray(m.path) ? m.path : null;
       // the whole box, outside the frame too: a region drawn on the canvas around it picks what lies there
-      const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ box }) => picks(box, r, path));
+      const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ element, box }) => !meta?.locked.includes(element) && picks(box, r, path));
       if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
         // a stretch: every frame of it
         const seen = new Set<string>();

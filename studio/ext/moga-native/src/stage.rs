@@ -21,7 +21,7 @@
 //! (none: they film), set again on each composition loaded or tuned, its number `n` said with every `answer` and
 //! `time` (`viewpoint`) so the Studio takes no box measured from another, and told with `viewpoint` `{ n }` once a frame
 //! is drawn from it. Events: `loaded`
-//! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
+//! `{ width, height, fps, rate, duration, pickable, locked, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, plays, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
 //! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, `unplayable` `{ src, message, html, failed }` for an `<Html>` page the page server could not draw (or the page server itself, `src` empty: crate::pages), and `ended` `{ plays }`.
@@ -189,6 +189,9 @@ struct Source {
     dir: Option<String>,
     /// each element the Studio can pick, by id, with the group it is in (ops/engine-preview.ts `pickable`)
     pickable: Option<JsonValue>,
+    /// the elements a click on the frame passes, locked themselves or by what holds them; absent when none is
+    #[serde(default)]
+    locked: Vec<String>,
     /// the project's working colour space, BT.709's linear RGB to its own (docs/decisions/colour.md#project-colour);
     /// absent or null on the built-in path
     #[serde(default)]
@@ -205,6 +208,7 @@ struct Compiled {
     faces: Vec<moga_gpu::fonts::Face>,
     dir: String,
     pickable: JsonValue,
+    locked: Vec<String>,
     sounds: Vec<moga_gpu::mix::Sound>,
     /// what is done to their mix as a whole (docs/decisions/media.md#loudness)
     master: moga_gpu::sounds::Master,
@@ -812,6 +816,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             faces,
             dir,
             pickable: got.pickable.unwrap_or_else(|| json!({})),
+            locked: got.locked,
             sounds,
             master,
             working,
@@ -1006,16 +1011,14 @@ pub struct Stage {
     opened: Option<String>,
     /// what the source drawn lets the Studio pick, answered again when the same source loads again
     pickable: JsonValue,
+    locked: Vec<String>,
     /// the play's clock on the view's (`GpuFrame::time`), and whether its clips were cued since the last load or play
     playback: Playback,
     /// Map Instant to the view clock once. Sampling elapsed and Instant
     /// afresh each draw makes even equal predictions disagree.
     view_epoch: Option<Instant>,
     last_target: Option<Instant>,
-    /// the refresh last predicted, unlike `last_target`, which a wake without a prediction sets too
-    last_prediction: Option<Instant>,
-    /// how long a picture stays before the next can come, as the predictions of this play are apart: the least seen, as
-    /// one that is late or missing sets two further apart (zero until two have come)
+    /// how long the display shows each picture, as NSH last told it (`GpuFrame::refresh_period`); zero where it does not
     refresh: Duration,
     plays: u64,
     // Props can stay unchanged across a restart even though now() stopped at the end.
@@ -1371,6 +1374,7 @@ impl Stage {
                 }
                 Fetched::Compiled(hash, mut compiled) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
+                    let locked = std::mem::take(&mut compiled.locked);
                     let sounds = std::mem::take(&mut compiled.sounds);
                     let master = std::mem::take(&mut compiled.master);
                     match compiled.open(self.real_time) {
@@ -1417,6 +1421,7 @@ impl Stage {
                             }
                             self.see();
                             self.pickable = pickable;
+                            self.locked = locked;
                             self.playback.cue_again();
                             self.last = None;
                             self.edited();
@@ -1539,6 +1544,7 @@ impl Stage {
                 "rate": { "num": loaded.rate.num, "den": loaded.rate.den },
                 "duration": c.duration,
                 "pickable": self.pickable,
+                "locked": self.locked,
                 "tracks": loaded.tracks,
             }),
         ));
@@ -1656,17 +1662,6 @@ impl Stage {
             // the speaker and the picture the same time even on that wake.
             shown_at = shown_at.max(self.last_target.unwrap_or(shown_at));
         }
-        if self.playback.started().is_none() {
-            self.refresh = Duration::ZERO;
-        } else if let (Some(last), Some(next)) = (self.last_prediction, prediction) {
-            let apart = next.saturating_duration_since(last);
-            // the same refresh predicted twice says nothing of the next
-            if apart >= SHORTEST_REFRESH {
-                let known = Some(self.refresh).filter(|r| !r.is_zero());
-                self.refresh = known.map_or(apart, |r| r.min(apart));
-            }
-        }
-        self.last_prediction = prediction.or(self.last_prediction);
         self.last_target = Some(shown_at);
         let clock = shown_at.saturating_duration_since(epoch);
         (shown_at, clock)
@@ -1732,10 +1727,6 @@ impl Stage {
         frame
     }
 }
-
-/// Two predictions closer than this are of one refresh: no display is as fast as 1000 Hz.
-// sched: exempt a time that tells predictions apart, not a resource held here
-const SHORTEST_REFRESH: Duration = Duration::from_millis(1);
 
 // Keep a narrow viewport covered even if the person scrolls away from the playhead.
 fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::ops::Range<i64> {
@@ -2096,6 +2087,7 @@ impl GpuRenderer for Stage {
         // the film is then. Where NSH cannot tell, it is shown once drawn.
         let (shown_at, clock) =
             self.display_time(begun, frame.time(), frame.shown_at(), Instant::now());
+        self.refresh = frame.refresh_period().unwrap_or(self.refresh);
         let exact = !self.real_time_now();
         // playing in real time with sound, the sound card is the clock (#2227): the picture shows where the card is
         // when it is shown, and the sound is never moved. Only once the play has drawn a frame (a play or seek
@@ -3393,6 +3385,7 @@ mod tests {
             rate: RateIn { num: fps, den: 1 },
             tracks,
         });
+        stage.refresh = period;
         stage.set_prop("playing", Some(&json!(true)));
         let origin = Instant::now();
         let start = origin + Duration::from_millis(50);
@@ -3423,15 +3416,15 @@ mod tests {
         }
     }
 
-    /// A film whose rate divides the display's, its frames starting exactly as refreshes do: predictions off by an
-    /// eighth of a refresh show none of them early or late, and nor does a draw between two refreshes.
+    /// A film whose rate divides the display's, its frames starting exactly as refreshes do: predictions off by a
+    /// fifth of a refresh show none of them early or late, and nor does a draw between two refreshes.
     #[test]
     fn a_prediction_a_little_off_shows_no_frame_early_or_late() {
         for seed in 0..200 {
             let mut random = random_from(seed);
             let (fps, each) = [(30, 2), (60, 1), (24, 5), (30, 4), (60, 2)][random(5) as usize];
             let period = Duration::from_secs(1) / (fps * each);
-            let off = period / 8;
+            let off = period / 5;
             let (tracks, wakes) = (random(2) == 0, random(2) == 0);
             let shown = frames_shown((fps, period, off), (tracks, wakes), 600, &mut random);
             // the first prediction is where the film starts, off as it may be

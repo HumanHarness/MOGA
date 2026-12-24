@@ -1,0 +1,128 @@
+// Search's index in the web version is only a cache (web/src/search-db.ts, #2437): losing it costs time, never the
+// answer. In Chromium, through the store as the engine worker has it (test/web-search-db/): many projects over many
+// visits keep finding their lines while the pool keeps only the indexes used last; a write that fills the storage, and
+// an index file damaged between visits, each still find the right lines, and the index is built again after.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { createServer } from 'vite';
+import type { BrowserContext, Page } from 'playwright';
+import { launchChromium } from './web-chromium.ts';
+
+type Doc = { key: string; fields: string[] };
+
+const repo = path.resolve(import.meta.dirname, '..');
+const server = await createServer({
+  configFile: false,
+  root: repo,
+  logLevel: 'error',
+  optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'], entries: ['test/web-search-db/index.html'] },
+  server: { port: 0, host: '127.0.0.1' },
+});
+await server.listen();
+const url = `${server.resolvedUrls!.local[0]!}test/web-search-db/index.html`;
+const browser = await launchChromium();
+after(async () => {
+  await browser.close();
+  await server.close();
+});
+
+/** A visit: a page of the context, and what its index said went wrong. */
+async function visit(context: BrowserContext) {
+  const page = await context.newPage();
+  const warned: string[] = [];
+  page.on('console', (m) => m.type() === 'warning' && m.text().startsWith('search index') && warned.push(m.text()));
+  await page.goto(url);
+  await page.waitForFunction(() => (globalThis as { searchReady?: boolean }).searchReady === true);
+  return { page, warned };
+}
+const search = (page: Page, scope: string, docs: Doc[], word: string) =>
+  page.evaluate(
+    ([scope, docs, word]) => (globalThis as unknown as { search: (s: string, d: Doc[], w: string[][]) => Promise<string[]> }).search(scope, docs, [[word]]),
+    [scope, docs, word] as const,
+  );
+/** The files the pool holds in browser storage (its capacity: one file a slot). */
+const files = (page: Page) =>
+  page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('.moga-search');
+    const names: string[] = [];
+    for await (const [name] of (await dir.getDirectoryHandle('.opaque')) as unknown as AsyncIterable<[string]>) names.push(name);
+    return names.length;
+  });
+
+/** A project's lines: one says the project's own word, the rest are alike in every project. */
+const lines = (n: number, own: string): Doc[] => [
+  { key: 'own', fields: [`第${n}个工程：${own}`] },
+  { key: 'boil', fields: ['先把水烧开'] },
+  { key: 'heat', fields: ['水温到九十二度'] },
+];
+
+test('many projects over many visits each find their lines, and the pool keeps only the indexes used last', { timeout: 240_000 }, async () => {
+  const context = await browser.newContext();
+  const counts: number[] = [];
+  for (let v = 0; v < 4; v++) {
+    const { page, warned } = await visit(context);
+    // eight projects a visit, two scopes each (its things and its inbox), as the engine searches them
+    for (let p = v * 8; p < v * 8 + 8; p++)
+      for (const scope of [`/p${p}`, `/p${p}#inbox`]) {
+        assert.deepEqual(await search(page, scope, lines(p, `关键词${p}号`), `关键词${p}号`), ['own'], `visit ${v}, ${scope}`);
+        assert.deepEqual(await search(page, scope, lines(p, `关键词${p}号`), '九十二度'), ['heat'], `visit ${v}, ${scope}`);
+      }
+    // a project of the first visit, its index long since given up, is built again and found
+    assert.deepEqual(await search(page, '/p0', lines(0, '关键词0号'), '关键词0号'), ['own']);
+    assert.deepEqual(warned, [], `visit ${v}`);
+    counts.push(await files(page));
+    await page.close();
+  }
+  // 64 scopes searched, the pool's files grew no further after the first visits
+  assert.ok(counts.at(-1)! <= counts[1]! + 2, `the pool's files by visit: ${counts.join(', ')}`);
+  await context.close();
+});
+
+test('a write that fills the storage still finds the right lines, and later searches too', { timeout: 120_000 }, async () => {
+  const context = await browser.newContext();
+  const { page, warned } = await visit(context);
+  assert.deepEqual(await search(page, '/small', lines(1, '小工程'), '小工程'), ['own']);
+  // the origin may keep no more than it keeps now: the next index written fills it
+  const cdp = await context.newCDPSession(page);
+  const usage = await page.evaluate(async () => (await navigator.storage.estimate()).usage ?? 0);
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin: new URL(url).origin, quotaSize: usage + 4096 });
+  const big: Doc[] = Array.from({ length: 3000 }, (_, k) => ({ key: `l${k}`, fields: [`第${k}行：${'很长的一句台词'.repeat(8)}`] }));
+  big.push({ key: 'needle', fields: ['只有这一行说了咖啡豆'] });
+  assert.deepEqual(await search(page, '/big', big, '咖啡豆'), ['needle']);
+  assert.ok(warned.length > 0, 'the full storage is said');
+  // later searches of that project and of the one before still find their lines
+  big.push({ key: 'more', fields: ['又说了一次咖啡豆'] });
+  assert.deepEqual(await search(page, '/big', big, '咖啡豆'), ['more', 'needle']);
+  assert.deepEqual(await search(page, '/small', lines(1, '小工程'), '九十二度'), ['heat']);
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin: new URL(url).origin });
+  await context.close();
+});
+
+test('an index file damaged between visits still finds the right lines, and is built again', { timeout: 120_000 }, async () => {
+  const context = await browser.newContext();
+  const first = await visit(context);
+  assert.deepEqual(await search(first.page, '/p', lines(1, '损坏'), '损坏'), ['own']);
+  await first.page.close();
+  // every file of the pool written over past its header (the pool's 4096 bytes), where SQLite's own header is
+  const { page, warned } = await visit(context);
+  await page.evaluate(async () => {
+    const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('.moga-search')).getDirectoryHandle('.opaque');
+    for await (const [, handle] of dir as unknown as AsyncIterable<[string, FileSystemFileHandle]>) {
+      if ((await handle.getFile()).size <= 4096) continue;
+      const w = await handle.createWritable({ keepExistingData: true });
+      await w.write({ type: 'write', position: 4096, data: new Uint8Array(4096).fill(0x5a) });
+      await w.close();
+    }
+  });
+  assert.deepEqual(await search(page, '/p', lines(1, '损坏'), '损坏'), ['own']);
+  assert.ok(warned.length > 0, 'the damaged file is said');
+  assert.deepEqual(await search(page, '/p', lines(1, '损坏'), '九十二度'), ['heat']);
+  await page.close();
+  // the next visit builds the index again and finds the lines from it, with nothing to say
+  const again = await visit(context);
+  assert.deepEqual(await search(again.page, '/p', lines(1, '损坏'), '损坏'), ['own']);
+  assert.deepEqual(await search(again.page, '/p', lines(1, '损坏'), '九十二度'), ['heat']);
+  assert.deepEqual(again.warned, []);
+  await context.close();
+});
