@@ -691,6 +691,8 @@ fn run() -> Result<(), String> {
         std::process::exit(2);
     }
     let comp = compiled.comp.ok_or("nothing compiled")?;
+    // its frames are memory like any other MOGA process's: the others are told of them
+    let _memory = moga_gpu::memory::device::Device::alone();
     let mut painter = Painter::new(device_fonts);
     // pictures and clips beside the source
     painter.media = Some(

@@ -13,14 +13,13 @@
 // - A source is loaded again only when it or a file it imports changed.
 // - A width asks the engine to shrink the frame on the GPU before reading it back (`pixels` with `width`): a 640-pixel
 //   cover of a 1080p composition reads 0.9 MB, not 7.9.
-// - Unless the caller supplies a page renderer, a composition with `<Html>` layers is not drawn here: its pages are drawn by CEF in the command line's process
+// - A composition with `<Html>` layers is not drawn here: its pages are drawn by CEF in the command line's process
 //   (`--outside cef`, ops/engine-render.ts engineCommand), which a session does not run. `stills` answers null for it.
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { Effect, Semaphore, type Scope } from 'effect';
-import type { PageWanted } from '../runtime/engine-pages.ts';
+import { Effect, Semaphore } from 'effect';
 import { engineBinary, engineMemoryArgs, ENGINE_MEMORY_UPGRADE } from './engine-render.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { partReader } from './parts.ts';
@@ -172,13 +171,13 @@ export const keptEngines = (): number => kept.size;
 
 const fail = (what: string, a: Answer) => (a.json.error ? Effect.fail(new Error(`${what}: ${a.json.error}`)) : Effect.succeed(a));
 
-/** `rel` loaded into `e`, unless it is already and nothing it imports changed. */
-const load = (e: Engine, dir: string, rel: string, lang?: string) =>
+/** `rel` of the files in `sources` loaded into `e`, unless it is already and nothing it imports changed. */
+const load = (e: Engine, dir: string, rel: string, sources: string, lang?: string) =>
   Effect.gen(function* () {
     // the project's working space (ops/project-colour.ts), before any frame is drawn: a change draws every frame anew
     const working = workingChange(e, projectWorking(dir));
     if (working) yield* fail('working', yield* e.ask(working));
-    const src = sourceFiles(path.join(dir, rel), undefined, lang);
+    const src = sourceFiles(path.join(sources, rel), undefined, lang);
     const key = JSON.stringify([src.entry, lang ?? '', Object.entries(src.files).sort(([a], [b]) => a.localeCompare(b))]);
     if (e.loaded?.key === key) return e.loaded;
     e.loaded = null;
@@ -200,13 +199,12 @@ const load = (e: Engine, dir: string, rel: string, lang?: string) =>
 
 /** PNGs of these frames of the TSX composition `rel` of the project in `dir`, named as the renderer names stills
  * (f00012.png), at most `width` wide (in proportion; the composition's own size when it is narrower or none is
- * asked). Null for a composition with `<Html>` layers, which the command line draws. */
+ * asked), from the files in `sources` when given. Null for a composition with `<Html>` layers, which the command line draws. */
 export const sessionStills = (
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: string; outDir: string; width?: number; transparent?: boolean; lang?: string },
-  drawPage?: (page: PageWanted) => Effect.Effect<Buffer, Error, Scope.Scope>,
+  o: { theme?: string; outDir: string; width?: number; transparent?: boolean; lang?: string; sources?: string },
 ): Effect.Effect<SessionStill[] | null, Error> =>
   Effect.suspend(() => {
     // Only the private in-engine work before the first outward effect is repeatable.
@@ -216,25 +214,14 @@ export const sessionStills = (
         const e = yield* engineOf(path.resolve(dir));
         return yield* e.permit.withPermit(
           Effect.gen(function* () {
-            const loaded = yield* load(e, dir, rel, o.lang);
-            if (loaded.pages && !drawPage) return null;
+            const loaded = yield* load(e, dir, rel, o.sources ?? dir, o.lang);
+            if (loaded.pages) return null;
             fs.mkdirSync(o.outDir, { recursive: true });
             const out: SessionStill[] = [];
             for (const f of frames) {
               const at = { frame: f, rate: loaded.rate };
               const request = { op: 'pixels', at, ...(o.width ? { width: o.width } : {}), ...(o.transparent ? { ground: false } : {}) };
-              let a = yield* fail(`frame ${f}`, yield* e.ask(request));
-              if (drawPage && a.json.pages) {
-                for (const w of a.json.pages as PageWanted[]) {
-                  if (!w.owed) continue;
-                  repeatable = false;
-                  const rgba = yield* drawPage(w);
-                  yield* fail('outside', yield* e.ask({ op: 'outside', key: w.key, frame: w.frame, width: w.width, height: w.height }, rgba));
-                }
-                a = yield* fail(`frame ${f}`, yield* e.ask(request));
-                if ((a.json.pages as PageWanted[] | undefined)?.some((w) => w.owed))
-                  return yield* Effect.fail(new Error(`frame ${f}: HTML page did not settle`));
-              }
+              const a = yield* fail(`frame ${f}`, yield* e.ask(request));
               const { width, height, noGlyph, unsupportedGlyphs } = a.json as { width: number; height: number; noGlyph?: string; unsupportedGlyphs?: string[] };
               if (a.bytes.length !== width * height * 4)
                 return yield* Effect.fail(new Error(`moga-gpu read back ${a.bytes.length} bytes for ${width}×${height}`));

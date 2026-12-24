@@ -697,8 +697,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
         Some(m) => moga_gpu::colour::Working::from_bt709(m)?,
         None => moga_gpu::colour::Working::BT709,
     };
-    let mut compiled =
-        format::compile_in(&entry, got.lang.as_deref(), &|p| files.get(p).cloned());
+    let mut compiled = format::compile_in(&entry, got.lang.as_deref(), &|p| files.get(p).cloned());
     errors_of(&compiled)?;
     let comp = compiled.comp.take().ok_or("nothing compiled")?;
     // the composition's sound track as an export mixes it (moga_format::sounds), played on the stage's clock (sound.rs)
@@ -755,8 +754,8 @@ struct Ticker {
 struct Due {
     /// when to wake the view next (`None`: not until asked)
     at: Option<Instant>,
-    /// the least budget seen since a fill found no room: the view is woken once there is more
-    full: Option<u64>,
+    /// a fill found no room: the view is woken once a frame more fits
+    full: Option<moga_gpu::memory::Full>,
     /// the stage is gone
     gone: bool,
 }
@@ -779,14 +778,11 @@ impl Ticker {
                         state.at = None;
                         waker.wake();
                     }
-                    if let Some(least) = state.full {
-                        let budget = moga_gpu::memory::Ledger::shared().budget();
-                        if budget > least {
-                            state.full = None;
-                            waker.wake();
-                        } else {
-                            state.full = Some(budget);
-                        }
+                    if let Some(full) = &mut state.full
+                        && full.grew(&moga_gpu::memory::Ledger::shared())
+                    {
+                        state.full = None;
+                        waker.wake();
                     }
                     let next = state.at.map(|at| at - now);
                     let look = state.full.map(|_| GROWN);
@@ -819,10 +815,10 @@ impl Ticker {
         changed.notify_one();
     }
 
-    /// Wakes the view once the budget is past `least`, or past what it falls to meanwhile.
-    fn grown(&self, least: u64) {
+    /// Wakes the view once a frame more fits than when it was `full`.
+    fn grown(&self, full: moga_gpu::memory::Full) {
         let (lock, changed) = &*self.due;
-        lock.lock().unwrap_or_else(|e| e.into_inner()).full = Some(least);
+        lock.lock().unwrap_or_else(|e| e.into_inner()).full = Some(full);
         changed.notify_one();
     }
 
@@ -906,6 +902,8 @@ pub struct Stage {
     ticker: Option<Ticker>,
     /// gives back what is kept while the device's other jobs leave this process less than it holds
     shed: Option<std::sync::Arc<moga_gpu::memory::device::Shed>>,
+    /// what the system lets this process use of the GPU, asked by the account's thread
+    figure: Option<std::sync::Arc<moga_gpu::memory::video::Ask>>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
     /// the renderer being made for that format, and what is got ready meanwhile
@@ -1664,12 +1662,17 @@ impl GpuRenderer for Stage {
                 // the Studio's strip of kept frames follows
                 waker.wake();
             }
-            // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. On a
-            // lost device this panics (Vulkan): the account then calls it no more, and a new device prepares again
-            let _ = device.poll(wgpu::PollType::Poll);
+            // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. A
+            // lost device answers an error: what is kept is still given back the next time
+            let _ = moga_gpu::gpu::poll(&device, wgpu::PollType::Poll);
         });
         moga_gpu::memory::device::on_over(&shed);
         self.shed = Some(shed);
+        let device = cx.device().clone();
+        let figure: Arc<moga_gpu::memory::video::Ask> =
+            Arc::new(move || moga_gpu::memory::video::figure(&device));
+        moga_gpu::memory::video::on_look(&figure);
+        self.figure = Some(figure);
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
@@ -2062,7 +2065,7 @@ impl GpuRenderer for Stage {
         cache.verify_writes();
         cache.playhead(film, (film + (fps * PREROLL).ceil() as i64).min(ends - 1));
         // read before anything is tried: what grows after it is seen by the ticker
-        let budget = moga_gpu::memory::Ledger::shared().budget();
+        let full = moga_gpu::memory::Full::new(&moga_gpu::memory::Ledger::shared(), target.bytes());
         // the frame drawn found no room to be kept
         let mut refused = false;
         gpu.layer_shed().give_back();
@@ -2226,7 +2229,7 @@ impl GpuRenderer for Stage {
             // giving back lets the frame shown last go first, which is this one: nothing is filled while it is not kept
             wait_for_room(
                 &self.ticker,
-                budget,
+                full,
                 &mut self.fill_failures,
                 &mut self.filled_up,
             );
@@ -2301,7 +2304,7 @@ impl GpuRenderer for Stage {
                         // no room: the cache is full, until its budget grows
                         wait_for_room(
                             &self.ticker,
-                            budget,
+                            full,
                             &mut self.fill_failures,
                             &mut self.filled_up,
                         );
@@ -2387,11 +2390,16 @@ impl GpuRenderer for Stage {
     }
 }
 
-/// The cache had no room for a frame at `budget`: resting, the preview stops filling until there is more.
-fn wait_for_room(ticker: &Option<Ticker>, budget: u64, failures: &mut u32, filled_up: &mut bool) {
+/// The cache was `full`: resting, the preview stops filling until a frame more fits.
+fn wait_for_room(
+    ticker: &Option<Ticker>,
+    full: moga_gpu::memory::Full,
+    failures: &mut u32,
+    filled_up: &mut bool,
+) {
     *failures = FILL_TRIES;
     if let Some(ticker) = ticker {
-        ticker.grown(budget);
+        ticker.grown(full);
         *filled_up = true;
     }
 }

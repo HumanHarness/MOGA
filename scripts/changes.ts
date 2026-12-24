@@ -105,10 +105,12 @@ const ENGINE = [
 ];
 export const reachesEngine = (files: string[] | null) => files === null || files.some((f) => ENGINE.some((r) => r.test(f)));
 // The engine with its outside renderer (moga-gpu --features cef, CEF on Linux): what it compiles, its tests and fixtures,
-// and the job itself. A full release build of the engine, so it runs only when one of these changed.
+// what makes a component's page and has it drawn (test/component-pages.test.ts), and the job itself. A full release build of the engine, so it runs only when one of these changed.
 const CEF = [
   /^engine\/(?:src|tests|fixture\/outside)\//,
-  /^engine\/(?:Cargo\.toml|Cargo\.lock|build\.rs)$/,
+  /^engine\/(?:Cargo\.toml|Cargo\.lock|build\.rs|convert-(?:core|host)\.ts)$/,
+  /^ops\/(?:cef|engine-draw|engine-render|item-covers|registry\/component-(?:frames|source))\.ts$/,
+  /^test\/(?:component-pages\.test|ring-component)\.ts$/,
   /^\.github\/workflows\/ci\.yml$/,
   /^scripts\/changes\.ts$/,
 ];

@@ -111,6 +111,10 @@ export async function componentStills(ctx: Context, name: string, o: Request): P
     const converted = await convertProject({ project: new Project(dir) }, { theme }, new Map([[name, doc]]), ctx);
     const page = converted.pages.length ? path.join(dir, 'pages', name, 'index.html') : undefined;
     return await renderPlacement(ctx, file, frames, theme, outDir, o.cover, page);
+  } catch (e) {
+    // its script threw: the component's name and what it said, not the page made for it here and the stack in it
+    const threw = /: frame \d+: moga\.\w+ failed: (?:Error: )?(.+?)(?: \| |$)/.exec((e as Error).message)?.[1];
+    throw threw ? new Error(`<${name}>: ${threw}`, { cause: e }) : e;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -119,19 +123,19 @@ export async function componentStills(ctx: Context, name: string, o: Request): P
 async function renderPlacement(ctx: Context, file: string, frames: number[], theme: Theme, outDir: string, cover?: boolean, page?: string) {
   const relative = (file: string) => path.relative(ctx.project.dir, file).split(path.sep).join('/');
   const unique = [...new Set(frames)];
-  const componentPage = page && relative(page);
   const tree = parseTsx(fs.readFileSync(file, 'utf8'));
   const root = tree.root[0]!;
-  if (componentPage) {
+  if (page) {
+    const src = JSON.stringify(relative(page));
     const relocate = (el: TsxEl) => {
-      if (el.tag === 'Html') el.attrs.src = JSON.stringify(componentPage);
+      if (el.tag === 'Html') el.attrs.src = src;
       el.children.forEach(relocate);
     };
     relocate(root);
   }
   const draw = async (folder: string, scale?: number) => {
     fs.writeFileSync(file, printTree(tree));
-    return ctx.renderer.stills({ composition: relative(file) }, unique, { theme, outDir: folder, componentPage, scale });
+    return ctx.renderer.stills({ composition: relative(file) }, unique, { theme, outDir: folder, scale });
   };
   const files = await draw(outDir);
   if (cover)

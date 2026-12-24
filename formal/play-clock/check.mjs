@@ -2,10 +2,9 @@
 // config is expected to give (EXPECT below); formal/tlc.mjs runs it. The model stands for
 // studio/ext/moga-native/src/stage.rs (render, now), engine/src/playback.rs (Playback::now, exact) and
 // engine/src/frame_cache.rs; docs/decisions/media.md#frame-cache is the design.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the design, played exact: a frame from the cache is the frame drawn last, a draw is kept under its first key,

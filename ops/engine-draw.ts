@@ -22,7 +22,6 @@ import { holdFfmpegSoon, type FfmpegJob } from './ffmpeg.ts';
 import { hasSound, mixFilm, muxFilmSound } from './sound-mix.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
-import { componentPixels } from './engine-page.ts';
 import { sessionStills } from './engine-session.ts';
 import { drawnLang, tsxTarget } from './tsx-target.ts';
 
@@ -75,15 +74,6 @@ async function formatOf(file: string, signal?: AbortSignal, lang?: string): Prom
   };
 }
 
-/** The frames as runs the engine draws in one go: from, to (both in) and the step between them. */
-function runsOf(frames: number[]): { from: number; to: number; step: number }[] {
-  const sorted = [...new Set(frames)].sort((a, b) => a - b);
-  const step = sorted.length > 1 ? sorted[1]! - sorted[0]! : 1;
-  if (sorted.every((f, k) => f === sorted[0]! + k * step)) return [{ from: sorted[0]!, to: sorted.at(-1)!, step }];
-  return sorted.map((f) => ({ from: f, to: f, step: 1 }));
-}
-
-/** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png). */
 /** The project's working space for moga-gpu (`--working`, ops/project-colour.ts), or nothing for BT.709's. */
 function workingArgs(dir: string): string[] {
   const m = projectWorking(dir);
@@ -95,51 +85,47 @@ function viewArgs(v: EngineView | undefined): string[] {
   return v ? ['--view', JSON.stringify({ config: v.config, from: v.from, display: v.display, view: v.view })] : [];
 }
 
+/** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png), drawn by one engine: with
+ * `<Html>` layers, one start of CEF however the frames are spread. */
 export async function engineStills(
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string },
+  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string; sources?: string },
   signal?: AbortSignal,
 ): Promise<Still[]> {
-  const file = path.join(dir, rel);
+  const file = path.join(o.sources ?? dir, rel);
   const { fps, pages } = await formatOf(file, signal, o.lang);
+  if (!frames.length) return []; // nothing to draw, as a session answers it
   fs.mkdirSync(o.outDir, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(o.outDir, '.engine-'));
-  // the characters a run of frames drew as boxes, said once for the run
-  let noGlyph = '';
   const glyphs = new Map<number, string[]>();
   try {
-    for (const run of runsOf(frames)) {
-      const r = await gpu(
-        [
-          '--source',
-          file,
-          '--media',
-          dir,
-          '--from',
-          String(run.from),
-          '--to',
-          String(run.to),
-          '--step',
-          String(run.step),
-          '--out',
-          tmp,
-          ...langArgs(o.lang),
-          ...(o.transparent ? ['--no-ground'] : []),
-          ...workingArgs(dir),
-          ...viewArgs(o.view),
-        ],
-        pages,
+    const r = await gpu(
+      [
+        '--source',
+        file,
+        '--media',
         dir,
-        signal,
-      );
-      if (r.code) throw new Error(`moga-gpu could not draw frames ${run.from}–${run.to}: ${lastLine(r)}`);
-      for (const [, frame, note] of r.err.matchAll(/^moga-gpu: frame (\d+): not drawn: (unsupported (?:CBDT|OpenType-SVG) glyph .+)$/gm)) {
-        glyphs.set(Number(frame), [...(glyphs.get(Number(frame)) ?? []), note!]);
-      }
-      for (const ch of /^moga-gpu: no face has (.+): drawn as boxes$/m.exec(r.err)?.[1] ?? '') if (!noGlyph.includes(ch)) noGlyph += ch;
+        '--at',
+        frames.join(','),
+        '--out',
+        tmp,
+        ...langArgs(o.lang),
+        ...(o.transparent ? ['--no-ground'] : []),
+        ...workingArgs(dir),
+        ...viewArgs(o.view),
+      ],
+      pages,
+      dir,
+      signal,
+    );
+    if (r.code) throw new Error(`moga-gpu could not draw frames ${frames.join(', ')}: ${lastLine(r)}`);
+    for (const [, frame, note] of r.err.matchAll(/^moga-gpu: frame (\d+): not drawn: (unsupported (?:CBDT|OpenType-SVG) glyph .+)$/gm)) {
+      glyphs.set(Number(frame), [...(glyphs.get(Number(frame)) ?? []), note!]);
     }
+    // the characters drawn as boxes, said once for the run
+    const noGlyph = /^moga-gpu: no face has (.+): drawn as boxes$/m.exec(r.err)?.[1];
     return frames.map((f) => {
       const drawn = path.join(tmp, `${String(f).padStart(5, '0')}.png`);
       if (!fs.existsSync(drawn)) throw new Error(`moga-gpu drew no frame ${f}`);
@@ -287,33 +273,6 @@ export class EngineRenderer extends Renderer {
       return Effect.fail(new RenderError({ message: (e as Error).message }));
     }
     const drawn = { ...o, lang };
-    if (o.componentPage) {
-      if (o.view) return Effect.fail(new RenderError({ message: 'a component page is drawn without a display and view: ask for view none' }));
-      const src = o.componentPage;
-      return Effect.scoped(
-        Effect.gen({ self: this }, function* () {
-          const browser = yield* attempt(() => this.browser());
-          const base = yield* attempt(() => this.stage());
-          // The engine picks the page's pixel density after applying the composition's transforms.
-          let draw: Awaited<ReturnType<typeof componentPixels>> | undefined;
-          const files = yield* sessionStills(dir, rel, frames, drawn, (w) =>
-            Effect.gen(function* () {
-              if (!draw) {
-                const page = yield* Effect.acquireRelease(
-                  attempt(() => browser.newPage({ deviceScaleFactor: w.scale })),
-                  (p) => Effect.promise(() => p.close().catch(() => {})),
-                );
-                draw = yield* attempt(() => componentPixels(page, base, dir, src));
-              }
-              const paint = draw;
-              return yield* attempt(() => paint(w));
-            }),
-          ).pipe(Effect.mapError((e) => new RenderError({ message: e.message })));
-          if (!files) return yield* Effect.fail(new RenderError({ message: 'could not draw component page' }));
-          return files;
-        }),
-      );
-    }
     // the kept engine draws MOGA's own output; a display and view is drawn by a run of its own until the engine
     // protocol carries the config (docs/decisions/colour.md#views)
     if (o.view) return attempt((signal) => engineStills(dir, rel, frames, drawn, signal));

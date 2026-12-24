@@ -1,5 +1,5 @@
 // A project's own components (ops/components.ts): written, listed, checked and handed to the stage. No browser; how
-// one draws is in component-render.test.ts.
+// one draws is in component-render.test.ts and component-pages.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
