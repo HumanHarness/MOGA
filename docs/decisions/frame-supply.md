@@ -402,6 +402,11 @@ names who does it.
    Effects; EffectCraft's `pays_off`). A second that played on time is not baked.
 8. **Seen and emptied by a person**: the size, where it is, what each kind and each project holds, and Empty (all,
    one project, or only what nothing can read any more). Every editor surveyed has the command; none hides it.
+   As built (#2380): Settings › General › Disk caches says what is held, the most it may be and of how many projects,
+   and empties all or the open project's (`caches`, `empty_caches`). It is the sweep of the total, down to nothing of
+   what was named: under the same lock, sparing what was used in the last five minutes (`Empty` in `DiskTotal.tla`).
+   By kind and by each project is answered by `caches`, not shown; where it is comes with the one folder (D5a);
+   Empty of only what nothing can read is not built.
 9. **Whole or absent**: beside the name, then moved; a check on read; the version in the name (§3.1).
 10. **A full disk is said once** and the frame stays in memory; nothing counts as stored (FR18.7).
 
