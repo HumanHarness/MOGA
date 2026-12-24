@@ -208,7 +208,9 @@ wait), from its first refusal until it stops: one that was refused and left woul
 would one larger than the whole pool, which nobody waits for, and one whose process died, whose file goes with the next
 read of the account. A job that holds memory and needs more may stand behind one that waits for that very memory; the
 places past the pool keep it going. The grants of the engines and of the preview's window do not go by the queue: the window leaves its
-landing room, as above. `formal/device-memory/Waiting.tla`.
+landing room, as above. `formal/device-memory/Waiting.tla`. This is the queue of a device without a broker: while one
+runs it serves its clients in the same order from its own book, and does not read this queue, so a process that knows
+only the files has no place before the broker's clients.
 
 FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the parent claims
 512 MiB for FFmpeg or 102 MiB for ffprobe through holdMemory before starting the child.
