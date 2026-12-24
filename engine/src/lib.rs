@@ -14,6 +14,8 @@ pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
 pub mod colr;
+#[cfg(not(target_arch = "wasm32"))]
+mod disk_room;
 pub mod effects;
 pub mod encode;
 pub mod loudness;
@@ -559,12 +561,12 @@ pub struct Painter {
 }
 
 impl format::Lay for Painter {
-    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4] {
-        Painter::laid(self, item, run, None)
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>, lang: Option<&str>) -> [f64; 4] {
+        Painter::laid(self, item, run, lang)
     }
 
-    fn outline(&mut self, item: &Item) -> BezPath {
-        self.text_outline(item, None)
+    fn outline(&mut self, item: &Item, lang: Option<&str>) -> BezPath {
+        self.text_outline(item, lang)
     }
 
     fn measured(&self) -> u64 {

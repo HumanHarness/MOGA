@@ -12,8 +12,8 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":3.5}};
 export const params = {
-  text: { type: 'string', default: 'Edit once, ship everywhere', group: 'Text' },
-  marks: { type: 'list', default: ['once', 'everywhere'], group: 'Text' },
+  text: { type: 'string', default: 'Edit once, ship everywhere', group: 'Text', translate: true },
+  marks: { type: 'list', default: ['once', 'everywhere'], group: 'Text', translate: true },
   style: { type: 'string', default: 'highlight', group: 'Look' },
   size: { type: 'number', default: 0, min: 0, group: 'Look' },
   align: { type: 'string', default: 'center', group: 'Look' },

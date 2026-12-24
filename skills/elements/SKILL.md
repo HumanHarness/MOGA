@@ -122,6 +122,7 @@ export default (
 ## Elements and their main attributes
 
 Every drawn element also takes `start` and `duration`, the placement above and the switches `off`, `solo`, `muted`, `locked`, `label`.
+To show a layer only where another is drawn (a photo inside words), write `matte={ref("words")}` on it and `off` on `words`; `matteMode` is `"alpha"` (default), `"luma"` or `"inverse"`.
 
 | tag                               | attributes                                                                                                                                                                                     |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

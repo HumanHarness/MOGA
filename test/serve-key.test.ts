@@ -4,12 +4,18 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
 import { parseServe, withoutKey } from '../core/serve-info.ts';
+import { createContext } from '../ops/context.ts';
 import { stagePath } from '../ops/local-guard.ts';
+import { Project } from '../ops/project.ts';
+import { registry } from '../ops/registry.ts';
+import { createHandler, listen, withProjects } from '../server/http.ts';
 import { keyed, serveKey } from '../server/serve-key.ts';
 import { atRoot } from '../runtime/stage-root.ts';
+import { tmpProject } from './helpers.ts';
 import { seeded } from './large-project.ts';
 
 const SEED = Number(process.env.SEED ?? 2410);
@@ -105,6 +111,60 @@ test('no request without the key reaches more than the files MOGA ships', () => 
     assert.equal(method, 'GET');
   }
   assert.ok(shipped > 0);
+});
+
+test('whatever address is asked for, it is answered', async (t) => {
+  const project = new Project(tmpProject());
+  const own = createHandler(project, { registry, ctx: createContext(project.dir) });
+  const srv = await listen(
+    keyed(
+      key,
+      withProjects(own, () => own),
+    ),
+  );
+  t.after(() => srv.close());
+  const { port } = srv.address() as net.AddressInfo;
+  /** The status of the answer to a request with this very address, which no client would send as it is. */
+  const status = (url: string) =>
+    new Promise<number>((ok, fail) => {
+      let text = '';
+      const socket = net.connect(port, '127.0.0.1', () => socket.write(`GET ${url} HTTP/1.1\r\nhost: 127.0.0.1\r\nconnection: close\r\n\r\n`));
+      socket.setTimeout(5000, () => socket.destroy(new Error(`no answer to ${url}`)));
+      socket.on('data', (d) => (text += d)).on('error', fail);
+      socket.on('close', () => ok(Number(/^HTTP\/1\.1 (\d+)/.exec(text)?.[1])));
+    });
+  const random = seeded(SEED);
+  const pick = <T>(of: readonly T[]) => of[Math.floor(random() * of.length)]!;
+  const parts = [
+    '/',
+    '//',
+    '/\\',
+    '[',
+    ']',
+    '%',
+    '%2f',
+    '%zz',
+    ':',
+    '@',
+    'x',
+    ':99999',
+    'http://',
+    '*',
+    '?',
+    '#',
+    'media/',
+    'files/',
+    'baked/pages/',
+    'engine/pkg/',
+  ];
+  for (let i = 0; i < 400; i++) {
+    const tail = Array.from({ length: Math.floor(random() * 5) }, () => pick(parts)).join('');
+    const url = pick(['', '/', '//', '//evil', 'http://[', `/k/${key}`, `/k/${key}/`, `/k/${key}//`, `/k/${key}/p/p0123456789/`]) + tail || '/';
+    const said = await status(url);
+    assert.ok(said >= 200, `SEED=${SEED} step ${i}: ${url} is answered ${said}`);
+    if (!url.startsWith(`/k/${key}`))
+      assert.ok(said === 403 || said === 400 || url.startsWith('/engine/pkg/'), `SEED=${SEED} step ${i}: ${url} without the key: ${said}`);
+  }
 });
 
 test('a serve that says no key is not a serve of ours', () => {

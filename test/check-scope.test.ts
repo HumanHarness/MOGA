@@ -138,6 +138,9 @@ const cases: [string, string[] | null, World, ReturnType<typeof runs>][] = [
   ['a test and app code', [SYNC, 'ops/cloud.ts'], changed(), ALL],
   ['a test and the Studio', [SYNC, 'studio/app.tsx'], changed(), { fast: 'all', render: false, ui: true }],
   ['the check itself', ['scripts/check-scope.ts'], changed(), ALL],
+  ['a model and its check', ['formal/sync/Room.tla', 'formal/sync/check.mjs'], changed(), { fast: 'all', render: false, ui: false }],
+  ['a model, a test and its list entry', ['formal/sync/Room.tla', NEW, FAST], changed(added), { fast: 'all', render: false, ui: false }],
+  ['a model and app code', ['formal/sync/Room.tla', 'ops/cloud.ts'], changed(), ALL],
   ['docs', ['docs/decisions/hub.md', 'README.md'], changed(), { fast: 'none', render: false, ui: false }],
   ['git cannot compare', null, changed(), ALL],
   ['git cannot search', [SYNC], { ...changed(), grep: () => null }, { fast: 'all', render: false, ui: false }],
@@ -204,6 +207,17 @@ test('every fast test that reads the test files or the rules is one a narrowed r
   assert.deepEqual(
     testFiles('fast').filter((f) => reads.test(code(f))),
     TREE_CHECKS,
+  );
+});
+
+test('no render test, and nothing it runs, loads a file of formal/', () => {
+  const loads = (here.grep('formal/') ?? []).filter(
+    (m) => !/^(?:formal|docs|\.github)\/|\.md$/.test(m.file) && /(?:from|import|import\(|URL\(|join\(|readFile\w*\()\s*['"`][^'"`]*formal\//.test(m.text),
+  );
+  const fast = new Set(testFiles('fast'));
+  assert.deepEqual(
+    loads.filter((m) => !fast.has(m.file)).map((m) => `${m.file}: ${m.text.trim()}`),
+    [],
   );
 });
 

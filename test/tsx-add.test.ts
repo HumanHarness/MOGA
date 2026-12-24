@@ -63,3 +63,43 @@ test('add_elements writes new elements one after another, and imports a composit
   await assert.rejects(registry.run('add_elements', { composition: 'film', start: 0, items: [{ kind: 'adjustment' }] }, ctx), /not yet/);
   await assert.rejects(registry.run('add_elements', { composition: 'film', start: 0, items: [{ composition: 'film' }] }, ctx), /cannot show itself/);
 });
+
+test('a text added on a track takes the look of the text before it there, never its words, clock or switches (#2438)', async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  const file = path.join(dir, 'compositions', 'subs.tsx');
+  fs.writeFileSync(
+    file,
+    `export default (
+  <Composition id="subs" timeline="tracks" width={1280} height={720} fps={30} duration={10}>
+    <Track id="captions">
+      <Text id="c1" text="One" x={640} y={660} size={40} color="#ffd400" stroke="#000000" strokeWidth={4} start={1} duration={2} />
+      <Text id="c2" text="Two" x={640} y={120} size={72} color="#ffffff" off={true} locked={true} label="red" start={3} duration={2} />
+    </Track>
+  </Composition>
+);
+`,
+  );
+  const ctx = createContext(dir);
+  const added = async (start: number) => {
+    const r = (await registry.run(
+      'add_elements',
+      { composition: 'subs', start, end: start + 1, text: 'New', track: 'captions', items: [{ kind: 'text' }] },
+      ctx,
+    )) as {
+      elements: { element: string }[];
+    };
+    const id = r.elements[0]!.element;
+    return parseTsx(fs.readFileSync(file, 'utf8')).root[0]!.children[0]!.children.find((e) => e.id === id)!.attrs;
+  };
+  // after the second line: its place, size and colour; its own words and time
+  const late = await added(6);
+  assert.deepEqual([late.text, late.start, late.y, late.size, late.color, late.stroke], ['"New"', '{6}', '{120}', '{72}', '"#ffffff"', undefined]);
+  // its switches and its label are the line's own, not its look: a hidden or locked line before it does not
+  // hide or lock the new one
+  assert.deepEqual([late.off, late.locked, late.label], [undefined, undefined, undefined]);
+  // before the first line there is none to follow: the look of a new text
+  const early = await added(0);
+  assert.notEqual(early.size, '{40}');
+  assert.equal(early.stroke, undefined);
+});

@@ -159,7 +159,7 @@ async function pruneEngines(keep: string) {
 /** Has the unpacked engine start the home's serve, or find one that came up meanwhile, through the person's login shell;
  * answers whether it was started. The starter ends once the serve answers, and the serve goes on without it. */
 async function startServe(dir: string): Promise<{ url: string; started: boolean }> {
-  const args = [join(dir, 'moga', 'dist', 'moga.js'), 'serve', '--background', '--desktop'];
+  const args = [join(dir, 'moga', 'dist', 'moga.js'), 'serve', '--background'];
   const { Outside } = await import('moga-native');
   const said = await (os === 'windows'
     ? Outside.run(nodeIn(dir), args)

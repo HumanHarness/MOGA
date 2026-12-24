@@ -33,6 +33,11 @@ export type PageServer = { ask(body: unknown): Promise<Buffer>; close(): Promise
  * Killed, it took 3–14 s to end on Windows and CEF's processes with it (#1550); told, it ends them at once. */
 const STOPPING_MS = 2000;
 
+/** How long a page process has to answer one ask, its start and a page's first load included. An ask names the few
+ * milliseconds it may draw for, so one that takes this long is stuck: it is ended, the ask fails, and the next ask
+ * starts another. Asks go one at a time, so every page of the project would wait behind it. */
+export const ANSWER_MS = 60_000;
+
 /** Windows' exit for a process whose DLL the loader did not find (STATUS_DLL_NOT_FOUND, 0xC0000135), as Node reports
  * it either way round. The process writes nothing: the only DLL a page server can miss is CEF's. */
 const DLL_NOT_FOUND = [0xc0000135, 0xc0000135 - 2 ** 32];
@@ -46,7 +51,7 @@ export function stoppedWhy(code: number | null, stderr: string, platform: string
 }
 
 /** Starts `command` as a page server (`moga-gpu --pages <dir>`, or a stand-in in tests). */
-export function pageServer(command: string, args: string[], cwd: string, env?: () => Record<string, string>): PageServer {
+export function pageServer(command: string, args: string[], cwd: string, env?: () => Record<string, string>, answerMs = ANSWER_MS): PageServer {
   let child: ChildProcessWithoutNullStreams | null = null;
   let waiting: { resolve(b: Buffer): void; reject(e: Error): void } | null = null;
   let queue: Promise<unknown> = Promise.resolve();
@@ -76,6 +81,7 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
         }
         const whole = Buffer.concat([lengthOf(json), json, lengthOf(part), part]);
         json = null;
+        if (child !== c) return; // one given up as stuck, answering after all: the ask out now is another's
         const w = waiting;
         waiting = null;
         w?.resolve(whole);
@@ -96,8 +102,19 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
           new Promise<Buffer>((resolve, reject) => {
             if (closed) return reject(new Error('page server closed'));
             child ??= start();
-            waiting = { resolve, reject };
-            child.stdin.write(frame(body));
+            const c = child;
+            const stuck = setTimeout(() => {
+              fail(new Error(`the page server did not answer in ${answerMs / 1000} s`));
+              c.kill();
+            }, answerMs);
+            const done =
+              <T>(tell: (v: T) => void) =>
+              (v: T) => {
+                clearTimeout(stuck);
+                tell(v);
+              };
+            waiting = { resolve: done(resolve), reject: done(reject) };
+            c.stdin.write(frame(body));
           }),
       );
       queue = run.catch(() => {});
@@ -213,7 +230,7 @@ export function closePages(dir: string) {
   servers.delete(key);
 }
 
-/** Stops every page server and waits for them (each killed past STOPPING_MS): what `moga serve --desktop` does before
+/** Stops every page server and waits for them (each killed past STOPPING_MS): what `moga serve` does before
  * it ends with the app (cli/moga.ts). An exit without it kills them where they stand: Node's job ends its children. */
 export function endPages(): Promise<void> {
   const all = [...servers.values()];

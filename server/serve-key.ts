@@ -8,6 +8,7 @@ import type { RequestListener } from 'node:http';
 import path from 'node:path';
 import { SERVE_KEY } from '../core/serve-info.ts';
 import { home } from '../ops/home.ts';
+import { urlOf } from '../ops/local-guard.ts';
 import { json } from '../ops/stage-server.ts';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
 
@@ -37,7 +38,7 @@ export function keyed(key: string, next: RequestListener): RequestListener {
       return next(req, res);
     }
     // by the path as `next` reads it, its dots resolved
-    if (req.method === 'GET' && SHIPPED.test(new URL(url, 'http://x').pathname)) return next(req, res);
+    if (req.method === 'GET' && SHIPPED.test(urlOf(req).pathname)) return next(req, res);
     json(res, 403, {
       ok: false,
       error: `This address needs MOGA's key. Copy it again from MOGA (Settings, or the agent prompt), or run: moga serve --background`,

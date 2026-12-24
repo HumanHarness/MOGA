@@ -12,6 +12,7 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read }
     outputs:
       ci: ${{ steps.paths.outputs.ci }}
       engine: ${{ steps.paths.outputs.engine }}
@@ -27,12 +28,16 @@ jobs:
         with: { node-version: 26, package-manager-cache: false }
       # For a PR, HEAD is the tested merge commit, so its first parent is the base it is tested on. The event's
       # base.sha is the base when the PR was pushed: GitHub makes the merge again when another PR lands while the
-      # run waits, and that older base is then outside the shallow clone. A push may span several commits; if its
-      # old tip is outside the clone (or was force-pushed away), changes.ts selects every check.
+      # run waits, and that older base is then outside the shallow clone. A push is compared with the last green commit
+      # of its branch (scripts/ci-base.ts). Without a base, changes.ts selects every check.
       - id: paths
         env:
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
-        run: node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$BASE" ] || BASE=$(node scripts/ci-base.ts)
+          echo "Compared with ${BASE:-nothing}"
+          node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
   # Only the installations need this cache. Rust builds and CEF can start as soon
   # as the changed paths are known, including on a cold format Wasm cache.
   format-wasm:
@@ -466,9 +471,10 @@ jobs:
           workspaces: studio/ext/moga-native
           key: ${{ matrix.part }}
           save-if: ${{ github.event_name == 'push' }}
-      # its font and sound crates need fontconfig and ALSA (Wayland is opened at run time); some stage tests draw, on lavapipe
+      # its font and sound crates need fontconfig and ALSA (Wayland is opened at run time); some stage tests draw, on
+      # lavapipe; setup-nsh.ts needs clang and llvm, and would ask Ubuntu's archive for them itself
       - uses: ./.github/actions/apt
-        with: { packages: libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers }
+        with: { packages: libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers clang llvm }
       # moga-native's lockfile names every crate it builds (engine/ adds them too): checked before nsh check, which
       # builds without --locked and writes the missing ones in
       - if: matrix.part == 'check'
@@ -509,6 +515,9 @@ jobs:
         with:
           path: ~/.cache/moga-nsh
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      # what setup-nsh.ts needs, and would ask Ubuntu's archive for itself
+      - uses: ./.github/actions/apt
+        with: { packages: clang llvm }
       - run: node scripts/setup-nsh.ts
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
