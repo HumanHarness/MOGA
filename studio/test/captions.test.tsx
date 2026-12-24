@@ -1,5 +1,7 @@
 // 为整条轨道生成字幕 on a track's menu: the recording is transcribed first when it was not, and its captions follow by
-// themselves; made again they ask first and take the place of the old ones; a failed transcription makes none.
+// themselves; made again they ask first and take the place of the old ones; a failed transcription makes none. A
+// subtitle file let go on a clip follows its cut, let go elsewhere starts at the drop, and says what of its look stayed
+// behind; a captions track's menu writes it out as SRT or VTT.
 import { expect, open, test } from 'nsh/test';
 
 const base = 'http://127.0.0.1:8790/api/ops/';
@@ -15,13 +17,19 @@ const running = ok({
 });
 const written = ok({ media: 'media:talk', file: 'transcripts/talk.json', lang: 'zh', duration: 6, segments: 1, words: 8 });
 const made = ok({ tracks: [{ track: 'captions', lines: 3 }], start: 0 });
+const exported = ok({ out: 'out/film-captions.srt', lines: 3, skipped: 1 });
 const started = (transcribe: unknown) =>
   open('./captions-menu-entry.tsx', {
     platform: 'macos',
     width: 480,
     height: 500,
     locale: 'zh-CN',
-    network: { [`POST ${base}transcribe`]: transcribe, [`POST ${base}add_captions`]: made } as never,
+    network: {
+      [`POST ${base}transcribe`]: transcribe,
+      [`POST ${base}add_captions`]: (r: { body?: string }) =>
+        JSON.parse(r.body ?? '{}').subtitles?.endsWith('.ass') ? ok({ tracks: [{ track: 'captions', lines: 2 }], format: 'ass', left_out: ['styles'] }) : made,
+      [`POST ${base}export_captions`]: exported,
+    } as never,
   });
 type App = Awaited<ReturnType<typeof started>>;
 const asked = (app: App, op: string) =>
@@ -75,4 +83,33 @@ test('a track with nothing heard on it has no such entry', async () => {
   await app.rightClick('id:pictures');
   await app.waitUntil(() => app.menu() !== null);
   expect(app.menu()!.some((m) => m.label?.includes('字幕'))).toBe(false);
+});
+
+test('a subtitle file let go on a clip follows its cut; let go past the clips it starts where it was let go', async () => {
+  const app = await started(written);
+  await app.keyboard.press('f7');
+  await app.keyboard.press('f8');
+  await app.waitUntil(() => says(app, '已从字幕文件放入 3 条字幕'));
+  expect(asked(app, 'add_captions')[0]).toEqual({ composition: 'compositions/film.tsx', subtitles: 'media/talk.srt', elements: ['main/a'] });
+  await app.keyboard.press('f9');
+  await app.waitUntil(() => asked(app, 'add_captions').length === 2);
+  expect(asked(app, 'add_captions')[1]).toEqual({ composition: 'compositions/film.tsx', subtitles: 'media/talk.ass', at: 5 });
+  // an ASS file's look is said to stay behind, never shown as brought in
+  await app.waitUntil(() => says(app, '文件自带的字体、颜色、位置和粗体、斜体没有带进来'));
+});
+
+test('a captions track is written out as SRT, and what was left out is said', async () => {
+  const app = await started(written);
+  await app.rightClick('id:captions');
+  await app.waitUntil(() => app.menu() !== null);
+  await app.chooseMenuItem('导出字幕文件 > SRT（多数视频网站）');
+  await app.waitUntil(() => asked(app, 'export_captions').length === 1);
+  expect(asked(app, 'export_captions')[0]).toEqual({ composition: 'compositions/film.tsx', track: 'captions', format: 'srt' });
+  await app.waitUntil(() => says(app, 'out/film-captions.srt'));
+  await app.waitUntil(() => says(app, '有 1 条字幕的文字是关键帧或表达式'));
+  // a track of no texts has no such entry
+  await app.keyboard.press('escape');
+  await app.rightClick('id:track');
+  await app.waitUntil(() => app.menu() !== null);
+  expect(app.menu()!.some((m) => m.label?.startsWith('导出字幕文件'))).toBe(false);
 });

@@ -1,0 +1,13 @@
+# Node, pnpm and the project's packages. pnpm's store is not cached: restoring it (600 MB) took longer than downloading
+# the packages does, and it filled a fifteenth of what GitHub keeps for the repository (#2645).
+name: pnpm
+description: Set up Node and pnpm and install the project's packages
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+    - uses: actions/setup-node@v7
+      with: { node-version: 26, package-manager-cache: false }
+    - uses: ./.github/actions/format-wasm
+    - shell: bash
+      run: pnpm install --frozen-lockfile

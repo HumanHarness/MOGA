@@ -21,7 +21,7 @@ import { DEFAULT_SERVER, RELEASED, rpc, WEB } from '../api';
 import type { BetaStatus, Invite, Tag } from '../../core/beta-rpc.ts';
 import { uiLocale } from '../store';
 import { VERSION } from './changelog';
-import { engineProblem, engineSince, engineState, engineStep, ensureEngine, lookAgain } from './engine';
+import { engineProblem, engineSince, engineState, engineStep, ensureEngine } from './engine';
 
 export type { BetaStatus, Invite };
 
@@ -59,7 +59,7 @@ export async function untilUnlocked(): Promise<boolean> {
   await first;
   const late = (betaBuild() || RELEASED) && reachable() === false;
   for (let k = 1; locked(); k++) {
-    if (!beta() && k % 7 === 0) await lookAgain().then(loadBeta);
+    if (!beta() && k % 7 === 0) await loadBeta();
     await new Promise((r) => setTimeout(r, 300));
   }
   return late;
