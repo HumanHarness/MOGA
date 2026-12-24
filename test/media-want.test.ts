@@ -72,7 +72,8 @@ setInterval(() => {
   }
   const text = JSON.stringify({ pid: process.pid, mib: total(), later: total(), what: 'window', at: Date.now(), covered: mine.map((c) => path.basename(c.file)) });
   fs.writeFileSync(path.join(dir, process.pid + '.part'), text);
-  fs.renameSync(path.join(dir, process.pid + '.part'), path.join(dir, process.pid + '.json'));
+  // Windows refuses while another process reads it: said again at the next look, as the engine does
+  try { fs.renameSync(path.join(dir, process.pid + '.part'), path.join(dir, process.pid + '.json')); } catch {}
 }, 100);
 `;
 
