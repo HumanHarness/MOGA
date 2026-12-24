@@ -324,19 +324,17 @@ async function searchRows(ctx: Context, i: In) {
   // what is said: through the index, which passes over each file that did not change; only the lines found come back
   const said = want('said') && terms.length ? saidSources(ctx.project.dir, tsxNames(ctx.project)) : undefined;
   const { found, score, share, more } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf, said);
-  all.push(...more);
   const inComposition = (h: Hit) =>
     !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
   return [
     ...out,
-    ...all
+    ...[...all, ...more]
       .filter((h) => found(h) && inComposition(h))
       .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict))
       .map((full) => ({ full, score: score(full), share: share(full) }))
       .sort((a, b) => b.share - a.share || b.score - a.score)
       .slice(0, i.limit ?? 20)
-      // in brief, only the page shown (a common word finds tens of thousands of lines said): a title and one line, so
-      // a page of hits stays small; lookup has the rest
+      // in brief, only the page shown (a common word is said in thousands of lines): a title and a line; lookup has the rest
       .map(({ full, score }) => {
         const { words: _, ...h } = full;
         return {
