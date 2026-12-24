@@ -1,21 +1,21 @@
 // Before / after pictures of documents (a PDF, a Word file) in the library and @ in the composer.
 // nsh test --target web test/documents-shots.test.tsx, against the seeded demo with a PDF and a Word file imported.
-import { open, test } from 'nsh/test';
+import { test } from 'nsh/test';
+import { open, THEMES } from './studio';
 import { pickFilter } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/documents/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`documents (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
     await app.waitFor('id:composer', { timeout: 20000 });
     await app.wait(1500);

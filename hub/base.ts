@@ -136,6 +136,11 @@ export type Env = {
   WAFFO_LIVE_CHECKOUT?: string;
   /** optional comma-separated Hub user ids that alone may open a checkout (a whitelist before sales open to all) */
   WAFFO_LIVE_ALLOW_USERS?: string;
+  /** sends MOGA's own email (Cloudflare Email Service, wrangler.jsonc send_email); none on a local Hub */
+  MAIL?: { send(m: { to: string; from: { email: string; name: string }; subject: string; text: string }): Promise<unknown> };
+  /** who hears of a payment whose amount is off (billing-amount.ts): a destination address verified in Cloudflare Email
+   * Routing, a Worker secret; unset: the event is only recorded and logged */
+  STAFF_EMAIL?: string;
   /** Dodo Payments personal subscriptions (billing-dodo.ts, docs/decisions/hub.md#billing-dodo): off until its config
    * is complete. Only test_mode (the default) is accepted for now; live_mode is no config. */
   DODO_PAYMENTS_ENVIRONMENT?: string;

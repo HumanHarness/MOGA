@@ -27,7 +27,7 @@ import type { SaidMoment } from '../../core/element-search.ts';
 import { SoundCover } from './palette-sound-cover';
 
 /** An element as the search operation finds it (search kind element). */
-export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group' | 'clip'> & { at?: number };
+export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'file' | 'time' | 'text' | 'shows' | 'group' | 'clip'> & { at?: number };
 /** What the chips narrow by: the library's kinds, elements, moments by what is said in them, effects to add and feedback. */
 export type ChipKind = Kind | 'element' | 'said' | 'effect' | 'feedback';
 export type Entry = {

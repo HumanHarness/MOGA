@@ -9,6 +9,7 @@ import path from 'node:path';
 import { listProjects } from '../ops/projects.ts';
 import { tmpProject } from './helpers.ts';
 import { packSource } from '../ops/source-packages.ts';
+import { tsxCompositions } from '../ops/tsx-files.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -58,8 +59,8 @@ test('a bundle opens as a project: imported, a composition per component, its bu
   const m = JSON.parse(fs.readFileSync(path.join(p.dir, 'moga.json'), 'utf8'));
   assert.equal(m.bundles['@t/transitions'].url, url, 'recorded as hub_import records it');
   assert.deepEqual(
-    fs.readdirSync(path.join(p.dir, 'compositions')).sort(),
-    tags.map((t) => `${t}.tsx`),
+    tsxCompositions(p.dir),
+    tags.map((t) => `compositions/${t}.tsx`),
   );
   const text = fs.readFileSync(path.join(p.dir, 'compositions/whip-blur.tsx'), 'utf8');
   const preview = (await compileTsx(p.dir, 'compositions/whip-blur.tsx')).composition!;

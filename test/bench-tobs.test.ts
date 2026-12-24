@@ -23,7 +23,7 @@ test('the Tobs checks require complete edits, untouched neighbours and exact JSO
       Object.assign(attrs('cta'), { h: '{108}', y: '{632}' });
       attrs('logo').size = '{148}';
       assert.notEqual(task.done(edited, base), true);
-      attrs('url').y = '{622}';
+      attrs('url').y = '{82}';
     } else {
       Object.assign(attrs('headline'), { size: '{104}', y: '{484}', unitY: attrs('headline').unitY!.replace('value: 24', 'value: 30') });
       attrs('sub').y = '{604}';

@@ -31,7 +31,7 @@ const items = (bin: string, file: string, step: number) => {
 
 /** A push that changes nothing drawn inside it. */
 const IDENTITY =
-  /^Push \{ matrix: \[1(\.0)?, 0(\.0)?, 0(\.0)?, 1(\.0)?, 0(\.0)?, 0(\.0)?\], opacity: 1(\.0)?, clip: None, corners: None, grade: None, blend: Normal, mask: None, streak: None, blur: 0(\.0)?, warp: None, filter: None, displace: None \}$/;
+  /^Push \{ matrix: \[1(\.0)?, 0(\.0)?, 0(\.0)?, 1(\.0)?, 0(\.0)?, 0(\.0)?\], opacity: 1(\.0)?, clip: None, corners: None, grade: None, blend: Normal, (blend_space: None, )?mask: None, streak: None, blur: 0(\.0)?, warp: None, filter: None, displace: None \}$/;
 
 /** A frame's display list as what it draws: numbers to a millionth, and the pushes that change nothing (a group of 1.0
  * with no place of its own pushed one; a layer of 2.0 does not) or hold nothing left out with their pops. */
@@ -47,7 +47,16 @@ export function picture(out: string): string {
         const items: string[] = [];
         let depth = 0,
           from = 0;
-        const body = m[2]!.replace(/-?\d+\.\d+(e-?\d+)?/g, (n) => String(+Number(n).toFixed(6) || 0));
+        const body = m[2]!
+          .replace(/-?\d+\.\d+(e-?\d+)?/g, (n) => String(+Number(n).toFixed(6) || 0))
+          .replace(
+            /uniforms: \[(.*?\]\))\]/g,
+            (_, u: string) =>
+              `uniforms: [${u
+                .split(/, (?=\(")/)
+                .sort()
+                .join(', ')}]`,
+          );
         for (let i = 0; i <= body.length; i++) {
           const c = body[i];
           if (c === '{' || c === '[' || c === '(') depth++;

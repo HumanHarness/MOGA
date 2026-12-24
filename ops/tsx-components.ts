@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { metaOf } from '../core/tsx-meta.ts';
+import { isPart } from './tsx-files.ts';
 import { parseTsx } from './tsx-parse.ts';
 
 export type TsxParam = { type: string; default?: unknown; min?: number; max?: number };
@@ -139,6 +140,7 @@ const files = (dir: string): string[] =>
 /** The project's components a TSX composition can place, sorted by tag. */
 export function tsxComponents(projectDir: string): TsxComponent[] {
   return definitions(projectDir)
+    .filter(({ file }) => !isPart(file))
     .map(({ file, from }) => read(file, from)?.component)
     .filter((c): c is TsxComponent => !!c)
     .sort((a, b) => a.tag.localeCompare(b.tag) || a.from.localeCompare(b.from));

@@ -10,7 +10,9 @@
 //! seconds; `plays`, how many plays the Studio asked, each starting the clock again from `t` (the same `t` too, so a
 //! play from where the last one started plays from there again); `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
 //! boxes each frame drawn while playing answers; `realTime`, the Studio's choice of how it plays, or null for the
-//! composition's own (real time for a track composition, exact for a layer composition: #1534); `asks`, requests of the engine protocol (engine/src/protocol.rs:
+//! composition's own (real time for a track composition, exact for a layer composition: #1534); `blendModes`, true once
+//! the Studio opened a menu of blend modes, so the shader of those that read what is under them is made ahead (as it
+//! is for a film that has one) where that holds up no frame; `asks`, requests of the engine protocol (engine/src/protocol.rs:
 //! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once; `tune` `{ over, url, asWritten }`, values
 //! tuned and not yet written, drawn in place of the source's own: set in the compiled composition when they can be
 //! (`Comp::tune`, the next frame draws them), else compiled (`url`: the load's source fetched with them); `view`
@@ -1064,6 +1066,12 @@ pub struct Stage {
     follow: Vec<String>,
     /// the Studio's choice of real time (`realTime`), or None for the composition's own
     real_time: Option<bool>,
+    /// a film shown here may be drawn with a blend mode that reads what is under it: the renderer has their shader made
+    /// (`Renderer::expect_blend_modes`)
+    blend_modes: bool,
+    /// the Studio said one may be picked (`blendModes`): made too where nothing drawn waits for it
+    /// (`Renderer::offer_blend_modes`)
+    blend_menu: bool,
     /// exact playing fell behind the clock at the last frame drawn (`waiting`)
     behind: bool,
     /// exact playing runs slower than the composition's rate, paced by what its frames cost (`waiting`: its sound
@@ -1255,6 +1263,7 @@ impl Stage {
     fn edited(&mut self) {
         self.cancel_pages();
         if let Some(shown) = &self.shown {
+            self.blend_modes |= (shown.session.comp.as_ref()).is_some_and(Comp::may_read_backdrop);
             self.page_plan = shown
                 .session
                 .comp
@@ -1290,6 +1299,16 @@ impl Stage {
         if let Some(speaker) = &self.speaker {
             speaker.sounds(sounds, master, &self.origin);
         }
+    }
+
+    /// [`play_sounds`](Self::play_sounds) of a track as the engine places it.
+    fn play_track(&mut self, track: &moga_gpu::sounds::Track) {
+        let sounds: Vec<_> = track
+            .sounds
+            .iter()
+            .map(moga_gpu::mix::Sound::from)
+            .collect();
+        self.play_sounds(&sounds, &track.master);
     }
 
     /// Gets the frame at rest ready while its renderer is being made ([`Ahead`]), in a view of `view` pixels.
@@ -1421,7 +1440,15 @@ impl Stage {
                     let master = std::mem::take(&mut compiled.master);
                     match compiled.open(self.real_time) {
                         Ok(mut loaded) => {
-                            self.play_sounds(&sounds, &master);
+                            // what the Studio last asked to be shown and heard holds for the next source too: an
+                            // edit written while one element is looked at alone leaves it alone
+                            if let Some(before) = &self.shown {
+                                loaded.session.look_as(&before.session);
+                            }
+                            match loaded.session.heard_track() {
+                                Some(track) => self.play_track(&track),
+                                None => self.play_sounds(&sounds, &master),
+                            }
                             // a load that carried values tuned is compiled with them (hash 0)
                             self.compiled_tuned = hash == 0;
                             // values tuned here since the load was asked: set again in what it drew, which a tune
@@ -1618,6 +1645,7 @@ impl Stage {
             return;
         };
         let mut shown_asked = false;
+        let heard = shown.session.heard().to_vec();
         for (id, ask) in &self.asks {
             if *id <= self.answered {
                 continue;
@@ -1649,8 +1677,15 @@ impl Stage {
         // off) finds its places again. Only then: every draw answers, and boxes, hit and values asked while dragging
         // change nothing drawn, so hashing the composition for them took frame time from playing a heavy project.
         if shown_asked {
+            // one element looked at alone is heard alone; the same sounds asked again play on untouched
+            let track = (shown.session.heard() != heard)
+                .then(|| shown.session.sound_track())
+                .flatten();
             self.last = None;
             self.edited();
+            if let Some(track) = track {
+                self.play_track(&track);
+            }
         }
     }
 
@@ -1680,9 +1715,16 @@ impl Stage {
     }
 
     /// Opening clips, making the renderer and drawing the first image are startup
-    /// work. Start sound and picture together when that image can first be shown.
+    /// work. Start sound and picture together when that image can first be shown: at a refresh, as every later picture
+    /// is. Started at the instant the image was ready, a film's frames began anywhere within a refresh for the whole
+    /// play, and where they began near its middle, predictions a little off showed some a refresh early or late.
     fn start_ready(&mut self, shown_at: Instant, clock: Duration, ready: Instant) -> Instant {
-        let at = shown_at.max(ready);
+        let late = ready.saturating_duration_since(shown_at);
+        let at = shown_at
+            + match late.as_nanos().div_ceil(self.refresh.as_nanos().max(1)) {
+                _ if self.refresh.is_zero() => late,
+                refreshes => self.refresh * refreshes as u32,
+            };
         self.last_target = Some(at);
         self.playback.follow(clock + (at - shown_at), self.heard);
         self.tell_speaker(self.heard, at);
@@ -1885,12 +1927,16 @@ impl GpuRenderer for Stage {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
         self.waker = Some(cx.waker());
         self.ticker = Some(Ticker::new(cx.waker()));
-        let (waker, device, shelf) = (cx.waker(), cx.device().clone(), self.shelf.clone());
-        let shed: Arc<moga_gpu::memory::device::Shed> = Arc::new(move || {
+        let (waker, shelf) = (cx.waker(), self.shelf.clone());
+        let (device, queue) = (cx.device().clone(), cx.queue().clone());
+        let shed: Arc<moga_gpu::memory::device::Shed> = Arc::new(move |landing| {
             // held by a draw, which is not waited for: asked again in a moment
             if shelf.try_lock().is_ok_and(|mut s| s.give_back()) {
                 // the Studio's strip of kept frames follows
                 waker.wake();
+            }
+            if let Some(landing) = landing {
+                queue.on_submitted_work_done(move || drop(landing));
             }
             // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. A
             // lost device answers an error: what is kept is still given back the next time
@@ -2062,6 +2108,9 @@ impl GpuRenderer for Stage {
                     media.set_real_time(self.real_time.unwrap_or(shown.tracks));
                 }
             }
+            "blendModes" => {
+                self.blend_menu = value.and_then(JsonValue::as_bool).unwrap_or(false);
+            }
             "playing" => {
                 let playing = value.and_then(JsonValue::as_bool).unwrap_or(false);
                 self.requested_playing = playing;
@@ -2101,6 +2150,11 @@ impl GpuRenderer for Stage {
                 let making = Making::start(device.clone(), queue.clone(), format, done);
                 self.making = Some((format, making));
             }
+            if self.blend_modes
+                && let Some((_, making)) = &self.making
+            {
+                making.expect_blend_modes();
+            }
             let made = self.making.as_mut().and_then(|(_, making)| making.take());
             let Some(made) = made else {
                 self.get_ready((width, height), &mut events);
@@ -2130,6 +2184,13 @@ impl GpuRenderer for Stage {
             && let Some((_, gpu)) = &self.gpu
         {
             gpu.expect_colour_config();
+        }
+        if let Some((_, gpu)) = &self.gpu {
+            if self.blend_modes {
+                gpu.expect_blend_modes();
+            } else if self.blend_menu {
+                gpu.offer_blend_modes();
+            }
         }
         // when this frame reaches the screen (#2225): the film shown is the one due then, and the sound is told where
         // the film is then. Where NSH cannot tell, it is shown once drawn.
@@ -2828,6 +2889,45 @@ mod tests {
         }
     }
 
+    /// The shader of the blend modes that read what is under them is made before the next frame only for a film that has
+    /// one: a menu of them opened may not hold a frame up (#2712).
+    #[test]
+    fn only_a_film_that_blends_so_has_that_shader_made_ahead() {
+        let film = |blend: &str| {
+            let mut session = Session::new(false);
+            session.comp = format::compile(&format!(
+                r#"export default (<Composition id="film" width={{64}} height={{32}} fps={{30}} duration={{2}}>
+                  <Rect id="r" x={{9}} y={{9}} w={{9}} h={{9}} fill="red" blend="{blend}" />
+                </Composition>);"#
+            ))
+            .comp;
+            assert!(session.comp.is_some());
+            Some(Loaded {
+                config: false,
+                session,
+                rate: RateIn { num: 30, den: 1 },
+                tracks: false,
+            })
+        };
+        let mut stage = Stage {
+            shown: film("screen"),
+            ..Stage::default()
+        };
+        stage.edited();
+        assert!(!stage.blend_modes);
+        stage.shown = film("overlay");
+        stage.edited();
+        assert!(stage.blend_modes);
+
+        let mut stage = Stage {
+            shown: film("screen"),
+            ..Stage::default()
+        };
+        stage.set_prop("blendModes", Some(&json!(true)));
+        stage.edited();
+        assert!(stage.blend_menu && !stage.blend_modes);
+    }
+
     /// A project let go of while its renderer is being made still has the Studio's asks answered, and nothing else.
     #[test]
     fn an_answer_held_for_the_renderer_outlives_its_project() {
@@ -2996,6 +3096,83 @@ mod tests {
                 "seed {seed}: {told:?}"
             );
             assert!(stage.ahead.events.is_empty());
+        }
+    }
+
+    /// Elements shown and heard alone, everything again, and edits compiled, in any order (formal/look-alone): what the
+    /// Studio asked last holds in whatever source is drawn.
+    #[test]
+    fn look_alone_monkey() {
+        let compiled = |wide: u32| {
+            let film = format!(
+                r#"export default <Composition id="film" width={{40}} height={{40}} fps={{30}} duration={{8}}>
+                  <Rect id="box" w={{{wide}}} h={{4}} fill="red" />
+                  <Audio id="music" src="media/m.mp3" />
+                  <Group id="shot"><Rect id="in" w={{4}} h={{4}} fill="blue" /><Audio id="voice" src="media/v.mp3" /></Group>
+                </Composition>;"#
+            );
+            let body = json!({"entry":"film.tsx","files":{"film.tsx":film}});
+            Box::new(compile(&body.to_string()).unwrap().0)
+        };
+        let looks: [(&[&str], &[&str]); 5] = [
+            (&[], &["music", "voice"]),
+            (&["box"], &[]),
+            (&["music"], &["music"]),
+            (&["shot"], &["voice"]),
+            (&["voice"], &["voice"]),
+        ];
+        for seed in 1..=100u32 {
+            let mut random = seed.wrapping_mul(0x9e37_79b9) | 1;
+            let mut roll = |n: u32| {
+                random ^= random << 13;
+                random ^= random >> 17;
+                random ^= random << 5;
+                random % n
+            };
+            let ((asks_to, _asked), (send, answers)) = (channel(), channel());
+            let mut stage = Stage {
+                // no sound card is opened
+                mute: true,
+                loader: Some(Loader {
+                    asks: asks_to,
+                    answers,
+                }),
+                ..Stage::default()
+            };
+            let (mut load, mut asks, mut look, mut wide) = (0u64, vec![], 0, 4);
+            for _ in 0..roll(24) + 2 {
+                if load == 0 || roll(2) == 0 {
+                    load += 1;
+                    wide = 4 + roll(8);
+                    stage.set_prop("load", Some(&json!(format!("{load} film"))));
+                    send.send((load, Fetched::Compiled(load, compiled(wide))))
+                        .unwrap();
+                } else {
+                    look = roll(looks.len() as u32) as usize;
+                    let alone = looks[look].0;
+                    asks.push(json!({ "id": asks.len() + 1, "ask": { "op": "shown", "solo": alone, "heard": alone } }));
+                    stage.set_prop("asks", Some(&json!(asks)));
+                }
+                if roll(3) == 0 {
+                    continue;
+                }
+                let mut events = vec![];
+                stage.take_loaded(&mut events);
+                stage.answer(&mut events);
+                let session = &mut stage.shown.as_mut().unwrap().session;
+                let heard = session.sound_track().unwrap().sounds;
+                let heard: Vec<&str> = heard.iter().map(|s| s.id.as_str()).collect();
+                assert_eq!(heard, looks[look].1, "seed {seed}");
+                // drawn as a stage that opened this source and was then asked for this look alone draws it
+                let mut fresh = compiled(wide).open(None).unwrap().session;
+                let ask = json!({ "op": "shown", "solo": looks[look].0 });
+                let _ = fresh.answer(serde_json::from_value(ask).unwrap(), None);
+                assert_eq!(
+                    session.fingerprint().unwrap().identity(),
+                    fresh.fingerprint().unwrap().identity(),
+                    "seed {seed}"
+                );
+            }
         }
     }
 
@@ -3534,8 +3711,9 @@ mod tests {
         }
     }
 
-    /// The film frames shown at `refreshes` predicted refreshes `period` apart, each off by up to `off` either way;
-    /// with `wakes`, the stage is also drawn now and then between two of them, with no prediction.
+    /// The film frames shown at `refreshes` predicted refreshes `period` apart, each off by up to `off` either way,
+    /// from the one the film starts at: the first picture takes up to four of them to draw. With `wakes`, the stage is
+    /// also drawn now and then between two of them, with no prediction.
     fn frames_shown(
         (fps, period, off): (u32, Duration, Duration),
         (tracks, wakes): (bool, bool),
@@ -3557,8 +3735,9 @@ mod tests {
         stage.refresh = period;
         stage.set_prop("playing", Some(&json!(true)));
         let origin = Instant::now();
-        let start = origin + Duration::from_millis(50);
+        let mut start = origin + Duration::from_millis(50);
         let mut events = vec![];
+        let took = period.mul_f64(random(4001) as f64 / 1000.0);
         (0..refreshes)
             .map(|n| {
                 if wakes && n > 0 && random(4) == 0 {
@@ -3573,6 +3752,12 @@ mod tests {
                 let (_, clock) = stage.display_time(origin, Duration::ZERO, Some(shown), origin);
                 let film = image_frame(stage.now(clock, &mut events), fps as f64, None);
                 stage.last = Some((film, Sizes::whole((40, 40)), None, None));
+                if n == 0 {
+                    // the display goes on meanwhile: the refreshes counted start where the film does
+                    let at = stage.start_ready(shown, clock, shown + took);
+                    start +=
+                        period * ((at - shown).as_secs_f64() / period.as_secs_f64()).round() as u32;
+                }
                 film
             })
             .collect()

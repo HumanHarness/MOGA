@@ -1,14 +1,15 @@
 // System notifications have a Settings page of their own: one switch for all (on by default), a test, and one switch
 // per kind of event. Turning things off sticks on this device. On a short window both the sections and the page scroll.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
-const storage = { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'zh-CN' }), 'moga.launcher': 'off' };
+const storage = { 'moga.settings': JSON.stringify({ ui: 'zh-CN' }) };
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`Settings › Notifications: all on by default, each kind turns off (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, colorScheme, network: 'live', storage });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, colorScheme, storage });
+    await app.staged({ timeout: 20000 });
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-notifications');
     await app.waitFor('id:settings-notify-agentAsks');
@@ -25,8 +26,8 @@ for (const colorScheme of ['light', 'dark'] as const)
   }, 60000);
 
 test('on a short window the Settings sections and page both scroll', async () => {
-  const app = await open('../App.tsx', { locale: 'zh-CN', width: 1280, height: 520, network: 'live', storage });
-  await app.waitFor('id:stage-ready', { timeout: 20000 });
+  const app = await open('../App.tsx', { locale: 'zh-CN', width: 1280, height: 520, storage });
+  await app.staged({ timeout: 20000 });
   await app.press('id:rail-settings');
   // the last section is below the fold: pressing it scrolls the list to it
   expect(app.layout('id:settings-nav-about')!.clipped).toBe(true);

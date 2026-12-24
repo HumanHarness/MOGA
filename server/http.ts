@@ -35,6 +35,7 @@ import { flattenTokens } from '../core/core.ts';
 import { projectColourBundle, projectWorking } from '../ops/project-working.ts';
 import { previewView } from '../ops/colour-views.ts';
 import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
+import { onItsOwn } from '../ops/registry/part-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionProject, versionSource } from '../ops/engine-history.ts';
 import { marketSource } from '../ops/market-source.ts';
@@ -300,15 +301,21 @@ export function createHandler(
           try {
             const read = version === null ? undefined : branch === null ? versionSource(project, version) : branchSource(project, branch, version, tsx);
             return json(res, 200, {
-              ...tsxPreview(
+              ...onItsOwn(
                 project.dir,
                 tsx,
-                parseTsx,
-                read ? null : JSON.parse(u.searchParams.get('tune') || 'null'),
-                read,
-                read ? {} : flattenTokens(readOwn(project)),
+                tsxPreview(
+                  project.dir,
+                  tsx,
+                  parseTsx,
+                  read ? null : JSON.parse(u.searchParams.get('tune') || 'null'),
+                  read,
+                  read ? {} : flattenTokens(readOwn(project)),
+                  u.searchParams.get('theme') ?? 'light',
+                  drawnLang(project, u.searchParams.get('lang') ?? undefined),
+                ),
                 u.searchParams.get('theme') ?? 'light',
-                drawnLang(project, u.searchParams.get('lang') ?? undefined),
+                read,
               ),
               ...(read ? { version } : {}),
               ...(branch !== null ? { branch } : {}),

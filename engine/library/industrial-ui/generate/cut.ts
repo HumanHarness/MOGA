@@ -134,4 +134,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(3, `/>`);
 });
 ind(0, `);`);
-write('cut-button.tsx', L);
+write('cut-button.tsx', L, 3);

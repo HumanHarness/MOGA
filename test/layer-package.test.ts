@@ -35,6 +35,7 @@ test('pack, publish, try in isolation, import and open a timed graph', async () 
   const ctx = project(graph + '<Rect id="private" w={20} h={20}/>');
   const pkg = await run(ctx, 'pack_layer', spec);
   assert.deepEqual([pkg.start, pkg.duration, pkg.fps], [1, 4, 24]);
+  // the layer keeps its own placement, so the component is the whole package (core/tsx-join.ts)
   assert.deepEqual(pkg.files, ['badge.tsx']);
   const published = await run(ctx, 'hub_publish', spec);
   assert.equal(published.hash, pkg.hash);
@@ -48,13 +49,13 @@ test('pack, publish, try in isolation, import and open a timed graph', async () 
   const file = path.join(user.project.dir, rel);
   assert.ok(!fs.existsSync(file));
   await run(user, 'hub_import', { name: spec.name });
-  const text = fs.readFileSync(file, 'utf8');
-  assert.ok(Object.values(source.files).includes(text));
-  assert.doesNotMatch(text, /private/);
-  assert.match(text, /ref\("circle"\)/);
-  assert.match(text, /198/);
+  const top = fs.readFileSync(file, 'utf8');
+  assert.ok(Object.values(source.files).includes(top));
+  assert.doesNotMatch(top, /private/);
+  assert.match(top, /ref\("circle"\)/);
+  assert.match(top, /198/);
   const opened = await run(user, 'open_pack', { data: fs.readFileSync(pkg.file).toString('base64') });
-  assert.equal(fs.readFileSync(path.join(opened.dir, rel), 'utf8'), text);
+  assert.equal(fs.readFileSync(path.join(opened.dir, rel), 'utf8'), top);
   assert.match(fs.readFileSync(path.join(opened.dir, 'compositions/badge.tsx'), 'utf8'), /duration=\{4\} fps=\{24\}/);
 });
 test('a linked layer brings only the reviewed dependencies, including component files', async () => {
@@ -71,7 +72,10 @@ test('a linked layer brings only the reviewed dependencies, including component 
   await assert.rejects(run(ctx, 'pack_layer', spec), /layer_dependencies/);
   const args = { ...spec, expected: plan.revision };
   const pkg = await run(ctx, 'pack_layer', args);
-  assert.equal(pkg.files.length, 2);
+  assert.deepEqual(
+    pkg.files.filter((f: string) => !f.startsWith('badge')),
+    ['deps/components/card.tsx'],
+  );
   await run(ctx, 'open_pack', { data: fs.readFileSync(pkg.file).toString('base64') });
   fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('70', '71'));
   await assert.rejects(run(ctx, 'hub_publish', args), /changed/);

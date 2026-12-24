@@ -29,7 +29,7 @@ export const WINDOW = 'window';
 const dir = () => path.join(home(), 'memory');
 const own = () => path.join(dir(), `${process.pid}.json`);
 
-const alive = (pid: number) => {
+export const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -58,6 +58,18 @@ function withdraw(file: string) {
   } catch {
     // Keep counting it conservatively. Exit retries, then another process can reclaim it.
   }
+}
+
+/** Says in the files that `mib` is held, for the processes that know no broker; answers how to take it back. Unlike
+ * claimMiB it asks nobody: the broker has lent it. */
+export function claimLent(mib: number): () => void {
+  let file: string;
+  try {
+    file = publish(mib);
+  } catch {
+    return () => {};
+  }
+  return () => withdraw(file);
 }
 
 /** How often one admission reads the account again because it moved while it was read. Another process borrowing or
@@ -194,6 +206,20 @@ export function grantedMiB(): number | undefined {
   }
 }
 
+/** What each process that lives holds by its file, in MiB, by pid, as a pool counts it (countedMiB); undefined while they
+ * move it faster than it can be read. For the broker (ops/broker/process.ts). */
+export function heldByPid(): Map<number, number> | undefined {
+  let all: Holding[];
+  try {
+    all = settled();
+  } catch {
+    if (fs.existsSync(dir())) return;
+    all = [];
+  }
+  const pids = new Set(all.map((h) => h.pid));
+  return new Map([...pids].map((pid) => [pid, countedMiB(all.filter((h) => h.pid === pid))]));
+}
+
 /** What `holdings` take from this process's pool, in MiB: what each holds less what it holds for later (it gives that
  * back when asked: a pool past it shrinks that process's budget, engine/src/memory/device.rs), and of the Studio's
  * window only what it holds past the UI_GIB every pool keeps for it already. */
@@ -298,7 +324,9 @@ const needs = new Set<Need>();
 /** Whose try runs now (tryFor). */
 let trying: Need | undefined;
 let wants = 0;
-const wantFile = () => path.join(dir(), `${process.pid}.want`);
+// a thread waits by itself (ops/broker/process.ts)
+const thread = process.getBuiltinModule?.('node:worker_threads').threadId;
+const wantFile = () => path.join(dir(), `${process.pid}${thread ? `.${thread}` : ''}.want`);
 function writeWants(): void {
   try {
     if (!wants) return void fs.rmSync(wantFile(), { force: true });
@@ -348,7 +376,7 @@ export function aheadMiB(rank: number, pool: number): number {
 function othersNeeds(): Need[] {
   try {
     return fs.readdirSync(dir()).flatMap((name) => {
-      const pid = Number(/^(\d+)\.want$/.exec(name)?.[1]);
+      const pid = Number(/^(\d+)(?:\.\d+)?\.want$/.exec(name)?.[1]);
       if (!pid || pid === process.pid) return [];
       try {
         return JSON.parse(fs.readFileSync(path.join(dir(), name), 'utf8')) as Need[];
@@ -383,7 +411,7 @@ export function memoryWanted(): boolean {
     return false;
   }
   return names.some((name) => {
-    const pid = Number(/^(\d+)\.want$/.exec(name)?.[1]);
+    const pid = Number(/^(\d+)(?:\.\d+)?\.want$/.exec(name)?.[1]);
     if (!pid || pid === process.pid) return false;
     if (alive(pid)) return true;
     withdraw(path.join(dir(), name));
@@ -406,8 +434,11 @@ function reservation(mib: number, file?: string) {
 
 const mine = { mib: 0, cores: 0, what: 'node' };
 let written = '';
+/** Told each time what this process holds has changed (ops/memory-pool.ts tells the broker). */
+export const holding = { changed: () => {} };
 let exiting = false;
 function say(): void {
+  holding.changed();
   const mib = mine.mib + reserved;
   const covered = [...active].map((f) => path.basename(f));
   const text = mib > 0 || mine.cores > 0 ? JSON.stringify({ ...mine, mib, covered, cores: mine.cores || undefined }) : '';

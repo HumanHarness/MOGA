@@ -6,5 +6,5 @@ import { check } from '../tlc.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 check(here, 'DisplayTarget', { DisplayTarget: 'pass', Unguarded: 'Safe violated' }, [
-  { module: 'Refresh', expect: { Refresh: 'pass', RefreshEach: 'pass', AtItsStart: 'Even violated' } },
+  { module: 'Refresh', expect: { Refresh: 'pass', RefreshEach: 'pass', AtItsStart: 'Even violated', WhenReady: 'Even violated' } },
 ]);

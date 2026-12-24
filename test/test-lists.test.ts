@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { FAST_GROUPS, fastGroup, LISTS, testArgs, testFiles, type List } from '../scripts/tests.ts';
+import { listed, part } from '../scripts/studio-ui.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const lists = Object.keys(LISTS) as List[];
@@ -44,6 +45,24 @@ test('CI starts every fast group, and format, lint and types run in exactly one'
   // the required check waits for the whole matrix
   assert.deepEqual(jobs.check!.needs, ['changes', 'fast']);
   assert.ok(jobs.check!.steps.some((s) => s.run === 'test "${{ needs.fast.result }}" = success'));
+});
+
+test("every interface test of the Studio is on one list: CI's, or the ones run by hand", () => {
+  const ci = listed('studio/test/ci.txt');
+  const byHand = listed('studio/test/by-hand.txt');
+  for (const l of [ci, byHand]) assert.deepEqual(l, [...l].sort(), 'sorted');
+  const files = fs.readdirSync(path.join(REPO, 'studio/test')).filter((f) => f.endsWith('.test.tsx'));
+  assert.deepEqual([...ci, ...byHand].sort(), files.map((f) => `studio/test/${f}`).sort());
+  // CI's runners take the whole list between them
+  assert.deepEqual(['1/3', '2/3', '3/3'].flatMap((k) => part(ci, k)).sort(), ci);
+  const { jobs } = parseYaml(fs.readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8')) as {
+    jobs: { 'studio-ui': { strategy: { matrix: { part: string[] } } } };
+  };
+  const parts = jobs['studio-ui'].strategy.matrix.part;
+  assert.deepEqual(
+    parts,
+    parts.map((_, i) => `${i + 1}/${parts.length}`),
+  );
 });
 
 test('every test file is in exactly one list', () => {

@@ -2,6 +2,7 @@
 // took down gives MOGA's reason, as the Hub answers them; the link is read in the window that opened the dialog.
 // nsh test --target web test/public-share.test.tsx
 import { expect, open, test } from 'nsh/test';
+import { picture } from './pictures';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
@@ -11,7 +12,7 @@ test('a link paused by its organization says the policy pauses it', async () => 
   await app.waitFor('id:public-share-state');
   expect(app.texts()).toContain('editor/cloud_share_info/{"id":"pj_policy"}');
   expect(app.texts()).toContain('Paused: your organization does not allow you to share publicly.');
-  await app.screenshot(out('public-share-paused-policy'));
+  await picture(app, out('public-share-paused-policy'));
 });
 
 test('a link MOGA took down gives MOGA’s reason', async () => {
@@ -19,5 +20,5 @@ test('a link MOGA took down gives MOGA’s reason', async () => {
   await app.keyboard.press('f6');
   await app.waitFor('id:public-share-state');
   expect(app.texts()).toContain('Taken down by MOGA: a copyright claim');
-  await app.screenshot(out('public-share-taken-down'));
+  await picture(app, out('public-share-taken-down'));
 });

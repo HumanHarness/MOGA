@@ -86,4 +86,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(3, `</Repeat>`);
 });
 ind(0, `);`);
-write('big-word.tsx', L);
+write('big-word.tsx', L, 3);

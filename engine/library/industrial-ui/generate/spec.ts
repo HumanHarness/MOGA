@@ -123,4 +123,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   cell(3, 'cn', 'cn', r, j, `font="Noto Sans SC" weight={800} color={ink}`, '32 * zoom', 1.448, false);
 });
 ind(0, `);`);
-write('spec-table.tsx', L);
+write('spec-table.tsx', L, 2.5);

@@ -6,6 +6,12 @@ import { EffectAdd } from './effect-add';
 import { LayerEffectAdd } from './layer-effect-add';
 import { EffectDropRow } from './effect-drop-cue';
 // Navigation and property disclosure are independent. Every editor reads the same file and draft.
+import { aloneElement, aloneId } from './alone';
+import { AloneHeader } from './alone-header';
+import { compositionIcon } from './labels';
+import { groupKey, opened, remember, reveal, toggle } from './tsx-opened';
+import { openLayer, sourceComposition } from './open-layer';
+import { secondPress } from './double-press';
 import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
 import { onFrame, previewTime } from './time-source';
@@ -22,7 +28,7 @@ import { cleanup, type ScrollRef, type ViewRef, computed, List, Scroll, signal, 
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
-import { perScope, scoped, scopedComputed } from '../scope';
+import { perScope, scopedComputed } from '../scope';
 import { Button, IconButton, RowSwitch } from '../ui/button';
 import { PropertyRow, TsxKeyButton } from './param-rows';
 import { Branch, NODE_HEIGHT } from './preview-branch';
@@ -53,33 +59,11 @@ import { engineValueAt } from './tsx-engine-values';
 import { ScaleRow, scaleRowFits } from './scale-row';
 import { SCALE_ATTRS } from '../../core/scale-lock.ts';
 
-const files = scoped<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
-const empty = new Set<string>();
-const path = () => tsxOpen()?.path ?? '';
-const opened = scopedComputed(() => files().get(path()) ?? empty);
 const inspected = scopedComputed(() => {
   const layer = pickedLayer(tsxPick()),
     node = pickedNode(tsxPick());
   return layer && node ? new Set(opened()).add(layer + '/' + node) : opened();
 });
-const remember = (next: Set<string>) => files.set(new Map(files()).set(path(), next));
-const groupKey = (layer: string) => 'properties:' + layer;
-function toggle(key: string) {
-  const next = new Set(opened());
-  if (!next.delete(key)) next.add(key);
-  remember(next);
-}
-export function revealAttribute(layer: string) {
-  remember(new Set([...opened(), groupKey(layer)]));
-}
-export function reveal(layer: string, node?: string, properties = false) {
-  const next = new Set(opened());
-  next.add(layer);
-  if (node) next.add(layer + '/' + node);
-  else if (properties) next.add(groupKey(layer));
-  remember(next);
-}
-
 const counts = scopedComputed(() => keyCounts(params()));
 const count = (id: string) => counts().get(id) ?? 0;
 const only = (id: string) => count(id) > 0 && opened().has('@keys/' + id);
@@ -327,6 +311,9 @@ function elements() {
   const tree = tsxOpen()?.tree;
   const direct = tree?.root[0]?.children ?? [];
   const inputs = new Set(sections()?.independent.map((it) => it.element));
+  // one element looked at alone: it and what it holds
+  const own = aloneElement();
+  if (aloneId()) return own ? [...new Set([own, ...layersOf([own])])] : [];
   return [...new Set([...direct, ...layersOf(direct)])].filter((el) => el.tag !== 'Null' || !inputs.has(el.id));
 }
 
@@ -349,9 +336,10 @@ function TsxRows() {
   });
   const all = computed(elements);
   const globalOpen = () =>
-    opened().has('@layout/global') ||
-    (!opened().has('@layout/closed') && !!sections()?.groups.get('')?.length) ||
-    (!opened().has('@layout/closed') && sections()?.consoleLayer === '');
+    !aloneId() &&
+    (opened().has('@layout/global') ||
+      (!opened().has('@layout/closed') && !!sections()?.groups.get('')?.length) ||
+      (!opened().has('@layout/closed') && sections()?.consoleLayer === ''));
   const toggleGlobal = () => {
     const next = new Set(opened());
     if (globalOpen()) {
@@ -374,7 +362,7 @@ function TsxRows() {
       return 'why' in time ? undefined : time;
     },
     tsxFormat,
-    tsxShown,
+    () => tsxShown() && !aloneId(),
   );
   const outside = computed(() => {
     const id = pickedLayer(tsxPick());
@@ -397,7 +385,7 @@ function TsxRows() {
         <If when={tsxPick().kind === 'layers'}>
           <LayersHeader reveal={reveal} />
         </If>
-        <If when={tsxOpen()}>
+        <If when={tsxOpen() && !aloneId()}>
           <RangeHeader
             action={
               <IconButton
@@ -419,6 +407,7 @@ function TsxRows() {
             }}
           />
         </If>
+        <AloneHeader />
         <Scroll
           ref={(r) => (state.view = r)}
           onScroll={(e) => (state.offset = e.offset.y)}
@@ -483,6 +472,7 @@ function LayerRow(props: { layer: TsxEl }) {
           (x) => x.stops?.length && (x.owner === props.layer.id || (x.name.split('/').length === 2 && x.name.startsWith(props.layer.id + '/'))),
         )
       : opened().has(groupKey(props.layer.id));
+  const source = computed(() => sourceComposition(props.layer.id));
   // a clip's sound effects are its rows as a layer's nodes are (sound-menu.ts)
   const sound = () => props.layer.tag === 'Audio' || props.layer.tag === 'Video';
   const nodes = () =>
@@ -502,7 +492,7 @@ function LayerRow(props: { layer: TsxEl }) {
     <EffectDropRow layer={props.layer} show={reveal}>
       <RightMenu items={menu}>
         <Row
-          icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
+          icon={props.layer.tag === 'Layer' ? 'layers' : source() ? compositionIcon(source()) : nodeIcon(props.layer)}
           tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
           keys={count(props.layer.id)}
           only={keys()}
@@ -555,6 +545,9 @@ function LayerRow(props: { layer: TsxEl }) {
               const was = p.kind === 'layers' ? p.layers : pickedLayer(p) ? [pickedLayer(p)!] : [];
               return pickTsx(layersPick(nextSel(was, props.layer.id, how)));
             }
+            // the system's own count too: the first press may open a long layer, which holds up the second's arrival
+            if ((e?.clickCount ?? 1) > 0 && (secondPress(`tsx-layer:${tsxOpen()?.path}/${props.layer.id}`) || (e?.clickCount ?? 0) >= 2))
+              return openLayer('', props.layer.id);
             locate(props.layer.id);
             if (nodes().length) reveal(props.layer.id);
             if ((sections()?.groups.get(props.layer.id)?.length || sections()?.consoleLayer === props.layer.id) && !opened().has(groupKey(props.layer.id)))
@@ -772,7 +765,7 @@ export function ValueRow(props: RowProps & { graph?: boolean; nested?: boolean }
           <View class="pt-(--space-1) pr-(--space-2)">
             <BakePanel
               testID={id() + '-bake-panel'}
-              target={{ kind: 'property', path: path(), element: element(), attr: props.name }}
+              target={{ kind: 'property', path: tsxOpen()?.path ?? '', element: element(), attr: props.name }}
               onDone={() => baking.set(false)}
             />
           </View>

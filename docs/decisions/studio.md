@@ -81,7 +81,7 @@ _Accepted 2026-12-05._
 
 There is one pick (what is selected), and every place that shows elements shows it and changes it the same way:
 
-- **Pick within the open composition.** The preview, element list and selection toolbar offer the direct elements of this composition. An inline or named composition is one target. Its row's open button and a double click enter it. A click selects one element, Shift selects the range from the last click in list order and Ctrl or Command toggles one. The preview retains its optional additive mode and the nearby cards toggle membership.
+- **Pick within the open composition.** The preview, element list and selection toolbar offer the direct elements of this composition. An inline or named composition is one target. Its row's open button and a double click enter it (in TSX, [as it is placed](#only-compositions-open)). A click selects one element, Shift selects the range from the last click in list order and Ctrl or Command toggles one. The preview retains its optional additive mode and the nearby cards toggle membership.
 - **A press on nothing clears.** A press on empty space in the frame lets everything go, as Esc and the toolbar's ✕ do. A tap on the empty space around the frame is play/pause and leaves the pick alone ([moving time](#no-timeline), #462). Where elements overlap or sit in groups, a click, a double click, Ctrl/⌘ and the right-click menu's 选择图层 pick as After Effects and Figma do ([feedback](feedback.md#picking-on-the-frame)); a double click on an element holding nothing under the pointer opens it. A double click is two presses within 500 ms of each other, counted from press to press as the systems count one, and near each other (8 pt with a mouse, 32 pt with a finger, whose tap may also drift 12 pt before it is a marquee); a touch screen reports every tap as one click, so the library and the element list count their presses the same way, and a double tap on a library item opens it in its tab as the open button does (`studio/features/double-press.ts`).
 - **In sync both ways.** The element list lights every picked element, however it was picked (a click, a box, a card), and the frame outlines every element picked from the list or a card.
 - **One row of element cards, picked first.** Under the path the toolbar shows one row of cards that scrolls sideways: every picked element first, then the elements drawn nearest the pick and not in it. Each card is the same height and as wide as its element's shape (a small element is fitted, a very wide or tall one is cut to fit), with a still of the element at the note's start (its icon when it is drawn only later in the stretch), its name and what it holds (its words, a video's length, an image's size). A picked card has the selected tone behind it and a card that could join has the surface tone; nothing else marks the difference. A press adds or takes out the element and the card stays where it is, so the next press lands where the finger already is; a pick changed anywhere else, or the note's start or end moved, asks for the row again, keeping the picked cards first. The last picked element's card does not take it out, since that would close the toolbar with its words. The path no longer names the picked elements: the cards do, so it shows only where they are (the group, the composition) or a frame or a stretch. Cards carry no tooltip, so Esc still closes the toolbar after a hover. _Changed 2026-12-07, replacing "已选 over 附近: a chip moves between them" (two rows of text chips): a name alone did not say which element on the frame it was, and a chip jumping between rows moved under the finger._
@@ -425,17 +425,36 @@ measured on the Mac's GPU; other components that draw many of themselves (texts,
 ## 20. Previewing a source and editing an element
 
 <a id="only-compositions-open"></a>
-_Revised 2026-12-16._
+_Revised 2026-12-24._
 
 A media tab previews the source. Its list of direct uses (`source_uses`) leads to a particular element or node in
 its composition. Two uses of the same file can have different keyframes. This list follows literal sources in TSX,
 not expressions, and skips files that cannot be read.
 
-The default is to adjust values in the composition ([21](#adjust-in-composition)). Double pressing a nested
-composition still opens it. Double pressing another element in the list isolates it, as does **单独查看** on its expanded row. Its tab plays the
+The default is to adjust values in the composition ([21](#adjust-in-composition)). In a JSON composition, double
+pressing a nested composition opens it. Double pressing any other element in the list isolates it, as does **单独查看** on its expanded row. Its tab plays the
 same element on its parent's clock, with a flat list of values and just one set of property chips above the
 play bar. The count filters the list to animated values. This view owns no document or keyframes. The TSX node
 tree edits values in place. To reuse an animation, nest the composition that owns it.
+
+In a composition written in TSX (2026-12-24) the element's tab is the same file's, naming the element it shows
+(`studio/features/alone.ts`), so its tree, edits, history, clock and comments are the composition's. The stage draws
+only that element, over its own stretch, and plays only what it holds; the tab column lists it and what it holds. What
+only acts on a picture (a grade, an adjustment, an effect, a camera, a null) keeps the whole picture. A line over the
+tab's values says which of the two it is and over what stretch (仅此元素 · 0–3 s, 整个合成 · 1–4 s:
+`alone-header.tsx`). A sound has no picture, so its waveform is drawn in the frame's place with the playhead over it
+(`alone-sound.tsx`). Which rows are open is kept per tab, so what an element's tab opens leaves the composition's
+rows as they were.
+
+A nested composition opens the same way: a double press shows it **as it is placed here**, and its values are this
+placement's. The composition it places is another thing, edited for every use, so it opens by its own name:
+**打开源合成**, in the element's tab and in its menu (`open-layer.ts`). An edit of a placement never writes the file it
+places, nor the sound, video, page or component file an element shows (`test/placed-edits-monkey.test.ts`).
+
+An element deleted while its
+tab is open leaves the composition in that tab, and undoing the delete brings it back alone. What the stage shows is
+asked of its session, and an edit starts a new one, so the new session takes over what the last was asked
+(`formal/look-alone`).
 
 ## 21. An element's values and keyframes are tuned in its composition (调整)
 
@@ -488,7 +507,7 @@ either way. Its panel id comes off `RETIRED`, so a layout saved before #382 that
   top; a row opens to its keyframed values with their keyframes. Rows are not packed together; a composition with too
   many rows is split with 预合成 (`nest_elements`).
 - **Nesting goes both ways.** A composition element in a track composition is a shot of its own; a track composition
-  nested in a shot is one element, one row. A double press opens it ([20](#only-compositions-open)).
+  nested in a shot is one element, one row. A double press shows it as it is placed, 打开源合成 opens it ([20](#only-compositions-open)).
 
 **Times are always absolute.** Every element keeps its own `start` and `end` (and `track` in a track composition);
 nothing in the document says "after the one before". An agent reads and writes one kind of time whatever the

@@ -15,7 +15,7 @@ import { memoryRoom, project, settle, virtualClock } from './live-room.ts';
 
 virtualClock();
 
-const files = { 'moga.json': { name: 'Sources', format: '2.0' } };
+const files = { 'moga.json': { name: 'Sources', format: '3.0' } };
 const style = 'styles/field/STYLE.md';
 const badge = 'components/my-card/badge.png';
 const icon = 'pages/box/图片/徽章.png';
