@@ -79,17 +79,17 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
   const words = () => Array.from({ length: 1 + Math.floor(random() * 3) }, () => pick(WORDS)).join(pick([' ', '', '，']));
   for (let step = 0; step < steps; step++) {
     const r = random();
-    if (r < 0.18 || !docs.length) {
+    if (r < 0.14 || !docs.length) {
       docs = [...docs, { key: `k${Math.floor(random() * 30)}`, fields: [words(), ...(random() < 0.3 ? [words()] : [])] }];
       done.add('add');
-    } else if (r < 0.3) {
+    } else if (r < 0.24) {
       const i = Math.floor(random() * docs.length);
       docs = docs.map((d, k) => (k === i ? { ...d, fields: [words()] } : d));
       done.add('edit');
-    } else if (r < 0.38) {
+    } else if (r < 0.31) {
       docs = docs.filter((_, k) => k !== Math.floor(random() * docs.length));
       done.add('remove');
-    } else if (r < 0.48) {
+    } else if (r < 0.4) {
       const name = `f${Math.floor(random() * 5)}`;
       const had = sources.some((x) => x.source === name);
       // a file taken in, or written again (another stamp), or gone
@@ -100,7 +100,7 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
         sources = [...sources.filter((x) => x.source !== name), source(name)];
         done.add(had ? 'source changed' : 'source added');
       }
-    } else if (r < 0.55 && docs.length > 2) {
+    } else if (r < 0.46 && docs.length > 2) {
       // the storage fills up partway through a tab's write: that search fails, its write is rolled back, and every
       // later search, in any tab, still finds what a new index finds
       const i = Math.floor(random() * tabs.length);
@@ -114,7 +114,7 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
       full.left = Infinity;
       trace.push(`${'abc'[i]} storage full after ${docs.length} docs${failed ? '' : ' (wrote nothing new)'}`);
       if (failed) done.add('full');
-    } else if (r < 0.6) {
+    } else if (r < 0.5) {
       // what is searched among is a copy of the docs, reordered
       docs = [...docs].sort(() => random() - 0.5);
       done.add('reorder');
@@ -137,7 +137,7 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
       done.add(away[i] ? 'memory' : `tab ${'abc'[i]}`);
     }
   }
-  assert.ok(checks > steps / 4, `${checks} searches`);
+  assert.ok(checks > steps / 3, `${checks} searches`);
   for (const d of ['add', 'edit', 'remove', 'reorder', 'full', 'memory', 'tab a', 'tab b', 'tab c', 'source added', 'source changed', 'source gone'])
     assert.ok(done.has(d), `never ${d}`);
 });
