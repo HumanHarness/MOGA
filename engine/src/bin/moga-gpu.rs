@@ -551,6 +551,7 @@ fn run() -> Result<(), String> {
     };
     let mut painter = Painter::new(device_fonts && !no_device_fonts);
     painter.working = working;
+    painter.view = view.map(std::sync::Arc::new);
     let backend = match &media_backend {
         Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
         None => moga_gpu::media::native(),
@@ -639,7 +640,6 @@ fn run() -> Result<(), String> {
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
     gpu.output = colour;
-    gpu.set_view(view.as_ref());
     painter.draws_with(&gpu);
     // how many <Html> frames were read from disk, drawn, kept and not kept, said when the run ends
     let page_counts: Option<std::rc::Rc<std::cell::Cell<moga_gpu::outside::cache::Counts>>> =
@@ -1040,7 +1040,7 @@ impl Export {
             s.keyframe = k;
         }
         s.colour = gpu.output;
-        s.encoded = gpu.delivers_codes();
+        s.encoded = painter.view.is_some();
         s.working = painter.working;
         s.ten_bit = self.ten_bit;
         s.prioritize_speed = self.prioritize_speed;

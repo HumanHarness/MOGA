@@ -195,8 +195,18 @@ struct Source {
     /// absent or null on the built-in path
     #[serde(default)]
     working: Option<[[f64; 3]; 3]>,
+    /// this computer's monitor view, the display and view of the project's colour configuration the preview draws
+    /// through (ops/colour-views.ts previewView); absent or null for MOGA's own output
+    #[serde(default, rename = "monitorView")]
+    monitor_view: Option<DisplayView>,
     skipped: Option<String>,
     error: Option<String>,
+}
+
+#[derive(serde::Deserialize, Clone)]
+struct DisplayView {
+    display: String,
+    view: String,
 }
 
 /// A source compiled, with the faces it may use and the folder its clips are opened from: what the loader thread
@@ -212,6 +222,7 @@ struct Compiled {
     /// what is done to their mix as a whole (docs/decisions/media.md#loudness)
     master: moga_gpu::sounds::Master,
     working: moga_gpu::colour::Working,
+    view: Option<DisplayView>,
 }
 
 /// A source drawn: the engine's session holding it, with its faces and clips.
@@ -253,6 +264,17 @@ impl Compiled {
         }
         moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
         session.painter.working = self.working;
+        if let Some(v) = &self.view {
+            // found in the config the project's moga.json names (the session's media reads it); a view it lacks draws
+            // MOGA's own output, and the Studio's view chip says the view is lost
+            let ask = Request::View {
+                display: Some(v.display.clone()),
+                view: Some(v.view.clone()),
+            };
+            if let Err(e) = session.answer(ask, None) {
+                log::warn!("display view {} / {}: {e}", v.display, v.view);
+            }
+        }
         let rate = RateIn {
             num: self.comp.rate.num,
             den: self.comp.rate.den,
@@ -738,6 +760,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             sounds,
             master,
             working,
+            view: got.monitor_view,
         },
         base,
     ))
@@ -1021,7 +1044,10 @@ pub struct Stage {
     disk: Arc<DiskSlot>,
     /// the composition as the cache last took it ([`Stage::edited`]): an edit compares the next with it
     print: Option<Fingerprint>,
-    /// the project's files as the keys of the frames kept take them (`Fetched::Stamp`)
+    /// the project's files as the server stamps them (`Fetched::Stamp`)
+    files: String,
+    /// what the keys of the frames kept take besides what is drawn: `files`, and the display view the frames leave
+    /// through ([`Stage::restamp`])
     stamp: String,
     /// the Studio's viewpoint (`viewpoint`) and its number, set in every composition drawn; none: its cameras film
     seen: Option<Seen>,
@@ -1079,6 +1105,31 @@ impl Stage {
             disk: shared_disk(),
             ..Self::default()
         }
+    }
+
+    /// Says again what frames are kept under: the project's files, and the display view of the session shown, by its
+    /// program. Frames are kept as they left through the view, so those kept through another are let go.
+    fn restamp(&mut self) {
+        let view = self
+            .shown
+            .as_ref()
+            .and_then(|s| s.session.painter.view.as_ref());
+        let stamp = match view {
+            Some(v) => format!("{} view {:016x}", self.files, v.key()),
+            None => self.files.clone(),
+        };
+        if stamp == self.stamp {
+            return;
+        }
+        if let Some(cache) = &mut open(&self.shelf).frames {
+            cache.clear();
+            if !self.origin.is_empty() {
+                self.disk
+                    .attach(cache, || baked_store(&self.origin), &stamp);
+            }
+        }
+        self.stamp = stamp;
+        self.paused_read = PausedRead::default();
     }
 
     fn release_frames(&mut self) {
@@ -1223,16 +1274,8 @@ impl Stage {
                     self.strip = None;
                 }
                 Fetched::Stamp(stamp) => {
-                    if stamp != self.stamp {
-                        if let Some(cache) = &mut open(&self.shelf).frames {
-                            cache.clear();
-                            if !self.origin.is_empty() {
-                                self.disk.attach(cache, || baked_store(&self.origin), &stamp);
-                            }
-                        }
-                        self.stamp = stamp;
-                        self.paused_read = PausedRead::default();
-                    }
+                    self.files = stamp;
+                    self.restamp();
                 }
                 Fetched::Compiled(hash, mut compiled) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
@@ -1274,6 +1317,7 @@ impl Stage {
                                 self.heavy_of = id;
                             }
                             self.shown = Some(loaded);
+                            self.restamp();
                             self.ahead.opened = None;
                             if let Some(pages) = &mut self.pages {
                                 pages.reset();
@@ -1703,7 +1747,7 @@ impl GpuRenderer for Stage {
                         strip,
                         seq,
                         drawn: self.drawn,
-                        stamp: self.stamp.clone(),
+                        stamp: self.files.clone(),
                         url: url.to_owned(),
                         tuned,
                     });
@@ -2643,6 +2687,116 @@ mod tests {
         stage.take_loaded(&mut vec![]);
         assert_eq!(stage.origin, "current");
         assert_eq!(stage.loading_strip, Some(17));
+    }
+
+    /// Seeded choices of the monitor view, with loads answered late, out of order and after a file changed: the last
+    /// choice is drawn, frames are kept under one stamp for each view and state of the files, and a load is asked
+    /// with the server's stamp, which the loader compares. formal/monitor-view.
+    #[test]
+    fn frames_are_kept_apart_by_the_display_view() {
+        let config = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../engine/fixture/ocio/mini-v1/config.ocio");
+        let dir = std::env::temp_dir().join(format!("moga-stage-view-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(&config, dir.join("config.ocio")).unwrap();
+        let luts = dir.join("luts");
+        std::fs::create_dir_all(&luts).unwrap();
+        for f in std::fs::read_dir(config.with_file_name("luts")).unwrap() {
+            let f = f.unwrap();
+            std::fs::copy(f.path(), luts.join(f.file_name())).unwrap();
+        }
+        std::fs::write(
+            dir.join("moga.json"),
+            r#"{"colour":{"config":"config.ocio","working":"ACEScg"}}"#,
+        )
+        .unwrap();
+        let compiled = |view: Option<&str>| {
+            let source = json!({
+                "entry": "main.tsx",
+                "files": { "main.tsx": "export default <Composition id=\"a\" width={16} height={16} fps={30} duration={1}/>;" },
+                "dir": dir,
+                "monitorView": view.map(|v| json!({ "display": "sRGB", "view": v })),
+            });
+            Box::new(compile(&source.to_string()).unwrap().0)
+        };
+        let views = [None, Some("Film"), Some("Raw")];
+        for seed in 1..=24u64 {
+            let mut state = seed;
+            let mut pick = |n: usize| {
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                (state >> 33) as usize % n
+            };
+            let mut stage = Stage::default();
+            let (asks, asked) = channel();
+            let (answer, answers) = channel();
+            stage.loader = Some(Loader { asks, answers });
+            // the view each load was answered with, the newest load, and each view's stamp under each files' stamp
+            let (mut owed, mut newest) = (vec![], 0u64);
+            let mut stamps: HashMap<(usize, usize), String> = HashMap::new();
+            let (mut chosen, mut files) = (0, 0);
+            for step in 0..40 {
+                // the last steps choose nothing more and answer what is owed
+                match if step < 32 { pick(4) } else { 3 } {
+                    0 | 1 => {
+                        (chosen, newest) = (pick(views.len()), newest + 1);
+                        stage.set_prop("load", Some(&json!(format!("{newest} film"))));
+                        let Ask::Load { seq, stamp, .. } = asked.try_recv().unwrap() else {
+                            panic!()
+                        };
+                        assert_eq!(stamp, stage.files, "seed {seed}: the loader's own stamp");
+                        owed.push((seq, chosen));
+                    }
+                    2 => files = pick(2),
+                    _ if owed.is_empty() => {}
+                    // any answer owed, the newest last of all
+                    _ => {
+                        let (seq, view) = owed.remove(if step < 32 { pick(owed.len()) } else { 0 });
+                        let (hash, stamp) = (seq * 8 + view as u64 + 1, format!("files {files}"));
+                        answer.send((seq, Fetched::Stamp(stamp))).unwrap();
+                        answer
+                            .send((seq, Fetched::Compiled(hash, compiled(views[view]))))
+                            .unwrap();
+                        stage.take_loaded(&mut vec![]);
+                        if seq != newest {
+                            continue;
+                        }
+                        let drawn = stage.shown.as_ref().unwrap().session.painter.view.is_some();
+                        assert_eq!(drawn, views[view].is_some(), "seed {seed}");
+                        // the same view and files find their frames again, others find none of them
+                        let kept = stamps
+                            .entry((files, view))
+                            .or_insert_with(|| stage.stamp.clone());
+                        assert_eq!(*kept, stage.stamp, "seed {seed}");
+                    }
+                }
+            }
+            while let Some((seq, view)) = (!owed.is_empty()).then(|| owed.remove(0)) {
+                answer
+                    .send((
+                        seq,
+                        Fetched::Compiled(seq * 8 + view as u64 + 1, compiled(views[view])),
+                    ))
+                    .unwrap();
+                stage.take_loaded(&mut vec![]);
+            }
+            let apart: std::collections::HashSet<_> = stamps.values().collect();
+            assert_eq!(
+                apart.len(),
+                stamps.len(),
+                "seed {seed}: one stamp for two views"
+            );
+            if newest > 0 {
+                let drawn = stage.shown.as_ref().unwrap().session.painter.view.is_some();
+                assert_eq!(
+                    drawn,
+                    views[chosen].is_some(),
+                    "seed {seed}: the last choice"
+                );
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

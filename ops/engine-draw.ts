@@ -273,9 +273,6 @@ export class EngineRenderer extends Renderer {
       return Effect.fail(new RenderError({ message: (e as Error).message }));
     }
     const drawn = { ...o, lang };
-    // the kept engine draws MOGA's own output; a display and view is drawn by a run of its own until the engine
-    // protocol carries the config (docs/decisions/colour.md#views)
-    if (o.view) return attempt((signal) => engineStills(dir, rel, frames, drawn, signal));
     return sessionStills(dir, rel, frames, drawn).pipe(
       Effect.mapError((e) => new RenderError({ message: e.message })),
       Effect.flatMap((files) => (files ? Effect.succeed(files) : attempt((signal) => engineStills(dir, rel, frames, drawn, signal)))),
