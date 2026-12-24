@@ -1,53 +1,38 @@
-import { dirFor } from './opfs-dir.ts';
+import { makeRoom, type FrameUse } from './site-frames.ts';
 
 const quota = (error: unknown) => (error as Error | null)?.name === 'QuotaExceededError';
+const FRAME = /^(project|home\/(?:\.moga\/)?projects\/[^/]+)\/out\/baked\/(engine|pages)\/[0-9a-f]{32}\.rgba\.z$/;
+/** Freed at once when storage is full, so a run of writes does not look through storage for each. */
+const ROOM = 64 * 2 ** 20;
 
-/** One project lock, one bounded scan, and one retry when the scan freed a file. Only the
- * renderer's flat frame files are disposable. A failed document write must still reach the mirror's retry queue. */
+/** Writes `rel` (`bytes` long); refused for want of room, frames of the site give theirs (site-frames.ts) and it is
+ * written once more. A frame that still has no room is dropped (false). Any other file still refused throws, and
+ * reaches the mirror's retry queue. */
 export async function writeWithFrameEviction(
   root: FileSystemDirectoryHandle,
-  folder: string | null,
   rel: string,
+  bytes: number,
   write: () => Promise<void>,
-  busy: (path: string) => boolean,
-  discard: (path: string) => void,
+  use: FrameUse,
 ): Promise<boolean> {
-  let refused: unknown;
+  const frame = FRAME.test(rel);
   try {
     await write();
     return true;
   } catch (error) {
-    if (!folder || !quota(error)) throw error;
-    refused = error;
-  }
-  const prefix = folder + '/out/baked/';
-  let scanned = 0,
-    removed = 0;
-  for (const kind of ['pages', 'engine']) {
-    const path = prefix + kind + '/';
+    if (!quota(error)) throw error;
+    // the file being written is not one to remove for it
+    const freed = await makeRoom(root, Math.max(ROOM, bytes), { ...use, busy: (p) => p === rel || use.busy(p) }, !frame);
     try {
-      const { dir } = await dirFor(root, path + '-', false);
-      for await (const [name, file] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
-        if (++scanned > 64 || removed === 8) break;
-        const candidate = path + name;
-        if (file.kind !== 'file' || !/^[0-9a-f]{32}\.rgba\.z$/.test(name) || candidate === rel || busy(candidate)) continue;
-        await dir.removeEntry(name);
-        removed++;
-        if (!busy(candidate)) discard(candidate);
-      }
-    } catch {
-      // Missing, in use, or already evicted.
+      // Nothing freed: writing again would only be refused again.
+      if (!freed) throw error;
+      await write();
+      return true;
+    } catch (again) {
+      if (!quota(again) || !frame) throw again;
+      if (!use.busy(rel)) use.discard(rel);
+      return false;
     }
-  }
-  try {
-    // Nothing freed: writing again would only be refused again.
-    if (!removed) throw refused;
-    await write();
-    return true;
-  } catch (error) {
-    if (!quota(error) || !rel.startsWith(prefix) || !/^(engine|pages)\/[0-9a-f]{32}\.rgba\.z$/.test(rel.slice(prefix.length))) throw error;
-    if (!busy(rel)) discard(rel);
-    return false;
   }
 }
 

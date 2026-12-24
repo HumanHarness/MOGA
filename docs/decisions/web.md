@@ -103,6 +103,16 @@ engine's own CPU per frame on the 1,331-shape poster is about 5 ms in Chromium (
 Wasm threads are a candidate with an A/B (frame time on the poster and moga-promo against the single thread), with
 isolation's cost written next to it.
 
+A transcription is such work (_added 2026-12-23_; `web/src/speech-job.ts`). It ran in the engine worker on one thread; now
+up to four workers read its segments, each with the model loaded (about 1 GiB), within a heavy job's share of the cores
+and a quarter of the memory. On 4 cores, 507 s of speech took 103 s with one and 55 s with three, with as many words.
+
+**When the browser takes the graphics device away** (_added 2026-12-23_, #2205): its GPU process ended or the driver was
+reset. The engine says so once and draws nothing more. A stage page that had drawn starts again, and the Studio loads what
+it shows; one that never drew fails its load with the reason, so a composition that takes the device down does not start
+the page over for good. Chromium gives a page no device after a second loss within minutes: the preview then says so.
+`formal/stage-lost` checks this.
+
 ## 3. TSX in the browser: one Rust format crate, Wasm everywhere TypeScript runs
 
 <a id="tsx"></a>
@@ -322,6 +332,11 @@ Chrome and Safari on the Mac mini, and the whole path to the screen.
 Space: a 4K frame is 1.3–2.7 MB here, so a minute of 4K at 60 fps is 5–10 GB. The web bakes at the size the preview
 draws (the canvas's device pixels), which is exact for what is shown; export never reads baked frames. The bake
 budget is a share of `storage.estimate()`'s quota, and the oldest baked stretches go first.
+
+The frames of every project of the site are one cache (_changed 2026-12-23_, #2422; `web/src/site-frames.ts`): 15 % of the
+quota, at most 8 GiB, beside each project's own limit. Past it, past the site's budget, or when storage refuses a write,
+the project opened longest ago gives its frames first, and they all go before any media file. A frame used in the last five
+minutes stays, unless a document needs its room. `formal/site-frames` checks the order.
 
 ## 7a. Html elements on the web: HTML-in-Canvas, or a clear refusal
 

@@ -109,8 +109,13 @@ pub fn page_shim() -> String {
 
 /// Opens WebGPU and builds the renderer's pipelines, drawing to `target`: an `OffscreenCanvas` (in the engine
 /// worker), an `HTMLCanvasElement` (on a page), or undefined for no surface. Fails where the browser has no WebGPU.
+/// `on_lost` hears why when the browser takes the device away (its GPU process ended, the driver was reset): nothing
+/// more is drawn by this engine, and what was being answered may never be.
 #[wasm_bindgen(js_name = createEngine)]
-pub async fn create_engine(target: JsValue) -> Result<WebEngine, JsValue> {
+pub async fn create_engine(
+    target: JsValue,
+    on_lost: Option<js_sys::Function>,
+) -> Result<WebEngine, JsValue> {
     console_error_panic_hook::set_once();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let (surface, size) = if let Some(c) = target.dyn_ref::<OffscreenCanvas>() {
@@ -129,6 +134,14 @@ pub async fn create_engine(target: JsValue) -> Result<WebEngine, JsValue> {
     // the adapter is chosen before the canvas is given a context: a WebGPU context taken on a fallback adapter
     // could not be swapped for the 2D one it then needs (a browser's adapters all present to its canvases)
     let (adapter, device, queue) = gpu::device(&instance, None).await.map_err(js)?;
+    if let Some(on_lost) = on_lost {
+        device.set_device_lost_callback(move |reason, why| {
+            // let go of by this engine's own end
+            if reason != wgpu::DeviceLostReason::Destroyed {
+                let _ = on_lost.call1(&JsValue::NULL, &js(why));
+            }
+        });
+    }
     let Some(surface) = surface else {
         return Ok(WebEngine::new(None, Renderer::new(device, queue)));
     };
