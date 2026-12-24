@@ -1044,6 +1044,11 @@ impl Renderer {
         self.refused_frame.as_deref()
     }
 
+    /// What is said of the last frame drawn is not of one that may not be drawn at all.
+    pub(crate) fn forget_refusal(&mut self) {
+        self.refused_frame = None;
+    }
+
     /// Draws a frame into `view` (a texture of the frame's size: a [`Renderer::target`], or a window's) in
     /// [`Renderer::output`]'s colour space, and submits it.
     pub fn draw(&mut self, prims: &Prims, view: &wgpu::TextureView) {

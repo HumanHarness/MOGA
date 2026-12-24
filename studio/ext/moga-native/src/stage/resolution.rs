@@ -28,7 +28,26 @@ fn another_resolution_is_drawn_while_paused_and_the_first_is_kept() {
     assert_eq!((back.frames, back.misses), (2, 2));
 }
 
-/// What a frame of a 4K composition costs at each resolution, in a view that shows all its pixels:
+/// Motion blur turned off while paused draws the frame again, and turned on finds the one drawn before.
+#[test]
+fn motion_blur_off_is_another_frame() {
+    let _account = account();
+    let mut rig = Rig::showing(
+        64,
+        1,
+        r#"<Rect id="r" x={(t) => 20 + 300 * t} w={8} h={24} motionBlur={360} fill="red"/>"#,
+    );
+    rig.stage.heavy = Default::default();
+    rig.draw();
+    for (still, frames) in [(true, 2), (false, 2), (true, 2)] {
+        rig.stage.set_prop("still", Some(&json!(still)));
+        rig.draw();
+        let now = stats(&rig.stage);
+        assert_eq!((now.frames, now.misses), (frames, 2), "still: {still}");
+    }
+}
+
+/// What a frame of a 3840 × 3840 composition costs at each resolution, in a view that shows all its pixels:
 /// `cargo test --release --lib -- --ignored --nocapture what_a_resolution_costs`
 #[test]
 #[ignore = "a measurement"]

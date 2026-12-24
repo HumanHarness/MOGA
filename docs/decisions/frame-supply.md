@@ -678,12 +678,12 @@ place of the footage, a draft decode). **Quality is part of the name a frame is 
 
 Today:
 
-| Tier                   | In the name                                                                                                                                                   | Not in the name                                                  | Read by an export                                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Page frames            | CSS size, scale, export or preview, the shim's text (`engine/src/outside/mod.rs:103-128`)                                                                     | the page renderer's version (F14)                                | its own only; **a preview looks for an export's first, then its own** (`engine/src/outside/handed.rs:258-262`), never the other way |
-| Whole frames on disk   | that it is a preview's, width, height, format, the engine's version (`engine/src/frame_cache/disk.rs` `name`)                                                 | motion blur level: the engine does not read that setting (#2533) | never: "Exports never use it" (`engine/src/frame_cache.rs`)                                                                         |
-| The web preview's bake | the frame as laid out at its resolution, and that it is a preview's (`runtime/engine-bake.ts`)                                                                | as above                                                         | never                                                                                                                               |
-| Preview resolution     | in both of the above: a share of the composition's pixels (`studio/features/preview-quality.ts`, five steps from full to a sixteenth in `core/bake-scale.ts`) | —                                                                | an export asks for no scale                                                                                                         |
+| Tier                   | In the name                                                                                                                                                   | Not in the name                                                                               | Read by an export                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Page frames            | CSS size, scale, export or preview, the shim's text (`engine/src/outside/mod.rs:103-128`)                                                                     | the page renderer's version (F14)                                                             | its own only; **a preview looks for an export's first, then its own** (`engine/src/outside/handed.rs:258-262`), never the other way |
+| Whole frames on disk   | that it is a preview's, width, height, format, the engine's version (`engine/src/frame_cache/disk.rs` `name`)                                                 | — (motion blur turned off changes what the frame draws, so its content names it apart: #2533) | never: "Exports never use it" (`engine/src/frame_cache.rs`)                                                                         |
+| The web preview's bake | the frame as laid out at its resolution, and that it is a preview's (`runtime/engine-bake.ts`)                                                                | as above                                                                                      | never                                                                                                                               |
+| Preview resolution     | in both of the above: a share of the composition's pixels (`studio/features/preview-quality.ts`, five steps from full to a sixteenth in `core/bake-scale.ts`) | —                                                                                             | an export asks for no scale                                                                                                         |
 
 **How the picked resolution is drawn** (#2407). It is a share of the composition's own pixels. On the native stage a
 view that already shows fewer pixels than that draws no fewer (a 4K composition fitted in a 1,900-pixel view at half);
@@ -896,7 +896,7 @@ Nobody modelled: a broker; the memory files across processes with classes, a dea
 together across an edit, an export beside a preview. `formal/frame-supply` is those, and only those; it repeats no
 existing model's detail (one frame, one page, the store as one cell).
 
-Still not modelled, anywhere: the disk total across caches and projects (FR18.6), more than one hardware decoder
+The disk total across caches and projects (FR18.6) is `DiskTotal`. Still not modelled, anywhere: more than one hardware decoder
 place, cores, the layer cache's rank inside `later`, two processes writing one cache folder, video memory.
 
 ### 8.2 The five models
@@ -977,7 +977,23 @@ ahead) under weak fairness of reading ahead.
 | `ThrowOnMinimise` | `Lazy`     | `KeptUntilNeeded` violated  | 22     |
 | `ReadsMinimised`  | `Quiet`    | `MinReadsNothing` violated  | 20     |
 
-It is small on purpose: the other processes are `Lending` and `Broker`; sound, sizes, a third window and the
+**`DiskTotal`** ([§2.5](#disk-total)): two projects of two files each on a volume of six, a total of two, two sweepers, a
+person's own files that grow. Safety `TypeOK`, `RoomLeft` (no write of ours takes the room to be left), `UseSpared`,
+`OneSweep`; liveness `Settles` (once nobody reads or writes, the caches come down to what they may hold).
+
+| Configuration | Switch off   | Result                     | States |
+| ------------- | ------------ | -------------------------- | ------ |
+| `DiskTotal`   | none         | no error                   | 10,872 |
+| `BlindWrite`  | `ReadsFloor` | `RoomLeft` violated        | 278    |
+| `OwnOnly`     | `SeesAll`    | temporal property violated | 4,856  |
+| `OldLook`     | `LooksAgain` | `UseSpared` violated       | 942    |
+| `DeadLock`    | `Breaks`     | temporal property violated | 5,820  |
+| `TwoSweeps`   | `Locks`      | `OneSweep` violated        | 619    |
+
+It leaves out the order between kinds, sizes, and two writers that look at the room at the same moment. Its monkey is in
+`test/cache-sweep.test.ts`: the same actions on real files, with the lock of a dead process and half-written files.
+
+`Windows` is small on purpose: the other processes are `Lending` and `Broker`; sound, sizes, a third window and the
 decoder's places are not in it.
 
 The first version of this model passed `NoHangup`: the job always connected before the frames were lent, was
@@ -1123,7 +1139,7 @@ bounds.
 | FR18.3 never over-lent      | DP18.3    | `NoOverLend`, `Told`; `OneBroker`, `BookCovers`, `Spoken`                            | `Lending`; `ReadThenTake`, `UnsaidFirst`; `Broker`; `TwoBrokers`, `LendUnheard`, `LateGrant`, `AloneTakesAll` | `Told`; guard `said`; broker monkey: guards `oneLock`, `rebuild`, `fenced`, `offline`, `counted`, `versions` | bound is on what is said, not measured (F9); old and new processes side by side is in neither       |
 | FR18.4 giving back          | DP18.4    | `AskedSettled`, `NowServed`; `Served`                                                | `Lending`; `NoGiveBack`, `NoCourtesy`; `Broker`; `LendBeforeGiven`                                            | `LaterGivesWay`; guard `giveBack`; broker monkey: guard `yieldFirst`                                         | the idle tick's timing is a measurement (A7)                                                        |
 | FR18.5 after a death        | DP18.5    | `DeadForgotten`, `IdleClean`; `Served`                                               | `Lending`; `NoSweep`; `Broker`; `NoHangup`                                                                    | `DeadHolding`; guard `sweep`; broker monkey: guard `hangup`                                                  | half-written files: monkey only (`atomic`)                                                          |
-| FR18.6 disk total           | DP18.6    | total ≤ budget; in-use spared                                                        | —                                                                                                             | `Bounded` (one disk, six frames)                                                                             | **no model**, no cross-project design yet (#2380)                                                   |
+| FR18.6 disk total           | DP18.6    | total ≤ budget; in-use spared                                                        | —                                                                                                             | `Bounded` (one disk, six frames)                                                                             | `DiskTotal`; `BlindWrite`, `OwnOnly`, `OldLook`, `DeadLock`, `TwoSweeps`                            |
 | FR18.7 pressure said        | DP18.7    | a refusal carries a reason                                                           | —                                                                                                             | —                                                                                                            | **nothing checks it**; a product test when built                                                    |
 | FR18.8 the window looked at | DP18.8    | `ShownKept`, `FocusServed`, `GoneHoldsNothing`, `KeptUntilNeeded`, `MinReadsNothing` | `Windows`; `NoFloor`, `EqualShare`, `KeepOnUnload`, `ThrowOnMinimise`, `ReadsMinimised`                       | guards `floor`, `focus`, `release`, `lazy`, `quiet`                                                          | sound while minimised, the decoder's places, a holding carrying its project: **checked by nothing** |
 | FR2.1 the frame first       | DP2.1     | `NowServed`; `Settles`                                                               | `Lending`, `FrameSupply`                                                                                      | `Settles`                                                                                                    | no wait on the drawing thread (F17) is checked by nothing                                           |

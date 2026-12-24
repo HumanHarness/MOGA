@@ -78,6 +78,9 @@ impl Store for Folder {
         if bytes.len() as u64 > self.budget || std::fs::create_dir_all(&self.dir).is_err() {
             return false;
         }
+        if !crate::disk_room::leaves_room(&self.dir, bytes.len() as u64) {
+            return false;
+        }
         // counted before the first write, so it is not counted twice
         let mut held = self.bytes.lock().expect("folder bytes");
         let total = held.get_or_insert_with(|| folder_bytes(&self.dir));

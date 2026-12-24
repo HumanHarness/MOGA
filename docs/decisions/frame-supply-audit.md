@@ -161,6 +161,8 @@ gives them.
 
 ### F11. The disk has no total and two pruners
 
+- **Closed in part** (#2380): every project's caches on a volume keep to one total and leave its floor free
+  ([resources](resources.md#disk-device)). Open: one folder for all of them, and the engine's own pruning of a folder.
 - Evidence: `ops/disk-budget.ts` (direct) keeps `noteHeld` in a map per process; nothing spans projects (#2380);
   (survey) pruning exists in Rust and in Node; `*.part` files are unseen by the engine's; `pruneBakedFrames` stats
   the whole folder on every write and protects nothing in use; reads on the web never touch a file's time, so the
@@ -221,8 +223,8 @@ gives them.
 
 ### F15. Quality is in one cache's names and not the other's
 
-- **Closed** by #2407: a whole frame's name says it is a preview's. The motion blur level is not in it because the engine
-  does not read that setting (#2533).
+- **Closed** by #2407: a whole frame's name says it is a preview's. Motion blur turned off is in what the frame
+  draws, which names it (#2533).
 - Evidence (direct): a page frame's name has the CSS size, the scale and export or preview
   (`engine/src/outside/mod.rs:114,126`); a preview looks for an export's frame first and then its own
   (`engine/src/outside/handed.rs:258-262`), and an export for its own only. A whole frame's name on disk has width,

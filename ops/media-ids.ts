@@ -15,6 +15,7 @@ import { coded } from '../core/error-code.ts';
 import { recordedColour } from './camera-metadata.ts';
 import { placeholders } from './placeholder.ts';
 import { jsonText } from '../core/json-tables.ts';
+import { atomicWrites } from './write-atomic.ts';
 
 /** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
  * who made it; a package carries it (media-meta.ts). */
@@ -56,16 +57,20 @@ export const MEDIA_ID = /^[\p{L}\p{N}_-]{1,48}$/u;
 export const mediaTableFile = (dir: string) => path.join(dir, 'library', 'media.json');
 const tableFile = mediaTableFile;
 // read once per change of the file: a stage doc is resolved on every frame request
-const cache = new Map<string, { mtime: number; table: Table }>();
+// (one replaced within a tick of the clock has the same time, so its inode and size say it too, and this process's own
+// replacements say so themselves: an inode let go is given to the next file)
+const cache = new Map<string, { stamp: string; table: Table }>();
+atomicWrites.add((f) => cache.delete(f));
 
 export function mediaTable(dir: string): Table {
   const f = tableFile(dir);
   const st = fs.statSync(f, { throwIfNoEntry: false });
   if (!st) return {};
+  const stamp = `${st.ino}:${st.size}:${st.mtimeMs}`;
   const hit = cache.get(f);
-  if (hit && hit.mtime === st.mtimeMs) return hit.table;
+  if (hit?.stamp === stamp) return hit.table;
   const table = JSON.parse(fs.readFileSync(f, 'utf8')) as Table;
-  cache.set(f, { mtime: st.mtimeMs, table });
+  cache.set(f, { stamp, table });
   return table;
 }
 function save(dir: string, t: Table) {
@@ -165,6 +170,9 @@ export function awaited(dir: string, p: string, from: string | Buffer): boolean 
   const print = printOf(from);
   return print.bytes !== e.bytes || print.hash !== e.hash;
 }
+
+/** The id the project has for a path already; none is given. */
+export const mediaIdAt = (dir: string, p: string): string | undefined => idAt(mediaTable(dir), rel(dir, p));
 
 /** The id of the file at p (media/x.webp, /media/x.webp or an absolute path), given one if it has none; undefined
  * when there is no such file. */
