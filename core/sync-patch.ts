@@ -147,6 +147,8 @@ export type Applied = {
   from?: Origin;
   dropped?: number;
   skipped?: number[];
+  /** The file of each of the copy's edits that had no place (what it was made to is removed): the copy keeps them aside. */
+  nowhere?: string[];
   over?: Over[];
   /** the values this change replaced, now kept by the room; settled: kept versions it put back, let go */
   kept?: Kept[];
@@ -168,6 +170,8 @@ export type FromRoom =
       last?: number;
       /** Reversal fields skipped in last, by their indexes in that send, when its answer is no longer in the log. */
       skipped?: number[];
+      /** As in Applied, of last. */
+      nowhere?: string[];
       keys?: true;
       /** the copy's first upload refused: the room had a project by then, and this is it */
       refused?: true;
@@ -669,12 +673,14 @@ function applyOne(files: Files, c: Change): boolean {
 }
 
 /** Apply changes in order, returning the patches to replay. A published value is authoritative even when
- * an older room echoed an unrecognized merge hint without acting on it. */
-export function applyAll(files: Files, changes: Change[], options?: { published?: boolean }): Change[] {
+ * an older room echoed an unrecognized merge hint without acting on it. nowhere: given those of them that had no place
+ * (what they were made to is gone, or another was made under its id since), a removal of what is gone aside. */
+export function applyAll(files: Files, changes: Change[], options?: { published?: boolean; nowhere?: Change[] }): Change[] {
   const applied: Change[] = [];
   for (const c of changes) {
     const resolved = options?.published ? c : resolveCollection(files, c);
     if (resolved && applyOne(files, resolved)) applied.push(resolved);
+    else if (!('del' in c)) options?.nowhere?.push(c);
   }
   return applied;
 }

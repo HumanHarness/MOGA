@@ -33,6 +33,7 @@ import {
   unbornFor,
   valueAt,
   type Applied,
+  type Change,
   type Files,
   type FromRoom,
   type Kept,
@@ -220,7 +221,7 @@ export class RoomCore {
         plan === 'current'
           ? await this.join(name, m.rev, 0, m, !!id)
           : ambiguous
-            ? { ...this.state(name, 0), skipped: undefined, ...(plan === 'unknown' && { forgot: true as const }) }
+            ? { ...this.state(name, 0), skipped: undefined, nowhere: undefined, ...(plan === 'unknown' && { forgot: true as const }) }
             : await this.join(name, m.rev, last, m, !!id);
       if (m.keepUncertain !== true && joined.t === 'state' && joined.forgot) return back(UPGRADE);
       if (id) {
@@ -309,7 +310,9 @@ export class RoomCore {
       const priors = stamped.map((c) => ({ c, prior: structuredClone(valueAt(this.files[c.file], c.path)) }));
       // the files before (relocate moves a change's path within its file, never to another file)
       const prior: Files = Object.fromEntries([...before].map(([f, b]) => [f, b?.v]));
-      const applied = applyAll(this.files, stamped);
+      const lost: Change[] = [];
+      const applied = applyAll(this.files, stamped, { nowhere: lost });
+      const nowhere = lost.map((c) => c.file);
       if (chunks) {
         const has = chunksOf(this.files);
         const added = [...has].filter((c) => !chunks.has(c));
@@ -337,7 +340,7 @@ export class RoomCore {
         changes: applied,
         ...(edits.moved && { moved: true }),
         ...(from ? { from } : {}),
-        ...(dropped ? { dropped, ...(skipped.length && { skipped }) } : {}),
+        ...(dropped ? { dropped, ...(skipped.length && { skipped }), ...(nowhere.length && { nowhere }) } : {}),
         ...told.fields,
       };
       const seen: Seen | undefined = had && {
@@ -347,6 +350,7 @@ export class RoomCore {
         done: m.seq,
         at: Date.now(),
         ...(skipped.length && { skipped }),
+        ...(nowhere.length && { nowhere }),
       };
       await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg, seen && [copy, seen], told.save);
       told.commit();
@@ -403,8 +407,8 @@ export class RoomCore {
   /** last: the last of the copy's numbers the room applied (or fenced), for a copy that has an id. */
   private state(copy: string, last: number | undefined): Extract<FromRoom, { t: 'state' }> {
     const flags = { ...(this.dependencies && { dependencies: true as const }), ...(this.sources.size && { sources: [...this.sources] }) };
-    const skipped = last === undefined ? undefined : this.seen.get(copy)?.skipped;
-    const answer = last === undefined ? {} : { last, ...(skipped && { skipped }) };
+    const { skipped, nowhere } = this.seen.get(copy) ?? {};
+    const answer = last === undefined ? {} : { last, ...(skipped && { skipped }), ...(nowhere && { nowhere }) };
     return { t: 'state', ...flags, ...answer, you: copy, rev: this.rev, files: this.files, keys: true, ...this.kept.now() };
   }
 }
