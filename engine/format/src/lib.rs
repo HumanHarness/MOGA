@@ -6,7 +6,10 @@
 //! `check` below, JSON in and out, and with `compile` also `compile` and `at`; scripts/format-wasm.ts builds both: the
 //! web's without `compile`, to stay small, and Node's with it).
 
+pub mod captions;
+pub mod light;
 pub mod parse;
+pub mod sound_effects;
 pub mod tree;
 
 #[cfg(feature = "compile")]
@@ -159,24 +162,29 @@ pub fn check_json(text: &str) -> String {
 }
 
 /// `compile(entry, filesJson)` as JSON: the composition at `entry` compiled with the files it imports (`files`, by
-/// path), as [`summary::Summary`].
+/// path) in `lang` (`format::compile_in`), as [`summary::Summary`].
 #[cfg(feature = "compile")]
-pub fn compile_json(entry: &str, files: &str) -> Result<String, String> {
+pub fn compile_json(entry: &str, files: &str, lang: Option<&str>) -> Result<String, String> {
     let files: std::collections::HashMap<String, String> = serde_json::from_str(files)
         .map_err(|e| format!("files are an object of texts by path: {e}"))?;
-    let out = format::compile_files(entry, &|p| files.get(p).cloned());
+    let out = format::compile_in(entry, lang, &|p| files.get(p).cloned());
     serde_json::to_string(&summary::summary(&out)).map_err(|e| e.to_string())
 }
 
 /// `at(entry, filesJson, timesJson)` as JSON: for each time (seconds), every element drawn then and where
 /// ([`summary::at`]); `{"diagnostics": …}` when the composition does not compile.
 #[cfg(feature = "compile")]
-pub fn at_json(entry: &str, files: &str, times: &str) -> Result<String, String> {
+pub fn at_json(
+    entry: &str,
+    files: &str,
+    times: &str,
+    lang: Option<&str>,
+) -> Result<String, String> {
     let files: std::collections::HashMap<String, String> = serde_json::from_str(files)
         .map_err(|e| format!("files are an object of texts by path: {e}"))?;
     let times: Vec<f64> =
         serde_json::from_str(times).map_err(|e| format!("times are a list of seconds: {e}"))?;
-    let out = format::compile_files(entry, &|p| files.get(p).cloned());
+    let out = format::compile_in(entry, lang, &|p| files.get(p).cloned());
     let Some(c) = &out.comp else {
         return Ok(serde_json::json!({ "diagnostics": out.diagnostics }).to_string());
     };
@@ -222,6 +230,18 @@ mod web {
         super::check_json(text)
     }
 
+    /// A subtitle file's cues (super::captions::read) as JSON; a file it cannot read is the JsError's message.
+    #[wasm_bindgen]
+    pub fn captions_read(bytes: &[u8], ext: &str) -> Result<String, JsError> {
+        super::captions::read_json(bytes, ext).map_err(|e| JsError::new(&e))
+    }
+
+    /// Cues (`[{ start, end, text, speaker? }]`) written as a subtitle file, `srt` or `vtt`.
+    #[wasm_bindgen]
+    pub fn captions_write(lines: &str, format: &str) -> Result<String, JsError> {
+        super::captions::write_json(lines, format).map_err(|e| JsError::new(&e))
+    }
+
     // A colour configuration (src/ocio/): its bundle as the paths, each file's length and their bytes one after
     // another. A failure is a JSON error (`{ code, message, path?, space? }`) as the message of the JsError.
     #[cfg(feature = "ocio")]
@@ -259,6 +279,23 @@ mod web {
             .map_err(|e| JsError::new(&e))
     }
 
+    /// A file recorded in `space` read into the working space `working`, with the look its stills are drawn with.
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    pub fn ocio_input(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+        space: &str,
+        working: &str,
+        size: u32,
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::input(&b, space, working, size as usize).map_err(|e| JsError::new(&e))
+    }
+
     #[cfg(feature = "ocio")]
     #[wasm_bindgen]
     #[allow(clippy::too_many_arguments)]
@@ -277,16 +314,56 @@ mod web {
         super::ocio::json::convert(&b, from, to, pixels, alpha).map_err(|e| JsError::new(&e))
     }
 
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    pub fn ocio_views(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+        from: &str,
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::views(&b, from).map_err(|e| JsError::new(&e))
+    }
+
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    #[allow(clippy::too_many_arguments)]
+    pub fn ocio_view_convert(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+        from: &str,
+        display: &str,
+        view: &str,
+        pixels: &[f32],
+        alpha: &str,
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::view_convert(&b, from, display, view, pixels, alpha)
+            .map_err(|e| JsError::new(&e))
+    }
+
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
     pub fn node_attributes(tag: &str) -> String {
         super::format::node_attributes(tag)
     }
 
+    /// The effects a sound may hold, each with its values' names, ranges, units and defaults.
+    #[wasm_bindgen]
+    pub fn sound_effects() -> String {
+        serde_json::to_string(super::sound_effects::KINDS).unwrap_or_default()
+    }
+
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
-    pub fn compile(entry: &str, files: &str) -> Result<String, JsError> {
-        super::compile_json(entry, files).map_err(|e| JsError::new(&e))
+    pub fn compile(entry: &str, files: &str, lang: Option<String>) -> Result<String, JsError> {
+        super::compile_json(entry, files, lang.as_deref()).map_err(|e| JsError::new(&e))
     }
 
     #[cfg(feature = "compile")]
@@ -305,8 +382,13 @@ mod web {
 
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
-    pub fn at(entry: &str, files: &str, times: &str) -> Result<String, JsError> {
-        super::at_json(entry, files, times).map_err(|e| JsError::new(&e))
+    pub fn at(
+        entry: &str,
+        files: &str,
+        times: &str,
+        lang: Option<String>,
+    ) -> Result<String, JsError> {
+        super::at_json(entry, files, times, lang.as_deref()).map_err(|e| JsError::new(&e))
     }
 
     #[cfg(feature = "compile")]

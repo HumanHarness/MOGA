@@ -14,7 +14,15 @@ import type { Compiled } from '../core/types.ts';
 import { ENCODE_DEFAULTS, type Encode } from './encode.ts';
 import type { Target } from './project.ts';
 import { cefEnv, cefFound } from './cef.ts';
-import { PAGE_FRAME_BUDGET } from './disk-budget.ts';
+import { PAGE_FRAME_BUDGET, within } from './disk-budget.ts';
+import { memoryBudget, UI_GIB } from './memory.ts';
+
+/** The drawing pool and the window share already left out of it, in bytes. The child reads live holdings itself. */
+export function engineMemoryArgs(budget = memoryBudget()): string[] {
+  return ['--memory-budget', String(Math.floor(Math.max(0, budget - UI_GIB) * 2 ** 30)), String(UI_GIB * 2 ** 30)];
+}
+
+export const ENGINE_MEMORY_UPGRADE = 'This moga-gpu does not support shared memory admission. Rebuild the engine or update MOGA_GPU.';
 
 const ENGINE = path.resolve(import.meta.dirname, '../engine');
 /** The converter: engine/convert.ts in a checkout, dist/convert.js beside dist/moga.js in a package (the npm package
@@ -57,7 +65,7 @@ export const pageCacheArgs = (project: string) => [
   '--page-cache',
   path.join(project, 'out', 'baked', 'pages'),
   '--page-cache-budget',
-  String(PAGE_FRAME_BUDGET),
+  String(within(path.join(project, 'out'), 'pages', PAGE_FRAME_BUDGET)),
 ];
 
 /** Values the Studio tuned and has not written: element id → prop → value (runtime/props.ts `tune`). */
@@ -115,7 +123,8 @@ export function engineSource(a: {
   // without the native engine (the preview reads its own diagnostics in Wasm) there is nothing more to check here;
   // a tuned preview's source: the Wasm engine reads its diagnostics as it loads it
   if (!fs.existsSync(engineBinary()) || a.tune) return { file };
-  const check = spawnSync(engineBinary(), ['--source', file, '--check'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  // the source is in out/engine: --media is where the project's own fonts are, as its render finds them
+  const check = spawnSync(engineBinary(), ['--source', file, '--media', a.dir, '--check'], { encoding: 'utf8', maxBuffer: 1 << 28 });
   if (check.status) return { skipped: `moga-gpu --check failed (${check.status})` };
   const said = (JSON.parse(check.stdout) as { diagnostics: { message?: string }[] }).diagnostics;
   if (said.length) return { skipped: `moga-gpu --check: ${said[0]?.message ?? 'a diagnostic'}` };

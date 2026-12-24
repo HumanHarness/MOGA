@@ -1,7 +1,8 @@
 import { keymap, mount, signal, View } from 'nsh';
+import { addNode, newLayer } from '../../core/node-edits.ts';
 import { projectId } from '../api';
 import { focusScope, newScope, ScopeContext } from '../scope';
-import { tabs, playhead } from '../store';
+import { tabs, playhead, selection } from '../store';
 import { CLOSED } from '../features/tsx-phase';
 import { tsxState } from '../features/tsx-open';
 import { PreviewTools } from '../features/preview-tools';
@@ -19,6 +20,7 @@ tabs.of(editor).set([{ kind: 'tsx', name: path }]);
 tsxState.of(editor).set({
   ...CLOSED,
   phase: 'ready',
+  origin: 'pen',
   path,
   tree: {
     $tsx: 1,
@@ -35,6 +37,15 @@ function place(x: number, y: number, dx = 0, dy = 0) {
 }
 keymap.bind(
   {
+    'shift+f6': () =>
+      editor.run(() => {
+        const state = tsxState(),
+          root = state.tree!.root[0]!;
+        const other = addNode(newLayer('other'), { tag: 'Path', id: 'path', attrs: { d: '"M10 10 L30 30"' } });
+        if (!other.ok) throw new Error(other.why);
+        tsxState.set({ ...state, tree: { ...state.tree!, root: [{ ...root, children: [other.layer, newLayer('target')] }] } });
+        selection.set({ scope: 'layer', scene: '', layer: 'target', picks: [{ scene: '', layer: 'target' }], label: 'target' });
+      }),
     'shift+f9': () =>
       editor.run(() => {
         penPress(point(260, 160), 2);

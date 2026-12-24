@@ -38,7 +38,7 @@ import { holds, listAsk, reads, release, reserve, spaceUsed } from './space.ts';
 import { renderRoute } from './renders.ts';
 import { chunkSizes, claimChunk, landChunk, sweepChunks } from './ledger.ts';
 import { ORG_ID } from './orgs.ts';
-import { mb, projectLimit, projectsOf, quotaOf } from './plans.ts';
+import { closedSpace, mb, projectLimit, projectsOf, quotaOf } from './plans.ts';
 
 import { fail, imageType, json, MAX_COVER, now, serveImmutable, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
@@ -172,14 +172,22 @@ async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise
   // a chunk a space already holds (a reservation's, sync.md#media-quota) has its room: taken when it was reserved
   let room = false;
   let quota: number | null = null;
+  let used = 0;
   for (const space of [who.id, ...Object.keys(who.orgs ?? {})]) {
     quota = await quotaOf(env, space === who.id ? who : { id: space, admin: false });
-    if (quota === null || (await holds(env, space, hash)) || (await spaceUsed(env, space)) < quota) {
+    if (quota === null || (await holds(env, space, hash)) || (used = await spaceUsed(env, space)) < quota) {
       room = true;
       break;
     }
   }
-  if (!room) return fail(413, `your cloud space (${mb(quota ?? 0)}) is full; delete a cloud project or a private package first`);
+  // `full` tells a full space from the other 413 below (a chunk too large), which a client must not read as full; the
+  // numbers are the last space's, as a refused save's are, for the Studio to say
+  if (!room)
+    return json(
+      { error: `your cloud space (${mb(quota ?? 0)}) is full; delete a cloud project or a private package first`, full: true, used, quota },
+      413,
+      'no-store',
+    );
   const declared = Number(req.headers.get('content-length') ?? 0);
   if (declared > CHUNK + SEALED) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
   const bytes = new Uint8Array(await req.arrayBuffer());
@@ -242,6 +250,9 @@ async function create(env: Env, req: Request, u: URL, who: Who): Promise<Respons
     const have = await countIn(env, space);
     if (have >= max) return projectLimit(max, have);
   }
+  // its first save would be refused: said before a record is made for it
+  const closed = await closedSpace(env, space);
+  if (closed) return closed;
   const id = newId('pj');
   const t = now();
   // only its record in its room (room-meta.ts), which says whose it is: its space lists it at its first save
@@ -337,14 +348,18 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
     if (r.error === 'upgrade') return fail(409, UPGRADE.error);
     if (r.error === 'conflict') return conflict(r.meta?.latest ?? null);
     if (r.error === 'quota')
-      return json(
-        {
-          error: `this save needs ${mb(r.used ?? 0)} of cloud space and you have ${mb(quota!)}; delete a cloud project or leave large media out`,
-          used: r.used,
-          quota,
-        },
-        413,
-        'no-store',
+      return (
+        (await closedSpace(env, owner)) ??
+        json(
+          {
+            error: `this save needs ${mb(r.used ?? 0)} of cloud space and you have ${mb(quota!)}; delete a cloud project or leave large media out`,
+            full: true,
+            used: r.used,
+            quota,
+          },
+          413,
+          'no-store',
+        )
       );
     if (r.error === 'moved') return fail(409, 'the project moved while it was saved; save again');
     if (r.error === 'missing')
@@ -435,6 +450,10 @@ async function move(env: Env, req: Request, u: URL, who: Who, p: Row): Promise<R
   }
   // in its room, in its turn (room-meta.ts MetaCore.move): its snapshots' and room's chunks counted there instead and
   // the new space lists it, then the old space lets go of both. Cut off anywhere, moving it again finishes it
+  // one whose bytes that space holds already adds nothing to its quota, so an organization that keeps nothing new is asked
+  // before; a move cut off half way is in it already and is finished
+  const closed = again ? null : await closedSpace(env, to);
+  if (closed) return closed;
   const quota = await quotaOf(env, to === who.id ? who : { id: to, admin: false });
   const r = await moveIn(env, String(p.id), to, quota);
   if (r.error === 'quota')
@@ -491,10 +510,9 @@ async function reserveUpload(env: Env, req: Request, p: Row): Promise<Response> 
   if (r.missing) return fail(503, 'the Hub is cleaning up a chunk of this file; send it again in a minute');
   if (!r.ok) {
     const need = r.used + r.adds - (quota ?? 0);
-    return json(
-      { error: `the cloud space is full: ${mb(r.adds)} more does not fit in ${mb(quota ?? 0)}`, full: true, used: r.used, quota, need },
-      413,
-      'no-store',
+    return (
+      (await closedSpace(env, owner)) ??
+      json({ error: `the cloud space is full: ${mb(r.adds)} more does not fit in ${mb(quota ?? 0)}`, full: true, used: r.used, quota, need }, 413, 'no-store')
     );
   }
   return json({ ok: true, used: r.used, quota, adds: r.adds }, 200, 'no-store');

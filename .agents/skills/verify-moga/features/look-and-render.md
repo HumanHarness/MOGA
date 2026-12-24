@@ -14,6 +14,7 @@
   presentation times and light levels. Compare fine detail against stills. The second export may trade quality for speed.
 - Preview header → Quality → Resolution: Full, 1/2, 1/4, 1/8 or 1/16 (width and height). It lowers live code drawing buffers and the baked preview, not the edit/selection coordinates or export. Code layers size buffers from `MOGA_CODE.width` and `height`, keep CSS sizing separate, and can read `logicalWidth` / `logicalHeight` for layout. A page with its own hardcoded buffer sizes is not automatically rewritten; choose Full if a page assumes pixel and layout coordinates are the same.
 - The frame cache: a second render or preview reuses unchanged frames (`cached` in the answer).
+- The sound: `render` with `encode: { audioCodec: "none" }` writes no sound track, `{ codec: "prores", audioCodec: "pcm" }` 24-bit PCM in the .mov, `{ audio: 256 }` AAC at 256 kbps (ffprobe the file). `export_sound <composition> --format flac --depth 16 --rate 44100` writes the mix alone; `test/export-sound.test.ts` checks every format. In the Studio: Export → 导出类型 声音 → pick WAV, FLAC, M4A, MP3 or Opus, and the video's 高级 → 音频编码.
 - A transparent ground (a new composition's `meta.background: "transparent"`): a still PNG keeps the alpha, an MP4 is black there, a WebM or ProRes render keeps the alpha without `transparent`; the Studio preview shows its panel through.
 
 ## How to get to it (user POV)
@@ -21,6 +22,12 @@
 An agent calls `still` / `preview` over MCP or the CLI after an edit. A person presses play or exports in the Studio, which calls the same operations over HTTP.
 
 ## Driving it with verify-moga
+
+In the native Studio, pause a composition with two different videos visible. Drag the playhead
+far ahead and quickly back, then release it between key frames. Without playing or moving
+the pointer again, check that both videos settle on the frame at the playhead. Compare the
+pictures with a still at that frame. Repeat across a cut to a new clip. The time readout
+alone can advance while the preview still holds an earlier picture.
 
 ```bash
 node cli/moga.ts still teaser 1 --project $RUN/project        # → out/stills/teaser/f00030.png
@@ -83,6 +90,16 @@ Row and Column transitions: run `cargo test --release --manifest-path engine/Car
 
 Motion blur (#1942). In a 640 × 360 composition at 30 fps on black, use the rotating bar from the motion spec. Compare `still` at frame 30 with and without `motionBlur={180}`. The ends soften above and below the bar while the centre stays sharp. Replace rotation with `scale={(t) => 1 + 6 * (t - 1)}`, then apply the same expression to camera zoom instead with `shutter={180}`. Both soften the left and right edges. Check that `motionBlurOff` restores the sharp bar. Run `cargo test --manifest-path engine/Cargo.toml --test motion_blur` for pixel checks including a camera tracking a particle in wind and the 300 px limit.
 
+### Picture effects on text
+
+Use a copy with a centred `<Text id="title" text="Sunrise" x={480} y={270} size={104} />` in a 960 × 540
+`compositions/layers.tsx`. Run `nsh test --target web test/text-effects.test.tsx` in `studio/` with the isolated Host on port 8790.
+Add Blur with the wand and key its radius. Undo twice and try the target in
+the palette, a drop on the row, the timeline lane and the glyphs in the preview. Drop a second card on the same
+glyphs. Check one layer still draws one editable text through both effects. Compare `export_frame` with the
+preview at zero and positive radius. Run `node formal/text-effects/check.mjs` and
+`SEED=2308 STEPS=60 node --import ./test/home.ts --test test/text-effects-monkey.test.ts` for the chain and history.
+
 ## Gotchas
 
 - Frames are numbered from 0 at the composition's fps: t = 1 at 30 fps is `f00030`.
@@ -94,3 +111,20 @@ Motion blur (#1942). In a 640 × 360 composition at 30 fps on black, use the rot
 In the local Windows or macOS Studio, export one composition and choose a folder outside the project. The queue details and green completion notice show the resulting file's absolute path. **Show in folder** selects that file. The notice stays until closed or another export completes. Queuing several videos asks for one folder. Cancel the picker and verify no new job or file appears.
 
 Repeat with **Project → Pack project** and an item in the **Exports** panel. On the web, the same actions download files through the browser. The CLI still returns project-relative render paths by default.
+
+## Local Studio playback with an Html layer
+
+Run `moga serve` on an isolated TSX project with a video, an audible tone
+and a moving opaque Html rectangle. Use a fresh browser profile and project
+cache. Open the composition, wait for the stage to answer, seek forward and
+immediately back to frame zero, then leave the pointer still. Check that the
+video and rectangle both settle at frame zero. Play to the end and check the
+last picture, both sound windows and the end event. Repeat with a pause
+during startup. A superseded start must stay silent.
+
+For the CEF page server also bake a frame and request that same frame on
+a new preview texture with the disk cache disabled. Check the returned
+pixels against the opaque fixture. A page with transparent content remains
+valid. Run the ignored `the_page_server_hands_back_a_page_at_its_frame` test
+in `engine/tests/outside_cef.rs` with CEF installed. Run `node formal/page-cache/check.mjs`
+and `pnpm verify:stage` from the repository root for the bounded models.

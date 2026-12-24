@@ -503,7 +503,11 @@ impl VideoToolbox {
             lent: None,
             writer,
             input: None,
-            sound: s.sound.as_deref().map(Sound::open).transpose()?,
+            sound: s
+                .sound
+                .as_deref()
+                .map(|p| Sound::open(p, s.audio_kbps))
+                .transpose()?,
             rate: crate::time::Rate::from_f64(s.fps),
             frames: 0,
         })
@@ -803,7 +807,7 @@ const LINEAR_PCM: u32 = u32::from_be_bytes(*b"lpcm");
 const AAC: u32 = u32::from_be_bytes(*b"aac ");
 
 impl Sound {
-    fn open(path: &std::path::Path) -> Result<Self, String> {
+    fn open(path: &std::path::Path, kbps: u32) -> Result<Self, String> {
         let path = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
         // SAFETY: AVFoundation calls on objects made here, from one thread
         unsafe {
@@ -833,12 +837,15 @@ impl Sound {
                         .unwrap_or_default()
                 ));
             }
-            // AAC at the mix's own rate, stereo, 192 kbps: what `render` writes today (ops/sound-mix.ts)
+            // AAC at the mix's own rate, stereo, at the export's bitrate
             let aac = settings(&[
                 ("AVFormatIDKey", NSNumber::new_u32(AAC)),
                 ("AVSampleRateKey", NSNumber::new_f64(48_000.0)),
                 ("AVNumberOfChannelsKey", NSNumber::new_u32(2)),
-                ("AVEncoderBitRateKey", NSNumber::new_u32(192_000)),
+                (
+                    "AVEncoderBitRateKey",
+                    NSNumber::new_u32(kbps.saturating_mul(1000)),
+                ),
             ]);
             let input = AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings(
                 AVMediaTypeAudio.ok_or("no audio media type")?,
@@ -1000,7 +1007,7 @@ pub(super) mod tests {
         }
         // Exercise both the CLI's explicit drain for timing and finish alone on a single frame.
         if frames > 1 {
-            encoder.drain(&device).unwrap();
+            encoder.drain(&device, &queue).unwrap();
             assert!(encoder.pending.is_none());
             assert_eq!(encoder.times.len(), frames as usize);
         }

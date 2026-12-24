@@ -23,7 +23,7 @@ import { InputLevel, PadHandle } from './control-surface';
 import { Button, Hint, IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
 import { inContent } from '../ui/zoom';
-import { held } from './held-param';
+import { held } from './held-stage';
 import { heldInputs } from './held-tool';
 import { cameraWheel, steering } from './camera-input';
 import { sourceLabel } from './control-input';

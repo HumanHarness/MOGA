@@ -1,6 +1,5 @@
-import type { Adapter } from './held-value';
+import { picture, type Adapter, type Overrides } from './held-stage';
 import { previewTargets, type PadTarget, type Sample } from '../../core/tool-panel.ts';
-import { tuneAll, untune } from './preview-stage';
 
 export function toolHeld(key: string, element: string, at: PadTarget, show: (p: Sample) => void, reset: () => void, write: () => Promise<boolean>): Adapter {
   return heldInputs<Sample>(
@@ -14,18 +13,15 @@ export function toolHeld(key: string, element: string, at: PadTarget, show: (p: 
   );
 }
 
-export function heldInputs<T>(key: string, draw: (value: T) => Parameters<typeof tuneAll>[0], reset: () => void, write: () => Promise<boolean>): Adapter {
-  return {
+export function heldInputs<T>(key: string, draw: (value: T) => Overrides, reset: () => void, write: () => Promise<boolean>): Adapter {
+  return picture({
     key,
-    frame: 'tuned',
     doc: () => null,
-    draw: (value) => tuneAll(draw(value as T)),
+    draw: (value) => draw(value as T),
     write,
-    settle: (written) => untune(written),
     drop: reset,
     undraw: () => {
       reset();
-      void untune();
     },
-  };
+  });
 }

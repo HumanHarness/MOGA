@@ -12,6 +12,7 @@ import { deliverExport } from './export-delivery';
 import { exportDestination } from './folder';
 import { launching, loadProject, switchProject, tell, tellError } from '../store';
 import { finishSignIn, linkedCloud, openCloud, signInAway } from './cloud-link';
+import { restoreHome } from './home-nav';
 import { linkedShare, openShare } from './public-share';
 import { loadAccount, requireSignIn } from './account';
 import { t as tr } from 'nsh/i18n';
@@ -39,10 +40,7 @@ export async function exportProject() {
     await w.run(() => deliverExport(e.dir));
   } catch (e) {
     w.run(() =>
-      tellError(
-        (e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : (e as Error).message,
-        e,
-      ),
+      tellError((e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : errorWords(e), e),
     );
   }
 }
@@ -159,6 +157,7 @@ export async function readAll(r: Response, at: (done: number, total: number) => 
  * is open. */
 export async function openLinked(): Promise<boolean> {
   if (!WEB) return false;
+  const owner = here();
   // NSH runs the Studio in a frame of the page: the address is the page's
   const page = (globalThis.top ?? globalThis) as Window;
   // back from the sign-in page a cloud project's address sent the person to: signed in now, the address as it was
@@ -170,12 +169,13 @@ export async function openLinked(): Promise<boolean> {
       (k) => Storage.removeItem(k),
     );
   } catch (e) {
-    tellError(tr('account.sign_in_failed', { error: (e as Error).message }), e);
+    tellError(tr('account.sign_in_failed', { error: errorWords(e) }), e);
   }
   if (back) {
     // through NSH, which keeps the page's address (features/place.ts reads it from there)
     await UrlScheme.setUrl(back.back);
     await loadAccount().catch(() => null);
+    if (!owner.closed) owner.run(restoreHome);
   }
   const href = page.location.href;
   const cloud = linkedCloud(href);
@@ -265,7 +265,7 @@ export async function openShared(token: string): Promise<boolean> {
     await w.run(loadProject);
     return true;
   } catch (e) {
-    w.run(() => tellError(tr('public.open_failed', { error: (e as Error).message }), e));
+    w.run(() => tellError(tr('public.open_failed', { error: errorWords(e) }), e));
     return false;
   } finally {
     w.run(() => opening.set(null));
@@ -280,7 +280,7 @@ async function openCloudNow(id: string): Promise<boolean> {
     await w.run(() => goTo(p.id));
     return true;
   } catch (e) {
-    w.run(() => tellError(tr('cloud.link_failed', { error: (e as Error).message }), e));
+    w.run(() => tellError(tr('cloud.link_failed', { error: errorWords(e) }), e));
     return false;
   } finally {
     w.run(() => opening.set(null));

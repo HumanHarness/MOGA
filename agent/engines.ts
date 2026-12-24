@@ -269,6 +269,21 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       // not compiling is answered with the compiler's errors (tsx-guard.ts)
       hooks: {
         PreToolUse: [
+          // a turn running another device's ask: its room says first that the ask still holds (turn.ts gate)
+          ...(i.gate
+            ? [
+                {
+                  hooks: [
+                    async (h: { hook_event_name: string; tool_name?: string }) => {
+                      const why = h.hook_event_name === 'PreToolUse' ? await i.gate!(String(h.tool_name ?? '')) : null;
+                      return why
+                        ? { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: why } }
+                        : {};
+                    },
+                  ],
+                },
+              ]
+            : []),
           {
             matcher: 'Write|Edit|MultiEdit',
             hooks: [
@@ -285,8 +300,10 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
             matcher: 'Write|Edit|MultiEdit',
             hooks: [
               async (h) => {
-                const note =
-                  h.hook_event_name === 'PostToolUse' && i.compiled ? await i.compiled(String((h.tool_input as { file_path?: unknown })?.file_path ?? '')) : '';
+                if (h.hook_event_name !== 'PostToolUse') return {};
+                const file = String((h.tool_input as { file_path?: unknown })?.file_path ?? '');
+                if (file) await i.wrote?.(file);
+                const note = i.compiled ? await i.compiled(file) : '';
                 return note ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } } : {};
               },
             ],
@@ -422,14 +439,15 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
         late.push(more),
       );
     }, 300);
+    /** its own edits being recorded as this turn's (TurnInput.wrote), done before the turn is */
+    const named: Promise<void>[] = [];
     let over = false;
     const done = (err?: Error) => {
       if (over) return;
       over = true;
       clearInterval(steering);
       rpc.close();
-      if (err) reject(err);
-      else resolve({ text, session: thread, tools, ...(model ? { model } : {}) });
+      void Promise.all(named).then(() => (err ? reject(err) : resolve({ text, session: thread, tools, ...(model ? { model } : {}) })));
     };
     // Codex ending before its turn did ends the turn, whether or not a request was waiting
     void rpc.ended.then(done);
@@ -473,6 +491,10 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
           text += (text ? '\n\n' : '') + item.text;
           on({ kind: 'text', text: item.text });
         }
+        // its own edits, each naming its files (what a command it ran wrote names none, and is made outside)
+        if (item.type === 'fileChange' && item.status === 'completed' && i.wrote)
+          for (const c of Array.isArray(item.changes) ? item.changes : [])
+            for (const f of [rec(c).path, rec(rec(c).kind).move_path]) if (typeof f === 'string') named.push(i.wrote(f));
         if (item.type === 'mcpToolCall') {
           const call = { name: String(item.tool), input: item.arguments, ok: item.status === 'completed' };
           tools.push(call);
@@ -538,7 +560,8 @@ export const DEEPSEEK = {
  * person (ask.ts). */
 export const desktopTools = (i: TurnInput): Tools => {
   const all = joinTools(joinTools(mcpTools(i), fileTools(i, { shell: false })), askTools(i));
-  return i.tools ? joinTools(i.tools, all) : all;
+  // the turn's own tools (an assignment's report, an orchestrator's) go first; a name none lists (load_tools) is MOGA's
+  return i.tools ? joinTools(i.tools, all, all) : all;
 };
 /** MOGA's operations as functions, from the MCP server a person's own agent would use. */
 export function mcpTools(i: TurnInput): Tools {

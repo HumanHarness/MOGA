@@ -18,14 +18,19 @@ import { focusedMap } from './graph-focus';
 import { openProperty } from './open-property';
 import { RELEASES } from './download';
 import { errorWords } from './error-words';
+import { homeHref, readHome } from '../../core/home-link.ts';
 
 /** The address this page was opened at: what it names is opened as the app starts (App.tsx start). */
 export const incoming: Place = WEB ? parsePlace(UrlScheme.url() ?? (globalThis as unknown as { top?: { location: { href: string } } }).top?.location.href) : {};
 
+/** The project this window is in, as an address names it: `projectId` is empty for the one the server (or the web's tab)
+ * started with, which has an id all the same. */
+export const localProject = () => projectId() || info()?.id;
+
 /** Where this window is now: nothing on the start screen. */
 export function placeNow(): Place {
   if (launching() !== false) return {};
-  const local = projectId() || info()?.id;
+  const local = localProject();
   if (!local) return {};
   const t = activeTab();
   const c = t?.compare;
@@ -59,9 +64,11 @@ let last = '';
 /** Puts where the first window is into the web page's address (launch.ts calls it as that changes). */
 export function writeAddress(p: Place) {
   if (!WEB || !ready()) return;
-  const now = UrlScheme.url();
+  const now = globalThis.top?.location.href ?? UrlScheme.url();
   if (!now) return;
-  const href = placeHref(now, p);
+  const home = readHome(now);
+  if (home && !opensProject(p)) return void (last = now);
+  const href = placeHref(home && home !== 'home' ? homeHref(now, 'home') : now, p);
   if (href === last || href === now) return void (last = href);
   last = href;
   void UrlScheme.setUrl(href);
@@ -76,7 +83,7 @@ export async function goToPlace(p: Place): Promise<boolean> {
   const local = p.local && list.some((e) => e.id === p.local && !e.missing) ? p.local : '';
   try {
     if (local) {
-      if (w.run(() => projectId() || info()?.id) !== local) await w.run(() => goTo(local));
+      if (w.run(localProject) !== local) await w.run(() => goTo(local));
       w.run(() => launching.set(false));
     } else if (p.project) {
       if (!(await w.run(() => openLinkedCloud(p.project!)))) return false;

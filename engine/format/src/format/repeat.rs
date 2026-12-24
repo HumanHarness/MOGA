@@ -112,7 +112,7 @@ impl Node {
                 at.dy = 0.0;
             }
             if expose {
-                contents(&self.children, at, false, cx, items);
+                contents(&self.children, at, false, cx, items, None, false);
             } else {
                 for ch in &self.children {
                     if ch.drawn(at) {

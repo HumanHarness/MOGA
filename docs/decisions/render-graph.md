@@ -256,7 +256,7 @@ filled, renamed, removed), translates the film's texts into French, starts, rena
 and unlinks a codebase, accepts a taste rule into TASTE.md, brings a document in and lets it go, and cleans. Each is
 `silent`: the film's keys after it must be the keys before. The key monkey also keys the film in French once there are
 translations. Two kept sites with design values come with the fixture, and the film's colours can name one
-(`{site.brand.ink}`); deleting a site (and putting it back by hand) is a token step, not a silent one, since a key
+(`{site.brand.ink}`); a site changed by hand is a token step, not a silent one, since a key
 holds every token. Not in the monkey: `chat_send` (it runs an agent), `delete_reference` of a video under media/
 (a media step), `guard_example` and `delete_lint_rule` (lint rules).
 
@@ -266,9 +266,7 @@ outside the project; the monkey links it where it is (`link_reference`), has a v
 path, writes it over by hand with another video or the same one, moves it by hand to a second place and back, links
 it again where it went (`relink_reference`) and lets the link go (`delete_reference`). The key monkey's files hold the
 linked file's stamp wherever it is. Without ffmpeg these steps never run, and the coverage test says so; the check job
-installs ffmpeg. A web page served from the test process, its ink colour from its address, is taken for its look
-(`add_site`, in the renderer's browser) under the name the film's colours use (`brand`), one nothing uses, or a new
-one: a token step, since a key holds every token.
+installs ffmpeg.
 
 Added on 2026-12-12 (`test/monkey/build-ops.ts`, a category of its own, `build`): what makes compositions and
 components or brings them from elsewhere. The monkey moves one or two of a composition's own elements into a
@@ -337,8 +335,14 @@ What the first runs found:
   (Linux, 3 of 15 renders in one container; Windows, 6 of 15 one day and 0 of 45 the next; 0 of 30 elsewhere) show a
   page that never drew any frame from its load on: every begin-frame without damage, Chromium logging "Readback from
   surface failed", while healthy pages drew during load. Such a page fails its frame after the answer time and the
-  render takes the frame on a fresh page. Why a page never submits its first frame is not found yet (#1536 stays
-  open for it); drawing about:blank before navigating, and leaving out the metrics override, were tried on Windows in a run where the stall did not reproduce at all, so they say nothing yet.
+  render takes the frame on a fresh page. The
+  cause (found 2026-12-23): the target starts on about:blank, and the stage page took its place before the display had
+  drawn the blank page once. About one such page in a hundred never draws: 19 of 2,373 in a loop that only opens
+  pages, 12 of 760 through `openGrabber`, and 1 of 385 with Chromium in several processes, as on Windows. Waiting
+  150 ms before navigating, waiting after, and resizing the page change nothing. The blank page always draws at its
+  first begin-frame, so the grabber gives it one and navigates once it answers with damage (`openDrawn`): 0 of 1,547 in
+  the loop, 0 of 788 through `openGrabber`, 0 of 382 in several processes. Why Chromium loses the display then is not
+  known; this has not been run on Windows itself.
 - **Undo after an edit that names a file by its path took back nothing, forever.** `edit_elements` wrote
   `/media/clip2.mp4`, its commit recorded that, and the next read wrote `media:clip2` after the commit: undo then took
   back that rewrite (recorded as made outside MOGA), the next read made it again, and redo was lost each time
@@ -457,7 +461,7 @@ What the first runs found:
   now, so its frames render again either way (`onlyLinked` in `ops/project.ts`; `test/frame-keys.test.ts`; found by
   the pixel oracle, seed 7, step 111: `delete_reference`).
 - **On Linux, live sync stopped hearing a folder put in place by a rename or deleted and made again**: a package
-  installed (`import_package`, `hub_import`), a component undone and started again, a site captured again. Node's
+  installed (`import_package`, `hub_import`), a component undone and started again, a site's colours written again. Node's
   recursive `fs.watch` reports nothing more from such a folder, so a later save in it (a restore, an undo, an edit by
   hand) never reached the other copies. The watch starts anew after each burst of writes, and the folders written in
   meanwhile are heard whole (`writes.watch` in `ops/live-sync.ts`; `test/live-sync-watch.test.ts`; found by the sync

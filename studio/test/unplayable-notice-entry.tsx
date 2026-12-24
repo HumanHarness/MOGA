@@ -1,5 +1,5 @@
 // The preview's notices for what the browser cannot play (features/stage-page.ts `unplayable`): a clip it cannot
-// decode (F5) and an `<Html>` page it cannot draw (F6), in English or, after F7, Chinese, over a stage-sized area, as the Studio's snackbar shows them.
+// decode (F5) and an `<Html>` page it cannot draw (F6) or draws without a file (F8), in English or, after F7, Chinese, over a stage-sized area, as the Studio's snackbar shows them.
 import { keymap, mount, View } from 'nsh';
 import { setLocale } from 'nsh/i18n';
 import { Snackbar } from '../features/snackbar';
@@ -10,6 +10,7 @@ keymap.bind(
   {
     f5: () => void unplayable({ type: 'unplayable', src: 'media/phone-hevc.mov', message: 'HEVC: no decoder' }),
     f6: () => void unplayable({ type: 'unplayable', src: 'page.html', html: true }),
+    f8: () => void unplayable({ type: 'unplayable', src: 'pages/card.html', message: 'x', html: true, missing: ['media/logo.png', 'pages/card.css'] }),
     // in Chinese
     f7: () => setLocale('zh-CN'),
   },

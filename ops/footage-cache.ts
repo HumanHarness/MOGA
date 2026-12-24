@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { footageBudget, IN_USE_MS, leftBehind } from './disk-budget.ts';
+import { footageBudget, IN_USE_MS, leftBehind, noteHeld, within } from './disk-budget.ts';
 
 export { footageBudget, IN_USE_MS };
 /** Swept down to this share of the budget, so the next few stretches do not sweep again at once. */
@@ -122,10 +122,34 @@ export function addedToClip(out: string, bytes: number, now = Date.now()): strin
   return sweep(root, now);
 }
 
+/** Lets go of one clip's folder, unless a proxy is being written or read there. Whether it went. */
+export function letGoClip(d: string): boolean {
+  try {
+    const release = d.endsWith('.proxy') ? claimProxy(d) : () => {};
+    if (!release) return false;
+    try {
+      if (d.endsWith('.proxy') && proxyInUse(d)) return false;
+      fs.rmSync(d, { recursive: true, force: true });
+    } finally {
+      release();
+    }
+  } catch {
+    return false;
+  }
+  roots.get(path.dirname(d))?.delete(d);
+  onGone(d);
+  return true;
+}
+
+/** When this process last asked for a clip's stills, which its folder's time follows by up to a minute. */
+export const clipUsed = (d: string): number => roots.get(path.dirname(d))?.get(d)?.used ?? 0;
+
 /** Sweeps one out/footage folder down under its budget; the clip folders it removed. */
-export function sweep(root: string, now = Date.now(), budget = footageBudget(root)): string[] {
+export function sweep(root: string, now = Date.now(), budget = within(path.dirname(root), 'footage', footageBudget(root))): string[] {
   const sum = (m: Map<string, Clip>) => [...m.values()].reduce((n, c) => n + c.bytes, 0);
-  if (sum(clipsOf(root)) <= budget && now - (recounted.get(root) ?? now) < RECOUNT_MS) return [];
+  const known0 = sum(clipsOf(root));
+  noteHeld(path.dirname(root), 'footage', known0);
+  if (known0 <= budget && now - (recounted.get(root) ?? now) < RECOUNT_MS) return [];
   // over by this process's count, or not counted for a while: count again from the disk, keeping each clip's later use
   recounted.set(root, now);
   const known = roots.get(root)!;
@@ -137,24 +161,11 @@ export function sweep(root: string, now = Date.now(), budget = footageBudget(roo
   const gone: string[] = [];
   for (const [d, c] of [...clips].sort((a, b) => a[1].used - b[1].used)) {
     if (total <= budget * DOWN_TO) break;
-    if (now - c.used < IN_USE_MS) continue;
-    try {
-      const release = d.endsWith('.proxy') ? claimProxy(d) : () => {};
-      if (!release) continue;
-      try {
-        if (d.endsWith('.proxy') && proxyInUse(d)) continue;
-        fs.rmSync(d, { recursive: true, force: true });
-      } finally {
-        release();
-      }
-    } catch {
-      continue;
-    }
-    clips.delete(d);
+    if (now - c.used < IN_USE_MS || !letGoClip(d)) continue;
     total -= c.bytes;
     gone.push(d);
-    onGone(d);
   }
+  noteHeld(path.dirname(root), 'footage', total);
   return gone;
 }
 

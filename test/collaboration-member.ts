@@ -1,11 +1,13 @@
 // Real registry and live sync on one organisation member's copy. Tests can hold both
 // directions of its socket independently. Only project changes enter the queues.
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import type { TestContext } from 'node:test';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
-import { commitOf, LiveSync, writes, type Agreed, type CopyRecord, type Socket } from '../ops/live-sync.ts';
+import { commitOf, LiveSync, reportRemote, writes, type Agreed, type CopyRecord, type MediaMover, type Socket } from '../ops/live-sync.ts';
 import { registry } from '../ops/registry.ts';
 import { memoryRoom, project, tick } from './live-room.ts';
 
@@ -20,7 +22,33 @@ const source = `export default (
 `;
 type Room = ReturnType<typeof memoryRoom>;
 
-export function member(t: TestContext, room: Room, name: string, initial = false) {
+/** The cloud's files in memory, for the copies of one room: what one sent, by its hash, another fetches. slow: uploads
+ * wait until it settles. */
+export function memoryMedia(): MediaMover & { sent: string[]; slow?: Promise<void> } {
+  const kept = new Map<string, Buffer>();
+  const sent: string[] = [];
+  return {
+    sent,
+    async upload(abs, rel, f) {
+      await this.slow;
+      const bytes = fs.readFileSync(abs);
+      assert.equal('sha256-' + crypto.createHash('sha256').update(bytes).digest('hex'), f.sha256, `${rel} is the file it is said to be`);
+      kept.set(f.sha256, bytes);
+      sent.push(rel);
+    },
+    async fetch(rel, f, into) {
+      const bytes = kept.get(f.sha256);
+      if (!bytes) throw new Error(`the cloud has no ${rel}`);
+      fs.mkdirSync(path.dirname(into), { recursive: true });
+      fs.writeFileSync(into, bytes);
+      return 'fetched';
+    },
+  };
+}
+
+/** device: the copy says which device it is, as the app's copies do, so it is told when its values are overwritten.
+ * media: its files' bytes go to and come from this cloud (memoryMedia). */
+export function member(t: TestContext, room: Room, name: string, initial = false, o: { device?: boolean; media?: MediaMover } = {}) {
   const dir = project(initial ? { 'moga.json': { name: 'Test', format: '2.0', lang: 'zh' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
   const ctx = createContext(dir);
   const p = ctx.project;
@@ -51,7 +79,13 @@ export function member(t: TestContext, room: Room, name: string, initial = false
     inner.onopen = () => outer.onopen?.();
     inner.onclose = () => outer.onclose?.();
     inner.onmessage = (e) => {
-      if (holding && JSON.parse(String(e.data)).t === 'applied') down.push(() => outer.onmessage?.(e));
+      const t = JSON.parse(String(e.data)).t;
+      // the room's answers on one socket arrive in order: the answer to a replay goes with the held one it follows
+      const behind = down.length - 1;
+      if (holding && t === 'ignored' && behind >= 0) {
+        const before = down[behind]!;
+        down[behind] = () => (before(), outer.onmessage?.(e));
+      } else if (holding && t === 'applied') down.push(() => outer.onmessage?.(e));
       else outer.onmessage?.(e);
     };
     return outer;
@@ -63,6 +97,8 @@ export function member(t: TestContext, room: Room, name: string, initial = false
       token: () => token,
       connect,
       gather: 0,
+      ...(o.device ? { device: { id: name, name } } : {}),
+      ...(o.media ? { media: o.media } : {}),
       copy,
       agreed,
       keep: async (c) => {
@@ -71,6 +107,7 @@ export function member(t: TestContext, room: Room, name: string, initial = false
       onAgreed: (a) => {
         agreed = structuredClone(a);
       },
+      onRemote: (files) => reportRemote(dir, files),
       lock: (fn) => history.exclusiveAfter(dir, fn),
       origin: () => {
         const commits = history.commitsAfter(p, sent).filter((c) => !c.synced && c.op !== 'start');

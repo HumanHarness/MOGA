@@ -5,10 +5,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
+import { atomicWrites, tempBeside, writeFileAtomic } from '../ops/write-atomic.ts';
+import { ATOMIC_TEMP, tempPid } from '../core/atomic-temp.ts';
+import crypto from 'node:crypto';
+import { syncKind } from '../ops/sync-kinds.ts';
+import { sweepTemps } from '../ops/history-files.ts';
+import { putAsideBack, setAside } from '../ops/history-aside.ts';
 
 test('a commit log line another process is still appending is not read, and nothing fails on it', () => {
   const dir = tmpProject();
@@ -139,4 +146,495 @@ test('a read outside a change never writes back over a file another process wrot
     fs.readFileSync = read;
   }
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).meta.label, 'theirs');
+});
+
+// ---- an operation whose commit fails puts back only its own writes (#2046 review)
+
+const who = (op: string) => ({ author: { kind: 'agent' as const, by: { chat: 'c1', message: 'm1' } }, op, message: op });
+/** appendFileSync on the commit log fails once with a full disk, as the record step meets it. */
+function failNextCommit() {
+  const append = fs.appendFileSync;
+  fs.appendFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (typeof f === 'string' && f.endsWith('commits.jsonl')) {
+      fs.appendFileSync = append;
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    }
+    return (append as (...a: unknown[]) => void)(f, ...rest);
+  }) as typeof fs.appendFileSync;
+  return () => (fs.appendFileSync = append);
+}
+
+test("an unlocked operation whose commit fails puts back only what it wrote, never another operation's or a person's change", async () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const at = (f: string) => path.join(dir, f);
+  const read = (f: string) => fs.readFileSync(at(f), 'utf8');
+  const was = { a: read('assets/cardLabel.json'), d: read('assets/ctaButton.json') };
+  const body = (label: string) => JSON.stringify({ ...JSON.parse(was.a), label }, null, 2) + '\n';
+  let resume!: () => void;
+  const paused = new Promise<void>((ok) => (resume = ok));
+  let started!: () => void;
+  const running = new Promise<void>((ok) => (started = ok));
+  // a conversation's turn (chat_send: mutates, unlocked) wraps a long run in one around, without the lock
+  const turn = history.around(p, who('chat_send'), async () => {
+    writeFileAtomic(at('assets/cardLabel.json'), body('turn'));
+    writeFileAtomic(at('assets/ctaButton.json'), body('turn-d'));
+    started();
+    await paused;
+  });
+  await running;
+  // meanwhile another operation commits under the lock, and a person edits a file the turn wrote
+  await history.exclusive(p, () => history.around(p, who('put_asset'), () => writeFileAtomic(at('assets/botCard.json'), body('locked'))));
+  fs.writeFileSync(at('assets/ctaButton.json'), body('person'));
+  const restore = failNextCommit();
+  resume();
+  try {
+    await assert.rejects(turn, /ENOSPC/);
+  } finally {
+    restore();
+  }
+  assert.equal(read('assets/botCard.json'), body('locked'), "the other operation's committed change stays");
+  assert.equal(read('assets/ctaButton.json'), body('person'), "the person's edit after the turn's write stays");
+  assert.equal(read('assets/cardLabel.json'), was.a, "the turn's own write, unchanged since, is put back");
+  assert.equal(history.commits(p).at(-1)!.op, 'put_asset');
+});
+
+test("a write after an operation ended, from a timer its writes set (live sync's apply), is not kept as that operation's", async () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const at = (f: string) => path.join(dir, f);
+  const later: Promise<void>[] = [];
+  // live sync hears each write and answers later: an apply from the room, by a timer, and one under exclusiveAfter
+  const hear = (file: string) => {
+    if (!file.endsWith('cardLabel.json')) return;
+    later.push(new Promise((ok) => setTimeout(() => (writeFileAtomic(at('assets/remote-timer.json'), '{"from":"timer"}\n'), ok()), 20)));
+  };
+  // and a callback the operation itself set, which follows changes through exclusiveAfter
+  const follow = () =>
+    later.push(
+      new Promise((ok) =>
+        setTimeout(() => void history.exclusiveAfter(dir, () => writeFileAtomic(at('assets/remote-locked.json'), '{"from":"locked"}\n')).then(ok), 20),
+      ),
+    );
+  atomicWrites.add(hear);
+  try {
+    await history.exclusive(p, () => history.around(p, who('put_asset'), () => (writeFileAtomic(at('assets/cardLabel.json'), '{"label":"x"}\n'), follow())));
+    await Promise.all(later);
+  } finally {
+    atomicWrites.delete(hear);
+  }
+  const stored = (b: string) => fs.existsSync(path.join(dir, 'history', 'objects', crypto.createHash('sha256').update(b).digest('hex')));
+  assert.equal(stored('{"from":"timer"}\n'), false, "the ended operation's keep heard the timer's write");
+  assert.equal(stored('{"from":"locked"}\n'), false, "the ended operation's keep heard the write under exclusiveAfter");
+});
+
+test("a temporary file a killed write left beside a project file is not history's or sync's, and is swept once a minute old", async (t) => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  const at = (f: string) => path.join(dir, f);
+  const dead = 2 ** 22 + 7;
+  // writeFileAtomic's and history's store's `<file>.moga-<pid>-<random>.tmp`, and the store's from before `<hash>.<pid>-<hex>.tmp`
+  const old = [
+    `components/card/index.ts.moga-${dead}-k3j9x.tmp`,
+    `assets/cardLabel.json.moga-${dead}-a1b2.tmp`,
+    `history/objects/${'a'.repeat(64)}.${dead}-0a0b0c.tmp`,
+  ];
+  const fresh = `components/card/index.ts.moga-${dead}-zz9.tmp`;
+  // a process still running here may keep one longer (a file it replaced, kept aside until its commit lands)
+  const kept = `assets/ctaButton.json.moga-${process.pid}-a1b2.tmp`;
+  // a person's own files that only look like one: never touched
+  const theirs = ['assets/x.2024.take1.tmp', `assets/clip.json.${dead}.a1b2.tmp`, `assets/${'a'.repeat(64)}.${dead}-0a0b0c.tmp`];
+  const minuteAgo = new Date(Date.now() - 2 * 60_000);
+  for (const f of [...old, fresh, kept, ...theirs]) {
+    fs.mkdirSync(path.dirname(at(f)), { recursive: true });
+    fs.writeFileSync(at(f), '{"half":');
+  }
+  for (const f of [...old, kept, ...theirs]) fs.utimesSync(at(f), minuteAgo, minuteAgo);
+  // setting a file's times sets its change time to now, which the sweep counts too: the sweep runs two minutes later,
+  // and the one being written now was written then
+  const later = Date.now() + 2 * 60_000;
+  fs.utimesSync(at(fresh), new Date(later), new Date(later));
+  assert.equal(syncKind(fresh)?.when, 'local', 'sync never sends a temporary file');
+  assert.equal(syncKind(`assets/cardLabel.json.moga-${dead}-a1b2.tmp`)?.when, 'local');
+  assert.notEqual(syncKind('assets/x.2024.take1.tmp')?.when, 'local', "a person's file syncs");
+  assert.ok(!history.tracked(p).includes(fresh), 'history never records a temporary file');
+  // the first change in a process on the project sweeps them
+  t.mock.timers.enable({ apis: ['Date'], now: later });
+  await history.exclusive(p, () => undefined);
+  t.mock.timers.reset();
+  for (const f of old) assert.equal(fs.existsSync(at(f)), false, `${f} is swept`);
+  assert.ok(fs.existsSync(at(fresh)), 'one being written now is left to its writer');
+  assert.ok(fs.existsSync(at(kept)), "a running process's is left to it");
+  for (const f of theirs) assert.ok(fs.existsSync(at(f)), `${f} is left alone`);
+});
+
+test("a file kept aside by a running operation of another process is not swept, though its body's time is old", () => {
+  // a hard link to the file it replaces: its modification time is that file's, maybe days old, while it was made a
+  // moment ago. The pid says nothing across containers, WSL or a shared folder: only its age keeps it
+  const dir = tmpProject();
+  const file = path.join(dir, 'assets', 'cardLabel.json');
+  const hourAgo = new Date(Date.now() - 60 * 60_000);
+  fs.utimesSync(file, hourAgo, hourAgo);
+  const aside = `${file}.moga-${2 ** 22 + 7}-k3j9x.tmp`;
+  fs.linkSync(file, aside);
+  sweepTemps(dir);
+  assert.ok(fs.existsSync(aside), 'an aside made a moment ago is left');
+});
+
+/** writeFileSync of a temporary file beside `name` fails once with a full disk, as writeFileAtomic meets it. */
+function failTempOf(name: string) {
+  const write = fs.writeFileSync;
+  fs.writeFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (typeof f === 'string' && f.endsWith('.tmp') && path.basename(f).startsWith(name + '.')) {
+      fs.writeFileSync = write;
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    }
+    return (write as (...a: unknown[]) => void)(f, ...rest);
+  }) as typeof fs.writeFileSync;
+  return () => (fs.writeFileSync = write);
+}
+
+for (const locked of [true, false])
+  test(`an operation whose second file's write meets a full disk puts back its first (${locked ? 'locked' : 'unlocked'})`, async () => {
+    const dir = tmpProject();
+    const p = createContext(dir).project;
+    history.checkpoint(p);
+    const at = (f: string) => path.join(dir, f);
+    const read = (f: string) => fs.readFileSync(at(f), 'utf8');
+    const was = { a: read('assets/cardLabel.json'), b: read('assets/ctaButton.json') };
+    const heads = history.commits(p).length;
+    const restore = failTempOf('ctaButton.json');
+    const op = () =>
+      history.around(p, who('put_asset'), () => {
+        writeFileAtomic(at('assets/cardLabel.json'), '{"label":"first"}\n');
+        writeFileAtomic(at('assets/ctaButton.json'), '{"label":"second"}\n');
+      });
+    try {
+      await assert.rejects(locked ? history.exclusive(p, op) : op(), /ENOSPC/);
+    } finally {
+      restore();
+    }
+    assert.equal(read('assets/cardLabel.json'), was.a, 'the first file is put back');
+    assert.equal(read('assets/ctaButton.json'), was.b);
+    assert.equal(history.commits(p).length, heads, 'no commit');
+    assert.notEqual(history.undoState(p).undo?.op, 'outside', 'nothing reads as changed outside MOGA');
+  });
+
+test("a commit that fails to flush cuts off only its own line, never another process's appended after it", () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const log = path.join(dir, 'history', 'commits.jsonl');
+  const theirs = JSON.stringify({ ...history.head(p)!, id: 'zz-theirs', message: 'another process' }) + '\n';
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')), name: 'mine' }) + '\n');
+  const sync = fs.fdatasyncSync;
+  // an unlocked process (a conversation's turn) appends its line after this one, then this one's flush fails
+  fs.fdatasyncSync = (() => {
+    fs.fdatasyncSync = sync;
+    fs.appendFileSync(log, theirs);
+    throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+  }) as typeof fs.fdatasyncSync;
+  try {
+    assert.throws(() => history.record(p, { author: { kind: 'person' }, op: 'test', message: 'mine' }), /EIO/);
+  } finally {
+    fs.fdatasyncSync = sync;
+  }
+  assert.ok(fs.readFileSync(log, 'utf8').endsWith(theirs), "the other process's line is kept whole");
+  assert.ok(history.commits(p).some((c) => c.id === 'zz-theirs'));
+});
+
+test('a commit cut short by a full disk is cut off again', () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const log = path.join(dir, 'history', 'commits.jsonl');
+  const was = fs.readFileSync(log, 'utf8');
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')), name: 'mine' }) + '\n');
+  const append = fs.appendFileSync;
+  fs.appendFileSync = ((f: string, d: string) => {
+    fs.appendFileSync = append;
+    append(f, d.slice(0, 20));
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  }) as typeof fs.appendFileSync;
+  try {
+    assert.throws(() => history.record(p, { author: { kind: 'person' }, op: 'test', message: 'mine' }), /ENOSPC/);
+  } finally {
+    fs.appendFileSync = append;
+  }
+  assert.equal(fs.readFileSync(log, 'utf8'), was);
+});
+
+test('a commit naming a file in new folders flushes each folder up to the project before it', () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const file = path.join(dir, 'components', 'fresh', 'parts', 'a.ts');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'export const a = 1;\n');
+  const open = fs.openSync;
+  const sync = fs.fsyncSync;
+  const names = new Map<number, string>();
+  const flushed: string[] = [];
+  fs.openSync = ((f: fs.PathLike, ...rest: unknown[]) => {
+    const fd = (open as (...a: unknown[]) => number)(f, ...rest);
+    names.set(fd, String(f));
+    return fd;
+  }) as typeof fs.openSync;
+  fs.fsyncSync = ((fd: number) => (flushed.push(names.get(fd)!), sync(fd))) as typeof fs.fsyncSync;
+  try {
+    assert.ok(history.record(p, { author: { kind: 'person' }, op: 'test', message: 'new folders' }));
+  } finally {
+    fs.openSync = open;
+    fs.fsyncSync = sync;
+  }
+  for (const d of ['components/fresh/parts', 'components/fresh', 'components', '.'])
+    assert.ok(flushed.includes(path.join(dir, d)), `${d} flushed: ${flushed.map((f) => path.relative(dir, f)).join(', ')}`);
+});
+
+test('a file an operation wrote that another writer rewrote in place with the same bytes is flushed at the commit', async () => {
+  // writeFileAtomic flushed the body as its temporary file, so the commit flushes only its folder. In an unlocked turn
+  // another writer that does not flush (an agent's Edit tool, an editor saving in place) may put the same bytes back
+  // in place: the hash still matches, but a power cut can leave that file empty while the commit names it
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const open = fs.openSync;
+  const sync = fs.fsyncSync;
+  const names = new Map<number, string>();
+  const flushed: string[] = [];
+  fs.openSync = ((f: fs.PathLike, ...rest: unknown[]) => {
+    const fd = (open as (...a: unknown[]) => number)(f, ...rest);
+    names.set(fd, String(f));
+    return fd;
+  }) as typeof fs.openSync;
+  fs.fsyncSync = ((fd: number) => (flushed.push(names.get(fd)!), sync(fd))) as typeof fs.fsyncSync;
+  const body = (f: string) => JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), label: 'turn' }, null, 2) + '\n';
+  const kept = path.join(dir, 'assets', 'cardLabel.json');
+  const rewritten = path.join(dir, 'assets', 'ctaButton.json');
+  const bodies = { kept: body(kept), rewritten: body(rewritten) };
+  try {
+    await history.around(p, who('chat_send'), async () => {
+      writeFileAtomic(kept, bodies.kept);
+      writeFileAtomic(rewritten, bodies.rewritten);
+      // past the file system's clock tick, so the rewrite has its own mtime
+      await new Promise((ok) => setTimeout(ok, 50));
+      fs.writeFileSync(rewritten, bodies.rewritten);
+    });
+  } finally {
+    fs.openSync = open;
+    fs.fsyncSync = sync;
+  }
+  const c = history.commits(p).at(-1)!;
+  assert.deepEqual(c.changes.map((ch) => ch.path).sort(), ['assets/cardLabel.json', 'assets/ctaButton.json']);
+  assert.ok(flushed.includes(rewritten), `the file rewritten in place is flushed: ${flushed.map((f) => path.relative(dir, f)).join(', ')}`);
+  assert.ok(!flushed.includes(kept), 'the file still as it was flushed before its rename is not flushed again');
+  assert.ok(flushed.includes(path.dirname(kept)), 'its folder is');
+});
+
+/** Windows refusing every rename over a file another process holds open (EPERM), as an editor or a scanner does. */
+function refuseRenames() {
+  const rename = fs.renameSync;
+  fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+    // a project's or the MOGA home's file; history's store is its own folder, which nothing else opens
+    if (String(from).endsWith('.tmp') && !String(to).includes(`${path.sep}history${path.sep}`))
+      throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return rename(from, to);
+  }) as typeof fs.renameSync;
+  return () => (fs.renameSync = rename);
+}
+
+test('an operation whose rename Windows keeps refusing fails with the file as it was, never written in place', async () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const file = path.join(dir, 'assets', 'cardLabel.json');
+  const was = fs.readFileSync(file, 'utf8');
+  const inPlace: string[] = [];
+  const write = fs.writeFileSync;
+  fs.writeFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (f === file) inPlace.push(String(f));
+    return (write as (...a: unknown[]) => void)(f, ...rest);
+  }) as typeof fs.writeFileSync;
+  const restore = refuseRenames();
+  try {
+    await assert.rejects(
+      history.exclusive(p, () => history.around(p, who('put_asset'), () => writeFileAtomic(file, '{"label":"new"}\n'))),
+      /EPERM/,
+    );
+  } finally {
+    restore();
+    fs.writeFileSync = write;
+  }
+  assert.deepEqual(inPlace, [], 'not written in place');
+  assert.equal(fs.readFileSync(file, 'utf8'), was);
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(file)).filter((n) => n.endsWith('.tmp')),
+    [],
+  );
+});
+
+for (const locked of [true, false])
+  test(`an operation that writes a file twice, its second rename refused, puts the file back as it was (${locked ? 'locked' : 'unlocked'})`, async () => {
+    const dir = tmpProject();
+    const p = createContext(dir).project;
+    history.checkpoint(p);
+    const file = path.join(dir, 'assets', 'cardLabel.json');
+    const was = fs.readFileSync(file, 'utf8');
+    const heads = history.commits(p).length;
+    // Windows refuses only the second write's rename: the disk holds the first write's body when the operation fails
+    const rename = fs.renameSync;
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+      if (String(to) === file && fs.readFileSync(from, 'utf8') === '{"label":"again"}\n')
+        throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+      return rename(from, to);
+    }) as typeof fs.renameSync;
+    const op = () =>
+      history.around(p, who('put_asset'), () => {
+        writeFileAtomic(file, '{"label":"first"}\n');
+        writeFileAtomic(file, '{"label":"again"}\n');
+      });
+    try {
+      await assert.rejects(locked ? history.exclusive(p, op) : op(), /EPERM/);
+    } finally {
+      fs.renameSync = rename;
+    }
+    assert.equal(fs.readFileSync(file, 'utf8'), was, "the first write is put back with the operation's error");
+    assert.equal(history.commits(p).length, heads, 'no commit');
+    assert.deepEqual(
+      fs.readdirSync(path.dirname(file)).filter((n) => n.endsWith('.tmp')),
+      [],
+      'nothing is left aside',
+    );
+  });
+
+test('a file kept aside goes back though Windows refuses its rename for a moment', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-aside-'));
+  const file = path.join(dir, 'a.json');
+  fs.writeFileSync(file, '{"was":1}\n');
+  const before = setAside(file);
+  // replaced as writeFileAtomic does, by a rename: the aside is a hard link to the body it had
+  fs.writeFileSync(file + '.new', '{"now":2}\n');
+  fs.renameSync(file + '.new', file);
+  const rename = fs.renameSync;
+  let refused = 0;
+  fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+    // an editor or a scanner holding the file open: refused once, then free
+    if (to === file && refused++ === 0) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return rename(from, to);
+  }) as typeof fs.renameSync;
+  try {
+    putAsideBack(file, before);
+  } finally {
+    fs.renameSync = rename;
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"was":1}\n');
+  assert.deepEqual(fs.readdirSync(dir), ['a.json'], 'nothing is left aside');
+});
+
+test('a settings file whose rename Windows keeps refusing, written in place and cut by a full disk, is put back as it was', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  const file = path.join(dir, 'settings.json');
+  fs.writeFileSync(file, '{"theme":"dark"}\n');
+  const write = fs.writeFileSync;
+  let cut = false;
+  fs.writeFileSync = ((f: fs.PathOrFileDescriptor, d: string, ...rest: unknown[]) => {
+    if (f === file && !cut) {
+      cut = true;
+      (write as (...a: unknown[]) => void)(f, d.slice(0, 5), ...rest);
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    }
+    return (write as (...a: unknown[]) => void)(f, d, ...rest);
+  }) as typeof fs.writeFileSync;
+  const restore = refuseRenames();
+  try {
+    assert.throws(() => writeFileAtomic(file, '{"theme":"light","more":true}\n'), /ENOSPC/);
+  } finally {
+    restore();
+    fs.writeFileSync = write;
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"theme":"dark"}\n');
+});
+
+/** The disk fills as the commit is appended: that append and every write after it fail with ENOSPC. */
+function fillDiskAtCommit() {
+  const append = fs.appendFileSync;
+  const write = fs.writeFileSync;
+  const writeSync = fs.writeSync;
+  const full = () => Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  let filled = false;
+  fs.appendFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (filled || (typeof f === 'string' && f.endsWith('commits.jsonl'))) {
+      filled = true;
+      throw full();
+    }
+    return (append as (...a: unknown[]) => void)(f, ...rest);
+  }) as typeof fs.appendFileSync;
+  fs.writeFileSync = ((...a: unknown[]) => {
+    if (filled) throw full();
+    return (write as (...a: unknown[]) => void)(...a);
+  }) as typeof fs.writeFileSync;
+  fs.writeSync = ((...a: unknown[]) => {
+    if (filled) throw full();
+    return (writeSync as (...a: unknown[]) => number)(...a);
+  }) as typeof fs.writeSync;
+  return () => {
+    fs.appendFileSync = append;
+    fs.writeFileSync = write;
+    fs.writeSync = writeSync;
+  };
+}
+
+for (const locked of [true, false])
+  test(`a commit failing on a full disk puts the operation's files back with no new space (${locked ? 'locked' : 'unlocked'})`, async () => {
+    const dir = tmpProject();
+    const p = createContext(dir).project;
+    history.checkpoint(p);
+    const at = (f: string) => path.join(dir, f);
+    const read = (f: string) => fs.readFileSync(at(f), 'utf8');
+    const was = { a: read('assets/cardLabel.json'), b: read('assets/ctaButton.json') };
+    const op = () =>
+      history.around(p, who('put_asset'), () => {
+        writeFileAtomic(at('assets/cardLabel.json'), '{"label":"first"}\n');
+        writeFileAtomic(at('assets/cardLabel.json'), '{"label":"again"}\n');
+        writeFileAtomic(at('assets/ctaButton.json'), '{"label":"second"}\n');
+        writeFileAtomic(at('assets/brandNew.json'), '{"label":"new"}\n');
+      });
+    const restore = fillDiskAtCommit();
+    let error: Error | undefined;
+    try {
+      await (locked ? history.exclusive(p, op) : op()).catch((e: Error) => (error = e));
+    } finally {
+      restore();
+    }
+    assert.match(String(error?.message), /ENOSPC/);
+    assert.doesNotMatch(String(error?.message), /could not be put back/);
+    assert.equal(read('assets/cardLabel.json'), was.a);
+    assert.equal(read('assets/ctaButton.json'), was.b);
+    assert.equal(fs.existsSync(at('assets/brandNew.json')), false);
+    assert.deepEqual(
+      fs.readdirSync(at('assets')).filter((n) => n.endsWith('.tmp')),
+      [],
+      'nothing is left aside',
+    );
+  });
+
+test('a body written beside its file in a browser tab, whose process has no pid, is still known as MOGA’s temporary file', () => {
+  // the web version's process is the polyfill's shim (web/vite.config.ts nodePolyfills), which has no pid
+  const real = globalThis.process;
+  const tab = new Proxy(real, { get: (t, k) => (k === 'pid' ? undefined : Reflect.get(t, k)) });
+  let names: string[];
+  globalThis.process = tab;
+  try {
+    names = [tempBeside('/moga/project/moga.json'), tempBeside('/moga/project/a.tsx')];
+  } finally {
+    globalThis.process = real;
+  }
+  for (const n of names) assert.match(n, ATOMIC_TEMP, n);
+  // a number of the tab's own, the same for each, never a real process's 0
+  assert.ok(tempPid(names[0]!) > 0);
+  assert.equal(tempPid(names[0]!), tempPid(names[1]!));
+  // and a process with a pid names its own
+  assert.equal(tempPid(tempBeside('/x/moga.json')), process.pid);
 });

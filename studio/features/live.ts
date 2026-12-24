@@ -3,7 +3,9 @@
 // something with the show_in_studio operation; the Studio redraws, or goes there. It also tells how a download for the
 // project is going (a package imported from the online library), which the card being imported shows.
 import { PANEL_FILE } from '../../core/tool-panel.ts';
+import { heardPanel, loadExtensionPanels } from './extension-panel';
 import { loadToolPanel } from './tool-panel';
+import type { PanelShown } from '../../core/panel-rpc.ts';
 import { effect } from 'nsh';
 import { base, rpc, stillInProject, working } from '../api';
 import { here, perScope } from '../scope';
@@ -11,20 +13,26 @@ import { paramWrites, previewRevision } from '../timeline-read';
 import { asset, chat, composition, follow, info, loadVersions, openTab, refresh, reviseProject, tabs, tell, timeline, versions } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { usesStageComponent } from './preview-stage';
+import { restoredPins } from './pins';
 import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
+import { tourGuide } from './agent-tour';
+import type { Tour } from '../../core/tour-rpc.ts';
 import { loadPending } from './review';
 import { openProperty } from './open-property';
 import { openComparison } from './version-grid';
-import type { ComparisonSource } from '../../core/history.ts';
+import type { ComparisonSource, OutsideTrouble } from '../../core/history.ts';
 import { reloadTokens } from './choices';
+import { tsxState } from './tsx-open';
 import type { Download } from '../../core/library.ts';
 import { downloadHeard } from './imports';
 import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
+import { outsideHeard } from './outside-notice';
 import { joinPresence, myPresenceId, presence, type Participant } from './presence';
 import { followProxies, heardProxy, restoreProxies } from './proxy';
+import { heardTranscription, restoreTranscriptions } from './transcribe';
 import type { Job } from '../../core/render-rpc.ts';
 import { givesUp, retryWait } from './live-retry.ts';
 import { keepMessages } from './chat-keep';
@@ -38,6 +46,7 @@ type Show = {
   element?: string;
   guide?: string;
   task?: string;
+  tour?: Tour;
   auto?: boolean;
   at: string;
 };
@@ -49,6 +58,9 @@ const kept = perScope(() => ({
   pruning: null as Promise<void> | null,
   again: false,
   redraws: new Set<string>(),
+  /** The open TSX tab's last request when the first change it reads, still to refresh, was heard (tsx-phase.ts
+   * `reread`); null: none of the changes is one it reads. */
+  heard: null as number | null,
   redrawPreview: false,
   bump: undefined as ReturnType<typeof setTimeout> | undefined,
 }));
@@ -76,7 +88,8 @@ const shows = (f: string) =>
   (!!composition() && f === `compositions/${composition()}.json`) ||
   (!!asset() && f.startsWith('assets/')) ||
   f.startsWith('tokens') ||
-  f.startsWith('components/');
+  f.startsWith('components/') ||
+  f.startsWith('pages/');
 /** What is on the stage changed: draw it again, once for the files heard of together (a component is several files,
  * a project read is all of them; each bump of the revision asks for the uses, the media states and the missing media
  * again and reloads the stage). */
@@ -94,6 +107,11 @@ function redraw(f: string) {
     w.run(() => reviseProject(redraw));
   }, 50);
 }
+/** Whether a TSX tab's read can take this file: its composition, the compositions it imports (ops/tsx-definitions.ts)
+ * and where the graph view draws its nodes (compositions/<name>.graph.json). Anything else (moga.json as a project
+ * opens, a chat, media) leaves what read_tsx answers as it was, so it is not read again for it. */
+const readByTsx = (f: string) => f.endsWith('.tsx') || f.endsWith('.graph.json');
+
 function changed(file: string) {
   const w = here();
   const f = file.replace(/\\/g, '/');
@@ -127,12 +145,24 @@ function changed(file: string) {
   // a media file on its way (live sync): how far it has got, or in
   if (f.startsWith('media/') && !f.endsWith('.json')) {
     cloudStatusNow();
-    return void mediaHeard(f).then((now) => now && w.run(() => void Promise.all([refresh(), loadPending()])));
+    return void mediaHeard(f).then((now) => now && w.run(() => void Promise.all([refresh({ tsx: false }), loadPending()])));
   }
   clearTimeout(kept().wait);
+  // the open TSX tab's requests sent when the first change it reads was heard: a read it sends after has them
+  if (readByTsx(f)) kept().heard ??= tsxState().asked;
   // and what agents changed waits for a look in the stack over the preview
   const pruned = kept().pruned;
-  kept().wait = setTimeout(() => void pruned.then(() => w.run(() => Promise.all([refresh(), loadPending()]))), 150);
+  kept().wait = setTimeout(
+    () =>
+      void pruned.then(() =>
+        w.run(() => {
+          const after = kept().heard;
+          kept().heard = null;
+          return Promise.all([refresh(after === null ? { tsx: false } : { after }), loadPending()]);
+        }),
+      ),
+    150,
+  );
 }
 /** The open chat's file changed outside this window (another device's message or reply, live sync): read it again,
  * following a turn that is going there. A turn this window is following or sending already reads it. */
@@ -152,6 +182,7 @@ async function show(s: Show) {
   if (s.at === kept().seen) return;
   kept().seen = s.at;
   const w = here();
+  if (s.tour) return startGuide(tourGuide(s.tour), { auto: s.auto });
   if (s.guide) return startGuide(s.guide, { auto: s.auto, at: s.task });
   // The request may reach the window before the files that tell it which compositions are in TSX.
   const names = s.compare?.map((x) => x.composition) ?? (s.composition ? [s.composition] : []);
@@ -190,6 +221,10 @@ async function showTarget(s: Show) {
 
 /** Listens for as long as the window is on this server and project; reconnects when the stream drops. */
 export function followProject() {
+  // Storage may deliver pins after the event stream has already reconnected.
+  restoredPins().check = () => {
+    kept().pruned = prune();
+  };
   effect(() => {
     const w = here();
     const url = `${base()}/api/events`;
@@ -208,6 +243,8 @@ export function followProject() {
           if (!r.ok || !r.body) throw new Error(`events: ${r.status}`);
           opened = true;
           w.run(restoreProxies);
+          w.run(restoreTranscriptions);
+          w.run(() => void loadExtensionPanels());
           // what was deleted while the stream was not listening (live sync catching up as a cloud project opens on
           // the web, another device's or a cloud agent's change while it reconnected) closes its tabs and pins now
           w.run(() => void (kept().pruned = dropMissing()));
@@ -228,9 +265,32 @@ export function followProject() {
                 .map((l) => l.slice(6))
                 .join('\n');
               if (!data) continue;
-              const e = JSON.parse(data) as { file?: string; show?: Show; download?: Download; presence?: Participant[]; job?: Job };
+              const e = JSON.parse(data) as {
+                file?: string;
+                show?: Show;
+                download?: Download;
+                presence?: Participant[];
+                job?: Job;
+                panel?: PanelShown;
+                extensions?: true;
+                outside?: OutsideTrouble;
+              };
               if (e.job) {
+                if (e.job.saved === false) w.run(cloudStatusNow);
                 w.run(() => heardProxy(e.job!));
+                w.run(() => heardTranscription(e.job!));
+                continue;
+              }
+              if (e.panel) {
+                w.run(() => heardPanel(e.panel!));
+                continue;
+              }
+              if (e.extensions) {
+                w.run(() => void loadExtensionPanels());
+                continue;
+              }
+              if (e.outside) {
+                w.run(() => outsideHeard(e.outside!));
                 continue;
               }
               if (e.presence) {

@@ -31,8 +31,21 @@ export function d1(file = ':memory:', before?: (db: DatabaseSync, migration: str
     first: async () => (db.prepare(sql).get(...(args as never[])) as object | undefined) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...(args as never[])) }),
     run: async () => db.prepare(sql).run(...(args as never[])),
+    now: () => db.prepare(sql).run(...(args as never[])),
   });
-  return { prepare: (sql) => stmt(sql), batch: async (s) => Promise.all(s.map((x) => x.run())) };
+  // all of a batch or none of it, as D1 does, with nothing else run in between
+  const batch = async (all: any[]) => {
+    db.exec('BEGIN');
+    try {
+      const done = all.map((s) => s.now());
+      db.exec('COMMIT');
+      return done;
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  };
+  return { prepare: (sql) => stmt(sql), batch };
 }
 
 export function r2(): RawR2 & { keys: () => string[]; raw: (k: string) => Uint8Array | undefined } {
@@ -171,7 +184,9 @@ export const rooms = (view: (name: string) => unknown = () => null, env?: Env) =
           if (at === '/meta') return r.meta.answer(a as MetaAsk, r.core);
           if (at === '/apply') {
             const m = await r.meta.get();
-            return m?.life === 'live' ? (await applyFor(r.core, a as Applying)).said : { error: 'this cloud project was deleted' };
+            // no copy has a socket to this Hub's rooms (live sync is not available on it): no device is here, as Room.apply's
+            // predicate says of a room with no sockets
+            return m?.life === 'live' ? (await applyFor(r.core, a as Applying, () => false)).said : { error: 'this cloud project was deleted' };
           }
           if (at === '/share') {
             const out = (await r.share.answer(a as ShareAsk, name)) as { share?: unknown };
@@ -200,7 +215,13 @@ export async function serve(env: Env, port = 0) {
   const pending: Promise<unknown>[] = [];
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
+    try {
+      for await (const c of req) chunks.push(c as Buffer);
+    } catch {
+      // the client went while sending its body (a save cancelled half way through a chunk): no one to answer, and
+      // thrown here it would end the process this Hub shares with its client
+      return void res.destroy();
+    }
     // the client's address, as Cloudflare hands it over (a download counts once per IP a day); a test may name another
     const headers = { 'cf-connecting-ip': req.socket.remoteAddress ?? 'local', ...(req.headers as Record<string, string>) };
     const r = await worker.fetch(

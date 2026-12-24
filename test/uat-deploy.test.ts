@@ -1,6 +1,7 @@
 // UAT deployment isolation, config guards, Hub/Web UAT headers, CORS, and workflow invariants.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,6 +31,7 @@ import {
   type HubConfig,
   type WebConfig,
 } from '../scripts/uat-config.ts';
+import { bootPath, checkBundle, chunkPaths, fetchWithRetry } from '../scripts/uat-smoke.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SAMPLE_D1_ID = '11111111-2222-3333-4444-555555555555';
@@ -288,13 +290,12 @@ test('Hub and Web Workers add UAT noindex/SHA headers and browser org CORS witho
 
   // Web production response stays unchanged; UAT adds noindex and deploy SHA
   const assets = { fetch: async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html', 'cache-control': 'public, max-age=0' } }) };
-  const prodWeb = await webWorker.fetch(new Request('https://app.trymoga.app/'), { ASSETS: assets, BROWSER: {} as never });
+  const prodWeb = await webWorker.fetch(new Request('https://app.trymoga.app/'), { ASSETS: assets });
   assert.equal(prodWeb.headers.get('x-robots-tag'), null);
   assert.equal(prodWeb.headers.get('x-moga-deploy-sha'), null);
 
   const uatWeb = await webWorker.fetch(new Request(`${UAT_WEB_URL}/`), {
     ASSETS: assets,
-    BROWSER: {} as never,
     MOGA_ENV: 'uat',
     MOGA_DEPLOY_SHA: SHA_B,
   });
@@ -302,7 +303,7 @@ test('Hub and Web Workers add UAT noindex/SHA headers and browser org CORS witho
   assert.equal(uatWeb.headers.get('x-moga-deploy-sha'), SHA_B);
 });
 
-test('deploy-uat.yml workflow is main-only, serialized, pinned to tested SHA, uses custom domains and WORKOS_STAGING_ADMIN_ORG', () => {
+test('deploy-uat.yml workflow follows feature/wgpu only, serialized, pinned to tested SHA, uses custom domains and WORKOS_STAGING_ADMIN_ORG', () => {
   const ymlPath = path.join(REPO, '.github/workflows/deploy-uat.yml');
   const raw = fs.readFileSync(ymlPath, 'utf8');
   const doc = parseYaml(raw) as {
@@ -312,6 +313,7 @@ test('deploy-uat.yml workflow is main-only, serialized, pinned to tested SHA, us
       string,
       {
         if?: string;
+        needs?: string;
         concurrency?: { group?: string; 'cancel-in-progress'?: boolean };
         environment?: { name?: string; url?: string };
       }
@@ -327,14 +329,25 @@ test('deploy-uat.yml workflow is main-only, serialized, pinned to tested SHA, us
   // Least-privilege permissions
   assert.deepEqual(doc.permissions, { contents: 'read' });
 
-  // Plan gate trusts only successful push on main from same repo, or workflow_dispatch on main
-  const planIf = doc.jobs.plan?.if ?? '';
-  assert.match(planIf, /workflow_run\.event == 'push'/);
-  assert.match(planIf, /workflow_run\.conclusion == 'success'/);
-  assert.match(planIf, /workflow_run\.head_branch == 'main'/);
-  assert.match(planIf, /workflow_run\.head_repository\.full_name == github\.repository/);
-  assert.match(planIf, /github\.ref == 'refs\/heads\/main'/);
-  assert.equal(doc.jobs.plan?.environment, undefined, 'plan job must not load uat environment credentials');
+  // UAT follows feature/wgpu, never main's released line: main's older Hub would reject what feature/wgpu publishes
+  assert.deepEqual((doc.on.workflow_run as { branches?: string[] }).branches, ['feature/wgpu']);
+  assert.match(raw, /git merge-base --is-ancestor "\$TARGET_SHA" origin\/feature\/wgpu/);
+  assert.ok(!raw.includes('origin/main'), 'deploy-uat.yml must not deploy commits from main');
+
+  // The first job trusts only a successful push on feature/wgpu from the same repo, or workflow_dispatch from main or feature/wgpu
+  const buildIf = doc.jobs['build-web']?.if ?? '';
+  assert.match(buildIf, /workflow_run\.event == 'push'/);
+  assert.match(buildIf, /workflow_run\.conclusion == 'success'/);
+  assert.match(buildIf, /workflow_run\.head_branch == 'feature\/wgpu'/);
+  assert.match(buildIf, /workflow_run\.head_repository\.full_name == github\.repository/);
+  assert.match(buildIf, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(buildIf, /github\.ref == 'refs\/heads\/feature\/wgpu'/);
+  // Two runners to wait for, not one: what builds the site never shares a runner with the Cloudflare token
+  assert.deepEqual(Object.keys(doc.jobs), ['build-web', 'deploy']);
+  assert.equal(doc.jobs['build-web']?.environment, undefined, 'build-web must not load uat environment credentials');
+  assert.ok(!JSON.stringify(doc.jobs['build-web']).includes('secrets.'), 'build-web must not read a secret');
+  assert.equal(doc.jobs.deploy?.needs, 'build-web');
+  assert.equal(doc.jobs.deploy?.if, undefined, 'deploy must not run after a skipped or failed build');
 
   // Deploy job is serialized, scoped to uat environment, uses fixed custom domains and WORKOS_STAGING_ADMIN_ORG
   assert.equal(doc.jobs.deploy?.concurrency?.group, 'deploy-uat');
@@ -356,4 +369,187 @@ test('deploy-uat.yml workflow is main-only, serialized, pinned to tested SHA, us
   ]) {
     assert.ok(!raw.includes(forbidden), `deploy-uat.yml must not reference ${forbidden}`);
   }
+});
+
+test('UAT verifies push CI and the live branch after building, before either Worker changes', (t) => {
+  const raw = fs.readFileSync(path.join(REPO, '.github/workflows/deploy-uat.yml'), 'utf8');
+  const steps: { id?: string; if?: string; shell?: string; run?: string }[] = parseYaml(raw).jobs.deploy.steps;
+  const gate = steps.findIndex((step) => step.id === 'gate');
+  assert.ok(gate > 0);
+  assert.match(steps[gate - 1].run!, /deploy-web --dry-run/);
+  assert.match(steps[gate].if!, /DRY_RUN != 'true'/);
+  assert.doesNotMatch(raw, /skip_web|--skip-web/i);
+  for (const step of steps.slice(gate + 1, gate + 5)) {
+    assert.equal(step.if, "steps.gate.outputs.decision == 'deploy' || steps.gate.outputs.decision == 'rollback'");
+  }
+  const repo = 'test/moga';
+  const green = {
+    head_sha: SHA_A,
+    head_branch: 'feature/wgpu',
+    head_repository: { full_name: repo },
+    event: 'push',
+    status: 'completed',
+    conclusion: 'success',
+  };
+  assert.match(steps[gate + 4].run!, /smoke .*--sha "\$TARGET_SHA"/);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uat-gate-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const script = path.join(tmp, 'gate');
+  const output = path.join(tmp, 'output');
+  const stub = path.join(tmp, 'github.cjs');
+  assert.equal(steps[gate].shell, 'node --unhandled-rejections=strict {0}');
+  fs.writeFileSync(script, steps[gate].run!);
+  fs.writeFileSync(
+    stub,
+    `
+    const { head, run, failure } = JSON.parse(process.env.FIXTURE);
+    const base = 'https://api.github.com/repos/test/moga/';
+    global.fetch = async url => {
+      if (url === base + 'git/ref/heads/feature/wgpu') return Response.json({ object: { sha: head } });
+      if (url === base + 'compare/' + process.env.TARGET_SHA + '...' + head + '?per_page=1')
+        return Response.json({ status: failure === 'diverged' ? 'diverged' : 'ahead', merge_base_commit: { sha: process.env.TARGET_SHA } });
+      if (url !== base + 'actions/workflows/ci.yml/runs?branch=feature%2Fwgpu&event=push&head_sha=' + process.env.TARGET_SHA + '&per_page=1')
+        throw Error('Unexpected URL: ' + url);
+      if (failure === 'api') return new Response(null, { status: 403 });
+      return Response.json({ workflow_runs: run ? [run] : [] });
+    };
+  `,
+  );
+  function check(head: string, run: object | null, env = {}, failure = '') {
+    fs.writeFileSync(output, '');
+    const result = spawnSync(process.execPath, ['--unhandled-rejections=strict', script], {
+      cwd: tmp,
+      encoding: 'utf8',
+      env: {
+        NODE_OPTIONS: '--require ./github.cjs',
+        GITHUB_REPOSITORY: repo,
+        GITHUB_OUTPUT: output,
+        TARGET_SHA: SHA_A,
+        TRIGGER: 'workflow_run',
+        FIXTURE: JSON.stringify({ head, run, failure }),
+        ...env,
+      },
+    });
+    if (failure === 'api' || head === 'invalid') {
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /GitHub returned 403|Invalid branch head/);
+    } else assert.equal(result.status, 0, result.stderr);
+    return fs.readFileSync(output, 'utf8').trim();
+  }
+  assert.equal(check(SHA_A, green, {}, 'api'), '');
+  assert.equal(check('invalid', green), '');
+  assert.equal(check(SHA_A, green, { TRIGGER: 'workflow_dispatch' }), 'decision=deploy');
+  assert.equal(check(SHA_A, green), 'decision=deploy');
+  assert.equal(check(SHA_B, green), 'decision=stale');
+  for (const change of [{ status: 'in_progress' }, { conclusion: 'failure' }, { head_sha: SHA_B }, { event: 'pull_request' }, { head_repository: null }]) {
+    assert.equal(check(SHA_A, { ...green, ...change }), 'decision=unverified');
+  }
+  const manual = { TRIGGER: 'workflow_dispatch', ALLOW_ROLLBACK: 'true' };
+  assert.equal(check(SHA_A, null), 'decision=unverified');
+  assert.equal(check(SHA_B, null, { ...manual, INPUT_REF: SHA_A }, 'diverged'), 'decision=unverified');
+  assert.equal(check(SHA_B, null, { ...manual, INPUT_REF: SHA_A.slice(0, 8) }), 'decision=stale');
+  assert.equal(check(SHA_B, null, manual), 'decision=stale');
+  assert.equal(check(SHA_B, null, { ...manual, INPUT_REF: SHA_A }), 'decision=rollback');
+  assert.equal(check(SHA_A, null, { ...manual, INPUT_REF: SHA_A }), 'decision=unverified');
+});
+
+const INDEX = '<html><script type="module" src="/assets/boot-A1.js"></script></html>';
+const BOOT = 'import"./moga-B2.js";const a=()=>import(`./serve-C3.js`),b=()=>import(\'./moga-B2.js\');';
+/** A site's scripts, each answering its statuses in turn, the last from then on. */
+function site(t: TestContext, files: Record<string, { status?: number[]; body: string; type?: string }>) {
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const p = url.slice(UAT_WEB_URL.length);
+    const n = asked.filter((x) => x === p).length;
+    asked.push(p);
+    const f = files[p];
+    if (!f) return new Response('not found', { status: 404 });
+    const status = f.status?.[Math.min(n, f.status.length - 1)] ?? 200;
+    if (status === 0) throw new Error('socket hang up');
+    return new Response(status === 200 ? f.body : 'not served yet', { status, headers: { 'content-type': f.type ?? 'text/javascript' } });
+  });
+  return asked;
+}
+
+test('the smoke check reads the boot script and each chunk it imports from the page', () => {
+  assert.equal(bootPath(INDEX), '/assets/boot-A1.js');
+  assert.equal(bootPath('<html></html>'), null);
+  assert.deepEqual(chunkPaths(BOOT), ['/assets/moga-B2.js', '/assets/serve-C3.js']);
+});
+
+test('a boot script or chunk not served yet is asked for again', async (t) => {
+  const asked = site(t, {
+    '/assets/boot-A1.js': { status: [404, 200], body: BOOT },
+    '/assets/moga-B2.js': { status: [0, 503, 200], body: `hub("${UAT_HUB_URL}")` },
+    '/assets/serve-C3.js': { body: '' },
+  });
+  await checkBundle(UAT_WEB_URL, INDEX, UAT_HUB_URL, 3, 0);
+  assert.equal(asked.filter((p) => p.includes('boot')).length, 2);
+  assert.equal(asked.filter((p) => p.includes('moga')).length, 3);
+});
+
+test('a script that stays unavailable fails with its own address and status', async (t) => {
+  const served = { '/assets/boot-A1.js': { body: BOOT }, '/assets/moga-B2.js': { body: UAT_HUB_URL }, '/assets/serve-C3.js': { body: '' } };
+  const failsWith = async (files: Parameters<typeof site>[1], message: string) => {
+    site(t, files);
+    await assert.rejects(checkBundle(UAT_WEB_URL, INDEX, UAT_HUB_URL, 2, 0), { message });
+    t.mock.restoreAll();
+  };
+  const at = `Smoke check failed for ${UAT_WEB_URL}/assets/`;
+  await failsWith({ ...served, '/assets/moga-B2.js': { status: [404], body: '' } }, `${at}moga-B2.js: expected 200, got 404`);
+  // even when another script names the Hub
+  await failsWith({ ...served, '/assets/serve-C3.js': { status: [503], body: '' } }, `${at}serve-C3.js: expected 200, got 503`);
+  await failsWith({ ...served, '/assets/boot-A1.js': { status: [500], body: '' } }, `${at}boot-A1.js: expected 200, got 500`);
+  await failsWith({ ...served, '/assets/moga-B2.js': { body: INDEX, type: 'text/html' } }, `${at}moga-B2.js: expected JavaScript, got text/html`);
+  await failsWith(
+    { ...served, '/assets/moga-B2.js': { body: '' } },
+    `Served UAT Web bundle at ${UAT_WEB_URL}/assets/boot-A1.js and its 2 chunks do not contain UAT Hub URL ${UAT_HUB_URL}`,
+  );
+  await assert.rejects(checkBundle(UAT_WEB_URL, '<html></html>', UAT_HUB_URL, 1, 0), /missing \/assets\/boot-\*\.js/);
+});
+
+test('the smoke check keeps what was wrong last, a check that throws included', async (t) => {
+  site(t, { '/x': { body: 'not json' } });
+  await assert.rejects(
+    fetchWithRetry(`${UAT_WEB_URL}/x`, undefined, (_, text) => (JSON.parse(text), null), 2, 0),
+    /Smoke check failed for https:\/\/uat-app\.trymoga\.app\/x: .*not valid JSON/,
+  );
+});
+
+test('a run that deploys nothing warns so, with why; one that deploys, or a dry run, does not', (t) => {
+  const steps: { id?: string; name?: string; if?: string; shell?: string; run?: string }[] = parseYaml(
+    fs.readFileSync(path.join(REPO, '.github/workflows/deploy-uat.yml'), 'utf8'),
+  ).jobs.deploy.steps;
+  const at = steps.findIndex((s) => s.name === 'Warn that nothing was deployed');
+  assert.ok(at > steps.findIndex((s) => s.id === 'gate'));
+  assert.equal(steps[at]!.if, "env.DRY_RUN != 'true' && steps.gate.outputs.decision != 'deploy' && steps.gate.outputs.decision != 'rollback'");
+  assert.equal(steps[at]!.shell, 'node --unhandled-rejections=strict {0}');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uat-warn-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(tmp, 'warn'), steps[at]!.run!);
+  fs.writeFileSync(
+    path.join(tmp, 'github.cjs'),
+    `global.fetch = async () => process.env.HEAD ? Response.json({ object: { sha: process.env.HEAD } }) : new Response(null, { status: 503 });`,
+  );
+  const warned = (env: Record<string, string>) => {
+    const summary = path.join(tmp, 'summary');
+    fs.writeFileSync(summary, '');
+    const r = spawnSync(process.execPath, [path.join(tmp, 'warn')], {
+      cwd: tmp,
+      encoding: 'utf8',
+      env: { NODE_OPTIONS: '--require ./github.cjs', GITHUB_REPOSITORY: 'test/moga', GITHUB_STEP_SUMMARY: summary, TARGET_SHA: SHA_A, ...env },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const said = /^::warning title=Nothing deployed to UAT::(.*)$/m.exec(r.stdout)?.[1];
+    assert.ok(said, r.stdout);
+    assert.equal(fs.readFileSync(summary, 'utf8'), `> [!WARNING]\n> ${said}\n\n`);
+    return said;
+  };
+  const end = `. ${SHA_A} was not deployed by this run.`;
+  assert.equal(warned({ DECISION: 'stale', HEAD: SHA_B }), `Nothing deployed: feature/wgpu is now at ${SHA_B}${end}`);
+  assert.equal(warned({ DECISION: 'stale' }), `Nothing deployed: feature/wgpu is now at another commit (GitHub returned 503)${end}`);
+  assert.equal(warned({ DECISION: 'skip-stale', LIVE_SHA: SHA_B }), `Nothing deployed: UAT already runs the newer ${SHA_B}${end}`);
+  assert.equal(warned({ DECISION: 'skip-duplicate' }), `Nothing deployed: UAT already runs this commit${end}`);
+  assert.equal(warned({ DECISION: 'unverified' }), `Nothing deployed: its push CI run, or its place on feature/wgpu, could not be verified${end}`);
+  assert.equal(warned({ DECISION: '' }), `Nothing deployed: the decision was missing${end}`);
 });

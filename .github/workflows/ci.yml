@@ -1,9 +1,9 @@
 name: moga-ci
-# A trusted main push also triggers UAT after this workflow succeeds. Keep the main docs filter for that deploy.
+# A trusted feature/wgpu push also triggers UAT after this workflow succeeds (deploy-uat.yml). Keep the docs filter for that deploy.
 # Start the workflow for every PR so each job reports a status, including on prose-only changes.
 on:
   push:
-    branches: [main]
+    branches: [main, feature/wgpu]
     paths: ['**', '!docs/**', 'docs/design.md', '!*.md']
   pull_request:
 concurrency:
@@ -12,6 +12,7 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read }
     outputs:
       ci: ${{ steps.paths.outputs.ci }}
       engine: ${{ steps.paths.outputs.engine }}
@@ -25,12 +26,18 @@ jobs:
           fetch-depth: 2
       - uses: actions/setup-node@v7
         with: { node-version: 26, package-manager-cache: false }
-      # For a PR, HEAD is the tested merge commit. A push may span several commits; if its old tip is
-      # outside the shallow clone (or was force-pushed away), changes.ts selects every check.
+      # For a PR, HEAD is the tested merge commit, so its first parent is the base it is tested on. The event's
+      # base.sha is the base when the PR was pushed: GitHub makes the merge again when another PR lands while the
+      # run waits, and that older base is then outside the shallow clone. A push is compared with the last green commit
+      # of its branch (scripts/ci-base.ts). Without a base, changes.ts selects every check.
       - id: paths
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$BASE" ] || BASE=$(node scripts/ci-base.ts)
+          echo "Compared with ${BASE:-nothing}"
+          node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
   # Only the installations need this cache. Rust builds and CEF can start as soon
   # as the changed paths are known, including on a cold format Wasm cache.
   format-wasm:
@@ -43,7 +50,7 @@ jobs:
         with: { node-version: 26, package-manager-cache: false }
       - uses: ./.github/actions/format-wasm
   check:
-    # Keep the required check green only when both groups pass.
+    # Keep the required check green only when every group passes.
     needs: [changes, fast]
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
@@ -57,7 +64,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [other, monkey]
+        # scripts/tests.ts FAST_GROUPS; format, lint and types run once, with other-1
+        group: [other-1, other-2, monkey]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -66,8 +74,9 @@ jobs:
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       # ffprobe reads a linked video (the key monkey links a real one), and the encode tests need ffmpeg
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
-      # the monkey keeps a web page's look (add_site), which opens it in Chromium: the headless shell, cached as below
+      - uses: ./.github/actions/apt
+        with: { packages: ffmpeg }
+      # the noise monkey and the packs' baked components draw in Chromium: the headless shell, cached as below
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
@@ -75,9 +84,25 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
-      - run: pnpm ${{ matrix.group == 'monkey' && 'test' || 'check:fast' }}
+      - if: matrix.group == 'monkey'
+        run: node formal/noise/monkey.mjs
+        env:
+          MOGA_FILE_MANAGER: 'off'
+      - run: pnpm ${{ matrix.group == 'other-1' && 'check:fast' || 'test' }}
         env:
           MOGA_FAST_GROUP: ${{ matrix.group }}
+      # 1500 takes the normal save at written. Seed 1 interrupts the record
+      # replacement at late, then reopens twice. Both roll back a live turn.
+      - if: matrix.group == 'monkey'
+        run: |
+          for seed in 1 1500; do
+            SCHEDULE_SEED=$seed node --import ./test/home.ts --test --test-concurrency=1 \
+              --test-name-pattern='live fence monkey|crash, create and restart' \
+              test/live-agent-attribution.test.ts test/live-agent-recovery.test.ts
+          done
+        env:
+          MOGA_FILE_MANAGER: 'off'
+          MOGA_HUB_URL: http://127.0.0.1:1
   web:
     needs: [changes, format-wasm]
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
@@ -90,6 +115,9 @@ jobs:
         with: { node-version: 26, cache: pnpm }
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
+      # The Hub's engine bundles the operations with the web shims (hub/engine/build.ts): a Node import a shim lacks fails
+      # here, not in Deploy UAT
+      - run: pnpm hub:engine
       # The runner image already has Chrome's system libraries, so only Playwright's headless shell is downloaded (no
       # apt step, which took 20 s to 5 min), and it is cached per Playwright version.
       - id: pw
@@ -125,7 +153,8 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.130
       - if: matrix.target == 'native'
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev pkg-config
+        uses: ./.github/actions/apt
+        with: { packages: libfontconfig1-dev pkg-config }
       - if: matrix.target == 'native'
         run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
@@ -160,7 +189,8 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.130
       - if: matrix.target == 'native'
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config
+        uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
       # The tests read the stage's faces from the packages.
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -168,7 +198,7 @@ jobs:
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       - if: matrix.target == 'native'
-        run: cargo test --release --lib --manifest-path engine/Cargo.toml
+        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --test lone_opacity --test blur_scale --test frame_limits --test displace --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
         run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
         env:
@@ -192,7 +222,8 @@ jobs:
         with:
           name: engine-wasm
           path: engine/pkg
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg
+      - uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
@@ -225,6 +256,9 @@ jobs:
           engine/target/release/moga-gpu --source engine/fixture/source/layers.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 20 --to 60 --step 40 --out engine/out/gpu
           node engine/web/check.ts --source layers.tsx --out engine/out --frames 20,60 --min-psnr 60
           node engine/web/check.ts --source layers.tsx --out engine/out --frames 60 --page --min-psnr 60
+          # a filter drawn in steps
+          engine/target/release/moga-gpu --source engine/fixture/source/bloom.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 45 --to 45 --out engine/out/bloom/gpu
+          node engine/web/check.ts --source bloom.tsx --out engine/out/bloom --frames 45 --min-psnr 55
       # a picture and clips (VP9, and H.264 stored on its side): natively decoded by ffmpeg, in the browser by the engine worker's driver (mediabunny and
       # WebCodecs, NV12 into the engine's shader); the clip is made here, not kept in the repository
       - name: the same clip, decoded natively and by the engine worker's WebCodecs driver
@@ -345,6 +379,7 @@ jobs:
   # The formal models a change reaches (scripts/changes.ts formalModels: its folder, the code it names or that names it),
   # each in every order: every config gives the result its formal/<name>/check.mjs expects. The runner image has java;
   # TLC's jar is cached by formal/tlc.mjs's hash. Two checks import the code they stand for, so the project is installed.
+  # Most take less time than a runner takes to start, so they share a few (scripts/changes.ts formalGroups).
   formal:
     needs: [changes, format-wasm]
     if: ${{ !cancelled() && needs.changes.outputs.formal != '[]' && needs.changes.outputs.formal != '' }}
@@ -353,8 +388,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: ${{ fromJSON(needs.changes.outputs.formal) }}
-    name: formal (${{ matrix.model }})
+        group: ${{ fromJSON(needs.changes.outputs.formal) }}
+    name: formal (${{ matrix.group.name }})
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -367,19 +402,20 @@ jobs:
           path: ~/.cache/moga-tla
           key: tla-${{ hashFiles('formal/tlc.mjs') }}
       # bake-cache renders a monkey project's frames: Chromium's headless shell and ffmpeg, as the check job
-      - if: ${{ matrix.model == 'bake-cache' }}
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
-      - if: ${{ matrix.model == 'bake-cache' }}
+      - if: ${{ matrix.group.name == 'bake-cache' }}
+        uses: ./.github/actions/apt
+        with: { packages: ffmpeg }
+      - if: ${{ matrix.group.name == 'bake-cache' }}
         id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-      - if: ${{ matrix.model == 'bake-cache' }}
+      - if: ${{ matrix.group.name == 'bake-cache' }}
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - if: ${{ matrix.model == 'bake-cache' }}
+      - if: ${{ matrix.group.name == 'bake-cache' }}
         run: pnpm exec playwright install --only-shell chromium
-      - run: node formal/${{ matrix.model }}/check.mjs
+      - run: node scripts/formal-ci.ts ${{ matrix.group.models }}
   # The engine's outside renderer on Linux (engine/src/outside/cef.rs, issue #1234): moga-gpu built with --features cef,
   # which also builds the code macOS shares, and the CEF tests (engine/tests/outside_cef.rs): each outside fixture
   # exported twice is the same bytes, and the page contract holds. CEF paints in software, headless; the engine draws
@@ -393,7 +429,8 @@ jobs:
       CEF_PATH: ${{ github.workspace }}/.cache/cef
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev
+      - uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
       - uses: actions/cache@v6
         with:
           path: .cache/cef
@@ -409,6 +446,57 @@ jobs:
       # dev dependencies once and can reuse the release objects for the test run.
       - run: cargo build --release --features cef --bins --test outside_cef --manifest-path engine/Cargo.toml
       - run: cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
+  # moga-native, the Studio's own Rust: its types as NSH checks them, and its native stage's tests. Each is on a runner
+  # of its own beside ui-perf, which they held up by six minutes when the three ran one after another.
+  studio-native:
+    needs: [changes, format-wasm]
+    if: ${{ !cancelled() && needs.changes.outputs.ui != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45 # the first run of an NSH revision builds its CLI (scripts/setup-nsh.ts); later runs restore it
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [check, stage]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - uses: ./.github/actions/format-wasm
+      - run: pnpm install --frozen-lockfile
+      - run: rustup show active-toolchain || rustup toolchain install
+      # its dependencies, built once per lockfile. A PR reads what the branch it merges into saved, and saves none itself
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: studio/ext/moga-native
+          key: ${{ matrix.part }}
+          save-if: ${{ github.event_name == 'push' }}
+      # its font and sound crates need fontconfig and ALSA (Wayland is opened at run time); some stage tests draw, on
+      # lavapipe; setup-nsh.ts needs clang and llvm, and would ask Ubuntu's archive for them itself
+      - uses: ./.github/actions/apt
+        with: { packages: libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers clang llvm }
+      # moga-native's lockfile names every crate it builds (engine/ adds them too): checked before nsh check, which
+      # builds without --locked and writes the missing ones in
+      - if: matrix.part == 'check'
+        run: cargo metadata --locked --format-version 1 --manifest-path studio/ext/moga-native/Cargo.toml > /dev/null
+      # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
+      - if: matrix.part == 'check'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/moga-nsh
+          key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      - if: matrix.part == 'check'
+        run: node scripts/setup-nsh.ts
+      # the Studio's types as NSH checks them (TypeScript 7, with its generated declarations): the root tsc does not
+      # see the Studio's code. It checks moga-native too
+      - name: nsh check (Studio)
+        if: matrix.part == 'check'
+        working-directory: studio
+        run: nsh check
+      - name: Test native stage playback, cleanup and memory given back
+        if: matrix.part == 'stage'
+        run: |
+          cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib stage:: -- --test-threads=1
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
     needs: [changes, format-wasm]
@@ -427,6 +515,9 @@ jobs:
         with:
           path: ~/.cache/moga-nsh
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      # what setup-nsh.ts needs, and would ask Ubuntu's archive for itself
+      - uses: ./.github/actions/apt
+        with: { packages: clang llvm }
       - run: node scripts/setup-nsh.ts
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -435,6 +526,19 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
+      # the engine's Wasm build, which the web preview draws a TSX composition with (runtime/engine-stage.ts), as the
+      # site is built with it (deploy-uat.yml): Rust from rust-toolchain.toml, wasm-bindgen at Cargo.lock's version
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'rust-toolchain.toml') }}
+      - run: node scripts/engine-wasm.ts
       - run: pnpm web:build
       - run: pnpm ui:budget
       - if: '!cancelled()'

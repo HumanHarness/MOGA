@@ -6,7 +6,9 @@ import type { Example } from '../core/library.ts';
 import { formatFile } from '../core/sync-patch.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { edit, file, member, ready, until } from './collaboration-member.ts';
-import { memoryRoom } from './live-room.ts';
+import { memoryRoom, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 // Both changes leave from the same revision. Compare the room with the authors' intended
 // contributions before checking the two existing copies and a newcomer against that room.

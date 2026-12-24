@@ -31,6 +31,18 @@ const service: Delivery = {
   recovery: 'Refresh from the Hub and report failure to the person before retrying.',
 };
 export const contracts = {
+  cache: {
+    keep: 'Checking local frames preserves the project, history and disk eviction order.',
+    overwrite: 'Only a current sample can replace coverage for this window and composition.',
+    retry: 'Check the latest visible names again after a timeout or a missed write.',
+    offline: 'Read local disk files even when the room is disconnected.',
+    permission: 'The Studio asks about frame names in the current project cache only.',
+    undo: 'The query creates no history entry.',
+    recovery: 'Clear unverified spans and sample again. Close the watcher on project change.',
+    journey: 'timeline-cache',
+    model: 'formal/cache-strip/CacheStrip',
+    monkey: 'timeline-cache',
+  },
   document: {
     ...room,
     keep: 'Independent files, keys and distinct item ids.',
@@ -39,6 +51,14 @@ export const contracts = {
     model: 'formal/sync/Room',
     monkey: 'live-sync-order',
   },
+  layers: {
+    ...room,
+    keep: 'Layer order, the motion on each side of a split and the source version selected for paste.',
+    overwrite: 'Delete only the picked layers. A later edit to the source leaves the clipboard snapshot intact.',
+    journey: 'keyframe-curves',
+    model: 'formal/layer-edits/LayerEdits',
+    monkey: 'layer-edits-monkey',
+  },
   structure: {
     ...room,
     keep: 'Unrelated element ids and independent attributes on surviving elements.',
@@ -46,6 +66,16 @@ export const contracts = {
     journey: 'surfaces',
     model: 'formal/tsx/Tsx',
     monkey: 'tsx-sync-monkey',
+  },
+  frame: {
+    ...room,
+    keep: 'The composition, the moment and the camera its own drag read, and a field open on the frame until it closes.',
+    overwrite: 'One gesture has the frame. A late answer or a write coming back never replaces a newer gesture. A stale transform base is refused.',
+    undo: 'One gesture is one change. Escape, the responder taken away or a read-only copy let go without writing.',
+    recovery: 'Another tab writes what was drawn into the composition it began on. Undo takes it back.',
+    journey: 'depth-space',
+    model: 'formal/frame-gesture/FrameGesture',
+    monkey: 'frame-gesture',
   },
   refactor: {
     ...room,
@@ -119,12 +149,13 @@ export const contracts = {
     ...room,
     keep: 'Distinct requests, turns and their chat identity.',
     overwrite: 'A late reply must not restart a cancelled turn.',
-    retry: 'Use the same request id. Check prior tool results before reissuing work after a crash.',
-    offline: 'Keep chat edits on their copy. Verify the home device before handing a request back.',
+    retry: 'Use the same request id as the message id. A lease lost after a tool ran or a change landed leaves the outcome unknown until a person confirms it.',
+    offline: 'Keep chat edits on their copy. Hand back only an untaken request; a taken one finishes on its home or becomes unknown.',
+    permission: 'Recheck the asker membership and edit seat, the home seat and the lease before the run and each tool. Fence results under a lease that ended.',
     undo: 'An edit may be reversed locally. That does not cancel the running agent.',
-    recovery: 'Inspect the conversation and its commits before resuming interrupted work.',
+    recovery: 'Inspect the conversation and the commits under the lease, then confirm it (chat_send confirm) or give it up (stop_chat).',
     journey: 'agent-conversation',
-    model: 'formal/agent/Handoff',
+    model: 'formal/agent/Takeover',
     monkey: 'live-agent-monkey',
   },
   save: {
@@ -190,6 +221,19 @@ export const contracts = {
     model: 'formal/presence/Remote',
     monkey: 'collaboration-agent',
   },
+  // kept on this computer and never synced: the copies are the processes and windows of one computer
+  consent: {
+    keep: 'What the person accepted for other projects and other extensions. An update keeps what they accepted while it asks for the same.',
+    overwrite: 'Taking access away wins over a call already made, up to the check under the project lock just before its write.',
+    retry: 'Enabling, disabling and installing again answer the same state. A refused call is not run again.',
+    offline: 'Works the same: nothing here is asked of the Hub or sent to it.',
+    permission: 'Read again on each call, under the lock before a write and before a read is answered. Disabling answers once no write can land.',
+    undo: 'Disabling does not undo edits already made. Each keeps its own undo.',
+    recovery: 'Enable it again after reading what it asks for. extensions says why one is off, waiting or incompatible.',
+    journey: 'extensions',
+    model: 'formal/extension/Grant',
+    monkey: 'extension-access',
+  },
 } satisfies Record<string, Contract>;
 
 // Each space-separated name is a deliberate decision, never inferred from a tool filter.
@@ -197,15 +241,16 @@ export const contracts = {
 // "external" is available to the person's MCP client but not to a model inside a chat.
 type Access = Partial<Record<Surface, string>>;
 export const reviewed = {
+  cache: { person: 'cached_frames' },
   document: {
     person: [
       'link_codebase put_token import_tokens put_tool_panel remove_tool_panel accept_rule rename mark_example',
-      'guard_example promote_example add_site ci layer_dependencies pack_layer rename_project project_settings',
+      'guard_example promote_example ci layer_dependencies pack_layer rename_project project_settings',
       'set_cover e2ee_project unlink_codebase delete_token add_code convert_project put_asset delete_asset',
       'delete_lint_rule folder make_folder move_to_folder rename_folder remove_folder tag remove remove_example',
-      'delete_site delete_document transcribe transcript',
+      'delete_document',
     ].join(' '),
-    both: 'save_preset describe',
+    both: 'save_preset describe transcribe transcript',
   },
   save: {
     person: 'cloud_pull snapshot cloud_save cloud_sync cloud_open',
@@ -213,28 +258,32 @@ export const reviewed = {
   media: {
     person: [
       'hub_import import_item update_original set_media_info link_reference relink_reference refetch_media',
-      'add_font clip_height clean interpret_media colour_hint import_package move_media delete_reference set_project_colour reset_project_colour',
+      'export_captions add_font clip_height clip_stills clean interpret_media colour_hint import_package move_media delete_reference set_project_colour reset_project_colour set_delivery_view',
     ].join(' '),
     both: 'fetch_media relink_media import_file',
   },
+  // a gesture on the preview's frame writes one of these when the hand lets go (#1801); an agent moves the camera too
+  frame: { both: 'move_camera', person: 'transform_elements' },
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: { both: 'convert_text', person: 'convert_path edit_tsx move_element' },
+  layers: { both: 'split_element', person: 'delete_elements paste_elements' },
   structure: {
-    both: 'nest_elements move_camera look_at split_element slip_elements separate_audio bake_control cut',
+    both: 'nest_elements look_at slip_elements separate_audio bake_control cut add_captions',
     person: [
-      'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps separate_compositions',
+      'edit_elements apply_look set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
-      'link_value set_parent set_speed freeze_frame trim_elements move_elements delete_elements set_layers',
-      'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',
-      'add_elements transform_elements delete_composition apply_preset apply_tool_console',
+      'link_value set_parent set_speed freeze_frame trim_elements move_elements set_layers',
+      'set_track add_track move_track delete_track group_elements ungroup_elements set_group',
+      'add_elements delete_composition apply_preset apply_tool_console',
       'apply_tool_gesture place_nodes nest_composition use_template bake_expression expression_bake_target',
+      'normalize_loudness measure_loudness add_sound_effect add_voice_preset list_sound_effects duck_music',
     ].join(' '),
   },
   keyframes: {
     person: 'set_param set_keyframe move_keyframes paste_keyframes delete_keyframes ease_keyframes apply_take',
   },
   history: {
-    person: 'edit_change review_change restore revert',
+    person: 'edit_change review_change restore revert restore_whole',
   },
   reversal: {
     person: 'undo redo',
@@ -246,7 +295,10 @@ export const reviewed = {
   feedback: {
     external: 'inbox wait_feedback',
     both: 'note',
-    person: ['hand_feedback set_note_status tag_note seen_rebuilt judge_feedback review_note mark_read add_note', 'resolve_note reply_note'].join(' '),
+    person: [
+      'hand_feedback edit_held_note set_note_status tag_note seen_rebuilt judge_feedback review_note mark_read add_note',
+      'resolve_note reply_note',
+    ].join(' '),
   },
   chat: {
     person: [
@@ -259,6 +311,8 @@ export const reviewed = {
   },
   reconnect: {
     person: 'live_sync live_sync_reconnect live_sync_restore live_sync_seen',
+    // what reached the room, redacted, so an agent never says synced while a change waits or is unconfirmed (#2051)
+    both: 'sync_state',
   },
   session: {
     person: 'set_cloud_sync',
@@ -269,19 +323,20 @@ export const reviewed = {
   membership: {
     person: [
       'hub_org_create hub_org_checkout hub_org_cancel hub_org_rename hub_org_delete hub_org_invite',
-      'hub_org_revoke hub_org_role hub_org_remove hub_org_leave',
+      'hub_org_revoke hub_org_role hub_org_remove hub_org_leave hub_org_ending',
     ].join(' '),
   },
   participants: { person: 'presence presence_set' },
+  consent: { person: 'extensions install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel' },
 } satisfies Record<keyof typeof contracts, Access>;
 
 // Pre-existing operations outside the shared-write workflows. A new feature belongs in reviewed above.
 // The access checks also cover this finite list. It cannot exempt a project writer.
 export const prior = {
   person: [
-    'pin export_html export_item downloads show_in_studio market_preview curve_presets list_branches lookup',
+    'pin export_html export_sound export_item downloads market_preview curve_presets list_branches lookup',
     'list_feedback_tags features cases distill check_lint_rule media_credits source_uses missing_media taste',
-    'tool_panel motion profile compare cut_still proxy_demand export_project pack_project open_project',
+    'tool_panel motion profile compare cut_still proxy_demand waveform export_project pack_project open_project',
     'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',
     'timeline_rows list_skills logs working_projects prompt_preview open_pack hub_publish hub_yank',
     'hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel share_feedback',
@@ -294,19 +349,19 @@ export const prior = {
     'hub_update hub_cover hub_unlist hub_relist hub_delete list_models list_agent_models beta beta_tags',
     'beta_related_tags list_chats get_chat orchestration undo_state feedback_state read_picture list_strings',
     'list_engines list_providers memory usage activity analytics list_prices indexed_folders cloud_render',
-    'cloud_render_delete hub_request_public hub_creator hub_review hub_trust hub_plan doctor pack_folder',
+    'cloud_render_delete hub_request_public hub_creator hub_review hub_trust hub_plan hub_org_give doctor pack_folder',
     'pack_component pack_project_package pack_media create_proxy proxy_settings cloud_sync_status',
     'cloud_projects cloud_renders cloud_render_link hub_users hub_search hub_hot_tags hub_items hub_info',
     'hub_outdated diff changes show list_notes list_features recall_feedback list_examples get_example',
-    'check_examples list_references list_media find_media missing_references list_codebases list_sites',
+    'check_examples list_references list_media find_media missing_references list_codebases',
     'reference_frame list_assets get_asset list_compositions get_composition list_tokens folder_bundle',
     'package_tags list_packages list_styles list_motion used_in read_item read_tsx list_presets',
     'performance_keys tool_console_target tool_gesture_target browse list_templates get_template elements_at',
-    'still sheet preview inspect_colour_config convert_colour project_colour',
+    'still sheet preview inspect_colour_config convert_colour project_colour colour_views set_monitor_view media_look',
   ].join(' '),
   both: [
     'render link history trail media_state read_document element_params timeline search find_silence',
-    'control_bake_target camera_rig lint export_frame look',
+    'control_bake_target camera_rig lint export_frame look show_in_studio studio_map',
   ].join(' '),
   external: 'new_project jobs cancel info list_projects',
 } satisfies Access;

@@ -6,15 +6,17 @@ import { previewFormat } from './preview-format';
 import { DEFAULT_ICON } from '../ui/labels';
 import { cleanup, computed, createMotion, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { Button, IconButton } from '../ui/button';
-import { keyLabel, step } from '../shortcuts';
+import { step } from './undo-step';
+import { withKeys } from '../key-store';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
-import { middleHeld, previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
+import { previewHand, middleHeld, previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import { frameLayout, noteFrame } from './pick-toolbar';
+import { Edge } from '../ui/pick-box';
 import type { Region } from '../api';
-import { rpc, WEB } from '../api';
-import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
+import { WEB } from '../api';
+import { activeTab, asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration } from '../store';
 import { CommentButton, StillPane } from './item-notes';
 import { viewOnlyNow } from './read-only';
 import { TsxCode } from './tsx-code-panel';
@@ -27,7 +29,7 @@ import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { selectElement, pickedHere, pickLayer, openLayer, soundTab } from './feedback';
+import { selectElement, pickedHere, pickLayer, openLayer, soundTab, writing } from './feedback';
 import { SoundFrame } from './sound-frame';
 import { DocStage } from './preview-document';
 import { TabSide } from './tab-column';
@@ -44,8 +46,9 @@ import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
 import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
-import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
-import { frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
+import { LASSO_STEP, Marquee, MarqueeHits, framePath, marqueePath, Outline, outlineBox, pickTool } from './preview-pick';
+import { frameCursor, pickedBoxes, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
+import { AxisMarks } from './axis-gizmo';
 import {
   cameraCancel,
   cameraLeave,
@@ -59,22 +62,28 @@ import {
   hasCamera,
 } from './camera-tool';
 import { MotionPathView } from './motion-path';
+import { ViewpointOverlay } from './viewpoint-view';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
-import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
+import { bind, here, scopedComputed, scopeEffect } from '../scope';
+import { CopyNote } from './preview-copy-note';
 import { LinearProgress } from '../ui/progress';
 import { layoutDragging } from '../ui/collapse';
 import { StageFrame } from './stage-frame';
 import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { PenOverlay, penPress, penMove, penRelease, resetPen } from './pen-tool';
-import { tsxShown } from './stage-page';
-import { canvasHover } from './element-hover';
-import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, stageHtml, trace, pickAt, stageOwner } from './preview-stage';
+import { tsxShown, stageHtml } from './stage-page';
+import { tsxState } from './tsx-open';
+import { canvasHover, clearHover } from './element-hover';
+import { frameEffectDrop } from './preview-effect-drop';
+import { SLOW_MS, copyDiagnosis, drawn, failed, hit, loadProgress, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
 import { editTextAt, finishTextEdit, TextEditor } from './text-edit';
 import { Outlines, regionNow } from './preview-outlines';
+import { frameOwner, inThisWindow } from './frame-owner';
+import type { Ending } from './frame-gesture';
 scopeEffect(() => {
   const s = selection();
   if (!s?.region || s.scope !== 'frame') return;
@@ -118,7 +127,7 @@ scopeEffect(() => {
   if (!s?.region || s.scope !== 'frame' || playing()) return regionNow.set({});
   const from = s.from ?? s.t ?? 0,
     to = s.to ?? from;
-  if (t < from - 1e-3 || t > to + 1e-3) return regionNow.set({});
+  if (to <= from || t < from - 1e-3 || t > to + 1e-3) return regionNow.set({});
   if (t === st().nowAt && Object.keys(untracked(regionNow)).length) return;
   st().nowAt = t;
   const w = here();
@@ -129,24 +138,23 @@ scopeEffect(() => {
 
 /** The region already picked, drawn over the frame while it is selected. */
 function PickedRegion(props: { width: number }) {
-  const s = computed(() => selection());
+  const s = computed(() => {
+    const pick = selection();
+    // An element pick keeps its region for a reference screenshot. Show the region again while writing a note.
+    return !writing() && pick?.layers?.length && (pick.to ?? 0) <= (pick.from ?? pick.t ?? 0) ? null : pick;
+  });
   const k = computed(() => props.width / (previewFormat()?.width ?? 1920));
   return (
     <If when={s()?.region && playhead() >= (s()!.from ?? s()!.t ?? 0) - 0.02 && playhead() <= (s()!.to ?? s()!.from ?? s()!.t ?? 0) + 0.02}>
       <If
         when={s()!.path}
         else={
-          <View
-            class="absolute"
-            style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k(), pointerEvents: 'none' }}
+          <Edge
+            at={{ x: s()!.region!.x * k(), y: s()!.region!.y * k(), w: s()!.region!.w * k(), h: s()!.region!.h * k() }}
+            t={1}
+            fill="bg-primary"
             testID="picked-region"
-          >
-            {/* the marquee's own solid 2 pt edge in the annotation red, so it stays as drawn while the playhead moves through its stretch */}
-            <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
-            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
-            <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
-            <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
-          </View>
+          />
         }
       >
         {/* the region stays as it was drawn (a box, or a lasso), in the same edge */}
@@ -182,7 +190,9 @@ function Canvas(props: {
   const atFrame = <E extends { position: { x: number; y: number } }>(e: E): E => ({ ...e, position: { x: e.position.x + ax(), y: e.position.y + ay() } });
   const k = computed(() => props.width / (previewFormat()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
-  const hover = canvasHover((x, y, seq) => post({ type: 'pick', x: x / k(), y: y / k(), hover: true, seq, picked: pickedNow() }));
+  // not while a press holds the frame: the pointer is not where it last rested
+  // (its points are the canvas's own, which stay under a still pointer while the frame is zoomed or moved in it)
+  const hover = canvasHover((x, y, seq) => from() || post({ type: 'pick', x: (x + ax()) / k(), y: (y + ay()) / k(), hover: true, seq, picked: pickedNow() }));
   let mounted = true;
   cleanup(
     bind(() => {
@@ -204,6 +214,7 @@ function Canvas(props: {
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
   });
   let began = 0;
+  let gesture = 0;
   let lastClick: { press: CanvasPress; current: () => boolean; result: ReturnType<typeof click> } | undefined;
   const click = async (x: number, y: number, current: () => boolean) => {
     const keys = held,
@@ -218,24 +229,26 @@ function Canvas(props: {
       return { scene: r.scene, layer: target.layer, box: target.box, answer: r };
     });
   };
-  const marquee = async (b: Region, drawn: [number, number][]) => {
+  const candidates = signal<{ element: string; box: Region }[] | null>(null);
+  const marquee = async (b: Region, points: [number, number][]) => {
+    const current = stageOwner();
+    const before = adding ? pickedHere() : [];
+    const owner = gesture;
     const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
     // as drawn, from where the drag began: an element under that point is picked only whole (runtime/region.ts)
-    const path = drawn.map(([x, y]) => [+(x / k()).toFixed(1), +(y / k()).toFixed(1)] as [number, number]);
+    const path = framePath(points, k());
     const t = +playhead().toFixed(3);
     const r = await hit(t, region, undefined, path);
-    if (!r) return;
+    if (!r || !mounted || !current() || gesture !== owner) return;
     w.run(() => {
-      // what was picked in another tab is left behind: a region here adds only to what this tab shows
-      const before = adding ? pickedHere().map((p) => p.layer) : [];
-      const layers = [...new Set([...before, ...r.layers])];
+      const layers = [...new Set([...before.map((p) => p.layer), ...r.layers])];
       selection.set({
         scope: 'frame',
         t,
         region,
         path,
         layers,
-        scene: r.scene || undefined,
+        scene: r.scene || before[0]?.scene,
         label: `${tr('pick.circle')} ${regionText(region)}${layers.length ? ' · ' + layers.join(tr('common.list_sep')) : ''}`,
       });
     });
@@ -245,17 +258,43 @@ function Canvas(props: {
   // a press on the picked elements' transform box is its drag: a move, a scale, a turn, the anchor (transform-box.tsx)
   let transforming = false;
   let drawing = false;
+  // the press's number with the frame's arbiter (frame-gesture.ts): 0 once a camera drag took it, or once it was ended
+  // from outside (another composition to the front, Escape), when the rest of it (moves, the release) does nothing
+  let pressed = 0;
+  // where the pointer last was with no button down, on the canvas: where a right press began, until it is carried on
+  let rightAt: { x: number; y: number } | null = null;
+  const clearPress = () => {
+    drawing = false;
+    transforming = false;
+    candidates.set(null);
+    from.set(null);
+    to.set(null);
+    trail.set([]);
+  };
+  /** The press ended from outside: a stroke, a box drag written as drawn (commit) or let go (cancel); a marquee and a
+   * click are dropped, picking nothing. */
+  const endPress = (how: Ending) => {
+    pressed = 0;
+    if (drawing) penRelease(how === 'cancel');
+    if (how === 'cancel') transformCancel();
+    else if (transforming) transformRelease();
+    clearPress();
+  };
   const grant = (e: Point, guided = false) => {
     // a press on the frame outside the text being edited finishes it (text-edit.tsx)
     finishTextEdit();
     if (!guided) props.onDown?.();
     if (!guided) noteFrame({ x: e.pageX, y: e.pageY }, { x: e.locationX, y: e.locationY }, k());
+    gesture++;
     began = Date.now();
     playing.set(false);
+    // the frame is this press's: whatever gesture was on ends first, written as drawn (a middle pan, a wheel's dolly)
+    pressed = frameOwner().take('pick', inThisWindow(endPress));
     // a camera tool on (camera-tool.tsx): the drag moves the camera, nothing is picked
     drawing = !guided && penPress(e, k());
     if (drawing) return;
-    if (!guided && cameraPress(e, k(), props.width)) return;
+    // the camera moves the picture under the outline of what was hovered
+    if (!guided && cameraPress(e, k(), props.width)) return hover.leave();
     lassoing = !guided && pickTool() === 'lasso';
     held = e.modifiers;
     // Ctrl/⌘ on the frame picks deep (core/pick-under.ts), so only Shift adds
@@ -267,26 +306,44 @@ function Canvas(props: {
     transforming = !guided && transformPress(e, k());
   };
   const move = (e: Point) => {
+    // a drag takes the pointer from where it rested: what is under it is asked for once it moves on its own again
+    hover.leave();
+    if (!pressed) return void cameraMove(e);
     if (drawing) return void penMove(e, k());
-    if (cameraMove(e)) return;
     if (transforming && transformMove(e, k())) return;
     to.set({ x: e.locationX, y: e.locationY });
-    if (!lassoing) return;
+    if (!lassoing) {
+      const b = box();
+      if (!candidates() && b && (b.w >= DRAG_SLOP || b.h >= DRAG_SLOP)) {
+        const owner = pressed;
+        candidates.set([]);
+        void drawn().then((all) => {
+          if (mounted && owner === pressed && all) candidates.set(all);
+        });
+      }
+      return;
+    }
     const p = trail(),
       last = p[p.length - 1];
     if (!last || Math.hypot(e.locationX - last[0], e.locationY - last[1]) >= LASSO_STEP) trail.set([...p, [e.locationX, e.locationY]]);
   };
   const release = () => {
+    if (cameraRelease()) return;
+    const n = pressed;
+    pressed = 0;
+    // ended from outside: the rest of the press does nothing
+    if (!n) return clearPress();
+    frameOwner().done(n);
     if (drawing) {
       drawing = false;
       penRelease();
       return;
     }
-    if (cameraRelease()) return;
     const b = box(),
       a = from(),
       z = to(),
       p = trail();
+    candidates.set(null);
     from.set(null);
     to.set(null);
     trail.set([]);
@@ -294,13 +351,7 @@ function Canvas(props: {
     if (p.length >= 3) {
       const lb = outlineBox(p);
       if (lb.w >= DRAG_SLOP && lb.h >= DRAG_SLOP) return void marquee(lb, p);
-    } else if (!lassoing && a && z && b && (b.w >= DRAG_SLOP || b.h >= DRAG_SLOP))
-      return void marquee(b, [
-        [a.x, a.y],
-        [z.x, a.y],
-        [z.x, z.y],
-        [a.x, z.y],
-      ]);
+    } else if (!lassoing && a && z && b && (b.w >= DRAG_SLOP || b.h >= DRAG_SLOP)) return void marquee(b, marqueePath(a, z));
     if (!a) return;
     // a double click goes one level into the group the first click picked (once that pick is back), or, on an element
     // that holds nothing there, opens it in a tab
@@ -338,12 +389,27 @@ function Canvas(props: {
           if (layoutDragging()) return;
           const e = atFrame(m);
           frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
-          if (cameraMiddle(e, k(), props.width) || props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
+          if (cameraMiddle(e, k(), props.width)) return hover.leave();
+          if (props.zoom?.middle(e)) return hover.leave();
+          if (from()) return;
+          // a right press may open its menu only when let go: it is about what is outlined, which stays for a hand that
+          // shakes and follows a press carried on to something else
+          if (e.pressedButton === 'right') {
+            if (rightAt && Math.hypot(m.position.x - rightAt.x, m.position.y - rightAt.y) < DRAG_SLOP) return;
+            rightAt = null; // carried on: what is under it from here is what the menu is about
+          } else {
+            rightAt = m.position;
+            if (e.pressedButton) return hover.leave();
+          }
+          // playing, nothing is outlined: only where the pointer is, for when it stops
+          if (playing()) return hover.rest(m.position.x, m.position.y);
           noteFrame(e.pagePosition, e.position, k());
-          hover.move(e.position.x, e.position.y);
+          hover.move(m.position.x, m.position.y);
         })}
         onMouseUp={bind((e) => (middleHeld.set(false), cameraMiddleUp(e)))}
-        onMouseLeave={bind(() => (cameraLeave(), frameCursor.set(null), hover.leave()))}
+        // Space held puts the hand over the canvas under a pointer that did not move: a tap plays, and where it stops the
+        // pointer is still here (preview-zoom.tsx HandLayer says when it did move)
+        onMouseLeave={bind(() => (cameraLeave(), frameCursor.set(null), previewHand() ? clearHover() : hover.leave()))}
         style={{
           cursor: middleHeld()
             ? dragCursor(true)
@@ -358,8 +424,12 @@ function Canvas(props: {
         // (wheel-scrub.ts)
         onWheel={bind((e) => {
           // with a camera tool on, Alt + the wheel up and down dollies (camera-tool.tsx)
-          if (cameraWheel(atFrame(e), k(), props.width)) return;
-          if (props.zoom?.wheel(atFrame(e))) return;
+          if (cameraWheel(atFrame(e), k(), props.width)) return hover.leave();
+          if (props.zoom?.wheel(atFrame(e))) {
+            // refresh hover under the pointer after wheel pan/zoom
+            if (!playing() && !from()) hover.move(e.position.x, e.position.y);
+            return;
+          }
           const t = wheelScrub(e, playhead(), duration(), props.width, previewFormat()?.fps ?? 30);
           if (t === null) return;
           playing.set(false);
@@ -370,16 +440,18 @@ function Canvas(props: {
         onResponderMove={(e: Point) => move(onFrame(e))}
         onResponderRelease={release}
         onResponderTerminate={() => {
-          if (drawing) penRelease(true);
-          drawing = false;
           cameraCancel();
-          transforming = false;
-          transformCancel();
-          from.set(null);
-          to.set(null);
-          trail.set([]);
+          if (pressed) frameOwner().done(pressed);
+          endPress('cancel');
         }}
         accessibilityLabel={tr('preview.inspector')}
+        // an effect card from the palette goes on what is drawn where it is let go, outlined while the card is over it
+        // as under the pointer (preview-effect-drop.ts)
+        {...frameEffectDrop(
+          (x, y) => ({ x: (x + ax()) / k(), y: (y + ay()) / k() }),
+          bind((x: number, y: number) => hover.move(x, y)),
+          bind(() => hover.leave()),
+        )}
         testID="inspector"
       >
         <PenOverlay k={k()} ax={ax()} ay={ay()} />
@@ -389,13 +461,8 @@ function Canvas(props: {
             <Outline points={trail()} testID="lasso" />
           </If>
           <If when={!trail().length && box() && (box()!.w >= DRAG_SLOP || box()!.h >= DRAG_SLOP)}>
-            {/* a solid 2 pt edge in the annotation red and nothing inside: a tint over it would change the colours being judged */}
-            <View class="absolute" style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }} testID="marquee">
-              <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
-              <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
-              <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
-              <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
-            </View>
+            <Marquee box={box()!} />
+            <MarqueeHits box={box()!} path={marqueePath(from()!, to()!)} k={k()} elements={candidates() ?? []} />
           </If>
         </View>
       </View>
@@ -405,58 +472,12 @@ function Canvas(props: {
 
 // a composition in TSX is shown by the engine page (stage-page.ts)
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem() || tsxShown()));
+/** The frame stands, its stage page loading, from the moment a TSX tab is in front: the page's script and Wasm start
+ * while read_tsx is still under way rather than after it, and its skeleton shows in place of the empty preview. */
+const framed = scopedComputed(() => showing() || (activeTab()?.kind === 'tsx' && !!tsxState().path));
 /** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
 const sourceItem = () => docItem() || (composition() && layerSource() ? `composition:${composition()}` : '');
 const still = () => !!(tsxShown() && layerSource()) || !!((mediaFile() && !soundTab()) || marketOn() || (sourceItem() && (!layerFocus() || layerSource())));
-
-/**
- * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
- * 也改原件 writes it back over the original there, after one confirmation, as a version the original project keeps.
- */
-const confirming = scoped(false);
-const wrote = scoped('');
-scopeEffect(() => {
-  composition();
-  asset();
-  confirming.set(false);
-  wrote.set('');
-});
-function CopyNote() {
-  const from = computed(() => timeline()?.from ?? null);
-  const where = () => from()?.projectName ?? tr('common.another_project');
-  const write = async () => {
-    const w = here();
-    const kind = composition() ? 'composition' : 'asset';
-    await rpc('update_original', { kind, name: composition() || asset() }, w);
-    await w.run(() => {
-      confirming.set(false);
-      wrote.set(tr('preview.wrote_back', { where: where() }));
-      return refresh();
-    });
-  };
-  return (
-    <If when={from()}>
-      <View
-        class="mx-(--space-7) mb-(--space-2) flex-row flex-wrap items-center gap-(--space-3) rounded-(--radius-lg) bg-secondary-container px-(--space-4) py-(--space-2)"
-        testID="copy-note"
-      >
-        <Icon name="folder-input" size={16} tone="on-secondary-container" />
-        <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container">
-          {wrote() || (confirming() ? tr('preview.write_back_confirm', { where: where(), name: from()!.name }) : tr('preview.copied_from', { where: where() }))}
-        </Text>
-        <If when={!wrote()}>
-          <If
-            when={confirming()}
-            else={<Button label={tr('preview.update_original')} variant="text" size="sm" onPress={() => confirming.set(true)} testID="update-original" />}
-          >
-            <Button label={tr('common.cancel')} variant="text" size="sm" onPress={() => confirming.set(false)} testID="update-original-cancel" />
-            <Button label={tr('preview.write_back')} variant="tonal" size="sm" onPress={() => void write()} testID="update-original-confirm" />
-          </If>
-        </If>
-      </View>
-    </If>
-  );
-}
 
 /** The frame while the stage loads: a pulsing block at the composition's size with its name, format and how far the load
  * is, then why it waits or failed (the step and the stage's own words), with Retry and Copy details to report it. */
@@ -545,11 +566,9 @@ const FRAME_TOP = 16;
  * it is --space-5 here and the body's --space-3, or the column's own --space-3 (tab-column.tsx). */
 const FRAME_LEFT = 24;
 const FRAME_RIGHT = 16;
+const CANVAS_INSET = { top: FRAME_TOP, left: FRAME_LEFT, right: FRAME_RIGHT };
 /** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
 const ROW_WORDS = 480;
-
-/** An action's name with its keys as this platform writes them, for a tooltip; the name alone when it has none. */
-const withKeys = (label: string, id: string) => (keyLabel(id) ? tr('preview.with_keys', { label, keys: keyLabel(id) }) : label);
 
 export function PreviewPane() {
   const take = pointerTake();
@@ -557,10 +576,15 @@ export function PreviewPane() {
   const jump = signal('');
   const rowWidth = signal(0);
   /** The right group's free room at its left (its controls sit at its right end). */
-  // the frame fits the room it has, by width and by height, at the composition's aspect
-  const room = signal({ width: 0, height: 0 });
+  // the upper preview area: the canvas fills it edge-to-edge while fitted 1× starts inset by CANVAS_INSET
+  const fullRoom = signal({ width: 0, height: 0 });
+  const room = computed(() => ({
+    width: Math.max(0, fullRoom().width - FRAME_LEFT - FRAME_RIGHT),
+    height: Math.max(0, fullRoom().height - FRAME_TOP),
+  }));
+  const canvasMode = () => framed() && !comparing() && !soundTab();
   // the room is a canvas the frame sits on, zoomed and moved (preview-zoom.tsx)
-  const zoom = previewZoom(room, () => comparing() || !showing());
+  const zoom = previewZoom(fullRoom, () => comparing() || !showing() || !!soundTab(), CANVAS_INSET);
   const shown = zoom.shown;
   /** The canvas: the preview's whole room, in the frame's points from its top left (negative where it reaches past it). */
   const canvasArea = () => ({ x: -shown().image.x, y: -shown().image.y, w: shown().room.width, h: shown().room.height });
@@ -601,16 +625,14 @@ export function PreviewPane() {
               {/* the canvas fills this room (preview-zoom.tsx); around compare mode's frames, held and dragged sideways, time
             moves (a drag across a frame's width is the whole film) and a tap plays or pauses; a frame keeps its presses */}
               <View
-                class={`flex-1 items-center pl-(--space-7) pr-(--space-5) pt-(--space-5) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
+                class={canvasMode() ? 'flex-1 items-start justify-start' : 'flex-1 items-center justify-center pl-(--space-7) pr-(--space-5) pt-(--space-5)'}
                 style={{ cursor: showing() && comparing() ? scrubCursor(around.held()) : 'auto' }}
-                onLayout={bind((e) =>
-                  room.set({ width: Math.max(0, e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT), height: Math.max(0, e.bounds.size.height - FRAME_TOP) }),
-                )}
+                onLayout={bind((e) => fullRoom.set({ width: Math.max(0, e.bounds.size.width), height: Math.max(0, e.bounds.size.height) }))}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
-                <If when={showing()} else={<Empty icon={DEFAULT_ICON} title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
+                <If when={framed()} else={<Empty icon={DEFAULT_ICON} title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
                     {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
                     <If when={!soundTab()} else={<SoundFrame room={room()} />}>
@@ -626,7 +648,9 @@ export function PreviewPane() {
                         {/* outlined, boxed and pathed over the whole canvas: an element off the frame shows its box there */}
                         <Outlines width={shown().image.width} area={canvasArea()} />
                         <MotionPathView width={shown().image.width} area={canvasArea()} />
+                        <ViewpointOverlay width={shown().image.width} area={canvasArea()} />
                         <TransformBox width={shown().image.width} area={canvasArea()} />
+                        <AxisMarks width={shown().image.width} picked={pickedBoxes} />
                         <CropFrame k={shown().image.width / (previewFormat()?.width ?? 1920)} />
                         {/* the field a text is edited in, over the outlines and handles around it (text-edit.tsx) */}
                         <TextEditor k={shown().image.width / (previewFormat()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />
@@ -651,7 +675,7 @@ export function PreviewPane() {
               <If when={showing() && !recording()}>
                 <View
                   class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)"
-                  style={{ visibility: layerSource() ? 'hidden' : 'visible', cursor: scrubCursor(below.held()) }}
+                  style={{ visibility: layerSource() ? 'hidden' : 'visible', cursor: ARROW }}
                   {...below.props}
                   testID="preview-below"
                 >
@@ -666,7 +690,7 @@ export function PreviewPane() {
                   {/* under it the controls: what plays and what is said at the left, where the playhead is and how it is
                   heard at the right; a row too narrow for both puts the right group on a line of its own, still at the right */}
                   <View class="flex-row flex-wrap items-center gap-(--space-3)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
-                    <View class="flex-row items-center gap-(--space-3)" testID="tool-row-start">
+                    <View class="flex-row items-center gap-(--space-3)" onStartShouldSetResponder={() => true} testID="tool-row-start">
                       <IconButton
                         icon={playing() ? 'pause' : 'play'}
                         label={playing() ? tr('preview.pause') : tr('preview.play')}
@@ -706,7 +730,7 @@ export function PreviewPane() {
                       </If>
                     </View>
                     <View class="min-w-0 shrink grow flex-row items-center justify-end" testID="tool-row-rest">
-                      <View class="min-w-0 shrink flex-row flex-wrap items-center justify-end gap-(--space-3)">
+                      <View class="min-w-0 shrink flex-row flex-wrap items-center justify-end gap-(--space-3)" onStartShouldSetResponder={() => true}>
                         {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}
                         <SnapToggle />
                         {/* the curve area under the track opened and shut (curve-area.tsx) */}

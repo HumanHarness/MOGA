@@ -3,7 +3,7 @@
 // wheel alone up and down is left to the rows.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aboutPoint, timeWheel } from '../studio/features/timeline-zoom.ts';
+import { aboutPoint, pageFrom, timeWheel } from '../studio/features/timeline-zoom.ts';
 
 const keys = (o: Partial<{ control: boolean; platform: boolean; shift: boolean }> = {}) => ({ control: false, platform: false, shift: false, ...o });
 
@@ -30,4 +30,12 @@ test('Shift and the wheel, or a sideways wheel, scroll time; the wheel alone is 
   assert.deepEqual(timeWheel({ delta: { x: 0, y: 30 }, deltaMode: 'points', modifiers: keys({ shift: true }) }), { scroll: 30 });
   assert.deepEqual(timeWheel({ delta: { x: -12, y: 2 }, deltaMode: 'points', modifiers: keys() }), { scroll: -12 });
   assert.equal(timeWheel({ delta: { x: 0, y: 30 }, deltaMode: 'points', modifiers: keys() }), null);
+});
+
+test('at minimum zoom, a manual scroll reaches a clip beyond the end and playback can turn back', () => {
+  assert.equal(pageFrom(9, 6, 10, 6, null), 4);
+  assert.equal(pageFrom(4, 6, 10, 6, 1), 0);
+  assert.equal(pageFrom(4, 6, 6, 6, null), 0);
+  assert.equal(pageFrom(0, 3, 10, 6, 3), 3);
+  assert.equal(pageFrom(0, 3, 10, 6, 5), 3);
 });

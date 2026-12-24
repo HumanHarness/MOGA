@@ -2,11 +2,10 @@
 // leaves them, how far a drag may take them, what a box picks, and where a paste puts them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampMove, clipsInBox, keyId, keysInBox, keysInput, pastedKeys, pickedAfter, pressed, type LaneSlot } from '../studio/features/key-pick.ts';
+import { clipsInBox, keyId, keysInBox, keysInput, pastedKeys, pickedAfter, pressed, type LaneSlot } from '../studio/features/key-pick.ts';
 
 const a = keyId({ element: 'intro', name: 'scale', frame: 6 });
 const b = keyId({ element: 'intro', name: 'opacity', frame: 0 });
-const c = keyId({ element: 'card', name: 'x', frame: -3 });
 
 test('a press picks one alone; Shift, ⌘ or Ctrl adds it or takes it out; one already picked keeps the others', () => {
   assert.deepEqual([...pressed(new Set([b]), a, false)], [a]);
@@ -21,14 +20,6 @@ test('moved, they stay picked where they landed; the ops take them in seconds fr
     [keyId({ element: 'intro', name: 'scale', frame: 9 }), keyId({ element: 'intro', name: 'opacity', frame: 3 })].sort(),
   );
   assert.deepEqual(keysInput(new Set([a]), 30), [{ element: 'intro', value: 'scale', t: 0.2 }]);
-});
-
-test('a drag never takes them earlier than the element start; one already before it moves only later', () => {
-  assert.equal(clampMove(new Set([a]), -10), -6);
-  assert.equal(clampMove(new Set([a, b]), -2), 0);
-  assert.equal(clampMove(new Set([a]), 4), 4);
-  assert.equal(clampMove(new Set([c]), -1), 0);
-  assert.equal(clampMove(new Set([c]), 2), 2);
 });
 
 test('a box over the lanes picks the keyframes of every keyframe row it overlaps, between its two moments', () => {

@@ -111,7 +111,7 @@ export async function serveDesktop(project: string): Promise<{ base: string; clo
   });
   const child = spawn(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'serve', '--project', dir, '--port', String(port)], {
     cwd: REPO,
-    env: { ...process.env, MOGA_HOME: path.join(tmp, 'home') },
+    env: { ...process.env, MOGA_HOME: path.join(tmp, 'home'), MOGA_FILE_MANAGER: 'off' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let said = '';
@@ -270,6 +270,9 @@ export async function openStudio(
   if (!opts.served) await seed();
   async function seed() {
     await started();
+    // MOGA ends in this tab before its project is replaced: still running, it would mirror its own empty start project
+    // over the one written here (moga.json merged from the two, issue #2413)
+    await page.goto(new URL('version.json', base).href);
     // the project as the tab's start project (web/src/store.ts keeps it in OPFS at moga/project), read on the next load
     await page.evaluate(async (files: [string, string][]) => {
       const moga = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga', { create: true });
@@ -286,7 +289,7 @@ export async function openStudio(
       }
     }, projectFiles(opts.project));
     if (opts.composition) await page.evaluate((k: string[]) => localStorage.setItem(k[0]!, k[1]!), [KEY('moga.composition'), opts.composition]);
-    await page.reload();
+    await page.goto(base);
     await started();
   }
   // the start screen lists it first among the recent projects
@@ -398,6 +401,17 @@ export async function openStudio(
     cdp,
     close: () => context.close(),
   };
+}
+
+/** What MOGA's log says of converting the project to TSX as it opened (ops/registry.ts `project.open`). */
+export async function conversionLog(s: Studio): Promise<string> {
+  const answer = await s.page.evaluate(async () => {
+    const r = await fetch('/api/ops/logs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"level":"info","limit":1000}' });
+    return (await r.json()) as { ok: boolean; error?: string; result?: { entries?: { ev: string; data?: { message?: string } }[] } };
+  });
+  if (!answer.ok) return `the log could not be read: ${answer.error}`;
+  const said = (answer.result?.entries ?? []).filter((e) => e.ev === 'project.open').map((e) => e.data?.message);
+  return said.join('; ') || 'the log has no project.open entry, so no conversion was tried';
 }
 
 /** Whatever card or notice stands over the Studio after it opens. */

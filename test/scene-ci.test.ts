@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { parallelChecks, testGroups, runChecks, type CheckLane } from '../scripts/check-plan.ts';
 import { testFiles } from '../scripts/tests.ts';
 import { PROJECTS, reached } from '../scripts/scene-ci.ts';
-import { reachesFormal, reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
+import { formalGroups, reachesFormal, reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
 
 test('scene CI renders the example projects a change can reach: its own, none, or all of them', () => {
   assert.deepEqual(reached(['examples/tobs/compositions/teaser.json', 'examples/depth/moga.json']), ['tobs', 'depth']);
@@ -173,6 +173,40 @@ test('the full CI matrix queues the longest models first without adding them to 
   assert.deepEqual(reachesFormal(['docs/guide.md']), []);
 });
 
+test('CI compares a pull request with the base its merge was made on, whatever landed since it was pushed', () => {
+  const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as { jobs: { changes: { steps: { id?: string; env?: { BASE: string } }[] } } };
+  const base = ci.jobs.changes.steps.find((s) => s.id === 'paths')!.env!.BASE;
+  assert.match(base, /pull_request' && 'HEAD\^1'/);
+  assert.doesNotMatch(base, /base\.sha/, 'the base when the PR was pushed can be outside the clone, and then every check runs');
+});
+
+test('the models a change reaches share a few runners, each model on exactly one', () => {
+  const every = reachesFormal(null).filter((m) => m !== 'sync');
+  for (const models of [every, every.slice(0, 7), ['media-ids'], ['bake-cache'], ['camera', 'bake-cache'], []]) {
+    const groups = formalGroups(models);
+    assert.deepEqual(groups.flatMap((g) => g.models.split(' ')).sort(), [...models].sort());
+    assert.equal(new Set(groups.map((g) => g.name)).size, groups.length);
+    // the only one whose runner gets a browser
+    assert.ok(groups.every((g) => (g.name === 'bake-cache') === g.models.split(' ').includes('bake-cache')));
+  }
+  assert.ok(formalGroups(every).length * 5 < every.length);
+});
+
+test('CI checks the cache strip when its samples, storage or display change', () => {
+  for (const file of [
+    'studio/features/cache-strip.ts',
+    'studio/features/cache-state.ts',
+    'studio/features/native-stage.tsx',
+    'studio/features/timeline-range.tsx',
+    'studio/ext/moga-native/src/stage.rs',
+    'ops/engine-baked.ts',
+    'formal/cache-strip/StaleReply.cfg',
+  ]) {
+    assert.ok(reachesFormal([file]).includes('cache-strip'), file);
+  }
+  assert.ok(!reachesFormal(['ops/tags.ts']).includes('cache-strip'));
+});
+
 test('the CI sync groups run every TLC config once with its original module and expected outcome', () => {
   const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
   const groups: string[] = workflow.jobs.sync.strategy.matrix.group;
@@ -190,4 +224,40 @@ test('the CI sync groups run every TLC config once with its original module and 
       .sort(),
   );
   assert.deepEqual(groups.flatMap((g) => plan(g)).sort(), all.sort());
+});
+
+test('CI checks display targets when the clock, its sequences or the native stage change', () => {
+  for (const file of [
+    'engine/src/playback.rs',
+    'engine/src/playback/targets.rs',
+    'studio/ext/moga-native/src/stage.rs',
+    'formal/display-target/Unguarded.cfg',
+  ]) {
+    assert.ok(reachesFormal([file]).includes('display-target'), file);
+  }
+  assert.ok(!reachesFormal(['ops/tags.ts']).includes('display-target'));
+});
+
+test('CI checks playback reports across the Studio, native stage and worker', () => {
+  for (const file of [
+    'studio/features/preview-stage.ts',
+    'studio/features/feedback.ts',
+    'studio/features/stage-view.tsx',
+    'studio/features/native-stage.tsx',
+    'studio/ext/moga-native/src/stage.rs',
+    'runtime/host.ts',
+    'runtime/engine-stage.ts',
+    'runtime/engine-serve.ts',
+    'runtime/engine-client.ts',
+    'runtime/engine-worker.ts',
+  ]) {
+    assert.ok(reachesFormal([file]).includes('stage'), file);
+  }
+  assert.ok(!reachesFormal(['ops/tags.ts']).includes('stage'));
+});
+
+test('streamed downloads and placement select the sync model', () => {
+  for (const file of ['ops/download.ts', 'ops/chunk-fetch.ts', 'ops/cloud-fetch.ts', 'ops/write-atomic.ts']) {
+    assert.ok(reachesFormal([file]).includes('sync'), file);
+  }
 });

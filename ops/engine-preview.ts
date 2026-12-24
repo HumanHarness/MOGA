@@ -3,10 +3,11 @@
 // every file it imports, by path, as the Wasm engine's `loadFiles` reads them.
 import { planTrackMove, planTrackTrim, planSlip } from '../core/tsx-clip-edit.ts';
 import { fpsOf, isTrackTree } from '../core/tsx-tracks.ts';
-import { timeEdit, SAME } from '../core/tsx-time.ts';
+import { timeEdit, SAME, windowOf } from '../core/tsx-time.ts';
 import { valueOf, sourceOf, keyAt } from '../core/tsx-values.ts';
 import { mapSource, type Mapping } from '../core/mapping-input.ts';
 import { findElement } from '../core/tsx-attr.ts';
+import { lookAt } from '../core/node-edits.ts';
 import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,15 +18,20 @@ import { probeMedia } from './media-read.ts';
 import { referenceFile } from './references.ts';
 import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
+import { parseTsx, TsxError } from './tsx-format-reader.ts';
+import { tsxImports } from './tsx-imports.ts';
 
 export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
 
-const IMPORT = /^\s*import\s+[\w$]+\s+from\s+["']([^"']+)["']/gm;
-
 /** The source at `file` and each file it imports in turn, keyed by absolute path with forward slashes (the engine
  * resolves an import against the importing file's path), with the project's moga.json (the nearest up from it) and
- * the files of its packages a file imports by name (`@moga/motion/title-card.tsx`, from packages/@moga/motion/). */
-export function sourceFiles(file: string, at?: { root: string; read: (rel: string) => string }): { entry: string; files: Record<string, string> } {
+ * the files of its packages a file imports by name (`@moga/motion/title-card.tsx`, from packages/@moga/motion/).
+ * With `lang`, the project's translations into it too (`locales/<lang>.json`). */
+export function sourceFiles(
+  file: string,
+  at?: { root: string; read: (rel: string) => string },
+  lang?: string,
+): { entry: string; files: Record<string, string> } {
   const key = (f: string) => path.resolve(f).split(path.sep).join('/');
   const files: Record<string, string> = {};
   let root = at ? path.resolve(at.root) : path.dirname(path.resolve(file));
@@ -33,14 +39,28 @@ export function sourceFiles(file: string, at?: { root: string; read: (rel: strin
   const config = path.join(root, 'moga.json');
   const read = (f: string) => (at ? at.read(path.relative(root, f).split(path.sep).join('/')) : fs.readFileSync(f, 'utf8'));
   if (at || fs.existsSync(config)) files[key(config)] = read(config);
+  const said = lang && path.join(root, 'locales', `${lang}.json`);
+  if (said && (at || fs.existsSync(said)))
+    try {
+      files[key(said)] = read(said);
+    } catch (e) {
+      // an older version of the project can be from before its translations
+      if (!at) throw e;
+    }
   const walk = (f: string) => {
     const k = key(f);
     if (k in files || (!at && !fs.existsSync(f))) return;
     const text = read(f);
     files[k] = text;
-    for (const m of text.matchAll(IMPORT))
-      if (m[1]!.startsWith('.')) walk(path.resolve(path.dirname(f), m[1]!));
-      else if (m[1]!.startsWith('@')) walk(path.join(root, 'packages', ...m[1]!.split('/')));
+    if (!text.includes('import')) return;
+    let tree: TsxTree;
+    try {
+      tree = parseTsx(text);
+    } catch (e) {
+      if (e instanceof TsxError) return; // The compiler locates the error in the original source.
+      throw e;
+    }
+    for (const im of tsxImports(root, { rel: path.relative(root, f), tree })) walk(im.abs);
   };
   walk(file);
   return { entry: key(file), files };
@@ -73,7 +93,8 @@ export function enginePreview(dir: string, composition: string, compiled: Compil
 /** A TSX composition of the project (`compositions/<name>.tsx`) as the engine's source: the file as written, and each
  * file it imports, with no conversion. Values tuned and not yet written are set in the file's tree and printed
  * (core/tsx-tree.ts), so any attribute can be tuned, not only the placing numbers the page sets in place. Each element
- * is pickable, under the composition's id. `parse` reads the file into its tree (ops/tsx-parse.ts, which live sync
+ * is pickable, under the composition's id. `lang` in the answer: the language to compile it in, when the project has (at
+ * the version read) translations into it. `parse` reads the file into its tree (ops/tsx-parse.ts, which live sync
  * owns). */
 export function tsxPreview(
   dir: string,
@@ -83,19 +104,25 @@ export function tsxPreview(
   read?: (rel: string) => string,
   own: Tokens = {},
   theme = 'light',
-): EngineFiles & { pickable?: Record<string, string> } {
+  lang?: string,
+): EngineFiles & { pickable?: Record<string, string>; lang?: string } {
   const file = path.resolve(dir, rel);
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || (!read && !fs.existsSync(file)))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
-  const got = sourceFiles(file, read ? { root: dir, read } : undefined);
+  const got = sourceFiles(file, read ? { root: dir, read } : undefined, lang);
   let tree = parse(got.files[got.entry]!);
   const action = tune?.$timeline;
   if (action) tree = previewTimeline(tree, action);
+  const at = (id: string) => {
+    const found = id.includes('/') ? findElement(tree, id) : null;
+    return found ? ('why' in found ? null : found.el) : findEl(tree.root, id);
+  };
+  const look = tune?.$look as { layer?: unknown; node?: unknown } | undefined;
+  if (look && typeof look.layer === 'string' && typeof look.node === 'string') lookOnly(tree, at(look.layer), look.node);
   if (tune) {
     for (const [id, props] of Object.entries(tune)) {
-      if (id === '$timeline' || id === '$token') continue;
-      const found = id.includes('/') ? findElement(tree, id) : null;
-      const el = found ? ('why' in found ? null : found.el) : findEl(tree.root, id);
+      if (id === '$timeline' || id === '$token' || id === '$look') continue;
+      const el = at(id);
       if (!el) continue;
       for (const [prop, value] of Object.entries(props)) {
         if (value && typeof value === 'object' && 'key' in value) {
@@ -113,7 +140,7 @@ export function tsxPreview(
           });
           for (const e of edits) if (e.insert) stops = keyAt(stops, e.at, e.value);
           stops.sort((a, b) => a.at - b.at);
-          if (!stops.some((s, i) => s.at < 0 || (i > 0 && s.at - stops[i - 1]!.at < SAME))) el.attrs[prop] = sourceOf({ ...v, stops });
+          if (!stops.some((s, i) => i > 0 && s.at - stops[i - 1]!.at < SAME)) el.attrs[prop] = sourceOf({ ...v, stops });
         } else if (value && typeof value === 'object' && '$mapping' in value && 'expected' in value) {
           if ((el.attrs[prop] ?? null) === value.expected) el.attrs[prop] = mapSource(value.$mapping as Mapping);
         } else if (value !== undefined) el.attrs[prop] = attrSource(value);
@@ -150,18 +177,55 @@ export function tsxPreview(
     }
   };
   if (root) walk([root]);
-  return { ...got, pickable };
+  return { ...got, pickable, ...(lang && Object.keys(got.files).some((f) => f.endsWith(`locales/${lang}.json`)) ? { lang } : {}) };
 }
+
+/** One step of a layer's graph shown alone (the Studio's 只看这一步, core/node-edits.ts `lookAt`): the layer at that
+ * step, and every other layer left out of the picture, in the preview's tree only. A step that cannot be shown leaves
+ * the tree as written. */
+function lookOnly(tree: TsxTree, layer: TsxEl | null | undefined, node: string) {
+  const got = layer && lookAt(layer, node);
+  if (!layer || !got?.ok) return;
+  layer.children = got.layer.children;
+  const hide = (els: TsxEl[]) => {
+    for (const e of els) {
+      if (e === layer) continue;
+      if (e.tag === 'Layer' && !hasIn(e, layer)) e.attrs.opacity = '{0}';
+      else hide(e.children);
+    }
+  };
+  hide(tree.root);
+}
+const hasIn = (e: TsxEl, x: TsxEl): boolean => e.children.some((c) => c === x || hasIn(c, x));
 
 /** Apply the same frame edits as the timeline operations to the disposable preview tree. */
 export function previewTimeline(tree: TsxTree, action: Record<string, unknown>): TsxTree {
-  const { elements, by, edge, track, insert, ripple, edit } = action;
+  const { elements, edge, track, new_track, insert, overwrite, ripple, edit, from } = action;
+  let { by } = action;
   if (!Array.isArray(elements) || !elements.every((e) => typeof e === 'string') || typeof by !== 'number' || !Number.isSafeInteger(by)) return tree;
+  // a held move's `by` is from where it started as it was held (`from`, frames): a file read since, which has an earlier
+  // move of it already, moves it only the rest of the way (#2457)
+  if (edit === 'move' && typeof from === 'number') {
+    const starts = elements.flatMap((name) => {
+      const f = findElement(tree, name);
+      const w = 'why' in f ? null : windowOf(tree, f.path);
+      return w && !('why' in w) ? [Math.round(w.start * fpsOf(tree) + 1e-9)] : [];
+    });
+    if (starts.length) by += from - Math.min(...starts);
+  }
   if (edit === 'slip') return planSlip(tree, { elements, by }).tree;
   const seconds = by / fpsOf(tree);
   const tracks = isTrackTree(tree);
   if (edit === 'move' && tracks)
-    return planTrackMove(tree, { elements, by, track: typeof track === 'string' ? track : undefined, insert: insert === true }).tree;
+    return planTrackMove(tree, {
+      elements,
+      by,
+      track: typeof track === 'string' ? track : undefined,
+      new_track: typeof new_track === 'number' ? new_track : undefined,
+      insert: insert === true,
+      overwrite: overwrite === true,
+      ripple: ripple === true,
+    }).tree;
   if (edit === 'trim' && tracks && (edge === 'head' || edge === 'tail'))
     return planTrackTrim(tree, { elements, by: by + 'f', edge, ripple: ripple === true }).tree;
   const result =

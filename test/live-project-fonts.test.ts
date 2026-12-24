@@ -13,7 +13,9 @@ import { registry } from '../ops/registry.ts';
 import { LiveSync, writes, type Agreed, type MediaMover } from '../ops/live-sync.ts';
 import { addFont, installedFaces, projectFamilies } from '../ops/project-fonts.ts';
 import { syncedBytes, syncedNow } from '../ops/sync-kinds.ts';
-import { memoryRoom, project, settle } from './live-room.ts';
+import { memoryRoom, project, settle, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const sheet = 'fonts/fonts.css';
 const face = 'fonts/Field-Regular.ttf';
@@ -30,7 +32,7 @@ function setup(t: TestContext) {
     upload: async (abs, _rel, f) => {
       data.set(f.sha256, fs.readFileSync(abs));
     },
-    fetch: async (_rel, f) => data.get(f.sha256)!,
+    fetch: async (_rel, f, into) => (fs.writeFileSync(into, data.get(f.sha256)!), 'fetched'),
   };
   const join = async (dir: string, agreed?: Agreed) => {
     let latest: Agreed;

@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { LiveSync, type Socket } from '../ops/live-copy.ts';
-import { deliver, memoryRoom, project, tick, write } from './live-room.ts';
+import { deliver, memoryRoom, project, tick, write, virtualClock } from './live-room.ts';
 import { schedules } from './collaboration-seeds.ts';
+
+virtualClock();
 
 const mac = { id: 'mac', name: 'Mac' };
 const web = { id: 'web', name: 'Browser' };
@@ -48,7 +50,7 @@ function fixture(t: TestContext, space?: string) {
 }
 
 const shown = (c: LiveSync, chat: string) =>
-  c.show({ id: chat, messages: [] as { id: string; role: 'user' | 'agent'; text: string; at: string; status?: 'error' | 'running' }[] }).messages;
+  c.asks.show({ id: chat, messages: [] as { id: string; role: 'user' | 'agent'; text: string; at: string; status?: 'error' | 'running' }[] }).messages;
 const queued = (c: LiveSync, chat: string) => shown(c, chat).map((m) => m.id);
 
 test('an ask made while opening the first copy is delivered on state, and an online run is not taken back', async (t) => {
@@ -66,7 +68,7 @@ test('an ask made while opening the first copy is delivered on state, and an onl
   const browser = copy(web).start();
   browser.ask('one', mac, { text: 'start' });
   await until(() => ran.length > 0, 'the initial state must flush waiting asks');
-  assert.deepEqual(browser.takeBack('one'), []);
+  assert.deepEqual(browser.asks.takeBack('one'), []);
   wait.resolve();
   await until(() => queued(browser, 'one').length === 0, 'no pending ask');
   assert.deepEqual(ran, ['start']);
@@ -123,18 +125,18 @@ schedules('home serializes remote asks across carry, retries, stop and lost comp
   if (choose()) replay(last);
   browser.stopTurn('hold');
   await until(() => stopped.includes('hold'), 'stop reaches home');
-  const lostCancel = choose();
-  if (lostCancel) home.stop();
-  assert.deepEqual(browser.takeBack('carry'), ['carry']);
-  assert.deepEqual(browser.takeBack('carry'), []);
-  if (lostCancel) {
-    // The room removed this request while home was away. Its old queue must not
-    // restart it, even though the cancellation itself was never delivered there.
-    home.start();
-    await until(() => home.state === 'live' && queued(home, 'keep').includes(last.id), 'home reconciles its queue');
-  }
+  // The sender takes a queued request back only while its home is away (every copy hears when it leaves).
+  assert.deepEqual(browser.asks.takeBack('carry'), [], 'the home is here: it runs the request');
+  home.stop();
+  await until(() => shown(browser, 'carry').at(-1)?.text.includes('离线') === true, 'the sender hears the home left');
+  assert.deepEqual(browser.asks.takeBack('carry'), ['carry']);
+  assert.deepEqual(browser.asks.takeBack('carry'), []);
+  // The room removed this request while home was away. Its old queue must not
+  // restart it, even though the cancellation itself was never delivered there.
+  home.start();
+  await until(() => home.state === 'live' && queued(home, 'keep').includes(last.id), 'home reconciles its queue');
   await until(() => !queued(home, 'carry').includes(second.id), 'queued ask removed');
-  if (!lostCancel && choose()) replay(second);
+  if (choose()) replay(second);
   blocker.resolve();
   await until(() => dropped, 'first completion intentionally lost');
   const previous = old;
@@ -269,7 +271,7 @@ for (const accepted of [false, true])
     caller.start();
     await until(() => caller.state === 'live' && previous !== old, 'caller rejoined');
     assert.equal(attempts, 1);
-    assert.deepEqual(caller.takeBack('send'), []);
+    assert.deepEqual(caller.asks.takeBack('send'), []);
     assert.equal(shown(caller, 'send').at(-1)?.status, 'error');
     assert.deepEqual(ran, accepted ? ['send'] : []);
   });

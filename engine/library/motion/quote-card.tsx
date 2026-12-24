@@ -5,10 +5,12 @@
 //
 // Each expression repeats the card's timeline: the words from `delay` + 0.2 s, up to 2 s for the whole quote; the
 // attribution as they land; it holds for its reading time (or `hold` seconds), then leaves with the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":7}};
 export const params = {
-  text: { type: 'string', default: 'Simple things should be simple, complex things should be possible.', group: 'Text' },
-  by: { type: 'string', default: 'Alan Kay', group: 'Text' },
-  mark: { type: 'string', default: '', group: 'Text' },
+  text: { type: 'string', default: 'Simple things should be simple, complex things should be possible.', group: 'Text', translate: true },
+  by: { type: 'string', default: 'Alan Kay', group: 'Text', translate: true },
+  mark: { type: 'string', default: '', group: 'Text', translate: true },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },
   exit: { type: 'number', default: 1, min: 0, max: 1, group: 'Timing' },

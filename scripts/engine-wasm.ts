@@ -1,7 +1,9 @@
 // The engine's Wasm build into engine/pkg (wasm-bindgen --target web), as CI's engine job makes it: what the Studio's
 // preview imports from the stage server (/engine/pkg/moga_gpu.js, ops/stage-server.ts), what the npm package ships
-// (scripts/npm-package.ts) and what the web version draws TSX with in the tab (web/vite.config.ts enginePkg).
-//   node scripts/engine-wasm.ts
+// (scripts/npm-package.ts) and what the web version draws TSX with in the tab (web/vite.config.ts wasmPkg). With
+// `denoise`, the denoiser's into engine/denoise/pkg instead: what the tab takes a sound's noise out with
+// (web/src/denoise-job.ts).
+//   node scripts/engine-wasm.ts [denoise]
 // Needs Rust (rust-toolchain.toml, with wasm32-unknown-unknown) and wasm-bindgen-cli at the crate's wasm-bindgen version.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -77,4 +79,40 @@ export function buildEngineWasm() {
   );
 }
 
-if (import.meta.main) buildEngineWasm();
+/** Builds engine/denoise/pkg: the model runtime's matrix kernels in Wasm SIMD (every browser MOGA runs in has it), its
+ * own profile (engine/Cargo.toml `denoise-wasm`) so the engine's build is not rebuilt for its flags, and its names left
+ * out, which halve what the browser fetches. */
+export function buildDenoiseWasm() {
+  const shell = process.platform === 'win32';
+  execFileSync(
+    'cargo',
+    [
+      'build',
+      '--profile',
+      'denoise-wasm',
+      '--lib',
+      '-p',
+      'moga-denoise',
+      '--target',
+      'wasm32-unknown-unknown',
+      '--manifest-path',
+      path.join(ROOT, 'engine', 'Cargo.toml'),
+    ],
+    { cwd: ROOT, stdio: 'inherit', env: { ...process.env, CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: '-C target-feature=+simd128' } },
+  );
+  execFileSync(
+    'wasm-bindgen',
+    [
+      '--target',
+      'web',
+      '--remove-name-section',
+      '--remove-producers-section',
+      '--out-dir',
+      path.join(ROOT, 'engine', 'denoise', 'pkg'),
+      path.join(ROOT, 'engine', 'target', 'wasm32-unknown-unknown', 'denoise-wasm', 'moga_denoise.wasm'),
+    ],
+    { cwd: ROOT, stdio: 'inherit', shell },
+  );
+}
+
+if (import.meta.main) (process.argv[2] === 'denoise' ? buildDenoiseWasm : buildEngineWasm)();

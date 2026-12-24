@@ -1,6 +1,6 @@
 // The npm package: `npx -y moga-studio mcp` runs the MCP server, `npx -y moga-studio <operation>` the CLI, with no clone.
-// Node strips no types inside node_modules, so the CLI (and the MCP server it starts) is bundled into one JavaScript
-// file, dist/moga.js; its dependencies stay npm dependencies. Beside it go the files MOGA reads from its own folder at
+// Node strips no types inside node_modules, so the CLI (and the MCP server it starts) is bundled into JavaScript,
+// dist/moga.js and what it loads when used (scripts/bundle.ts); its dependencies stay npm dependencies. Beside it go the files MOGA reads from its own folder at
 // run time (REPO in ops/project.ts): the stage page and its TypeScript (the stage server strips types itself), tokens,
 // styles, skills and the Studio packaged for the browser (studio-web/), which `moga serve` opens. The converter
 // (engine/convert.ts, a program MOGA runs to turn a JSON composition into TSX) is bundled too, as dist/convert.js, with
@@ -15,7 +15,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { build } from 'esbuild';
+import { bundlePrograms } from './bundle.ts';
 import { buildEngineWasm } from './engine-wasm.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -35,6 +35,8 @@ const FILES = [
   'LICENSE',
   'engine/library',
   'engine/pkg',
+  'engine/format/dist/moga_format.wasm',
+  'engine/format/dist/full/moga_format.wasm',
   'engine/src/outside/shim.js',
   ...packComponents(),
 ];
@@ -92,30 +94,8 @@ async function buildPackage() {
   fs.rmSync(OUT, { recursive: true, force: true });
   run('pnpm', ['studio:web']); // the Studio `moga serve` opens in a browser, built from this checkout (needs NSH)
   buildEngineWasm();
-  const r = await build({
-    entryPoints: [path.join(ROOT, 'cli/moga.ts')],
-    outfile: path.join(OUT, 'dist/moga.js'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node26',
-    packages: 'external',
-    metafile: true,
-    logLevel: 'warning',
-  });
-  // the converter, a program of its own MOGA runs (ops/engine-render.ts converter())
-  const c = await build({
-    entryPoints: [path.join(ROOT, 'engine/convert.ts')],
-    outfile: path.join(OUT, 'dist/convert.js'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node26',
-    packages: 'external',
-    metafile: true,
-    logLevel: 'warning',
-  });
-  const imports = new Set([r, c].flatMap((b) => Object.values(b.metafile.outputs).flatMap((o) => o.imports.filter((i) => i.external).map((i) => i.path))));
+  const bundles = await bundlePrograms(path.join(OUT, 'dist'), 'npm');
+  const imports = new Set(bundles.flatMap((b) => Object.values(b.outputs).flatMap((o) => o.imports.filter((i) => i.external).map((i) => i.path))));
   for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(OUT, f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'docs/npm/README.md'), path.join(OUT, 'README.md'));
   const pkg = packageJson(imports);

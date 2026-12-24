@@ -209,6 +209,57 @@ project's `media/`, and a cloud project's bytes arrive through sync. The tab ask
 first project is made and shows `storage.estimate()` beside the space used, since a browser may clear an origin that is
 not persisted.
 
+**When storage refuses or loses the project** (_changed 2026-12-19_, #2046). The tab keeps its projects in memory and
+mirrors them, so a change can be only in the tab; the Studio says which of three states a project is in: only in this
+tab (未保存到本机 on the rail, above any word about the cloud; `cloud_sync_status` `local`, `web/src/local-copy.ts`),
+saved here but not uploaded (离线, whose line says it uploads once back online), or in the cloud (已同步). A first start
+with no room for the tab's folder in OPFS (or no OPFS) starts in memory and writes nothing that visit, rather than not
+starting, and never writes a fresh project over one it could not read. A write OPFS refuses is said at once (full
+storage) or once parked (any other error). While a change is pending, refused, or made in a tab in memory, the page asks
+before the tab closes (`web/src/leave-guard.ts`); a tab in memory asks only for a change made after its start, not for
+the start's own writes. OPFS emptied under the open tab is written again whole from memory at the next mirror with
+something to write, when the tab comes back to the foreground, or, in a tab that writes nothing, within about five
+seconds. A clear or an eviction tells the tab nothing, so an idle tab's mirror still looks every 5 s (`LOOK_EVERY` in
+`web/src/storage-loss.ts`: one read of a file of a few dozen bytes, never a walk of the folder); without it, an idle tab held
+the only copy until its next edit (`StorageLoss.tla` `WrittenBack`; `StorageIdle` is the code before, abce463bb). How a
+tab finds it emptied (`web/src/storage-loss.ts`): the mirror's own file
+`.moga-kept` holds a random generation, each tab keeps the one it read or wrote, and the file gone or holding another
+generation (another tab wrote its memory back first) is storage emptied; a tab that writes a new generation tells the
+other tabs, which look at once and ask before closing until they have (`formal/opfs/StorageTabs.tla`; a check that the
+file exists, the code before, misses the second tab: `StorageTabsExists`). A tab that writes its memory over another
+tab's fresh start on the emptied storage (a `start:` generation) writes a `repair:` generation of its own and tells:
+taking the start one, a second tab with the same old generation would also find a fresh start, with nothing agreed to
+merge from, and write its files over the first's (`StorageTabsAdopt`). A generation's prefix says who wrote it:
+`start:` only a start that read storage empty (a fresh start), `first:` a tab's first one over storage that lost
+nothing (its start's was refused with storage full, or its start found projects there but no generation), `repair:` a
+write-back. A tab whose generation was never written (storage full at its start) takes the start project's `moga.json`
+gone, which it read or wrote there, for storage emptied. Told of a `repair:` or a `start:` generation, it writes its
+memory back as a tab with one does (another tab may already have written that file back, or started afresh with a start
+project of its own), so it writes back the projects only it holds (`StorageTabsFullFresh`; the code before, which took
+every `start:` one, in `StorageTabsFullStart`). Told of a `first:` one, it takes it: nothing was emptied, and taken for
+a fresh start, its older copies would win over that tab's edits (`StorageTabsFull`; the code before in
+`StorageTabsFullRestart`). A `first:` generation is never written over, so a tab with a generation that finds one merges
+onto it as onto a `repair:` one (in the model no tab with a generation ever finds another's). A write-back's new
+generation that storage refuses stays owed: the next mirror writes a new one again rather than taking a `start:`
+generation it finds there. No released build wrote these generations (#2046 never reached `main`), so storage holds
+none with an older meaning. A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
+this site, which writes it back (this tab cannot know which; the notice says so, and the project leaves the list of
+lost ones if one does). A media file whose bytes the tab read from storage is read again where another tab wrote it
+back, left in the cloud where its live-synced project's room has its very bytes (as the storage budget leaves one), and
+otherwise dropped from memory, so its media state says it is missing. A project another tab deleted leaves every tab's
+memory too, not only storage. Emptied between visits, the next
+start says which projects went and which the cloud still has, from the page's mark of the stored projects in
+localStorage (`moga.kept`, which Chromium's eviction of a site's storage leaves); it starts on a fresh project as on a
+first visit, never on a folder without `moga.json`. Checked in `formal/opfs/StorageLoss.tla` (`StorageLoss.cfg`; the
+code before in `StorageSilent`, `StorageNoStart`, `StorageEvict`, `StorageQuiet`), by `test/web-local-copy.test.ts`
+against a fake OPFS with a quota, and in Chromium with a real quota by `test/web-storage-full.test.ts`. Not covered:
+Safari (by hand), which of two tabs' edits of one value wins when one tab's write was refused and lands later, a tab
+started afresh on storage emptied under another open tab (its empty start project and project list lose to the other
+tab's files, which it writes over them), a tab with no generation on storage emptied and then started afresh by
+another tab (it cannot tell that start from a first generation written once storage had room, takes it, and never
+writes back the projects only it holds: `StorageTabsFullFresh`), and a dropped media file of a live-synced project whose bytes the cloud does
+not have (changed here and not uploaded yet): its removal reaches the room as any removal does.
+
 The engine worker reads what it draws straight from OPFS through its own synchronous handles, opened read-only
 (`createSyncAccessHandle({ mode: 'read-only' })`, so several workers and the kernel's mirror can hold one file), a range
 at a time; the kernel only tells it which files. This is the web side of the files seam (section 9).
@@ -227,7 +278,10 @@ How it works (`runtime/engine-bake.ts`, `engine/src/protocol.rs`, `ops/engine-ba
 
 - The engine names a frame: `key` hashes (XXH3-128) the frame's description with the engine's version and the
   project's media stamp (`GET /api/baked-stamp`, a hash of the paths, sizes and times of `media/`, `fonts/` and
-  `sites/`). A frame that does not change, such as a hold, keeps its key, so it is baked once.
+  `sites/`), and the folder hash of every `<Html>` page the frame shows (`pageFolders`), wherever its `src` is in the
+  project. A frame that does not change, such as a hold, keeps its key, so it is baked once. The hashes are asked for
+  again before a play, a bake and each write, so an edited page is never shown from an old frame. A page with no hash
+  (an `http(s)` address) leaves its frames unnamed: they are drawn each time.
 - While playing, the engine worker counts each second's slow frames (drawn later than a frame's time, or waiting for
   `<Html>` pages). A second becomes heavy once at least half its frames were played and over 10% were slow.
 - When the playhead rests (600 ms after a pause or a still), the worker bakes the heavy seconds nearest the playhead
@@ -275,8 +329,12 @@ not run browsers to draw pages for web users, because it costs too much to run.
   page under it, with the same clock shim the CEF renderer injects (`engine/src/outside/cef.rs`: rAF, timers,
   `performance.now`, `Date`, seeded `Math.random`, animations and videos set to `t`) and the same `window.moga`
   params and `onFrame` (html-pages.md). For each frame the page is stepped to `t`, drawn, and handed to the engine
-  worker as an `ImageBitmap` (transferred, no copy), which the engine draws as it draws any picture. Whether a page
-  can sit under the canvas as an iframe or has to be inlined is settled by the prototype (row 20).
+  worker as an `ImageBitmap` (transferred, no copy), which the engine draws as it draws any picture.
+- **The page draws itself (#2430).** An `<Html>` layer draws itself in a frame of its own and hands the picture back
+  over a private port (`runtime/page-document.ts`). The page around it reads the files the page names and hands them
+  in with it (`runtime/page-files.ts`): project files from the project, and an https address written in the page from
+  there, fetched by MOGA beforehand. The preview, a still, look, a cover and an export all draw this way. What differs
+  from a page opened in a tab is in [web-page-capture.md](../web-page-capture.md#what-a-page-can-use).
 - **Where it does not** (Firefox and Safari today), a composition with an `<Html>` page the engine would have to draw
   live is not drawn. The preview and export say, in place of the frame:
   > 你的工程用到了 HTML 图层，当前浏览器无法渲染。请换用较新版本的 Chrome 或 Edge，或使用 MOGA 桌面端。
@@ -286,10 +344,9 @@ not run browsers to draw pages for web users, because it costs too much to run.
   > The check is a feature test, not the browser's name: `drawElementImage` on `CanvasRenderingContext2D.prototype`.
   > An `<Html>` element with baked frames (`frames`, an old project's own component baked on the desktop) is a run of
   > pictures and draws everywhere.
-- **A Chromium limit found building it (#1275).** In Chrome and Edge 159 and Chromium 160, `drawElementImage` leaves
-  out a page's `<canvas>` that sits away from the page's left edge by layout (`left`, or a canvas after another in a
-  row); one placed by `transform`, or at the left edge, draws. A full-page canvas (three.js, a particle field) draws;
-  `engine/web/pages-check.ts --contract` shows the one fixture page this hits (13 of its 15 checks pass).
+- **A Chromium limit, worked around (#1275).** In Chrome and Edge 159 and Chromium 160, `drawElementImage` paints a
+  page's `<canvas>` from the page's corner, so one that sits elsewhere by layout was cut or left out. MOGA gives such a
+  canvas paint containment (`contain: paint`), with which it is painted in its place.
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.
@@ -401,8 +458,9 @@ them with Mediabunny into an MP4 tagged as the desktop tags its films. `engine/w
 `moga-gpu --encode`: the planes match the desktop's at 74–79 dB (`layers.tsx`, SwiftShader); the two films at CRF 18
 are 50.5–54 dB apart, each about as far from the true frames (web 56.7, x264 55.0 median), since only the encoders
 differ. Chromium on Linux encodes with OpenH264, which has no quantizer mode and spends well under the bitrate asked;
-a GPU's encoder (Chrome on Windows and macOS) is still to be measured. Not yet: the film's sound (row 9), HEVC,
-ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
+a GPU's encoder (Chrome on Windows and macOS) is still to be measured. H.265 is written the same way where the browser
+has an encoder for the film's size; where it has none, the export says so before it draws a frame. Not yet: the film's
+sound (row 9), ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
 
 Row 9, first part: `engine/src/mix.rs` is the one mixer (trim, fades, volume or keyframed gain, placement, summed
 without normalising, 48 kHz stereo floats, evaluated at every sample); the host decodes each sound and hands its
@@ -444,7 +502,7 @@ draws it 79.2 dB from native (at most 1 off), and a family the project lacks fal
 a shipped colour emoji face.
 
 Row 15: what a file is and what it looks like are read by one module, `ops/media-read.ts`: its facts (`probeMedia`), a
-still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`) and a stretch to hear (`soundClip`).
+still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`, or `sampleChunks` a stretch at a time) and a stretch to hear (`soundClip`).
 The desktop's runs ffprobe and ffmpeg; the tab's (`web/src/media-read.ts`, swapped in by the web build) reads with
 mediabunny over WebCodecs and createImageBitmap, and answers facts from what it read ahead of each request, since
 listing references asks synchronously. Measuring media for the Marketplace (its waveform, cover, strip and sound

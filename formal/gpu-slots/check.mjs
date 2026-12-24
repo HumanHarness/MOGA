@@ -19,12 +19,19 @@ function section(file, start, end) {
   return text.slice(first, last);
 }
 
-// Keep the real enum and slot layout, omitting serde so the probe still builds with rustc alone.
+// Keep the real enum and slot layout, omitting serde (derive and field attributes) so the probe still builds with rustc alone.
 const blendSpace = section('../../engine/format/src/scene.rs', 'pub enum BlendSpace {', '\n}') + '\n}';
-const types = section('../../engine/src/gpu/targets.rs', '#[derive(', 'pub(super) struct Surface').replace(', serde::Serialize', '');
+const types = section('../../engine/src/gpu/targets.rs', '#[derive(', 'pub(crate) struct Surface')
+  .replace(', serde::Serialize', '')
+  .replace(/#\[serde\([^\]]*\)\]\s*/g, '');
+// A target names the layer cache's request; the probe lays out only stack layers, so it is always None there.
+const cachedLayer = section('../../engine/src/layer_cache.rs', '#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct CachedLayer', '\n}') + '\n}';
 const fits = section('../../engine/src/gpu/batch.rs', 'fn fits(', '\n}') + '\n}';
 const bounds = section('../../engine/src/gpu.rs', 'fn union(', '/// What a draw covers');
-const rust = `mod targets {
+const rust = `mod layer_cache {
+    ${cachedLayer}
+}
+mod targets {
     use std::collections::{HashMap, HashSet};
     #[derive(Clone, Copy, Default, PartialEq)]
     ${blendSpace}

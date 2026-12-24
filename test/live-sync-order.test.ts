@@ -11,7 +11,9 @@ import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
 import { joinedAs, LOG, RoomCore } from '../hub/room.ts';
 import { applyAll, type Applied, type Files } from '../core/sync-patch.ts';
-import { F, memoryRoom, project, rng, settle, snapshot, tick, write } from './live-room.ts';
+import { F, memoryRoom, project, rng, settle, snapshot, tick, ticking, write, virtualClock, wait } from './live-room.ts';
+
+virtualClock();
 const start = {
   meta: { title: 'Launch' },
   scenes: [
@@ -81,7 +83,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       const wait = Math.floor(r() * 4);
       for (let i = 0; i < wait; i++) await tick();
     }
-    if (process.env.DROPS) await new Promise((res) => setTimeout(res, 2500));
+    if (process.env.DROPS) await wait(2500);
     for (let i = 0; i < 60; i++) await tick();
     for (const c of copies) await c.idle?.();
     await settle();
@@ -118,13 +120,13 @@ test('a change that waits on the Hub for its media keeps its place: copies apply
       { file: 'a.json', path: ['x'], value: 1 },
     ],
   });
-  await new Promise((r) => setTimeout(r, 5));
+  await wait(5);
   const p2 = core.receive('c2', who, {
     t: 'change',
     seq: 1,
     changes: [{ file: 'a.json', path: ['x'], value: 2 }],
   });
-  await new Promise((r) => setTimeout(r, 5));
+  await wait(5);
   release();
   const out1 = await p1;
   const out2 = await p2;
@@ -206,11 +208,13 @@ test('several agents writing one copy at once under its lock, and another device
       write(c, F, comp);
     });
   const agents = ['ag1', 'ag2', 'ag3'];
-  await Promise.all([
-    ...agents.flatMap((ag) => [1, 2, 3].map((k) => edit(one, dirA, (c) => c.scenes[1]!.layers.push({ id: `${ag}-${k}`, props: { x: k } })))),
-    ...[1, 2, 3].map((k) => edit(two, dirB, (c) => c.scenes[0]!.layers.push({ id: `b-${k}`, props: { x: k } }))),
-    edit(two, dirB, (c) => (c.meta.title = 'from b')),
-  ]);
+  await ticking(
+    Promise.all([
+      ...agents.flatMap((ag) => [1, 2, 3].map((k) => edit(one, dirA, (c) => c.scenes[1]!.layers.push({ id: `${ag}-${k}`, props: { x: k } })))),
+      ...[1, 2, 3].map((k) => edit(two, dirB, (c) => c.scenes[0]!.layers.push({ id: `b-${k}`, props: { x: k } }))),
+      edit(two, dirB, (c) => (c.meta.title = 'from b')),
+    ]),
+  );
   for (let i = 0; i < 80; i++) await tick();
   const a = snapshot(dirA);
   assert.deepEqual(snapshot(dirB), a);
@@ -353,7 +357,7 @@ const read = (c: LiveSync) => JSON.parse(fs.readFileSync(path.join(c.dir, F), 'u
 const title = (c: LiveSync, t: string) => write(c, F, { ...read(c), meta: { title: t } });
 /** Back after the reconnect's wait (1 s) and everything said. */
 async function back(...cs: LiveSync[]) {
-  await new Promise((r) => setTimeout(r, 1300));
+  await wait(1300);
   for (let i = 0; i < 3; i++) {
     await settle();
     for (const c of cs) await c.idle();
@@ -436,7 +440,37 @@ test('the socket dropped before the room had the change: it is sent once back, o
   two.sync.stop();
 });
 
-test('the room applies a copy number once: a resend is ignored, and so is a change still on its way on a socket the copy gave up', async () => {
+// What the status says of this copy's changes (#2051): pending until sent, unconfirmed from the send until the room's
+// answer (across a dropped socket too), neither once the room has them; so nothing reads it as synced before then.
+test('a change sent with no answer yet is unconfirmed, across a drop; one made offline is pending; neither once back', async () => {
+  const room = memoryRoom();
+  const { one, two } = await pair(room, 'room-r5');
+  two.hold(false, true);
+  title(two.sync, 'Sent');
+  await settle();
+  assert.equal(read(one).meta.title, 'Sent', 'the room applied it');
+  assert.equal(two.sync.status().state, 'live');
+  assert.deepEqual(two.sync.status().unconfirmed, [F], 'no answer yet');
+  assert.equal(two.sync.status().pending, undefined);
+  two.cut();
+  await settle();
+  assert.equal(two.sync.status().state, 'offline');
+  assert.deepEqual(two.sync.status().unconfirmed, [F], 'still unknown after the drop');
+  title(two.sync, 'Offline');
+  write(two.sync, 'moga.json', { name: 'Renamed' });
+  await settle();
+  assert.deepEqual(two.sync.status().pending, ['moga.json', F].sort(), 'saved here, waiting to go');
+  await back(one, two.sync);
+  assert.equal(read(one).meta.title, 'Offline');
+  assert.equal(two.sync.status().state, 'live');
+  assert.equal(two.sync.status().pending, undefined, 'all sent');
+  assert.equal(two.sync.status().unconfirmed, undefined, 'all answered');
+  assert.equal(applications(room, 'Sent'), 1, 'the unconfirmed change was never applied twice');
+  one.stop();
+  two.sync.stop();
+});
+
+test('the room applies a copy number once: a resend is ignored and said so, and so is a change still on its way on a socket the copy gave up', async () => {
   const room = memoryRoom('u');
   const who = { id: 'u', admin: false };
   const change = (seq: number, title: string) => ({
@@ -452,7 +486,9 @@ test('the room applies a copy number once: a resend is ignored, and so is a chan
   assert.equal(joinedAs(hello), 'copy-aaaaaaaa');
   assert.equal((hello[0]!.msg as { last?: number }).last, 0);
   assert.equal((await room.core.receive('copy-aaaaaaaa', who, change(1, 'a'))).length, 1);
-  assert.deepEqual(await room.core.receive('copy-aaaaaaaa', who, change(1, 'a')), [], 'the same number again');
+  const ignored = (seq: number, fence: number) => [{ to: 'copy-aaaaaaaa', msg: { t: 'ignored', seq, fence } }];
+  // never silent: a copy waiting on its answer would wait ANSWER_MS (#2042)
+  assert.deepEqual(await room.core.receive('copy-aaaaaaaa', who, change(1, 'a')), ignored(1, 1), 'the same number again');
   // back on a new socket having given number 2 (lost, or still on its way on the old socket)
   room.restart();
   const again = await room.core.receive('s2', who, {
@@ -462,7 +498,7 @@ test('the room applies a copy number once: a resend is ignored, and so is a chan
     rev: 1,
   });
   assert.equal((again[0]!.msg as { last?: number }).last, 1, 'the room applied 1, not 2');
-  assert.deepEqual(await room.core.receive('copy-aaaaaaaa', who, change(2, 'late')), [], 'number 2 arriving late is never applied');
+  assert.deepEqual(await room.core.receive('copy-aaaaaaaa', who, change(2, 'late')), ignored(2, 2), 'number 2 arriving late is never applied');
   const three = await room.core.receive('copy-aaaaaaaa', who, change(3, 'b'));
   assert.equal((three[0]!.msg as Applied).rev, 2);
   // someone else saying hello with that id is not named by it

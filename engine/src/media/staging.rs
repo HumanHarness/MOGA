@@ -26,9 +26,12 @@ use std::sync::{Arc, Mutex};
 
 use super::{Layout, Picture};
 
-/// The most bytes the buffers take: as many as the decoders may hold read ahead ([`super::AHEAD_BYTES`]), since each
-/// staged frame is one of those, held in its buffer rather than in its pixels.
-const BUDGET: u64 = super::AHEAD_BYTES as u64;
+/// The most bytes the buffers take: as many as the decoders may hold read ahead (the process's memory ledger's
+/// budget, [`crate::memory::Ledger::shared`]), since each staged frame is one of those, held in its buffer rather than
+/// in its pixels.
+fn budget() -> u64 {
+    crate::memory::Ledger::shared().budget()
+}
 
 /// Rows of a buffer copied into a texture start at a multiple of this.
 const ROW: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -142,7 +145,8 @@ impl Ring {
         {
             return Some(free.buffers.swap_remove(i));
         }
-        while free.bytes + size > BUDGET {
+        let budget = budget();
+        while free.bytes + size > budget {
             let b = free.buffers.pop()?;
             free.bytes -= b.size();
             b.destroy();
@@ -352,7 +356,7 @@ impl Staged {
             enc.copy_buffer_to_buffer(buffer, 0, &back, 0, self.size);
             queue.submit([enc.finish()]);
             back.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-            if let Err(e) = device.poll(wgpu::PollType::wait_indefinitely()) {
+            if let Err(e) = crate::gpu::wait(device, queue, wgpu::PollType::wait_indefinitely()) {
                 eprintln!("moga-gpu: a staged frame could not be read back: {e}");
                 return Vec::new();
             }

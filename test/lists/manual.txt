@@ -1,8 +1,11 @@
 # Tests run by hand, in no script: each says how at its top. One file per line, kept sorted.
 test/explicit-frames.test.ts
+test/live-sync-weak-scale.test.ts
 test/return-key-ipad.test.ts
 test/studio-composition-source.test.ts
 test/studio-media-state.test.ts
 test/studio-missing-media.test.ts
+test/studio-preview-transform.test.ts
 test/studio-stage-page-switch.test.ts
+test/studio-web-parity-monkey.test.ts
 test/tsx-migrate-frames.test.ts

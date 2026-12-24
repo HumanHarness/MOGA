@@ -14,6 +14,7 @@ import { createContext } from '../ops/context.ts';
 import { publish as hubPublish } from '../ops/hub.ts';
 import { setItemMedia } from '../ops/hub-covers.ts';
 import { checkMediaInfo, checkMediaLicence, decodePeaks, encodePeaks, mediaTypeOf } from '../ops/media-meta.ts';
+import { filed } from '../ops/organize.ts';
 import { contentHash, readAny, sha, zipPackage, type MediaManifest, type ManifestItem } from '../ops/package-format.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -305,9 +306,9 @@ test("a bundle's media that say nothing of themselves are typed by their name, f
   // and packing that folder again takes it along
   const into = createContext(tmpProject());
   await run(into, 'hub_import', { name: 'old-footage' });
-  const filed = JSON.parse(fs.readFileSync(path.join(into.project.dir, 'library', 'folders.json'), 'utf8')).items;
-  assert.equal(filed['reference:media/footage/leaf-shadows.mp4'], 'footage');
-  assert.equal(filed['media:media/ticks/tick.wav'], 'footage');
+  const at = filed(into.project);
+  assert.equal(at['reference:media/footage/leaf-shadows.mp4'], 'footage');
+  assert.equal(at['media:media/ticks/tick.wav'], 'footage');
   const again = await run(into, 'folder_bundle', { folder: 'footage' });
   assert.deepEqual(again.items.map((i: any) => `${i.kind}:${i.name}`).sort(), ['media:footage/leaf-shadows.mp4', 'media:ticks/tick.wav']);
   // hub_info says which of a bundle's items a project has, and what brings in just one

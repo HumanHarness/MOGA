@@ -66,6 +66,61 @@ test('folders that come and go under the project do not crash the live-update st
   );
 });
 
+test('a clip replaced under its name from outside MOGA is told, a copy still being made is not', async (t) => {
+  const ctx = createContext(tmpProject());
+  const srv = await listen(createHandler(ctx.project, { ctx }));
+  const port = (srv.address() as { port: number }).port;
+  const req = http.get(`http://127.0.0.1:${port}/api/events`);
+  t.after(async () => {
+    req.destroy();
+    await ctx.renderer.close();
+    srv.close();
+  });
+  let events = '';
+  req.on('response', (res) => res.on('data', (d) => (events += d)));
+  await new Promise((r) => req.once('response', r));
+  const media = path.join(ctx.project.dir, 'media');
+  fs.mkdirSync(path.join(media, 'clip.mp4.part-123'), { recursive: true });
+  let n = 0;
+  await t.waitFor(
+    () => {
+      fs.writeFileSync(path.join(media, 'clip.mp4.part-123', 'chunk'), String(n));
+      fs.writeFileSync(path.join(media, 'clip.mp4'), String(n++));
+      assert.match(events, /data: \{"file":"media[\\/]+clip\.mp4"\}/);
+    },
+    { timeout: 20_000, interval: 250 },
+  );
+  assert.doesNotMatch(events, /part-123/);
+});
+
+test("a page's files written from outside MOGA are told, hidden ones are not", async (t) => {
+  const ctx = createContext(tmpProject());
+  const srv = await listen(createHandler(ctx.project, { ctx }));
+  const port = (srv.address() as { port: number }).port;
+  const req = http.get(`http://127.0.0.1:${port}/api/events`);
+  t.after(async () => {
+    req.destroy();
+    await ctx.renderer.close();
+    srv.close();
+  });
+  let events = '';
+  req.on('response', (res) => res.on('data', (d) => (events += d)));
+  await new Promise((r) => req.once('response', r));
+  const page = path.join(ctx.project.dir, 'pages', 'ring');
+  fs.mkdirSync(page, { recursive: true });
+  let n = 0;
+  await t.waitFor(
+    () => {
+      fs.writeFileSync(path.join(page, '.draft.html'), String(n));
+      fs.writeFileSync(path.join(page, 'index.html'), `<p>${n}</p>`);
+      fs.writeFileSync(path.join(page, 'scene.js'), `// ${n++}`);
+      for (const file of ['index\\.html', 'scene\\.js']) assert.match(events, new RegExp(`data: \\{"file":"pages[\\\\/]+ring[\\\\/]+${file}"\\}`));
+    },
+    { timeout: 20_000, interval: 250 },
+  );
+  assert.doesNotMatch(events, /draft/);
+});
+
 test('a request that fails after its answer began is cut off, not answered twice (which would end the server)', async () => {
   const srv = await listen((req, res) => {
     if (req.url === '/late') {

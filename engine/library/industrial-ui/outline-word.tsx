@@ -2,8 +2,10 @@
 // shot (BOOT, 01, R), as a plate stamped on a machine. It rises a little into place as it fades in. Anchored at the
 // bottom left of its box (`align` right: the bottom right; `boxW` × `boxH`, which the converter passes). Put it under
 // the shot's other layers. `line` is the ink at `strength`, which the converter works out from the palette.
+// prettier-ignore
+export const meta = {"preview":{"duration":2}};
 export const params = {
-  word: { type: 'string', default: 'BOOT', group: 'Text' },
+  word: { type: 'string', default: 'BOOT', group: 'Text', translate: true },
   size: { type: 'number', default: 360, min: 40, max: 1200, group: 'Look' },
   strength: { type: 'number', default: 0.16, min: 0.02, max: 1, group: 'Look' },
   stroke: { type: 'number', default: 2.5, min: 0.5, max: 12, group: 'Look' },

@@ -12,9 +12,15 @@
 \* The file is its version, a number; an edit written makes a new version, as does a change by someone else.
 \* OneFlight = FALSE sends a read at once, whatever is in flight: a read answered after a write it was sent before puts
 \* the file from before the write back, and Fresh fails.
+\*
+\* A change is heard after the file has it (a watcher, a live sync message), and the notice reaches the tab later still,
+\* carrying the number of the last request sent when it was heard (reread's after). A read sent after that answers the
+\* file with the change, so the tab owes none (Skip = "after": a file just opened is read once, not twice).
+\* Skip = "flight" passes over a notice whenever a read is in flight: one sent before the change and served before it
+\* answers the file without it, and Fresh fails.
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS MaxVersion, MaxEdits, OneFlight
+CONSTANTS MaxVersion, MaxEdits, OneFlight, Skip
 
 VARIABLES
   file,      \* the file's version on the server
@@ -24,12 +30,14 @@ VARIABLES
   owed,      \* a read is owed
   queue,     \* edits waiting
   asked,     \* the number of the last request
+  lastRead,  \* the number of the last read sent
+  notices,   \* changes heard, not yet told to the tab: the number of the last request sent when each was heard
   made, ended
 
-vars == <<file, text, rev, flight, owed, queue, asked, made, ended>>
+vars == <<file, text, rev, flight, owed, queue, asked, lastRead, notices, made, ended>>
 
 Init == file = 1 /\ text = 0 /\ rev = 0 /\ owed = FALSE /\ queue = 0 /\ made = 0 /\ ended = 0
-        /\ asked = 1 /\ flight = {[n |-> 1, kind |-> "read", at |-> 0]}
+        /\ asked = 1 /\ lastRead = 1 /\ notices = {} /\ flight = {[n |-> 1, kind |-> "read", at |-> 0]}
 
 Busy == flight /= {}
 
@@ -41,15 +49,26 @@ Send(q, o, a, fl) ==
   ELSE <<q, o, a, fl>>
 
 Do(q, o, a, fl) ==
-  LET s == Send(q, o, a, fl) IN queue' = s[1] /\ owed' = s[2] /\ asked' = s[3] /\ flight' = s[4]
+  LET s == Send(q, o, a, fl) IN
+    /\ queue' = s[1] /\ owed' = s[2] /\ asked' = s[3] /\ flight' = s[4]
+    \* a read sent: the request numbered asked' is a read
+    /\ lastRead' = IF \E r \in s[4] \ fl : r.kind = "read" THEN s[3] ELSE lastRead
 
 \* the person edits a layer's nodes
 Edit == /\ made < MaxEdits /\ text > 0 /\ made' = made + 1 /\ Do(queue + 1, owed, asked, flight)
-        /\ UNCHANGED <<file, text, rev, ended>>
+        /\ UNCHANGED <<file, text, rev, notices, ended>>
 
-\* someone else changes the file; the tab is told to read it again
-Other == /\ file < MaxVersion /\ file' = file + 1 /\ Do(queue, TRUE, asked, flight)
-         /\ UNCHANGED <<text, rev, made, ended>>
+\* someone else changes the file; the change is heard, the tab told of it later
+Other == /\ file < MaxVersion /\ file' = file + 1 /\ notices' = notices \cup {asked}
+         /\ UNCHANGED <<text, rev, flight, owed, queue, asked, lastRead, made, ended>>
+
+\* a notice reaches the tab: it reads again unless a read sent since the change was heard has it
+Notice == \E h \in notices :
+  /\ notices' = notices \ {h}
+  /\ IF IF Skip = "after" THEN lastRead > h ELSE \E r \in flight : r.kind = "read"
+     THEN UNCHANGED <<owed, queue, asked, flight, lastRead>>
+     ELSE Do(queue, TRUE, asked, flight)
+  /\ UNCHANGED <<file, text, rev, made, ended>>
 
 \* the server serves a request: a read answers the file as it is, a write makes a new version (or is refused)
 Serve == \E r \in flight :
@@ -59,7 +78,7 @@ Serve == \E r \in flight :
         /\ flight' = (flight \ {r}) \cup {[r EXCEPT !.at = file + 1]}
      \* refused: the file as it was
      \/ r.kind = "write" /\ flight' = (flight \ {r}) \cup {[r EXCEPT !.at = file]} /\ UNCHANGED file
-  /\ UNCHANGED <<text, rev, owed, queue, asked, made, ended>>
+  /\ UNCHANGED <<text, rev, owed, queue, asked, lastRead, notices, made, ended>>
 
 \* an answer comes back and is taken
 Answer == \E r \in flight :
@@ -68,15 +87,15 @@ Answer == \E r \in flight :
   /\ rev' = IF r.at = text THEN rev ELSE rev + 1
   /\ ended' = IF r.kind = "write" THEN ended + 1 ELSE ended
   /\ Do(queue, owed, asked, flight \ {r})
-  /\ UNCHANGED <<file, made>>
+  /\ UNCHANGED <<file, notices, made>>
 
-Next == Edit \/ Other \/ Serve \/ Answer
+Next == Edit \/ Other \/ Notice \/ Serve \/ Answer
 
 Spec == Init /\ [][Next]_vars
 
 TypeOK == text \in 0..MaxVersion /\ file \in 1..MaxVersion /\ queue \in 0..MaxEdits
 
-Fresh == (flight = {} /\ ~owed /\ queue = 0) => text = file
+Fresh == (flight = {} /\ ~owed /\ queue = 0 /\ notices = {}) => text = file
 
 NoLost == made = ended + queue + Cardinality({r \in flight : r.kind = "write"})
 

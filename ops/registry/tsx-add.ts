@@ -1,13 +1,15 @@
 // add_elements on a TSX composition (compositions/<name>.tsx): what the timeline's ＋ and a drop from the library add,
-// written as elements of the file. A text (centred) and a shape (a rectangle a quarter of the frame) last to end; a
-// picture (<Image>, fitted and centred) 3 s; a video and a sound (<Video>, <Audio>) their whole file; a TSX composition
-// is imported and drawn by its tag, for its own length. Each where the one before ends (layout after) or all at start
-// (stack), just above row or on top; in a track composition on a track (default the top unlocked one), up to a free one
-// when it is taken, or over what lies there (overwrite) or pushing it on (insert): core/tsx-tracks.ts. An adjustment
-// element and an empty new composition are refused. One change, one undo. Part of the operation registry (DP6).
+// written as elements of the file. A text (centred, or on a track after another text in that text's look: #2438) and a
+// shape (a rectangle a quarter of the frame) last to end; a picture (<Image>, fitted and centred) 3 s; a video and a
+// sound (<Video>, <Audio>) their whole file; a TSX composition is imported and drawn by its tag, for its own length.
+// Each where the one before ends (layout after) or all at start (stack), just above row or on top; in a track
+// composition on a track (default the top unlocked one), up to a free one when it is taken, or over what lies there
+// (overwrite) or pushing it on (insert): core/tsx-tracks.ts. An adjustment element and an empty new composition are
+// refused. One change, one undo. Part of the operation registry (DP6).
+import fs from 'node:fs';
 import path from 'node:path';
 import { editTree } from '../../core/tsx-edits.ts';
-import { freeId, type TsxTree } from '../../core/tsx-tree.ts';
+import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
@@ -19,9 +21,11 @@ import { mediaTable } from '../media-ids.ts';
 import { tsxOf } from './tsx-read.ts';
 import { fpsOf } from './tsx-timeline.ts';
 import { coded } from '../../core/error-code.ts';
-import { addTrack, freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, trackId, unlocked } from '../../core/tsx-tracks.ts';
+import { parseTsx } from '../tsx-parse.ts';
+import { previewTiming } from '../tsx-components.ts';
+import { addTrack, freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, OWN, trackId, unlocked } from '../../core/tsx-tracks.ts';
 
-type Item = { kind?: string; media?: string; composition?: string };
+type Item = { kind?: string; media?: string; composition?: string; package?: string };
 type Made = { tag: string; want: string; attrs: Record<string, unknown>; seconds: number | null; top?: { id: string; src: string } };
 
 const TAGS: Record<string, string> = { image: 'Image', video: 'Video', audio: 'Audio' };
@@ -37,6 +41,7 @@ export async function tsxAddElements(
     layout?: 'after' | 'stack';
     text?: string;
     track?: string;
+    new_track?: number;
     row?: string;
     overwrite?: boolean;
     insert?: boolean;
@@ -44,8 +49,9 @@ export async function tsxAddElements(
 ) {
   let tree: TsxTree = readTsx(ctx.project.dir, rel).tree;
   const tracks = isTrackTree(tree);
-  if (!tracks && (i.track !== undefined || i.overwrite || i.insert))
-    throw new Error('track, overwrite and insert are for track compositions: in a layer composition give row');
+  if (!tracks && (i.track !== undefined || i.new_track !== undefined || i.overwrite || i.insert))
+    throw new Error('track, new_track, overwrite and insert are for track compositions: in a layer composition give row');
+  if (i.track !== undefined && i.new_track !== undefined) throw new Error('track or new_track, one of them');
   if (tracks && i.row !== undefined) throw new Error('row is for layer compositions: in a track composition give track');
   if (i.overwrite && i.insert) throw new Error('overwrite or insert, one of them');
   if ((i.overwrite || i.insert) && i.layout === 'stack') throw new Error('stack puts them all at one time: overwrite and insert lay them one after another');
@@ -60,9 +66,10 @@ export async function tsxAddElements(
   const centre = { x: Math.round(w / 2), y: Math.round(h / 2) };
   const made: Made[] = [];
   for (const it of i.items) {
-    const given = [it.kind, it.media, it.composition].filter((x) => x !== undefined).length;
-    if (given !== 1) throw new Error('an item is one of kind, media or composition');
-    if (it.kind === 'text')
+    const given = [it.kind, it.media, it.composition, it.package].filter((x) => x !== undefined).length;
+    if (given !== 1) throw new Error('an item is one of kind, media, composition or package');
+    if (it.package !== undefined) made.push(sharedLayer(ctx.project.dir, tree, it.package, centre));
+    else if (it.kind === 'text')
       made.push({
         tag: 'Text',
         want: 'text',
@@ -103,7 +110,18 @@ export async function tsxAddElements(
   // a track composition: the track they go on, the given one or else the top unlocked one (a new one when there is none)
   const newTracks: string[] = [];
   let onto: string | undefined;
-  if (tracks) {
+  // new_track: a new track at that place, or with layout stack one each, the first lowest (Alt on a drop)
+  const own: string[] = [];
+  if (tracks && i.new_track !== undefined) {
+    const n = i.layout === 'stack' ? made.length : 1;
+    for (let k = 0; k < n; k++) {
+      const id = trackId(tree, 'v');
+      tree = addTrack(tree, i.new_track + k, id);
+      own.push(id);
+      newTracks.push(id);
+    }
+    onto = own[0];
+  } else if (tracks) {
     const ls = lanes(tree);
     if (i.track !== undefined) unlocked(laneOf(ls, i.track));
     onto = i.track ?? [...ls].reverse().find((l) => !l.locked)?.id;
@@ -118,7 +136,8 @@ export async function tsxAddElements(
   const changed: string[] = [];
   let next = i.start;
   const answer: TimedElement[] = [];
-  for (const m of made) {
+  for (const [k, m] of made.entries()) {
+    if (own.length > 1) onto = own[k];
     if (m.top && !tree.tops.some((t) => t.id === m.top!.id)) tree = { ...tree, tops: [...tree.tops, m.top] };
     const want = m.want.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[^A-Za-z]+/, '') || m.tag.toLowerCase();
     // on a track an id is unique in the composition, so a clip is named by it alone (I2)
@@ -126,6 +145,8 @@ export async function tsxAddElements(
     const start = round(Math.round((i.layout === 'stack' ? i.start : next) * fps) / fps);
     const length = round(Math.max(1, Math.round((m.seconds ?? LASTS) * fps)) / fps);
     const attrs = Object.fromEntries(Object.entries(m.attrs).map(([k, v]) => [k, attrSource(v)]));
+    // a text on a track takes the look of the text before it there, as a new caption follows the line before (#2438)
+    if (m.tag === 'Text' && onto !== undefined) Object.assign(attrs, lookBefore(tree, onto, start));
     attrs.start = attrSource(start);
     attrs.duration = attrSource(length);
     if (onto !== undefined) {
@@ -153,6 +174,42 @@ export async function tsxAddElements(
     ...(removed.length ? { removed } : {}),
     ...(moved.length ? { moved: moved.map((element) => timedOf(tree, element)) } : {}),
   };
+}
+
+/** The look of the last text on track `track` that starts at or before `at`: every attribute but what is its own (its
+ * words, clock, name, switches and parent: apply-look.ts). */
+function lookBefore(tree: TsxTree, track: string, at: number): Record<string, string> {
+  const startOf = (e: TsxEl) => {
+    const v = e.attrs.start === undefined ? null : valueOf(e.attrs.start);
+    return v?.kind === 'number' ? v.n : 0;
+  };
+  const texts = (tree.root[0]?.children.find((c) => c.tag === 'Track' && c.id === track)?.children ?? []).filter((e) => e.tag === 'Text');
+  const before = texts.filter((e) => startOf(e) <= at).sort((a, b) => startOf(b) - startOf(a))[0];
+  return before ? Object.fromEntries(Object.entries(before.attrs).filter(([a]) => !OWN.has(a))) : {};
+}
+
+/** A shared layer of an imported layer package (ops/layer-package.ts): imported by its bare name, as a composition
+ * imports a source package, under the tag the file already has here; it lasts its own clock (meta.preview), so its
+ * keyframes land where its publisher put them. */
+function sharedLayer(dir: string, tree: TsxTree, ref: string, centre: { x: number; y: number }): Made {
+  const m = /^(@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*)(?:\/([a-z0-9][a-z0-9-]*))?$/.exec(ref);
+  if (!m) throw new Error(`package is "@scope/name" or "@scope/name/<component>", not "${ref}"`);
+  const folder = path.join(dir, 'packages', ...m[1]!.split('/'));
+  if (!fs.existsSync(folder)) throw new Error(`${m[1]} is not in this project: hub_import it first`);
+  const all = fs
+    .readdirSync(folder)
+    .filter((f) => f.endsWith('.tsx'))
+    .map((f) => f.slice(0, -4));
+  const component = m[2] ?? (all.length === 1 ? all[0]! : undefined);
+  if (!component || !all.includes(component)) throw new Error(`${m[1]} holds ${all.join(', ')}: name one as ${m[1]}/<component>`);
+  const from = `${m[1]}/${component}.tsx`;
+  const seconds = previewTiming(parseTsx(fs.readFileSync(path.join(folder, component + '.tsx'), 'utf8'))).duration;
+  const imported = tree.tops.filter((t) => t.id === `import:${from}`).map((t) => /^import\s+([\w$]+)\s/.exec(t.src)?.[1])[0];
+  const taken = new Set(tree.tops.map((t) => /^import\s+([\w$]+)\s/.exec(t.src)?.[1]).filter(Boolean));
+  let tag = imported ?? component.replace(/(^|-)([a-z0-9])/g, (_, _d, c: string) => c.toUpperCase()).replace(/^[^A-Z]/, 'L');
+  for (let n = 2; !imported && taken.has(tag); n++) tag = tag.replace(/\d*$/, '') + n;
+  // It draws around the frame's centre, as it did where it was made (meta.placement).
+  return { tag, want: component, attrs: { ...centre }, seconds, top: imported ? undefined : { id: `import:${from}`, src: `import ${tag} from "${from}";` } };
 }
 
 /** A clip's window now, in seconds on the composition's clock. */

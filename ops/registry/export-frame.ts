@@ -12,6 +12,8 @@ import { encodeJpeg } from '../jpeg.ts';
 import { encodeWebp } from '../webp.ts';
 import { shrink } from '../thumb.ts';
 import { rel, target, toFrame } from './inputs.ts';
+import { deliveryFor, viewAnswer } from '../colour-views.ts';
+import { NO_VIEW } from '../../core/project-colour.ts';
 
 type Format = 'png' | 'jpeg' | 'webp';
 const EXT: Record<Format, string> = { png: 'png', jpeg: 'jpg', webp: 'webp' };
@@ -39,7 +41,7 @@ export const EXPORT_FRAME = rpcOperation('export_frame', {
   idempotent: true,
   fr: 'FR4',
   description:
-    'Write one frame of a composition as a picture file: png (lossless), jpeg or webp. A picture laid out in MOGA (a title picture for a video platform, a poster) is a one-frame composition (new_composition duration "1f") exported this way. t picks the frame (default the first; seconds, "75f" or "4b", snapped to a whole frame at any frame rate, 29.97 and 23.976 included). transparent=true leaves out the composition\'s background and keeps the alpha channel (png or webp; jpeg has none); a composition whose background is "transparent" keeps its alpha in png and webp on its own, and shows black there in a jpeg. scale below 1 writes fewer pixels (0.5: 960×540 for 1080p). out names the file (default out/frames/<composition>-f<frame>.<ext>). For a look at frames while working use still.',
+    'Write one frame of a composition as a picture file: png (lossless), jpeg or webp. A picture laid out in MOGA (a title picture for a video platform, a poster) is a one-frame composition (new_composition duration "1f") exported this way. t picks the frame (default the first; seconds, "75f" or "4b", snapped to a whole frame at any frame rate, 29.97 and 23.976 included). transparent=true leaves out the composition\'s background and keeps the alpha channel (png or webp; jpeg has none); a composition whose background is "transparent" keeps its alpha in png and webp on its own, and shows black there in a jpeg. scale below 1 writes fewer pixels (0.5: 960×540 for 1080p). out names the file (default out/frames/<composition>-f<frame>.<ext>). view picks the OpenColorIO display and view it is written through (default: the project\'s delivery view; "monitor" matches this computer\'s preview; "none" MOGA\'s own output); a picture is SDR, so a view for HDR is refused. For a look at frames while working use still.',
   positional: ['composition', 't'],
   run: async (ctx, i) => {
     const format: Format = i.format ?? 'png';
@@ -47,7 +49,9 @@ export const EXPORT_FRAME = rpcOperation('export_frame', {
     if (i.out && !EXTS[format].includes(path.extname(i.out).toLowerCase()))
       throw new Error(`a ${format} picture is a ${EXTS[format].join(' or ')} file: name out <name>${EXTS[format][0]}`);
     const tsx = !!tsxTarget(ctx.project.dir, { composition: i.composition });
-    if (tsx && i.lang) throw new Error('a TSX composition is drawn in the language it is written in: leave out lang');
+    // a picture is 8-bit SDR: a view for HDR is refused here, before anything is drawn
+    const view = await deliveryFor(ctx.project, i.view, 'sdr');
+    if (view && !tsx) throw new Error(NO_VIEW);
     const frame = toFrame(ctx, i, i.t ?? 0);
     const name = path.basename(i.composition, '.tsx');
     const ext = EXT[format];
@@ -66,6 +70,7 @@ export const EXPORT_FRAME = rpcOperation('export_frame', {
         // the stage draws at the size asked; the web version's stills are half size unless told
         scale: 1,
         ...(tsx && i.transparent ? { transparent: true } : {}),
+        ...(view ? { view } : {}),
       });
       if (!drawn) throw new Error(`frame ${frame} was not drawn`);
       const full = PNG.sync.read(fs.readFileSync(drawn.file));
@@ -98,8 +103,10 @@ export const EXPORT_FRAME = rpcOperation('export_frame', {
         height: p.height,
         bytes: bytes.length,
         alpha,
+        ...(drawn.missing ? { missing: drawn.missing } : {}),
         ...(drawn.unsupportedGlyphs ? { unsupportedGlyphs: drawn.unsupportedGlyphs } : {}),
         ...(drawn.noGlyph ? { noGlyph: drawn.noGlyph } : {}),
+        ...(view ? { view: viewAnswer(view) } : {}),
       };
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });

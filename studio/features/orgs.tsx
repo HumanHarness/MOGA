@@ -47,7 +47,16 @@ const openOrg = async (id: string) => {
   const o = await act(`open-${id}`, (w) => rpc('hub_org', { id }, w));
   if (o) shown.set(o);
 };
-const refresh = (o: Org | { left: string } | { deleted: true } | undefined) => {
+const refresh = (o: Org | { left: string } | { id: string; removed: string } | { deleted: true } | undefined) => {
+  if (o && 'removed' in o) {
+    // removed while WorkOS could not be read for the organization's view: it is still theirs, so it stays shown,
+    // without the person removed, and is read again
+    const was = shown();
+    if (was?.id === o.id) shown.set({ ...was, members: was.members.filter((m) => m.id !== o.removed) });
+    void loadOrgs();
+    void openOrg(o.id);
+    return;
+  }
   // left or deleted: the next one, if any, is shown
   shown.set(o && 'members' in o ? o : null);
   void loadOrgs().then(showFirst);
@@ -142,6 +151,7 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
   const open = () => o().state === 'active' || o().state === 'canceling';
   const roleName = (r: OrgRole) => tr(`orgs.role_${r}`);
   const roleIcon = (r: OrgRole) => (r === 'owner' ? 'crown' : r === 'admin' ? 'key-round' : 'user');
+  const fullFrom = () => o().billing?.scheduled?.find((p) => p.seats <= o().taken);
   const invite = () =>
     void openTeamFlow({
       org: o().id,
@@ -167,8 +177,10 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
           </Text>
         </View>
         {admin() && open() ? (
-          <Button label={tr('orgs.invite_people')} icon="plus" disabled={o().taken >= o().seats} onPress={invite} testID="org-invite" />
-        ) : me()?.role === 'owner' && (o().state === 'pending' || o().state === 'suspended') ? (
+          <Button label={tr('orgs.invite_people')} icon="plus" disabled={o().taken >= o().seats || !!fullFrom()} onPress={invite} testID="org-invite" />
+        ) : me()?.role === 'owner' && o().billing?.earlier ? (
+          <Button label={tr('orgs.earlier_open')} icon="receipt" onPress={() => props.go('billing')} testID="org-earlier" />
+        ) : me()?.role === 'owner' && ((o().state === 'pending' && !o().payment_review) || o().state === 'suspended') ? (
           <Button
             label={tr(o().state === 'pending' ? 'orgs.finish_buying' : 'orgs.pay_again')}
             icon="credit-card"
@@ -184,7 +196,7 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
           />
         ) : null}
       </View>
-      <OrgStateNote o={o()} />
+      <OrgStateNote o={o()} mine={me()?.role === 'owner'} />
       {o().state === 'pending' ? null : (
         <View class="flex-row flex-wrap gap-(--space-3)">
           <Stat label={tr('orgs.seats_label')} value={`${o().taken} / ${o().seats}`} testID="org-seats">
@@ -283,6 +295,11 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
             />
           ))}
         </ListCard>
+        {admin() && open() && o().taken < o().seats && fullFrom() ? (
+          <Text class={small}>
+            {tr('orgs.scheduled_seats', { seats: fullFrom()!.seats, date: fullFrom()!.since.slice(0, 10) })} {tr('orgs.full', { seats: fullFrom()!.seats })}
+          </Text>
+        ) : null}
         {admin() && open() && o().taken >= o().seats ? <Text class={small}>{tr('orgs.full', { seats: o().seats })}</Text> : null}
       </View>
       <View class="flex-row flex-wrap items-center gap-(--space-2)">

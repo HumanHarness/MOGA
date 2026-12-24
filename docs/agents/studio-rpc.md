@@ -50,7 +50,7 @@ The design token import batch migrates the library's one product call to `import
 
 The mention menu batch migrates the two reads of linked codebases and saved sites. At base `608a558c`, 215 product calls and 30 fixture calls remain. Opening @ starts both reads independently in the composer’s window. Narrowing the query searches files after a pause and reuses the two lists.
 
-The source linking batch migrates both library writes, `add_site` and `link_codebase`. At base `19b4bd20`, 213 product calls and 30 fixture calls remain. Site capture and Git cloning run outside the project lock. The window that started the request shows its result and refreshes its library.
+The source linking batch migrates both library writes, `add_site` and `link_codebase`. At base `19b4bd20`, 213 product calls and 30 fixture calls remain. The window that started the request shows its result and refreshes its library.
 
 The description batch migrates the library editor’s one `describe` call. At base `82c0d569`, 212 product calls and 30 fixture calls remain. Saving returns the item’s ref and fingerprinted, dated description, including any spans and tags. Clearing returns the ref and `removed: true`. Both refresh the library in the window that submitted the description.
 
@@ -118,5 +118,7 @@ The settings and privacy batch migrates eleven product calls to `memory`, `set_m
 
 The composition fixtures batch migrates the last 17 fixture calls, all `put_composition`, in the window tests' entries (`studio/test/*-entry.tsx`) that seed a composition before the test. Its input joins the compositions batch's in `core/composition-rpc.ts`, and `test/composition-rpc.test.ts` writes, replaces and refuses a whole document through the project of the URL. At base `7d7ce1e0`, 3 product calls and 0 fixture calls remain: `bake` and `bake_status` in `studio/features/bake-preview.ts`, which wait for the timeline branch.
 The bake batch moved the preview's `bake_status` and `bake` calls; both operations were removed with the DOM stage's bake (2026-12-17, [studio §8](../decisions/studio.md#baked-frames)).
+
+With `feat/timeline` on main (at base `c7095898`, 0 product calls and 0 fixture calls remain), the last batch removes the `op` export from `studio/api.ts`. `feature/wgpu` keeps the export while its own timeline, camera and control features still call `op(...)`; it goes once they move to `rpc(...)`. Its one caller left, the project's opening, separates inline compositions through `rpc('separate_compositions', …)`, whose input joins the compositions batch's in `core/composition-rpc.ts`. Every Studio request to an operation now goes through `rpc(...)`, typed by `RpcInput` and `RpcResults`; a new operation the Studio calls is an `rpcOperation` from the start. `node scripts/rpc-inventory.mjs` stays, and reports 0 while no `op` import comes back.
 
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.

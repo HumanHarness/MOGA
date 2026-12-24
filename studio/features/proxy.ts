@@ -9,6 +9,8 @@ import { refreshDemand, watchDemand } from './proxy-demand';
 
 type Settings = ProxyResults['proxy_settings'];
 export type ProxyJob = Job & {
+  /** A proxy never fetches a model or transcribes: those stages are a transcription's, which shares the queue. */
+  stage?: Exclude<Job['stage'], 'fetching' | 'transcribing'>;
   input: Pick<Settings, 'size' | 'format'> & { src: string };
   result?: { width?: number; height?: number; original?: boolean };
 };
@@ -53,11 +55,15 @@ function merge(jobs: ProxyJob[], job: ProxyJob) {
   return [...next, job];
 }
 
+/** The stage's clips of this file, opened before its proxy was made, can move to it. */
+const proxyReady = (job: ProxyJob) => post({ type: 'proxy-ready', src: job.input.src });
+
 export function heardProxy(job: Job) {
   if (!isProxy(job)) return;
   const p = project();
   const jobs = p.jobs();
   const fresh = job.status === 'running' && !jobs.some((j) => j.status === 'running');
+  if (job.status === 'done' && jobs.find((j) => j.id === job.id)?.status !== 'done') proxyReady(job);
   p.jobs.set(merge(fresh ? jobs.filter((j) => j.status !== 'done') : jobs, job));
 }
 
@@ -83,6 +89,8 @@ export function restoreProxies() {
       if (!current() || request !== p.snapshot || !Array.isArray(all)) return;
       const heard = p.jobs().filter((j) => !before.has(j));
       const jobs = all.filter(isProxy).sort((a, b) => a.started.localeCompare(b.started));
+      // finished while the connection was down
+      for (const j of jobs) if (j.status === 'done' && p.jobs().some((o) => o.id === j.id && o.status === 'running')) proxyReady(j);
       const snapshot = jobs.filter((j) => !heard.some((n) => n.id === j.id)).reduce<ProxyJob[]>(merge, []);
       p.jobs.set(heard.reduce(merge, snapshot));
     })
@@ -102,7 +110,8 @@ export function followProxies(window: string) {
 }
 
 /** Serialize rapid choices to keep the last selection on disk and on screen. Only a deliberate change asks
- * the open stages to switch sources. Job completion and pausing leave each current reader alone. */
+ * every open clip to switch sources. A finished job asks it of its own file's (`proxy-ready`), and the desktop's stage
+ * moves them as it rests (#2402). */
 let saving = Promise.resolve();
 export function chooseProxy(input: RpcInput<'proxy_settings'>) {
   const w = here();

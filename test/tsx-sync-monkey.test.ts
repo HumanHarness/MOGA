@@ -1,7 +1,8 @@
 // Live sync of compositions in TSX under random edits (docs/decisions/tsx-format.md#recommend): every TSX file of the
 // engine's format in the repository, synced between several copies while each changes it at random and at once:
 // attributes set, elements added (several copies under one id, under one parent or another), elements removed (by
-// another copy too) and made again under their id, reordered, comments, the whole file written in another layout (as an agent or a person does), the file left not
+// another copy too) and made again under their id, reordered, comments, imports and strings at the top of the file
+// (`'use client';`) added and taken away, the whole file written in another layout (as an agent or a person does), the file left not
 // parsing for a while and edited meanwhile, then fixed; sockets dropping. At the end every copy has the same bytes,
 // each file in its canonical layout, nothing held back, every element added and kept is there, and the last value its
 // copy gave it is too. Seeded, so a failing seed replays (SEED=7 runs that one alone): SEEDS=60 COPIES=4 STEPS=60 DROPS=1 for a longer run; FILES=3
@@ -14,7 +15,9 @@ import path from 'node:path';
 import { LiveSync } from '../ops/live-sync.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { freeId, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import { memoryRoom, project, rng, settle, snapshot, tick } from './live-room.ts';
+import { memoryRoom, project, rng, settle, snapshot, tick, virtualClock, wait } from './live-room.ts';
+
+virtualClock();
 
 const REPO = path.resolve(import.meta.dirname, '..');
 function engineTsx(): string[] {
@@ -36,6 +39,9 @@ const PER = Number(process.env.FILES ?? 3);
 const SEEDS = Number(process.env.SEEDS ?? Math.ceil(ALL.length / PER));
 const COPIES = Number(process.env.COPIES ?? 3);
 const STEPS = Number(process.env.STEPS ?? 30);
+
+const USE = "'use client';";
+let headed = 0;
 
 const els = (t: TsxTree): TsxEl[] => {
   const out: TsxEl[] = [];
@@ -154,6 +160,19 @@ for (let seed = 1; seed <= SEEDS; seed++) {
         typing.set(key, t); // starts typing: the file stops parsing
       } else if (broken) {
         typing.delete(key); // done typing: the file parses again
+      } else if (op < 0.95) {
+        // an import below the ones there, or taken away again
+        const id = 'import:./extra.tsx';
+        t.tops = t.tops.some((x) => x.id === id) ? t.tops.filter((x) => x.id !== id) : [...t.tops, { id, src: "import Extra from './extra.tsx';" }];
+      } else {
+        // a string above everything, as a directive is, or the first one taken away again
+        const led = t.tops[0]?.src === USE;
+        t.tops = led ? t.tops.slice(1) : [{ id: '', src: USE }, ...t.tops];
+        let k = 0;
+        for (const x of t.tops) if (!x.id || x.id.startsWith('stmt:')) x.id = `stmt:${++k}`;
+        headed++;
+        // it leads the file as written, above any import
+        assert.equal(printTree(t).startsWith(USE), !led, `${f}: ${USE} ${led ? 'taken away' : 'added'}`);
       }
       if (process.env.TRACE)
         console.log(step, k, f, op.toFixed(2), typing.has(key) ? 'typing' : '', [...kept].map(([m, x]) => `${m}@${x.copy}=${x.v}`).join(' '));
@@ -168,7 +187,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       const [k, f] = [Number(key.split(' ')[0]), key.slice(key.indexOf(' ') + 1)];
       put(k, f, printTree(t));
     }
-    if (drops) await new Promise((res) => setTimeout(res, 2500));
+    if (drops) await wait(2500);
     for (let i = 0; i < 60; i++) await tick();
     for (const c of copies) await c.idle?.();
     await settle();
@@ -200,6 +219,8 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     for (const c of copies) c.stop();
   });
 }
+
+test('the edits above put strings at the top of files', { skip: !!process.env.SEED }, () => assert.ok(headed > 0));
 
 test('an element removed and made again under its id stays, though another copy removed the first one while its file did not parse', async () => {
   const room = memoryRoom();

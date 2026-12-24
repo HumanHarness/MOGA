@@ -10,6 +10,8 @@ import { setAttr, findElement } from '../core/tsx-attr.ts';
 import { readTsx, writeTsxAttr, writeTsxAttrs } from '../ops/tsx-nodes.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { sourceOf, valueOf } from '../core/tsx-values.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SOURCE = fs.readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8');
@@ -111,4 +113,37 @@ test('set_tsx_attrs: several layers moved in one write, or none when one is refu
   );
   assert.throws(() => writeTsxAttrs(dir, rel, []), /at least one/);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
+// #1805: an attribute the tag does not take (words on a Rect, a text animator on an Ellipse) was written, and the file
+// then failed to compile (unknown-prop). Now it is refused before anything is written, the file and its history as
+// they were; one the tag takes is written as before.
+test('set_tsx_attr and set_tsx_attrs refuse an attribute the tag does not take, before writing', async () => {
+  const dir = project();
+  const rel = 'compositions/layers.tsx';
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'attrs' }));
+  const ctx = createContext(dir);
+  try {
+    const before = fs.readFileSync(path.join(dir, rel), 'utf8');
+    await assert.rejects(registry.run('set_tsx_attr', { path: rel, element: 'bar', attr: 'text', value: '"words"' }, ctx), /bar\.text: .*has no/);
+    await assert.rejects(
+      registry.run(
+        'set_tsx_attrs',
+        {
+          path: rel,
+          sets: [
+            { element: 'bar', attr: 'x', value: '{10}' },
+            { element: 'bar', attr: 'unitMask', value: '{true}' },
+          ],
+        },
+        ctx,
+      ),
+      /bar\.unitMask/,
+    );
+    assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), before);
+    await registry.run('set_tsx_attrs', { path: rel, sets: [{ element: 'words', attr: 'unitMask', value: '{true}' }] }, ctx);
+    assert.match(fs.readFileSync(path.join(dir, rel), 'utf8'), /<Text id="words"[^>]*unitMask=\{true\}/);
+  } finally {
+    await ctx.renderer.close();
+  }
 });

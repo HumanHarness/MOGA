@@ -25,8 +25,8 @@
 //   node scripts/studio-release.ts release-notes [<version>]
 //       Prints that body, to fix a published release by hand: `… release-notes | gh release edit v<version> --notes-file -`. R2 goes through wrangler's own login.
 //
-// Add the version to studio/changelog.json, then raise "version" and "build" in studio/nsh.json before packaging:
-// the updater offers only a newer version.
+// Add the version to studio/changelog.json, then raise "version" and "build" in studio/nsh.json, and MOGA_VERSION in
+// core/extension-manifest.ts, before packaging: the updater offers only a newer version.
 // Needs nsh on PATH; upload and publish need gh, publish also wrangler (logged in to the trymoga.app account).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

@@ -57,6 +57,8 @@ MCP):
 - **The shape is the TSX `params` shape** ([tsx-format.md](tsx-format.md)): `type` is `number`, `color` or
   `string`; `default` is required; `min`, `max`, `group` and a person-facing `label` are optional. One block per page;
   a second one is an error. A page with no block has no parameters, and still works (section 1).
+  A `string` that says `"translate": true` reaches the page in the language drawn, as a component's does
+  ([tsx-format.md](tsx-format.md)); words written in the page itself are the page's own.
 - **Names** are JavaScript identifiers (`speed`, `ringCount`); they are used as written in CSS and JS.
 - **On the element**, a parameter is an attribute `param:<name>`, keyed like any attribute: a literal, a token, a list
   of keyframes or an expression of `t`. The prefix keeps a page's names apart from the element's own attributes (`x`,

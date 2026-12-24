@@ -37,7 +37,6 @@ export async function nodeAttributes(_tag: string) {
   throw away();
 }
 
-/** The compiler's module, which ops/colour-config.ts reads colour configurations with: not in the Worker either. */
-export const load: typeof import('../../ops/tsx-compile.ts').load = async () => {
-  throw new Error('colour configurations (inspect_colour_config, convert_colour) are read in MOGA (the app, the CLI or the web version), not yet on the Hub');
-};
+export async function soundEffectKinds(): Promise<import('../../ops/tsx-compile.ts').SoundEffectKind[]> {
+  throw away();
+}

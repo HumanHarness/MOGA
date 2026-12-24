@@ -7,7 +7,7 @@
 //! Like a preview, it never waits: a page whose frame has not come shows the last one handed in (stale), and one
 //! never handed in shows nothing.
 
-use super::{Got, OutsideRenderer, Request};
+use super::{Got, OutsideRenderer, Request, Target};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -19,6 +19,17 @@ enum Pixels {
     /// a browser's picture (HTML-in-Canvas, or a frame the page decoded): copied on the GPU, no read back
     #[cfg(target_arch = "wasm32")]
     Bitmap(web_sys::ImageBitmap),
+}
+
+// The engine owns a transferred frame until the page leaves or its next frame replaces it.
+// Keep it available for a new texture in the meantime.
+#[cfg(target_arch = "wasm32")]
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        if let Self::Bitmap(bitmap) = self {
+            bitmap.close();
+        }
+    }
 }
 
 /// A page's frame as handed in.
@@ -59,6 +70,9 @@ pub struct Wanted {
     /// folder the host has not hashed yet ([`Handed::folder`]).
     #[serde(default)]
     pub names: Vec<String>,
+    /// the hash of the page's folder those names were made with, 32 hex: what the host's page must have been read from
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     /// no frame for this `t` has been handed in yet: the engine showed the page's last one (or nothing). An export
     /// or a read back waits for every page owed, as it waits for a clip's frames; a preview goes on.
     pub owed: bool,
@@ -67,6 +81,8 @@ pub struct Wanted {
 /// The frames handed in, and the pages wanted by the frame drawn last.
 #[derive(Default)]
 pub struct Handed {
+    /// Web preview has its own page state and cache, including readbacks for the preview bake.
+    pub preview_pages: bool,
     held: HashMap<String, Held>,
     wanted: Vec<Wanted>,
     /// how many pages of each src the frame being drawn has asked for so far
@@ -122,9 +138,24 @@ impl Handed {
     }
 
     /// The hash of the folder of the page `src` (by [`super::folder_hash`]), as the host read its files: from now on
-    /// its frames are wanted with the names they are kept under.
-    pub fn folder(&mut self, src: &str, hash: u128) {
-        self.folders.insert(src.to_owned(), hash);
+    /// its frames are wanted with the names they are kept under. None: it has none now (the page is gone, or what was
+    /// handed in came from other files). The frames of a page whose files changed are let go, so they are owed again.
+    pub fn folder(&mut self, src: &str, hash: Option<u128>) {
+        let was = match hash {
+            Some(h) => self.folders.insert(src.to_owned(), h),
+            None => self.folders.remove(src),
+        };
+        if hash.is_none() || was.is_some_and(|w| Some(w) != hash) {
+            self.held
+                .retain(|k, _| k.rsplit_once('#').is_none_or(|(s, _)| s != src));
+        }
+    }
+
+    /// The folder hash of the page `src`, for a page whose frames may be kept.
+    pub fn folder_of(&self, src: &str) -> Option<u128> {
+        super::kept(src)
+            .then(|| self.folders.get(src).copied())
+            .flatten()
     }
 
     /// Whether the host has told the folder hash of the page `src` ([`Handed::folder`]).
@@ -152,11 +183,74 @@ impl Handed {
         std::mem::take(&mut self.wanted)
     }
 
-    /// The page frames `jobs` (one drawn frame's pages) would want, each as an export asks for it and named as it is
-    /// kept, for a host that bakes them ahead of being shown: a preview takes an export's frame, so one bake serves
-    /// both. Pages not kept (an http(s) src, or a folder not hashed yet) are left out. Keys are as a drawing gives
+    /// The pages a frame not drawn yet will want, from its `jobs`: what [`Handed::take_wanted`] says once a renderer
+    /// draws it, for a host whose renderer is still being made.
+    pub fn wants(&self, jobs: &[crate::OutsideJob], mode: super::Mode) -> Vec<Wanted> {
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        jobs.iter()
+            .map(|job| {
+                let n = seen.entry(job.src.as_str()).or_insert(0);
+                let key = format!("{}#{}", job.src, n);
+                *n += 1;
+                let request = Request {
+                    src: &job.src,
+                    t: job.t,
+                    fps: job.fps,
+                    css: job.css,
+                    scale: job.scale,
+                    params: &job.params,
+                    duration: job.duration,
+                    mode,
+                };
+                let come = self.held.get(&key).is_some_and(|h| {
+                    [h.width, h.height] == job.size && h.frame == frame_of(job.t, job.fps)
+                });
+                self.wanting(key, &request, job.size, !come)
+            })
+            .collect()
+    }
+
+    /// The page `key` as it is wanted for `request`.
+    fn wanting(
+        &self,
+        key: String,
+        request: &Request,
+        [width, height]: [u32; 2],
+        owed: bool,
+    ) -> Wanted {
+        let folder = self.folder_of(request.src);
+        let names = folder.map_or_else(Vec::new, |folder| {
+            let export = request.mode == super::Mode::Export;
+            let own = super::frame_name(request, folder, export);
+            if export || self.preview_pages {
+                vec![own]
+            } else {
+                vec![super::frame_name(request, folder, true), own]
+            }
+        });
+        Wanted {
+            key,
+            src: request.src.to_owned(),
+            t: request.t,
+            frame: frame_of(request.t, request.fps),
+            fps: request.fps,
+            css: request.css,
+            scale: request.scale,
+            width,
+            height,
+            params: request.params.to_vec(),
+            duration: request.duration,
+            state: super::page_state(request),
+            names,
+            folder: folder.map(|f| format!("{f:032x}")),
+            owed,
+        }
+    }
+
+    /// The page frames `jobs` (one drawn frame's pages) would want, each in the requested mode and named
+    /// as it is kept, for a host that bakes them ahead of being shown. Pages not kept (an http(s) src, or a folder not hashed yet) are left out. Keys are as a drawing gives
     /// them (`src#n`); nothing is held or wanted by this.
-    pub fn to_bake(&self, jobs: &[crate::OutsideJob]) -> Vec<Wanted> {
+    pub fn to_bake(&self, jobs: &[crate::OutsideJob], export: bool) -> Vec<Wanted> {
         let mut seen: HashMap<&str, usize> = HashMap::new();
         let mut out = Vec::new();
         for job in jobs {
@@ -177,7 +271,13 @@ impl Handed {
                 scale: job.scale,
                 params: &job.params,
                 duration: job.duration,
-                mode: super::Mode::Export,
+                mode: if export {
+                    super::Mode::Export
+                } else {
+                    super::Mode::Preview {
+                        budget: std::time::Duration::ZERO,
+                    }
+                },
             };
             out.push(Wanted {
                 key,
@@ -192,7 +292,8 @@ impl Handed {
                 params: job.params.clone(),
                 duration: job.duration,
                 state: super::page_state(&request),
-                names: vec![super::frame_name(&request, folder, true)],
+                names: vec![super::frame_name(&request, folder, export)],
+                folder: Some(format!("{folder:032x}")),
                 owed: true,
             });
         }
@@ -212,6 +313,18 @@ pub fn premultiply(rgba: &mut [u8]) {
     }
 }
 
+/// Premultiplied RGBA back to straight, in place, as a 2D canvas takes it ([`premultiply`] undone).
+pub fn unpremultiply(rgba: &mut [u8]) {
+    for p in rgba.as_chunks_mut::<4>().0 {
+        let a = p[3] as u32;
+        if a > 0 && a < 255 {
+            for c in &mut p[..3] {
+                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+}
+
 /// [`Handed`] as the engine's outside renderer, shared with whoever hands frames in.
 pub struct HandedRenderer(pub Rc<RefCell<Handed>>);
 
@@ -221,25 +334,27 @@ pub fn frame_of(t: f64, fps: f64) -> i64 {
 }
 
 impl OutsideRenderer for HandedRenderer {
-    fn frame(
-        &mut self,
-        _device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        request: &Request,
-        target: &wgpu::Texture,
-    ) -> Result<Got, String> {
+    fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
+        let Target::Texture {
+            queue,
+            texture: target,
+            ..
+        } = target
+        else {
+            return Err("a page handed in is drawn into a texture only".into());
+        };
         let mut h = self.0.borrow_mut();
-        let names = match h.folders.get(request.src) {
-            Some(&folder) if super::kept(request.src) => {
-                let export = request.mode == super::Mode::Export;
-                let own = super::frame_name(request, folder, export);
-                if export {
-                    vec![own]
-                } else {
-                    vec![super::frame_name(request, folder, true), own]
-                }
-            }
-            _ => vec![],
+        let preview;
+        let request = if h.preview_pages {
+            preview = Request {
+                mode: super::Mode::Preview {
+                    budget: std::time::Duration::ZERO,
+                },
+                ..request.clone()
+            };
+            &preview
+        } else {
+            request
         };
         // the first page of a frame: what the frame before wanted is gone (a host that did not take it missed it)
         if h.seen.is_empty() {
@@ -298,22 +413,8 @@ impl OutsideRenderer for HandedRenderer {
             // none yet, or one of another size (the element was resized): the texture keeps what it has
             _ => Got::Stale,
         };
-        h.wanted.push(Wanted {
-            key,
-            src: request.src.to_owned(),
-            t: request.t,
-            frame,
-            fps: request.fps,
-            css: request.css,
-            scale: request.scale,
-            width,
-            height,
-            params: request.params.to_vec(),
-            duration: request.duration,
-            state: super::page_state(request),
-            names,
-            owed: got != Got::Fresh,
-        });
+        let wanted = h.wanting(key, request, [width, height], got != Got::Fresh);
+        h.wanted.push(wanted);
         Ok(got)
     }
 
@@ -324,5 +425,22 @@ impl OutsideRenderer for HandedRenderer {
         let keep: std::collections::HashSet<String> =
             h.wanted.iter().map(|w| w.key.clone()).collect();
         h.held.retain(|k, _| keep.contains(k));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{premultiply, unpremultiply};
+
+    #[test]
+    fn unpremultiplying_undoes_premultiplying() {
+        let straight = [200u8, 100, 0, 128, 10, 20, 30, 255, 99, 99, 99, 0];
+        let mut px = straight;
+        premultiply(&mut px);
+        unpremultiply(&mut px);
+        for (got, want) in px.iter().zip(straight).take(8) {
+            assert!(got.abs_diff(want) <= 1, "{px:?} from {straight:?}");
+        }
+        assert_eq!(px[11], 0);
     }
 }

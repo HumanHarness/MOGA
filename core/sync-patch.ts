@@ -9,8 +9,14 @@
 
 import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
+import { jsonText } from './json-tables.ts';
 import { branchHash } from './branch-file.ts';
 import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
+import type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
+export type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
+import type { RoomPresence } from './sync-presence.ts';
+export { presenceList, type RoomPresence } from './sync-presence.ts';
+import { onto, resolveOnto, type Onto } from './sync-index.ts';
 
 /** A step into a value: an object's key, `#<id>` for the item with that id in an id-keyed array, or `@<prop>` for the
  * items with that prop in a prop-keyed one. */
@@ -22,11 +28,26 @@ export type Seg = string;
 export type Change =
   /** Sets the value at path (an empty path is the whole file, which makes it). add: the item is new to an id-keyed
    * array of a TSX tree; when another item already has its id (another copy added one meanwhile), it goes in beside it
-   * under a free id (`<id>-2`…) instead of over it (docs/decisions/tsx-format.md#recommend). */
-  | { file: string; path: Seg[]; value: unknown; add?: true; born?: number; merge?: Merge; curve?: unknown }
+   * under a free id (`<id>-2`…) instead of over it (docs/decisions/tsx-format.md#recommend). fresh: the
+   * files or folders it puts where nothing was; id: the media id whose file these bytes
+   * replace; moved: they are a file's as it was, moved here (core/sync-beside.ts). */
+  | {
+      file: string;
+      path: Seg[];
+      value: unknown;
+      add?: true;
+      born?: number;
+      merge?: Merge;
+      curve?: unknown;
+      onto?: Onto;
+      fresh?: string[];
+      id?: string;
+      moved?: true;
+    }
   /** Removes the value at path (an empty path removes the file); empty: only when it is an array with nothing left in
-   * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). */
-  | { file: string; path: Seg[]; del: true; empty?: true; born?: number; merge?: Merge }
+   * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). of: the
+   * bytes of the file it removes; another file there by now stays (core/sync-beside.ts). */
+  | { file: string; path: Seg[]; del: true; empty?: true; born?: number; merge?: Merge; onto?: Onto; of?: string; ids?: string[] }
   /** Puts the items of the id-keyed array at path in this order (`@<prop>` names a prop-keyed array's items of that
    * prop); items not named keep their order after them. */
   | { file: string; path: Seg[]; order: string[] };
@@ -51,6 +72,7 @@ export type ToRoom =
    * reads changes to a prop-keyed array (`@<prop>`, sync.md#keyframes) */
   | (ProjectSupport & {
       t: 'hello';
+      keepUncertain?: true; // Keeps an uncertain first upload before accepting a snapshot.
       token?: string;
       /** a public link's token (hub/shares.ts): follow the project read-only, as anyone holding the link may */
       share?: string;
@@ -63,6 +85,8 @@ export type ToRoom =
       keys?: boolean;
       /** it reads items' birth stamps (BORN) and keeps them in its own changes */
       born?: boolean;
+      /** A new process id ends the previous process's lease (sync.md#chats). */
+      proc?: string;
     })
   /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:
    * this copy's first upload into a room it found empty, taken only while the room still is (sync.md#layers) */
@@ -77,68 +101,62 @@ export type ToRoom =
       tsx?: { rev: number; into?: number };
       from?: Origin;
       over?: Over[];
+      /** kept versions (Kept ids) this change puts back: the room lets them go (sync.md#offline) */
+      settle?: string[];
       seed?: true;
+      /** made while this copy ran an ask under this lease: the room applies it only while the lease is current, else
+       * answers `fenced` (sync.md#chats) */
+      lease?: Lease;
     })
   | (ProjectSupport & { t: 'resync' })
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
   | { t: 'turn'; chat: string; messages: unknown[] }
-  | { t: 'done'; id: string }
+  /** epoch: the home ran it under that lease; none: the asker takes it back (untaken) or cancels it */
+  | { t: 'done'; id: string; epoch?: number }
   | { t: 'stop'; chat: string }
+  /** the home device takes an ask before it runs it: answered `taken` (its lease) or `lease` (refused) */
+  | { t: 'take'; id: string }
+  /** the home asks, before a tool runs, that its lease holds and the asker may still edit: `checked` or `lease` */
+  | { t: 'check'; id: string; epoch: number }
+  /** a person looked at an ask whose outcome is unknown and asks for it to run again */
+  | { t: 'confirm'; id: string }
+  /** a person gives up waiting on a silent home that took an ask: its outcome is unknown (or waiting again, nothing
+   * having happened under it) */
+  | { t: 'giveup'; id: string }
   /** who is on the project on this device now (presence, studio.md#presence): passed on, never kept; device: its name;
    * fresh: this copy just joined, so the others tell theirs back */
   | { t: 'presence'; list: RoomPresence[]; device?: string; fresh?: true };
-export type Device = { id: string; name: string };
-/** One participant as a device tells the others (ops/presence.ts Participant, without its clocks). */
-export type RoomPresence = {
-  id: string;
-  kind: 'person' | 'agent';
-  name: string;
-  client?: string;
-  chat?: string;
-  state: 'here' | 'looking' | 'editing' | 'away';
-  where?: { composition?: string; elements?: string[]; t?: number };
-};
-/** How many participants one device tells of, at most. */
-const PRESENCE_MAX = 50;
-const str = (v: unknown, max: number) => typeof v === 'string' && v.length > 0 && v.length <= max;
-/** A presence list as a device sent it, checked and cut to what a room passes on; null when it is not one. */
-export function presenceList(v: unknown): RoomPresence[] | null {
-  if (!Array.isArray(v) || v.length > PRESENCE_MAX) return null;
-  const out: RoomPresence[] = [];
-  for (const x of v as Record<string, unknown>[]) {
-    if (!x || !str(x.id, 120) || !str(x.name, 80) || (x.kind !== 'person' && x.kind !== 'agent')) return null;
-    if (!['here', 'looking', 'editing', 'away'].includes(x.state as string)) return null;
-    const w = (x.where ?? {}) as Record<string, unknown>;
-    const elements = Array.isArray(w.elements) ? w.elements.filter((e) => str(e, 200)).slice(0, 200) : undefined;
-    const where = {
-      ...(str(w.composition, 200) ? { composition: w.composition as string } : {}),
-      ...(elements?.length ? { elements: elements as string[] } : {}),
-      ...(typeof w.t === 'number' && Number.isFinite(w.t) && w.t >= 0 ? { t: w.t } : {}),
-    };
-    out.push({
-      id: x.id as string,
-      kind: x.kind,
-      name: x.name as string,
-      ...(str(x.client, 80) ? { client: x.client as string } : {}),
-      ...(str(x.chat, 120) ? { chat: x.chat as string } : {}),
-      state: x.state as RoomPresence['state'],
-      ...(Object.keys(where).length ? { where } : {}),
-    });
-  }
-  return out;
-}
-/** A value a change set over a newer one another copy set while it was away; device: whose value it was. */
-export type Over = { file: string; path: Seg[]; device?: Device };
-/** A message sent to a chat from a copy that is not its home device (sync.md#chats): the room keeps it until the home
- * device has run it, and tells every copy it waits. input is chat_send's, without stream. */
-export type Ask = { id: string; chat: string; home: Device; input: Record<string, unknown>; at: string };
+/** A value a change set over a newer one another copy set while it was away; device: whose value it was; base: for a
+ * curve, the one both sides edited (kept by the room with the replaced value; never passed on). */
+export type Over = { file: string; path: Seg[]; device?: Device; base?: unknown };
+/** A value the room replaced whole with a change made without it (sync.md#offline), kept so it can be put back from any
+ * device. value: what was there (absent: nothing); base: for a curve, the one the replacing change was made on (putting
+ * it back brings only the stretches that clash); by: whose value it was; replacedBy: whose change replaced it; at: ms. */
+export type Kept = { id: string; file: string; path: Seg[]; value?: unknown; base?: unknown; rev: number; at: number; by?: Device; replacedBy?: Device };
 
-/** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
- * they changed was removed meanwhile). */
-export type Applied = { t: 'applied'; moved?: true; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number; over?: Over[] };
+/** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (removed
+ * meanwhile, or a reversal another copy wrote over since); skipped: those reversals' indexes in it (an old room: none) */
+export type Applied = {
+  t: 'applied';
+  moved?: true;
+  rev: number;
+  by: string;
+  seq: number;
+  changes: Change[];
+  from?: Origin;
+  dropped?: number;
+  skipped?: number[];
+  /** The file of each of the copy's edits that had no place (what it was made to is removed): the copy keeps them aside. */
+  nowhere?: string[];
+  over?: Over[];
+  /** the values this change replaced, now kept by the room; settled: kept versions it put back, let go */
+  kept?: Kept[];
+  settled?: string[];
+};
 /** What a room says to a copy. last: the last number of this copy's changes the room applied (a copy that said hello
- * with its id, sync.md#reconnect); keys: the room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). */
+ * with its id, sync.md#reconnect); fence: the highest it ignores, when past the copy's own (numbered after it); keys: the
+ * room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). ignored: change `seq` was not applied. */
 export type FromRoom =
   | {
       t: 'state';
@@ -152,9 +170,16 @@ export type FromRoom =
       last?: number;
       /** Reversal fields skipped in last, by their indexes in that send, when its answer is no longer in the log. */
       skipped?: number[];
+      /** As in Applied, of last. */
+      nowhere?: string[];
       keys?: true;
       /** the copy's first upload refused: the room had a project by then, and this is it */
       refused?: true;
+      /** the room let go of this copy's id (unheard of for 30 days) and its log no longer says whether its last change landed */
+      forgot?: true;
+      /** every value the room keeps to put back (sync.md#offline): a room from before says none */
+      kept?: Kept[];
+      fence?: number;
     }
   | {
       t: 'catchup';
@@ -162,20 +187,41 @@ export type FromRoom =
       rev: number;
       applied: Applied[];
       last?: number;
+      fence?: number;
       keys?: true;
+      kept?: Kept[];
     }
   | Applied
   | { t: 'progress'; by: string; file: string; done: number; total: number; name?: string }
-  | { t: 'ask'; ask: Ask; online: boolean }
+  /** state: where the ask is (a room from before says none: it has no leases); taken: the copy holding its lease;
+   * acted: something was done under a lease (a change landed, a tool was checked); commits: the changes that landed */
+  | {
+      t: 'ask';
+      ask: Ask;
+      online: boolean;
+      state?: AskState;
+      taken?: { copy: string; epoch: number };
+      acted?: true;
+      commits?: Landed[];
+      confirmed?: number;
+    }
   | { t: 'turn'; by: string; chat: string; messages: unknown[] }
-  | { t: 'done'; id: string }
+  /** why: it was cancelled (access ended, or a person cancelled it while it was taken) */
+  | { t: 'done'; id: string; why?: LeaseWhy }
   | { t: 'stop'; chat: string }
+  | { t: 'taken'; id: string; epoch: number; by: string }
+  | { t: 'checked'; id: string; epoch: number }
+  /** a take or check refused, or a lease this copy held ended */
+  | { t: 'lease'; id: string; why: LeaseWhy }
+  /** this copy's change (seq) carried a lease that is not current: the room applied none of it */
+  | { t: 'fenced'; seq: number; id: string; why: LeaseWhy }
+  | { t: 'ignored'; seq: number; fence: number }
   /** who is on the project on another copy's device (an empty list: that copy left) */
   | { t: 'presence'; by: string; device?: string; list: RoomPresence[]; fresh?: true }
   // deleted: the room's cloud project was deleted (hub/project-life.ts); the copy keeps its folder as a project of its own.
   // retry: the room failed while applying this copy's change and applied none of it; the copy says hello again (its
-  // answer says so) and sends what is still changed here
-  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' | 'retry' }
+  // answer says so) and sends what is still changed here. access, upgrade: ops/sync-kinds.ts ACCESS_ENDED, UPGRADE
+  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' | 'retry' | 'access' | 'upgrade' | 'busy' }
   /** this copy only views now (limit: the plan's devices, all editing; moved: the same sign-in took it over from
    * another network, hub/room-seat.ts takenOver), or edits again (null) */
   | { t: 'read'; limit: number | null; moved?: true };
@@ -214,6 +260,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 export type Bytes = { $bytes: { size: number; sha256: string; chunks: string[] } };
 export const isBytes = (v: unknown): v is Bytes =>
   isObj(v) && isObj(v.$bytes) && typeof v.$bytes.sha256 === 'string' && typeof v.$bytes.size === 'number' && Array.isArray(v.$bytes.chunks);
+/** Whether a file's replaced values are kept and put back (sync.md#offline): JSON and TSX trees only. A file read as
+ * bytes (media) or as text keeps the media path's own rules (sync.md#media), and JSON written back over it breaks it. */
+export const keepable = (file: unknown) => !!file && typeof file === 'object' && !isBytes(file);
 /** Every chunk the files' bytes point at. */
 export function chunksOf(files: Files): Set<string> {
   const out = new Set<string>();
@@ -330,6 +379,10 @@ function setValue(file: string, path: Seg[], a: unknown, b: unknown): Change {
   return curveSpan(file, path, a, b) ? { file, path, value, curve: clone(a) } : { file, path, value };
 }
 
+/** One path holds the other (or they are the same value): a change to either changes what the other said. */
+const within = (a: Seg[], b: Seg[]) => a.length <= b.length && a.every((s, i) => s === b[i]);
+export const touches = (a: Change, b: Change) => a.file === b.file && (within(a.path, b.path) || within(b.path, a.path));
+
 export function mergedCurve(c: Change, current: unknown) {
   if ('curve' in c && 'value' in c) return mergeCurve(c.file, c.path, c.curve, c.value, current);
 }
@@ -340,6 +393,7 @@ export function independentCurves(a: Change, b: Change) {
 
 /** Resolve one collection edit to one replayable patch. Accept merge hints only for their own paths and shapes. */
 function resolveCollection(files: Files, c: Change): Change | undefined {
+  if ('onto' in c) return resolveOnto(valueAt(files[c.file], c.path), c);
   if ('curve' in c) {
     if (!('value' in c) || 'del' in c || 'order' in c || 'merge' in c || c.add) return;
     const { curve, ...plain } = c;
@@ -409,7 +463,7 @@ export type DiffOptions = { keys?: boolean };
 /** What turns `a` into `b` in one file. `undefined` is a file that does not exist. */
 export function diff(file: string, a: unknown, b: unknown, path: Seg[] = [], o: DiffOptions = {}): Change[] {
   if (same(a, b)) return [];
-  const edit = collectionEdit(file, path, a, b);
+  const edit = collectionEdit(file, path, a, b) ?? onto(file, path, a, b);
   if (edit) return [edit];
   if (b === undefined) return [{ file, path, del: true }];
   if (isObj(a) && isObj(b) && !isBytes(a) && !isBytes(b)) {
@@ -619,12 +673,14 @@ function applyOne(files: Files, c: Change): boolean {
 }
 
 /** Apply changes in order, returning the patches to replay. A published value is authoritative even when
- * an older room echoed an unrecognized merge hint without acting on it. */
-export function applyAll(files: Files, changes: Change[], options?: { published?: boolean }): Change[] {
+ * an older room echoed an unrecognized merge hint without acting on it. nowhere: given those of them that had no place
+ * (what they were made to is gone, or another was made under its id since), a removal of what is gone aside. */
+export function applyAll(files: Files, changes: Change[], options?: { published?: boolean; nowhere?: Change[] }): Change[] {
   const applied: Change[] = [];
   for (const c of changes) {
     const resolved = options?.published ? c : resolveCollection(files, c);
     if (resolved && applyOne(files, resolved)) applied.push(resolved);
+    else if (!('del' in c)) options?.nowhere?.push(c);
   }
   return applied;
 }
@@ -634,8 +690,7 @@ export function applyAll(files: Files, changes: Change[], options?: { published?
  * needs to). value: the item as added, by which it is known (its id aside). */
 export type Moved = { file: string; path: Seg[]; from: string; to: string; value: Record<string, unknown> };
 
-/** The id the item an add put in has in these files, known by its content (its own id first); undefined when not
- * there. */
+/** The id the item an add put in has in these files, known by its content (its own id first); undefined if not there. */
 function addedAt(files: Files, c: Change): string | undefined {
   if (!('value' in c) || !c.add || !isObj(c.value)) return undefined;
   const holder = valueAt(files[c.file], c.path.slice(0, -1));
@@ -702,6 +757,11 @@ export const hasTsxParser = () => tsxParser !== null;
 
 /** A file's value from its bytes: JSON for `.json` (its text when it does not parse); a composition's TSX as its tree
  * (its text when it does not parse, which live sync holds back: ops/live-tsx.ts); text otherwise. */
+/** Whether sync reads a file as JSON (parseFile): a `.json` file, not a package's or a branch's (text if it does not parse). */
+export function jsonDocument(path: string): boolean {
+  return path.endsWith('.json') && !inPackage(path) && !branchHash(path.slice(path.lastIndexOf('/.branches/') + 1));
+}
+
 export function parseFile(path: string, text: string): unknown {
   if (isTsxPath(path) && tsxParser) {
     try {
@@ -710,7 +770,7 @@ export function parseFile(path: string, text: string): unknown {
       return text;
     }
   }
-  if (!path.endsWith('.json') || inPackage(path) || branchHash(path.slice(path.lastIndexOf('/.branches/') + 1))) return text;
+  if (!jsonDocument(path)) return text;
   try {
     return JSON.parse(text);
   } catch {
@@ -718,9 +778,9 @@ export function parseFile(path: string, text: string): unknown {
   }
 }
 
-/** A file's bytes from its value, written as MOGA writes JSON (ops/project.ts), a tree printed canonically. A file
- * whose value is text did not parse, and is written as it was. */
-export function formatFile(_path: string, v: unknown): string {
+/** A file's bytes from its value: JSON as MOGA writes it, id-keyed tables in key order (core/json-tables.ts), a tree
+ * printed canonically. A file whose value is text did not parse, and is written as it was. */
+export function formatFile(path: string, v: unknown): string {
   if (isTree(v)) return printTree(v);
-  return typeof v === 'string' ? v : JSON.stringify(v, (k, x: unknown) => (k === BORN ? undefined : x), 2) + '\n';
+  return typeof v === 'string' ? v : jsonText(path, v, (k, x: unknown) => (k === BORN ? undefined : x));
 }

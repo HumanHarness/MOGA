@@ -7,20 +7,24 @@
 // - a stage of the web version's bake (a canvas and a video encoder each): 1-1.5 GB (measured in Chrome on a Mac mini:
 //   2, 3 and 4 stages 5.7, 7-8 and 8-9 GB; on a MacBook Air with 8 GB a third stage made it slower);
 // Within one MOGA process every page draws from one pool of this budget (ops/memory-lease.ts), so a render and a bake
-// running at once share it instead of each counting on all of it.
+// running at once share it instead of each counting on all of it; across the device's MOGA processes, each pool is the
+// budget less what the others hold (ops/memory-ledger.ts).
 // What a page takes moves with the pictures, videos and size of a film, so while a job runs, every page past its first
 // also waits whenever the device itself runs short (roomFor), and the job goes on with one page until memory is back.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { home } from './projects.ts';
+import { home } from './home.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
 /** GiB a person may give MOGA (Settings' choices); 0 is automatic. */
 export const MEMORY_CAPS: readonly number[] = [0, 2, 4, 8, 16];
 /** GiB the Studio's window keeps out of the budget, so the interface stays quick while drawing runs. */
 export const UI_GIB = 1.5;
+export const MIB_PER_GIB = 1024;
+/** What `now` borrowings may take past the pool, in GiB: enough for a panel or two to open under a person's hand. */
+export const NOW_RESERVE_GIB = 0.25;
 /** What drawing takes, in GiB: once for the engine and browser, then for each page (a little over what was measured). */
 export const COST = { page: { base: 0.75, each: 0.2 }, stage: { base: 0, each: 1.25 } } as const;
 export type PageKind = keyof typeof COST;

@@ -246,8 +246,9 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
 </Composition>
 ```
 
-- A track takes `id` and the track's switches only: `off`, `solo`, `muted`, `locked`, `label`, and `sync={false}` for a
-  track a ripple leaves alone. It has no place, effect or time of its own (`unknown-prop`): it is a folder, as a layer group is
+- A track takes `id`, the track's switches `off`, `solo`, `muted`, `locked`, `label`, and `sync={false}` for a
+  track a ripple leaves alone, and `volume`, its fader (0 to 2, 1 when left out, never keyed): every sound on the track
+  is multiplied by it after its own volume, keyed or still. It has no place, effect or time of its own (`unknown-prop`): it is a folder, as a layer group is
   ([#1847](https://github.com/HumanHarness/MOGA/issues/1847)). Its number ("track 1") is its place in the file, never
   written; the first is the main track.
 - The file order is the draw order: track 1 first, so a higher track draws on top, and on a track its clips as written.
@@ -255,9 +256,16 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
   clips are neither drawn nor heard, while a track is `solo` only the solo tracks are, and a `muted` track's clips are
   silent, a video's own sound too. `locked` and `sync` are for the operations and change nothing drawn.
 - Ripple, insert and overwrite are arguments of the operations; the file keeps only the times they give.
+- A clip's time may sit inside it: a group with no time of its own whose groups with none lead to the one element that
+  has one is on its track for that element's time, and the operations move, trim and cut it there (`clockPath` in
+  `core/tsx-tracks.ts`, `clock` in `engine/format`; [#2182](https://github.com/HumanHarness/MOGA/issues/2182)). A nested
+  composition put on a track is written so, its box and fit around the clock that plays it; a cut copies the wrapping
+  for the part after it.
 - Checks: `track/overlap` (error: two clips of one track overlap, counted in whole frames, so a clip may start on the
   frame the one before it ends), `track/order` (warning: clips not written in time order; its fix writes them in
-  order), `film/gap` (warning: a stretch of track 1 with no clip shows the ground; a gap may be meant), and
+  order), `track/compositing` (warning: a `<Camera>` or a `<Grade>` on a track: a track composition is for cutting, in
+  fixed 2D, and these belong to a layer composition nested on a track; one already there still draws as written),
+  `film/gap` (warning: a stretch of track 1 with no clip shows the ground; a gap may be meant), and
   `track/place` (error: a `<Track>` anywhere but straight in a track composition, or anything drawn straight in one).
   `timeline` other than `"tracks"` is `bad-value`; a layer composition leaves it out.
 - A JSON track composition converts to this form (`engine/convert-core.ts` `tracks`, #1845): a `<Track>` for each of its
@@ -324,8 +332,11 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
 - **Media** is a project path in a string (`src="media/clip.mp4"`), checked to exist (`missing-file`, built); its
   hash and its record stay in `library/media.json` as today.
 - **Tokens** are strings in braces, checked against the project's tokens (`unknown-token`, with did-you-mean). Text a
-  person reads is translated through `locales/` when its parameter says `translate: true` (proposed; today's
-  `x-m3e-text`).
+  person reads is drawn in the language asked: a `<Text>`'s words, and a `string` or `list` parameter that says
+  `translate: true` (`x-m3e-text` in 0.x). The compiler looks each up in `locales/<lang>.json` as the source writes it
+  (`moga-gpu --lang en`, `lang` on an operation), before anything is measured, so layout follows the translation; words
+  with none are drawn as written. An id, a name, a token or a path is never looked up. `translate` on another type is
+  `bad-params`.
 - **Fonts** are named by family (`font="Google Sans Flex"`) and found among the project's media and the shipped faces.
 
 <a id="versions"></a>
@@ -520,6 +531,8 @@ merges: children are an id-keyed array (`#<id>`, order a change of its own), att
   element's declared order), because the order of an object's keys is not something sync carries (the A/B found this:
   without it two copies kept the same tree in different bytes). The A/B used Prettier as a stand-in; Prettier itself
   is not used, since its layout changes between its versions and copies on different versions would disagree.
+  Imports print first and the other statements after them, except strings that led the file (`'use client';`): they
+  stay above the imports, where a tool still reads them as directives (#2472).
 - **Comments are in the tree**: the comment lines above an element are its `lead`, those inside `params` are a
   parameter's; they sync and print like any value. A comment anywhere else (inside an expression, at the end of a
   line) is moved by the printer to the nearest place the tree keeps, and lint says so once.
@@ -596,7 +609,9 @@ of layout or of anything that compiles the same keeps every cached frame.
   the engine declares an order per element). Pure: the room and every copy can load it.
 - `ops/tsx-parse.ts`: reads a file into its tree with the engine's own reader, the `moga-format` crate
   (`engine/format`) as Wasm in `engine/format/dist/`, built by `pnpm install` (`scripts/format-wasm.ts`) and not committed.
-  Node, the CLI bundle and the web version run the same module; `printTsx` is the engine's printer, byte for byte
+  Node, the CLI bundle and the web version run the same module (Node reads the `.wasm` file at the first use, the web
+  version its base64 copy: V8 keeps a script's source and strings, so bytes in JavaScript cost a long-lived process
+  twice their size, #2526); `printTsx` is the engine's printer, byte for byte
   `printTree`. `test/format-wasm.test.ts` checks it gives the tree and the errors oxc's ESTree read gave in TypeScript
   (`test/oxc-tsx-oracle.ts`) on every TSX file in the repo and on 600 broken ones. The web version loads it (926 KB,
   340 KB gzipped) when a project's sync starts, and the sync waits for it (`web/src/node/format-load.ts`,

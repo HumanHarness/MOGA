@@ -17,7 +17,7 @@ test('a TSX definition is previewed without the old tag package actions', () => 
 test('every kind a bundle carries offers publishing; a lone component is its own package', () => {
   assert.equal(publishWay([row('component')]), 'component');
   for (const kind of ['composition', 'skill', 'rule', 'token', 'media']) assert.equal(publishWay([row(kind)]), 'items', kind);
-  for (const kind of ['asset', 'template', 'reference', 'example', 'codebase', 'site', 'document']) assert.equal(publishWay([row(kind)]), null, kind);
+  for (const kind of ['asset', 'template', 'reference', 'example', 'codebase', 'document']) assert.equal(publishWay([row(kind)]), null, kind);
   // several picked: a bundle when any of them can go, even two components
   assert.equal(publishWay([row('component', 'a'), row('component', 'b')]), 'items');
   assert.equal(publishWay([row('composition'), row('media', 'media/a.png')]), 'items');

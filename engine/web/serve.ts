@@ -1,5 +1,6 @@
 // Serves the web build of the engine: this folder, the Wasm package (engine/pkg, also at /engine/pkg/ as the stage
-// server serves it), the engine worker and its client (runtime/engine-*.ts, types stripped), the frames
+// server serves it), the engine worker and its client (runtime/engine-*.ts and the core/ files they import, types
+// stripped), the frames
 // engine/frames.ts wrote and the sources in engine/fixture/source.
 //   node engine/web/serve.ts [--out engine/out] [--port 5190]
 import fs from 'node:fs';
@@ -28,7 +29,10 @@ export function serve(port: number, out: string, at: { sources?: string; media?:
     '/pkg/': path.join(root, 'pkg'),
     '/engine/pkg/': path.join(root, 'pkg'),
     '/runtime/': path.join(root, '..', 'runtime'),
+    // what the runtime imports from the project's model (core/sound-track.ts's loudness ceiling, its types)
+    '/core/': path.join(root, '..', 'core'),
     '/node_modules/mediabunny/': path.join(root, '..', 'node_modules', 'mediabunny'),
+    '/node_modules/es-module-lexer/': path.join(root, '..', 'node_modules', 'es-module-lexer'),
     // the sources' pictures and clips, as the stage serves a project's media/
     '/media/': at.media ?? path.join(at.sources ?? path.join(root, 'fixture', 'source'), 'media'),
     // the example projects' media, which the converted fixtures (engine/fixture/projects) reach by a path up to them

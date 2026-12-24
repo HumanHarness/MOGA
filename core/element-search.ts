@@ -22,14 +22,26 @@ export type ElementHit = {
   shows?: string;
   /** A group (an inline composition): its own colour label and icon, when it has them. */
   group?: { label?: string; icon?: string };
-  /** Its JSON Patch path in the composition (what edit_elements takes). */
+  /** Its JSON Patch path in the composition (what edit_elements takes); in a composition written in TSX, the ids from
+   * the composition down (`/teaser/intro/sub`). */
   path: string;
   /** The nested composition it is in, when it is in one. */
   in?: string;
   /** When it shows, in seconds on the composition's clock. */
   time?: string;
+  /** It sits on a track of a track composition: a clip, as the Studio calls it there (a layer elsewhere). */
+  clip?: true;
   /** Its words, when it has some. */
   text?: string;
   /** Where it matched: its own field (props.fill), or one it takes from its asset (asset ctaButton: props.tag). */
   matched: string[];
 };
+
+/** Where a moment found by what is said in it is: a transcribed file's line (from transcript), a subtitle file's line
+ * (subtitle), each with the file's path in the project; or a caption a composition shows (caption), with the
+ * composition's name. start and end are seconds of that file, or on that composition's clock. */
+export type SaidMoment = { from: 'transcript' | 'subtitle' | 'caption'; file: string; start: number; end: number };
+
+/** A moment found by what is said in it (search kind said): the line, its ref (lookup opens it with the lines around it
+ * and where it is heard), and where it is. */
+export type SaidHit = { kind: 'said'; id: string; ref: string; title: string; address: string; detail?: string; moment: SaidMoment; score?: number };

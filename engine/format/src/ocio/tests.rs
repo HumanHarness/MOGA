@@ -193,21 +193,17 @@ fn inspection_lists_what_a_person_chooses_from_and_what_moga_cannot_use() {
     let display = i.spaces.iter().find(|s| s.name == "sRGB Display").unwrap();
     assert_eq!(display.reference, Reference::Display);
     assert!(i.spaces.iter().find(|s| s.name == "Raw").unwrap().is_data);
+    // a built-in transform MOGA has (#2007): the space is used like any other
     let builtin = i
         .spaces
         .iter()
         .find(|s| s.name == "ACEScct (built-in)")
         .unwrap();
-    assert!(
-        !builtin.usable
-            && builtin
-                .why
-                .as_deref()
-                .unwrap()
-                .contains("ACEScct_to_ACES2065-1"),
-        "{builtin:?}"
-    );
-    assert_eq!(i.spaces.iter().filter(|s| !s.usable).count(), 1);
+    assert!(builtin.usable && builtin.input, "{builtin:?}");
+    assert!(i.spaces.iter().all(|s| s.usable));
+    // media is read in a space that holds colour and reaches the reference; data is not
+    let input = |n: &str| i.spaces.iter().find(|s| s.name == n).unwrap().input;
+    assert!(input("ACEScg") && input("Film Log") && !input("Raw"));
     assert_eq!(i.displays.len(), 1);
     let views: Vec<&str> = i.displays[0]
         .views
@@ -224,10 +220,13 @@ fn inspection_lists_what_a_person_chooses_from_and_what_moga_cannot_use() {
     assert_eq!(i.environment["LUT_DIR"], "luts");
     let files: Vec<&str> = i.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(files, ["luts/film-curve.spi1d", "luts/film-look.cube"]);
-    // converting through the unusable space says why, naming it
-    let e = c.processor("ACEScct (built-in)", "ACEScg").unwrap_err();
-    assert_eq!(e.code, ErrorCode::Unsupported);
-    assert_eq!(e.space.as_deref(), Some("ACEScct (built-in)"));
+    // the built-in ACEScct decodes its grey, (log2(0.18) + 9.72) / 17.52, to 0.18 in ACEScg
+    let code = (0.18f32.log2() + 9.72) / 17.52;
+    let grey = c
+        .processor("ACEScct (built-in)", "ACEScg")
+        .unwrap()
+        .apply_rgb([code; 3]);
+    assert!(grey.iter().all(|v| (v - 0.18).abs() < 1e-5), "{grey:?}");
     let e = c.processor("ACEScg", "Rec.2020").unwrap_err();
     assert_eq!(e.code, ErrorCode::UnknownSpace);
     // names, aliases and roles, without regard to case
@@ -527,4 +526,336 @@ fn a_working_space_is_linear_light_tied_to_the_engine_by_a_matrix() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::NoAnchor);
     assert!(e.message.contains("aces_interchange"), "{}", e.message);
+}
+
+#[test]
+fn an_input_space_is_read_into_the_working_space_and_a_camera_s_is_told_apart() {
+    let c = Config::load(&bundle()).unwrap();
+    let camera = |space: &str| c.input(space, "ACEScg").unwrap().camera;
+    // a Log curve reaches far past white at its top value: a camera's encoding, read as codes and rolled off in SDR
+    assert!(camera("Camera Log"));
+    assert!(camera("Film Log (table)"));
+    // a texture's curve reaches white at 1, scene-referred as the config says it is; linear light is the light itself
+    assert!(!camera("sRGB Encoded"));
+    assert!(!camera("Gamma 2.2"));
+    assert!(!camera("ACEScg"));
+    assert!(!camera("Linear Rec.709"));
+    // a name, alias or role, without regard to case: the space's own name comes back
+    let i = c.input("camera log", "scene_linear").unwrap();
+    assert_eq!(i.space, "Camera Log");
+    // the program is the config's conversion into the working space, and ends where the engine's light starts
+    let p = c.processor("Camera Log", "ACEScg").unwrap();
+    let probe = [0.41, 0.5, 0.62];
+    assert_eq!(
+        c.input("Camera Log", "ACEScg")
+            .unwrap()
+            .program
+            .apply_rgb(probe),
+        p.apply_rgb(probe)
+    );
+    let e = c.input("Raw", "ACEScg").unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotInput);
+    assert_eq!(
+        c.input("Nowhere", "ACEScg").unwrap_err().code,
+        ErrorCode::UnknownSpace
+    );
+    assert_eq!(
+        c.input("Camera Log", "Camera Log").unwrap_err().code,
+        ErrorCode::NotWorking
+    );
+}
+
+#[test]
+fn an_input_s_look_draws_what_the_engine_draws_in_an_srgb_frame() {
+    let c = Config::load(&bundle()).unwrap();
+    let i = c.input("Camera Log", "ACEScg").unwrap();
+    let cube = i.cube(5);
+    let mut lines = cube.lines();
+    assert!(
+        lines
+            .next()
+            .unwrap()
+            .starts_with("TITLE \"Camera Log in linear sRGB\"")
+    );
+    assert!(cube.contains("code / 1023"));
+    let rows: Vec<[f64; 3]> = cube
+        .lines()
+        .filter(|l| l.starts_with(|ch: char| ch == '-' || ch.is_ascii_digit()))
+        .map(|l| {
+            let v: Vec<f64> = l.split(' ').map(|x| x.parse().unwrap()).collect();
+            [v[0], v[1], v[2]]
+        })
+        .collect();
+    assert_eq!(rows.len(), 125);
+    // red fastest: the point (r 1, g 2, b 3) of five
+    let want = i.to_engine_light([0.25, 0.5, 0.75], true);
+    let got = rows[1 + 5 * (2 + 5 * 3)];
+    assert!(
+        got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-6),
+        "{got:?} {want:?}"
+    );
+    // its brightest light rolled off under the peak a Log clip reaches, onto reference white
+    let top = i.to_engine_light([1.0; 3], true);
+    let open = i.to_engine_light([1.0; 3], false);
+    assert!(top[1] < open[1] && top[1] < crate::light::LOG_PEAK / crate::light::REFERENCE_WHITE);
+    // a texture is not rolled off at all
+    let srgb = c.input("sRGB Encoded", "ACEScg").unwrap();
+    let w = srgb.to_engine_light([1.0; 3], true);
+    assert!(w.iter().all(|v| (v - 1.0).abs() < 1e-5), "{w:?}");
+}
+
+const SAMPLES: [[f32; 3]; 6] = [
+    [0.18, 0.18, 0.18],
+    [0.0, 0.0, 0.0],
+    [1.0, 1.0, 1.0],
+    [4.0, 2.0, 0.5],
+    [0.6, 0.1, 0.05],
+    [-0.02, 0.3, 0.9],
+];
+
+#[test]
+fn a_view_is_the_working_space_through_its_view_transform_to_the_display() {
+    let c = Config::load(&bundle()).unwrap();
+    for from in ["Linear Rec.709", "ACEScg"] {
+        // the fixture's default view transform is the Film view's, so a conversion to the display space is the view
+        let view = c.view_processor(from, "sRGB", "Film").unwrap();
+        let direct = c.processor(from, "sRGB Display").unwrap();
+        assert_eq!(view.to, "sRGB Display");
+        for s in SAMPLES {
+            assert_eq!(view.apply_rgb(s), direct.apply_rgb(s), "{from} {s:?}");
+        }
+        assert_ne!(view.fingerprint(), direct.fingerprint());
+        // the trilinear view reads the same table another way
+        let tri = c.view_processor(from, "sRGB", "Film (trilinear)").unwrap();
+        assert_ne!(tri.fingerprint(), view.fingerprint());
+        // a data view shows the working values as they are
+        let raw = c.view_processor(from, "srgb", "raw").unwrap();
+        assert!(raw.is_identity());
+    }
+    // each working space is its own conversion
+    let a = c.view_processor("ACEScg", "sRGB", "Film").unwrap();
+    let b = c.view_processor("Linear Rec.709", "sRGB", "Film").unwrap();
+    assert_ne!(a.fingerprint(), b.fingerprint());
+}
+
+#[test]
+fn views_are_listed_with_what_they_end_in_and_unknown_ones_are_refused() {
+    let c = Config::load(&bundle()).unwrap();
+    let v = c.views("ACEScg");
+    let names: Vec<(&str, &str, Output, bool)> = v
+        .iter()
+        .map(|v| (v.display.as_str(), v.view.as_str(), v.output, v.usable))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("sRGB", "Film", Output::Sdr, true),
+            ("sRGB", "Film (trilinear)", Output::Sdr, true),
+            ("sRGB", "Raw", Output::NotDisplay, true),
+        ]
+    );
+    assert!(v.iter().all(|v| v.active && v.fingerprint.is_some()));
+    let e = c
+        .view_processor("ACEScg", "Rec.2100-PQ", "Film")
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::UnknownView);
+    assert!(e.message.contains("its displays: sRGB"), "{}", e.message);
+    let e = c.view_processor("ACEScg", "sRGB", "Video").unwrap_err();
+    assert_eq!(e.code, ErrorCode::UnknownView);
+    assert!(
+        e.message.contains("Film, Film (trilinear), Raw"),
+        "{}",
+        e.message
+    );
+}
+
+#[test]
+fn a_views_looks_run_in_their_process_space_before_its_view_transform() {
+    let b = with_config(|c| {
+        c.replace(
+            "    - !<View> {name: Raw, colorspace: Raw}",
+            "    - !<View> {name: Raw, colorspace: Raw}\n    - !<View> {name: Film Warm, view_transform: Film Look, display_colorspace: sRGB Display, looks: +Warm}\n    - !<View> {name: Film Cool, view_transform: Film Look, display_colorspace: sRGB Display, looks: -Warm}\n    - !<View> {name: Either, view_transform: Film Look, display_colorspace: sRGB Display, looks: Warm|Cold}\n    - !<View> {name: Missing, view_transform: Film Look, display_colorspace: sRGB Display, looks: Cold}",
+        )
+        .replace("active_views: [Film, Film (trilinear), Raw]", "active_views: []")
+    });
+    let c = Config::load(&b).unwrap();
+    // the look by hand: to Film Log, its CDL, back to the reference, then the view
+    let to_log = c.processor("ACEScg", "Film Log").unwrap();
+    let from_log = c.processor("Film Log", "sRGB Display").unwrap();
+    let warm = c.view_processor("ACEScg", "sRGB", "Film Warm").unwrap();
+    let cool = c.view_processor("ACEScg", "sRGB", "Film Cool").unwrap();
+    let plain = c.view_processor("ACEScg", "sRGB", "Film").unwrap();
+    for s in SAMPLES {
+        let mut log = to_log.apply_rgb(s);
+        log = [log[0] * 1.05 + 0.01, log[1], log[2] * 0.95 - 0.01];
+        let want = from_log.apply_rgb(log);
+        assert!(off(warm.apply_rgb(s), want) < 1e-5, "{s:?}");
+        assert!(off(cool.apply_rgb(s), plain.apply_rgb(s)) > 1e-4 || s == [0.0; 3]);
+    }
+    for (view, code) in [
+        ("Either", ErrorCode::Unsupported),
+        ("Missing", ErrorCode::UnknownView),
+    ] {
+        assert_eq!(
+            c.view_processor("ACEScg", "sRGB", view).unwrap_err().code,
+            code
+        );
+        let listed = c
+            .views("ACEScg")
+            .into_iter()
+            .find(|v| v.view == view)
+            .unwrap();
+        assert!(!listed.usable && listed.why.is_some());
+    }
+}
+
+#[test]
+fn a_view_ending_in_hdr_or_linear_light_says_so() {
+    let b = with_config(|c| {
+        c.replace(
+            "    - !<View> {name: Raw, colorspace: Raw}",
+            "    - !<View> {name: Raw, colorspace: Raw}\n  HDR:\n    - !<View> {name: Film, view_transform: Film Look, display_colorspace: HDR Display}\n  Linear:\n    - !<View> {name: Scene, colorspace: ACEScg}",
+        )
+        .replace("active_displays: [sRGB]", "active_displays: [sRGB, HDR]")
+        .replace(
+            "display_colorspaces:\n",
+            "display_colorspaces:\n  - !<ColorSpace>\n    name: HDR Display\n    family: Display\n    encoding: hdr-video\n    from_display_reference: !<ExponentTransform> {value: 2.4, style: mirror, direction: inverse}\n\n",
+        )
+    });
+    let c = Config::load(&b).unwrap();
+    assert_eq!(c.view_output("HDR", "Film").unwrap(), Output::Hdr);
+    assert_eq!(
+        c.view_output("Linear", "Scene").unwrap(),
+        Output::NotDisplay
+    );
+    let v = c.views("ACEScg");
+    let linear = v.iter().find(|v| v.display == "Linear").unwrap();
+    assert!(linear.usable && !linear.active);
+}
+
+#[test]
+fn views_match_opencolorios_display_view_transform() {
+    let r = reference();
+    // the views with looks reference.py adds to a copy of the config
+    let b = with_config(|c| {
+        c.replace(
+            "    - !<View> {name: Raw, colorspace: Raw}",
+            "    - !<View> {name: Raw, colorspace: Raw}\n    - !<View> {name: Film Warm, view_transform: Film Look, display_colorspace: sRGB Display, looks: +Warm}\n    - !<View> {name: Film Cool, view_transform: Film Look, display_colorspace: sRGB Display, looks: -Warm}",
+        )
+        .replace("active_views: [Film, Film (trilinear), Raw]", "active_views: []")
+    });
+    let c = Config::load(&b).unwrap();
+    let samples = r["samples"].as_array().unwrap();
+    let views = r["views"].as_array().unwrap();
+    assert_eq!(views.len(), 6);
+    let mut worst = 0.0f32;
+    for v in views {
+        let (from, d, view) = (
+            v["from"].as_str().unwrap(),
+            v["display"].as_str().unwrap(),
+            v["view"].as_str().unwrap(),
+        );
+        let p = c.view_processor(from, d, view).unwrap();
+        for (s, want) in samples.iter().zip(v["rgb"].as_array().unwrap()) {
+            let got = p.apply_rgb(triple(s));
+            let e = off(got, triple(want));
+            worst = worst.max(e);
+            assert!(
+                e <= TOLERANCE,
+                "{from} {d}/{view} {s}: {got:?} against {want}"
+            );
+        }
+    }
+    eprintln!("views within {worst:e} of OpenColorIO");
+}
+
+/// A config of two spaces: the reference, and one a built-in transform away from it.
+fn builtin_config(style: &str) -> Config {
+    Config::load(&Bundle {
+        config: format!(
+            "ocio_profile_version: 2.6\nroles:\n  aces_interchange: a\ncolorspaces:\n  - !<ColorSpace>\n    name: a\n  - !<ColorSpace>\n    name: b\n    from_scene_reference: !<BuiltinTransform> {{style: {style}}}\n"
+        ),
+        ..Bundle::default()
+    })
+    .unwrap()
+}
+
+/// How close MOGA's built-in transforms must land to OpenColorIO's: its built-in curves are tables sampled from the
+/// formulas MOGA evaluates (fixed.rs), 4096 entries or one a half float, read with linear interpolation. Measured
+/// on Linux: 36 styles both ways on 18 colours within 3.5e-5 (ADX's inverse and PQ, where a half float's step is
+/// widest against the curve's bend); everything else, matrices and the fixed functions, within 6e-8.
+const TABLE_TOLERANCE: f32 = 1e-4;
+
+#[test]
+fn apple_log_keeps_the_half_domain_ceiling_finite_in_ap0() {
+    let curve = builtin_config("CURVE - APPLE_LOG_to_LINEAR")
+        .processor("a", "b")
+        .unwrap();
+    let processor = builtin_config("APPLE_LOG_to_ACES2065-1")
+        .processor("a", "b")
+        .unwrap();
+    let program = processor.program();
+    // The GPU sweep skips magnitudes above 1e30. Fusing the Rec.2020 → AP0
+    // green row rounds the second partial sum up one ULP and overflows the last.
+    for rgb in [[16.0; 3], [300.0, 150.0, 75.0], [70000.0, 35000.0, 17500.0]] {
+        assert_eq!(curve.apply_rgb(rgb), [f32::MAX; 3]);
+        for out in [processor.apply_rgb(rgb), program.apply_rgb(rgb)] {
+            assert!(out.iter().all(|x| x.is_finite()), "{rgb:?} → {out:?}");
+            assert_eq!(out.map(f32::to_bits), [0x7f7ffffe, 0x7f7ffffe, 0x7f7fffff]);
+        }
+    }
+    // Ordinary red from the OpenColorIO built-in fixture.
+    let red = [1.0, 0.0, 0.0];
+    for out in [processor.apply_rgb(red), program.apply_rgb(red)] {
+        for (actual, expected) in out.into_iter().zip([8.130926, 0.49820828, -0.063330576]) {
+            assert!((actual - expected).abs() <= TABLE_TOLERANCE, "{out:?}");
+        }
+    }
+}
+
+#[test]
+fn built_in_transforms_match_opencolorio_both_ways() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixture/ocio");
+    let r: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("builtins.json")).unwrap()).unwrap();
+    let samples: Vec<[f32; 3]> = r["samples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(triple)
+        .collect();
+    let mut compared = 0;
+    for row in r["styles"].as_array().unwrap() {
+        let style = row["style"].as_str().unwrap();
+        let direction = row["direction"].as_str().unwrap();
+        let c = builtin_config(style);
+        let p = match direction {
+            "forward" => c.processor("a", "b"),
+            _ => c.processor("b", "a"),
+        }
+        .unwrap();
+        for (s, want) in samples.iter().zip(row["rgb"].as_array().unwrap()) {
+            // a colour past what single precision holds (a Log curve decoding a code of 16) is not compared
+            if want.as_array().unwrap().iter().any(|v| v.is_string()) {
+                continue;
+            }
+            let want = triple(want);
+            let got = p.apply_rgb(*s);
+            assert!(
+                off(want, got) <= TABLE_TOLERANCE,
+                "{style} ({direction}) of {s:?}: OpenColorIO {want:?}, MOGA {got:?}"
+            );
+            compared += 1;
+        }
+    }
+    assert!(compared > 1200, "{compared}");
+}
+
+#[test]
+fn a_built_in_style_moga_lacks_is_reported_with_its_name() {
+    // an ACES 1 output transform
+    let c = builtin_config("ACES-OUTPUT - ACES2065-1_to_CIE-XYZ-D65 - SDR-VIDEO_1.0");
+    let e = c.processor("a", "b").unwrap_err();
+    assert_eq!(e.code, ErrorCode::Unsupported);
+    assert!(e.message.contains("SDR-VIDEO_1.0"), "{}", e.message);
 }

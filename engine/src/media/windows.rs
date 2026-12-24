@@ -134,8 +134,7 @@ pub(crate) fn plain(path: &Path) -> PathBuf {
 /// The GPU clips decode on: a D3D11 device with video support behind a DXGI device manager, made once and shared by
 /// every clip.
 struct Gpu {
-    /// held by the manager too; asked in tests what it decodes
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// held by the manager too
     device: ID3D11Device,
     manager: IMFDXGIDeviceManager,
 }
@@ -143,10 +142,23 @@ struct Gpu {
 unsafe impl Send for Gpu {}
 unsafe impl Sync for Gpu {}
 
+static GPU: OnceLock<Option<Gpu>> = OnceLock::new();
+
+/// Frees what closed clips held on the decoders' device. D3D11 puts off destroying what was let go of until its context
+/// is next flushed, which decoding does; a preview at rest decodes nothing, and kept hundreds of megabytes of a closed
+/// 4K clip's frames (#2402).
+pub fn free_closed() {
+    if let Some(Some(gpu)) = GPU.get()
+        && let Ok(context) = unsafe { gpu.device.GetImmediateContext() }
+    {
+        // SAFETY: the device is multithread protected (`gpu`): a decoder using the context meanwhile is waited for
+        unsafe { context.Flush() };
+    }
+}
+
 /// The process's GPU, set up on first use; None with no hardware device (a remote session, a VM without one) or with
 /// `MOGA_HWDEC=off` (or `none`, `0`), which decodes in software only, as on Linux.
 fn gpu() -> Option<&'static Gpu> {
-    static GPU: OnceLock<Option<Gpu>> = OnceLock::new();
     GPU.get_or_init(|| {
         let off = std::env::var("MOGA_HWDEC")
             .is_ok_and(|v| matches!(v.to_ascii_lowercase().as_str(), "off" | "none" | "0" | "no"));
@@ -197,6 +209,12 @@ static SHARING: AtomicBool = AtomicBool::new(false);
 pub fn decoder_luid() -> Option<i64> {
     let (low, high) = adapter_luid(&gpu()?.device)?;
     Some((i64::from(high) << 32) | i64::from(low))
+}
+
+/// The decoders' D3D11 device and its DXGI device manager: an export on the same GPU hands its frames to Media
+/// Foundation's encoder there (`crate::encode::d3d11`). None as [`gpu`] is.
+pub(crate) fn device() -> Option<(ID3D11Device, IMFDXGIDeviceManager)> {
+    gpu().map(|g| (g.device.clone(), g.manager.clone()))
 }
 
 /// A device's adapter's LUID, low part and high part.
@@ -301,7 +319,7 @@ impl Drop for Plane {
 }
 
 /// A texture of the decoders' device: `bind` as it is used, shared through an NT handle when `shared`.
-fn texture(
+pub(crate) fn texture(
     device: &ID3D11Device,
     (width, height): (u32, u32),
     format: DXGI_FORMAT,
@@ -572,10 +590,10 @@ impl Drop for Event {
     }
 }
 
-struct Held(ID3D11Multithread);
+pub(crate) struct Held(ID3D11Multithread);
 
 impl Held {
-    fn new(device: &ID3D11Device) -> Result<Self, Error> {
+    pub(crate) fn new(device: &ID3D11Device) -> Result<Self, Error> {
         let m = device.cast::<ID3D11Multithread>().map_err(mf)?;
         unsafe { m.Enter() };
         Ok(Self(m))
@@ -892,6 +910,7 @@ fn colour_of(t: &IMFMediaType) -> Source {
             primaries,
             transfer,
             peak: 0,
+            input: None,
         },
         t,
     )
@@ -1643,6 +1662,10 @@ impl Decoder for Clip {
         self.seat.as_ref().map(|_| "mediafoundation-hw")
     }
 
+    fn gives_up_on_jumps(&self) -> bool {
+        self.seat.is_none()
+    }
+
     fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
         self.stop.set(stop);
     }
@@ -1651,7 +1674,8 @@ impl Decoder for Clip {
         let index = index.min(self.timing.times.len() - 1);
         match self.read(index) {
             Ok(Some(p)) => return Ok(p),
-            Err(e) if self.seat.is_none() => return Err(e),
+            // given up, not failed: the clip keeps its place on the GPU
+            Err(e) if self.seat.is_none() || e.cancelled() => return Err(e),
             // the GPU did not take the clip, or failed on it: on in software, from this frame
             _ => self.leave_gpu()?,
         }
@@ -2013,6 +2037,34 @@ mod tests {
             on_gpu.then_some("mediafoundation-hw"),
             "still on the GPU after the seeks"
         );
+        drop((hw, sw));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A frame given up for a jump is no failure of the GPU's: the clip stays on it and shows the right frames after.
+    #[test]
+    fn a_clip_given_up_mid_decode_stays_on_the_gpu() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        if !decodes_h264(1280, 720) {
+            eprintln!("no H.264 decoder on this GPU: nothing to stay on");
+            return;
+        }
+        let (dir, path) = test_clip("given-up", "1280x720", "2");
+        let mut hw = open_video(&path, None, true, false).unwrap();
+        let mut sw = open_video(&path, None, false, false).unwrap();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        hw.cancel_with(stop.clone());
+        hw.frame(5).unwrap();
+        for i in [40, 6, 59, 10] {
+            stop.store(true, Ordering::Relaxed);
+            assert!(hw.frame(i).err().is_some_and(|e| e.cancelled()));
+            assert_eq!(hw.backend(), Some("mediafoundation-hw"), "given up at {i}");
+            stop.store(false, Ordering::Relaxed);
+            let (a, b) = (hw.frame(i).unwrap(), sw.frame(i).unwrap());
+            let db = psnr(&a.packed(), &b.packed());
+            assert!(db > 50.0, "frame {i}: {db:.1} dB");
+            assert_eq!(hw.backend(), Some("mediafoundation-hw"), "after {i}");
+        }
         drop((hw, sw));
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -4,23 +4,9 @@
 // so every change on screen is what the click really does; then it is the person's turn, and the guide watches for the
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
-import {
-  active,
-  chat,
-  composition,
-  draftQuotes,
-  draftRefs,
-  engines,
-  examples,
-  info,
-  openTab,
-  playhead,
-  selection,
-  tabs,
-  timeline,
-  type Selection,
-} from '../store';
+import { active, chat, composition, draftQuotes, draftRefs, engines, examples, info, playhead, selection, tabs, timeline, type Selection } from '../store';
 import { isShown, onRail, open, panels, restoreLayout, snapshotLayout, type LayoutSnapshot } from '../panels';
+import { openComposition } from './open-composition';
 import { settingsOpen } from './settings-open';
 import { showChat } from './hub-view';
 import { spots } from '../ui/spot';
@@ -103,7 +89,17 @@ export type Task = {
 
 /** A guide: the onboarding, or one panel's (its id is the panel's). `enter` sets up what the demos need (rows to show
  * that are never saved) and `leave` takes it away again, however the guide ends. */
-export type Guide = { id: string; title: string; tasks: Task[]; panel?: boolean; enter?: () => void; leave?: () => void };
+export type Guide = {
+  id: string;
+  title: string;
+  tasks: Task[];
+  panel?: boolean;
+  /** Written by an agent on the spot (agent-tour.ts): it starts on its first step with no card before it, opens no panel
+   * of its own (each step names its own) and is not the onboarding, so it does not count as having seen that. */
+  tour?: boolean;
+  enter?: () => void;
+  leave?: () => void;
+};
 const GUIDES = new Map<string, Guide>();
 /** Adds a guide (a panel's, from features/panel-guides.ts). */
 export const registerGuide = (g: Guide) => void GUIDES.set(g.id, g);
@@ -119,7 +115,7 @@ export const remember = () => {
 /** Puts the film the guide began on in the preview, in its tab, for a beat or a turn that needs it (`film`). */
 export const showFilm = () => {
   const f = kept().film;
-  if (f && composition() !== f) openTab({ kind: 'composition', name: f });
+  if (f && composition() !== f) openComposition(f);
 };
 /** Puts on screen what a beat or a turn needs (`Needs`), before each one, so it holds however the person came to it
  * (back, skip, the stepper, Settings opened by hand in their turn). */

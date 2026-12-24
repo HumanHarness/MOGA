@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- A bar grows past the right edge from frame 3, another past the bottom from frame 6. Nothing here hides what
+     overflows, so a browser window would show scrollbars (#2416). -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #0000ff;
+      }
+      div {
+        position: absolute;
+        background: #ffcc00;
+      }
+      #wide {
+        left: 0;
+        top: 40px;
+        height: 20px;
+      }
+      #tall {
+        left: 40px;
+        top: 0;
+        width: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wide"></div>
+    <div id="tall"></div>
+    <script>
+      window.seek = (t) => {
+        document.getElementById('wide').style.width = (t < 0.09 ? 200 : 400) + 'px';
+        document.getElementById('tall').style.height = (t < 0.19 ? 100 : 300) + 'px';
+      };
+    </script>
+  </body>
+</html>

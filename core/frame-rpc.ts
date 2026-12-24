@@ -2,8 +2,9 @@
 // cards cut from a still, and what a ref names opened in full. The inputs the operation registry and the Studio's Hono
 // client share for still, reference_frame, cut_still and lookup, and what each answers.
 import { timeFields } from './timeline-rpc.ts';
-import { renderFields } from './render-rpc.ts';
+import { renderFields, viewField } from './render-rpc.ts';
 import type { RefBrief } from './change-review.ts';
+import type { DeliveredView } from './project-colour.ts';
 
 /** A still kept as a cover: drawn again only once what the frame shows changes (ops/covers.ts). */
 export const COVER = { type: 'boolean', description: 'A cover: kept, and drawn again only once what the frame shows changes' } as const;
@@ -44,6 +45,7 @@ export const frameInputs = {
       t: { type: 'array', items: time, minItems: 1 },
       theme: renderFields.theme,
       lang: renderFields.lang,
+      view: viewField,
       cover: COVER,
       width: COVER_WIDTH,
     },
@@ -69,6 +71,7 @@ export const frameInputs = {
       scale: { type: 'number', exclusiveMinimum: 0, maximum: 1, default: 1, description: "The picture's size against the composition's: 0.5 is half as wide" },
       theme: renderFields.theme,
       lang: renderFields.lang,
+      view: viewField,
       out: {
         type: 'string',
         description: "Where to write it (its extension the format's: .png, .jpg or .webp). Default: out/frames/<composition>-f<frame>.<ext>",
@@ -128,7 +131,7 @@ export const frameInputs = {
       ref: {
         anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
         description:
-          'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, site:<name>, codebase:<name>',
+          'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, codebase:<name>',
       },
     },
   },
@@ -142,6 +145,8 @@ export type Still = {
   /** the characters it drew as boxes, which no face it was given has: add a font that has them */
   noGlyph?: string;
   unsupportedGlyphs?: string[];
+  /** files its `<Html>` pages name that the project does not have: it is drawn without them */
+  missing?: string[];
 };
 /** A box on a frame, in its own pixels. */
 export type Region = { x: number; y: number; w: number; h: number };
@@ -161,6 +166,10 @@ export type ExportedFrame = {
   alpha: boolean;
   noGlyph?: string;
   unsupportedGlyphs?: string[];
+  /** files its `<Html>` pages name that the project does not have: it is drawn without them */
+  missing?: string[];
+  /** the display and view it was written through */
+  view?: DeliveredView;
 };
 
 export type FrameResults = {

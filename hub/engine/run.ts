@@ -26,10 +26,10 @@ const MACHINE = new Set(
     // a frame drawn, or a file made in out/ for this computer
     'market_preview compare check_examples pack_folder layer_dependencies folder_bundle pack_layer pack_component pack_project_package pack_media ' +
     // this computer: its folders, its Studio, its cloud sync, its downloads; media bytes, which stay in the cloud here
-    'import_file import_package link_codebase add_site show_in_studio doctor link downloads cloud_sync cloud_sync_status cloud_projects cloud_delete ' +
+    'import_file import_package link_codebase show_in_studio doctor link downloads cloud_sync cloud_sync_status cloud_projects cloud_delete ' +
     'missing_media relink_media refetch_media relink_reference ' +
     // the Hub's own staff and a person's Hub account: the Hub's routes, not an operation on a project
-    'hub_hot_tags hub_items hub_info hub_request_public hub_creator hub_review hub_trust hub_users hub_plan ' +
+    'hub_hot_tags hub_items hub_info hub_request_public hub_creator hub_review hub_trust hub_users hub_plan hub_org_ending ' +
     // the project's version history: each call here starts from the room's files with none, so there is nothing to go back to
     'history undo redo revert restore snapshot'
   ).split(' '),
@@ -65,10 +65,10 @@ const CLOUD_ONLY = new Set(
     'accept_rule add_adjustment add_camera add_elements add_note add_null add_sound add_track apply_preset ' +
     'apply_take apply_tool_console apply_tool_gesture browse changes cloud_render cloud_render_delete ' +
     'cloud_render_link cloud_renders convert_project create_proxy delete_asset delete_composition delete_document ' +
-    'delete_elements delete_keyframes delete_lint_rule delete_reference delete_site delete_token delete_track ' +
+    'delete_elements delete_keyframes delete_lint_rule delete_reference delete_token delete_track ' +
     'diff ease_keyframes elements_at find_media folder freeze_frame get_asset get_example get_template ' +
     'group_elements hub_outdated hub_search link_value list_assets list_codebases list_compositions list_examples ' +
-    'list_features list_media list_motion list_notes list_packages list_presets list_references list_sites ' +
+    'list_features list_media list_motion list_notes list_packages list_presets list_references ' +
     'list_styles list_templates list_tokens make_folder mark_example mark_read missing_references move_elements ' +
     'move_keyframes move_media move_to_folder move_track nest_composition package_tags paste_elements paste_keyframes ' +
     'performance_keys place_nodes presence promote_example proxy_settings put_asset put_token read_item read_tsx ' +

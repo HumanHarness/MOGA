@@ -4,13 +4,15 @@ import { changedRules } from '../ops/tsx-rules.ts';
 // One server can work on any of the person's projects: it starts on the one it was given (--project, or the folder it
 // runs in), else the one opened last, and use_project (or open_project / new_project) moves it to another. So an
 // agent set up once, anywhere, can pick a project, make one, and import into it.
+import { noteCaches } from '../ops/cache-sweep.ts';
 import { keepSynced } from '../ops/cloud-sync.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { ANY_PROJECT, registry, OPS, renamedArgs } from '../ops/registry.ts';
+import { ANY_PROJECT, registry, OPS } from '../ops/registry.ts';
+import { renamedArgs } from '../ops/registry/renamed-args.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { findProject, REPO } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
@@ -23,7 +25,7 @@ import { compositionNow, pickLists } from '../agent/composition-index.ts';
 import { compositionNames } from '../ops/tsx-list.ts';
 import { compactEdit } from './compact.ts';
 import { unreadCount } from '../ops/inbox.ts';
-import { commitsAfter, exclusive, head, settleLocked } from '../ops/history.ts';
+import { brokenNow, checkpointLocked, commitsAfter, exclusive, head } from '../ops/history.ts';
 import type { Doc } from '../core/types.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
@@ -89,10 +91,13 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   let ctx = start;
   // this connection: its commits form one batch to review, named after the program that connected
   const session = 's' + Math.random().toString(36).slice(2, 10);
+  /** Versions that do not parse this connection was told of, by content. */
+  const toldBroken = new Set<string>();
   const use = async (dir: string) => {
     if (ctx && path.resolve(dir) === ctx.project.dir) return ctx;
     // a project an outside agent opens is converted to TSX; a chat's own tool server leaves that to moga serve
     const next: Context = { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) };
+    noteCaches(dir);
     await ctx?.renderer.close();
     ctx = next;
     return ctx;
@@ -195,6 +200,18 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     }
     return call(steps[0]!.name, steps[0]!.input, req.params._meta?.progressToken, extra, via);
   });
+  /** Who is connected here, as the history and the notes know it. */
+  const caller = () => {
+    const client = server.getClientVersion()?.name;
+    return { surface: 'mcp' as const, session, ...(client ? { client } : {}) };
+  };
+  /** The files whose version now does not parse, said once to each connection: the preview keeps the one before. */
+  const broken = (on: Context | null) => {
+    if (!on?.project?.dir) return {};
+    const files = [...brokenNow(on.project)].filter(([f, h]) => !toldBroken.has(`${on.project.dir}:${f}:${h}`));
+    for (const [f, h] of files) toldBroken.add(`${on.project.dir}:${f}:${h}`);
+    return files.length ? { broken: files.map(([f]) => f) } : {};
+  };
   /** One operation's answer as MCP sends it. via: called through run, so a wrong input answers with its schema. */
   const call = async (
     name: string,
@@ -257,11 +274,8 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       // an edit answers with what changed (compactEdit): the composition as it was before it
       const edits = !!OPS[name]?.mutates && !!ctx;
       const named = edits ? (((args as Record<string, unknown>)?.composition ?? (args as Record<string, unknown>)?.name) as string | undefined) : undefined;
-      // an outside agent edits a composition with its own file tools: what it changed since its last call is its own
-      // commit, in its session's batch for review, before this call runs, and the answer names it so a reply can cite
-      // it (a MOGA conversation's turn settles its files at its end instead)
-      const client = server.getClientVersion()?.name;
-      const settled = !by && ctx ? await settleLocked(ctx.project, { kind: 'agent', surface: 'mcp', session, ...(client ? { client } : {}) }) : null;
+      // versions are pinned from the history: what was written by nobody named is recorded first (issue #2043)
+      if (name === 'link' && (args as Record<string, unknown>)?.compare !== undefined && ctx) await checkpointLocked(ctx.project);
       // read under the project's lock, as the change's own reads are: another process (an assignment's MCP server) may
       // be half way through writing it
       const project = edits ? ctx?.project : undefined;
@@ -273,32 +287,25 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       const was = project ? (head(project)?.id ?? null) : undefined;
       const called: Context = {
         ...(ctx ?? ({} as Context)),
-        surface: 'mcp',
-        session,
+        ...caller(),
         signal: extra.signal,
         ...progressOf(token, extra),
-        ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
       };
       const raw = await registry.run(name, args || {}, called);
       const writes = project && was !== undefined ? commitsAfter(project, was).filter((c) => c.author.session === session) : [];
       const made = writes.map((c) => c.id);
-      const result = edits
-        ? compactEdit(raw, named, before, settled ? [settled.id, ...made] : made)
-        : settled && raw && typeof raw === 'object' && !Array.isArray(raw)
-          ? { ...raw, commit: settled.id }
-          : raw;
-      // a person reviewing while the agent edits: each edit, and the first call after it changed a file, says how many
-      // notes have news for it (ops/inbox.ts)
-      if ((edits || settled) && result && typeof result === 'object' && !Array.isArray(result)) {
-        const paths = [...writes, ...(settled ? [settled] : [])]
-          .flatMap((c) => c.changes.map((x) => x.path))
-          .filter((f) => f.endsWith('.tsx') || f === 'lint/rules.json');
+      const result = edits ? compactEdit(raw, named, before, made) : raw;
+      if (result && typeof result === 'object' && !Array.isArray(result)) {
+        const paths = writes.flatMap((c) => c.changes.map((x) => x.path)).filter((f) => f.endsWith('.tsx') || f === 'lint/rules.json');
         if (paths.length) {
           const notes = await changedRules(called.project.dir, paths).catch((e: Error) => 'Check failed after saving: ' + e.message);
           if (notes) (result as Record<string, unknown>).diagnostics = notes;
         }
-        const n = unreadCount(called);
+        // a person reviewing while the agent edits: each edit, and the lint an outside agent calls after writing a file
+        // itself, says how many notes have news for it (ops/inbox.ts)
+        const n = edits || (name === 'lint' && !by) ? unreadCount(called) : 0;
         if (n) (result as Record<string, unknown>).inbox = n;
+        Object.assign(result, broken(ctx));
       }
       if (SWITCHES.has(name)) await use((result as { dir: string }).dir);
       // compact: an agent reads every answer again on each later step of its turn
@@ -395,7 +402,7 @@ export const guide = (guides = guideNames()) => `How to work with MOGA, in few c
 - In TSX use blend="overlay" or blend="softLight" on a layer or Group. On a colour key, colorSpace:"oklab" or "lch" changes the segment into that key, including matching gradient stops. Omit it for premultiplied sRGB. If look reports unsupportedGlyphs for CBDT or OpenType-SVG, choose a COLR or outline font.
 - Unknown keyframe fields fail TSX lint. For a position tangent in pixels write path: { out: [40, 0] } or path: { in: [-40, 0] }. Top-level out and in control timing for a segment ending with ease: "bezier". See search { ref: "skill:elements" } for font and render diagnostics.
 - On TSX Text, use marks={[{text:"red",color:"#f00"},{text:"blue",color:"#00f"}]} for separate colours, or mark and markColor for one animated highlight. With path={ref("line")}, pathOffset="50px" stays 50 pixels along it as it changes, pathOffset={0.25} stays a quarter along it, and baselineShift={8} moves across it (down on a rightward line). Keep typed for typing.
-- For TSX cuts use camera_rig {composition, at, cuts: true} for the camera filming then (active), the gaps and effective [start,end) frames; add camera to inspect one Camera even while another films. For a moving Camera key position with [{at,value:[x,y,z]}] and write orient="path" with no target; to aim, write target={[x,y,z]} with no orient; with neither it turns by its own rotation. Inspect world.forward at turns.
+- For TSX cuts use camera_rig {composition, at, cuts: true} for the camera filming then (active), the gaps and effective [start,end) frames; add camera to inspect one Camera even while another films; focus there says what it follows and px, the distance in focus. move_camera {composition, camera, focus} follows a layer (null: back to its distance, kept whole meanwhile). To follow a moving layer never bake keys: move_camera {composition, camera, follow: {on, bounce, duration, offset}} (null stops, keeping its place); camera_rig answers follow.point and follow.eye. For a moving Camera key position with [{at,value:[x,y,z]}] and write orient="path" with no target; to aim, write target={[x,y,z]} with no orient; with neither it turns by its own rotation. Inspect world.forward at turns.
 - ${CAMERA_GUIDE} Use look to check the frames.
 - Follow a sibling Path with motionPath={ref("route")} and motionProgress keyed from 0 to 1 by arc length. Omit position, x, y and parent on the moving element. TSX spring damping is a ratio c/(2√(km)), stiffness is k/m (m=1, k=400, c=40 gives damping 1). See skill:elements.
 - For shared TSX controls, write a <Null id="rig" controls={{"turn":{"type":"number","default":8,"min":-60,"max":60}}} /> before the elements it drives, and drive an attribute with an expression: yaw={t => prop("rig","turn")}, or several inputs: prop("rig","turn") + prop("rig","bias"). element_params shows what drives what. Use link to cite the edited attribute.
@@ -409,8 +416,10 @@ export const guide = (guides = guideNames()) => `How to work with MOGA, in few c
 - Batch: look at everything you want to check at once, then fix everything it showed before you look again, in one edit of the file; run { calls: [{ name, input }, …] } runs several operations in order in one call. Edits to files that do not depend on each other go out together in one step (parallel calls).
 - Check cheaply: lint { composition, render: true } checks TSX compiler diagnostics and project rules, including configured frame bounds; look { composition, t: [1, 3.5, 7, …] } shows the moments you choose in one contact sheet; render { composition, from, to, quality: "draft", scale: 0.5 } renders only a stretch.
 - For shared work, run search { kind: "participant" } to check where others are working. Use history { composition } for recent edits, history { commit } for changed fields, search { kind: "feedback" } and trail { composition } for discussions. Presence does not lock work.
+- search { kind: "branch" } lists the person's project branches (base, head and changed paths). Pin two to four of them, or compositions you wrote, with link { compare: [{ composition, branch }, …] }: its answer names the versions it pinned. Making, editing and adopting a branch stay the person's.
 - A person may review while you work, leaving notes on the film. An edit whose answer says inbox: n has n notes with news for you: read them with inbox (it marks them read), answer each with note { id, text }, or note { id, text, resolve: true } once fixed, then go on. Before you finish, call inbox once more.
 - When the person should check something (a change you made, a composition), give them link { composition, diff: <the commit an edit answered> }: it opens that change before and after in MOGA, in the app on this computer (desktop) or in the browser (web, for a cloud project).
+- When the person asks what MOGA can do or how to do something in it, answer from studio_map { q } (each panel, what a person does there, the controls), briefly, and offer to show them: show_in_studio { tour } plays a guided tour you write in their open Studio (the desktop app, or the page \`moga serve\` serves): a few steps in their language, each pointing at one control from studio_map; press or type only to open what the next step needs, never to delete or send.
 - Know when to stop: build, one or two rounds of check and fix, then render. Fix what is wrong (overlaps, cut-off or unreadable words, a missing beat of the brief), not what could be a little nicer.
 - Render the final video once, and change nothing after it. A render that outlasts the call answers with its job: wait with jobs { job, wait: true } (each call waits up to 45 s), never render it again. Its answer says what the file holds (playable, codec, fps, length, sound); look { media: "out/<file>.mp4", t: [...] } shows frames of it, so it needs no ffprobe or ffmpeg.`;
 /** The guides an outside agent can read, by name. */
@@ -463,6 +472,7 @@ function startDir(projectDir?: string): string | null {
 export async function serveStdio(projectDir?: string, by?: Context['by'], lintAtEnd = false) {
   const dir = startDir(projectDir);
   const start: Context | null = dir ? { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) } : null;
+  if (dir) noteCaches(dir);
   const { server, current } = createMcpServer(start, { by, lintAtEnd });
   await server.connect(new StdioServerTransport());
   // an outside agent's MOGA keeps its project synced (auto sync); a chat's own tool server leaves that to moga serve

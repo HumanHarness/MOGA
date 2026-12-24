@@ -1,6 +1,6 @@
 // The desktop's page server (docs/decisions/gpu-engine.md, "Html pages in the Studio"): the `<Html>` pages the
 // engine's Wasm build cannot draw itself, drawn by `moga-gpu --pages` (CEF, off screen) in a process of its own, one
-// per project, started the first time a preview asks and kept while the project is served. The engine says which
+// per project, started the first time a preview asks and released after the last request goes quiet. The engine says which
 // pages a frame wanted (`pages` in a draw's answer, engine/src/outside/handed.rs); the preview posts them to
 // /api/pages and hands the frames back to the engine (`outside`). Nothing here knows how a page is drawn.
 //   POST /api/pages  { pages: [Wanted…], budget: ms } → the page server's answer: [u32 LE n][n bytes JSON][u32 LE m][m bytes RGBA]
@@ -33,6 +33,11 @@ export type PageServer = { ask(body: unknown): Promise<Buffer>; close(): Promise
  * Killed, it took 3–14 s to end on Windows and CEF's processes with it (#1550); told, it ends them at once. */
 const STOPPING_MS = 2000;
 
+/** How long a page process has to answer one ask, its start and a page's first load included. An ask names the few
+ * milliseconds it may draw for, so one that takes this long is stuck: it is ended, the ask fails, and the next ask
+ * starts another. Asks go one at a time, so every page of the project would wait behind it. */
+export const ANSWER_MS = 60_000;
+
 /** Windows' exit for a process whose DLL the loader did not find (STATUS_DLL_NOT_FOUND, 0xC0000135), as Node reports
  * it either way round. The process writes nothing: the only DLL a page server can miss is CEF's. */
 const DLL_NOT_FOUND = [0xc0000135, 0xc0000135 - 2 ** 32];
@@ -46,10 +51,11 @@ export function stoppedWhy(code: number | null, stderr: string, platform: string
 }
 
 /** Starts `command` as a page server (`moga-gpu --pages <dir>`, or a stand-in in tests). */
-export function pageServer(command: string, args: string[], cwd: string, env?: () => Record<string, string>): PageServer {
+export function pageServer(command: string, args: string[], cwd: string, env?: () => Record<string, string>, answerMs = ANSWER_MS): PageServer {
   let child: ChildProcessWithoutNullStreams | null = null;
   let waiting: { resolve(b: Buffer): void; reject(e: Error): void } | null = null;
   let queue: Promise<unknown> = Promise.resolve();
+  let closed = false;
   let stderr = '';
   const fail = (e: Error) => {
     const w = waiting;
@@ -58,7 +64,12 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
     w?.reject(e);
   };
   const start = () => {
-    const c = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: env ? { ...process.env, ...env() } : process.env });
+    const c = spawn(command, args, {
+      cwd,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: env ? { ...process.env, ...env() } : process.env,
+      windowsHide: true,
+    });
     // an answer is two parts, its JSON and its bytes, handed on framed as they came
     let json: Buffer | null = null;
     c.stdout.on(
@@ -70,6 +81,7 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
         }
         const whole = Buffer.concat([lengthOf(json), json, lengthOf(part), part]);
         json = null;
+        if (child !== c) return; // one given up as stuck, answering after all: the ask out now is another's
         const w = waiting;
         waiting = null;
         w?.resolve(whole);
@@ -88,17 +100,30 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
       const run = queue.then(
         () =>
           new Promise<Buffer>((resolve, reject) => {
+            if (closed) return reject(new Error('page server closed'));
             child ??= start();
-            waiting = { resolve, reject };
-            child.stdin.write(frame(body));
+            const c = child;
+            const stuck = setTimeout(() => {
+              fail(new Error(`the page server did not answer in ${answerMs / 1000} s`));
+              c.kill();
+            }, answerMs);
+            const done =
+              <T>(tell: (v: T) => void) =>
+              (v: T) => {
+                clearTimeout(stuck);
+                tell(v);
+              };
+            waiting = { resolve: done(resolve), reject: done(reject) };
+            c.stdin.write(frame(body));
           }),
       );
       queue = run.catch(() => {});
       return run;
     },
     close() {
+      closed = true;
       const c = child;
-      child = null;
+      fail(new Error('page server closed'));
       if (!c || c.exitCode !== null || c.signalCode !== null) return Promise.resolve();
       return new Promise<void>((done) => {
         const killing = setTimeout(() => c.kill(), STOPPING_MS);
@@ -109,6 +134,46 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
         // told to stop: moga-gpu ends CEF's processes, then itself (engine/src/bin/moga-gpu.rs `pages`)
         c.stdin.end();
       });
+    },
+  };
+}
+
+// As for a project's still engine (ops/engine-session.ts), keep it warm through a burst of edits.
+export const PAGE_IDLE_MS = 30_000;
+
+/** Keep one relay while anyone is drawing. A retiring relay owns its own pipes and cannot
+ * answer a later request. Project shutdown also waits for any relay already retiring. */
+export function releaseIdlePages(start: () => PageServer): PageServer {
+  let current: PageServer | undefined;
+  let idle: NodeJS.Timeout | undefined;
+  let users = 0;
+  let closed = false;
+  const retiring = new Set<Promise<void>>();
+  function retire() {
+    if (!current) return;
+    const done = current.close();
+    current = undefined;
+    retiring.add(done);
+    void done.then(() => retiring.delete(done));
+  }
+  return {
+    async ask(body) {
+      if (closed) throw new Error('page server closed');
+      clearTimeout(idle);
+      const server = (current ??= start());
+      users++;
+      try {
+        return await server.ask(body);
+      } finally {
+        users--;
+        if (!closed && !users) idle = setTimeout(retire, PAGE_IDLE_MS).unref();
+      }
+    },
+    async close() {
+      closed = true;
+      clearTimeout(idle);
+      retire();
+      await Promise.all(retiring);
     },
   };
 }
@@ -130,7 +195,10 @@ export function pagesFor(dir: string): PageServer | undefined {
       const found = cefFound();
       return found ? cefEnv(found) : {};
     };
-    servers.set(key, pageServer(pagesBinary(), ['--pages', key, ...pageCacheArgs(key)], key, env));
+    servers.set(
+      key,
+      releaseIdlePages(() => pageServer(pagesBinary(), ['--pages', key, ...pageCacheArgs(key)], key, env)),
+    );
   }
   return servers.get(key);
 }

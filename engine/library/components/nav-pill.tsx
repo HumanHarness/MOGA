@@ -3,10 +3,13 @@
 // slow one. `steps` says when it moves: each item is "at,to" (seconds, the tab it moves to), in time order, as the
 // converter writes the stage's { at, to } steps. The bar is 260 px a tab and 144 high, scaled to fit its box (`boxW` ×
 // `boxH`) and centred in it; it springs in `delay` in.
+// prettier-ignore
+export const meta = {"preview":{"duration":4}};
 export const params = {
   tabs: {
     type: 'list',
     default: ['Home', 'Library', 'Render', 'Share'],
+    translate: true,
     group: 'Text',
   },
   steps: { type: 'list', default: ['1.2,2', '2.2,1', '3,3'], group: 'Timing' },

@@ -1,27 +1,28 @@
 // A TSX composition (compositions/<name>.tsx) as the read operations see it, from the engine's own compiler
 // (engine/format, feature `compile`) run as Wasm in Node: its format, each element by id with its kind and time, the
 // compiler's findings, and at any time each element drawn and where. Nothing is painted, so no GPU or font is needed;
-// a text's size is the compiler's estimate. The module (2.6 MB) is loaded on the first call, so what only reads, prints
-// and syncs (ops/format-load.ts) never carries it: the web version fetches it as its own chunk then, and the Hub's
-// Worker leaves it out (hub/engine/build.ts swaps in hub/engine/tsx-compile.ts).
+// a text's size is the compiler's estimate. The module (2.6 MB) is loaded on the first call (ops/format-full.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath } from '../core/tsx-tree.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { coded, isErrorCode } from '../core/error-code.ts';
-
-type Full = typeof import('../engine/format/dist/full/moga_format.js');
-let full: Promise<Full> | undefined;
-/** The module, loaded once (ops/colour-config.ts reads colour configurations with it too). */
-export const load = () =>
-  (full ??= Promise.all([import('../engine/format/dist/full/moga_format.js'), import('../engine/format/dist/full/moga_format_bytes.js')]).then(([m, bytes]) => {
-    m.initSync({ module: Uint8Array.from(atob(bytes.default), (ch) => ch.charCodeAt(0)) });
-    return m;
-  }));
+import { load, type Full } from './format-full.ts';
+import type { SoundEffectKind } from '../core/sound-effect.ts';
 
 /** One element of a compiled composition. start and duration are seconds, as written (absent when an expression). */
 /** composition: the file of the composition it places (`<Intro id="intro" />`). */
-export type TsxElement = { id: string; kind: string; start?: number; duration?: number; children?: TsxElement[]; composition?: string };
+/** effectPass, effectPicture: what an effect draws of its own, written nowhere: its extra copy, the group its picture is in. */
+export type TsxElement = {
+  id: string;
+  kind: string;
+  effectPass?: boolean;
+  effectPicture?: boolean;
+  start?: number;
+  duration?: number;
+  children?: TsxElement[];
+  composition?: string;
+};
 
 /** A compiler finding: where it is (1-based lines and columns) and, when it is about one, the element and param. */
 export type TsxDiagnostic = {
@@ -44,12 +45,19 @@ export type TsxSummary = {
   /** null when the file does not compile (diagnostics say why) */
   composition: { id: string; width: number; height: number; fps: number; duration: number; elements: TsxElement[] } | null;
   diagnostics: TsxDiagnostic[];
+  words?: TsxWords[];
 };
+
+/** Words a person reads as the source writes them (engine/format `Words`): a <Text>'s, or a parameter's that says
+ * `translate: true`. path: `title/text`, `badge/label`, `params/label`; file: none for the composition's own;
+ * missing: the language asked has no translation of them. */
+export type TsxWords = { source: string; path: string; file?: string; missing?: boolean };
 
 /** An element drawn on a frame (core/preview-boxes.ts PreviewBox): its own box, the matrix to frame pixels, and the
  * box's corners in frame pixels (top left, top right, bottom right, bottom left). */
 export type TsxBox = {
   id: string;
+  within: string[];
   w: number;
   h: number;
   anchorX: number;
@@ -61,19 +69,22 @@ export type TsxBox = {
   visible: boolean;
 };
 
-function files(dir: string, rel: string) {
-  const file = path.resolve(dir, rel);
+function files(dir: string, at: string, lang?: string) {
+  const file = path.resolve(dir, at);
+  // a path this computer wrote (path.join, path.relative) has its own separators: backslashes on Windows
+  const rel = at.split(path.sep).join('/');
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
-  return sourceFiles(file);
+  return sourceFiles(file, undefined, lang);
 }
 
-/** The composition at `rel` compiled with the files it imports. Pass proposed source to check an edit before writing it. */
-export async function compileTsx(dir: string, rel: string, proposed?: string): Promise<TsxSummary> {
+/** The composition at `rel` compiled with the files it imports. Pass proposed source to check an edit before writing it,
+ * lang to compile it in another language (`locales/<lang>.json`). */
+export async function compileTsx(dir: string, rel: string, proposed?: string, lang?: string): Promise<TsxSummary> {
   const m = await load();
-  const got = files(dir, rel);
+  const got = files(dir, rel, lang);
   if (proposed !== undefined) got.files[got.entry] = proposed;
-  return JSON.parse(m.compile(got.entry, JSON.stringify(got.files))) as TsxSummary;
+  return JSON.parse(m.compile(got.entry, JSON.stringify(got.files), lang)) as TsxSummary;
 }
 
 /** Compile a pinned project version without consulting any files in the working project. */
@@ -84,10 +95,10 @@ export async function compileTsxSources(entry: string, sources: Record<string, s
 
 /** At each time (seconds), every element drawn then and where, in drawing order; the diagnostics instead when the
  * composition does not compile. */
-export async function tsxBoxesAt(dir: string, rel: string, times: number[]): Promise<{ frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] }> {
+export async function tsxBoxesAt(dir: string, rel: string, times: number[], lang?: string): Promise<{ frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] }> {
   const m = await load();
-  const got = files(dir, rel);
-  return JSON.parse(m.at(got.entry, JSON.stringify(got.files), JSON.stringify(times))) as { frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] };
+  const got = files(dir, rel, lang);
+  return JSON.parse(m.at(got.entry, JSON.stringify(got.files), JSON.stringify(times), lang)) as { frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] };
 }
 
 /** An attribute as the compiler read it: its kind (number, text, switch, keys, expression, colour keys…), its value at
@@ -156,6 +167,13 @@ export async function tsxCameras(dir: string, rel: string, frame = 0): Promise<i
   const m = await load();
   const got = files(dir, rel);
   return JSON.parse(m.cameras(got.entry, JSON.stringify(got.files), frame));
+}
+
+/** The effects a sound may hold (engine/format/src/sound_effects.rs `KINDS`): each tag with its values' names,
+ * ranges, units and defaults, as a Web Audio Modules parameter descriptor writes them. */
+export type { SoundEffectKind };
+export async function soundEffectKinds(): Promise<SoundEffectKind[]> {
+  return JSON.parse((await load()).sound_effects()) as SoundEffectKind[];
 }
 
 export async function nodeAttributes(tag: string) {

@@ -408,6 +408,18 @@ test('a compose conversation lists the TSX components it can place, with the lin
   assert.match(s, /Change it with edit: every change in one call/);
 });
 
+test('an edit conversation reads what footage says before it cuts, and marks what is transcribed; compose has no such tools', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-modes-'));
+  const edit = modeSystem('edit', 'p', { dir, media: () => '- media/talk.mp4 (video 20 s, transcribed)' });
+  assert.match(edit, /transcribe each such file/);
+  assert.match(edit, /run add_captions after the cut is settled/);
+  assert.doesNotMatch(modeSystem('compose', 'p', { dir, media: () => '' }), /add_captions/);
+  const speech = ['transcribe', 'transcript', 'add_captions', 'camera_rig'];
+  const of = (mode: 'edit' | 'compose') => speech.map((name) => toolset(all, '', undefined, mode).has(name));
+  assert.deepEqual(of('edit'), [true, true, true, true]);
+  assert.deepEqual(of('compose'), [false, false, false, true]);
+});
+
 test('a params object is read as the literal it is; an expression in it is not read', async () => {
   const { literalOf } = await import('../ops/tsx-components.ts');
   assert.deepEqual(literalOf('{ a: \'x\', "b": -0.05, c: [1, "two"], d: { e: true }, }'), { a: 'x', b: -0.05, c: [1, 'two'], d: { e: true } });
@@ -491,4 +503,44 @@ test('local toolsets discover only available camera calculations and keep their 
     assert.ok(!s.has('add_camera') && !s.has('undo') && !s.has('bash'));
     assert.deepEqual(names(s), before);
   }
+});
+
+test('the API loop keeps a comparison link’s pinned versions with the call, and nothing of other answers', async (t) => {
+  const pinned = [
+    { composition: 'a', version: 'c1' },
+    { composition: 'b', version: 'c1' },
+  ];
+  const requests: [string, unknown][] = [
+    ['run', { name: 'link', input: { compare: [{ composition: 'a' }, { composition: 'b' }] } }],
+    ['look', { composition: 'a' }],
+  ];
+  let k = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    const req = requests[k];
+    const message = req
+      ? { role: 'assistant', content: null, tool_calls: [{ id: 'c' + k, type: 'function', function: { name: req[0], arguments: JSON.stringify(req[1]) } }] }
+      : { role: 'assistant', content: 'done' };
+    k++;
+    return Response.json({ choices: [{ message }] });
+  });
+  const r = await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    {
+      list: async () => all.filter((x) => AGENT_OPS.has(x.name)),
+      call: async (name) => ({
+        ok: true,
+        text: JSON.stringify(name === 'link' ? { desktop: 'moga://x', compare: pinned, commit: 'c1' } : { file: 'out/a.png' }),
+      }),
+      close() {},
+    },
+    { system: 's', prompt: 'p', conversation: 'keeps-pins', projectDir: '', repo: '' },
+    () => {},
+  );
+  assert.deepEqual(
+    r.tools.map((c) => [c.name, c.result]),
+    [
+      ['link', { compare: pinned }],
+      ['look', undefined],
+    ],
+  );
 });

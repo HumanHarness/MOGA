@@ -26,13 +26,16 @@ import { BetaPage, beta, betaBuild } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
 import { rpc, server, DEFAULT_SERVER, WEB } from '../api';
+import { ensureEngine } from './engine';
 import { defaultEngine, engineLabel, engines, info, lang, loadProject, saveSettings, scheme, sendKey, replySteps } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { section, settingsOpen, type Section } from './settings-open';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
-import { ACTIONS, custom, keyLabel, keysOf, setKeys, shown, type Action } from '../shortcuts';
+import { actionsOf, choosePreset, custom, presetNow, keyLabel, keysAt, PRESETS, resetScope, setKeys, shown, takenFrom, type Action } from '../shortcuts';
+import { CHOICES, SCOPES, slot, type Scope } from '../key-presets';
 import { UpdateRow } from './update';
+import { HalvesSwitch } from './timeline-halves';
 import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
@@ -51,13 +54,16 @@ import { BillingPage } from './billing-page';
 import { indexed, loadIndexed } from './home-nav';
 import { errorWords } from './error-words';
 
-/** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
-function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
+/** One shortcut in one scope: what it does and its keys; pressing the keys lets the person type others. */
+function KeyRow(props: { scope: Scope; a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
   const typed = signal('');
   const problem = signal<string | null>(null);
-  const mine = () => custom()[props.a.id] !== undefined;
+  const id = () => (props.scope === 'all' ? props.a.id : `${props.scope}-${props.a.id}`);
+  const mine = () => custom()[slot(props.scope, props.a.id)] !== undefined;
+  const keys = () => keysAt(props.scope, props.a.id);
+  const label = () => shown(keys()) ?? (keys() || tr('settings.key_none'));
   return (
-    <View class="gap-(--space-1)" testID={`key-${props.a.id}`}>
+    <View class="gap-(--space-1)" testID={`key-${id()}`}>
       <View class="h-10 flex-row items-center gap-(--space-3)">
         <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{props.a.label}</Text>
         {props.editing ? (
@@ -69,14 +75,14 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
                 problem.set(null);
               }}
               onSubmit={() => {
-                const why = setKeys(props.a.id, typed());
+                const why = setKeys(props.scope, props.a.id, typed());
                 problem.set(why);
                 if (!why) props.onEdit(false);
               }}
               autoFocus
               label={tr('settings.key_of', { action: props.a.label })}
-              placeholder={keysOf(props.a)}
-              testID={`key-input-${props.a.id}`}
+              placeholder={keys()}
+              testID={`key-input-${id()}`}
             />
           </View>
         ) : (
@@ -85,26 +91,83 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
               typed.set('');
               props.onEdit(true);
             }}
-            accessibilityLabel={tr('settings.key_change', {
-              action: props.a.label,
-              keys: shown(keysOf(props.a)) ?? keysOf(props.a),
-            })}
+            accessibilityLabel={tr('settings.key_change', { action: props.a.label, keys: label() })}
             class="h-8 min-w-12 items-center justify-center rounded-(--radius-sm) bg-muted px-(--space-3) hover:bg-accent"
-            testID={`key-edit-${props.a.id}`}
+            testID={`key-edit-${id()}`}
           >
-            <Text class="tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
-              {shown(keysOf(props.a)) ?? keysOf(props.a)}
+            <Text
+              class={`tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) font-medium ${keys() ? 'text-foreground' : 'text-muted-foreground'}`}
+            >
+              {label()}
             </Text>
           </Press>
         )}
         {mine() ? (
-          <IconButton icon="undo-2" label={tr('settings.key_reset', { action: props.a.label })} size="sm" onPress={() => setKeys(props.a.id, '')} />
+          <IconButton
+            icon="undo-2"
+            label={tr('settings.key_reset', { action: props.a.label })}
+            size="sm"
+            onPress={() => setKeys(props.scope, props.a.id, '')}
+            testID={`key-reset-${id()}`}
+          />
         ) : (
           <View class="w-8" />
         )}
       </View>
       {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
+      {props.scope === 'all' && takenFrom(props.a.id) ? (
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID={`key-taken-${id()}`}>
+          {tr('settings.key_taken_in', { scope: tr(`settings.keys.${takenFrom(props.a.id)!.scope}`), action: takenFrom(props.a.id)!.action.label })}
+        </Text>
+      ) : null}
     </View>
+  );
+}
+
+/** Settings › 快捷键: a search, then a section per scope (everywhere, track compositions, layer compositions, the graph
+ * view), each with its preset when it has a choice, its reset to that preset, and its actions with their keys. */
+function KeysPage() {
+  const editing = signal<string | null>(null);
+  const query = signal('');
+  const matches = (scope: Scope, a: Action) => {
+    const q = query().trim().toLowerCase();
+    if (!q) return true;
+    const k = keysAt(scope, a.id);
+    return a.label.toLowerCase().includes(q) || k.includes(q) || (shown(k) ?? '').toLowerCase().includes(q);
+  };
+  return (
+    <>
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('settings.keys_body')}</Text>
+      <TextField value={query()} onChange={query.set} label={tr('settings.keys_search')} placeholder={tr('settings.keys_search')} testID="keys-search" />
+      {SCOPES.map((scope) => {
+        const shownHere = () => actionsOf(scope).filter((a) => matches(scope, a));
+        const own = () => Object.keys(custom()).some((k) => k.startsWith(`${scope}:`));
+        return shownHere().length ? (
+          <Row title={tr(`settings.keys.${scope}`)} body={tr(`settings.keys.${scope}_body`)}>
+            {CHOICES[scope] ? (
+              <View class="flex-row flex-wrap items-center gap-(--space-3)">
+                <Segmented
+                  value={presetNow(scope)}
+                  onChange={(v) => choosePreset(scope, v)}
+                  items={CHOICES[scope]!.map((p) => ({ value: p, label: PRESETS[p]!.name }))}
+                  testID={`keys-preset-${scope}`}
+                />
+                {own() ? (
+                  <Button label={tr('settings.keys_reset_preset')} variant="text" size="sm" onPress={() => resetScope(scope)} testID={`keys-reset-${scope}`} />
+                ) : null}
+              </View>
+            ) : null}
+            {/* a track composition's clip pressed in its upper or lower half (timeline-halves.tsx) */}
+            {scope === 'tracks' ? <HalvesSwitch /> : null}
+            <View class="gap-(--space-1)">
+              {shownHere().map((a) => (
+                <KeyRow scope={scope} a={a} editing={editing() === slot(scope, a.id)} onEdit={(on) => editing.set(on ? slot(scope, a.id) : null)} />
+              ))}
+            </View>
+          </Row>
+        ) : null;
+      })}
+    </>
   );
 }
 
@@ -348,7 +411,6 @@ const VARIANTS: { value: string; label: string }[] = (['tonal-spot', 'vibrant', 
 }));
 export function Page(props: { id: Section }) {
   const address = signal(server());
-  const editingKey = signal<string | null>(null);
   switch (props.id) {
     case 'appearance':
       return (
@@ -566,15 +628,7 @@ export function Page(props: { id: Section }) {
         </>
       );
     case 'keys':
-      return (
-        <Row title={tr('settings.section.keys')} body={tr('settings.keys_body')}>
-          <View class="gap-(--space-1)">
-            {ACTIONS.map((a) => (
-              <KeyRow a={a} editing={editingKey() === a.id} onEdit={(on) => editingKey.set(on ? a.id : null)} />
-            ))}
-          </View>
-        </Row>
-      );
+      return <KeysPage />;
     case 'projects':
       return (
         <>
@@ -592,9 +646,15 @@ export function Page(props: { id: Section }) {
               value={address()}
               onChange={address.set}
               onSubmit={() => {
-                server.set(address().trim() || DEFAULT_SERVER);
-                void Storage.setItem('moga.server', server());
-                void loadProject();
+                const typed = address().trim();
+                if (typed) {
+                  server.set(typed);
+                  void Storage.setItem('moga.server', typed);
+                  void loadProject();
+                } else
+                  void Storage.removeItem('moga.server')
+                    .then(ensureEngine)
+                    .then(() => loadProject());
               }}
               label={tr('settings.server_address')}
               placeholder={DEFAULT_SERVER}

@@ -1,0 +1,257 @@
+// The stills drawn along video clips on the timeline (docs/decisions/timeline.md#stills, #2164). The Studio asks for
+// times of a file on its ladder (core/clip-stills.ts); this makes each one once and keeps it.
+// - Fast frames first. A key frame is decoded alone: the decoder skips every frame that is not one (skip_frame nokey)
+//   and its loop filter, and the demuxer seeks straight to it. Where key frames lie too far apart for a slot (a
+//   long-GOP camera file), the slot's grid point is decoded exactly later, as the Studio asks for it after the key frames.
+// - From the H.264 proxy where one is made (ops/proxy.ts anyProxy): a 720p H.264 file with a key frame every half
+//   second, decoded exactly at the asked time in 40-55 ms, against 170-360 ms for a key frame of a 4K source (Mac mini,
+//   M2 Pro, #2164). Its colour is read through the same look as the source's.
+// - Otherwise an HEVC source's key frame is decoded in hardware, its frame back in memory and scaled on the CPU:
+//   VideoToolbox on macOS (half the time, about 60 % less CPU with the system's decoder service counted), Direct3D 11
+//   on Windows (a third less time; BEAR-PC, i5-12600KF, RTX 3090). Other codecs stay in software, where opening a
+//   hardware decoder per still costs as much as or more than the frame (H.264 the same or 50 % slower, ProRes slower or
+//   not decoded in hardware at all), and VideoToolbox's own scaler is slower than scaling the decoded frame on the CPU.
+// - Decoded small: scaled to the lane's height in the decoder's process and handed back as raw pixels, so no full-size
+//   picture is written or read.
+// - Kept on disk as small WebPs in out/strips/ within its share of the cache disk (ops/disk-budget.ts stripBudget),
+//   named by the file's fingerprint (its size and first and last megabyte, ops/media-ids.ts), its colour
+//   interpretation, the height and the time: nothing is ever stale, and the same still serves every clip of the file at
+//   any in-point, every composition and every window.
+// - Taken from the account as `later` work (docs/decisions/resources.md#classes): each batch holds one place in the
+//   heavy-job queue (ops/proxy-jobs.ts holdPlace), which runs it only with no other heavy work running and not while
+//   playback is late, with its memory borrowed as `later` and given back (the batch stops) when something more pressing
+//   needs it. Its decoder runs below the drawing thread (`background`).
+import fs from 'node:fs';
+import path from 'node:path';
+import { type Asked, type FileLadder } from '../core/clip-stills.ts';
+import { log } from '../core/log.ts';
+import { cacheFolder } from './cache-store.ts';
+import { noteHeld, stripBudget, within } from './disk-budget.ts';
+import { withFfmpegBudget, ffmpeg, runFfmpegBytes } from './ffmpeg.ts';
+import { lookOf, type Look } from './input-look.ts';
+import { colourAt, fingerprint } from './media-ids.ts';
+import { logLook, probeMedia } from './media-read.ts';
+import { holdPlace } from './proxy-jobs.ts';
+import { anyProxy } from './proxy.ts';
+import { keyFramesAsync, referenceFile } from './references.ts';
+import { readPng } from './png-work.ts';
+import { encodeWebp } from './webp.ts';
+
+/** A still's quality: at 72 px high its detail is gone long before libwebp's artefacts show. */
+const QUALITY = 70;
+/** How much memory one batch holds while it decodes: one decoder of a 4K long-GOP file at a time, with its reference
+ * frames and the scaler (sched: later via memory, borrowed through holdPlace). */
+// sched: later via jobs
+const STILL_GIB = 0.25;
+/** The most stills one batch makes before it gives its place back, so asked work behind it waits little. */
+export const BATCH = 12;
+
+/** A file's ladder of times and its picture's size, as the Studio lays its clips' slots out. */
+export type ClipStrip = { ladder: FileLadder; width: number; height: number };
+/** A still made: the time it shows and its file. */
+export type MadeStill = { t: number; file: string };
+
+/** Draws a frame of a file in the tab (web/src/render.ts mediaStill), where no ffmpeg runs. */
+export type TabStill = (file: string, out: string, o?: { look?: Look; t?: number }) => Promise<string>;
+
+const strips = new Map<string, Promise<ClipStrip>>();
+/** A file's ladder: its key frames from the container's index (no frame decoded), kept for the process. Where they
+ * cannot be read (the web, which runs no ffprobe), a grid alone. */
+export function clipStrip(dir: string, src: string): Promise<ClipStrip> {
+  const f = referenceFile(dir, src);
+  const st = fs.statSync(f);
+  const key = JSON.stringify([f, st.size, st.mtimeMs]);
+  let p = strips.get(key);
+  if (!p) {
+    p = keyFramesAsync(dir, src).catch(() => {
+      const v = probeMedia(f);
+      if (!v.video || !v.duration) throw new Error(`${src} has no video frames`);
+      return {
+        ladder: { duration: v.duration, keys: [], ...(v.video.fps ? { lastFrame: Math.max(0, v.duration - 1 / v.video.fps) } : {}) },
+        width: v.video.width,
+        height: v.video.height,
+      };
+    });
+    p.catch(() => strips.delete(key));
+    strips.set(key, p);
+  }
+  return p;
+}
+
+const prints = new Map<string, string>();
+/** What a file's stills are named by: its fingerprint, the look it is drawn through, and the height. */
+async function nameOf(dir: string, src: string, f: string, height: number): Promise<{ name: string; look: Look | undefined }> {
+  const st = fs.statSync(f);
+  const at = JSON.stringify([f, st.size, st.mtimeMs]);
+  let hash = prints.get(at);
+  if (!hash) prints.set(at, (hash = fingerprint(f).hash));
+  const look = await lookOf(dir, colourAt(dir, src));
+  return { name: `${hash}-${look ? look.key.replace(/[^A-Za-z0-9_.-]/g, '_') : 'tagged'}-h${height}`, look };
+}
+
+/** The folder a project's timeline stills are kept in. */
+export const stripsDir = (outDir: string) => path.join(outDir, 'strips');
+const storeOf = (outDir: string, projectDir: string) =>
+  cacheFolder(
+    stripsDir(outDir),
+    () => within(outDir, 'strips', stripBudget(projectDir)),
+    '.webp',
+    (bytes) => noteHeld(outDir, 'strips', bytes),
+  );
+
+/** Stills on their way, by file: a second ask for one waits on the first. */
+const making = new Map<string, Promise<void>>();
+
+/** RGB rows (3 bytes a pixel) as RGBA. */
+function rgba(rgb: Uint8Array, n: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(n * 4);
+  for (let i = 0, j = 0; i < n; i++, j += 3) {
+    out[i * 4] = rgb[j]!;
+    out[i * 4 + 1] = rgb[j + 1]!;
+    out[i * 4 + 2] = rgb[j + 2]!;
+    out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+
+/** Where a still is decoded from: the file, whether its time is decoded exactly (a proxy, whose key frames are not
+ * the source's), and whether the platform's hardware decoder reads it. */
+export type StillSource = { file: string; exact?: boolean; hw?: string };
+
+/** The hardware decoder an HEVC file's still is read by, where it measured faster than software (#2164): VideoToolbox
+ * on macOS, Direct3D 11 on Windows (any GPU's; NVIDIA's CUDA is faster still but only there). None on Linux, not yet
+ * measured. */
+const HEVC_HW: Partial<Record<NodeJS.Platform, string>> = { darwin: 'videotoolbox', win32: 'd3d11va' };
+
+/** Where `src`'s stills come from: its proxy, else the file itself, through the hardware decoder when it is HEVC. */
+export function stillSource(dir: string, src: string, f: string): StillSource {
+  const proxy = anyProxy(dir, src);
+  if (proxy && fs.existsSync(proxy)) return { file: proxy, exact: true };
+  const hw = HEVC_HW[process.platform];
+  return hw && probeMedia(f).video?.codec === 'hevc' ? { file: f, hw } : { file: f };
+}
+
+/** The ffmpeg arguments that decode one still of `s` at `a`, `w`×`h`, as raw RGB. */
+export function stillArgs(s: StillSource | string, a: Asked, w: number, h: number, look: Look | undefined): string[] {
+  const { file: f, exact, hw } = typeof s === 'string' ? { file: s } : s;
+  const scale = `scale=${w}:${h}:flags=fast_bilinear`;
+  return [
+    '-v',
+    'error',
+    // one decoding thread: a still is one frame, and many stills run one after another
+    '-threads',
+    '1',
+    '-skip_loop_filter',
+    'all',
+    // decoded in hardware, handed back in memory; a decoder that cannot open falls back to software
+    ...(hw ? ['-hwaccel', hw] : []),
+    ...(a.key && !exact
+      ? // the key frame at or before t (named by its own time), nothing else decoded
+        ['-skip_frame', 'nokey', '-noaccurate_seek', '-ss', String(a.t + 5e-4)]
+      : ['-ss', String(a.t)]),
+    '-i',
+    f,
+    '-frames:v',
+    '1',
+    '-an',
+    '-vf',
+    look ? logLook(f, look, scale) : `${scale},format=rgb24`,
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgb24',
+    'pipe:1',
+  ];
+}
+
+/**
+ * The stills of `src` at the asked times, `height` px high: those kept as they are, the rest made (at most BATCH,
+ * in the order asked) once the account gives this work a place. Answers only the stills there are: a time it did not
+ * get to (stopped, or past the batch) is asked again.
+ */
+export async function clipStills(
+  dir: string,
+  outDir: string,
+  src: string,
+  asked: Asked[],
+  height: number,
+  o: { tab?: TabStill; signal?: AbortSignal } = {},
+): Promise<MadeStill[]> {
+  const f = referenceFile(dir, src);
+  const strip = await clipStrip(dir, src);
+  const w = Math.max(2, Math.round((height * strip.width) / Math.max(1, strip.height) / 2) * 2);
+  const { name, look } = await nameOf(dir, src, f, height);
+  const store = storeOf(outDir, dir);
+  const keyOf = (a: Asked) => `${name}-t${a.t}`;
+  const seen = new Set<string>();
+  const wanted = asked.filter((a) => {
+    const k = keyOf(a);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const missing = wanted.filter((a) => !store.has(keyOf(a))).slice(0, BATCH);
+  if (missing.length && !o.signal?.aborted) {
+    const stop = new AbortController();
+    const abort = () => stop.abort(o.signal?.reason);
+    o.signal?.addEventListener('abort', abort, { once: true });
+    let leave: (() => void) | undefined;
+    try {
+      // sched: later via jobs
+      leave = await holdPlace({ gib: STILL_GIB, signal: stop.signal, class: 'later', giveBack: () => stop.abort(new Error('memory asked back')) });
+      const from = o.tab ? { file: f } : await withFfmpegBudget(async () => stillSource(dir, src, f));
+      let made = 0;
+      for (const a of missing) {
+        if (stop.signal.aborted) break;
+        const k = keyOf(a);
+        if (store.has(k)) continue;
+        let p = making.get(k);
+        if (!p) {
+          p = withFfmpegBudget(() => makeOne(from, a, w, height, look, (bytes) => store.put(k, bytes), stop.signal, o.tab, outDir)).finally(() =>
+            making.delete(k),
+          );
+          making.set(k, p);
+        }
+        await p.then(
+          () => made++,
+          (e) => !stop.signal.aborted && log('warn', 'clip_stills.still', { data: { src, t: a.t, msg: (e as Error).message } }),
+        );
+      }
+      if (made) await store.settle();
+    } catch (e) {
+      // a stop or a give-back while waiting: the Studio asks again later
+      if (!stop.signal.aborted) throw e;
+    } finally {
+      leave?.();
+      o.signal?.removeEventListener('abort', abort);
+    }
+  }
+  return wanted.filter((a) => fs.existsSync(store.file(keyOf(a)))).map((a) => ({ t: a.t, file: store.file(keyOf(a)) }));
+}
+
+/** Decodes one still and hands its WebP to `put`. */
+async function makeOne(
+  from: StillSource,
+  a: Asked,
+  w: number,
+  h: number,
+  look: Look | undefined,
+  put: (bytes: Buffer) => Promise<void>,
+  signal: AbortSignal,
+  tab: TabStill | undefined,
+  outDir: string,
+): Promise<void> {
+  if (tab) {
+    // the tab decodes the frame with the browser's own decoder; shrunk here
+    const tmp = path.join(outDir, 'tmp', 'strips');
+    fs.mkdirSync(tmp, { recursive: true });
+    const out = await tab(from.file, path.join(tmp, `${process.pid}-${a.t}.png`), { t: a.t, ...(look ? { look } : {}) });
+    const png = await readPng(fs.readFileSync(out), w);
+    fs.rmSync(out, { force: true });
+    return put(Buffer.from(await encodeWebp(new Uint8ClampedArray(png.data), png.width, png.height, QUALITY)));
+  }
+  // sched: later via jobs
+  const rgb = await runFfmpegBytes(ffmpeg(), stillArgs(from, a, w, h, look), { signal, background: true });
+  if (rgb.length < w * h * 3) throw new Error(`ffmpeg gave ${rgb.length} bytes for a ${w}x${h} still`);
+  await put(Buffer.from(await encodeWebp(rgba(rgb, w * h), w, h, QUALITY)));
+}

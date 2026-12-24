@@ -9,8 +9,8 @@
 //                                                            which the media paths of every document loaded after name
 //   → { type: "frame", t }                                   paints time t (and stops playing)
 //   → { type: "view", x, y, width, height, viewportWidth }  places the frame in the view (the Studio's canvas)
-//   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
-//                                                            frame painted, { type: "ended" } at the end
+//   → { type: "play", t, playId? }                           plays from t on the stage's clock   ← { type: "time", t, playId? } each
+//                                                            frame painted, { type: "ended", playId? } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "compare-sound", t?, at?, request?, hand? }   follow the grid clock with this mix, or stop it if t is absent
@@ -21,6 +21,10 @@
 //                                                            drag began on: path [[x, y], …] as drawn from there), and where each is; with
 //                                                            `to`, every layer in it on any frame from t to to (no boxes),
 //                                                            the stage left on the frame it showed
+//   → { type: "point", x, y, t?, seq }                     ← { type: "point", seq, point: null }: the engine's stages say
+//                                                            where the scene under the point stands in the filming
+//                                                            camera's space (core/pick-under.ts pointUnder); this one has
+//                                                            no camera space
 //   → { type: "pick", x, y, hover?, seq? }                  ← { type: "pick", hover, seq?, scene, layers: [{ layer, box }] }
 //                                                              every layer under the point, topmost first
 //   → { type: "follow", picks: [{ scene, layer }] }        ← { type: "boxes", t, boxes: [{ scene, layer, box, frame? }] } now and
@@ -59,6 +63,7 @@ import { handSoundTo, hear, setVolume } from './sound.ts';
 import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, touches, type Box, type Outline } from './region.ts';
 import { previewDocument } from '../core/preview-document.ts';
+import type { PageLook } from '../core/colour-interpretations.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
@@ -84,7 +89,8 @@ type Msg = {
   composition?: string;
   asset?: string;
   reference?: string;
-  colour?: string;
+  /** the reference's colour interpretation: a built-in one's id, or a config space's look (media_look) */
+  colour?: string | PageLook;
   held?: boolean;
   /** The reference's bytes, as a data: URL (the web, where the stage's frame has no origin to fetch from). */
   src?: string;
@@ -123,6 +129,7 @@ type Msg = {
   doc?: any;
   /** A load's number, echoed in its answer so the host can tell a late answer to an older load. */
   seq?: number;
+  playId?: number;
   tokens?: any;
   /** volume: how loud the sounds are heard, 0–1.5. */
   volume?: number;
@@ -310,7 +317,7 @@ function withFiles<T>(v: T): T {
 // a reference video, shown in place of the stage: frames are its own, picking finds no layers
 let video: HTMLVideoElement | null = null;
 let interpreted: HTMLCanvasElement | undefined;
-type ReferenceLook = (video: HTMLVideoElement, id: string, canvas: HTMLCanvasElement, signal: AbortSignal) => Promise<void>;
+type ReferenceLook = (video: HTMLVideoElement, look: string | PageLook, canvas: HTMLCanvasElement, signal: AbortSignal) => Promise<void>;
 /** Stops the reference's sound following the listening volume. */
 let unhear = () => {};
 function showVideo(on: boolean) {
@@ -324,7 +331,7 @@ function showVideo(on: boolean) {
     video = null;
   }
 }
-async function loadReference(ref: string, signal: AbortSignal, src?: string, seq?: number, colour?: string) {
+async function loadReference(ref: string, signal: AbortSignal, src?: string, seq?: number, colour?: string | PageLook) {
   const clip = await prepareReference(ref, src, signal, filesIn, files, ownUrl, () => {
     showVideo(true);
     if (!video) {
@@ -440,16 +447,19 @@ function seekVideo() {
 
 /** Plays the reference from t as any video plays (decoded and timed by the browser, never seeked frame by frame), and
  * says each frame's time, so the playhead follows it as it follows a composition. */
-function playVideo(from: number) {
+function playVideo(from: number, playId?: number) {
   const v = video!;
   t = Math.min(from, v.duration || from);
   if (Math.abs(v.currentTime - t) >= 1e-3) v.currentTime = t;
   const tick = () => {
-    if (video !== v || v.paused) return;
-    if (v.currentTime !== t) reply({ type: 'time', t: (t = v.currentTime) });
+    if (video !== v || v.onended !== ended || v.paused) return;
+    if (v.currentTime !== t) reply({ type: 'time', playId, t: (t = v.currentTime) });
     requestAnimationFrame(tick);
   };
-  v.onended = () => video === v && reply({ type: 'ended' });
+  const ended = () => {
+    if (video === v && v.onended === ended && v.ended) reply({ type: 'ended', playId });
+  };
+  v.onended = ended;
   unhear = hear(v);
   const failed = (e: Error) => reply({ type: 'error', message: `cannot play: ${e.message}` });
   v.play().then(tick, (e: Error) => {
@@ -488,17 +498,20 @@ async function handle(m: Msg) {
       return;
     }
   }
-  if (video && m.type === 'play' && typeof m.t === 'number') return playVideo(m.t);
+  if (video && m.type === 'play' && typeof m.t === 'number') return playVideo(m.t, m.playId);
   if (video && m.type === 'pause') {
+    video.onended = null;
     video.pause();
     return reply({ type: 'paused', t: (t = video.currentTime) });
   }
   if (video && m.type === 'frame' && typeof m.t === 'number') {
+    video.onended = null;
     video.pause();
     t = m.t;
     seekVideo();
     return;
   }
+  if (m.type === 'point') return reply({ type: 'point', seq: m.seq, point: null });
   // what is under a point or a region is read off the latest frame
   if (drawing && (m.type === 'pick' || m.type === 'hit' || m.type === 'near' || m.type === 'drawn')) draw();
   if (!video && ['pick', 'hit', 'near', 'drawn', 'follow'].includes(m.type)) window.MOGA?.inspectFrame();
@@ -600,14 +613,14 @@ async function handle(m: Msg) {
     window.MOGA.play(t, (at) => {
       if (at === null) {
         running = false;
-        return reply({ type: 'ended' });
+        return reply({ type: 'ended', playId: m.playId });
       }
       t = at;
       drewAt = performance.now();
       diag.tally.frames++;
       // a code layer shows itself again as its window opens (runtime.ts), so a solo set is put back on every frame
       if (solo.length || hidden.length) applySolo();
-      diag.span('host.time', () => reply(follow.length ? { type: 'time', t: at, boxes: followed() } : { type: 'time', t: at }));
+      diag.span('host.time', () => reply({ type: 'time', playId: m.playId, t: at, ...(follow.length ? { boxes: followed() } : {}) }));
       // once a second, what the stage drew (diag.ts tally) and how many elements the page holds, for the Studio's probe
       const now = performance.now();
       if (now - perfAt >= 1000) {

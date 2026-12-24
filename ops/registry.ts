@@ -1,3 +1,5 @@
+import { projectInfo } from './registry/info.ts';
+import { guardedInput, guardOrigin } from './registry/tsx-origin.ts';
 import { graphKinds } from '../core/node-edits.ts';
 import { curvePresets, graphPresets } from './search-graph.ts';
 // The single source of every MOGA capability. Each operation is a name, a description, a JSON Schema
@@ -14,16 +16,20 @@ import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
-import { identifyMedia, idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
+import { saidHits } from './search-said.ts';
+import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { rpcOperation, setRunner, type In, type Operation } from './operation.ts';
+import { rpcOperation, runInside, setRunner, type In, type Operation } from './operation.ts';
+import { admit, forExtension, withLease } from './extension-access.ts';
 import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
+import { EXTENSION_OPERATIONS } from './registry/extensions.ts';
 import { IN_PROJECT, PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
+import { GOING_BACK_OPERATIONS } from './registry/going-back.ts';
 import { ELEMENT_OPERATIONS, rowParams } from './registry/elements.ts';
 import { NOTE_OPERATIONS, NOTE_THREAD_OPERATIONS } from './registry/notes.ts';
 import { LINT_AFTER, mediaRef, mutateComposition } from './registry/editing.ts';
@@ -41,6 +47,7 @@ import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { codebaseOf, importFolder, isCodebase } from './registry/import-folder.ts';
 import { LOOK, REFERENCE_FRAME, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
+import { renamedArgs } from './registry/renamed-args.ts';
 import { checkedInput, unquoteJson } from './registry/coerce.ts';
 export { unquoteJson, validator, inputErrors } from './registry/coerce.ts';
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
@@ -55,29 +62,15 @@ import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
 import { check as lint, ci, keyFrames, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, type Example } from './library.ts';
-import {
-  codebases,
-  checkCodebaseName,
-  cloneDir,
-  cloneRepo,
-  findCode,
-  inside,
-  isGitUrl,
-  nameFor,
-  repoName,
-  splitCodeId,
-  summarize,
-  type Codebase,
-} from './codebases.ts';
+import { codebases, checkCodebaseName, findCode, inside, nameFor, splitCodeId, summarize, type Codebase } from './codebases.ts';
 import { notesOf, placeNotes } from './feedback.ts';
 import { opening } from './registry/feedback-recall.ts';
 import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
 import { tsxComponents, tsxDefinition } from './tsx-components.ts';
 import { componentFiles, componentsDir, checkTag, readProjectComponents, componentPaths } from './components.ts';
-import { listSites } from './sites.ts';
 import { prepareProxy } from './proxy.ts';
 import { listMedia, mediaKind, probeReference, readReferences, referenceFile } from './references.ts';
-import { spawn, spawnSync } from 'node:child_process';
+import { reveal } from './reveal.ts';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
@@ -90,42 +83,43 @@ import * as elementHistory from './element-history.ts';
 import { reminder } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
-import { labelRows, labelsOf, nestedOf, elementLayout } from './labels.ts';
-import { mediaLater } from './media-later.ts';
+import { labelRows, nestedOf, elementLayout } from './labels.ts';
 import { mediaRows } from './browse-media.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
 import * as tokens from './tokens.ts';
 import { checkClaims } from '../agent/chat.ts';
-import { mayWrite, readOnlyWhy } from './live-sync.ts';
+import { mayWrite } from './live-sync.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { convertOnOpen } from './registry/convert-project.ts';
-import { sameBytes, sizeOf } from './registry/file-bytes.ts';
-import { tsxHit, tsxNames, tsxSummary } from './tsx-list.ts';
+import { followFile } from './file-moved.ts';
+import { isThere, sizeOf } from './registry/file-bytes.ts';
+import { tsxHit, tsxNames } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
-import { collectText, type Where } from '../core/i18n.ts';
 import { joinPhrases } from './search-words.ts';
-import { libraryHits, rank, type Hit } from './search-rank.ts';
+import { libraryHits, rank, refOf, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
-import { ffmpeg } from './ffmpeg.ts';
+import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
 import { tsxRouted } from './registry/tsx-ops.ts';
+import { listStrings } from './registry/list-strings.ts';
 import { PICTURES } from './registry/still.ts';
 import { previewHint } from './component-build.ts';
 import { PROFILE } from './registry/profile.ts';
+import { searchAlone } from './registry/search-alone.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
 export { geometry } from './registry/place.ts';
 
 /** What search finds. */
-const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 'example', 'template', 'rule', 'commit'] as const;
+const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'said', 'document', 'example', 'template', 'rule', 'commit'] as const;
 /** Kinds search lists through the operation that already lists them (its filter is that operation's own input), and
  * indexed kinds that one lists when a filter asks for more than words: examples by verdict or score, missing references. */
 const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any) => unknown[] }> = {
@@ -136,7 +130,6 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   project: { op: () => 'list_projects' },
   codebase: { op: () => 'list_codebases' },
   code: { op: () => 'browse', fixed: { kind: ['code'], deep: true }, rows: (r) => r.items },
-  site: { op: () => 'list_sites' },
   style: { op: () => 'list_styles' },
   note: { op: () => 'list_notes' },
   feature: { op: () => 'list_features', rows: (r) => r.features },
@@ -147,7 +140,7 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   reference: { op: (i) => (i.filter?.missing ? 'missing_references' : 'list_references') },
 };
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
-const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', 'component', 'node', 'participant', ...Object.keys(LISTS)])];
+const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', 'component', 'node', 'participant', 'branch', ...Object.keys(LISTS)])];
 
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
@@ -197,11 +190,8 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
 
 async function searchRows(ctx: Context, i: In) {
   const asked: string[] = i.kind === undefined ? [] : [i.kind].flat();
-  if (asked.includes('participant')) {
-    if (asked.length !== 1 || Object.keys(i).some((k) => !['kind', 'limit'].includes(k))) throw new Error('Ask for kind participant alone.');
-    // Always use the public, anonymous view, even outside MCP.
-    return OPS.presence!.run({ ...ctx, surface: 'mcp' }, {});
-  }
+  const alone = searchAlone(ctx, asked, i, OPS.presence!);
+  if (alone !== undefined) return alone;
   if (i.target && !asked.includes('preset')) throw new Error('Use target with kind preset');
   if (asked.length === 1 && asked[0] === 'media' && i.filter) {
     const { uses, missing, credits } = i.filter;
@@ -213,7 +203,7 @@ async function searchRows(ctx: Context, i: In) {
   }
   // a library folder: what browse shows there
   if (i.folder !== undefined)
-    return OPS.browse!.run(ctx, {
+    return runInside(ctx, 'browse', {
       folder: i.folder,
       deep: !!(i.q || i.tag),
       ...(asked.length ? { kind: asked.filter((k) => (KINDS as readonly string[]).includes(k)) } : {}),
@@ -290,6 +280,7 @@ async function searchRows(ctx: Context, i: In) {
         words: [...ds.words, ...logWords(ctx.project.dir, m.path)],
       };
     }),
+    ...(want('said') && terms.length ? saidHits(ctx.project.dir, tsxNames(ctx.project)) : []),
     // every piece of feedback: comments and findings as well as marks
     ...lib.examples({ all: true }).map((e) => ({
       kind: 'example',
@@ -321,22 +312,14 @@ async function searchRows(ctx: Context, i: In) {
           }))
       : []),
   ];
-  // the ref a hit is opened with (lookup) and named by on a change (basis)
-  const refOf = (h: Hit) =>
-    h.kind === 'example'
-      ? `feedback:${h.id}`
-      : h.kind === 'composition'
-        ? `composition:${h.id}`
-        : h.kind === 'reference' || h.kind === 'media'
-          ? `${h.kind}:${h.id}`
-          : h.address;
   // a hit is also found by the library folder it is filed in ("品牌" finds what sits in 品牌/)
   const where = filed(ctx.project);
   const folderOf = (h: Hit) => where[`${h.kind}:${h.id}`] ?? '';
   // and by the tags put on it (tag), beside its own
   const own = taggedItems(ctx.project);
   const tagsOf = (h: Hit) => [...new Set([...(h.tags ?? []), ...(own[`${h.kind}:${h.id}`] ?? [])])];
-  const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)];
+  // a line said is found by its words alone, not by its file's name (that would find every line of the file)
+  const fieldsOf = (h: Hit) => (h.kind === 'said' ? [h.title] : [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)]);
   const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
   const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
   const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);
@@ -505,7 +488,7 @@ function keepClip(ctx: Context, e: Example) {
     fs.mkdirSync(path.dirname(clip), { recursive: true });
     let strip: string | undefined;
     if (e.scope === 'reference') {
-      const p = spawnSync(ffmpeg(), [
+      const p = ffmpegSync(ffmpeg(), [
         '-v',
         'error',
         '-y',
@@ -560,7 +543,6 @@ const REMOVE = {
   asset: ['delete_asset', 'name'],
   reference: ['delete_reference', 'path'],
   codebase: ['unlink_codebase', 'name'],
-  site: ['delete_site', 'name'],
   document: ['delete_document', 'name'],
   folder: ['remove_folder', 'folder'],
   example: ['remove_example', 'id'],
@@ -578,42 +560,7 @@ function measuredOf(c: Compiled, element?: string): { in: string; element: strin
 
 export const OPERATIONS: Operation[] = tsxRouted([
   // ------------------------------------------------------------------ read
-  rpcOperation('info', {
-    fr: 'FR1',
-    description:
-      'Project summary: name, about (project_settings) when it has one, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). A quick first look at a project; search lists every item in it.',
-    run: (ctx) => ({
-      ...(ctx.project.config.openingComposition ? { openingComposition: ctx.project.config.openingComposition } : {}),
-      ...(!ctx.project.config.compositionFiles && !ctx.project.config.view && !readOnlyWhy(ctx.project.dir) ? { needsCompositionFiles: true } : {}),
-      id: projects.idOf(ctx.project.dir),
-      name: ctx.project.name,
-      dir: ctx.project.dir,
-      compositions: ctx.project
-        .list('compositions')
-        .map((n) => {
-          const c = ctx.project.compiled({ composition: n });
-          return {
-            name: n,
-            title: c.meta.title || n,
-            ...labelsOf(c.meta, c.doc),
-            duration: MG.duration(c),
-            elements: MG.layersOf(c).length,
-            nested: c.groups.length - 1,
-            width: c.meta.width,
-            height: c.meta.height,
-            fps: c.meta.fps,
-            nests: MG.nestedNames(c.doc),
-            openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
-          };
-        })
-        .concat(tsxNames(ctx.project).map((n) => tsxSummary(ctx.project, n))),
-      assets: ctx.project.list('assets'),
-      langs: ctx.project.langs(),
-      tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
-      // what came from elsewhere (media still to come, the project package it was opened from), the cover and about set by hand
-      ...projects.cameFromAndSet(ctx.project.dir, mediaLater(ctx.project.dir).length, ctx.project.config),
-    }),
-  }),
+  projectInfo,
   {
     name: 'list_assets',
     fr: 'FR1',
@@ -665,7 +612,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     fr: 'FR1',
     description: 'List compositions with title, duration, size (width × height, fps), the compositions each nests, and open review notes.',
     input: { type: 'object', properties: {} },
-    run: async (ctx) => ((await OPS.info.run(ctx, {})) as { compositions: unknown[] }).compositions,
+    run: async (ctx) => ((await runInside(ctx, 'info', {})) as { compositions: unknown[] }).compositions,
   },
   rpcOperation('get_composition', {
     fr: 'FR1',
@@ -1235,7 +1182,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     mutates: true,
     input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'Absolute path of the video' } } },
     positional: ['path'],
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       if (!path.isAbsolute(i.path)) throw new Error('link a video by its absolute path; videos inside the project need no link');
       const r = probeReference(ctx.project.dir, i.path);
       const f = path.join(ctx.project.dir, 'moga.json');
@@ -1243,7 +1190,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       cfg.references = [...new Set([...(cfg.references ?? []), r.path])];
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
-      const identified = identifyMedia(ctx.project.dir, r.path, { original: i.path })!;
+      const identified = (await takeIn(ctx.project.dir, r.path, { original: i.path }))!;
       prepareProxy(ctx.project.dir, r.path);
       return { ...withColour(ctx.project.dir, r), ...identified, src: `media:${identified.id}` };
     },
@@ -1282,17 +1229,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
       if (fs.existsSync(f)) throw new Error(`${to} exists already`);
       // a document that still names it by its path names it by its id first (reading it writes that)
       for (const kind of ['compositions', 'assets'] as const) for (const n of ctx.project.list(kind)) ctx.project.get(kind as 'assets', n);
-      fs.mkdirSync(path.dirname(f), { recursive: true });
-      fs.renameSync(path.join(dir, from), f);
-      moved(dir, id, to);
-      // it stays in its library folder, and the marks on a reference video stay on it
-      for (const kind of ['media', 'reference'] as const) renamed(ctx.project, { kind, name: from }, { kind, name: to });
-      const lib = new Library(ctx.project);
-      for (const e of lib.examples({ all: true }))
-        if (e.reference === from) {
-          const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
-          lib.save({ ...own, reference: to });
-        }
+      moveMedia(dir, id, from, to);
+      followFile(dir, from, to);
       return { id, src: `media:${id}`, from, to };
     },
   },
@@ -1336,8 +1274,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
       // what MOGA reads itself is taken in by kind below; anything else is kept as it is, a file a code layer loads
       const read = ext === '.json' || DOCUMENT_EXTS.includes(ext) || ext === '.mogapkg' || base.toLowerCase().endsWith('.moga.zip');
       const media = mediaKind(base) ?? (read ? null : 'file');
-      const named = (kind: MediaKind, p: string, linked?: { id: string; autoColour?: true }) => {
-        const identified = linked ?? identifyMedia(ctx.project.dir, p, kind === 'video' ? { original: i.data || i.upload ? undefined : i.path } : undefined)!;
+      const named = async (kind: MediaKind, p: string, linked?: { id: string; autoColour?: true }) => {
+        const identified = linked ?? (await takeIn(ctx.project.dir, p, kind === 'video' ? { original: i.data || i.upload ? undefined : i.path } : undefined))!;
         if (kind === 'video' && !path.isAbsolute(p)) prepareProxy(ctx.project.dir, p);
         const r = withColour(ctx.project.dir, {
           kind,
@@ -1365,10 +1303,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       if (media && i.path && !i.data) {
         const f = path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base);
         const rel = relPath(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) {
-          if (sameBytes(f, i.path)) return named(media, rel);
-          throw new Error(`${rel} exists already (replace=true to replace it)`);
-        }
+        if (!i.replace && isThere(ctx.project.dir, rel, i.path)) return named(media, rel);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         const tmp = `${f}.part-${process.pid}`;
         // beside the server, which keeps answering while a disk without clones copies gigabytes
@@ -1379,8 +1314,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       const bytes = sent ?? (i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!));
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
-        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) throw new Error(`${relPath(ctx.project.dir, f)} exists already (replace=true to replace it)`);
+        if (!i.replace && isThere(ctx.project.dir, relPath(ctx.project.dir, f), bytes)) return relPath(ctx.project.dir, f);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, bytes);
         return relPath(ctx.project.dir, f);
@@ -1438,7 +1372,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     destructive: true,
     fr: 'FR1',
     description:
-      'Delete or unlink one thing from the project by kind: a composition, asset, reference video, linked codebase, site, document, library folder, judged example or code rule (lint/<id>.ts). examples: keep (default) or delete the examples judged on a composition, asset or reference. The same as delete_composition, delete_asset, delete_reference, unlink_codebase, delete_site, delete_document, remove_folder, remove_example, delete_lint_rule.',
+      'Delete or unlink one thing from the project by kind: a composition, asset, reference video, linked codebase, document, library folder, judged example or code rule (lint/<id>.ts). examples: keep (default) or delete the examples judged on a composition, asset or reference. The same as delete_composition, delete_asset, delete_reference, unlink_codebase, delete_document, remove_folder, remove_example, delete_lint_rule.',
     mutates: true,
     input: {
       type: 'object',
@@ -1453,7 +1387,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     run: (ctx, i) => {
       const [op, key] = REMOVE[i.kind as keyof typeof REMOVE];
       const withExamples = ['composition', 'asset', 'reference'].includes(i.kind);
-      return OPS[op].run(ctx, { [key]: i.id, ...(withExamples ? { examples: i.examples ?? 'keep' } : {}) });
+      return runInside(ctx, op, { [key]: i.id, ...(withExamples ? { examples: i.examples ?? 'keep' } : {}) });
     },
   },
   rpcOperation('rename', {
@@ -1593,58 +1527,25 @@ export const OPERATIONS: Operation[] = tsxRouted([
     },
   }),
   rpcOperation('link_codebase', {
-    openWorld: true,
     fr: 'FR1',
     description:
-      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path links a folder where it is on disk (never copied); url clones a Git repository (shallow, into the MOGA home), and linking the same url again pulls its latest. Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
+      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path is a folder, linked where it is on disk (never copied). Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
     mutates: true,
     positional: ['path'],
-    // a clone or a pull comes in before the project's lock is taken; under it the codebase is only listed
-    prepare: async (ctx, i) => {
-      const url: string | undefined = i.url ?? (i.path && isGitUrl(i.path) ? i.path : undefined);
-      if (!url) return undefined;
-      const all: Codebase[] = ctx.project.config.codebases ?? [];
-      const same = all.find((c) => c.url === url);
-      const name =
-        same?.name ??
-        i.name ??
-        nameFor(
-          repoName(url),
-          all.map((c) => c.name),
-        );
-      checkCodebaseName(name);
-      const dir = same?.path ?? cloneDir(name);
-      await cloneRepo(url, dir);
-      return { name, dir };
-    },
-    run: (ctx, i, cloned) => {
-      // a remote given where a path goes (moga link_codebase https://…) is a remote
-      const folder = i.path ?? '';
-      const url = i.url ?? (isGitUrl(folder) ? folder : undefined);
-      if (!url && !folder) throw new Error('give the folder (path) or a Git remote (url)');
+    run: (ctx, i) => {
+      if (!path.isAbsolute(i.path)) throw new Error('link a codebase by its absolute path');
+      const dir = path.resolve(i.path);
+      if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${i.path}" is not a folder`);
       const f = path.join(ctx.project.dir, 'moga.json');
       const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
       const all: Codebase[] = cfg.codebases ?? [];
-      let dir: string;
-      let name: string | undefined = i.name;
-      if (url && cloned) {
-        const same = all.find((c) => c.url === url);
-        if (same) return summarize(same);
-        ({ name, dir } = cloned);
-      } else {
-        if (!path.isAbsolute(folder)) throw new Error('link a codebase by its absolute path');
-        dir = path.resolve(folder);
-        if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${folder}" is not a folder`);
-        const same = all.find((c) => path.resolve(c.path) === dir);
-        if (same) return summarize(same);
-        name ??= nameFor(
-          dir,
-          all.map((c) => c.name),
-        );
-        checkCodebaseName(name);
-      }
-      if (all.some((c) => c.name === name)) throw new Error(`a codebase is called "${name}" already: pick another name`);
-      const cb: Codebase = { name, path: dir, ...(url ? { url } : {}) };
+      const same = all.find((c) => path.resolve(c.path) === dir);
+      if (same) return summarize(same);
+      const taken = all.map((c) => c.name);
+      const name = i.name ?? nameFor(dir, taken);
+      checkCodebaseName(name);
+      if (taken.includes(name)) throw new Error(`a codebase is called "${name}" already: pick another name`);
+      const cb: Codebase = { name, path: dir };
       cfg.codebases = [...all, cb];
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.codebases = cfg.codebases;
@@ -1661,7 +1562,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'unlink_codebase',
     destructive: true,
     fr: 'FR1',
-    description: 'Stop using a linked codebase. Its folder on disk is left alone (a clone stays in the MOGA home).',
+    description: 'Stop using a linked codebase. Its folder on disk is left alone.',
     mutates: true,
     input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
     positional: ['name'],
@@ -1837,18 +1738,6 @@ export const OPERATIONS: Operation[] = tsxRouted([
           ...(e.still ? { still: e.still } : {}),
           ...(e.clip ? { clip: e.clip } : {}),
           ...((e as { gone?: boolean }).gone ? { gone: true } : {}),
-        });
-      // websites taken as references for a look
-      for (const w of listSites(ctx.project.dir))
-        rows.push({
-          kind: 'site',
-          name: w.name,
-          title: w.title || w.name,
-          detail: `网站 · ${w.url}`,
-          media: 'web',
-          ...(w.shots.light ? { still: w.shots.light } : {}),
-          folder: folderOf('site', w.name),
-          tags: [],
         });
       // documents brought to read (a PDF, a Word file, notes)
       for (const d of listDocuments(ctx.project.dir))
@@ -2122,6 +2011,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   // ------------------------------------------------------------------ conversations with an agent
   ...ENGINE_OPERATIONS,
   ...HOME_OPERATIONS,
+  ...EXTENSION_OPERATIONS,
   ...CHAT_OPERATIONS,
   ...SETUP_OPERATIONS,
   // ------------------------------------------------------------------ languages
@@ -2129,28 +2019,14 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'list_strings',
     fr: 'FR1',
     description:
-      'Every readable string (text elements, component labels and titles) with where it appears and its translation in lang. missing=true lists only untranslated ones: translate those and save them with put_strings.',
+      "Every readable string (text elements, component labels and titles; in TSX a Text's words and the inputs a component marks translate: true) with where it appears and its translation in lang. missing=true lists only untranslated ones: translate those and save them with put_strings.",
     input: {
       type: 'object',
       required: ['lang'],
       properties: { lang: S.lang, composition: S.composition, missing: { type: 'boolean', default: false } },
     },
     positional: ['lang'],
-    run: (ctx, i) => {
-      const docs = i.composition
-        ? [ctx.project.stageDoc(i.composition)]
-        : [...ctx.project.list('compositions').map((n) => ctx.project.stageDoc(n)), { assets: ctx.project.assets(), elements: [] }];
-      const found = new Map<string, Where[]>();
-      for (const d of docs)
-        for (const [s, w] of collectText(d, ctx.project.components())) {
-          const all = [...(found.get(s) || []), ...w];
-          found.set(s, [...new Map(all.map((x) => [JSON.stringify(x), x])).values()]);
-        }
-      const m = i.lang === ctx.project.sourceLang ? null : ctx.project.messages(i.lang);
-      return [...found]
-        .map(([source, where]) => ({ source, translation: m ? (m[source] ?? null) : source, where }))
-        .filter((x) => !i.missing || x.translation === null);
-    },
+    run: (ctx, i) => listStrings(ctx, i as Parameters<typeof listStrings>[1]),
   },
   {
     name: 'put_strings',
@@ -2469,15 +2345,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     run: (ctx, i) => {
       const f = path.resolve(ctx.project.dir, i.path);
       if (!fs.existsSync(f)) throw new Error(`no such file: ${f}`);
-      const [cmd, args] =
-        process.platform === 'darwin'
-          ? ['open', ['-R', f]]
-          : process.platform === 'win32'
-            ? ['explorer.exe', [`/select,"${f}"`]]
-            : ['xdg-open', [path.dirname(f)]];
-      spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: process.platform === 'win32' })
-        .on('error', () => {})
-        .unref();
+      reveal(f);
       return { path: f };
     },
   }),
@@ -2580,9 +2448,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
       "The version history, read-only. Alone: every commit, newest first (a change to a composition, asset, template, TASTE.md or moga.json, with its author: the person, or an agent with its conversation turn; the operation, a message and the files it changed); path= only those that changed that file, snapshots=true only named versions; composition (with element: only those that changed that element, and for a component layer its component's code) only those that changed it. commit (or from..to, to defaulting to now): what that change did, element by element, with each field before and after, where it is on the timeline and what the person decided. commit with path: that file as it was then. pending=true: what agents changed that no one has looked at yet, one batch per agent run (all=true: decided ones too). restore goes back to a version, undo takes back the last change.",
     input: historyInputs.history,
     run: (ctx, i: FromSchema<typeof historyInputs.history, { keepDefaultedPropertiesOptional: true }>) => {
-      if (i.pending) return OPS.pending_changes!.run(ctx, { limit: i.limit ?? 20, all: i.all });
-      if (i.commit && i.path) return OPS.show!.run(ctx, { commit: i.commit, path: i.path });
-      if (i.commit || i.from) return OPS.changes!.run(ctx, { commit: i.commit, from: i.from, to: i.to });
+      if (i.pending) return runInside(ctx, 'pending_changes', { limit: i.limit ?? 20, all: i.all });
+      if (i.commit && i.path) return runInside(ctx, 'show', { commit: i.commit, path: i.path });
+      if (i.commit || i.from) return runInside(ctx, 'changes', { commit: i.commit, from: i.from, to: i.to });
       return elementHistory.listed(ctx.project, i);
     },
   },
@@ -2615,12 +2483,12 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('lookup', {
     fr: 'FR1',
     description:
-      'Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition (TSX path or JSON outline), a template, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.',
+      'Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition (TSX path or JSON outline; composition:<name>/<track>@<from>-<to>, a caption it shows then, with the captions around it on its track), a template, a reference or media file, a moment of one (media:<id>@<from>-<to>: the line said and the lines around it; a line of a transcript also where it is heard, each composition and clip whose sound plays it with its seconds there, not_heard when none does (a muted clip may still show it), unchecked for a composition that does not compile), a skill, a token (its value, name and where it is used), a component, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.',
     positional: ['ref'],
     run: (ctx, i) => {
       // a list sent as its JSON text is the list
       const ref = typeof i.ref === 'string' && /^\s*\[/.test(i.ref) ? (unquoteJson({ ref: i.ref })?.ref ?? i.ref) : i.ref;
-      return Array.isArray(ref) ? ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, ref);
+      return Array.isArray(ref) ? Promise.all(ref.map((r: string) => refs.lookup(ctx, r))) : refs.lookup(ctx, ref);
     },
   }),
   rpcOperation('pending_changes', {
@@ -2708,7 +2576,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         for (const u of units) {
           const mine = tuned.filter((t) => t.unit === u.id);
           if (!mine.length || !u.composition || u.feedback?.some((f) => told.has(f.id))) continue;
-          const note = (await OPS.add_note!.run(ctx, {
+          const note = (await runInside(ctx, 'add_note', {
             composition: u.composition,
             t: u.start ?? u.at ?? 0,
             ...(u.end !== undefined && u.start !== undefined && u.end > u.start ? { to: u.end } : {}),
@@ -2716,7 +2584,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
             text: `留下了，但微调了：${review.tunedText(all.units, mine)}`,
             author: 'human',
           })) as Note | undefined;
-          if (note) await OPS.set_note_status!.run(ctx, { composition: u.composition, id: note.id, status: 'resolved' });
+          if (note) await runInside(ctx, 'set_note_status', { composition: u.composition, id: note.id, status: 'resolved' });
         }
         for (const id of fb.answered) {
           const a = new Library(ctx.project).example(id).attempts?.at(-1);
@@ -2748,7 +2616,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
               continue;
             }
             if (!u.composition) continue;
-            const note = (await OPS.add_note!.run(ctx, {
+            const note = (await runInside(ctx, 'add_note', {
               composition: u.composition,
               t: u.start ?? u.at ?? 0,
               ...(u.end !== undefined && u.start !== undefined && u.end > u.start ? { to: u.end } : {}),
@@ -2831,14 +2699,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       return { id: c.id, message: c.message, redoes: c.redoes };
     },
   }),
-  {
-    name: 'undo_state',
-    fr: 'FR1',
-    description:
-      'What undo would take back and what redo would put back now (their messages), or null. Files changed outside MOGA since the last change are what undo takes back first, and leave nothing to redo.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => history.undoState(ctx.project),
-  },
+  ...GOING_BACK_OPERATIONS,
   rpcOperation('snapshot', {
     writes: true,
     fr: 'FR1',
@@ -2849,7 +2710,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     // A validated name is nonempty, so record writes a commit even when the files are unchanged.
     run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name })!,
   }),
-]);
+]).map(guardOrigin);
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
 export const ANY_PROJECT = new Set([
@@ -2910,48 +2771,12 @@ function commitOf(ctx: Context, op: string, i: In) {
       ...(ctx.session ? { session: ctx.session } : {}),
     },
     op,
-    message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
+    message: i.message || (op === 'restore' ? back() : op === 'restore_whole' ? '恢复到内容完整的版本' : [op, what].filter(Boolean).join(' ')),
     ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
     ...(Array.isArray(i.basis) && i.basis.length ? { basis: [...new Set(i.basis as string[])] } : {}),
   };
 }
 
-/**
- * The input in the names every operation takes now: an element is named `element` (several, `elements`), whatever it is
- * (a layer, a nested composition). The old names, `layer`, `layers` and `scene`, are still read, so a caller or a
- * model that learnt them goes on working. Null when nothing was renamed.
- */
-export function renamedArgs(i: In, schema?: { properties?: Record<string, any> }): In | null {
-  const props = schema?.properties ?? {};
-  const out: In = { ...i };
-  let changed = false;
-  // layer before scene: a layer was named with its scene, and the layer is what was meant
-  for (const [old, now] of [
-    ['layer', 'element'],
-    ['scene', 'element'],
-    ['layers', 'elements'],
-  ] as const) {
-    if (out[old] === undefined || old in props || !(now in props)) continue;
-    out[now] ??= out[old];
-    delete out[old];
-    changed = true;
-  }
-  // a list of { layer, … } (set_props)
-  if (props.elements?.items?.properties?.element && Array.isArray(out.elements))
-    out.elements = out.elements.map((x: unknown) => {
-      if (!x || typeof x !== 'object' || !('layer' in x) || 'element' in x) return x;
-      changed = true;
-      const { layer, ...rest } = x as { layer: unknown };
-      return { element: layer, ...rest };
-    });
-  // a scope named after what it judged (mark_example), a kind of item (read_item)
-  for (const key of ['scope', 'kind'])
-    if ((out[key] === 'layer' || out[key] === 'scene') && props[key]?.enum?.includes('element') && !props[key].enum.includes(out[key])) {
-      out[key] = 'element';
-      changed = true;
-    }
-  return changed ? out : null;
-}
 /**
  * A nested composition named where a composition is asked for (composition "intro" for the intro inside "teaser"):
  * a model reads "the compositions nested in it" and takes one for a composition of its own. The call goes to the
@@ -2993,6 +2818,9 @@ function byName(ctx: Context, op: string, i: In): In {
 /** Operations that name the composition they read or change `name`. */
 const NAMES_A_COMPOSITION = new Set(['get_composition']);
 
+/** An operation's own name, from that or an older one; undefined when there is none. */
+const named = (name: string) => (Object.hasOwn(OPS, name) ? OPS[name]!.name : undefined);
+
 export const registry = {
   operations: OPERATIONS,
   describe: () => OPERATIONS.map((o) => ({ name: o.name, fr: o.fr, description: o.description, mutates: !!o.mutates, input: o.input })),
@@ -3007,18 +2835,23 @@ export const registry = {
       ...(ctx.by ? { chat: ctx.by.chat, turn: ctx.by.message } : {}),
       ...(ctx.client ? { client: ctx.client } : {}),
     };
-    return withScope(scope, async () => {
+    const step = async () => {
+      if (ctx.surface === 'http') input = guardedInput(name, input);
+      // an extension's call is refused before it can make the project recover or convert, or leave its input in the log
+      admit(ctx, named(name), input);
       const t0 = performance.now();
       const mutates = !!OPS[name]?.mutates;
       // an agent says where it is while it calls (ops/presence-agent.ts); a call never fails for it
       const ended = parent ? () => {} : callStarts(ctx, name, input, mutates);
       try {
         if (ctx.project?.dir) await history.recoverIfPending(ctx.project.dir);
-        await convertOnOpen(
-          ctx,
-          (n, i, c) => registry.runOp(n, i, c),
-          (m) => log('info', 'project.open', { data: { message: m } }),
-        );
+        // converting rewrites the whole project, which no extension was let do: the Studio that shows it has converted it
+        if (!forExtension(ctx))
+          await convertOnOpen(
+            ctx,
+            (n, i, c) => registry.runOp(n, i, c),
+            (m) => log('info', 'project.open', { data: { message: m } }),
+          );
         const r = await registry.runOp(name, input, ctx);
         // a change is a step a person would look for; a read is kept only in memory, for an export
         log(mutates ? 'info' : 'debug', `op.${name}`, { ok: true, ms: Math.round(performance.now() - t0), ...(mutates ? { data: { input } } : {}) });
@@ -3030,9 +2863,11 @@ export const registry = {
       } finally {
         ended();
       }
-    });
+    };
+    return withScope(scope, () => withLease(ctx, step));
   },
   async runOp(name: string, input: unknown, ctx: Context): Promise<unknown> {
+    admit(ctx, named(name), input);
     name = OLD_NAMES[name] ?? name;
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
@@ -3057,8 +2892,12 @@ export const registry = {
     // one change at a time across processes: each conversation's operations run in its own
     const prepared = op.prepare ? await op.prepare(ctx, i) : undefined;
     // the feedback about what it changes is carried with it (ops/feedback-carry.ts)
-    const change = () =>
-      carried(ctx.project, name, i, () => (op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, i, prepared))));
+    const change = () => {
+      // an extension may have lost its access while this waited for the lock
+      admit(ctx, name, input);
+      const run = history.asAsked(i, (x) => op.run(ctx, x, prepared));
+      return carried(ctx.project, name, i, () => (op.keepsHistory ? run() : history.versioned(ctx.project, who, i.base, run)));
+    };
     // the composition as the change left it is read in the same lock, before another process writes it again
     const after = () => (comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null);
     let [result, now] = locked
@@ -3066,6 +2905,8 @@ export const registry = {
       : op.mutates
         ? [await change(), after()]
         : [await op.run(ctx, i, prepared), null];
+    // what was read goes to no extension whose access ended meanwhile; a change made stays, and is answered
+    if (!op.mutates) admit(ctx, name, input);
     if (now) {
       const r = reminder(before, now, notesFor(ctx, comp!));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };

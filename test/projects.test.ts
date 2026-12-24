@@ -408,7 +408,6 @@ test('one server serves every project at /p/<id>/, each with its own operations 
           await (await requestOperation(scoped, 'delete_token', { ref: 'brand.sky' })).json(),
           await (await requestOperation(scoped, 'import_tokens', { project: e.id })).json(),
           await (await requestOperation(scoped, 'link_codebase', { path: ctx.project.dir })).json(),
-          await (await requestOperation(scoped, 'add_site', { url: 'http://fixture.invalid' })).json(),
           await (await requestOperation(scoped, 'undo', {})).json(),
           await (await requestOperation(scoped, 'redo', {})).json(),
         ]) {
@@ -477,24 +476,21 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     assert.equal(await fetch(`${base}/files/${encodeURIComponent('样例 工程.moga')}`).then((r) => r.text()), 'zip');
     await t.test('mention lists keep their public schema and read the addressed project', async () => {
       const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mention-code-'));
-      const site = await seedMentionSources(other.project.dir, folder);
+      await seedMentionSources(other.project.dir, folder);
       const code = { name: 'fixture-code', path: folder, files: 1, components: 1, styles: 0, tokens: [] };
       assert.deepEqual(await (await requestOperation(scoped, 'link_codebase', { path: folder })).json(), { ok: true, result: code });
-      for (const [op, error] of [
-        ['link_codebase', 'give the folder'],
-        ['add_site', 'invalid input for add_site'],
-      ]) {
+      for (const [op, error] of [['link_codebase', "required property 'path'"]]) {
         const res = await fetch(scoped + '/api/ops/' + op, { method: 'POST' });
         const reply = await res.json();
         assert.ok(res.status === 400 && !reply.ok && reply.ref && reply.error.includes(error));
       }
       for (const at of [base, scoped]) {
         const discovery = await fetch(at + '/api/ops').then((r) => r.json());
-        for (const name of ['list_codebases', 'list_sites'] as const) {
+        for (const name of ['list_codebases'] as const) {
           const op = discovery.find((o: { name: string }) => o.name === name);
           assert.deepEqual(op.input, { type: 'object', properties: {} });
           assert.equal(op.mutates, false);
-          const result = at === base ? [] : [name === 'list_codebases' ? code : site];
+          const result = at === base ? [] : [code];
           const typed = await (await requestOperation(at, name, {})).json();
           assert.deepEqual(typed, { ok: true, result });
           for (const body of [undefined, '{"unused":true}']) {
@@ -577,7 +573,7 @@ test('a project packed as one .moga file opens as a new project, the same either
 test('reveal shows a file that is there and refuses one that is not', async () => {
   fs.mkdirSync(ctx.outDir, { recursive: true });
   fs.writeFileSync(path.join(ctx.outDir, '样例 测试.mp4'), 'x');
-  // the file manager may be missing here: spawning it never fails the operation
+  // no window opens here: test/home.ts keeps the file manager shut (test/reveal.test.ts)
   assert.equal((await run('reveal', { path: 'out/样例 测试.mp4' })).path, path.join(ctx.outDir, '样例 测试.mp4'));
   await assert.rejects(run('reveal', { path: 'out/nope.mp4' }), /no such file/);
 });

@@ -66,9 +66,22 @@ export type Org = {
   owner: string;
   state: OrgState;
   plan: OrgPlan | null;
-  billing: { pay: 'subscription' | 'prepaid'; interval: 'monthly' | 'yearly' | null; seats: number; status: string; period_end: string | null } | null;
+  billing: {
+    pay: 'subscription' | 'prepaid';
+    interval: 'monthly' | 'yearly' | null;
+    seats: number;
+    status: string;
+    period_end: string | null;
+    /** suspended, and its subscription is not over: it may still charge, or is being canceled. Until it is, the organization
+     * cannot be paid for again; hub_org_cancel cancels it, and asked again finds out whether it is over */
+    earlier?: 'may_charge' | 'canceling';
+    scheduled?: { since: string; seats: number }[];
+  } | null;
+  payment_review?: boolean;
   expires?: string;
   suspends?: string;
+  /** MOGA gave it, unpaid: until when (null: no end) */
+  gift?: { until: string | null };
   seats: number;
   taken: number;
   used: number;
@@ -82,13 +95,15 @@ export type OrgResults = {
   hub_orgs: { orgs: OrgCard[] };
   hub_org: Org;
   hub_org_checkout: Checkout;
-  hub_org_cancel: { id: string; canceling: true; until: string | null };
+  /** canceling: false once the provider says the subscription is over */
+  hub_org_cancel: { id: string; canceling: boolean; until: string | null };
   hub_org_create: Org & { checkout: unknown; note?: string };
   hub_org_rename: Org;
   hub_org_delete: { id: string; deleted: true };
   hub_org_invite: Org;
   hub_org_revoke: Org;
   hub_org_role: Org;
-  hub_org_remove: Org | { left: string };
-  hub_org_leave: Org | { left: string };
+  /** removed: WorkOS could not be read for the organization's view; the removal stands */
+  hub_org_remove: Org | { left: string } | { id: string; removed: string };
+  hub_org_leave: Org | { left: string } | { id: string; removed: string };
 };

@@ -3,8 +3,10 @@
 // screen for its own time (the converter writes one instance a line, cut on and off on whole frames as the track
 // cuts them). `lift` (keyed) moves it up, or down at the top, out of the way of something else. Sizes are at 1080p
 // (1em = 1px), in a 1920 × 1080 box centred where it is placed.
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
-  text: { type: 'string', default: 'Place one element.', group: 'Text' },
+  text: { type: 'string', default: 'Place one element.', group: 'Text', translate: true },
   size: { type: 'number', default: 40, group: 'Look' },
   edge: { type: 'string', default: 'bottom', group: 'Look' },
   lift: { type: 'number', default: 0, group: 'Look' },

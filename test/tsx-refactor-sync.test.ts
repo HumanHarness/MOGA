@@ -7,7 +7,9 @@ import { formatFile } from '../core/sync-patch.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import type { Lint } from '../core/chat-rpc.ts';
 import { file, member, ready, until } from './collaboration-member.ts';
-import { memoryRoom } from './live-room.ts';
+import { memoryRoom, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const source = `export default (
   <Composition id="main" width={1280} height={720} fps={30} duration={3}>
@@ -208,6 +210,8 @@ for (const pending of ['rename', 'attribute'])
       await ready(room, both, 4);
       verify(formatFile(file, room.saved.files[file]));
       for (const m of both) verify(fs.readFileSync(path.join(m.dir, file), 'utf8'));
+      // the move retried in place: nothing of it dropped, and no file kept aside (ops/live-dropped.ts moved)
+      assert.deepEqual([writer.sync.status().dropped, writer.sync.status().aside], [undefined, undefined]);
     });
 
 test('a pending rename restored from a full state retains the latest attributes', async (t) => {

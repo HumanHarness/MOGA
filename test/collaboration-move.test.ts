@@ -55,7 +55,7 @@ async function fixture() {
   for (const user of [owner, member]) {
     await seedPerson(env, user, user, null);
     await seedSession(env, user, token(user));
-    await orgAsk(env, org, { op: 'member', user, role: user === owner ? 'admin' : 'member' });
+    await orgAsk(env, org, { op: 'member', user, role: user === owner ? 'admin' : 'member', add: true });
     await orgAsk(env, user, { op: 'orgs', set: { [org]: user === owner ? 'owner' : 'member' } });
   }
   const made = await request(owner, 'projects', { name: 'Film', space: org });

@@ -6,10 +6,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { usePinnedNsh } from './setup-nsh.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const OUT = path.join(ROOT, 'studio-web');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-studio-web-'));
+usePinnedNsh();
 try {
   execFileSync('nsh', ['package', '--target', 'web', '-o', tmp], { cwd: path.join(ROOT, 'studio'), stdio: 'inherit' });
   const [app] = fs.readdirSync(tmp);

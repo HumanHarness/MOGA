@@ -7,19 +7,22 @@ import { Project } from '../../ops/project.ts';
 // web/src/engine-draw.ts in the bundle (vite.config.ts tabModules)
 import { stageCss } from './engine-draw.ts';
 import { EngineRenderer } from '../../ops/engine-draw.ts';
-import { registry } from '../../ops/registry.ts';
+import { acknowledgement, captureEdits, outerRun } from './acknowledge.ts';
+import { registry as kernel, UIStream } from '../../ops/registry.ts';
 import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts';
 import type { Context } from '../../ops/context.ts';
 import { openChats } from '../../ops/open-chats.ts';
+import { backgroundSave, confirmOpening, saveBackground } from './background-save.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
-import { boot, ensureProject, flush, HOME, hubSession, keepThrough, loadLibrary, PROJECT, resumeMirror, unloadedProjects } from './store.ts';
+import { boot, ensureProject, flush, HOME, hubSession, keepThrough, loadLibrary, local, mirror, PROJECT, resumeMirror, unloadedProjects } from './store.ts';
+import { localCopy } from '../../ops/cloud-sync.ts';
 import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
 import { runFlightInWorker } from './flight.ts';
 import { written } from './node/fs.ts';
 import { formatReady, loadFormat } from './node/format-load.ts';
-import { host, resumeLiveSync, setLiveSync, syncAccountChanged, writes } from '../../ops/live-sync.ts';
+import { host, resumeLiveSync, roomOf, setLiveSync, syncAccountChanged, writes } from '../../ops/live-sync.ts';
 import { setHubUrl } from '../../ops/hub-session.ts';
 import { configureWebHub, isUatRuntime } from './hub-config.ts';
 import { disableAnalytics } from '../../ops/analytics.ts';
@@ -39,8 +42,31 @@ writes.watch = (_dir, f) => {
 let ctx: Context | null = null;
 const listeners = new Set<() => void>();
 
+// what of each project is only in the tab, in its cloud status (the Studio's 未保存到本机), and the mark of the projects
+// browser storage keeps, by name and cloud project, which the page keeps for the next start (local-copy.ts)
+localCopy.of = (dir) => local.copy(dir);
+const described = (dir: string, name?: string) => {
+  const room = roomOf(dir);
+  return { name: name ?? nameIn(dir), ...(room ? { room } : {}) };
+};
+const nameIn = (dir: string) => {
+  try {
+    return String((JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8') as string) as { name?: string }).name ?? path.basename(dir));
+  } catch {
+    return path.basename(dir);
+  }
+};
+local.describe = (dir) => described(dir);
+local.marks = () =>
+  listProjects()
+    .filter((p) => !p.missing)
+    .map((p) => described(p.dir, p.name));
+
 /** Starts MOGA in the tab; `step` hears each part begin, for the loading tile's progress line. */
-export async function start(step: (s: 'worker' | 'project') => void = () => {}, o: { search?: string; app?: boolean } = {}): Promise<{ fresh: boolean }> {
+export async function start(
+  step: (s: 'worker' | 'project') => void = () => {},
+  o: { search?: string; app?: boolean; kept?: string | null } = {},
+): Promise<{ fresh: boolean }> {
   step('worker');
   // the phone app's engine is the app's one copy of each project, so it keeps who it is to each room across the system
   // ending it (sync.md#reconnect); a browser tab does not, since the other tabs share its storage
@@ -60,9 +86,9 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}, 
   if (isUatRuntime(hubConfig)) disableAnalytics();
   runFlightInWorker();
   step('project');
-  const r = await boot();
+  const r = await boot(o.kept);
   // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second
-  setInterval(() => void flush(), 1000);
+  setInterval(() => void flush(false), 1000);
   if (typeof document !== 'undefined')
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) resumeMirror();
@@ -71,7 +97,10 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}, 
   // listed with the others the person makes, so the Studio's project list switches back to it (as `moga serve` does);
   // once only: marked opened on every load, it went to the top of 最近 over the project the person was really in
   if (!listProjects().some((p) => p.id === idOf(PROJECT))) openProject(PROJECT);
-  bindEngine({ registry, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
+  bindEngine({ registry, edit, confirm, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
+  // the start's own writes are made: from now on a write in a tab in memory is a change to lose, and the page keeps
+  // the mark of the stored projects (local-copy.ts)
+  local.started();
   // ?room=<id> opens another copy's synced project here (docs/decisions/sync.md); the link is only good to its owner
   const room = new URLSearchParams(o.search ?? location.search).get('room');
   if (room) setLiveSync(PROJECT, true, room).catch((err) => console.warn('[moga] live sync', err));
@@ -80,6 +109,33 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}, 
 
 // a stage asks the tab for a project's files where serve.ts serves it: the start project at the root, others at /p/<id>
 setStageBase((dir) => (path.resolve(dir) === path.resolve(PROJECT) ? '' : `/p/${idOf(dir)}`));
+
+// The modules the converter imports from a project's own components (engine/convert-core.ts: the official
+// transitions' drawing code, the icon button's sizes and icons), built with the site from MOGA's copies in examples/: the
+// tab cannot import a project file by its path. A project's file is answered by the build of the copy it equals, by
+// its text; one it changed is not run here (convert-host.ts).
+const OFFICIAL = {
+  code: import.meta.glob([
+    '../../examples/*/components/{wipe-panels,shape-reveal,tile-dissolve,ink-reveal,light-sweep,whip-blur}/{component,cover}.ts',
+    '../../examples/*/components/m3e-icon-button/{m3e,icons}.ts',
+  ]),
+  text: import.meta.glob(
+    [
+      '../../examples/*/components/{wipe-panels,shape-reveal,tile-dissolve,ink-reveal,light-sweep,whip-blur}/{component,cover}.ts',
+      '../../examples/*/components/m3e-icon-button/{m3e,icons}.ts',
+    ],
+    { query: '?raw', import: 'default' },
+  ) as Record<string, () => Promise<string>>,
+};
+function officialModule(file: string, text: string): Promise<unknown> | null {
+  const tail = '/' + file.split('/').slice(-2).join('/');
+  const copies = Object.keys(OFFICIAL.text).filter((k) => k.endsWith(tail));
+  if (!copies.length) return null;
+  return (async () => {
+    for (const k of copies) if ((await OFFICIAL.text[k]!()) === text) return OFFICIAL.code[k]!();
+    throw new Error(`${tail.slice(1)} is not MOGA's own, so it cannot be converted in the browser`);
+  })();
+}
 
 const contexts = new Map<string, Context>();
 /** A project's operation context, made the first time it is asked for: the one the tab starts with, or another
@@ -97,14 +153,17 @@ export function contextOf(dir: string): Context {
       surface: 'http',
       // a project still in JSON is converted to TSX before its first operation, as moga serve converts it
       opened: true,
+      // the start screen's operations (home-ops.ts) run before the project is read
+      unread: () => unloadedProjects().includes(path.resolve(dir)),
       previewStyles: async () => (await stageCss()).map((s) => s.href),
       convertReady: async () => {
         const [, { host, examples }] = await Promise.all([loadLibrary(), import('virtual:moga-prebuilt')]);
-        useComponentHost(host, examples);
+        useComponentHost(host, examples, officialModule);
       },
       htmlDeckStage: () => import('virtual:moga-deck-stage').then((m) => m.default),
       onChange: () => changed(),
     };
+    c.chats.beginTurnSave = saveBackground;
     contexts.set(dir, c);
     resumeLiveSync(dir);
   }
@@ -115,7 +174,7 @@ export function contextOf(dir: string): Context {
 onClosed.add((_id, dir) => dir !== PROJECT && contexts.delete(dir));
 
 function changed() {
-  void flush();
+  void flush(false);
   listeners.forEach((f) => f());
 }
 export function onChange(f: () => void): () => void {
@@ -134,8 +193,6 @@ export async function op<T>(name: string, input: object = {}): Promise<T> {
   return (await registry.run(name, input, context())) as T;
 }
 
-export { registry };
-
 /** Reads from browser storage the projects an operation works on before it runs: the one it runs in, and any it names
  * (duplicate_project's id, open_project's dir), so it never sees a project with only its moga.json. */
 export async function projectsFor(name: string, input: unknown, c?: Context): Promise<void> {
@@ -149,8 +206,8 @@ export async function projectsFor(name: string, input: unknown, c?: Context): Pr
   // read, then its media's facts read ahead, as a request to it does (serve.ts)
   await Promise.all([...dirs].map((d) => ensureProject(d).then(() => ready(d))));
 }
-const runOp = registry.runOp.bind(registry);
-registry.runOp = async (name: string, input: unknown, c: Context) => {
+const runOp = kernel.runOp.bind(kernel);
+kernel.runOp = async (name: string, input: unknown, c: Context) => {
   await projectsFor(name, input, c);
   // a project deleted while the tab still serves it (the start project's context stays): an operation in it would
   // write its folder again without moga.json, and the tab would fail to start (formal/opfs/OpfsMirror.tla, GuardGone)
@@ -160,4 +217,26 @@ registry.runOp = async (name: string, input: unknown, c: Context) => {
   // (each project in JSON is converted when it opens), and every operation on one reads or writes it
   if (!formatReady() && !HOME_OPS.has(name)) await loadFormat();
   return runOp(name, input, c);
+};
+
+const edit = captureEdits(mirror.capture);
+const confirm = acknowledgement(mirror);
+backgroundSave.capture = mirror.capture;
+backgroundSave.confirm = confirm;
+export const registry = {
+  ...kernel,
+  run: outerRun(
+    kernel.operations,
+    // the project is read before the kernel looks whether it is still in JSON (convertOnOpen)
+    async (name: string, input: unknown, c: Context) => {
+      await projectsFor(name, input, c);
+      return kernel.run(name, input, c);
+    },
+    async (result, changes) => {
+      if (!(result instanceof UIStream)) return confirm(result, changes);
+      if (!changes.size) return result;
+      return new UIStream(confirmOpening(result.stream, confirm(undefined, changes)));
+    },
+    edit,
+  ),
 };

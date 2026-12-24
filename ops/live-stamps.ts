@@ -12,6 +12,22 @@ export const LOOK_MS = 3000;
 export const LOOK_MAX_MS = 60_000;
 /** The pause after a look, as a multiple of how long it took. */
 const SPACE = 30;
+/** The pause before the next look on its own (ms), after one that took this long. */
+export const lookPause = (took: number) => Math.min(LOOK_MAX_MS, Math.max(LOOK_MS, Math.round(took * SPACE)));
+
+/** What a copy asks of its files' stamps. */
+export type Stamps = Pick<FileStamps, 'start' | 'stop' | 'changed' | 'saw'>;
+
+/** What a taking gave (ops/project-watch.ts): `files` changed, came or went; `broken` are recorded and do not parse. */
+export type Taken = { files: string[]; broken: string[] };
+/** What a copy has of the one watch of its open project (ops/project-watch.ts). */
+export type SharedLooks = {
+  stamps: (carries: (rel: string) => boolean) => Stamps;
+  /** Whether a file has changed and is not taken yet. */
+  pending: (rel: string) => boolean;
+  /** Hears what is taken while the copy is open; answers how to stop. */
+  synced: (taken: (t: Taken) => void) => () => void;
+};
 
 export class FileStamps {
   private was: Map<string, Observation> | null = null;
@@ -43,7 +59,7 @@ export class FileStamps {
   }
   /** The pause before the next look on its own (ms). */
   every() {
-    return Math.min(LOOK_MAX_MS, Math.max(LOOK_MS, Math.round(this.took * SPACE)));
+    return lookPause(this.took);
   }
   /** The files changed, come or gone since they were last looked at (none before the first look); `skip`: not here by
    * design (a lazy copy's file left in the cloud, one still on its way). */
@@ -52,6 +68,13 @@ export class FileStamps {
     const now = (this.was = this.now());
     if (!was) return [];
     return [...[...now].filter(([f, s]) => was.get(f)?.key !== s.key).map(([f]) => f), ...[...was.keys()].filter((f) => !now.has(f) && !skip(f))];
+  }
+  /** These files were written by the copy itself (what the room sent, put here): their stamps now are the ones compared
+   * with, so the next look does not take the copy's own write for the person's. Returns `files`. */
+  saw(dir: string, files: readonly string[]): readonly string[] {
+    const was = this.was;
+    if (was) for (const f of files) was.set(f, observe(path.join(dir, f), was.get(f)));
+    return files;
   }
   private now() {
     const t = performance.now();

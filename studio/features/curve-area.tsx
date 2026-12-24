@@ -24,7 +24,7 @@ import { POINTER, PRECISE, dragCursor, type Cursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { valueFocus } from './adjusted';
 import { tokenList } from './choices';
-import { holdCurve } from './held-keys';
+import { holdCurve, letGoCurve } from './held-keys';
 import { curveParam, previewSource, type CurveSource } from './curve-source';
 import { isWhole } from './time-view';
 import { handDrag, PLOT_PAD, plotPinch, plotWheel, type Frame as ZoomFrame, type Range } from './curve-zoom';
@@ -363,7 +363,7 @@ export function CurvePanel(props: { src: CurveSource }) {
       return;
     }
     if (!gesture) return frozen.set(null);
-    void gesture.commit();
+    void letGoCurve(gesture, !!c);
     gesture = undefined;
   };
   const hover = (x: number, y: number) => {
@@ -419,7 +419,7 @@ export function CurvePanel(props: { src: CurveSource }) {
   const marked = computed(() => points().filter((q) => q.look === 'diamond'));
 
   return (
-    <View class="rounded-(--radius-lg) bg-surface-container-low" testID="curve-panel">
+    <View class="rounded-(--radius-lg) bg-surface-container-low" onStartShouldSetResponder={() => true} testID="curve-panel">
       {/* at its top edge, where there is room to grow: dragged up the plot is taller, down shorter */}
       <If when={src.grip}>
         <HeightGrip />

@@ -1,91 +1,67 @@
-// One pool of memory for everything that draws in this MOGA process: the headless Chromium pages of renders. The pool
-// is the budget ops/memory.ts decides (the person's cap, else half the machine) less the Studio's own share, counted in
-// MiB, an Effect Semaphore with a permit per MiB. Before, each job asked pagesFor for its share of the whole budget, so
-// several running at once could each count on all of it.
-// - A lease asks for up to `want` pages of a kind. The first is always granted, so every job goes on (it takes its
-//   share when there is one, and none when the pool is spent); each one more only while the pool has its share then.
-// - Leases are scoped (Effect.acquireRelease): what a job took goes back when it ends, fails or is stopped.
-// - The pool follows the budget: a cap changed in Settings resizes it at the next lease.
-// Only this layer uses Effect: holdPages is the same lease for code outside it (an object with release).
-import { Effect, Exit, Scope, Semaphore } from 'effect';
-import { availableGiB, COST, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
+// Bind page reservations from the shared memory pool to render lifetimes.
+import { Effect, Schedule, type Scope } from 'effect';
+import { coded, errorCode } from '../core/error-code.ts';
+import { COST, type PageKind } from './memory.ts';
+import { wantMemory } from './memory-ledger.ts';
+import { askForRoom, takePages } from './memory-pool.ts';
+import { RenderError } from './render-jobs.ts';
+export { NOW_RESERVE_GIB } from './memory.ts';
+export { CLASSES, holdMemory, keepForLater, poolState, type MemoryClass } from './memory-pool.ts';
 
-const MIB_PER_GIB = 1024;
-const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
+// Retry outside acquireRelease. No permit or child survives a failed attempt,
+// and interruption can end the wait between attempts. Allow five seconds.
+const pageRetry = { schedule: Schedule.spaced(100), times: 50, while: (e: RenderError) => e.code === 'media/memory' };
 
-let pool: { sem: Semaphore.Semaphore; total: number } | null = null;
-/** The pool, sized to the budget now. */
-function current(budget = memoryBudget()) {
-  const total = mib(budget - UI_GIB);
-  if (!pool) pool = { sem: Semaphore.makeUnsafe(total), total };
-  else if (pool.total !== total) {
-    Effect.runSync(pool.sem.resize(total));
-    pool.total = total;
-  }
-  return pool;
-}
-/** Bytes held now, for Settings and the CLI (MiB). */
-let held = 0;
+/** Tries `take` again while there is no memory for it. The device's other processes are told meanwhile, so what they
+ * keep only for later goes. */
+export const retryForMemory = <A, R>(take: Effect.Effect<A, RenderError, R>): Effect.Effect<A, RenderError, R> =>
+  Effect.suspend(() => {
+    let enough: (() => void) | undefined;
+    return take.pipe(
+      Effect.tapError((e) =>
+        Effect.sync(() => {
+          if (e.code === 'media/memory') enough ??= wantMemory();
+        }),
+      ),
+      Effect.retry(pageRetry),
+      Effect.ensuring(Effect.sync(() => enough?.())),
+    );
+  });
 
-/** Takes `n` MiB if the pool has them now; the Effect answers whether it did. */
-const tryTake = (sem: Semaphore.Semaphore, n: number) =>
-  n === 0 ? Effect.succeed(true) : Effect.map(Semaphore.takeIfAvailable(sem, n), (ok) => (ok && (held += n), ok));
+/** Before a job that draws with `want` pages at once, and `beside` GiB next to them, counts what it gets: a full preview
+ * cache leaves only the one page past the pool, and the whole job would then draw with one. */
+export const roomForPages = (kind: PageKind, want: number, beside = 0): Effect.Effect<void> =>
+  want > 1 ? Effect.promise((signal) => askForRoom(beside + COST[kind].base + want * COST[kind].each, signal).catch(() => {})) : Effect.void;
 
-/** A proxy's 4K decode surfaces and filters share the pool with drawing. Allow half a GiB (about 40 YUV420
- * frames at 4K) and never borrow past either the cap or the device reserve, even for the first proxy. */
-export function holdProxyMemory(): (() => void) | undefined {
-  const cost = 0.5;
-  const free = availableGiB();
-  if (free !== undefined && free < reserveGiB() + cost) return;
-  const { sem } = current();
-  const n = mib(cost);
-  if (!Effect.runSync(tryTake(sem, n))) return;
-  return () => {
-    held -= n;
-    Effect.runSync(Semaphore.release(sem, n));
-  };
-}
-
-/** Up to `want` pages (or views) of `kind`: how many it may run, at least one, held until the scope closes. */
-export const leasePages = (kind: PageKind, want: number, budget?: number): Effect.Effect<number, never, Scope.Scope> =>
-  Effect.acquireRelease(
-    Effect.gen(function* () {
-      const { sem } = current(budget);
-      const cost = COST[kind];
-      let took = 0;
-      // the first: its share, the engine's included, when there is one; granted either way
-      const first = mib(cost.base + cost.each);
-      if (yield* tryTake(sem, first)) took += first;
-      let n = 1;
-      for (; n < Math.max(1, want); n++) {
-        if (!(yield* tryTake(sem, mib(cost.each)))) break;
-        took += mib(cost.each);
-      }
-      return { n, took, sem };
-    }),
-    ({ took, sem }) =>
-      Effect.sync(() => {
-        held -= took;
-      }).pipe(Effect.andThen(took ? Semaphore.release(sem, took) : Effect.void)),
+export const leasePages = (kind: PageKind, want: number, budget?: number): Effect.Effect<number, RenderError, Scope.Scope> =>
+  Effect.andThen(
+    roomForPages(kind, want),
+    retryForMemory(
+      Effect.acquireRelease(
+        Effect.try({ try: () => holdPages(kind, want, budget), catch: (e) => new RenderError({ ...errorCode(e), message: String(e) }) }),
+        (lease) => Effect.sync(lease.release),
+      ),
+    ),
   ).pipe(Effect.map(({ n }) => n));
 
-/** leasePages for code outside Effect: how many it may run, and `release` to give them back (once). */
-export function holdPages(kind: PageKind, want: number, budget?: number): { n: number; release: () => void } {
-  const scope = Effect.runSync(Scope.make());
-  const n = Effect.runSync(Scope.provide(scope)(leasePages(kind, want, budget)));
+/** holdPages, waiting its turn as leasePages does. */
+export const holdPagesSoon = (kind: PageKind, want: number, budget?: number) =>
+  Effect.runPromise(
+    retryForMemory(Effect.try({ try: () => holdPages(kind, want, budget), catch: (e) => new RenderError({ ...errorCode(e), message: String(e) }) })),
+  );
+
+/** A synchronous caller cannot queue. Return any resources it owns before retrying. */
+export function holdPages(kind: PageKind, want: number, budget?: number) {
+  const lease = takePages(kind, want, budget);
+  if (!lease) throw coded('media/memory', {}, 'Not enough memory for another page. Retry after another job finishes.');
   let done = false;
   return {
-    n,
-    release: () => {
+    n: lease.n,
+    emergency: lease.emergency,
+    release() {
       if (done) return;
       done = true;
-      Effect.runSync(Scope.close(scope, Exit.void));
+      for (const release of lease.releases) release();
     },
   };
 }
-
-/** The pool and what is held of it, in GiB. */
-export const poolState = () => {
-  const total = pool?.total ?? current().total;
-  return { pool: Math.round((total / MIB_PER_GIB) * 10) / 10, held: Math.round((held / MIB_PER_GIB) * 10) / 10 };
-};

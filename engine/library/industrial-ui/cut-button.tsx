@@ -3,14 +3,16 @@
 // A pointer glides in and presses it at `pressAt`: the accent wipes across it from the left, the card dips, and its
 // result line decodes in. A caption under both. Fills its box (`boxW` × `boxH`, about 640 × 300 reads well; the
 // converter passes it and the palette's colours). Colours that change at the press are two copies crossing over.
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
-  stateLabel: { type: 'string', default: 'STATUS', group: 'Text' },
-  stateTitle: { type: 'string', default: '状态', group: 'Text' },
-  stateNote: { type: 'string', default: '不可点击，方角', group: 'Text' },
-  actLabel: { type: 'string', default: 'ACTION', group: 'Text' },
-  actTitle: { type: 'string', default: '操作', group: 'Text' },
-  actDone: { type: 'string', default: '✓ 已执行', group: 'Text' },
-  caption: { type: 'string', default: '切掉一个角的块可以按；正文和展示栏都是直角。', group: 'Text' },
+  stateLabel: { type: 'string', default: 'STATUS', group: 'Text', translate: true },
+  stateTitle: { type: 'string', default: '状态', group: 'Text', translate: true },
+  stateNote: { type: 'string', default: '不可点击，方角', group: 'Text', translate: true },
+  actLabel: { type: 'string', default: 'ACTION', group: 'Text', translate: true },
+  actTitle: { type: 'string', default: '操作', group: 'Text', translate: true },
+  actDone: { type: 'string', default: '✓ 已执行', group: 'Text', translate: true },
+  caption: { type: 'string', default: '切掉一个角的块可以按；正文和展示栏都是直角。', group: 'Text', translate: true },
   pressAt: { type: 'number', default: 1.4, min: 0, group: 'Timing' },
   pointer: { type: 'number', default: 1, min: 0, max: 1, group: 'Look' },
   exit: { type: 'string', default: 'none', group: 'Look' },

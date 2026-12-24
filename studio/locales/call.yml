@@ -322,16 +322,6 @@ call.kind.code:
   de: 'Code'
   fr: 'Code'
   pt: 'Código'
-call.kind.site:
-  en: 'Site'
-  zh: '网站'
-  zh-Hant: '網站'
-  ja: 'サイト'
-  ko: '사이트'
-  es: 'Sitio'
-  de: 'Website'
-  fr: 'Site'
-  pt: 'Site'
 call.kind.project:
   en: 'Project'
   zh: '项目'

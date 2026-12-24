@@ -4,19 +4,17 @@
 // is refused and said, never written over. Delete (the delete shortcut) writes one delete_keyframes, an ease from the
 // pick toolbar one ease_keyframes.
 // Design: docs/decisions/timeline.md#keyframe-rows, §6 held gestures.
-import { untracked } from 'nsh';
+import { batch, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { rpc } from '../api';
-import { composition, playhead, refresh, tell } from '../store';
+import { playhead, refresh, tell, timelineComposition } from '../store';
 import { here, scoped } from '../scope';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
+import { held, picture, type Adapter } from './held-stage';
 import { keyId, keyOf, keysInput, pastedKeys, pickedAfter, type CopiedKey } from './key-pick';
 import { sampler } from './param-now';
 import { keyPicked } from './key-picked';
-import { keyParams, rows } from './timeline-rows';
-import { tuneAll, untune } from './preview-stage';
+import { keyParams, landWithRows, rows } from './timeline-rows';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 
 export { keyPicked } from './key-picked';
 /** How many frames over the picked keyframes are drawn while they are held or being written (0: where they are). */
@@ -36,6 +34,15 @@ export function pickedHeld(d: PickedDrag): Adapter {
     w.run(() => {
       keyShift.set(by);
       keyCopying.set(!!d.copy && by !== 0);
+    });
+  // The keyframes are where they were moved to: picked there, and no longer drawn over. Both at once, with the rows that
+  // have them, or they would show where they were.
+  const land = (by: number) =>
+    w.run(() => {
+      if (untracked(keyShift) !== by) return;
+      show(0);
+      const now = untracked(keyPicked);
+      if (now.size === d.picked.size && [...now].every((id) => d.picked.has(id))) keyPicked.set(pickedAfter(d.picked, by));
     });
   // the stage draws the keyframes moved (Comp::tune's keyframes named as they were, moved `to`): each picked keyframe's
   // prop and moment as its element's values have them.
@@ -72,47 +79,30 @@ export function pickedHeld(d: PickedDrag): Adapter {
     }
     return over;
   };
-  return {
+  return picture({
     key: 'timeline-picked-keys',
-    frame: 'tuned',
     doc: () => 0,
     draw: (by) => {
       show(Number(by));
-      w.run(() => tuneAll(moved(Number(by))));
+      return moved(Number(by));
     },
     write: (by) => {
       const n = Number(by);
       if (!n) return Promise.resolve(true);
       const base = d.version ? { base: d.version } : {};
       const copy = d.copy ? { copy: true } : {};
-      return rpc('move_keyframes', { composition: d.composition, keys: keysInput(d.picked, d.fps), by: n, ...copy, ...base }, w).then(
-        () =>
-          w.run(() => {
-            // Destination ids already include the displacement. Never apply it to the copies again.
-            if (untracked(keyPicked) === d.picked) {
-              show(0);
-              keyPicked.set(pickedAfter(d.picked, n));
-            }
-            return true;
-          }),
+      return writeOnRows('move_keyframes', { composition: d.composition, keys: keysInput(d.picked, d.fps), by: n, ...copy, ...base }, w).then(
+        () => (landWithRows(() => batch(() => land(n)), w), true),
         (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
     // The stage keeps the preview until the written document has loaded.
-    settle: async (written) => {
-      const drawn = w.run(() => untune(written));
-      if (!(await written.catch(() => false))) return drawn;
-      await w.run(refresh);
-      await drawn;
-    },
-    drop: (v) => {
-      if (w.run(() => untracked(keyShift)) === v) show(0);
-    },
+    refresh,
+    drop: (v) => batch(() => land(Number(v))),
     undraw: () => {
       show(0);
-      void w.run(() => untune());
     },
-  };
+  });
 }
 
 /** The picked keyframes moved under the hand by `by` frames: drawn, nothing written. */
@@ -127,7 +117,7 @@ export function easePicked(ease: string | number[], w = here(), picked: Readonly
   const r = rows();
   if (!picked.size || !r) return;
   const base = r.version ? { base: r.version } : {};
-  void rpc('ease_keyframes', { composition: composition(), keys: keysInput(picked, r.fps), ease, ...base }, w).then(
+  void writeOnRows('ease_keyframes', { composition: timelineComposition(), keys: keysInput(picked, r.fps), ease, ...base }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );
@@ -139,7 +129,7 @@ export function deletePickedKeys(w = here(), picked: ReadonlySet<string> = keyPi
   if (!picked.size || !r) return false;
   keyPicked.set(new Set([...keyPicked()].filter((id) => !picked.has(id))));
   const base = r.version ? { base: r.version } : {};
-  void rpc('delete_keyframes', { composition: composition(), keys: keysInput(picked, r.fps), ...base }, w).then(
+  void writeOnRows('delete_keyframes', { composition: timelineComposition(), keys: keysInput(picked, r.fps), ...base }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );
@@ -175,10 +165,10 @@ export function pasteKeys(w = here()): boolean {
   const keys = pastedKeys(copied, Math.round(playhead() * fps), starts);
   if (!keys.length) return false;
   const base = r.version ? { base: r.version } : {};
-  void rpc(
+  void writeOnRows(
     'paste_keyframes',
     {
-      composition: composition(),
+      composition: timelineComposition(),
       at: Math.round(playhead() * fps) / fps,
       keys: copied.map((k) => ({ element: k.element, value: k.name, t: k.at / fps, v: k.v, ...(k.ease !== undefined ? { ease: k.ease } : {}) })),
       ...base,

@@ -12,9 +12,8 @@ import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { afterYes } from '../ui/ask';
 import { RENAMED, renameItem } from './rename-item';
 import { copy } from './copy';
-import { dropGone } from './drop-gone';
+import { dropGone, dropMissing } from './drop-gone';
 import { missingFiles, openMissing, refetch, relink } from './missing';
-import type { Gone } from './tabs-gone';
 import { startPublishFolder, startPublish, startPublishItems } from './publish';
 import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
@@ -29,6 +28,7 @@ import { importFromProject } from './imports';
 import { exportVia, outOf } from './library-export';
 import { kindOf, openTokens } from './tokens';
 import { errorWords } from './error-words';
+import { transcribeEntries } from './transcribe';
 
 /** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
 /** Puts a row into the conversation's message: a skill as the /skill it asks for, anything else as a reference. */
@@ -58,7 +58,6 @@ export const opens = (r: Row) =>
   r.kind !== 'asset' &&
   r.kind !== 'template' &&
   r.kind !== 'codebase' &&
-  r.kind !== 'site' &&
   r.kind !== 'document' &&
   r.kind !== 'component' &&
   (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
@@ -160,6 +159,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
   // the project's cover: a composition's frame, or a picture or a video kept with it
   if (!many && !r.missing && !r.inline && (r.kind === 'composition' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
     out.push(coverEntry(r.kind === 'composition' ? { composition: r.name } : { media: r.name }, r.title, `menu-cover-${r.kind}-${r.name}`));
+  out.push(...transcribeEntries(rows, `${r.kind}-${r.name}`));
   const cited = rows.filter((x) => x.kind === 'skill' || refOf(x));
   if (cited.length)
     out.push({
@@ -253,8 +253,10 @@ async function deleteRows(rows: Row[], w: Win) {
   try {
     for (const r of rows) {
       await w.run(() => DELETE[r.kind]!(r, w));
-      // what it was is gone from the preview too: its tabs close, its pins go
-      if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference') w.run(() => dropGone([{ kind: r.kind as Gone['kind'], name: r.name }]));
+      // Another composition may already have taken the deleted one's name.
+      const kind = r.kind;
+      if (kind === 'composition') await w.run(dropMissing);
+      else if (kind === 'asset' || kind === 'reference') w.run(() => dropGone([{ kind, name: r.name }]));
     }
     w.run(() => tell(rows.length > 1 ? tr('menu.library.deleted_n', { n: rows.length }) : tr('menu.library.deleted', { name: rows[0]!.title })));
   } catch (e) {

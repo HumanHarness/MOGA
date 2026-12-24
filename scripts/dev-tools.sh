@@ -18,13 +18,36 @@ behind=0
 # NSH from the project's fork at the revision moga-native pins, built from source and linked as ~/.local/bin/nsh
 # (scripts/setup-nsh.ts): the CLI and the Studio's native code are the same revision.
 want=$(node -e "import('./scripts/setup-nsh.ts').then((m) => console.log(m.pinnedRev()))")
-have=$(command -v nsh >/dev/null 2>&1 && readlink "$(command -v nsh)" || true)
-if [[ "$have" == *"/moga-nsh/$want/"* ]]; then
-  echo "NSH: ${want:0:12} (the pinned revision)"
-else
-  echo "NSH: ${have:-not installed}, pinned ${want:0:12}"
+# The nsh a shell finds says its own revision, `nsh 0.10.0 (fb1e84e)`: where its file is kept does not prove what it is.
+# Both it and the link are asked, as either can be an older one.
+rev_of() { "$1" --version 2>/dev/null | sed -n 's/^nsh .*(\([0-9a-f]\{7,40\}\)).*/\1/p' || true; }
+pinned() { local rev; rev=$(rev_of "$1"); [[ -n "$rev" && "$want" == "$rev"* ]]; }
+nsh_behind() {
+  local found link="$HOME/.local/bin/nsh"
+  found=$(command -v nsh || true)
+  if [[ -z "$found" ]]; then
+    echo "NSH: not installed, pinned ${want:0:12}"
+    return 0
+  fi
+  local at behind_here=1
+  [[ "$found" == "$link" ]] && link=
+  for at in "$found" "$link"; do
+    [[ -n "$at" && -e "$at" ]] || continue
+    pinned "$at" && continue
+    echo "NSH: $at is $("$at" --version 2>/dev/null || echo unreadable), pinned ${want:0:12}"
+    behind_here=0
+  done
+  return "$behind_here"
+}
+if nsh_behind; then
   behind=1
-  if ((!check)); then node scripts/setup-nsh.ts --link; fi
+  if ((!check)); then
+    node scripts/setup-nsh.ts --link
+    hash -r
+    if nsh_behind; then echo "NSH: put the pinned one first on PATH, before any other nsh"; fi
+  fi
+else
+  echo "NSH: ${want:0:12} (the pinned revision), $(command -v nsh)"
 fi
 
 # huacnlee/cargo installs over ~/.cargo/bin/cargo and keeps rustup's proxy as cargo.rustup; it updates itself daily.

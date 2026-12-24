@@ -4,11 +4,12 @@ import { rpcOperation } from '../operation.ts';
 import { componentStills } from './component-frames.ts';
 import { EXPORT_FRAME } from './export-frame.ts';
 import { fpsOf, needTarget, stillsDir, rel, target, toFrame } from './inputs.ts';
+import { stillView } from '../colour-views.ts';
 
 export const STILL = rpcOperation('still', {
   fr: 'FR4',
   description:
-    'Render PNG frames of a composition, asset or component (use the import path returned by search kind component) at the given times (headless). Times snap to whole frames; t: [2.5, "80f", "4b"].',
+    'Render PNG frames of a composition, asset or component (use the import path returned by search kind component) at the given times (headless). Times snap to whole frames; t: [2.5, "80f", "4b"]. A composition is drawn through the project\'s delivery view (set_delivery_view), as covers are; view asks for another, or none.',
   positional: ['composition', 't'],
   image: true,
   run: async (ctx, i) => {
@@ -21,15 +22,21 @@ export const STILL = rpcOperation('still', {
     }
     needTarget(i);
     const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
-    const draw = (outDir: string, requested = frames, width?: number) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir, width });
-    const files = i.cover ? await covers(ctx.project, ctx.outDir, target(i), frames, fpsOf(ctx, i), i.theme, draw, i.width) : await draw(stillsDir(ctx, i));
+    // a reference picture: through the project's delivery view unless another is asked for, never the monitor's
+    const view = await stillView(ctx.project, target(i), i.view);
+    const draw = (outDir: string, requested = frames, width?: number) =>
+      ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir, width, ...(view ? { view } : {}) });
+    const files = i.cover
+      ? await covers(ctx.project, ctx.outDir, target(i), frames, fpsOf(ctx, i), i.theme, draw, i.width, view?.fingerprint)
+      : await draw(stillsDir(ctx, i));
     // a character no face has is drawn as a box: said with its frame, so it is seen before a video is made
-    return files.map(({ frame, t, file, noGlyph, unsupportedGlyphs }) => ({
+    return files.map(({ frame, t, file, noGlyph, unsupportedGlyphs, missing }) => ({
       frame,
       t: +t.toFixed(3),
       file: rel(ctx, file),
       ...(noGlyph ? { noGlyph } : {}),
       ...(unsupportedGlyphs ? { unsupportedGlyphs } : {}),
+      ...(missing ? { missing } : {}),
     }));
   },
 });

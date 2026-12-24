@@ -11,7 +11,7 @@ import { lit } from './feedback-lit';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
 import { RangeBar, WorkAreaBand } from './timeline-range';
-import { lanesRoom } from './timeline-view';
+import { compositionLength, lanesRoom } from './timeline-view';
 
 /** The least room between two labelled ticks (px). */
 const LABEL_ROOM = 64;
@@ -61,9 +61,10 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
     for (let k = from; k * step <= props.length() + 1e-9 && props.x(k * step) <= to + LABEL_ROOM; k++) out.push(+(k * step).toFixed(6));
     return { step, at: out };
   };
+  // the playhead stays in the composition, though the ruler runs on to a clip past its end
   const frameAt = (t: number) => {
-    const f = Math.floor(Math.max(0, Math.min(props.length(), t)) * props.fps() + 1e-6);
-    return Math.min(f, Math.max(0, Math.ceil(props.length() * props.fps()) - 1)) / props.fps();
+    const f = Math.floor(Math.max(0, Math.min(compositionLength(), t)) * props.fps() + 1e-6);
+    return Math.min(f, Math.max(0, Math.ceil(compositionLength() * props.fps()) - 1)) / props.fps();
   };
   let t0 = 0;
   let x0 = 0;

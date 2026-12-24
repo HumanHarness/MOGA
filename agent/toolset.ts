@@ -10,7 +10,7 @@
 import { endsWith } from './endlint.ts';
 import pinned from './tools.json' with { type: 'json' };
 import { HANDOUTS, ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
-import { MODE_CAMERA, MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
+import { MODE_CAMERA, MODE_SPEECH, MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
@@ -39,7 +39,7 @@ const INSTEAD: Record<string, string> = {
   ...Object.fromEntries(
     (
       'browse list_assets list_compositions list_tokens list_motion list_packages list_styles list_notes list_examples list_references ' +
-      'missing_references list_media find_media list_codebases list_sites list_templates list_presets list_features hub_search hub_outdated used_in'
+      'missing_references list_media find_media list_codebases list_templates list_presets list_features hub_search hub_outdated used_in'
     )
       .split(' ')
       .map((n) => [n, 'search']),
@@ -50,6 +50,7 @@ const INSTEAD: Record<string, string> = {
   media_credits: 'search kind media with filter.credits',
   curve_presets: 'search kind preset with filter.family curve',
   inbox: 'search kind feedback',
+  list_branches: 'search kind branch',
   ...Object.fromEntries('still preview sheet reference_frame'.split(' ').map((n) => [n, 'look'])),
   ...Object.fromEntries('add_note reply_note resolve_note'.split(' ').map((n) => [n, 'note'])),
   ...Object.fromEntries('diff changes show pending_changes'.split(' ').map((n) => [n, 'history'])),
@@ -71,12 +72,13 @@ export const LOAD = 'load_tools';
 /** load_tools lists the operations it does not send by area, as names alone: a name says what it does, and the area
  * says what it is about (an operation in none is listed under Other). */
 export const AREAS: [string, string[]][] = [
-  ['Cut and arrange', ['cut', 'find_silence', 'split_element', 'slip_elements', 'separate_audio', 'nest_elements']],
+  ['Cut and arrange', ['cut', 'find_silence', 'add_captions', 'split_element', 'slip_elements', 'separate_audio', 'nest_elements']],
   ['Camera', ['camera_rig', 'look_at', 'move_camera']],
   ['Text', ['convert_text']],
   ['Animation', ['bake_control', 'control_bake_target', 'save_preset']],
   ['Inspect', ['timeline', 'element_params', 'read_document']],
-  ['Media', ['import_file', 'fetch_media', 'relink_media', 'media_state', 'describe']],
+  ['Media', ['import_file', 'fetch_media', 'relink_media', 'media_state', 'describe', 'transcribe', 'transcript']],
+  ['Sync', ['sync_state']],
   ['Feedback', ['note', 'trail', 'inbox']],
   ['Versions', ['history', 'link']],
   ['Output', ['render', 'export_frame']],
@@ -107,7 +109,21 @@ export const AREAS: [string, string[]][] = [
   ],
   [
     'The app',
-    ['info', 'logs', 'list_skills', 'chat_context', 'prompt_preview', 'cut_still', 'proxy_demand', 'upload_part', 'add_font', 'list_fonts', 'timeline_rows'],
+    [
+      'info',
+      'logs',
+      'list_skills',
+      'chat_context',
+      'prompt_preview',
+      'cut_still',
+      'proxy_demand',
+      'upload_part',
+      'add_font',
+      'list_fonts',
+      'timeline_rows',
+      'show_in_studio',
+      'studio_map',
+    ],
   ],
 ];
 
@@ -185,6 +201,9 @@ export type Toolset = {
   remoteLoad?: boolean;
   /** What load_tools answers: each operation's description and input schema, for run (an unknown name is reported). */
   load(names: string[]): string;
+  /** Of names, those the source did not list at all: the desktop MCP server lists only an agent's operations, so it
+   * answers what the others are (the person's, or none). */
+  unlisted?(names: string[]): string[];
   /** The names sent, to send the same ones on the conversation's next turn. */
   loaded(): string[];
   /** A call's input as its operation takes it (a mode fills in what its schemas leave out). */
@@ -202,7 +221,7 @@ export function toolset(all: Tool[], _prompt = '', sent?: string[], mode?: ChatM
   if (mode === 'orchestrate') return orchestratorToolset(all);
   const usable = all.filter((t) => AGENT_OPS.has(t.name) || t.name === ASK_TOOL || t.name === REPORT_TOOL);
   const exists = new Set(all.map((t) => t.name));
-  if (mode) return modeToolset(new Map(usable.map((t) => [t.name, t])));
+  if (mode) return modeToolset(mode, new Map(usable.map((t) => [t.name, t])));
   const byName = new Map(usable.map((t) => [t.name, t]));
   const on = new Set<string>();
   const defaults = [...byName.keys()].filter((n) => pinned.sent.includes(n) || n === ASK_TOOL || n === REPORT_TOOL);
@@ -258,6 +277,7 @@ export function toolset(all: Tool[], _prompt = '', sent?: string[], mode?: ChatM
         ...(unknown.length ? [`no such operation: ${unknown.join(', ')}. Edit compositions/<name>.tsx to change a composition.`] : []),
       ].join('\n\n');
     },
+    unlisted: (names) => names.filter((n) => !exists.has(n)),
     loaded: () => [...on],
     input: (_, input) => input,
   };
@@ -292,11 +312,11 @@ export const batchSchema = {
   items: { type: 'object', required: ['name'], properties: { name: { type: 'string' }, input: { type: 'object' } } },
 };
 
-function modeToolset(byName: Map<string, Tool>): Toolset {
+function modeToolset(mode: ChatMode, byName: Map<string, Tool>): Toolset {
   const on = [...MODE_TOOLS, REPORT_TOOL].filter((n) => byName.has(n));
   // The desktop MCP server lists only the discovery pair. A local registry (web) lists operations directly.
   const remote = byName.has(LOAD) && byName.has(RUN);
-  const available = MODE_CAMERA.filter((n) => AGENT_OPS.has(n) && (remote || byName.has(n)));
+  const available = [...MODE_CAMERA, ...(mode === 'edit' ? MODE_SPEECH : [])].filter((n) => AGENT_OPS.has(n) && (remote || byName.has(n)));
   const extra = available.length ? cameraDiscovery(available, false) : [];
   return {
     remoteLoad: remote,

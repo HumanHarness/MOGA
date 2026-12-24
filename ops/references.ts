@@ -3,17 +3,18 @@
 // like an asset, as one track of pixels: a person marks a stretch of it, and a part of its frame, as good or bad, and
 // that mark lands in the library next to the marks on compositions, so an agent can ask "what here is worth copying,
 // from when to when, and where on screen".
+import { lookOf } from './input-look.ts';
 import type { Media, MediaKind, Reference } from '../core/library.ts';
 export type { MediaKind, Reference } from '../core/library.ts';
 import { addedToClip, onClipGone, usedClip } from './footage-cache.ts';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { halfCopy, relPath } from './rel.ts';
-import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
+import { FfmpegMemoryError, ffmpegSync, ffmpeg, runFfmpeg } from './ffmpeg.ts';
 import { logLook, probeMedia, readAhead } from './media-read.ts';
 import { colourAt } from './media-ids.ts';
 import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
+import { ladderOf, type FileLadder } from '../core/clip-stills.ts';
 
 type Region = { x: number; y: number; w: number; h: number };
 
@@ -129,16 +130,16 @@ export async function readReferences(dir: string, linked: string[] = []): Promis
 }
 
 /** One frame of a reference as a PNG: the whole frame with the region boxed, or (crop) only the region. */
-export function referenceFrame(dir: string, ref: string, t: number, out: string, o: { region?: Region; crop?: boolean } = {}) {
+export async function referenceFrame(dir: string, ref: string, t: number, out: string, o: { region?: Region; crop?: boolean } = {}) {
   const f = referenceFile(dir, ref);
   const r = o.region;
   const crop = r && o.crop ? `crop=${Math.round(r.w)}:${Math.round(r.h)}:${Math.round(r.x)}:${Math.round(r.y)}` : 'null';
   const box = r && !o.crop ? `drawbox=x=${Math.round(r.x)}:y=${Math.round(r.y)}:w=${Math.round(r.w)}:h=${Math.round(r.h)}:color=0x6750A4@0.9:t=6` : '';
   // footage recorded in camera Log drawn as the engine draws it, the box drawn on after in its own colour
-  const colour = colourAt(dir, ref);
-  const vf = [colour ? logLook(f, colour, crop) : crop, ...(box ? [box] : [])].join(',');
+  const look = await lookOf(dir, colourAt(dir, ref));
+  const vf = [look ? logLook(f, look, crop) : crop, ...(box ? [box] : [])].join(',');
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  const p = spawnSync(ffmpeg(), ['-v', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', f, '-frames:v', '1', '-vf', vf, out]);
+  const p = ffmpegSync(ffmpeg(), ['-v', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', f, '-frames:v', '1', '-vf', vf, out]);
   if (p.status || !fs.existsSync(out)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
   return out;
 }
@@ -199,7 +200,7 @@ function footageStills(dir: string, src: string, fps: number): { out: string; fr
       const tmp = fs.mkdtempSync(path.join(out, '.part-'));
       let bytes = 0;
       try {
-        const p = spawnSync(ffmpeg(), stillsArgs(f, tmp, fps));
+        const p = ffmpegSync(ffmpeg(), stillsArgs(f, tmp, fps));
         if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
         for (const x of fs.readdirSync(tmp)) {
           bytes += fs.statSync(path.join(tmp, x)).size;
@@ -407,7 +408,7 @@ export function footageIndex(dir: string, src: string, fps: number): FootageInde
   const key = `${f}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
   if (indexes.has(key)) return indexes.get(key)!;
   const probe = (args: string[]) => {
-    const p = spawnSync('ffprobe', probeArgs(f, args), { maxBuffer: 1 << 28 });
+    const p = ffmpegSync('ffprobe', probeArgs(f, args), { maxBuffer: 1 << 28 });
     if (p.status) throw new Error('ffprobe: ' + p.stderr.toString().trim());
     return JSON.parse(p.stdout.toString());
   };
@@ -470,6 +471,24 @@ export async function proxyProbe(f: string, cache: string, signal: AbortSignal, 
     decodable: decodable(s),
     keyframes: original ? undefined : packets.filter((p) => p.flags.startsWith('K')).map((p) => seconds(p.pts - start)),
   };
+}
+/** A video's key frames from its container's index alone (no frame decoded), for the timeline's stills
+ * (core/clip-stills.ts): each key frame's time in seconds from its first frame, its length, its picture's size, and
+ * its frame rate when every frame is a key frame (an intra-only file). Shares the probe cache with stills and proxies. */
+export async function keyFramesAsync(dir: string, src: string): Promise<{ ladder: FileLadder; width: number; height: number }> {
+  const { s, packets } = await probedAsync(referenceFile(dir, src), clipProbe(dir, src));
+  if (!s || !packets.length) throw new Error(`${src} has no video frames`);
+  const { units, endUnits, tb } = timesOf(s, packets);
+  const seconds = (u: number) => (u * tb.num) / tb.den;
+  const start = Math.round((Number(s.start_time || 0) * tb.den) / tb.num);
+  const times = packets.map((p) => seconds(p.pts - start));
+  const keyed = packets.map((p) => p.flags.startsWith('K'));
+  const duration = seconds(endUnits);
+  const fps = units.length > 1 ? (units.length - 1) / Math.max(1e-6, seconds(units.at(-1)! - units[0]!)) : undefined;
+  const [w, h] = (s.sample_aspect_ratio ?? '1:1').split(':').map(Number);
+  const turned = Math.abs(s.side_data_list?.find((d) => d.rotation)?.rotation ?? 0) % 180 === 90;
+  const width = Math.round(s.width * (w! / h! || 1));
+  return { ladder: ladderOf(times, keyed, duration, fps), width: turned ? s.height : width, height: turned ? width : s.height };
 }
 /** The probe cache of a clip at `src` (its packets, kept beside its stills). */
 export const clipProbe = (dir: string, src: string) => `${clipFolder(dir, src)}.probe.json`;
@@ -596,7 +615,14 @@ export function findMedia(root: string, o: { kind?: MediaKind; query?: string; l
   const out = found.slice(0, o.limit ?? 50);
   for (const m of out.slice(0, o.probe ?? 20)) {
     if (m.kind === 'subtitle') continue;
-    const p = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', m.path]);
+    let p: ReturnType<typeof ffmpegSync>;
+    try {
+      p = ffmpegSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', m.path]);
+    } catch (e) {
+      // no memory to read them now: the files are still listed, the rest without length and size
+      if (e instanceof FfmpegMemoryError) break;
+      throw e;
+    }
     // no ffprobe on this machine (spawn error), or a file it cannot read: list it without duration and size
     if (p.status !== 0 || !p.stdout) continue;
     const j = JSON.parse(p.stdout.toString()) as { streams?: { width?: number; height?: number }[]; format?: { duration?: string } };

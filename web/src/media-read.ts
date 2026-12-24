@@ -8,6 +8,7 @@ import path from 'node:path';
 import {
   ALL_FORMATS,
   AudioSampleSink,
+  type AudioSample,
   BufferTarget,
   Conversion,
   CustomSource,
@@ -20,13 +21,18 @@ import {
   type InputVideoTrack,
 } from 'mediabunny';
 import { applyLook, cameraFrame, cameraLook } from './camera-look.ts';
+import { resample, Resampler } from './resample.ts';
 import type { Cube } from '../../core/grade.ts';
 import { countPlanes, emptyCounts, SAMPLE_FRAMES, type CodeCounts } from '../../core/log-hint.ts';
 import { footageFps } from '../../core/rate.ts';
 import { ycbcr } from '../../runtime/engine-media.ts';
 import type { MediaProbe, StillOptions } from '../../ops/media-read.ts';
+import type { Look } from '../../ops/input-look.ts';
 
 export type { MediaProbe, StillOptions };
+
+/** As on the desktop: the file itself is unreadable, not merely unread so far. */
+export class UnreadableMedia extends Error {}
 
 /** Only the desktop referenceFrame builds an ffmpeg graph. The tab uses mediaStill instead. */
 export function logLook(): never {
@@ -115,7 +121,7 @@ export function probeMedia(file: string): MediaProbe {
   const f = path.resolve(file);
   const hit = probed.get(f);
   if (!hit || hit.mtime !== fs.statSync(f).mtimeMs) throw new Error(`${path.basename(f)} has not been read in this tab`);
-  if (!hit.probe) throw new Error(`${path.basename(f)}: this browser cannot read it`);
+  if (!hit.probe) throw new UnreadableMedia(`${path.basename(f)}: this browser cannot read it`);
   return hit.probe;
 }
 
@@ -188,14 +194,15 @@ export async function frameShown(sample: VideoSample, bt601: boolean): Promise<S
 }
 
 /** The frame a video shows at t (its first at 0, its last past its end). */
-async function frameAt(v: InputVideoTrack, t: number, table?: Cube): Promise<Shown> {
+async function frameAt(v: InputVideoTrack, t: number, table?: Cube, camera = true): Promise<Shown> {
   const first = await v.getFirstTimestamp();
   const end = await v.computeDuration();
   const at = Math.min(Math.max(first, t), Math.max(first, end - 1e-3));
   const sample = await new VideoSampleSink(v).getSample(at);
   if (!sample) throw new Error(`no frame at ${t}s`);
   try {
-    if (table) {
+    // a camera's codes from the decoder's own planes; anything else as the browser decodes it, the look laid on after
+    if (table && camera) {
       const f = sample.toVideoFrame();
       try {
         const converted = await cameraFrame(f, await v.getColorSpace(), table);
@@ -236,9 +243,9 @@ function paintLook(g: OffscreenCanvasRenderingContext2D, x: number, w: number, h
 export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o: StillOptions): Promise<Uint8Array> {
   const file = 'file' in input ? input.file : undefined;
   const v = file && !PICTURE.test(file) ? await inputOf(file).getPrimaryVideoTrack() : null;
-  const table = o.colour ? await cameraLook(o.colour) : undefined;
+  const table = o.look ? await cameraLook(o.look) : undefined;
   const src = v
-    ? await frameAt(v, o.at ?? 0, table)
+    ? await frameAt(v, o.at ?? 0, table, o.look?.camera)
     : pictureShown(
         await createImageBitmap(new Blob([(file ? fs.readFileSync(file) : (input as { bytes: Uint8Array }).bytes) as Uint8Array<ArrayBuffer>]), {
           colorSpaceConversion: table ? 'none' : 'default',
@@ -259,17 +266,17 @@ export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o
 
 /** A video's `frames` frames side by side, each `width` wide, one from each equal stretch of it: a JPEG. Each is the
  * frame shown just before the middle of its stretch, the one ffmpeg's fps filter picks for it. */
-export async function stripOf(file: string, o: { frames: number; width: number; duration: number; colour?: string }): Promise<Uint8Array> {
+export async function stripOf(file: string, o: { frames: number; width: number; duration: number; look?: Look }): Promise<Uint8Array> {
   const v = await inputOf(file).getPrimaryVideoTrack();
   if (!v) throw new Error(`${path.basename(file)} has no video`);
   const d = o.duration > 0 ? o.duration : 1;
   const h = even((v.displayHeight * o.width) / v.displayWidth);
-  const table = o.colour ? await cameraLook(o.colour) : undefined;
+  const table = o.look ? await cameraLook(o.look) : undefined;
   const strip = new OffscreenCanvas(o.width * o.frames, h);
   const g = strip.getContext('2d')!;
   g.imageSmoothingQuality = 'high';
   for (let k = 0; k < o.frames; k++) {
-    const f = await frameAt(v, ((k + 0.5) * d) / o.frames - 1e-3, table);
+    const f = await frameAt(v, ((k + 0.5) * d) / o.frames - 1e-3, table, o.look?.camera);
     f.draw(g, k * o.width, 0, o.width, h);
     f.close();
   }
@@ -310,6 +317,53 @@ export async function samplesOf(file: string, o: { rate: number; channels: numbe
   return toInt16(await floatSamplesOf(file, o));
 }
 
+/** One decoded stretch's frames mixed to `channels`, interleaved, at its own rate: one channel the mean of all (ffmpeg's
+ * -ac 1); more, each from its own, the last repeated. */
+function mix(s: AudioSample, channels: number): Float32Array {
+  const n = s.numberOfFrames;
+  const ch = s.numberOfChannels;
+  const planes = Array.from({ length: ch }, (_, i) => {
+    const p = new Float32Array(n);
+    s.copyTo(p, { planeIndex: i, format: 'f32-planar' });
+    return p;
+  });
+  const mixed = new Float32Array(n * channels);
+  for (let j = 0; j < n; j++)
+    for (let c = 0; c < channels; c++) {
+      if (channels === 1) {
+        let sum = 0;
+        for (let i = 0; i < ch; i++) sum += planes[i]![j]!;
+        mixed[j] = sum / ch;
+      } else mixed[j * channels + c] = planes[Math.min(c, ch - 1)]![j]!;
+    }
+  return mixed;
+}
+
+/** The whole of a file's sound as samplesOf reads it, a stretch at a time as it is decoded (ops/media-read.ts says why).
+ * The reader sets the pace; `signal` stops it. */
+export async function* sampleChunks(file: string, o: { rate: number; channels: number; signal?: AbortSignal }): AsyncGenerator<Int16Array> {
+  for await (const y of floatChunks(file, o)) yield toInt16(y);
+}
+
+/** sampleChunks as 32-bit floats: what a sound is conformed to for the stage and the mixer (web/src/sound-conform.ts). */
+export async function* floatChunks(file: string, o: { rate: number; channels: number; signal?: AbortSignal }): AsyncGenerator<Float32Array> {
+  const a = await inputOf(file).getPrimaryAudioTrack();
+  if (!a) throw new Error(`${path.basename(file)} has no sound`);
+  let r: Resampler | undefined;
+  for await (const s of new AudioSampleSink(a).samples()) {
+    try {
+      o.signal?.throwIfAborted();
+      r ??= new Resampler(o.channels, s.sampleRate, o.rate);
+      const y = r.push(mix(s, o.channels));
+      if (y.length) yield y;
+    } finally {
+      s.close();
+    }
+  }
+  const y = r?.end();
+  if (y?.length) yield y;
+}
+
 /** A file's sound as 32-bit floats at `rate`, `channels` interleaved, as samplesOf reads it before it is made 16-bit:
  * what the engine's mixer takes (engine/src/mix.rs, at 48 kHz stereo). */
 export async function floatSamplesOf(file: string, o: { rate: number; channels: number; from?: number; seconds?: number }): Promise<Float32Array> {
@@ -323,22 +377,7 @@ export async function floatSamplesOf(file: string, o: { rate: number; channels: 
   for await (const s of new AudioSampleSink(a).samples(o.from, end)) {
     srcRate = s.sampleRate;
     const n = s.numberOfFrames;
-    const ch = s.numberOfChannels;
-    const planes = Array.from({ length: ch }, (_, i) => {
-      const p = new Float32Array(n);
-      s.copyTo(p, { planeIndex: i, format: 'f32-planar' });
-      return p;
-    });
-    const mixed = new Float32Array(n * o.channels);
-    for (let j = 0; j < n; j++)
-      for (let c = 0; c < o.channels; c++) {
-        // one channel: the mean of all (ffmpeg's -ac 1); more: each from its own, the last repeated
-        if (o.channels === 1) {
-          let sum = 0;
-          for (let i = 0; i < ch; i++) sum += planes[i][j];
-          mixed[j] = sum / ch;
-        } else mixed[j * o.channels + c] = planes[Math.min(c, ch - 1)][j];
-      }
+    const mixed = mix(s, o.channels);
     const i = o.from === undefined ? 0 : Math.max(0, Math.round((from - s.timestamp) * srcRate));
     const last = end === undefined ? n : Math.min(n, Math.round((end - s.timestamp) * srcRate));
     if (last > i) parts.push(mixed.subarray(i * o.channels, last * o.channels));
@@ -354,34 +393,12 @@ export async function floatSamplesOf(file: string, o: { rate: number; channels: 
   return resample(all, o.channels, srcRate, o.rate);
 }
 
-/** Samples at another rate: each output frame the mean of the input frames it covers when slower (so a quieter rate
- * keeps no aliasing of what it cannot hold), the line between the two nearest when faster. */
-function resample(x: Float32Array, channels: number, from: number, to: number): Float32Array {
-  if (from === to) return x;
-  const inFrames = Math.floor(x.length / channels);
-  const outFrames = Math.floor((inFrames * to) / from);
-  const y = new Float32Array(outFrames * channels);
-  const step = from / to;
-  for (let j = 0; j < outFrames; j++)
-    for (let c = 0; c < channels; c++) {
-      if (step > 1) {
-        const a = Math.floor(j * step);
-        const b = Math.min(inFrames, Math.max(a + 1, Math.floor((j + 1) * step)));
-        let sum = 0;
-        for (let i = a; i < b; i++) sum += x[i * channels + c];
-        y[j * channels + c] = sum / (b - a);
-      } else {
-        const p = j * step;
-        const i = Math.floor(p);
-        const f = p - i;
-        const n = Math.min(inFrames - 1, i + 1);
-        y[j * channels + c] = x[i * channels + c] * (1 - f) + x[n * channels + c] * f;
-      }
-    }
+/** Float samples as 16-bit ones, a loop: Int16Array.from with a map first makes an array of every sample. */
+const toInt16 = (x: Float32Array) => {
+  const y = new Int16Array(x.length);
+  for (let i = 0; i < x.length; i++) y[i] = Math.max(-32768, Math.min(32767, Math.round(x[i]! * 32768)));
   return y;
-}
-
-const toInt16 = (x: Float32Array) => Int16Array.from(x, (v) => Math.max(-32768, Math.min(32767, Math.round(v * 32768))));
+};
 
 /** `seconds` of the file's sound from `from`, to hear: stereo AAC in an .m4a (Opus where this browser cannot make AAC). */
 export async function soundClip(file: string, o: { from: number; seconds: number }): Promise<Uint8Array> {
@@ -405,4 +422,12 @@ export async function soundClip(file: string, o: { from: number; seconds: number
 }
 
 // for test/web-media-read.test.ts: the reader as the tab has it, to compare with the desktop's
-(globalThis as { mogaMediaRead?: unknown }).mogaMediaRead = { readFacts, probeMedia, stillOf, stripOf, samplesOf, soundClip };
+/** sampleChunks joined, for the test: a stream cannot leave the tab. */
+async function sampleStream(file: string, o: { rate: number; channels: number }): Promise<Int16Array> {
+  const parts: Int16Array[] = [];
+  for await (const c of sampleChunks(file, o)) parts.push(c);
+  const all = new Int16Array(parts.reduce((n, p) => n + p.length, 0));
+  parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);
+  return all;
+}
+(globalThis as { mogaMediaRead?: unknown }).mogaMediaRead = { readFacts, probeMedia, stillOf, stripOf, samplesOf, sampleStream, soundClip };

@@ -12,7 +12,9 @@ import { tsxProps } from '../ops/tsx-compile.ts';
 import { schedules } from './collaboration-seeds.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { member, ready, until, file } from './collaboration-member.ts';
-import { memoryRoom } from './live-room.ts';
+import { memoryRoom, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const mapping = { element: 'bar', attr: 'x', channel: 'x', high: 200 } as const;
 const stroke = (from: number, to: number, x: number): PerformanceInput['takes'][number] => ({
@@ -122,7 +124,8 @@ test('a successful merge does not offer to restore the whole attribute, but over
   assert.deepEqual(overlap(mine, peer, undefined), []);
   for (const take of [stroke(250, 750, 0.5), stroke(500, 1000, 0.5)]) {
     const other = applyTake(base, take, mapping);
-    assert.deepEqual(overlap(mine, change(base, other), undefined), [{ file, path: ['attrs', 'x'] }]);
+    // the curve both edited goes with it, so the room keeps it beside the value it replaces (#2044)
+    assert.deepEqual(overlap(mine, change(base, other), undefined), [{ file, path: ['attrs', 'x'], base }]);
     const files = { [file]: attr(other) };
     applyAll(files, mine);
     assert.deepEqual(files[file], attr(left));
@@ -281,18 +284,19 @@ for (const op of ['undo', 'redo'])
     });
   }
 
-test('interleaved offline batches with no single safe split retain whole-value ordering', () => {
+test('interleaved offline batches keep both, each batch as its own stretches (#2044)', () => {
   const src = '{0}';
   const batch = (ms: number) => applyTake(applyTake(src, stroke(ms, ms + 500, 1), mapping), stroke(ms + 1800, ms + 2300, 0.5), mapping);
   const a = batch(200),
     b = batch(1100);
+  const all = applyTake(applyTake(a, stroke(1100, 1600, 1), mapping), stroke(2900, 3400, 0.5), mapping);
   for (const [mine, peer] of [
     [a, b],
     [b, a],
   ]) {
     const files = { [file]: attr(peer) };
-    assert.equal(overlap(change(src, mine), change(src, peer), undefined).length, 1);
+    assert.equal(overlap(change(src, mine), change(src, peer), undefined).length, 0);
     applyAll(files, change(src, mine));
-    assert.equal(files[file].attrs.x, mine);
+    assert.deepEqual(stopsOf(files[file].attrs.x), stopsOf(all));
   }
 });

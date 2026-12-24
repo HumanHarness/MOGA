@@ -6,9 +6,11 @@ import { t as tr } from 'nsh/i18n';
 import { fileUrl, rpc, type Note } from '../api';
 import { viewable } from '../in-app';
 import { info, tell } from '../store';
+import { errorWords } from './error-words';
 import { here } from '../scope';
 import { Chip } from '../ui/chip';
-import { Box, fitted } from './picture-region';
+import { Edge } from '../ui/pick-box';
+import { fitted } from './picture-region';
 
 type Size = { width: number; height: number };
 
@@ -37,8 +39,7 @@ function KeptFrame(props: { note: Note; file: string; label?: string }) {
           testID="note-frame"
         />
         <If when={region()}>
-          {/* in the annotation red, as everywhere a part is circled */}
-          <Box r={region()!} testID="note-frame-region" />
+          <Edge at={region()!} t={2} fill="bg-annotation" testID="note-frame-region" />
         </If>
       </View>
       <If when={props.label}>
@@ -59,7 +60,7 @@ export function NoteFrames(props: { note: Note }) {
       await rpc('import_file', { path: `${dir}/${n().frames![0]}`, name: `${tr('timeline.note_frame_file', { id: n().id })}.webp` }, s);
       s.run(() => tell(tr('timeline.note_frame_kept')));
     } catch (err) {
-      s.run(() => tell(err instanceof Error ? err.message : String(err)));
+      s.run(() => tell(errorWords(err)));
     }
   };
   return (

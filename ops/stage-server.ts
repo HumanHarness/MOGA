@@ -10,11 +10,13 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import { footageFrameAsync, footageIndexAsync, referenceFile } from './references.ts';
-import { conformSound } from './sound-conform.ts';
+import { denoiseParam, readyDenoised, wantDenoise } from './denoise.ts';
 import { playIndexAsync, proxyTiming, readyProxy } from './proxy.ts';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
+import { listenFree } from './ports.ts';
+import { guarded } from './local-guard.ts';
 import { REPO, type Project } from './project.ts';
 import { stageDocAt } from './review.ts';
 
@@ -62,13 +64,25 @@ function sendTs(res: Res, f: string) {
   const mtime = fs.statSync(f).mtimeMs;
   let hit = stripped.get(f);
   if (!hit || hit.mtime !== mtime) {
-    hit = { mtime, js: quietly(() => stripTypeScriptTypes(fs.readFileSync(f, 'utf8'))) };
+    hit = {
+      mtime,
+      js: quietly(() => stripTypeScriptTypes(fs.readFileSync(f, 'utf8'))),
+    };
     stripped.set(f, hit);
   }
-  res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }).end(hit.js);
+  res
+    .writeHead(200, {
+      'content-type': 'text/javascript',
+      'cache-control': 'no-store',
+    })
+    .end(hit.js);
 }
 
-export function sendFile(res: Res, f: string, range?: string, cors = false): boolean {
+/** Files a browser opens as a page, scripts and all. */
+const PAGES = /\.(html?|xhtml|svg|xml)$/i;
+
+/** Sends the file `f`. A page or an SVG opened by its address has an origin of its own, unless it is MOGA's own (`ours`). */
+export function sendFile(res: Res, f: string, range?: string, cors = false, ours = false): boolean {
   if (!f || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return false;
   if (f.endsWith('.ts')) {
     sendTs(res, f);
@@ -76,7 +90,10 @@ export function sendFile(res: Res, f: string, range?: string, cors = false): boo
   }
   const type = MIME[path.extname(f).toLowerCase()] || 'application/octet-stream';
   // a code layer's page has no origin of its own (a sandboxed frame): its module scripts load media/ across origins
-  const open = cors ? { 'access-control-allow-origin': '*' } : {};
+  const open = {
+    ...(cors ? { 'access-control-allow-origin': '*' } : {}),
+    ...(!ours && PAGES.test(f) ? { 'content-security-policy': 'sandbox allow-scripts' } : {}),
+  };
   // videos seek by byte ranges
   const m = range && /^bytes=(\d*)-(\d*)$/.exec(range);
   if (m) {
@@ -97,7 +114,13 @@ export function sendFile(res: Res, f: string, range?: string, cors = false): boo
     fs.createReadStream(f, { start, end }).pipe(res);
     return true;
   }
-  res.writeHead(200, { ...open, 'content-type': type, 'cache-control': 'no-store', 'accept-ranges': 'bytes', 'content-length': fs.statSync(f).size });
+  res.writeHead(200, {
+    ...open,
+    'content-type': type,
+    'cache-control': 'no-store',
+    'accept-ranges': 'bytes',
+    'content-length': fs.statSync(f).size,
+  });
   fs.createReadStream(f).pipe(res);
   return true;
 }
@@ -118,7 +141,11 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     let doc;
     try {
       doc = version
-        ? stageDocAt(project, version, { ...(asset ? { asset } : { composition }), lang, ...only })
+        ? stageDocAt(project, version, {
+            ...(asset ? { asset } : { composition }),
+            lang,
+            ...only,
+          })
         : asset
           ? project.assetDoc(asset, lang)
           : project.stageDoc(composition, lang);
@@ -127,7 +154,10 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
       json(res, 404, { error: (e as Error).message });
       return true;
     }
-    json(res, 200, { doc, tokens: version || asset ? project.tokens() : project.tokensFor(composition) });
+    json(res, 200, {
+      doc,
+      tokens: version || asset ? project.tokens() : project.tokensFor(composition),
+    });
     return true;
   }
   // a reference video, inside the project or linked from elsewhere on disk (only the ones the project names)
@@ -176,8 +206,25 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     const root = path.resolve(project.dir);
     const f = path.resolve(root, (u.searchParams.get('src') || '').replace(/^\//, ''));
     if (!f.startsWith(root + path.sep) || !fs.existsSync(f)) return (res.writeHead(404).end('not found'), true);
-    conformSound(project.dir, f).then(
-      (c) => (u.searchParams.has('meta') ? json(res, 200, { frames: c.frames, rate: c.rate, channels: c.channels }) : sendFile(res, c.file, req.headers.range)),
+    // &denoise=<model>:<reduce>: with its noise taken out (ops/denoise.ts), as a <Denoise> first in it asks. Until that
+    // is worked out (a job, ops/denoise-job.ts) the sound is played as recorded, which is as long, frame for frame, and
+    // says so (x-moga-denoise: making), so a player that keeps what it read asks again later
+    const d = denoiseParam(u.searchParams.get('denoise'));
+    readyDenoised(project.dir, f, d).then(
+      ({ sound: c, ready }) => {
+        if (!ready) {
+          wantDenoise(project.dir, f, d!);
+          res.setHeader('x-moga-denoise', 'making');
+        }
+        return u.searchParams.has('meta')
+          ? json(res, 200, {
+              frames: c.frames,
+              rate: c.rate,
+              channels: c.channels,
+              making: !ready,
+            })
+          : sendFile(res, c.file, req.headers.range);
+      },
       (e: Error) => json(res, 500, { ok: false, error: e.message }),
     );
     return true;
@@ -191,7 +238,7 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
   if (STATIC.some((p) => u.pathname.startsWith(p))) {
     const f = path.join(REPO, path.normalize(u.pathname));
     // three.js is imported by code layers, whose sandboxed pages load it across origins
-    return f.startsWith(REPO) && sendFile(res, fromModules(f) || f, undefined, u.pathname.startsWith('/node_modules/three/'));
+    return f.startsWith(REPO) && sendFile(res, fromModules(f) || f, undefined, u.pathname.startsWith('/node_modules/three/'), true);
   }
   return false;
 }
@@ -219,8 +266,10 @@ export function createStageHandler(project: Project): RequestListener {
   };
 }
 
+/** Serves `handler` on loopback, to the callers ops/local-guard.ts lets in: any web page can reach 127.0.0.1 too. */
 export function listen(handler: RequestListener, port = 0, host = '127.0.0.1'): Promise<Server> {
-  const srv = http.createServer(handler);
+  const srv = http.createServer(guarded(handler));
+  if (!port) return listenFree(srv, host).then(() => srv);
   return new Promise((resolve, reject) => {
     srv.once('error', reject);
     srv.listen(port, host, () => {

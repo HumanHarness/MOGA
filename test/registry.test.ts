@@ -304,7 +304,7 @@ test('/mcp is a stateless MCP server: read-only tools that answer from the publi
   assert.match(spec, /Trimming paths in a MOGA TSX composition.*trimStart.*trimEnd.*trimBy="length".*trimBy="parameter".*trimOffset=\{-0\.25\}.*<Trim>/s);
   assert.match(spec, /Motion blur.*motionBlur=\{180\}.*shutter=\{180\}.*camera zoom.*motionBlurOff.*300 screen pixels/s);
   assert.match(spec, /Text marks and paths in a MOGA TSX composition.*marks=.*pathOffset="50px".*baselineShift=.*pathOffset=\{0\.25\}/s);
-  assert.match(spec, /<Emitter>.*10,000 particle candidates.*particle-limit.*older candidates first/s);
+  assert.match(spec, /<Emitter>.*100,000 particle candidates.*particle-limit.*older candidates first/s);
   const missing = (await rpc('tools/call', { name: 'get_component', arguments: { name: 'moga/nothing' } })).body.result;
   assert.equal(missing.isError, true);
   assert.equal((await rpc('tools/call', { name: 'nope' })).body.error.code, -32602);
@@ -344,7 +344,7 @@ test('motioncn, the CLI the Hub serves, searches, shows, adds and exports tokens
   fs.writeFileSync(path.join(dir, 'components.json'), JSON.stringify({ aliases: { components: '@/components' } }));
   fs.mkdirSync(path.join(dir, 'src'));
   const added = await cli('add', 'moga/title-card', '--remotion');
-  assert.match(added, /into src\/components: title-card, player-remotion, player, player-react/);
+  assert.match(added, /into src[\\/]components: title-card, player-remotion, player, player-react/);
   assert.match(added, /npm i remotion react/);
   for (const f of ['moga/title-card/index.ts', 'moga/title-card/component.ts', 'moga/player.js', 'moga/theme.js', 'moga/react.js', 'moga/remotion.js'])
     assert.ok(fs.existsSync(path.join(dir, 'src/components', f)), f);

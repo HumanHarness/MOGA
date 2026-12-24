@@ -2,6 +2,8 @@
 import type { CompositionIcon, Label } from './labels.ts';
 import type { FeedbackTime, Target } from './feedback-targets.ts';
 import type { Placed } from './feedback-place.ts';
+import type { Sound } from './sound-clip.ts';
+export { type Sound, gainAt } from './sound-clip.ts';
 
 /** Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). */
 export type Time = number | string;
@@ -157,7 +159,7 @@ export type Asset = {
  * clicks: this layer is a pointer that presses the named layer; its hotspot ([0, 0] top-left, the tip of an arrow,
  * to [1, 1]) must be inside that layer's box when the layer is pressed.
  * rect layers take fill, radius, and stroke (a colour) with strokeWidth (px) for an outline: a ring is a square rect with radius half its size.
- * html layers take src (a /sites/<name>/html/... piece of a captured page: its own markup, styles and fonts), w (scales
+ * html layers take src (a /sites/<name>/html/... piece of a page an older project captured: its own markup, styles and fonts), w (scales
  * it, keeping its proportions), h (crops it) and build (seconds: from then its blocks enter one after another, each
  * rising 24 px and fading in over 0.5 s, buildGap s apart, 0.12 by default), so a page part assembles itself.
  * on: this layer is pinned to the named layer's edge or corner (a badge on an avatar): it may overlap it, but may hang
@@ -516,43 +518,6 @@ export type Meta = {
   /** Stylesheets of @font-face rules the stage loads (the kept sites' fonts, /sites/<name>/fonts.css); set by the project, not written. */
   fonts?: string[];
 };
-/**
- * A sound clip on the video's timeline, as compiled from an audio element: src under media/ (or a linked absolute path), at = video seconds it starts,
- * in = seconds into the file, dur = how long it plays (default: to its end), volume (1 = as recorded), fadeIn and
- * fadeOut in seconds. A video element's own sound is here too (`video`), for as long as the element shows.
- */
-export type Sound = {
-  src: string;
-  /** The audio element it was compiled from, or the video element whose own sound it is. */
-  id?: string;
-  /** The own sound of a video element (id), not an audio element: the timeline draws it with the video, not as a track. */
-  video?: true;
-  at?: number;
-  in?: number;
-  dur?: number;
-  volume?: number;
-  fadeIn?: number;
-  fadeOut?: number;
-  /** A keyframed volume, in place of volume: [seconds from its start, level] points, joined by straight lines. */
-  gain?: [number, number][];
-  /** At another speed: [seconds from its start, its file's second] points joined by straight lines, in place of
-   * `in + t` (engine/src/mix.rs `Sound::source`; docs/decisions/media.md#speed). */
-  map?: [number, number][];
-  /** At another speed, whether its pitch moves with it; kept when not said (engine/src/mix.rs `Pitch`). */
-  pitch?: 'keep' | 'shift';
-};
-/** A sound's level t seconds from its start, along its gain points (or its volume). */
-export function gainAt(s: Pick<Sound, 'gain' | 'volume'>, t: number): number {
-  const g = s.gain;
-  if (!g?.length) return s.volume ?? 1;
-  if (t <= g[0]![0]) return g[0]![1];
-  for (let k = 1; k < g.length; k++) {
-    const [b, vb] = g[k]!,
-      [a, va] = g[k - 1]!;
-    if (t <= b) return b > a ? va + ((vb - va) * (t - a)) / (b - a) : vb;
-  }
-  return g.at(-1)![1];
-}
 export type Doc = {
   version?: number;
   meta?: Partial<Meta>;

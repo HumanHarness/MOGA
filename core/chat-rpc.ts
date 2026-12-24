@@ -2,6 +2,7 @@
 // answer with, the chats themselves (list, open, start, rename, delete, stop) and a composition's lint. The inputs the
 // operation registry and the Studio's Hono client share for lint, list_agent_models, list_engines, list_skills,
 // list_chats, get_chat, new_chat, rename_chat, delete_chat and stop_chat, and the Studio's view of what each answers.
+import type { ComparisonSource } from './history.ts';
 import type { Ref } from './chat-ref.ts';
 import type { Keys } from './feedback-targets.ts';
 import type { Region } from './frame-rpc.ts';
@@ -70,13 +71,14 @@ export type Lint = {
 };
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string; keys?: Keys[] }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; nodes?: string[]; track?: string; keys?: Keys[] }
   | { kind: 'example'; id: string }
   /** composition '' with on: a comment on another library item (kind:name). */
   | { kind: 'note'; composition: string; on?: string; id: string };
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
- * the order they happened. */
-export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
+ * the order they happened. `result`: the versions a comparison link pinned, the only part of an answer a reply keeps
+ * (agent/results.ts). */
+export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number; result?: { compare: ComparisonSource[] } };
 /** Something the agent asks the person (agent/turn.ts): 2 to 4 options, one picked or (multiSelect) several. */
 export type Question = { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect?: boolean };
 export type Message = {
@@ -116,6 +118,12 @@ export type Message = {
   to?: { chat: string; title: string; how: 'started' | 'sent' }[];
   /** Sent while a turn ran: waiting to steer it (pending), read by it (steered), or waiting for its own turn (queued). */
   later?: 'pending' | 'steered' | 'queued';
+  /** An error MOGA gave a code (core/error-code.ts), worded in the Studio's language: a request from another device
+   * whose result was not written says why (ask/cancelled, ask/taken_over, …). */
+  code?: string;
+  /** A message sent to the chat's home device whose outcome nobody can confirm (live sync, sync.md#chats): its ask,
+   * the changes that landed under it, and what the person may do (run it again, give it up). */
+  unknown?: { ask: string; commits: { rev: number; commits?: { op: string; message: string }[] }[]; actions: ('confirm' | 'abandon')[] };
 };
 /** What fills a conversation's context (chat_context, agent/context-usage.ts). */
 export type ContextSource =

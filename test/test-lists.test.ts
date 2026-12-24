@@ -5,16 +5,45 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fastGroup, LISTS, testArgs, testFiles, type List } from '../scripts/tests.ts';
+import { parse as parseYaml } from 'yaml';
+import { FAST_GROUPS, fastGroup, LISTS, testArgs, testFiles, type List } from '../scripts/tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const lists = Object.keys(LISTS) as List[];
 
-test('the two CI groups run every fast test file exactly once', () => {
+test('the CI groups run every fast test file exactly once', () => {
   const walks = fastGroup('monkey');
-  assert.equal(walks.length, 4);
-  assert.deepEqual([...walks, ...fastGroup('other')].sort(), testFiles('fast'));
+  for (const file of [
+    'monkey',
+    'monkey-ways',
+    'monkey-sync',
+    'tsx-sync-monkey',
+    'tsx-ops-monkey',
+    'tsx-tracks-monkey',
+    'convert-monkey',
+    'monkey-cloud',
+    'convert-space',
+  ])
+    assert.ok(walks.includes(`test/${file}.test.ts`), file);
+  const [first, second] = [fastGroup('other-1'), fastGroup('other-2')];
+  assert.ok([...first, ...second].includes('test/tsx-move-base.test.ts'));
+  assert.ok(Math.abs(first.length - second.length) <= 1, `${first.length} and ${second.length} files`);
+  assert.deepEqual([...walks, ...first, ...second].sort(), testFiles('fast'));
   assert.throws(() => fastGroup('unknown'));
+});
+
+test('CI starts every fast group, and format, lint and types run in exactly one', () => {
+  const { jobs } = parseYaml(fs.readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8')) as {
+    jobs: Record<string, { needs: string[]; 'timeout-minutes'?: number; strategy?: { matrix: Record<string, unknown> }; steps: { run?: string }[] }>;
+  };
+  const { matrix } = jobs.fast!.strategy!;
+  assert.deepEqual(matrix.group, [...FAST_GROUPS]);
+  assert.equal(jobs.fast!['timeout-minutes'], 10);
+  const runs = jobs.fast!.steps.map((s) => s.run ?? '').filter((r) => /\bcheck:fast\b/.test(r));
+  assert.deepEqual(runs, ["pnpm ${{ matrix.group == 'other-1' && 'check:fast' || 'test' }}"]);
+  // the required check waits for the whole matrix
+  assert.deepEqual(jobs.check!.needs, ['changes', 'fast']);
+  assert.ok(jobs.check!.steps.some((s) => s.run === 'test "${{ needs.fast.result }}" = success'));
 });
 
 test('every test file is in exactly one list', () => {
@@ -54,43 +83,119 @@ test('a list runs with its own flags, and named files alone', () => {
   );
 });
 
-test('pre-push retries the entry file of a wrapped failure and falls back to the full list on an incomplete report', async () => {
+test('pre-push retries the entry file of a wrapped failure and falls back to the full list on an incomplete report', async (t) => {
   const { spawnSync } = await import('node:child_process');
-  const { retryFiles } = await import('../scripts/check-report.ts');
+  const { retryPlan, retryBatches } = await import('../scripts/check-report.ts');
+  const retryFiles = (report: string, entries: string[], code: number) => retryPlan(report, entries, code).pending;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-report-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const report = path.join(dir, 'report.json');
   fs.writeFileSync(path.join(dir, 'helper.mjs'), "import {test} from 'node:test'; export const wrap = () => test('wrapped', () => { throw Error('bad') });");
   fs.writeFileSync(path.join(dir, 'entry.mjs'), "import {wrap} from './helper.mjs'; wrap();");
   fs.writeFileSync(path.join(dir, 'other.mjs'), "import {test} from 'node:test'; test('ok', () => {});");
   const entries = ['entry.mjs', 'other.mjs'];
-  const run = (files: string[]) =>
+  const flags = ['--test-force-exit', '--test-concurrency=1', '--test-timeout=5000'];
+  const run = (files: string[], options = flags) =>
     spawnSync(
       process.execPath,
       [
         '--test',
-        '--test-force-exit',
+        ...options,
         '--test-reporter=' + new URL('../scripts/check-report.ts', import.meta.url).href,
         '--test-reporter-destination=' + report,
         ...files,
       ],
-      { cwd: dir, env: { ...process.env, NODE_TEST_CONTEXT: undefined }, encoding: 'utf8' },
+      { cwd: dir, windowsHide: true, timeout: 15000, env: { ...process.env, NODE_TEST_CONTEXT: undefined }, encoding: 'utf8' },
     );
   const first = run(entries);
   assert.equal(first.status, 1, first.stderr);
   const failed = retryFiles(report, entries, first.status);
   assert.deepEqual(failed, ['entry.mjs']);
+  assert.deepEqual(retryBatches(retryPlan(report, entries, first.status), flags), [{ files: failed, flags }]);
   assert.equal(run(failed).status, 1);
   assert.deepEqual(retryFiles(report, entries, 1), entries);
   assert.equal(run(['other.mjs']).status, 0);
   assert.deepEqual(retryFiles(report, entries, 0), ['entry.mjs']);
   assert.deepEqual(retryFiles(report, ['other.mjs'], 0), []);
   assert.deepEqual(retryFiles(report, ['other.mjs'], 1), ['other.mjs']);
+  // each test that finishes is said while its file still runs, and changes nothing about which files are run again
+  assert.match(fs.readFileSync(report, 'utf8'), /^1\n/);
+  // Reproduce a child exiting successfully in the middle of a synchronous burst, independent of pipe capacity.
+  const burst = (stop: number) =>
+    fs.writeFileSync(
+      path.join(dir, 'sync.mjs'),
+      `
+    import { test } from 'node:test';
+    for (let i = 0; i < 67; i++) test('sync ' + i, () => {
+      if (i === ${stop} && process.execArgv.includes('--test-force-exit')) process.exit(0);
+    });
+  `,
+    );
+  // The first run of #2300 printed 65 of 67 names, its forced retry only 40.
+  burst(65);
+  const mixed = [...entries, 'sync.mjs'];
+  assert.equal(run(mixed).status, 1);
+  const batches = retryBatches(retryPlan(report, mixed, 1), flags);
+  assert.deepEqual(batches, [
+    { files: entries, flags },
+    { files: ['sync.mjs'], flags: flags.slice(1) },
+  ]);
+  // A real failure in the forced batch must still fail the retry.
+  const persistent = run(batches[0]!.files, batches[0]!.flags);
+  assert.equal(persistent.status, 1, persistent.stderr);
+  assert.deepEqual(retryFiles(report, entries, 1), ['entry.mjs']);
+  burst(40);
+  // A file with a live handle must still finish in the forced batch.
+  fs.writeFileSync(
+    path.join(dir, 'entry.mjs'),
+    "import {test} from 'node:test'; import fs from 'node:fs'; test('ok', () => { fs.writeFileSync('pid', String(process.pid)); setTimeout(() => process.exit(1), 500); });",
+  );
+  assert.equal(run(mixed).status, 0);
+  assert.deepEqual(retryFiles(report, mixed, 0), ['sync.mjs']);
+  for (const batch of batches) {
+    const result = run(batch.files, batch.flags);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(retryFiles(report, batch.files, result.status), []);
+  }
+  assert.ok(
+    fs
+      .readFileSync(report, 'utf8')
+      .split('\n')
+      .filter((line) => line === '1').length >= 67,
+  );
+  const released = () => assert.throws(() => process.kill(Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8')), 0), { code: 'ESRCH' });
+  released();
+  // Without force-exit the timer fires. Its late failure must reach the parent.
+  fs.unlinkSync(path.join(dir, 'pid'));
+  const hung = run(['entry.mjs'], flags.slice(1));
+  assert.equal(hung.status, 1, hung.stderr);
+  released();
+  // A natural-exit retry still has the file timeout and must release its worker.
+  fs.unlinkSync(path.join(dir, 'pid'));
+  fs.writeFileSync(
+    path.join(dir, 'entry.mjs'),
+    `
+    import {test} from 'node:test';
+    import fs from 'node:fs';
+    test('blocked', (t) => {
+      fs.writeFileSync('pid', String(process.pid));
+      const timer = setInterval(() => {}, 1000);
+      t.after(() => clearInterval(timer));
+      return new Promise(() => {});
+    });
+  `,
+  );
+  const timeout = run(['entry.mjs'], ['--test-concurrency=1', '--test-timeout=2000']);
+  assert.ifError(timeout.error);
+  assert.equal(timeout.status, 1, timeout.stderr);
+  assert.deepEqual(retryFiles(report, ['entry.mjs'], 1), ['entry.mjs']);
+  released();
   fs.writeFileSync(report, '{');
   assert.deepEqual(retryFiles(report, entries, 0), entries);
   assert.deepEqual(retryFiles(report, entries, 1), entries);
 });
 
-test('only completed files buy time for a busy suite and the deadline is bounded', async () => {
+test('only finished tests buy time for a busy suite and the deadline is bounded', async () => {
   const { remaining } = await import('../scripts/check-report.ts');
   assert.equal(remaining(0, 10, 0, 10), 0);
   assert.equal(remaining(0, 10, 8, 10), 8);

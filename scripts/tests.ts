@@ -5,6 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { holdBadPorts } from './hold-ports.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
@@ -21,18 +22,28 @@ export const LISTS = {
 
 export type List = keyof typeof LISTS;
 
-// Run the long operation sequences alongside the rest of fast in CI. Local runs keep the whole list.
-const longWalks = new Set(['test/monkey.test.ts', 'test/monkey-ways.test.ts', 'test/monkey-sync.test.ts', 'test/tsx-sync-monkey.test.ts']);
+// CI runs the fast list on several runners (ci.yml's fast matrix): the random walks and the converter's exhaustive
+// feature pairs on one, the rest, 8.5 minutes on one slow runner, dealt in turn to two. Keep new monkey
+// files on the same runner. Local runs still use the whole fast list.
+export const FAST_GROUPS = ['other-1', 'other-2', 'monkey'] as const;
+const longWalks = (file: string) => file === 'test/convert-space.test.ts' || /(?:^|[-/])monkey(?:-|\.test\.ts$)/.test(file);
 
 export function fastGroup(group: string): string[] {
-  if (group !== 'monkey' && group !== 'other') throw new Error(`Unknown fast test group: ${group}`);
-  return testFiles('fast').filter((file) => longWalks.has(file) === (group === 'monkey'));
+  if (!(FAST_GROUPS as readonly string[]).includes(group)) throw new Error(`Unknown fast test group: ${group}`);
+  if (group === 'monkey') return testFiles('fast').filter(longWalks);
+  // in turn, so neighbours in the list (live-sync-*, engine-*), often slow together, go to both
+  const rest = testFiles('fast').filter((file) => !longWalks(file));
+  return rest.filter((_, i) => i % 2 === (group === 'other-1' ? 0 : 1));
 }
 
 /** The files a list names, as paths from the repository's root. */
 export function testFiles(list: List): string[] {
-  return fs
-    .readFileSync(path.join(REPO, 'test/lists', `${list}.txt`), 'utf8')
+  return parseList(fs.readFileSync(path.join(REPO, 'test/lists', `${list}.txt`), 'utf8'));
+}
+
+/** The files a list's text names. */
+export function parseList(text: string): string[] {
+  return text
     .split('\n')
     .map((l) => l.replace(/#.*/, '').trim())
     .filter(Boolean);
@@ -55,6 +66,10 @@ if (import.meta.main) {
   }
   const group = process.env.MOGA_FAST_GROUP;
   const selected = files.length ? files : list === 'fast' && group ? fastGroup(group) : undefined;
-  const r = spawnSync(process.execPath, testArgs(list as List, selected), { cwd: REPO, stdio: 'inherit' });
+  await holdBadPorts();
+  const r = spawnSync(process.execPath, testArgs(list as List, selected), {
+    cwd: REPO,
+    stdio: 'inherit',
+  });
   process.exit(r.status ?? 1);
 }

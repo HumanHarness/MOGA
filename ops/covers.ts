@@ -18,15 +18,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { bakeFrameKeyer, fingerprint } from '../core/bake-key.ts';
 import { cacheFolder } from './cache-store.ts';
-import { coverBudget } from './disk-budget.ts';
+import { coverBudget, noteHeld, within } from './disk-budget.ts';
 import { bakedStamp } from './engine-baked.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { pngWidth } from './png-work.ts';
 import { thumbOf } from './thumb.ts';
-import { tsxTarget } from './tsx-target.ts';
+import { drawnLang, tsxTarget } from './tsx-target.ts';
 import type { Project, Target } from './project.ts';
 
-type Still = { frame: number; t: number; file: string; noGlyph?: string; unsupportedGlyphs?: string[] };
+type Still = { frame: number; t: number; file: string; noGlyph?: string; unsupportedGlyphs?: string[]; missing?: string[] };
 
 /** The widths a cover is shrunk to: a card's picture at twice its pixels (a library tile, a Home card). Anything else
  * is the whole cover. */
@@ -35,6 +35,14 @@ export type CoverWidth = (typeof COVER_WIDTHS)[number];
 
 /** The folder a project's covers are kept in. */
 export const coversDir = (outDir: string) => path.join(outDir, 'covers');
+/** The covers' folder, within coverBudget and what the caches' total leaves it. */
+const coverStore = (dir: string, outDir: string, projectDir: string) =>
+  cacheFolder(
+    dir,
+    () => within(outDir, 'covers', coverBudget(projectDir)),
+    '',
+    (bytes) => noteHeld(outDir, 'covers', bytes),
+  );
 
 /** Frames of `tg` (on its clock of `fps`) as covers, `width` wide (a WebP) or whole (a PNG): the kept ones as they are, the others drawn by
  * `draw` (asked for at most `width` wide) into a folder of its own and published under their names. Several callers may ask for the same frames at
@@ -48,16 +56,20 @@ export async function covers(
   theme: string | undefined,
   draw: (dir: string, frames: number[], width?: CoverWidth) => Promise<Still[]>,
   width?: CoverWidth,
+  /** the fingerprint of the display and view it is drawn through (ops/colour-views.ts), if any */
+  view?: string,
 ): Promise<Still[]> {
   const key = keyerOf(project, tg, theme);
   const dir = coversDir(outDir);
-  const store = cacheFolder(dir, () => coverBudget(project.dir));
-  // older covers could contain another composition's pixels after two renderers shared a scratch file: cover-v2
-  const names = frames.map((frame) => fingerprint(['cover-v2', tg.lang ?? '', key(frame)]));
+  const store = coverStore(dir, outDir, project.dir);
+  // older covers could contain another composition's pixels after two renderers shared a scratch file (cover-v2),
+  // or lack a layer adjusted before its Displace (cover-v3)
+  // a view is part of the name, so a cover drawn through one is never shown for another (or for none)
+  const names = frames.map((frame) => fingerprint(['cover-v3', tg.lang ?? '', key(frame), ...(view ? ['view', view] : [])]));
   const whole = (name: string) => `${name}.png`;
   const sized = (name: string) => `${name}@${width}.webp`;
   const wanted = (name: string) => (width ? sized(name) : whole(name));
-  const result = frames.map((frame, i) => ({ frame, t: frame / fps, file: store.file(wanted(names[i]!)) }));
+  const result: Still[] = frames.map((frame, i) => ({ frame, t: frame / fps, file: store.file(wanted(names[i]!)) }));
   const missing = new Map<string, number>();
   frames.forEach((frame, i) => {
     const name = names[i]!;
@@ -70,12 +82,14 @@ export async function covers(
     const scratch = fs.mkdtempSync(path.join(tmp, 'covers-'));
     try {
       const drawn = await draw(scratch, [...missing.values()], width);
-      const names = [...missing.keys()];
+      const lacking = [...missing.keys()];
       for (const [i, s] of drawn.entries()) {
         const png = fs.readFileSync(s.file);
+        // said when it is drawn; a kept cover is only its picture
+        if (s.missing) for (const [n, r] of result.entries()) if (names[n] === lacking[i]) r.missing = s.missing;
         // drawn at the width asked (the engine shrinks on the GPU): kept only at it; drawn whole: kept whole too
-        if (width && pngWidth(png) <= width) await store.put(sized(names[i]!), Buffer.from(await thumbOf(png, width)));
-        else await store.put(whole(names[i]!), png);
+        if (width && pngWidth(png) <= width) await store.put(sized(lacking[i]!), Buffer.from(await thumbOf(png, width)));
+        else await store.put(whole(lacking[i]!), png);
       }
       wrote = true;
     } finally {
@@ -95,7 +109,7 @@ export async function covers(
 /** Component cards share a crop across the requested frames. Key the finished crop so an edit to the component,
  * its imports, or the set of frames can never reuse different pixels. */
 export async function componentCards(project: Project, outDir: string, frames: Still[], width: CoverWidth): Promise<Still[]> {
-  const store = cacheFolder(coversDir(outDir), () => coverBudget(project.dir));
+  const store = coverStore(coversDir(outDir), outDir, project.dir);
   const paths = new Map<string, string>();
   for (const { file } of frames) {
     if (paths.has(file)) continue;
@@ -118,9 +132,10 @@ function keyerOf(project: Project, tg: Target, theme: string | undefined): (fram
     const c = project.compiled(tg);
     return bakeFrameKeyer(c, theme ?? c.meta.theme ?? 'light');
   }
-  const { files } = sourceFiles(path.join(project.dir, rel));
+  const { files } = sourceFiles(path.join(project.dir, rel), undefined, drawnLang(project, tg.lang));
   const source = fingerprint([
     'tsx',
+    tg.lang ?? '',
     bakedStamp(project.dir),
     ...Object.keys(files)
       .sort()

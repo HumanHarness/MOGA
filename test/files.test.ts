@@ -105,15 +105,17 @@ test('~ in a path is the home folder', async () => {
   const dir = project();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
   fs.writeFileSync(path.join(home, 'note.txt'), 'hi\n');
-  const prev = process.env.HOME;
-  process.env.HOME = home;
+  const name = process.platform === 'win32' ? 'USERPROFILE' : 'HOME'; // what os.homedir() reads
+  const prev = process.env[name];
+  process.env[name] = home;
   try {
     const tools = fileTools(input(dir, { dirs: [home] }));
     const r = await tools.call('read', { path: '~/note.txt' });
     assert.equal(r.ok, true);
     assert.match(r.text, /hi/);
   } finally {
-    process.env.HOME = prev;
+    if (prev === undefined) delete process.env[name];
+    else process.env[name] = prev;
   }
 });
 
@@ -271,6 +273,10 @@ test('a write is one change of the turn in the history, with the feedback it ans
   // without a message the change says which file it was
   assert.ok((await tools.call('edit', { path: 'compositions/a.tsx', edits: [{ oldText: 'w={10}', newText: 'w={20}' }] })).ok);
   assert.equal(history.head(p)!.message, '改 compositions/a.tsx');
+  // what a command changed is the turn's as well: MOGA ran it, under the project's lock
+  const shell = fileTools(input(dir, { record: (w, write) => recordWrite(p, by, check, w, write) }), { shell: true });
+  assert.ok((await shell.call('bash', { command: 'echo later >> TASTE.md' })).ok);
+  assert.deepEqual([history.head(p)!.author, history.head(p)!.changes.map((c) => c.path)], [{ kind: 'agent', surface: 'mcp', by }, ['TASTE.md']]);
 });
 
 test('read narrows a timeline by track, clip id and half-open frame range, then returns exact editable source', async () => {

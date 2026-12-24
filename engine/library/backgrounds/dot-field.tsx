@@ -5,6 +5,8 @@
 // sizes in frame pixels are times `resolution`, as the stage's canvas pixels are. `speed` is `flow` here (a group's own
 // attribute is named speed).
 // `pulse` is a list of beats in seconds (the converter splits the stage's comma list), sorted.
+// prettier-ignore
+export const meta = {"preview":{"duration":5}};
 export const params = {
   wave: { type: 'string', default: 'ripple', group: 'Look' },
   spacing: { type: 'number', default: 36, min: 8, max: 160, group: 'Look' },

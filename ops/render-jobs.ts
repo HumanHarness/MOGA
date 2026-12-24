@@ -1,25 +1,27 @@
 // Render jobs: a render, a preview or other long work (`work`) started for a long-lived server (MCP, HTTP) that the caller follows with jobs and
 // stops with cancel. cancel() interrupts the job; its scopes close every page and kill every encoder it opened.
 // Progress is emitted as 'job' events (the HTTP server streams them).
+import { coded, errorCode } from '../core/error-code.ts';
 import { EventEmitter } from 'node:events';
 import { Effect, Data, Fiber, Exit, Cause } from 'effect';
 // a page past a job's first waits while the device is short of memory (ops/memory.ts)
 export { roomFor } from './memory.ts';
-// a job's pages come from the process's one memory pool, shared with any render beside it
-export { leasePages } from './memory-lease.ts';
 
-export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
+export class RenderError extends Data.TaggedError('RenderError')<{ message: string } & Pick<Job, 'code' | 'args'>> {}
 export type Progress = (done: number, total: number) => void;
 
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
-export type JobStage = 'queued' | 'probing' | 'encoding' | 'validating';
+export type JobStage = 'queued' | 'probing' | 'encoding' | 'validating' | 'fetching' | 'transcribing';
 export type QueueReason = 'capacity' | 'memory' | 'cpu' | 'disk' | 'foreground' | 'software';
 export type JobProgress = (done: number, total: number, stage?: JobStage, reason?: QueueReason) => void;
 export type Job = {
+  code?: import('../core/error-code.ts').ErrorCode;
+  args?: Record<string, string>;
   id: string;
   kind: string;
   input: unknown;
   status: JobStatus;
+  saved?: false;
   done: number;
   total: number;
   stage?: JobStage;
@@ -62,6 +64,12 @@ type RunningJob = {
   cancelled?: boolean;
 };
 
+/** Every job running in this process, whichever project's: what the shared serve does not leave (server/shared-serve.ts). */
+const atWork = new Set<Job>();
+export const jobsRunning = () => atWork.size;
+/** Set by a serve that hands over to a newer one: it finishes the jobs it has and takes no more. */
+export const jobGate: { closed: boolean } = { closed: false };
+
 export class JobRunner extends EventEmitter<{ job: [Job] }> {
   private jobs = new Map<string, RunningJob>();
   private seq = 0;
@@ -73,9 +81,11 @@ export class JobRunner extends EventEmitter<{ job: [Job] }> {
     make: (progress: JobProgress) => Effect.Effect<A, RenderError>,
     o: { id?: string; stage?: JobStage; shape?: (a: A) => unknown; end?: (status: JobStatus, explicitlyCancelled: boolean) => void } = {},
   ): Job {
+    if (jobGate.closed) throw coded('serve/updating', {}, 'MOGA is being updated: try again in a moment');
     const id = o.id ?? `${kind}-${++this.seq}`;
     const job: Job = { id, kind, input, status: 'running', done: 0, total: 0, started: new Date().toISOString() };
     if (o.stage) job.stage = o.stage;
+    atWork.add(job);
     const runners = new Set<JobRunner>([this]);
     const emit = () => {
       for (const runner of runners) runner.emit('job', { ...job });
@@ -96,11 +106,15 @@ export class JobRunner extends EventEmitter<{ job: [Job] }> {
         try {
           Object.assign(job, { status: 'done', result: o.shape ? o.shape(exit.value) : exit.value });
         } catch (error) {
-          Object.assign(job, { status: 'failed', error: error instanceof Error ? error.message : String(error) });
+          Object.assign(job, { status: 'failed', ...errorCode(error), error: error instanceof Error ? error.message : String(error) });
         }
       } else if (Cause.hasInterruptsOnly(exit.cause)) job.status = 'cancelled';
-      else Object.assign(job, { status: 'failed', error: String((Cause.squash(exit.cause) as Error)?.message ?? Cause.pretty(exit.cause)) });
+      else {
+        const error = Cause.squash(exit.cause);
+        Object.assign(job, { status: 'failed', ...errorCode(error), error: String((error as Error)?.message ?? Cause.pretty(exit.cause)) });
+      }
       job.finished = new Date().toISOString();
+      atWork.delete(job);
       delete running.fiber;
       delete job.reason;
       try {
@@ -119,11 +133,11 @@ export class JobRunner extends EventEmitter<{ job: [Job] }> {
   work<A>(
     kind: string,
     input: unknown,
-    run: (signal: AbortSignal, progress: JobProgress) => Promise<A>,
+    run: (signal: AbortSignal, progress: JobProgress, write: (run: () => void) => void) => Promise<A>,
     o: { shape?: (a: A) => unknown; end?: (status: JobStatus) => void } = {},
   ): Job {
-    const message = (e: unknown) => new RenderError({ message: e instanceof Error ? e.message : String(e) });
-    return this.start(kind, input, (progress) => Effect.tryPromise({ try: (signal) => run(signal, progress), catch: message }), o);
+    const message = (e: unknown) => new RenderError({ ...errorCode(e), message: e instanceof Error ? e.message : String(e) });
+    return this.start(kind, input, (progress) => Effect.tryPromise({ try: (signal) => run(signal, progress, (fn) => fn()), catch: message }), o);
   }
   /** Windows asking for the same work follow one job, with the same id, events and cancellation. */
   follow(owner: JobRunner, id: string): Job {

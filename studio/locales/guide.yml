@@ -632,15 +632,15 @@ guide.library.bring.say1:
   fr: 'Appuyez sur Ajouter des éléments pour choisir des fichiers, ou glissez-les depuis le bureau ou le gestionnaire de fichiers sur la médiathèque.'
   pt: 'Toque em Adicionar recursos para escolher arquivos, ou arraste-os da área de trabalho ou do gerenciador de arquivos direto para a biblioteca.'
 guide.library.bring.say2:
-  en: "The arrow beside it links your product's code folder or a website, so the AI builds the film from its real screens and colors."
-  zh: '旁边的箭头可以接上产品的代码文件夹或网站，AI 就能照着真实的界面和颜色做画面。'
-  zh-Hant: '接上產品的程式碼資料夾或網站，AI 就能照著真實的介面和顏色做畫面。'
-  ja: '製品のコードフォルダーやウェブサイトをつなぐと、AI が実際の画面と色で動画を作ります。'
-  ko: '제품의 코드 폴더나 웹사이트를 연결하면 AI가 실제 화면과 색으로 영상을 만듭니다.'
-  es: 'Vincula la carpeta de código de tu producto o un sitio web, y la IA hará el video con sus pantallas y colores reales.'
-  de: 'Verknüpf den Code-Ordner deines Produkts oder eine Website, dann baut die KI den Film aus den echten Bildschirmen und Farben.'
-  fr: "Liez le dossier de code de votre produit ou un site web : l'IA construit le film avec ses vrais écrans et couleurs."
-  pt: 'Vincule a pasta de código do seu produto ou um site, e a IA monta o filme com as telas e cores reais.'
+  en: "The arrow beside it links your product's code folder, so the AI builds the film from its real screens and colors."
+  zh: '旁边的箭头可以接上产品的代码文件夹，AI 就能照着真实的界面和颜色做画面。'
+  zh-Hant: '接上產品的程式碼資料夾，AI 就能照著真實的介面和顏色做畫面。'
+  ja: '製品のコードフォルダーをつなぐと、AI が実際の画面と色で動画を作ります。'
+  ko: '제품의 코드 폴더를 연결하면 AI가 실제 화면과 색으로 영상을 만듭니다.'
+  es: 'Vincula la carpeta de código de tu producto, y la IA hará el video con sus pantallas y colores reales.'
+  de: 'Verknüpf den Code-Ordner deines Produkts, dann baut die KI den Film aus den echten Bildschirmen und Farben.'
+  fr: "Liez le dossier de code de votre produit : l'IA construit le film avec ses vrais écrans et couleurs."
+  pt: 'Vincule a pasta de código do seu produto, e a IA monta o filme com as telas e cores reais.'
 guide.library.bring.title:
   en: 'Bring things in'
   zh: '带东西进来'
@@ -921,6 +921,16 @@ guide.panel.done_title:
   de: 'Das ist %{name}'
   fr: "C'est tout pour %{name}"
   pt: 'Isso é %{name}'
+guide.tour.done_body:
+  en: 'Your agent wrote this tour for you. To see it again, press Watch again.'
+  zh: '这段引导是 AI 为你现写的。想再看一遍，点「再看一遍」。'
+  zh-Hant: '這段引導是 AI 為你現寫的。想再看一遍，點「再看一遍」。'
+  ja: 'このガイドはエージェントがあなたのために書きました。もう一度見るには「もう一度見る」を押します。'
+  ko: '이 안내는 에이전트가 직접 작성했습니다. 다시 보려면 다시 보기를 누르세요.'
+  es: 'Tu agente escribió este recorrido para ti. Para verlo otra vez, pulsa Ver otra vez.'
+  de: 'Dein Agent hat diese Tour für dich geschrieben. Um sie noch einmal zu sehen, drück Noch einmal.'
+  fr: 'Votre agent a écrit cette visite pour vous. Pour la revoir, appuyez sur Revoir.'
+  pt: 'Seu agente escreveu este tour para você. Para ver de novo, toque em Ver de novo.'
 guide.panel.no_film:
   en: 'Open a composition first: this part works on the film in the preview.'
   zh: '先打开一个合成：这一步要用预览里的片子。'

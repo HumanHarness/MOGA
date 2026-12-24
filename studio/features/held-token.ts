@@ -3,9 +3,7 @@
 import { untracked } from 'nsh';
 import { rpc } from '../api';
 import { here, scoped } from '../scope';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
-import { tuneAll, untune } from './preview-stage';
+import { held, picture, type Adapter } from './held-stage';
 import { reloadTokens, type Token } from './choices';
 
 /** A token's light and dark values. */
@@ -24,30 +22,29 @@ export function tokenHeld(t: Token): Adapter {
       const { [t.ref]: _, ...rest } = x;
       return rest;
     });
-  return {
+  return picture({
     key: `token:${t.ref}`,
-    frame: 'tuned',
     doc: () => docOf(t),
     draw: (v) => {
       draft.update((d) => ({ ...d, [t.ref]: v as TokenValue }));
-      w.run(() => tuneAll({ $token: { ref: t.ref, ...(v as TokenValue) } }));
+      return { $token: { ref: t.ref, ...(v as TokenValue) } };
     },
     write: (v) => {
       const d = v as TokenValue;
       // a colour is sent light and dark together, so setting a kit colour keeps its dark one
       return rpc('put_token', { ref: t.ref, value: d.value, ...(t.type === 'color' && d.dark !== undefined ? { dark: d.dark } : {}) }, w)
-        .then(() => w.run(() => (reloadTokens(), true)))
+        .then(() => true)
         .catch(() => false);
     },
-    settle: (written) => w.run(() => untune(written)),
+    // the list keeps the value until it has read it back
+    refresh: reloadTokens,
     drop: (v) => {
       if (untracked(draft)[t.ref] === v) forget();
     },
     undraw: () => {
       forget();
-      void w.run(() => untune());
     },
-  };
+  });
 }
 
 /** What a token shows now: what is held on it, or its own. */
