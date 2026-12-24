@@ -536,7 +536,7 @@ export async function reserveFile(project: string, f: ManifestFile): Promise<voi
   const b = (await res.json().catch(() => ({}))) as { error?: string; used?: number; quota?: number | null; need?: number };
   const message = b.error ?? `the online library answered ${res.status}`;
   if (res.status === 413) throw spaceFull(message, b);
-  throw hubAnswer(res.status, message);
+  throw hubAnswer(res.status, message, res);
 }
 
 /** Sends one file's chunks the Hub lacks (none again after a cut: it resumes at the next chunk); sealed, in a sealed
