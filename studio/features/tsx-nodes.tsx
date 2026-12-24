@@ -463,15 +463,18 @@ function LayerValues(props: { only?: boolean; layer: TsxEl; more: boolean }) {
 }
 
 function LayerRow(props: { layer: TsxEl }) {
-  const deep = () => inDepth(tsxState().tree, props.layer);
-  const keys = () => only(props.layer.id);
+  // asked by every row on every write: what they answer seldom changes, and only then does anything of the row (#1834)
+  const deep = computed(() => inDepth(tsxState().tree, props.layer));
+  const keyed = computed(() => count(props.layer.id));
+  const keys = computed(() => only(props.layer.id));
   const open = () => keys() || opened().has(props.layer.id);
-  const own = () =>
+  const own = computed(() =>
     keys()
-      ? params()?.params.some(
+      ? !!params()?.params.some(
           (x) => x.stops?.length && (x.owner === props.layer.id || (x.name.split('/').length === 2 && x.name.startsWith(props.layer.id + '/'))),
         )
-      : opened().has(groupKey(props.layer.id));
+      : opened().has(groupKey(props.layer.id)),
+  );
   const source = computed(() => sourceComposition(props.layer.id));
   // a clip's sound effects are its rows as a layer's nodes are (sound-menu.ts)
   const sound = () => props.layer.tag === 'Audio' || props.layer.tag === 'Video';
@@ -494,10 +497,10 @@ function LayerRow(props: { layer: TsxEl }) {
         <Row
           icon={props.layer.tag === 'Layer' ? 'layers' : source() ? compositionIcon(source()) : nodeIcon(props.layer)}
           tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
-          keys={count(props.layer.id)}
+          keys={keyed()}
           only={keys()}
           onKeys={() => showKeys(props.layer.id)}
-          properties={!!own()}
+          properties={own()}
           tools={
             <>
               <If when={sound() && composition() && !viewOnlyNow() && !keys()}>

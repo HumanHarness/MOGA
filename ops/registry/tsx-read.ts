@@ -1,3 +1,4 @@
+import { mediaFindings } from '../tsx-media.ts';
 import { projectFindings } from '../tsx-rules.ts';
 import { attributes } from '../../core/tsx-properties.ts';
 import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
@@ -263,6 +264,7 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
     ...(d.param ? { param: d.param } : {}),
     at: where(d),
   }));
+  issues.push(...mediaFindings(ctx.project.dir, s.files));
   if (lang) issues.push(...untranslated(ctx.project, s.words ?? [], lang));
   if (s.composition) issues.push(...(await projectFindings(ctx.project.dir, rel, !!input.render)));
   const reviews = issues.filter((i) => i.severity === 'review').length;

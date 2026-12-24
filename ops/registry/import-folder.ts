@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ImportedFile } from '../../core/file-import-rpc.ts';
 import { filesIn, modelIn } from '../kept-files.ts';
-import { awaited, broughtIn, idOf } from '../media-ids.ts';
+import { awaited, broughtIn, idOf, tsxSrc } from '../media-ids.ts';
 import { halfCopy, relPath } from '../rel.ts';
 import { sameBytes } from './file-bytes.ts';
 
@@ -73,5 +73,5 @@ export async function importFolder(dir: string, from: string, replace = false): 
   for (const f of files) broughtIn(dir, relPath(dir, path.join(to, f)));
   const p = relPath(dir, path.join(to, main));
   const id = idOf(dir, p)!;
-  return { kind: 'file', name: path.basename(main), path: p, id, src: `media:${id}`, folder: rel, files: files.length };
+  return { kind: 'file', name: path.basename(main), path: p, id, src: tsxSrc(dir, p), folder: rel, files: files.length };
 }

@@ -85,3 +85,13 @@ test('the @ list stays while the conversation typed into comes', async () => {
   await app.wait(500);
   expect(app.shows('id:suggestions')).toBe(true);
 });
+
+test('the list says there is no conversation only once they are read', async () => {
+  const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+  await app.press('id:load');
+  await app.press('id:sessions');
+  await app.waitFor('id:sessions-loading');
+  expect(app.shows('text:还没有对话')).toBe(false);
+  for (let i = 0; i < 6 && app.shows('id:sessions-loading'); i++) await app.press('id:answer-first');
+  await app.waitFor('id:session-a', { timeout: 3000 });
+});

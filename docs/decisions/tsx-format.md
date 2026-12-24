@@ -344,7 +344,9 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   (`moga add @moga/motion`); a named one whose copy is missing is `missing-file`. Files inside a package import each
   other relatively (`engine/format/src/format.rs` `imports`). A package is still a copy, pinned by its hash
   ([package](../../GLOSSARY.md)): renders never fetch it.
-- **Media** is a project path in a string (`src="media/clip.mp4"`), checked to exist (`missing-file`, built); its
+- **Media** is a project path in a string (`src="media/clip.mp4"`), as `import_file` answers it. The compiler lists the
+  files a composition names (`engine/format/src/summary.rs` `Named`), and `lint` and the answer to an edit check each is
+  there (`ops/tsx-media.ts`): `media/missing`, or `media/unknown` for an id (`media:<id>`), with the path to write. Its
   hash and its record stay in `library/media.json` as today.
 - **Tokens** are strings in braces, checked against the project's tokens (`unknown-token`, with did-you-mean). Text a
   person reads is drawn in the language asked: a `<Text>`'s words, and a `string` or `list` parameter that says

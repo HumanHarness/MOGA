@@ -13,8 +13,9 @@ const refuse = (r: string | Refusal): AttrWritten => ({ ok: false, ...(typeof r 
 const WIRING = new Set(['in', 'of', 'map']);
 
 type Found = { el: TsxEl; path: string[]; parent?: string };
-/** A tree's elements by each way they are named: `ids` by id, `full` by path from the root, `under` by path from under it. */
-type Names = Record<'ids' | 'full' | 'under', Map<string, Found[]>>;
+/** A tree's elements by each way they are named: `ids` by id, `full` by path from the root, `under` by path from under it;
+ * and `beside`, the list each element stands in. */
+type Names = Record<'ids' | 'full' | 'under', Map<string, Found[]>> & { beside: Map<TsxEl, TsxEl[]> };
 
 /** Each tree's names, worked out once: a panel looks up every row's element, and walking the whole tree for each made a
  * write cost the square of the film's size (#1834). A tree is never changed in place (every edit answers a new `root`),
@@ -23,7 +24,7 @@ const named = new WeakMap<TsxEl[], Names>();
 function namesOf(root: TsxEl[]): Names {
   const kept = named.get(root);
   if (kept) return kept;
-  const names: Names = { ids: new Map(), full: new Map(), under: new Map() };
+  const names: Names = { ids: new Map(), full: new Map(), under: new Map(), beside: new Map() };
   const put = (m: Map<string, Found[]>, name: string, f: Found) => {
     const same = m.get(name);
     if (same) same.push(f);
@@ -32,6 +33,7 @@ function namesOf(root: TsxEl[]): Names {
   const walk = (els: TsxEl[], up: string[], parent?: string) => {
     for (const el of els) {
       const f: Found = { el, path: [...up, el.id], parent };
+      if (!names.beside.has(el)) names.beside.set(el, els);
       put(names.ids, el.id, f);
       put(names.full, f.path.join('/'), f);
       put(names.under, f.path.slice(1).join('/'), f);
@@ -42,6 +44,12 @@ function namesOf(root: TsxEl[]): Names {
   named.set(root, names);
   return names;
 }
+
+/** The element at this path of ids from the root: the first there where siblings share an id. */
+export const elementAt = (tree: TsxTree, path: string[]): TsxEl | undefined => namesOf(tree.root).full.get(path.join('/'))?.[0]!.el;
+
+/** The list of the tree an element stands in, itself included; null for one that is not in the tree. */
+export const besideOf = (tree: TsxTree, el: TsxEl): TsxEl[] | null => namesOf(tree.root).beside.get(el) ?? null;
 
 /** The element `name` names: an id found once in the tree, or a path of ids from the root (`layers/badge/bar`), or from
  * under the root as timeline_rows names its rows (`badge/bar`). */

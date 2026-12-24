@@ -171,6 +171,10 @@ export function Hint(props: { children: string; off?: boolean }) {
   );
 }
 
+/* A button's bubble is made once, beside the button, never in its `tooltip` itself: a button reads all it is given again
+ * when any of it may have changed, so one written there was made anew each time, for every button of a list of layers
+ * (#1834). Its words follow by themselves. */
+
 /** A single icon action moved into a menu shows its existing accessible name beside the icon. */
 export const ButtonWords = context(false);
 
@@ -213,6 +217,8 @@ export function IconButton(props: {
           ? 'bad-foreground'
           : (props.tone ?? 'muted-foreground');
   const words = ButtonWords();
+  // an icon alone says what it does on hover (and on keyboard focus)
+  const tip = <Hint>{props.hint ?? props.label}</Hint>;
   const box = words ? 'h-9 flex-row gap-(--space-3) px-(--space-3)' : props.size === 'sm' ? 'h-8 w-8' : props.size === 'lg' ? 'h-11 w-11' : 'h-10 w-10';
   return (
     <BaseButton
@@ -227,8 +233,7 @@ export function IconButton(props: {
       accessibilityLabel={props.label}
       testID={props.testID}
       class={`items-center justify-center ${props.inset ? 'rounded-(--radius-xs)' : 'rounded-(--radius-full)'} ${box} ${surface()} disabled:opacity-40`}
-      // an icon alone says what it does on hover (and on keyboard focus)
-      tooltip={<Hint>{props.hint ?? props.label}</Hint>}
+      tooltip={tip}
     >
       <View>
         <Icon name={props.icon} size={props.size === 'sm' ? 16 : 20} tone={tone()} />
@@ -251,6 +256,7 @@ export function IconButton(props: {
  * than a selected IconButton, which a whole column of would read as a solid bar (Vain, 2026-12-17).
  */
 export function RowSwitch(props: { icon: IconName; label: string; on?: boolean; onPress?: () => void; testID?: string }) {
+  const tip = <Hint>{props.label}</Hint>;
   return (
     <BaseButton
       ref={spot(props.testID, () => props.onPress)}
@@ -259,7 +265,7 @@ export function RowSwitch(props: { icon: IconName; label: string; on?: boolean; 
       accessibilityLabel={props.label}
       testID={props.testID}
       class="h-8 w-8 items-center justify-center"
-      tooltip={<Hint>{props.label}</Hint>}
+      tooltip={tip}
     >
       <View
         class={`items-center justify-center rounded-(--radius-sm) ${props.on ? 'bg-secondary-container' : 'hover:bg-surface-container-high'}`}
@@ -307,6 +313,7 @@ export function VerdictSplit(props: {
     const press = () => props.onChange(on() ? null : v);
     const look = () => (on() ? VERDICT[v].on : hovered() === v ? VERDICT[v].hover : 'bg-secondary');
     const tone = (): Tone => (on() ? VERDICT[v].onIcon : hovered() === v ? VERDICT[v].hoverIcon : 'secondary-foreground');
+    const tip = <Hint>{props.labels[v]}</Hint>;
     return (
       <View onMouseEnter={() => hovered.set(v)} onMouseLeave={() => hovered.set(null)}>
         <BaseButton
@@ -315,7 +322,7 @@ export function VerdictSplit(props: {
           selected={on()}
           accessibilityLabel={props.labels[v]}
           testID={props.testIDs?.[v]}
-          tooltip={<Hint>{props.labels[v]}</Hint>}
+          tooltip={tip}
           class={`${props.size === 'lg' ? 'h-11' : 'h-10'} w-12 items-center justify-center ${corners} ${look()}`}
         >
           <View>

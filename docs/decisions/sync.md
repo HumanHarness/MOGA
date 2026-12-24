@@ -378,7 +378,7 @@ In the browser an open copy pauses writes when the account changes. The original
 
 ## Media: the index syncs at once, the bytes follow
 
-A media file is two things: its entry in the media index (`library/media.json`: id, path, bytes, hash, what a person said about it) and its bytes. Elements name a file by its id (`media:<id>`), never its path. The entry syncs through the room like any document, per property, at once; the bytes go through the cloud save's 32 MB chunks in R2 (`hub/projects.ts`, `ops/cloud.ts`), addressed by their hash, never through the socket.
+A media file is two things: its entry in the media index (`library/media.json`: id, path, bytes, hash, what a person said about it) and its bytes. A TSX composition names a file by its path; messages, notes and JSON compositions name it by its id (`media:<id>`). The entry syncs through the room like any document, per property, at once; the bytes go through the cloud save's 32 MB chunks in R2 (`hub/projects.ts`, `ops/cloud.ts`), addressed by their hash, never through the socket.
 
 - Adding a file sends its entry at once, with what was measured from it (type, duration, size, frame rate) and `upload: { device, state }`, so every copy lays out the timeline and shows a placeholder while the bytes are on their way. Edits that use the file (an agent's, a trim, a rename) sync at once too; they never wait for the upload.
 - Progress (`上传中 45%`, `下载中`) goes through the room as a passing message, not stored, at most every 2 seconds.
