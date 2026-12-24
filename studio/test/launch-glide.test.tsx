@@ -5,6 +5,17 @@ import { expect, open, test } from 'nsh/test';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const READY = { 'moga.ask-analytics': 'off', 'moga.onboarded': '1', 'moga.seen-version': '9.9.9', 'moga.settings': ZH };
 
+const ok = (result: unknown) => ({ body: { ok: true, result } });
+const FILM = { composition: 'film', duration: 10, fps: 30, width: 1920, height: 1080, compositions: [], tracks: [], notes: [], examples: [] };
+/** A MOGA that answers at once, with one project open. */
+const ANSWERS = {
+  'POST */api/ops/beta': ok({ unlocked: true }),
+  'POST */api/ops/info': ok({ id: 'a', dir: '/a', name: 'A', compositions: [{ name: 'film', title: 'Film', duration: 10 }], assets: [], langs: [] }),
+  'POST */api/ops/timeline': ok(FILM),
+  'POST */api/ops/browse': ok({ folder: '', folders: [], items: [], counts: {} }),
+  'POST */api/ops/list_*': ok([]),
+};
+
 for (const launch of ['glide', 'zoom'] as const)
   test(`the launch ends on the start screen (${launch})`, async () => {
     const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, network: 'live', storage: { ...READY, 'moga.launch': launch } });
@@ -26,3 +37,35 @@ test('a glide hands over to the start screen the moment it lands', async () => {
   expect(Date.now() - start).toBeLessThan(800);
   expect(app.viewStyle('id:launch-logo')?.opacity ?? 1).toBe(1);
 }, 60000);
+
+// The start screen has its tile laid out by the time the mark has settled, however soon that is, so a glide is not
+// given up for a zoom.
+for (const launch of ['glide', 'zoom'] as const)
+  test(`a launch into the start screen ends as asked (${launch})`, async () => {
+    const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, network: ANSWERS, storage: { ...READY, 'moga.launch': launch } });
+    expect(app.shows('id:splash')).toBe(true);
+    let zoomed = false;
+    await app.waitUntil(
+      () => {
+        zoomed ||= app.shows('id:splash-zoom');
+        return !app.shows('id:splash');
+      },
+      { timeout: 10000 },
+    );
+    expect(zoomed).toBe(launch === 'zoom');
+  }, 60000);
+
+// Nobody waits for the launch to have been seen: with the project there at once, only the mark's settling and the zoom
+// are left (0.5 and 0.75 s), which opening the app on the test's clock runs through. Held for longer, it still shows.
+test('a launch whose project loads at once ends without a wait', async () => {
+  const app = await open('../App.tsx', {
+    platform: 'windows',
+    width: 1440,
+    height: 900,
+    clock: {},
+    storage: { 'moga.ask-analytics': 'off', 'moga.launcher': 'off', 'moga.setup': 'done' },
+    network: ANSWERS,
+  });
+  await app.waitFor('id:tab-composition-film');
+  expect(app.shows('id:splash')).toBe(false);
+});
