@@ -253,6 +253,7 @@ test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/isolate.test.ts
 test/keep-same.test.ts
+test/kept-params-monkey.test.ts
 test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts

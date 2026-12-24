@@ -1,7 +1,7 @@
 // FR6.3. A declaration can select existing numeric attributes, never create one or overwrite an expression.
 import { remap, transforms } from './tool-functions.ts';
 import { exactFps } from './rate.ts';
-import { findElement } from './tsx-attr.ts';
+import { elementAt, findElement } from './tsx-attr.ts';
 import { metaOf } from './tsx-meta.ts';
 import { windowOf } from './tsx-time.ts';
 import { formatOf, type TsxTree } from './tsx-tree.ts';
@@ -47,20 +47,26 @@ export type Binding = {
 };
 const structural = new Set(['id', 'in', 'of', 'map', 'start', 'duration', 'end', 'fps', 'time', '__proto__', 'constructor', 'prototype']);
 
-function destination(tree: TsxTree, element: string) {
+/** An element with the window it plays in, or null when it has none its keys can count from. */
+function played(tree: TsxTree, element: string) {
   const found = findElement(tree, element);
   if ('why' in found || found.path.length < 2) return null;
   const span = windowOf(tree, found.path);
   if ('why' in span || span.start < 0 || !Number.isFinite(span.start) || !(span.end > span.start)) return null;
+  // A retimed container does not have a 1:1 playback clock. Never silently shift its keys.
+  for (let k = 2; k < found.path.length; k++) {
+    const { attrs } = elementAt(tree, found.path.slice(0, k))!;
+    if (attrs.time || attrs.fps || (attrs.speed && attrs.speed !== '{1}') || (attrs.offset && attrs.offset !== '{0}')) return null;
+  }
+  return { found, span };
+}
+
+function destination(tree: TsxTree, element: string) {
+  const at = played(tree, element);
+  if (!at) return null;
+  const { found, span } = at;
   const { el } = found;
   const imported = tree.tops.find((t) => t.id.startsWith('import:') && t.src.match(/^\s*import\s+([\w$]+)/)?.[1] === el.tag);
-  // A retimed container does not have a 1:1 playback clock. Never silently shift its keys.
-  let parent = tree.root[0]!;
-  for (const id of found.path.slice(1, -1)) {
-    parent = parent.children.find((e) => e.id === id)!;
-    if (parent.attrs.time || parent.attrs.fps || (parent.attrs.speed && parent.attrs.speed !== '{1}') || (parent.attrs.offset && parent.attrs.offset !== '{0}'))
-      return null;
-  }
   const tune = 'why' in findElement(tree, el.id) ? found.path.join('/') : el.id;
   return { el, span, tune, imported, signature: [found.path, el.tag, imported?.src, span] };
 }
@@ -68,8 +74,7 @@ function destination(tree: TsxTree, element: string) {
 // Every value of an element counts from its own start (a node's from its layer's): its place, its look and what an
 // instance is given alike.
 export function attributeOffset(tree: TsxTree, element: string) {
-  const target = destination(tree, element);
-  return target ? target.span.start : 0;
+  return played(tree, element)?.span.start ?? 0;
 }
 
 export const axisKey = (a: Axis) => (a.element === undefined ? a.attr : a.element + '/' + a.attr);
