@@ -292,6 +292,19 @@ test('Chinese and Japanese become one word per character, in time order inside t
   }
 });
 
+test('a mark inside a word or a number does not end it, and the word after a mark begins at its own time', () => {
+  const pieces = ['▁It', "'", 's', '▁3', '.', '5', ',', '▁no', '.', '你', "'", 's'].map((text, i) => ({ text, t: i / 10 }));
+  const words = wordsOf(pieces, { start: 0, end: 2 });
+  assert.deepEqual(
+    words.map((w) => w.text),
+    ["It's", '3.5,', 'no.', "你'", 's'],
+  );
+  assert.deepEqual(
+    words.map((w) => w.start),
+    [0, 0.3, 0.7, 0.9, 1.1],
+  );
+});
+
 test('word pieces join until a piece begins a new word, and the last word ends with its segment', () => {
   const seg = { start: 2, end: 4 };
   const words = wordsOf(

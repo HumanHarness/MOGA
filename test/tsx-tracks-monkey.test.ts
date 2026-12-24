@@ -295,6 +295,20 @@ function across(before: TsxTree, after: TsxTree, step: Step, what: string) {
   }
 }
 
+/** A step's input with the clip called `id` named by its path on its track. */
+function byPath(input: Step['input'], id: string, tree: TsxTree): Step['input'] {
+  const track = lanes(tree).find((l) => l.clips.some((c) => c.id === id))?.id;
+  const named = (v: unknown): unknown =>
+    v === id && track
+      ? `${track}/${id}`
+      : Array.isArray(v)
+        ? v.map(named)
+        : v && typeof v === 'object'
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'track' || k === 'tracks' ? x : named(x)]))
+          : v;
+  return named(input) as Step['input'];
+}
+
 async function walk(seed: number) {
   const dir = tmpProject();
   // the files the film names, and those a step of the walk gives it
@@ -302,7 +316,10 @@ async function walk(seed: number) {
   for (const f of ['a.mp4', 'm.mp3', 'vo.wav', `other-${seed}.mp4`]) fs.writeFileSync(path.join(dir, 'media', f), f);
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
   const file = path.join(dir, 'compositions', 'film.tsx');
-  fs.writeFileSync(file, printTsx(parseTsx(SOURCE)));
+  // half the walks have a clip named as the composition is, whose bare id names both: it is called by its path, as the
+  // Studio calls every clip, and what goes into the composition itself still finds it
+  const root = seed % 2 ? 'film' : 'b';
+  fs.writeFileSync(file, printTsx(parseTsx(SOURCE.replace('id="film"', `id="${root}"`))));
   const ctx = createContext(dir);
   const r = random(seed);
   // View gestures have their own stream so adding one keeps old edit seeds replayable.
@@ -322,7 +339,7 @@ async function walk(seed: number) {
     fs.writeFileSync(file, printTsx(changed));
     const fresh = checkpoint(ctx.project);
     const current = read();
-    const input = { composition: 'film', elements: ['b'], by: -1 - Math.floor(random(seed * 2354)() * 120), overwrite: true };
+    const input = { composition: 'film', elements: ['main/b'], by: -1 - Math.floor(random(seed * 2354)() * 120), overwrite: true };
     await assert.rejects(registry.run('move_elements', { ...input, base: old }, ctx), { code: 'timeline/changed' });
     assert.equal(head(ctx.project)?.id, fresh);
     assert.equal(read(), current);
@@ -340,8 +357,9 @@ async function walk(seed: number) {
       const base = step.op === 'move_elements' ? checkpoint(ctx.project) : undefined;
       let taken = true;
       try {
-        await registry.run(step.op, { composition: 'film', ...step.input }, ctx);
-      } catch {
+        await registry.run(step.op, { composition: 'film', ...byPath(step.input, root, parseTsx(before)) }, ctx);
+      } catch (e) {
+        assert.doesNotMatch(String(e), /is the id of \d+ elements/, `${what}: refused for a name that was given in full`);
         taken = false;
       }
       const after = read();

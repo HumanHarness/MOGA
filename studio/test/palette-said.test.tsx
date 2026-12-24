@@ -2,12 +2,11 @@
 // line of a subtitle file are cards of their own, with the frame on screen then; the highlighted one shows the lines
 // around it and, for a transcript's line, the compositions that play it. Against `moga serve` on the demo project
 // seeded with node scripts/studio-seed.ts --tracks --subtitles --said; pictures in out/studio-nsh/.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const storage = {
-  'moga.ask-analytics': 'off',
   'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
-  'moga.launcher': 'off',
 };
 const options = { locale: 'zh-CN', width: 1440, height: 900, network: 'live' as const };
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -16,10 +15,10 @@ const CAPTION = 'said:composition:subs/sub2@2.5-4.5';
 const LINE = 'said:media:talk@2.0-4.0';
 const SUBTITLE = 'said:media:steps@2.0-3.5';
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`the palette finds what is said, with its frame and where it is heard (${colorScheme})`, async () => {
     const app = await open('../App.tsx', { ...options, colorScheme, storage });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.staged({ timeout: 20000 });
     await app.keyboard.press('mod+k');
     await app.waitFor('id:palette-grid', { timeout: 3000 });
     // only what is said
@@ -59,7 +58,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:palette-input', '第二句');
     await app.waitFor(`id:palette-row-${CAPTION}`, { timeout: 10000 });
     await app.keyboard.press('enter');
-    await app.waitFor('id:tab-composition-subs', { timeout: 10000 });
+    await app.waitFor('id:tab-tsx-compositions/subs.tsx', { timeout: 10000 });
     expect(app.shows('id:palette')).toBe(false);
     await app.wait(1500);
     await app.screenshot(out(`palette-said-opened-${colorScheme}`));
@@ -70,7 +69,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:palette-input', '九十二');
     await app.waitFor('id:palette-said-heard-voice-talk', { timeout: 10000 });
     await app.press('id:palette-said-heard-voice-talk');
-    await app.waitFor('id:tab-composition-voice', { timeout: 10000 });
+    await app.waitFor('id:tab-tsx-compositions/voice.tsx', { timeout: 10000 });
     // the palette leaves, so the composition opened is in sight
     await app.wait(1500);
     expect(app.shows('id:palette')).toBe(false);

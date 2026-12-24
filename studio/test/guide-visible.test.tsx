@@ -2,7 +2,8 @@
 // comes after it (by skipping, going back or the stepper) closes it first, and the lit place is on screen, not hidden
 // behind Settings.
 // Against `moga serve` on its default port with the demo project (scripts/studio-seed.ts).
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 type App = Awaited<ReturnType<typeof open>>;
@@ -30,17 +31,16 @@ async function settingsInTurn(app: App) {
   await app.waitFor('id:settings-close', { timeout: 5000 });
 }
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`onboarding: a step after Settings shows its target (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.staged({ timeout: 30000 });
     // the onboarding from Settings, in this project
     await app.press('id:rail-settings');
     await app.waitFor('id:settings-screen');
@@ -54,6 +54,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await settingsInTurn(app);
     await app.press('id:guide-step-pick');
     await litOn(app, 'stage-frame');
+    // the film that was open, in the tab it was open in, not in a second one of the kind a JSON composition has (#2695)
+    expect(app.shows('id:tab-tsx-compositions/cut.tsx')).toBe(true);
+    expect(app.shows('id:tab-composition-cut')).toBe(false);
     await app.screenshot(out(`guide-visible-jump-${colorScheme}`));
 
     // going back: Settings opened in a later step's turn, then the stepper goes back to picking

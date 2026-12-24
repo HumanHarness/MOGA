@@ -2,29 +2,27 @@
 // track; the controls stay in their row under it. In the params demo's element tab (rows-entry.tsx): its
 // keyframes, and a comment on a stretch, a good and a bad note together (one chip) and a comment.
 // Pictures land in out/studio-nsh/playbar-rows-*.png. nsh test --target web test/playbar-rows.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 import { said as find } from './said';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`what was said sits over the keyframes, over the track (${colorScheme})`, async () => {
     const app = await open('./rows-entry.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
       storage: {
-        'moga.ask-analytics': 'off',
         'moga.settings': ZH,
-        'moga.launcher': 'off',
         'moga.tabs': JSON.stringify({ width: 320 }),
         'moga.params': JSON.stringify({ mode: 'attrs', snap: true }),
       },
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.staged({ timeout: 30000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
     try {

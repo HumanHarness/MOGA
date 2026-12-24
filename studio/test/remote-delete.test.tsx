@@ -4,11 +4,11 @@
 // Light and dark; pictures in out/studio-nsh/remote-delete-*.png. Against a running `moga serve` with the seeded project
 // (node scripts/studio-seed.ts, on 8796).
 // nsh test --target web test/remote-delete.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 // another `moga serve` may hold 8790: this one's is asked for by its port
-const SERVER = 'http://127.0.0.1:8796';
 const out = (name: string) => `../out/studio-nsh/remote-delete-${name}.png`;
 
 /** The app with the two small compositions open after the teaser's, the second in front. */
@@ -18,42 +18,41 @@ async function seeded(colorScheme: 'light' | 'dark') {
     width: 1440,
     height: 900,
     colorScheme,
-    network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.server': SERVER },
+    storage: { 'moga.settings': ZH },
   });
-  await app.waitFor('id:stage-ready', { timeout: 30000 });
+  await app.staged({ timeout: 30000 });
   // in a headless browser the page's first click only wakes it
   await app.drag('id:rail-chat', { x: 0, y: 0 });
   await app.keyboard.press('f6');
-  await app.waitFor('id:tab-composition-gone-b', { timeout: 10000 });
+  await app.waitFor('id:tab-tsx-compositions/gone-b.tsx', { timeout: 10000 });
   await app.wait(2500);
   return app;
 }
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a composition deleted on another device closes its tab (${colorScheme})`, async () => {
     const app = await seeded(colorScheme);
     await app.screenshot(out(`before-${colorScheme}`));
 
     await app.keyboard.press('f7');
-    await app.waitFor('id:tab-composition-gone-b', { timeout: 10000, state: 'gone' }).catch(() => {});
+    await app.waitFor('id:tab-tsx-compositions/gone-b.tsx', { timeout: 10000, state: 'gone' }).catch(() => {});
     await app.wait(1500);
     await app.screenshot(out(`after-${colorScheme}`));
-    expect(app.shows('id:tab-composition-gone-b')).toBe(false);
-    expect(app.shows('id:tab-composition-gone-a')).toBe(true);
-    expect(app.shows('id:tab-composition-teaser')).toBe(true);
+    expect(app.shows('id:tab-tsx-compositions/gone-b.tsx')).toBe(false);
+    expect(app.shows('id:tab-tsx-compositions/gone-a.tsx')).toBe(true);
+    expect(app.shows('id:tab-tsx-compositions/teaser.tsx')).toBe(true);
     expect(app.shows('id:error-notice')).toBe(false);
   }, 60000);
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a composition renamed on another device keeps its tab, under the new name (${colorScheme})`, async () => {
     const app = await seeded(colorScheme);
     await app.keyboard.press('f8');
-    await app.waitFor('id:tab-composition-renamed-b', { timeout: 10000 }).catch(() => {});
+    await app.waitFor('id:tab-tsx-compositions/renamed-b.tsx', { timeout: 10000 }).catch(() => {});
     await app.wait(1500);
     await app.screenshot(out(`renamed-${colorScheme}`));
-    expect(app.shows('id:tab-composition-renamed-b')).toBe(true);
-    expect(app.shows('id:tab-composition-gone-b')).toBe(false);
-    expect(app.shows('id:tab-composition-gone-a')).toBe(true);
+    expect(app.shows('id:tab-tsx-compositions/renamed-b.tsx')).toBe(true);
+    expect(app.shows('id:tab-tsx-compositions/gone-b.tsx')).toBe(false);
+    expect(app.shows('id:tab-tsx-compositions/gone-a.tsx')).toBe(true);
     expect(app.shows('id:error-notice')).toBe(false);
   }, 60000);

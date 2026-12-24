@@ -5,7 +5,8 @@
 // Pictures land in out/studio-nsh/timeline-quick-*.png.
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks): nsh test --target web test/timeline-quick.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 // MOGA's own keys on track compositions, which these steps press (剪映's are the default)
 const MOGA_KEYS = JSON.stringify({ tracks: 'moga' });
 
@@ -25,19 +26,16 @@ const left = (app: App, id: string) => app.layout(`id:timeline-clip-${id}`)?.x ?
 const moved = (app: App, id: string, from: number) => app.waitUntil(() => Math.abs(left(app, id) - from) > 1, { timeout: 10000 });
 const back = (app: App, id: string, from: number) => app.waitUntil(() => Math.abs(left(app, id) - from) < 1, { timeout: 10000 });
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`pick forward, nudge, ripple trim and insert a gap on a track composition (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
       storage: {
         'moga.keys.presets': MOGA_KEYS,
-        'moga.ask-analytics': 'off',
         'moga.settings': ZH,
-        'moga.launcher': 'off',
         'moga.keys': JSON.stringify({ 'tracks:insert-gap': 'g' }),
       },
     });

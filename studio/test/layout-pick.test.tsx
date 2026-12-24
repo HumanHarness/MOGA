@@ -2,20 +2,20 @@
 // timeline under the preview, for editing by hand). Both keep the conversation; the second adds the timeline, and 对话 +
 // 预览 takes it away again.
 // nsh test --target web test/layout-pick.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts, on 8790).
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`layout: chat + preview, or with the timeline under it (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
     await app.waitFor('id:panel-chat', { timeout: 20000 });
     await app.press('id:rail-settings');

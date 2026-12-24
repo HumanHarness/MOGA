@@ -1,16 +1,27 @@
 // Bind page reservations from the shared memory pool to render lifetimes.
-import { Effect, Schedule, type Scope } from 'effect';
+import { Effect, type Scope } from 'effect';
 import { coded, errorCode } from '../core/error-code.ts';
 import { COST, type PageKind } from './memory.ts';
-import { tryFor, wantMemory, type Need } from './memory-ledger.ts';
-import { askForRoom, needOf, takePages } from './memory-pool.ts';
+import { tryFor, type Need } from './memory-ledger.ts';
+import { askForRoom, needOf, nextTry, takePages, waiting } from './memory-pool.ts';
 import { RenderError } from './render-jobs.ts';
 export { NOW_RESERVE_GIB } from './memory.ts';
-export { CLASSES, holdMemory, keepForLater, memoryInUse, poolState, type MemoryClass } from './memory-pool.ts';
+export {
+  CLASSES,
+  holdMemory,
+  holdMemorySoon,
+  keepForLater,
+  memoryInUse,
+  nextTry,
+  poolState,
+  unanswered,
+  whenAnswered,
+  type MemoryClass,
+} from './memory-pool.ts';
 
 // Retry outside acquireRelease. No permit or child survives a failed attempt,
 // and interruption can end the wait between attempts. Allow five seconds.
-const pageRetry = { schedule: Schedule.spaced(100), times: 50, while: (e: RenderError) => e.code === 'media/memory' };
+const pageRetry = { times: 50, while: (e: RenderError) => e.code === 'media/memory' };
 
 /** Tries `take` again while there is no memory for the `gib` it needs. From its first refusal it has its place in the
  * device's queue, which what it borrows inside `turn` goes by, and the device's other processes let go of what they keep
@@ -24,8 +35,10 @@ export const retryForMemory = <A, R>(
     let enough: (() => void) | undefined;
     return Effect.suspend(() => take((borrow) => (need ? tryFor(need, borrow) : borrow()))).pipe(
       Effect.tapError((e) =>
-        Effect.sync(() => {
-          if (e.code === 'media/memory') enough ??= wantMemory((need = needOf(gib)));
+        Effect.promise(async (signal) => {
+          if (e.code !== 'media/memory') return;
+          enough ??= waiting((need = needOf(gib)));
+          await nextTry(100, signal).catch(() => {});
         }),
       ),
       Effect.retry(pageRetry),

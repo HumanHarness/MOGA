@@ -26,6 +26,8 @@ const PACE = {
 export type Uses = {
   /** agents' sessions open over HTTP */
   sessions(): number;
+  /** programs that borrow memory from its broker (ops/broker.ts), but for those it started itself */
+  borrowers(): number;
   /** jobs, turns and downloads at work: it neither leaves nor hands over before they end */
   jobs(): number;
   /** projects with changes on their way to their room */
@@ -73,7 +75,7 @@ export function sharedServe(o: {
     const jobs = o.uses.jobs();
     if (handing) return void (calls || jobs || go('a newer MOGA takes over'));
     if (!o.leaves) return;
-    const others = open || o.uses.sessions();
+    const others = open || o.uses.sessions() || o.uses.borrowers();
     if (others) appWasLast = false;
     if (others || jobs || o.uses.unsent()) since = Date.now();
     else if (appWasLast) go('the app was closed');
