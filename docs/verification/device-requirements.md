@@ -24,7 +24,23 @@ node scripts/bench-devices.ts make --out ~/moga-devices
 
 - Nothing else runs on the computer: no build, no other test, no sync. Power connected, display awake, its usual refresh rate.
 - Note anything the script cannot read: the display's size and rate, the power mode.
-- Use a release build. The commit is recorded from this checkout, so check out the one the build came from.
+- Use a release build with CEF, which the `page` projects need, made from this checkout: its commit is what the results record. engine/README.md says where CEF comes from. On Linux add the app's FFmpeg (`libav-static`, scripts/linux-ffmpeg.sh), or decoding is not what people get.
+
+```sh
+cargo build --release --manifest-path engine/Cargo.toml --features cef --bin moga-gpu --bin moga-play --bin moga-media
+```
+
+## One command
+
+```sh
+node scripts/bench-devices.ts run --projects ~/moga-devices --out ~/moga-devices-results --reference ~/moga-devices-reference --play engine/target/release/moga-play --media engine/target/release/moga-media
+```
+
+It takes every export and preview below, project by project, and writes `results.jsonl` and `report.md` into the folder. `studio` and `watch` are then done by hand.
+
+Ctrl-C gives the computer back at once, and `--minutes 60` does so after an hour. The run under way is thrown away, the ones before it are kept, and the same command goes on after them. It goes on only with the same build and projects: check out another commit and it starts again. Each run is written down once, so one that failed stays failed.
+
+A project that cannot be measured on the computer is named, is no result, and does not hold up the others.
 
 ## Export
 
@@ -43,7 +59,6 @@ To measure without the GPU, hide it from the system (on Linux `CUDA_VISIBLE_DEVI
 The engine's player measures drawing and decoding in a window, on the preview's own code:
 
 ```sh
-cargo build --release --manifest-path engine/Cargo.toml --features cef --bin moga-play --bin moga-media
 node scripts/bench-devices.ts preview --projects ~/moga-devices --out results.jsonl --play engine/target/release/moga-play --media engine/target/release/moga-media
 ```
 
