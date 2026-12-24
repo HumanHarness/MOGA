@@ -549,6 +549,8 @@ export default defineConfig({
   // module's folder in the site, as Node gives it on the desktop
   define: { 'import.meta.env.MOGA_ENGINE_BUILD': JSON.stringify(engineBuild), 'import.meta.dirname': 'new URL(".", import.meta.url).pathname' },
   server: { fs: { allow: [repo] } },
+  // SQLite's WebAssembly build finds its sqlite3.wasm beside its own module, which pre-bundling would move
+  optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
   // the Studio's preview frame has an opaque origin (NSH sandboxes web views): it loads the stage's files with CORS
   preview: {
     cors: { origin: '*' },

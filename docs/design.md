@@ -198,6 +198,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
   - `core/tsx-tree.ts`
+  - `core/tree-share.ts`
   - `core/unsound.ts`
   - `core/node-edits.ts`
   - `core/effect-presets.ts`
@@ -384,6 +385,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/render-jobs.ts`
   - `ops/render-encoder.ts`
   - `ops/proxy-jobs.ts`
+  - `ops/attached-picture.ts`
   - `ops/speech-job.ts`
   - `ops/waveform.ts`
   - `ops/denoise-job.ts`
