@@ -18,7 +18,6 @@ import { namesWithCopies, onTheWay } from './media-ids.ts';
 import { fateOf, flightOf, move, refusedOf, stateOf, unsureOf, type Link } from './live-link.ts';
 import { agreement, CopyKeep, resumeFiles, support } from './live-keep.ts';
 import { KeepFailed } from './live-keep-error.ts';
-import { TurnStream } from './live-turn.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
 import { LiveUndo } from './live-undo.ts';
 import { besideThese, expecting, known, moveHere, Overlays } from './live-beside.ts';
@@ -91,7 +90,6 @@ export class LiveSync {
   private reading: { limit: number; moved?: true } | null = null;
   readonly asks: LiveAsks;
   private fences: Fences;
-  private turns = new TurnStream();
   error?: string;
   /** the room's refusal as a code the Studio words (live-report.ts) */ private code: ReturnType<typeof roomErrorCode>;
   get state(): SyncState {
@@ -178,7 +176,7 @@ export class LiveSync {
   stop() {
     if (!this.session) return;
     this.session = void this.session.stop();
-    for (const part of [this.unread, this.stamps, this.key, this.fences, this.turns]) part.stop();
+    for (const part of [this.unread, this.stamps, this.key, this.fences, this.asks]) part.stop();
     for (const part of [this.fetches, this.received, this.arrived]) part.clear();
     this.release = void this.release?.();
     onTheWay.delete(path.resolve(this.dir));
@@ -222,8 +220,7 @@ export class LiveSync {
     this.uploads.wrote(rel);
     this.schedule(); // anything heard (a lock, a commit): every file's stamp is looked at again before the next send
     this.writes.touchPath(rel, this.localPaths(), this.shadow, this.carries);
-    const held = () => !!this.o.holds?.(rel);
-    this.turns.note(rel, abs, held, (chat, messages) => this.send({ t: 'turn', chat, messages }));
+    this.asks.wrote(rel, abs);
   }
 
   ask(chat: string, home: Device, input: Record<string, unknown>): Ask {
@@ -509,6 +506,9 @@ export class LiveSync {
           const met = this.meet({ was: project, base, local, now: m.files, next, edits, files });
           if (met) ({ edits, theirs, next } = met);
           else edits = this.dropped.moved(this.undo, base, m.files, edits, retry, this.rev);
+          this.dropped.escaped(this.dropped.removing(project, sent, this.undo), sent, m.files, this.rev, m.rev);
+          this.dropped.escaped(this.dropped.removing(base, edits, this.undo), edits, m.files, this.rev, m.rev);
+          if (inState) this.dropped.stayed(sent, m.files, m.rev, this.undo);
           const { mine, moved } = besideThese(this.dir, edits, was, names, m.files, next, sent);
           expecting(this.dir, theirs, m.files);
           if (moved) this.renamed(l, [...overlay, ...mine]);
@@ -561,7 +561,9 @@ export class LiveSync {
       return;
     }
     if (m.t === 'presence') {
-      if (m.by !== this.you) this.o.onPresence?.(m.by, m.list, m.device, m.fresh === true);
+      if (m.by === this.you) return;
+      this.asks.present(m);
+      this.o.onPresence?.(m.by, m.list, m.device, m.fresh === true);
       return;
     }
     if (m.t === 'progress') {
@@ -646,6 +648,7 @@ export class LiveSync {
       if (m.by !== this.you) this.overs.heard(m.over, this.o.device, m.from?.device, shadow);
       else if (answered) this.overs.answered(m.over, shadow);
       const project = before(shadow, m.changes, local);
+      const removed = this.dropped.removing(shadow, answered ? [] : sent, this.undo);
       applyAll(shadow, m.changes, { published: true });
       this.rev = m.rev;
       this.overs.applied(m, this.o.device);
@@ -656,8 +659,11 @@ export class LiveSync {
         for (const c of sent) this.snapshot.pending.delete(c.file);
         this.link = move(this.link, l.s === 'catching' ? { s: 'catching' } : { s: 'idle' });
         this.dropped.answered(m, lost);
+        this.dropped.stayed(sent, shadow, m.rev, this.undo);
       } else if (flight && lands) {
-        ({ overlay, names } = this.overlays.onTop(m.moved ? followMove(sent, m, this.undo.ordinary(sent)) : sent, flight, shadow, this.dirty));
+        const followed = m.moved ? followMove(sent, m, this.undo.ordinary(sent)) : sent;
+        this.dropped.escaped(removed, followed, shadow, m.rev - 1, m.rev);
+        ({ overlay, names } = this.overlays.onTop(followed, flight, shadow, this.dirty));
         this.dropped.under(widen(next, files, shadow, overlay), flight.seq, this.undo, overlay, m.rev);
       }
       const measured = this.tsx.measure(base, local, here, next, sent);
@@ -665,6 +671,7 @@ export class LiveSync {
       if (met) next = met.next;
       const localEdits = met?.edits ?? this.dropped.moved(this.undo, base, shadow, measured, retry, this.rev);
       const edits = m.moved ? followMove(localEdits, m, this.undo.ordinary(localEdits)) : localEdits;
+      if (!answered) this.dropped.escaped(this.dropped.removing(base, localEdits, this.undo), edits, shadow, m.rev - 1, m.rev);
       const { mine, moved } = besideThese(this.dir, edits, was, names, shadow, next, answered ? sent : overlay);
       if (!answered) expecting(this.dir, m.changes, shadow);
       if (moved) this.renamed(l, [...overlay, ...mine]);
