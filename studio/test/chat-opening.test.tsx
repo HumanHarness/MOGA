@@ -1,0 +1,74 @@
+// Words typed while conversations are being opened or made, with the server's answers coming in any order: the
+// conversation asked for last is the one shown, and no word is lost or said twice (store.ts opening, typed-drafts.ts).
+import { expect, open, test } from 'nsh/test';
+
+const SEEDS = Array.from({ length: 12 }, (_, i) => i + 1);
+/** A small seeded generator (mulberry32). */
+const random = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+for (const seed of SEEDS)
+  test(`conversations opened, made and typed in, answered in any order (seed ${seed})`, async () => {
+    const next = random(seed);
+    const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+    const said = (prefix: string) =>
+      app
+        .texts()
+        .find((t) => t.startsWith(prefix))!
+        .slice(prefix.length);
+    const steps: string[] = ['load'];
+    // the conversation asked for last ('a' is the project's last one), and what was typed since
+    let asked = 'a';
+    let since: string[] = [];
+    const typed: { word: string; into?: string }[] = [];
+    let made = 0;
+    const settle = async () => {
+      for (let i = 0; i < 80 && said('held ') !== '0'; i++) await app.press('id:answer-first');
+      expect(said('held ')).toBe('0');
+    };
+    await app.press('id:load');
+    for (let i = 0; i < 24; i++) {
+      const step = ['type', 'type', 'answer-first', 'answer-last', 'answer-last', 'new', 'open-a', 'open-b'][Math.floor(next() * 8)]!;
+      steps.push(step);
+      if (step === 'type') {
+        const word = `w${i}.`;
+        await app.type('id:composer', word);
+        typed.push({ word, into: steps.some((s) => s.startsWith('open')) && !asked.startsWith('new') ? asked : undefined });
+        since.push(word);
+      } else {
+        await app.press(`id:${step}`);
+        if (step === 'new') asked = `new-${++made}`;
+        else if (step.startsWith('open')) asked = step.slice(5);
+        if (!step.startsWith('answer')) since = [];
+      }
+    }
+    await settle();
+    const about = JSON.stringify({ seed, steps });
+    if (said('shown ') !== asked) throw new Error(`shows ${said('shown ')}, not ${asked}: ${about}`);
+    const words = () => app.value('id:composer') ?? '';
+    for (const w of since) if (!words().includes(w)) throw new Error(`${w} is not in ${asked} ("${words()}"): ${about}`);
+    // every conversation's words, by opening each
+    const all: Record<string, string> = { [asked]: words() };
+    for (const id of ['a', 'b']) {
+      await app.press(`id:open-${id}`);
+      await settle();
+      all[id] = words();
+    }
+    for (const t of typed) {
+      const holds = Object.keys(all).filter((id) => all[id]!.split(t.word).length > 1);
+      const twice = holds.some((id) => all[id]!.split(t.word).length > 2);
+      if (twice || holds.length > 1 || (t.into && holds[0] !== t.into)) throw new Error(`${t.word} is in ${holds}, not ${t.into}: ${about}`);
+    }
+  }, 60000);
+
+test('a new conversation is about the composition on show, a TSX one too', async () => {
+  const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+  await app.press('id:film');
+  await app.press('id:new');
+  await app.press('id:answer-last');
+  await app.waitFor('text:about teaser', { timeout: 3000 });
+});

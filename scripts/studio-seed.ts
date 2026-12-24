@@ -33,6 +33,7 @@ const L = (zh: string, english: string) => (en ? english : zh);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-studio-'));
 fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
 const ctx = createContext(dir);
+process.env.MOGA_JSON_STAGE ??= '1'; // the demo is still in JSON when its pictures are drawn; opening it converts it
 // Seed in order. Two overlapping feedback renders can leave no room for the next
 // media probe under the 4 GiB cap, even though each operation fits on its own.
 const run = async (name: string, input: Record<string, unknown>): Promise<any> => {

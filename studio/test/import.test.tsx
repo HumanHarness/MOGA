@@ -1,6 +1,7 @@
 // The library's + brings files in, each as what it is: a picture under 素材 · 图片, a skill under 技能.
 // Picking files needs the headless host: nsh test test/import.test.tsx (no --target), against a freshly seeded demo.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 import { pickFilter } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
@@ -13,8 +14,7 @@ test('import a picture and a skill from the library', async () => {
     locale: 'zh-CN',
     width: 1440,
     height: 900,
-    network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.settings': ZH },
   });
   await app.waitFor('id:rail-library', { timeout: 20000 });
   await app.press('id:rail-library');

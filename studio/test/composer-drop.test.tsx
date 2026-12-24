@@ -1,7 +1,8 @@
 // Files dropped on the composer come into the project and go along with the message as chips; Enter on the @ list
 // takes the highlighted row. Headless (dropping files and the desktop's keys): nsh test test/composer-drop.test.tsx,
 // against a freshly seeded demo (node scripts/studio-seed.ts).
-import { open, test } from 'nsh/test';
+import { test } from 'nsh/test';
+import { open } from './studio';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -15,9 +16,7 @@ test('a file dropped on the composer is imported and referenced', async () => {
     locale: 'zh-CN',
     width: 1440,
     height: 900,
-    network: 'live',
-    platform: 'macos',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.settings': ZH },
   });
   await app.waitFor('id:composer', { timeout: 20000 });
   await app.dropFiles('id:composer-area', [MARK]);

@@ -2,7 +2,8 @@
 // conversation's drawer and the bar in a project, and Settings over the start screen. Android's back button is
 // registered on Android only; the web's nsh/mobile has no `BackHandler.on`, and calling it blanked the window (#617).
 // nsh test --target web test/phone-web.test.tsx, against a seeded demo (node scripts/studio-seed.ts) served on 8790.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/phone/${name}.png`;
@@ -12,13 +13,12 @@ const phoneAt = (colorScheme: 'light' | 'dark', storage: Record<string, string>)
     width: 393,
     height: 852,
     colorScheme,
-    network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.phone': 'on', ...storage },
+    storage: { 'moga.settings': ZH, 'moga.phone': 'on', ...storage },
   });
 
-for (const colorScheme of ['light', 'dark'] as const) {
+for (const colorScheme of THEMES) {
   test(`a browser at a phone's size: a project in the phone layout (${colorScheme})`, async () => {
-    const app = await phoneAt(colorScheme, { 'moga.launcher': 'off' });
+    const app = await phoneAt(colorScheme, {});
     await app.waitFor('id:phone-stack', { timeout: 20000 });
     await app.waitFor('id:phone-stage', { timeout: 20000 });
     await app.waitFor('id:chat-pane', { timeout: 20000 });
@@ -29,7 +29,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }, 120000);
 
   test(`a browser at a phone's size: Settings over the start screen (${colorScheme})`, async () => {
-    const app = await phoneAt(colorScheme, {});
+    const app = await phoneAt(colorScheme, { 'moga.launcher': 'on' });
     await app.waitFor('id:launch-settings', { timeout: 20000 });
     await app.press('id:launch-settings');
     await app.waitFor('id:phone-settings-list');

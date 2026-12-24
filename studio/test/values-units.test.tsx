@@ -4,7 +4,8 @@
 // unitMask. The stagger typed in the header is written. Pictures land in out/studio-nsh/values-units-*.png. Against a
 // running `moga serve` with the seeded demo and its text animators (node scripts/studio-seed.ts --units):
 // nsh test --target web test/values-units.test.tsx (it undoes what it wrote).
-import { expect, open, test, type App } from 'nsh/test';
+import { expect, test, type App } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -14,18 +15,15 @@ async function quiet(app: App) {
   if (app.layout('id:error-notice-close')) await app.press('id:error-notice-close');
 }
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a text's values show its 逐字动画 group (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1400,
       colorScheme,
-      network: 'live',
       storage: {
-        'moga.ask-analytics': 'off',
         'moga.settings': ZH,
-        'moga.launcher': 'off',
         'moga.tabs': JSON.stringify({ width: 420 }),
       },
     });
