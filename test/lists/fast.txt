@@ -103,6 +103,7 @@ test/convert-project.test.ts
 test/convert-sound.test.ts
 test/convert-space.test.ts
 test/convert-track.test.ts
+test/convert-turn.test.ts
 test/cores.test.ts
 test/cost-lint.test.ts
 test/covers.test.ts
