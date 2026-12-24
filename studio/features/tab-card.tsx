@@ -9,6 +9,7 @@ import { concentric } from '../ui/shape';
 import { Picture } from '../ui/surface';
 import { info, references, type Tab } from '../store';
 import type { Row } from './assets-library';
+import { tabShows } from './tab-views';
 import { frameOf, Wanted } from './library-cover';
 import { isSound, KIND_NAME, tabIcon, tabTitle, tabTone } from './tab-look';
 
@@ -44,7 +45,13 @@ function coverOf(t: Pick<Tab, 'kind' | 'name'>): string {
 }
 
 /** Wraps a tab or a pin: resting on it opens its card beside it (`placement`), unless `off` (its menu is open). */
-export function TabPeek(props: { t: Pick<Tab, 'kind' | 'name' | 'compare'>; placement: Placement; off?: boolean; grow?: boolean; children: JSX.Element }) {
+export function TabPeek(props: {
+  t: Pick<Tab, 'kind' | 'name' | 'only' | 'compare'>;
+  placement: Placement;
+  off?: boolean;
+  grow?: boolean;
+  children: JSX.Element;
+}) {
   const t = props.t;
   return (
     <HoverCard
@@ -59,7 +66,7 @@ export function TabPeek(props: { t: Pick<Tab, 'kind' | 'name' | 'compare'>; plac
       <View
         class="items-center justify-center overflow-hidden bg-surface-container-lowest"
         style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}
-        testID={`peek-${t.kind}-${t.name}`}
+        testID={`peek-${t.kind}-${tabShows(t)}`}
       >
         <Wanted r={untracked(() => rowOf(t))} />
         <If when={coverOf(t)} else={<Icon name={tabIcon(t)} size={24} tone={tabTone(t, true)} />}>

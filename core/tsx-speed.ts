@@ -11,6 +11,7 @@ import { numberOf, round, windowOf } from './tsx-time.ts';
 import { sourceOf, valueOf } from './tsx-values.ts';
 import { keyDomain } from './keyframe-domain.ts';
 import type { Refusal } from './error-code.ts';
+import { inlineShared } from './tsx-shared.ts';
 
 /** What a new speed keeps: the stretch of the file it shows (its duration changes), or its duration. */
 export type SpeedKeep = 'source' | 'duration';
@@ -73,6 +74,7 @@ export function setSpeed(tree: TsxTree, element: string, speed: number, keep: Sp
   const duration = (w.end - w.start) * k;
   const frame = 1 / (numberOf(tree.root[0]!, 'fps') ?? 30);
   if (duration < frame / 2) return refuse({ code: 'timeline/too_short', args: { id: f.el.id }, why: `\`${f.el.id}\` would last less than a frame` });
-  const root = swapAt(tree.root, f.path, (x) => ({ ...x, attrs: { ...scaleKeys(x, 0, k), duration: num(duration), speed: num(speed) } }));
+  // keys shared from a file's const are its own once scaled
+  const root = swapAt(tree.root, f.path, (x) => ({ ...x, attrs: { ...scaleKeys(inlineShared(tree, x), 0, k), duration: num(duration), speed: num(speed) } }));
   return { ok: true, tree: { ...tree, root } };
 }

@@ -922,7 +922,7 @@ fn a_missing_file_lets_no_frame_go() {
     }
     c.playhead(100, 115);
     // full, with a read's worth free in the headroom
-    let left = limit(&c.ledger) - c.ledger.used();
+    let left = c.ledger.fills_to() - c.ledger.used();
     let _clips = c.ledger.charge(Class::Now, left);
     let held = c.kept.len();
     let (tell, answered) = std::sync::mpsc::channel();

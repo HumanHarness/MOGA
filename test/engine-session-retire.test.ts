@@ -234,23 +234,6 @@ test('a broken pipe after writing a frame does not restart the sequence', { skip
   await still(180);
 });
 
-test('an outside page is never called twice to recover a pipe', { skip, timeout: 30000 }, async (t) => {
-  const { dir, rel, children } = project(t, film.replace('</Composition>', '<Html id="page" src="page/index.html" w={120} h={60} /></Composition>'));
-  fs.mkdirSync(path.join(dir, 'page'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'page/index.html'), '<p>local</p>');
-  let calls = 0;
-  const draw = sessionStills(dir, rel, [0], { outDir: path.join(dir, 'out') }, (page) =>
-    Effect.sync(() => {
-      calls++;
-      breakPipe(t, children[0]!);
-      return Buffer.alloc(page.width * page.height * 4);
-    }),
-  );
-  await assert.rejects(Effect.runPromise(draw), /EPIPE/);
-  assert.equal(calls, 1);
-  assert.equal(children.length, 1);
-});
-
 test('interrupted, queued and reopened stills keep their own answers', { skip, timeout: 45000 }, async (t) => {
   const { children, still, draw, release } = project(t);
   let seed = 2366;

@@ -92,6 +92,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/footage-cache.ts`
   - `ops/peaks.ts`
   - `ops/disk-budget.ts`
+  - `ops/cache-sweep.ts`
   - `ops/proxy.ts`
   - `ops/proxy-work.ts`
   - `ops/proxy-variants.ts`
@@ -100,6 +101,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sound-decode.ts`
   - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
+  - `ops/openh264.ts`
   - `ops/power-throttling.ts`
   - `ops/codebases.ts`
   - `ops/sites.ts`
@@ -197,11 +199,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
   - `core/tsx-tree.ts`
+  - `core/tree-share.ts`
   - `core/unsound.ts`
   - `core/node-edits.ts`
   - `core/effect-presets.ts`
   - `core/presets.ts`
   - `core/tsx-attr.ts`
+  - `core/tsx-shared.ts`
   - `core/tsx-edits.ts`
   - `core/tsx-values.ts`
   - `core/camera-focus.ts`
@@ -279,6 +283,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/runtime.ts`
   - `runtime/stage-load.ts`
   - `runtime/stage-engine-wasm.ts`
+  - `runtime/stage-faces.ts`
   - `runtime/stage-fonts.ts`
   - `ops/engine-download.ts`
   - `runtime/batch.ts`
@@ -311,6 +316,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/engine-bake.ts`
   - `runtime/engine-page-bake.ts`
   - `runtime/engine-page-frames.ts`
+  - `runtime/mediabunny-load.ts`
   - `runtime/engine-media.ts`
   - `runtime/engine-colours.ts`
   - `runtime/engine-pages.ts`
@@ -381,6 +387,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/render-jobs.ts`
   - `ops/render-encoder.ts`
   - `ops/proxy-jobs.ts`
+  - `ops/attached-picture.ts`
   - `ops/speech-job.ts`
   - `ops/waveform.ts`
   - `ops/denoise-job.ts`
@@ -400,7 +407,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/clip-stills.ts`
   - `ops/engine-session.ts`
   - `ops/parts.ts`
-  - `ops/engine-page.ts`
   - `ops/cores.ts`
   - `ops/memory-lease.ts`
   - `ops/chromium.ts`

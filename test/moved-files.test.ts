@@ -3,11 +3,12 @@
 // test/note-files-monkey.test.ts mixes them at random, formal/media-ids/TwoMoves.tla has every order of two moves.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Library } from '../ops/library.ts';
 import { mediaTable, pathOf } from '../ops/media-ids.ts';
-import { filed } from '../ops/organize.ts';
+import { filed, forgetGone, tagged } from '../ops/organize.ts';
 import { member, memoryMedia, ready, until, type Member } from './collaboration-member.ts';
 import { memoryRoom, settle, ticking, virtualClock } from './live-room.ts';
 
@@ -37,7 +38,7 @@ async function two(t: TestContext) {
   const { id } = await add(a, 'logo.glb', 'the logo', '反馈');
   await calm(room, [a, b]);
   await until([a, b], () => fs.existsSync(path.join(b.dir, 'media/logo.glb')));
-  return { room, a, b, id };
+  return { room, media, a, b, id };
 }
 /** The files under media/, and each id's. */
 const files = (m: Member) => {
@@ -241,4 +242,145 @@ test('a folder still being copied in stays on the device that copies it', async 
   await add(a, 'next.glb', 'next');
   await calm(room, [a, b]);
   assert.deepEqual(files(b), ['logo.glb', 'next.glb']);
+});
+
+test('a file deleted on one device while another moves it and brings the same bytes in there again stays there', async (t) => {
+  const { room, a, b, id } = await two(t);
+  a.hold(true);
+  b.hold(true);
+  fs.rmSync(path.join(a.dir, 'media/logo.glb'));
+  a.sync.noteWrite(path.join(a.dir, 'media/logo.glb'));
+  await until([a], () => a.up.length > 0);
+  await move(b, id, 'media/from-b/logo.glb');
+  const again = await add(b, 'logo.glb', 'the logo');
+  b.hold(false);
+  await until([a, b], () => at(b, again.id) === 'media/logo.glb' && !b.sync.status().pending);
+  await settle();
+  a.hold(false);
+  await calm(room, [a, b]);
+  for (const m of [a, b]) {
+    assert.deepEqual([at(m, id), at(m, again.id)], ['media/from-b/logo.glb', 'media/logo.glb'], m.name);
+    assert.deepEqual(files(m), ['from-b/logo.glb', 'logo.glb'], m.name);
+  }
+});
+
+test('files of one name brought in on three devices at once leave every id its file and its entry', async (t) => {
+  const { room, media, a, b, id } = await two(t);
+  const c = member(t, room, 'C', false, { media });
+  await calm(room, [a, b, c]);
+  fs.rmSync(path.join(a.dir, 'media/logo.glb'));
+  a.sync.noteWrite(path.join(a.dir, 'media/logo.glb'));
+  await calm(room, [a, b, c]);
+  for (const m of [a, b, c]) m.hold(true);
+  for (const m of [a, b, c]) {
+    await add(m, 'logo.glb', `another logo, of ${m.name}`);
+    await add(m, `${m.name}.glb`, `only of ${m.name}`);
+  }
+  await move(b, id, 'media/from-b/logo.glb');
+  for (const m of [b, a, c]) m.hold(false);
+  await calm(room, [a, b, c]);
+  for (const m of [a, b, c]) {
+    const table = mediaTable(m.dir);
+    assert.ok(table[id], m.name);
+    // found by its bytes where its entry names a place no device put it (sync.md#moved-files)
+    for (const x of Object.keys(table)) assert.ok(fs.existsSync(path.join(m.dir, pathOf(m.dir, x)!)), `${m.name}: ${x}`);
+    for (const x of ['A', 'B', 'C'])
+      assert.ok(
+        files(m).some((f) => fs.readFileSync(path.join(m.dir, 'media', f), 'utf8') === `another logo, of ${x}`),
+        `${m.name}: ${x}'s`,
+      );
+    for (const name of ['A', 'B', 'C']) assert.ok(files(m).includes(`${name}.glb`), `${m.name}: ${name}.glb`);
+  }
+});
+
+test('a file that came from another device and was moved here is not brought back by a restart', async (t) => {
+  const { room, a, b, id } = await two(t);
+  b.hold(true);
+  await move(b, id, 'media/from-b/logo.glb');
+  await until([b], () => b.up.length > 0);
+  // the room has the move, and this copy quits before it hears so
+  for (const send of b.up.splice(0)) send();
+  await until([a], () => at(a, id) === 'media/from-b/logo.glb');
+  b.restart();
+  b.hold(false);
+  await calm(room, [a, b]);
+  for (const m of [a, b]) assert.deepEqual(files(m), ['from-b/logo.glb'], m.name);
+});
+
+test('moving a file another device has just deleted says so, and leaves no folder', async (t) => {
+  const { a, id } = await two(t);
+  fs.rmSync(path.join(a.dir, 'media/logo.glb'));
+  await assert.rejects(move(a, id, 'media/new/logo.glb'), /is not on this device: it was deleted/);
+  assert.equal(fs.existsSync(path.join(a.dir, 'media/new')), false);
+});
+
+for (const first of ['A', 'B'] as const)
+  test(`a file filed and tagged while another device moves it is so where it went, ${first} heard first`, async (t) => {
+    const { room, a, b, id } = await two(t);
+    for (const m of [a, b]) m.hold(true);
+    await move(a, id, 'media/from-a/logo.glb');
+    const items = [{ kind: 'media', name: 'media/logo.glb' }];
+    await run(b, 'move_to_folder', { folder: '品牌', items });
+    await run(b, 'tag', { items, add: ['主标志'] });
+    const [one, other] = first === 'A' ? [a, b] : [b, a];
+    one.hold(false);
+    await until([one], () => !one.sync.status().pending);
+    await settle();
+    other.hold(false);
+    await calm(room, [a, b]);
+    for (const m of [a, b]) {
+      assert.deepEqual(filed(m.ctx.project), { 'media:media/from-a/logo.glb': '品牌' }, m.name);
+      assert.deepEqual(tagged(m.ctx.project), { 'media:media/from-a/logo.glb': ['主标志'] }, m.name);
+    }
+  });
+
+test('a file another device moved is not filed or tagged at the path it left', async (t) => {
+  const { a, id } = await two(t);
+  await move(a, id, 'media/away/logo.glb');
+  const items = [{ kind: 'media', name: 'media/logo.glb' }];
+  await assert.rejects(run(a, 'tag', { items, add: ['主标志'] }), /moved or deleted/);
+  await assert.rejects(run(a, 'move_to_folder', { folder: '品牌', items }), /moved or deleted/);
+  assert.deepEqual([filed(a.ctx.project), tagged(a.ctx.project)], [{ 'media:media/away/logo.glb': '反馈' }, {}]);
+});
+
+test('a file filed by its path before it had an id is filed by its id once the library is written', async (t) => {
+  const { a, id } = await two(t);
+  const folders = path.join(a.dir, 'library/folders.json');
+  fs.writeFileSync(folders, JSON.stringify({ folders: ['旧'], items: { 'media:media/logo.glb': '旧' } }));
+  assert.deepEqual(filed(a.ctx.project), { 'media:media/logo.glb': '旧' });
+  await run(a, 'make_folder', { folder: '新' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(folders, 'utf8')).items, { [`media:${id}`]: '旧' });
+});
+
+test('a folder and tags that come before the file they are of are kept until it comes', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-filed-first-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'library'));
+  const gone = 'media:media/gone.glb';
+  fs.writeFileSync(
+    path.join(dir, 'library/folders.json'),
+    JSON.stringify({ folders: ['品牌'], items: { 'media:logo-04af': '品牌', [gone]: '品牌' }, tags: { 'media:logo-04af': ['主标志'], [gone]: ['旧'] } }),
+  );
+  forgetGone({ dir });
+  fs.writeFileSync(path.join(dir, 'library/media.json'), JSON.stringify({ 'logo-04af': { path: 'media/logo.glb', bytes: 1, hash: 'x' } }));
+  // what was kept by a path with no file is dropped: the next file there is another one
+  assert.deepEqual(filed({ dir }), { 'media:media/logo.glb': '品牌' });
+  assert.deepEqual(tagged({ dir }), { 'media:media/logo.glb': ['主标志'] });
+});
+
+test('the media table is read again when the file is replaced within a tick of the clock', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-table-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'library'));
+  const table = path.join(dir, 'library/media.json');
+  const when = new Date(1_700_000_000_000);
+  const write = (f: string, name: string) => {
+    fs.writeFileSync(f, JSON.stringify({ logo: { path: `media/${name}.png`, bytes: 1, hash: 'x' } }));
+    fs.utimesSync(f, when, when);
+  };
+  write(table, 'a');
+  assert.equal(mediaTable(dir).logo!.path, 'media/a.png');
+  write(`${table}.next`, 'b');
+  fs.renameSync(`${table}.next`, table);
+  assert.equal(mediaTable(dir).logo!.path, 'media/b.png');
 });

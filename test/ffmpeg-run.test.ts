@@ -13,7 +13,8 @@ import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
 import { holdPlace } from '../ops/proxy-jobs.ts';
 import { reservedMiB } from '../ops/memory-ledger.ts';
 import { holdMemory, holdPages, poolState } from '../ops/memory-lease.ts';
-import { startFfmpeg, ffmpegSync, withFfmpegBudget, FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg } from '../ops/ffmpeg.ts';
+import { startFfmpeg, ffmpegSync, withFfmpegBudget, FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg, checkSoftware, listEncoders } from '../ops/ffmpeg.ts';
+import { coresIn, fastCores } from '../ops/power-throttling.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ffmpeg-run-'));
 /** A silent ffprobe double, even on machines with no shell or /proc. */
@@ -84,12 +85,21 @@ test('a background run is below the Studio, and Windows does not throttle its po
         OpenProcess: { arguments: ['u32', 'i32', 'u32'], return: 'pointer' },
         CloseHandle: { arguments: ['pointer'], return: 'i32' },
         GetProcessInformation: { arguments: ['pointer', 'i32', 'buffer', 'u32'], return: 'i32' },
+        GetSystemCpuSetInformation: { arguments: ['buffer', 'u32', 'buffer', 'pointer', 'u32'], return: 'i32' },
+        GetProcessDefaultCpuSets: { arguments: ['pointer', 'buffer', 'u32', 'buffer'], return: 'i32' },
       });
       const child = k.OpenProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
       const state = Buffer.alloc(12);
       state.writeUInt32LE(1, 0);
       const read = k.GetProcessInformation(child, 4, state, state.length);
+      const [sets, kept, length] = [Buffer.alloc(65536), Buffer.alloc(4096), Buffer.alloc(4)];
+      assert.ok(k.GetSystemCpuSetInformation(sets, sets.length, length, 0n, 0));
+      const cores = coresIn(sets.subarray(0, length.readUInt32LE()));
+      assert.equal(cores.length, os.cpus().length);
+      assert.ok(k.GetProcessDefaultCpuSets(child, kept, kept.length / 4, length));
       k.CloseHandle(child);
+      const ids = Array.from({ length: length.readUInt32LE() }, (_, n) => kept.readUInt32LE(n * 4));
+      assert.deepEqual(ids.sort(), fastCores(cores).sort());
       assert.ok(read);
       // decided for the process (control), and decided as not throttled (state)
       assert.deepEqual([state.readUInt32LE(4), state.readUInt32LE(8)], [1, 0]);
@@ -98,6 +108,29 @@ test('a background run is below the Studio, and Windows does not throttle its po
     stop.abort(new Error('read'));
     await failed;
   }
+});
+
+test('a background run is kept to the fast cores only where the computer has enough of them', () => {
+  const cores = (...speeds: number[]) => speeds.map((speed, n) => ({ id: 256 + n, speed }));
+  const [fast, slow] = [Array(6).fill(1), Array(4).fill(0)];
+  assert.deepEqual(fastCores(cores(...fast, ...slow)), [256, 257, 258, 259, 260, 261]);
+  assert.deepEqual(fastCores(cores(...fast)), [], 'cores that are alike');
+  assert.deepEqual(fastCores(cores(1, 1, ...slow)), [], 'the drawing needs the two fast ones');
+  assert.deepEqual(fastCores([]), []);
+  // entries as Windows lays them out: each says its length, which a later Windows may grow
+  const entry = (length: number, id: number, speed: number) => {
+    const b = Buffer.alloc(length);
+    b.writeUInt32LE(length, 0);
+    b.writeUInt32LE(id, 8);
+    b[18] = speed;
+    return b;
+  };
+  assert.deepEqual(coresIn(Buffer.concat([entry(32, 256, 1), entry(40, 257, 0), entry(32, 258, 1)])), [
+    { id: 256, speed: 1 },
+    { id: 257, speed: 0 },
+    { id: 258, speed: 1 },
+  ]);
+  assert.deepEqual(coresIn(Buffer.alloc(32)), [], 'an entry of no length ends it');
 });
 
 test('split progress lines count once and a repeated frame cannot hold a slot forever', async () => {
@@ -368,16 +401,18 @@ test('budget refusal leaves the existing render intact and gives the Studio a re
   t.mock.method(renderer, 'encoderR', (file: string, fps: number, fast: boolean) => {
     partial = file;
     fs.writeFileSync(file, 'incomplete');
-    return acquire(file, fps, fast);
+    return acquire(file, fps, fast, undefined, { size: { w: 320, h: 180 } });
   });
   setMemoryCap(UI_GIB);
   t.after(() => setMemoryCap(0));
-  const leavePlaces = occupy();
-  t.after(leavePlaces);
+  // another export has the one place an export has past the pool
+  const { holdFfmpeg } = await import('../ops/ffmpeg.ts');
+  const film = holdFfmpeg('ffmpeg');
+  t.after(film.release);
   const range = { fromFrame: 0, toFrame: 1, frames: 1, from: 0, to: 1 / 24 };
   const job = renderer.start('render', {}, () => renderer.videoE({ composition: 'one' }, { out, range }));
   const failed = await renderer.wait(job.id);
-  leavePlaces();
+  film.release();
   assert.equal(failed.status, 'failed');
   assert.match(failed.error!, /Not enough memory/);
   assert.match(partial, /\.partial\.mp4$/);
@@ -509,3 +544,28 @@ test('five encoders or eight simultaneous page requests share a single emergency
   }
   assert.equal(poolState().held, 0);
 });
+
+test('a codec and size no software encoder here writes is refused with what to export instead', () => {
+  const app = new Set(['libopenh264', 'prores_aw', 'h264_nvenc']); // the Linux app's ffmpeg, which has no GPL part
+  checkSoftware('h264', 4096, 2304, app);
+  checkSoftware('h264', 2160, 4096, app);
+  checkSoftware('prores', 7680, 4320, app);
+  assert.throws(() => checkSoftware('h264', 4096, 2306, app), /export a smaller size/);
+  assert.throws(() => checkSoftware('h265', 1920, 1080, app), /export H\.264$/);
+  const full = new Set(['libx264', 'libx265', 'libopenh264']);
+  checkSoftware('h264', 7680, 4320, full);
+  checkSoftware('h265', 7680, 4320, full);
+});
+
+test(
+  'an ffmpeg that cannot list its encoders fails with its own words, and is asked again',
+  { skip: process.platform === 'win32' && 'the double is a shell script' },
+  () => {
+    const double = path.join(dir, 'ffmpeg-double');
+    const says = (script: string) => fs.writeFileSync(double, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    says('echo "libva.so.2: cannot open" >&2; exit 127');
+    assert.throws(() => listEncoders(double), /could not list its encoders: libva\.so\.2: cannot open/);
+    says('echo " V....D libopenh264  x"');
+    assert.ok(listEncoders(double).has('libopenh264'));
+  },
+);

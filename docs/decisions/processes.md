@@ -233,42 +233,46 @@ Settled by a person on 2026-12-22. There are two browsers today because the engi
 CEF, inside `moga-gpu`, draws a composition's `<Html>` layers for the preview and for an export; a headless
 Chromium started by Node (`Renderer.browser()`, `ops/render.ts:135`) is what drew everything before the engine
 did. It is started the first time something asks, then **kept for as long as its renderer lives**, with pages kept
-warm for a minute (`WARM_MS`), one for each project's renderer and one more for each `moga mcp`. Two things
-still ask, now that a website is no longer taken as a reference (removed with its code in #2420, found to be of no
-use; what older projects captured is still read, `ops/sites.ts`):
+warm for a minute (`WARM_MS`), one for each project's renderer and one more for each `moga mcp`. One thing
+still asks. A website is no longer taken as a reference (removed with its code in #2420, found to be of no use; what
+older projects captured is still read, `ops/sites.ts`), and a component's page is drawn by CEF:
 
-| What asks                                                                                      | Settled                                                                                                                                                          |
-| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A target that is not a TSX composition: a project still in JSON                                | **out by 1.0**, or kept behind a setting that is off by default. A project in JSON is already converted when it is opened (`convertOnOpen`)                      |
-| A component's page drawn for its picture (`componentPage`, `ops/registry/component-frames.ts`) | **CEF draws it**, settled 2026-12-22: the page is of the same kind as an `<Html>` layer's, and the page server makes its picture. Not yet tried ([§7](#unknown)) |
+| What asks, or did                                               | Settled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A target that is not a TSX composition: a project still in JSON | **kept behind a setting that is off by default**, built: `MOGA_JSON_STAGE=1` (`jsonDrawn`, `ops/chromium.ts`); without it the ask is refused and says how to convert. A project in JSON is converted when it is opened (`convertOnOpen`), so the setting is for MOGA's own tests and examples, and goes with them. Converting itself still starts the browser for a part the engine has no element for, drawn once as frames (`bakeFrames`, `ops/registry/convert-project.ts`), and ends it with the conversion |
 
-What it saves: a browser that is not started holds nothing, so a TSX project that asks for neither has
-no Chromium process at all, and the download of a Chromium (`ops/chromium.ts`) is not needed on a device that
-never turns the setting on. How much memory that is **was not measured**.
+What it saves: a browser that is not started holds nothing, so a TSX project has no Chromium process at all, and the
+download of a Chromium (`ops/chromium.ts`) is not needed on a device that never turns the setting on.
 
 So a TSX project never has a second browser: CEF is the one that draws pages, for the preview, for an export and
 for a component's picture, and the headless Chromium is left to the setting for projects in JSON and goes with it
 at 1.0. The other way round, Chromium alone and no CEF, was weighed and is not taken: a page's frames reach the
 engine from CEF inside the engine's own process, and from the headless browser only as pictures encoded, passed
-through Node and decoded, one trip for each frame, which a preview cannot keep up with. Until the page server
-makes a component's picture the rule is the weaker one: the browser is never started with a project, only by the
-call that needs it, and it is let go when that call's work is done instead of staying with the renderer.
+through Node and decoded, one trip for each frame, which a preview cannot keep up with.
+
+**A component's page** (`still` and `look` of a component, a package's cover, `ops/registry/component-frames.ts`) is
+an `<Html>` layer of a small composition written for it, so it is drawn as every such layer is: by CEF in the engine's
+command line, with no path of its own. The frames of one picture come from one run (`moga-gpu --at`), which starts CEF
+once; before, frames that were not evenly spaced took a run each, and so did every `look` at a film with a page. What
+such a page draws is not kept in `out/baked/pages/`: it is made in `out/` for one picture and removed. Measured on
+Linux with software drawing: 3 s after a component's still, 393 MB held by MOGA's child processes before, 171 MB
+now; the still 1.8 s before and 1.5 s now, a cover in both themes 7.5 s and 5.6 s.
 
 ## 6. Where today differs
 
 <a id="gaps"></a>
 
-| Rule | Today                                                                                                                        | Closed by                                                       |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| 1    | a serve for each app or command, none findable; it ends with the app                                                         | [shared-serve.md](./shared-serve.md#steps) step 3               |
-| 2    | each `moga mcp` runs operations itself, with its own renderer, browser, worker threads and speech                            | shared-serve.md steps 4 and 5                                   |
-| 5    | every preview asks the ledger as if alone; no rule for the focus or a minimised window                                       | [frame-supply.md](./frame-supply.md) step 5a                    |
-| 7    | a file for each process, read by some and ignored by others; an export and the page server write no entry (F2, F3)           | frame-supply.md steps 4 and 4a                                  |
-| 7    | exports are not limited and ask for no memory                                                                                | frame-supply.md step 4a                                         |
-| 8    | caches in each project's `out/`, limits worked out for each project                                                          | frame-supply.md step 6                                          |
-| 9    | no tray mode; closing the app ends the serve and every export under it                                                       | shared-serve.md step 6a, after step 3                           |
-| 10   | the drawing thread waits in places (F17); two `spawnSync` calls hold the serving thread (`ops/engine-render.ts:109`, `:118`) | frame-supply.md step 5; shared-serve.md step 6                  |
-| 12   | a headless Chromium for each renderer, kept once started; JSON targets and component pages start it                          | [§5a](#browser): JSON behind a setting; then the component page |
+| Rule | Today                                                                                                                        | Closed by                                                          |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 1    | a serve for each app or command, none findable; it ends with the app                                                         | [shared-serve.md](./shared-serve.md#steps) step 3                  |
+| 2    | each `moga mcp` runs operations itself, with its own renderer, browser, worker threads and speech                            | shared-serve.md steps 4 and 5                                      |
+| 5    | every preview asks the ledger as if alone; no rule for the focus or a minimised window                                       | [frame-supply.md](./frame-supply.md) step 5a                       |
+| 7    | a file for each process, read by some and ignored by others; an export and the page server write no entry (F2, F3)           | frame-supply.md steps 4 and 4a                                     |
+| 7    | exports are not limited and ask for no memory                                                                                | frame-supply.md step 4a                                            |
+| 8    | caches in each project's `out/`, limits worked out for each project                                                          | frame-supply.md step 6                                             |
+| 9    | no tray mode; closing the app ends the serve and every export under it                                                       | shared-serve.md step 6a, after step 3                              |
+| 10   | the drawing thread waits in places (F17); two `spawnSync` calls hold the serving thread (`ops/engine-render.ts:109`, `:118`) | frame-supply.md step 5; shared-serve.md step 6                     |
+| 12   | with the setting on, a headless Chromium for each renderer, kept once started                                                | the examples and the tests moved to TSX, then the pipeline deleted |
 
 ## 7. What is not known
 
@@ -276,6 +280,5 @@ call that needs it, and it is let go when that call's work is done instead of st
 
 - Whether NSH runs every window in one process, and whether it can tell an app that a window is fully covered: its
   inside is not in this repository. Rule 5 does not depend on the second.
-- Whether CEF can draw a component's page for its picture as the headless browser does now, and what else in a TSX project still reaches `Renderer.browser()`: the three callers of [§5a](#browser) were found by reading `ops/render.ts` and `ops/engine-draw.ts`, not by running every operation.
 - The "why a process" column is read from how the code is built; no earlier document records those choices.
 - No figure on this page was measured. The measurements still to take are listed where each rule is designed.

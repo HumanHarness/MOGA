@@ -11,7 +11,7 @@ import { effectFits, applyEffect } from './palette-effects';
 import { isSoundEffect } from './palette-sounds';
 import { nodeIcon } from './node-look';
 import { tsxOpen } from './tsx-open';
-import { reveal } from './tsx-nodes';
+import { reveal } from './tsx-opened';
 
 export function EffectTargets(props: { effect: () => string | undefined; done: () => void }) {
   const layers = () => {

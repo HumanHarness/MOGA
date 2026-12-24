@@ -10,7 +10,7 @@ export const meta = {"preview":{"duration":3.5}};
 export const params = {
   d: { type: 'string', default: 'M50 6 C56 32 68 44 94 50 C68 56 56 68 50 94 C44 68 32 56 6 50 C32 44 44 32 50 6 Z', group: 'Look' },
   view: { type: 'string', default: '0 0 100 100', group: 'Look' },
-  name: { type: 'string', default: 'Lumen', group: 'Text' },
+  name: { type: 'string', default: 'Lumen', group: 'Text', translate: true },
   size: { type: 'number', default: 0, min: 0, group: 'Look' },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },

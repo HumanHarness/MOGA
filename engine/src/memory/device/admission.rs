@@ -6,6 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 // sched: ahead via ledger
@@ -81,7 +82,7 @@ fn snapshot(dir: &Path, own: u32, pending: &[Claim]) -> io::Result<Vec<Holding>>
             continue;
         }
         if !alive(pid) {
-            if rest.ends_with(".claim") {
+            if rest == "json" || rest.ends_with(".claim") {
                 let _ = fs::remove_file(dir.join(name));
             }
             continue;
@@ -172,27 +173,64 @@ fn part_of_last(total: u64, last: u64, target: u64, used: u64) -> Option<u64> {
 struct Claim {
     file: PathBuf,
     bytes: u64,
+    left: Left,
 }
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.file);
+        if !gone(&self.file) {
+            lock(&self.left).push(self.file.clone());
+        }
     }
+}
+
+fn gone(file: &Path) -> bool {
+    fs::remove_file(file).is_ok() || !file.exists()
+}
+
+/// Claims let go whose files another program held open for a moment (a virus scanner on Windows): the other processes
+/// count them until they go, so each refresh tries again.
+type Left = Arc<Mutex<Vec<PathBuf>>>;
+
+fn lock(left: &Left) -> MutexGuard<'_, Vec<PathBuf>> {
+    left.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Textures let go that the GPU may not have finished with: they are still there, so what was granted for them is too.
+struct Landing {
+    bytes: u64,
+    /// for the views to hold until their GPU is done ([`super::Shed`]), until it is taken
+    until: Option<Arc<()>>,
+    done: Weak<()>,
 }
 
 #[derive(Default)]
 pub(super) struct Grants {
     claims: Vec<Claim>,
+    left: Left,
     total: u64,
     /// when another process was last seen waiting
     asked: Option<Instant>,
     /// what was held at the refresh before this one
     before: u64,
+    /// the textures that were gone by then ([`Ledger::textures_gone`])
+    gone: u64,
+    /// those let go lately, for as long as the GPU may still use them
+    landing: Vec<Landing>,
     owes: bool,
     short: bool,
+    /// the least it asks for, where that is not its role's
+    floor: Option<u64>,
 }
 
 impl Grants {
+    pub(super) fn with_floor(bytes: u64) -> Self {
+        Self {
+            floor: Some(bytes),
+            ..Self::default()
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn total(&self) -> u64 {
         self.total
@@ -215,15 +253,39 @@ impl Grants {
         self.owes
     }
 
+    /// Whether bytes let go are not known to be gone.
+    pub(super) fn lands(&self) -> bool {
+        !self.landing.is_empty()
+    }
+
+    /// For the views to hold until their GPU has finished with what was let go before this refresh.
+    pub(super) fn landing(&mut self) -> Option<Arc<()>> {
+        self.landing.last_mut().and_then(|l| l.until.take())
+    }
+
     /// An engine without even its least grant: it waits for the window to make room.
     pub(super) fn short(&self) -> bool {
         self.short
     }
 
     pub(super) fn refresh(&mut self, ledger: &Ledger, dir: &Path, pool: u64, window: Option<u64>) {
+        lock(&self.left).retain(|file| !gone(file));
         if window.is_none() && wanted(dir, std::process::id()) {
             self.asked = Some(Instant::now());
         }
+        // landed: every view that took it has let go of it, or none did
+        self.landing
+            .retain_mut(|l| l.until.take().is_none() && l.done.strong_count() > 0);
+        let gone = ledger.textures_gone();
+        if gone > self.gone {
+            let until = Arc::new(());
+            self.landing.push(Landing {
+                bytes: gone - self.gone,
+                done: Arc::downgrade(&until),
+                until: Some(until),
+            });
+        }
+        self.gone = gone;
         match self.resize(ledger, dir, pool, window) {
             Ok(()) => {}
             // Never quiet long enough to read. What is granted stays granted, and nothing is added.
@@ -268,11 +330,11 @@ impl Grants {
         };
         // Keep headroom for the next poll without claiming the whole device for an idle session.
         let used = ledger.used();
-        let floor = if window.is_some() {
+        let floor = self.floor.unwrap_or(if window.is_some() {
             2 * BLOCK
         } else {
             DEFAULT_BUDGET
-        };
+        });
         let extra = ledger.uncovered().div_ceil(MIB) * MIB;
         // Twice what is held, not a fixed step past it. The frame cache stops an eighth short of the budget, so a step
         // smaller than that eighth never came, and a steady 64 MiB a second loses most of a 4K film on its first pass.
@@ -283,9 +345,13 @@ impl Grants {
             .max(floor)
             .min(left(&[])?.saturating_sub(extra));
         ledger.set_budget(target.min(self.total));
-        // A texture let go still takes its memory until the GPU has finished with it, so a grant stays until the
-        // refresh after the one that found its bytes gone ([`super::on_over`] polls the device in between).
-        let used = |ledger: &Ledger| ledger.used().max(self.before);
+        // A texture let go still takes its memory until the GPU has finished with it, those let go while this looks
+        // too. Anything else that went (a decoder's picture) stays covered until the next refresh.
+        let landing: u64 = self.landing.iter().map(|l| l.bytes).sum();
+        let used = |ledger: &Ledger| {
+            let held = ledger.used();
+            (held + landing + ledger.textures_gone() - self.gone).max(self.before)
+        };
         while self.total > target {
             let last = self.claims.last().unwrap();
             let remaining = self.total - last.bytes;
@@ -304,6 +370,7 @@ impl Grants {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         // Prefixes outside the UUID layout distinguish engine and window from Node claims.
         let tag = if window.is_some() { "e" } else { "a" };
+        let left_over = self.left.clone();
         let publish = |bytes: u64| {
             let serial = NEXT.fetch_add(1, Ordering::Relaxed);
             let file = dir.join(format!(
@@ -311,7 +378,11 @@ impl Grants {
                 bytes / MIB,
                 now_ms()
             ));
-            fs::File::create_new(&file).map(|_| Claim { file, bytes })
+            fs::File::create_new(&file).map(|_| Claim {
+                file,
+                bytes,
+                left: left_over.clone(),
+            })
         };
         // The last grant covers bytes still held, and more than it may: a smaller one stands in for it. That one is
         // there first, so the others count both for a moment and never neither.

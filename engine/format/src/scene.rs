@@ -17,6 +17,10 @@ pub struct Frame {
     /// The project's language (BCP 47): which face a character falls back to, and its forms.
     #[serde(default)]
     pub lang: Option<String>,
+    /// Its pixels are a display's code values already (a baked frame shown again): it leaves through no display
+    /// view, which would run on them a second time.
+    #[serde(default)]
+    pub codes: bool,
     pub items: Vec<Item>,
 }
 
@@ -43,6 +47,16 @@ impl Frame {
         );
         self.items.push(Item::Pop);
         (self.width, self.height) = size;
+    }
+
+    /// Leaves its motion blur out: every layer where it is now, a camera's move included.
+    pub fn stop(&mut self) {
+        // a steady element (`Item::Steady`) is the same at every time: nothing in it moves
+        for item in &mut self.items {
+            if let Item::Push { streak, .. } = item {
+                *streak = None;
+            }
+        }
     }
 
     /// Its items with each steady element's (`Item::Steady`) in its place: what it draws, item by item.
@@ -353,6 +367,10 @@ pub enum Item {
         time: f64,
         #[serde(default)]
         uniforms: Vec<(String, Vec<f64>)>,
+        /// drawn in half floats, not 8 bits: a field read as a map (`<Noise>`), which 1/255 steps would comb; a
+        /// `<Shader>` of one's own keeps 8 bits, as films made with it were drawn
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fine: bool,
     },
     /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
     /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`

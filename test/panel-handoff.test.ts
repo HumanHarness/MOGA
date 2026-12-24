@@ -29,10 +29,13 @@ import {
   keyParams,
   keyPicked,
   keyShift,
+  keys,
+  pressKey,
   load,
   layersDrafts,
   loadSent,
   moveDraft,
+  movesClips,
   near,
   onPaint,
   paintNow,
@@ -47,6 +50,7 @@ import {
   told,
   tsxWritten,
   unmounts,
+  valuesMoving,
   watch,
 } from './panel-rig.ts';
 
@@ -397,6 +401,139 @@ test("a keyframe row's number stays as it was set until the row has read it back
   assert.deepEqual(keyDraft(), {});
 });
 
+test("a value set on a clip while another's move that trims it is on its way is written at the moment shown, from where the move put it (#2434)", async () => {
+  await open(1, 0, 1);
+  // a ripple move of another clip, let go: it may move or trim this one, and its rows do not have it yet
+  const landed = movesClips(['title'], true);
+  const a = keyAdapter('main', 'card', 'x', () => 3);
+  hand.hold(a as never, 9);
+  const done = hand.commit(a.key);
+  await turn();
+  assert.equal(
+    calls.some((c) => c.name === 'set_param'),
+    false,
+  );
+  // it landed: the card now starts a second later
+  const read = refresh();
+  await answer('timeline_rows', rowsAt(2));
+  await answer('element_params', paramsAt(2));
+  await read;
+  landed();
+  await turn();
+  const sent = asked('set_param');
+  assert.equal(sent.input.t, 1);
+  sent.answer({});
+  await turn();
+  loadSent();
+  await turn();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(2));
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(2, 1, 9));
+  await done;
+  loadSent();
+});
+
+test('a value set while a move is on its way and set again once rows that have the move are shown ends as the second (#2434)', async () => {
+  await open(1, 0, 1);
+  // a ripple move of another clip, let go: its rows have it once they put the card a second later
+  const landed = movesClips(['title'], true, undefined, () => rows()?.rows[0]?.clips[0]?.start === 2);
+  const type = (v: number) => {
+    const a = keyAdapter('main', 'card', 'x', () => 3);
+    hand.hold(a as never, v);
+    return hand.commit(a.key);
+  };
+  const first = type(9);
+  await turn();
+  // rows that have the move come before its write is answered
+  const read = refresh();
+  await answer('timeline_rows', rowsAt(2));
+  await answer('element_params', paramsAt(2));
+  await read;
+  await turn();
+  const second = type(7);
+  await turn();
+  landed();
+  await turn();
+  const sets = calls.filter((c) => c.name === 'set_param');
+  // both at the moment shown, from where the move put the card, the one set last written last
+  assert.deepEqual(
+    sets.map((c) => [c.input.value, c.input.t]),
+    [
+      [9, 1],
+      [7, 1],
+    ],
+  );
+  for (const c of sets) c.answer({});
+  await turn();
+  loadSent();
+  await turn();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(2));
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(2, 1, 7));
+  await Promise.all([first, second]);
+  loadSent();
+});
+
+test('a value waiting for a move waits too for one let go meanwhile, which may change its clip again (#2434)', async () => {
+  await open(1, 0, 1);
+  const first = movesClips(['title'], true);
+  const a = keyAdapter('main', 'card', 'x', () => 3);
+  hand.hold(a as never, 9);
+  const done = hand.commit(a.key);
+  await turn();
+  // another ripple move let go before the first landed
+  const second = movesClips(['other'], true);
+  first();
+  await turn();
+  assert.equal(
+    calls.some((c) => c.name === 'set_param'),
+    false,
+  );
+  // the second landed: the card now starts a second later
+  const read = refresh();
+  await answer('timeline_rows', rowsAt(2));
+  await answer('element_params', paramsAt(2));
+  await read;
+  second();
+  await turn();
+  const sent = asked('set_param');
+  assert.equal(sent.input.t, 1);
+  sent.answer({});
+  await turn();
+  loadSent();
+  await turn();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(2));
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(2, 1, 9));
+  await done;
+  loadSent();
+});
+
+test('a move whose rows were shown stays shown though rows read after it put the clip back, and a value set then goes out at once (#2434)', async () => {
+  await open(1, 0, 1);
+  const landed = movesClips(['title'], true, undefined, () => rows()?.rows[0]?.clips[0]?.start === 2);
+  // rows that have the move, then rows that put the card back (an edit after it), before its write is answered
+  for (const at of [2, 1]) {
+    const read = refresh();
+    await answer('timeline_rows', rowsAt(at));
+    await answer('element_params', paramsAt(at));
+    await read;
+  }
+  // as shown as it was: a value set now is worked out from the keyframes shown, never waits on the move again
+  assert.equal(valuesMoving(), false);
+  const a = keyAdapter('main', 'card', 'x', () => 3);
+  hand.hold(a as never, 9);
+  const done = hand.commit(a.key);
+  const sent = asked('set_param');
+  assert.equal(sent.input.t, 2);
+  sent.answer({});
+  landed();
+  await turn();
+  loadSent();
+  await turn();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(1));
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(1, 2, 9));
+  await done;
+  loadSent();
+});
+
 test('an amount dragged onto several layers is not added again once the file has it', async () => {
   let s: Shared = { attr: 'x', values: ['a', 'b'].map((layer) => ({ layer, n: 100 })), same: true };
   holdLayers(() => s, 20);
@@ -571,6 +708,31 @@ for (const before of ['a head trim of it', 'a move of another clip'] as const)
     loadSent();
   });
 
+test('a head trimmed by its lower half (ripple) goes from the edge held straight to the rows that have it, never drawn cut at both ends (#2459)', async () => {
+  const { edgeDraft } = await load('held-timing');
+  await open(1);
+  const edge = { composition: 'main', element: 'card', edge: 'head', at: 1, fps: 30, version: 'v1', ripple: true } as const;
+  // drawn as the lane does: the held head over the rows' clip
+  const drawn = watch(() => {
+    const c = rows()!.rows[0]!.clips[0]!;
+    const d = edgeDraft();
+    return `${d?.element === 'card' && d.edge === 'head' ? d.at : c.start}-${c.end}`;
+  });
+  holdEdge(edge, 1.5);
+  paintNow();
+  const done = dropEdge(edge);
+  await answer('trim_elements', { version: 'v2' });
+  // a ripple trim of the head keeps the start where it was and brings the end in
+  const trimmed = { ...rowsAt(1), version: 'v2', rows: [{ id: 'card', layer: {}, clips: [{ element: 'card', start: 1, end: 1.5 }] }] };
+  loadSent();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', trimmed);
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(1));
+  await done;
+  paintNow();
+  loadSent();
+  assert.deepEqual(drawn, ['1-2', '1.5-2', '1-1.5']);
+});
+
 test('a third move of a clip whose second was refused names neither as its own (#2457)', async () => {
   await open(1);
   holdMove(drag, { by: 2, track: null, dy: 0 });
@@ -595,5 +757,37 @@ test('a third move of a clip whose second was refused names neither as its own (
   while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(3));
   while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(3));
   await Promise.all([first, second, last]);
+  loadSent();
+});
+
+test('Escape while a clip is dragged puts it back, writes nothing, and the release after it is ignored (#2451)', async () => {
+  await open(1);
+  let dropped = 0;
+  const press = clipPress({
+    grant() {},
+    move: (by: number) => holdMove(drag, { by, track: null, dy: 0 }),
+    release: () => void (dropped++, dropMove(drag)),
+    terminate: () => cancelMove(drag),
+  } as never);
+  press.grant(undefined as never);
+  press.move(2 as never);
+  assert.equal(clipAt(), 3);
+  pressKey('escape');
+  assert.equal(clipAt(), 1);
+  press.move(3 as never);
+  press.release();
+  await turn();
+  assert.equal(dropped, 0);
+  assert.equal(calls.filter((c) => c.name === 'move_elements').length, 0);
+  assert.equal(clipAt(), 1);
+  // the next drag works, and Escape is not held for it once let go
+  press.grant(undefined as never);
+  press.move(1 as never);
+  press.release();
+  await answer('move_elements', {});
+  assert.equal(keys.has('escape'), false);
+  loadSent();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(2));
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(2));
   loadSent();
 });

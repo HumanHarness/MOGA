@@ -12,6 +12,13 @@
 //   frame_name, engine/src/frame_cache/disk.rs name, engine/src/outside/handed.rs and studio/features/preview-quality.ts.
 // - Broker.tla: the same account lent by one broker process (the long run of decision D1). No broker is built; it stands
 //   for the design in docs/decisions/frame-supply.md#broker.
+// - VideoMemory.tla: what one process keeps on the GPU under the figure the system gives it. It stands for
+//   engine/src/memory/video.rs and the caches that fill to what it allows.
+// - GrantLanding.tla: when a grant goes back after the textures it covered. It stands for
+//   engine/src/memory/device/admission.rs refresh and studio/ext/moga-native/src/stage.rs prepare.
+// - DiskTotal.tla: every project's caches on a volume under one total. It stands for ops/cache-sweep.ts,
+//   ops/disk-budget.ts and engine/src/disk_room.rs.
+// - DecodeTurns.tla: clips' decoders taking turns. It stands for engine/src/media/ahead.rs.
 // TLC takes what the machine gives it; to hold it down, JAVA_TOOL_OPTIONS="-Xmx1g -XX:ActiveProcessorCount=2".
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,9 +108,60 @@ const WINDOWS = {
   ReadsMinimised: 'MinReadsNothing violated',
 };
 
+const VIDEO_MEMORY = {
+  // the design
+  VideoMemory: 'pass',
+  // what was let go and is still on the GPU taken for somebody else's: each look lets go of more than the figure asks
+  FreedIsOthers: 'NoOvershoot violated',
+  // taken for still there when it may be gone: the cache fills and empties for ever
+  FreedIsHeld: 'temporal',
+  // a refusal (out of memory) that changes nothing: the same texture is asked for again with the next frame
+  RefusedAgain: 'Heeded violated',
+  // what a refusal took is never given back: a moment short of memory leaves the preview with little for good
+  NeverRegains: 'temporal',
+};
+
+const GRANT_LANDING = {
+  // the design
+  GrantLanding: 'pass',
+  // a grant given back a refresh after its bytes went, whether the GPU had finished with them or not
+  ByTheClock: 'OutOfUse violated',
+  // what went told from the difference in what is held: one let go for another is not seen
+  ByDifference: 'OutOfUse violated',
+};
+
+const DISK_TOTAL = {
+  // the design
+  DiskTotal: 'pass',
+  // a write that does not look at the room left takes the last of the volume
+  BlindWrite: 'RoomLeft violated',
+  // each project sweeps its own caches alone (disk-budget.ts before #2380): all of them together stay past the total
+  OwnOnly: 'temporal',
+  // a file chosen, read by a person meanwhile, and let go all the same
+  OldLook: 'UseSpared violated',
+  // the lock of a process that ended mid-sweep is never taken over: nothing is swept again
+  DeadLock: 'temporal',
+  // no lock: two sweeps each let go of all that is over
+  TwoSweeps: 'OneSweep violated',
+};
+
+const TURNS = {
+  // the design
+  DecodeTurns: 'pass',
+  // a decoder waits with what its clip needed when the wait began: one the playhead jumped to since stays behind every
+  // clip on screen, and one that is closed waits for a turn before it ends
+  FixedTurn: 'temporal',
+  // the decoder moves its own wait once it runs again: a turn coming free before then goes by what was wanted before
+  LateRank: 'SoonestFirst violated',
+};
+
 check(here, 'FrameSupply', FRAMES, [
   { module: 'Lending', expect: LENDING },
   { module: 'Quality', expect: QUALITY },
   { module: 'Broker', expect: BROKER },
   { module: 'Windows', expect: WINDOWS },
+  { module: 'VideoMemory', expect: VIDEO_MEMORY },
+  { module: 'GrantLanding', expect: GRANT_LANDING },
+  { module: 'DiskTotal', expect: DISK_TOTAL },
+  { module: 'DecodeTurns', expect: TURNS },
 ]);

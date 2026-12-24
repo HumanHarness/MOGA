@@ -111,6 +111,9 @@ pub struct Comp {
     pub scheme: Scheme,
     /// light or dark (`theme`): what a host flips to show the other one, with no compiling again
     pub theme: Theme,
+    /// the language its words are drawn in (`compile_in`): which face a character falls back to, and its forms. None
+    /// for the language it is written in
+    pub lang: Option<String>,
     pub background: Option<String>,
     pub blend_space: Option<BlendSpace>,
     /// its sound's master: `loudness`, `loudnessGain` and `truePeak` as written
@@ -532,6 +535,9 @@ pub enum Kind {
     /// a w × h box drawn by its own fragment shader (`frag`, GLSL as WebGL writes it: see `crate::shader`), each
     /// uniform it declares given by the attribute of its name
     Shader,
+    /// a w × h box of procedural noise (`type` fractal, turbulent, cells or grain), drawn by the engine's own shader
+    /// (`format/noise.rs`): a map for `<Displace>`, a grain over a picture, a texture
+    Noise,
     /// a page or a component an outside renderer draws (gpu-engine.md, "Browser content"): a w × h picture at the
     /// element's own time; for now its frames baked ahead, `frames` naming each by its number (`{n}`)
     Html,
@@ -576,14 +582,40 @@ pub struct Node {
     pub(crate) effect_pass: bool,
     /// The group an effect puts the picture it takes in, written nowhere: what it holds is still selected and edited.
     pub(crate) effect_picture: bool,
+    /// a `<Layer>` or a component placed: one layer, where a `<Group>` only folds the rows of those it holds
+    pub(crate) whole: bool,
     pub kind: Kind,
     pub props: Props,
     pub children: Vec<Node>,
     /// the layer it follows (`parent`), with the one that follows in turn: resolved once the composition is read
     pub parent: Option<Arc<Node>>,
     pub motion_path: Option<Arc<Node>>,
+    /// the picture it is seen through (`matte`), from when it is found until it is laid under it (`matte::laid`)
+    pub(crate) matte: Option<Arc<Node>>,
+    /// an instance inside a component that gives on words the component is given itself: filled in once they are known
+    given: Option<Arc<Given>>,
     /// its outline, kept when nothing under it moves (see `still`)
     pub memo: Memo,
+}
+
+/// A component placed inside another with a text or list parameter of that one: what it holds, as its own file writes
+/// it, and what it is given, in the terms of the component around it. What reads a word (a condition, a list drawn item
+/// by item) is worked out when it is filled in, so it waits for the word.
+#[derive(Debug)]
+struct Given {
+    body: Arc<Vec<Node>>,
+    nums: Vec<Expr>,
+    texts: Vec<TextArg>,
+}
+
+impl Given {
+    /// None when every word is known: what it holds is as it will be.
+    fn waiting(body: Arc<Vec<Node>>, nums: Vec<Expr>, texts: Vec<TextArg>) -> Option<Arc<Given>> {
+        texts
+            .iter()
+            .any(|a| matches!(a.track, Some(Param::Arg(_))))
+            .then(|| Arc::new(Given { body, nums, texts }))
+    }
 }
 
 mod box_shadow;
@@ -592,8 +624,10 @@ mod cameras;
 mod controls;
 mod follow;
 mod layout;
+mod matte;
 mod motion;
 mod motion_path;
+mod noise;
 mod particle_forces;
 mod particle_limit;
 mod repeat;
@@ -1203,10 +1237,8 @@ impl Compiler<'_, '_> {
                     d.suggestion = Some(format!("write {what} before </Layer>"));
                     // one splice writes both; it is applied once
                     d.fix = fix.clone();
-                    if let Some(f) = fix.clone()
-                        && !self.fixes.contains(&f)
-                    {
-                        self.fixes.push(f);
+                    if let Some(f) = fix.clone() {
+                        self.fix(f);
                     }
                 }
                 self.out.diagnostics.push(d);
@@ -1590,10 +1622,31 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         children,
         parent: None,
         motion_path: None,
+        matte: None,
+        given: None,
         effect_pass: false,
         effect_picture: false,
+        whole: false,
         memo: Memo::default(),
     }
+}
+
+/// A file's top-level `const`s that write a value (keys, a number, a colour, a list), by name: where each value is
+/// written. Functions and anything exported are not values an attribute names. A value declared with other names in
+/// one `const`, or with a type, is not shared either: an editor writing it back would read that statement otherwise
+/// (core/tsx-shared.ts), so an attribute naming it is refused, with why.
+fn shared_values(
+    program: &oxc_ast::ast::Program,
+) -> HashMap<String, Result<(u32, u32), &'static str>> {
+    let mut out = HashMap::new();
+    for st in &program.body {
+        if let Statement::VariableDeclaration(v) = st {
+            for (name, at) in crate::parse::shared_form(v, &program.comments) {
+                out.insert(name.to_string(), at.map(|s| (s.start, s.end)));
+            }
+        }
+    }
+    out
 }
 
 /// The group of its own an effect puts the picture it takes in.
@@ -2096,9 +2149,9 @@ pub struct Memo(
     /// its steady key, when it draws the same at every time it is drawn (`steady`)
     std::sync::OnceLock<Option<u128>>,
     /// An `<Emitter>`'s births so far under a keyed `rate`: how many were born by each step of its own time
-    /// (`particle_limit::Births`), grown as later times are asked for; one table for a rate of the time alone, one
+    /// (`particle_limit::Table`), grown as later times are asked for; one table for a rate of the time alone, one
     /// for each copy and unit a rate reading `i` or a unit is read in
-    std::sync::Mutex<HashMap<[u64; 3], Arc<Vec<f64>>>>,
+    std::sync::Mutex<HashMap<[u64; 3], particle_limit::Table>>,
 );
 
 /// A name's bit in `Memo`'s sketch of an element's prop names.
@@ -2355,6 +2408,9 @@ pub struct ParamDecl {
     pub max: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// words a person reads, translated through `locales/`
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub translate: bool,
 }
 
 /// A component: its declared parameters and the elements it draws, compiled once and placed by each instance.
@@ -2446,8 +2502,9 @@ pub enum Expr {
     /// `ease(name, s)`: how far an ease has gone at progress s
     Ease(Arc<Ease>, Box<Expr>),
     /// `sum(items, (item, j) => …)`: over a list parameter (by its index), the body once for each item, its item and
-    /// index in the two places from `slot`; added up when an instance fills the list in
-    Sum(usize, usize, Box<Expr>),
+    /// index in the two places from `slot`; added up when an instance fills the list in, a size it reads of an element
+    /// a `map` draws read from that item's copy
+    Sum(usize, usize, Box<Expr>, Listed),
     /// `num(values[j])`: a number from a list parameter's item (by the list's index and the item's), worked out when
     /// an instance fills the list in and the index is known
     TextAt(TextFn, usize, Box<Expr>),
@@ -2455,6 +2512,10 @@ pub enum Expr {
     /// top left (a browser's `offsetLeft` … of an inline span); 0 when the text has no such run
     Span(Arc<str>, SpanText, usize),
 }
+
+/// The ids of what the component's `map`s draw once for each item: known when its whole body is read, after the sums
+/// in it that read them.
+type Listed = Arc<std::sync::OnceLock<HashSet<String>>>;
 
 /// Which run of a text `spanOf` reads.
 #[derive(Debug, Clone, PartialEq)]
@@ -2513,7 +2574,7 @@ fn numbers_in(s: &str) -> impl Iterator<Item = f64> + '_ {
 }
 
 /// Retain time-varying nonnumeric arguments until they reach the node that samples them.
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default)]
 struct TextArg {
     base: String,
     track: Option<Param>,
@@ -2733,11 +2794,11 @@ thread_local! {
     static UNIT: std::cell::RefCell<Option<UnitNow>> = const { std::cell::RefCell::new(None) };
     /// the scheme and theme of the composition being drawn: what its colour tokens read as
     static LOOK: std::cell::Cell<(Scheme, Theme)> = const { std::cell::Cell::new((Scheme { seed: 0, variant: 0 }, Theme::Light)) };
-    /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
-    static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
-    // An expanded sum can read the same absent copy of a size thousands of times. Only
-    // remember a failed search while the set of containers being searched stays the same.
-    static MISSING_SIZES: std::cell::RefCell<HashSet<String>> = Default::default();
+    /// what is laid out so far this frame
+    static LAID: std::cell::RefCell<LaidOut> = Default::default();
+    /// Which element each `size("id")` read so far in the container being drawn names, none when there is no such
+    /// element (an expanded sum can read the same absent copy thousands of times): cleared as `SCOPE` changes.
+    static NEAREST: std::cell::RefCell<HashMap<String, Option<*const Node>>> = Default::default();
     /// while the preview asks where elements are drawn: each element's run of items, as it draws it
     static MARKS: std::cell::RefCell<Option<Vec<crate::boxes::Mark>>> = const { std::cell::RefCell::new(None) };
     /// while the preview asks what is under a point: the camera filming the composition (set by the outermost
@@ -2758,26 +2819,56 @@ thread_local! {
     static OUTLINER: std::cell::Cell<Option<*const (dyn Fn(&Item) -> BezPath + 'static)>> = const { std::cell::Cell::new(None) };
 }
 
+/// x, y (from its row's centre), w, h of the elements laid out, by id: two containers may each hold one of the same id.
+type LaidOut = HashMap<Arc<str>, Vec<(*const Node, [f64; 4])>>;
+
+/// The element `size("id")` names where it is read: the nearest, from the container being drawn outward.
+fn nearest(id: &str) -> Option<*const Node> {
+    if let Some(n) = NEAREST.with(|m| m.borrow().get(id).copied()) {
+        return n;
+    }
+    let found = SCOPE.with(|s| {
+        s.borrow().iter().rev().find_map(|&(ptr, len, at)| {
+            // SAFETY: as in `measure_of`
+            let (n, _) = holder(unsafe { std::slice::from_raw_parts(ptr, len) }, id, at)?;
+            let own = (n.id != id).then(|| n.children.iter().find(|c| c.id == id));
+            Some(own.flatten().unwrap_or(n) as *const Node)
+        })
+    });
+    NEAREST.with(|m| m.borrow_mut().insert(id.to_owned(), found));
+    found
+}
+
+/// What is laid out of `id`: of the element `of`, or of any so named when none is found from here.
+fn laid_as(id: &str, of: Option<*const Node>) -> Option<[f64; 4]> {
+    LAID.with(|m| {
+        let m = m.borrow();
+        let all = m.get(id)?;
+        match of {
+            Some(n) => all.iter().find(|(p, _)| *p == n),
+            None => all.last(),
+        }
+        .map(|(_, v)| *v)
+    })
+}
+
 /// An element's place and size as laid out this frame (`size("id")`). One not laid out yet (drawn after what reads
 /// it: a plate under the row it backs) is laid out now, from the containers being drawn: its size, and where its row
 /// lays it when its row is laid out with it.
 fn laid_of(id: &str, field: usize) -> f64 {
-    if let Some(v) = LAID.with(|m| m.borrow().get(id).copied()) {
+    let of = nearest(id);
+    if let Some(v) = laid_as(id, of) {
         return v[field];
-    }
-    if MISSING_SIZES.with(|m| m.borrow().contains(id)) {
-        return 0.0;
     }
     let cx = CX.get();
     let depth = MEASURING.get();
-    if cx.is_null() || depth > 16 {
+    if of.is_none() || cx.is_null() || depth > 16 {
         return 0.0;
     }
     MEASURING.set(depth + 1);
     // SAFETY: `Drawing` holds the pointer only while the `Cx` it points at is borrowed by the frame being drawn
     let cx = unsafe { &*(cx as *const Cx) };
     let scopes: Vec<(*const Node, usize, At)> = SCOPE.with(|s| s.borrow().clone());
-    let mut found = false;
     for &(ptr, len, at) in scopes.iter().rev() {
         // SAFETY: as in `measure_of`
         let siblings = unsafe { std::slice::from_raw_parts(ptr, len) };
@@ -2789,19 +2880,15 @@ fn laid_of(id: &str, field: usize) -> f64 {
             ..at
         };
         if let Some((n, at)) = holder(siblings, id, at) {
-            found = true;
             let (size, _) = n.extent(at, cx);
-            if n.id == id && LAID.with(|m| !m.borrow().contains_key(id)) {
-                lay(id, None, size);
+            if n.id == id && laid_as(id, of).is_none() {
+                lay(n, None, size);
             }
             break;
         }
     }
     MEASURING.set(depth);
-    if !found {
-        MISSING_SIZES.with(|m| m.borrow_mut().insert(id.to_owned()));
-    }
-    LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
+    laid_as(id, of).map_or(0.0, |v| v[field])
 }
 
 /// `spanOf`: of the text `id` (before \u{1} in `key`), the box of the last of the runs after it (each looked for
@@ -2893,7 +2980,7 @@ struct Scope;
 
 impl Scope {
     fn enter(children: &[Node], at: At) -> Scope {
-        MISSING_SIZES.with(|m| m.borrow_mut().clear());
+        NEAREST.with(|m| m.borrow_mut().clear());
         SCOPE.with(|s| s.borrow_mut().push((children.as_ptr(), children.len(), at)));
         Scope
     }
@@ -2901,7 +2988,7 @@ impl Scope {
 
 impl Drop for Scope {
     fn drop(&mut self) {
-        MISSING_SIZES.with(|m| m.borrow_mut().clear());
+        NEAREST.with(|m| m.borrow_mut().clear());
         SCOPE.with(|s| s.borrow_mut().pop());
     }
 }
@@ -3100,10 +3187,16 @@ fn within(nodes: &[Node], id: &str, at: At) -> Option<[f64; 3]> {
         })
 }
 
-fn lay(id: &str, x: Option<[f64; 2]>, size: [f64; 2]) {
+fn lay(n: &Node, x: Option<[f64; 2]>, size: [f64; 2]) {
     LAID.with(|m| {
         let mut m = m.borrow_mut();
-        let e = m.entry(Arc::from(id)).or_insert([0.0; 4]);
+        let all = m.entry(Arc::from(&*n.id)).or_default();
+        let i = all.iter().position(|(p, _)| std::ptr::eq(*p, n));
+        let i = i.unwrap_or_else(|| {
+            all.push((n, [0.0; 4]));
+            all.len() - 1
+        });
+        let e = &mut all[i].1;
         if let Some([px, py]) = x {
             e[0] = px;
             e[1] = py;
@@ -3321,19 +3414,26 @@ impl PartialEq for Program {
 }
 
 impl Program {
-    /// Whether it reads nothing but the time (and its own keys and eases): its value at a time is the same wherever it
-    /// is read, in every copy of a `<Repeat>`, every unit of a split text, and whatever is laid out around it.
     /// Whether what it reads besides the time is only where it is read: a copy's or a unit's index and count
-    /// (`At::i`, `At::unit`), not a parameter or anything laid out, so its value at a time is the same wherever those
-    /// are the same.
+    /// (`At::i`, `At::unit`), not a parameter or anything laid out (a unit's size and place are), so its value at a time
+    /// is the same wherever those are the same.
     pub(crate) fn reads_only_time_and_place(&self) -> bool {
         !(self.uses_arg || self.reads_layout)
-            && !self
-                .code
-                .iter()
-                .any(|i| matches!(i, Inst::Size(..) | Inst::Measure(..) | Inst::Span(..)))
+            && !self.code.iter().any(|i| {
+                matches!(
+                    i,
+                    Inst::UnitInfo(_) | Inst::Size(..) | Inst::Measure(..) | Inst::Span(..)
+                )
+            })
     }
 
+    /// Whether it reads which copy of a `<Repeat>` or unit of a split text it is in.
+    pub(crate) fn reads_place(&self) -> bool {
+        self.uses_i || self.uses_u || self.code.iter().any(|i| matches!(i, Inst::UnitInfo(_)))
+    }
+
+    /// Whether it reads nothing but the time (and its own keys and eases): its value at a time is the same wherever it
+    /// is read, in every copy of a `<Repeat>`, every unit of a split text, and whatever is laid out around it.
     pub(crate) fn reads_only_time(&self) -> bool {
         !(self.uses_arg || self.uses_i || self.uses_u || self.reads_layout)
             && !self.code.iter().any(|i| {
@@ -3706,7 +3806,7 @@ impl Expr {
                 Expr::Cond(c, a, b) => c.has(f) || a.has(f) || b.has(f),
                 Expr::KeysAt(_, a)
                 | Expr::Ease(_, a)
-                | Expr::Sum(_, _, a)
+                | Expr::Sum(_, _, a, _)
                 | Expr::TextAt(_, _, a)
                 | Expr::Span(_, SpanText::Item(_, a), _) => a.has(f),
                 _ => false,
@@ -3728,14 +3828,15 @@ impl Expr {
             },
             Expr::Arg(k) => args.get(*k).cloned().unwrap_or(Expr::Num(0.0)),
             // unrolled: each item's body, its sizes read from that item's copy of what a `map` made
-            Expr::Sum(k, slot, body) => {
+            Expr::Sum(k, slot, body, listed) => {
                 let list = texts.get(*k).map(|a| a.base.clone()).unwrap_or_default();
+                let own = |id: &str| listed.get().is_some_and(|l| l.contains(id));
                 list_items(&list)
                     .iter()
                     .enumerate()
                     .map(|(n, item)| {
                         let (args, texts) = with_item(args, texts, *slot, item, n);
-                        body.copy_ids(&|_| true, n).fill(&args, &texts, prefix)
+                        body.copy_ids(&own, n).fill(&args, &texts, prefix)
                     })
                     .reduce(|a, b| Expr::Bin(Op::Add, Box::new(a), Box::new(b)))
                     .unwrap_or(Expr::Num(0.0))
@@ -3862,7 +3963,7 @@ impl Expr {
             Expr::Cond(c, a, b) => Expr::Cond(go(c), go(a), go(b)),
             Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), go(a)),
             Expr::Ease(e, a) => Expr::Ease(e.clone(), go(a)),
-            Expr::Sum(k, slot, a) => Expr::Sum(*k, *slot, go(a)),
+            Expr::Sum(k, slot, a, l) => Expr::Sum(*k, *slot, go(a), l.clone()),
             Expr::TextAt(f, k, a) => Expr::TextAt(f.clone(), *k, go(a)),
             Expr::Span(id, SpanText::Item(k, a), f) => {
                 Expr::Span(id.clone(), SpanText::Item(*k, go(a)), *f)
@@ -3884,7 +3985,7 @@ impl Expr {
             },
             Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), Box::new(a.fold())),
             Expr::Ease(e, a) => Expr::Ease(e.clone(), Box::new(a.fold())),
-            Expr::Sum(k, slot, a) => Expr::Sum(*k, *slot, Box::new(a.fold())),
+            Expr::Sum(k, slot, a, l) => Expr::Sum(*k, *slot, Box::new(a.fold()), l.clone()),
             Expr::TextAt(f, k, a) => Expr::TextAt(f.clone(), *k, Box::new(a.fold())),
             e => e.clone(),
         };
@@ -4018,6 +4119,10 @@ pub enum Type {
     Seed,
     /// how a scheme spreads from its seed, one of `eval::tokens::VARIANTS`
     Variant,
+    /// a `<Noise>`'s pattern, one of `noise::KINDS`
+    NoiseKind,
+    /// a `<Noise>`'s channels, one of `noise::COLORS`
+    NoiseColor,
     /// a spring, as a key's `spring` writes it: `{ bounce, duration }`, `{ stiffness, damping }` or a spring token
     Spring,
 }
@@ -4027,6 +4132,8 @@ struct Spec {
     /// The renderer can lay a gradient over this colour's box.
     gradient: bool,
     geometric: bool,
+    /// words a person reads (`Compiler::words`)
+    words: bool,
     name: &'static str,
     ty: Type,
     /// can be keyframed
@@ -4041,6 +4148,7 @@ const fn p(name: &'static str, ty: Type, keys: bool, range: Option<(f64, f64)>) 
     Spec {
         gradient: false,
         geometric: false,
+        words: false,
         name,
         ty,
         keys,
@@ -4098,6 +4206,10 @@ const PLACE: &[Spec] = &[
     // follows another layer of its container (by id), as After Effects' parenting: placed in its space, turned and
     // scaled with it; never its opacity, time or effects (docs/decisions/camera.md, point 6)
     p("parent", Type::String, false, None),
+    // seen only where another layer of its container is drawn (After Effects' track matte), after its own effects and
+    // transform: that layer's alpha, its light (`luma`), or where it is not drawn (`inverse`)
+    p("matte", Type::Reference, false, None),
+    p("matteMode", Type::Mask, false, None),
     // the timeline's layer switches (docs/decisions/tsx-format.md#switches): not drawn nor heard, with what is in it;
     // while any element is solo, only what is solo, in one, or holds one is drawn and heard; its sound silenced; kept
     // from edits (the operations'); its label colour. Not a layer's node's: its layer's (`switch-on-node`)
@@ -4326,6 +4438,27 @@ const SHADER: &[Spec] = &[
     p("reach", Type::Number, true, Some((0.0, 1e4))),
     p("linear", Type::Bool, false, None),
 ];
+/// procedural noise in a w × h box (`format/noise.rs`): `type` (fractal, turbulent, cells, grain), `size` (px a
+/// feature spans; a grain's size), `octaves` and `roughness` (each finer layer's strength), `seed`, `evolution` (keyed)
+/// plus `speed` a second, `contrast` and `brightness` about mid grey, `color` (mono or rgb: a pattern per channel), and
+/// `rate` (a grain's new patterns a second). `speed` and `rate` are one value each: the pattern at t is the value times
+/// t, so a key would make it jump (summing them over time is for later)
+const NOISE: &[Spec] = &[
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("type", Type::NoiseKind, false, None),
+    p("size", Type::Number, true, Some((0.5, 1e5))),
+    p("octaves", Type::Number, true, Some((1.0, 10.0))),
+    p("roughness", Type::Number, true, Some((0.0, 1.0))),
+    p("seed", Type::Number, false, None),
+    p("evolution", Type::Number, true, None),
+    p("speed", Type::Number, false, None),
+    p("contrast", Type::Number, true, Some((0.0, 100.0))),
+    p("brightness", Type::Number, true, Some((-1.0, 1.0))),
+    p("color", Type::NoiseColor, false, None),
+    p("rate", Type::Number, false, Some((1.0, 240.0))),
+    p("resolution", Type::Number, false, Some((0.05, 1.0))),
+];
 /// a filter's `<Step>`: its shader and its picture's share of the filter's size; each `u…` attribute gives a uniform, or
 /// names an earlier step whose picture it reads (`uBlur={ref("blur")}`)
 const STEP: &[Spec] = &[
@@ -4392,7 +4525,10 @@ const TRIM: &[Spec] = &[
     p("each", Type::Bool, false, None),
 ];
 const TEXT: &[Spec] = &[
-    p("text", Type::String, true, None),
+    Spec {
+        words: true,
+        ..p("text", Type::String, true, None)
+    },
     p("font", Type::String, false, None),
     p("size", Type::Number, true, Some((1.0, 2000.0))),
     p("weight", Type::Number, false, Some((1.0, 1000.0))),
@@ -4797,6 +4933,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Trim) => TRIM,
         Some(Kind::Image) => IMAGE,
         Some(Kind::Shader) => SHADER,
+        Some(Kind::Noise) => NOISE,
         Some(Kind::Video) => VIDEO,
         Some(Kind::Html) => HTML,
         Some(Kind::Outline | Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => &[],
@@ -4837,6 +4974,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
             | Kind::Image
             | Kind::Video
             | Kind::Shader
+            | Kind::Noise
             | Kind::Html
             | Kind::Repeat
             | Kind::Row
@@ -4891,6 +5029,7 @@ const TAGS: &[(&str, Kind)] = &[
     ("Trim", Kind::Trim),
     ("Image", Kind::Image),
     ("Shader", Kind::Shader),
+    ("Noise", Kind::Noise),
     ("Video", Kind::Video),
     ("Html", Kind::Html),
     ("Union", Kind::Union),
@@ -5028,8 +5167,26 @@ pub struct Output {
     /// when the file is a component: the parameters it declares, as the timeline shows them
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<ParamDecl>,
+    /// the words a person reads, as written: what `locales/<lang>.json` translates
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<Words>,
     #[serde(skip)]
     pub component: Option<Component>,
+}
+
+/// Words a person reads, as the source writes them: a `<Text>`'s, or a component's parameter that says
+/// `translate: true`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub struct Words {
+    pub source: String,
+    /// `title/text`, `badge/label`, `params/label`
+    pub path: String,
+    /// the file they are written in; none for the entry
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// compiled in another language, which has no translation of them: they are drawn as written
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
 }
 
 #[derive(Debug)]
@@ -5075,7 +5232,37 @@ pub fn entry_path(path: &str) -> String {
 /// `packages/@moga/motion/`); a cycle is an error. A file whose default export is a component (not a `<Composition>`)
 /// compiles on its own too: its declared parameters come back in `params`.
 pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Output {
+    compile_in(entry, None, read)
+}
+
+/// `compile_files` with its words in another language: each `Words` is drawn as the project's `locales/<lang>.json`
+/// translates it (`{ "source": "translation" }`), and as written where that has no translation of it. None: as written.
+pub fn compile_in(
+    entry: &str,
+    lang: Option<&str>,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Output {
     let (root, packages) = project_root(entry, read);
+    let mut messages = HashMap::new();
+    if let Some(lang) = lang {
+        let at = match root.as_str() {
+            "" => format!("locales/{lang}.json"),
+            root => format!("{root}/locales/{lang}.json"),
+        };
+        let found =
+            read(&at).ok_or_else(|| ("missing-file", format!("there are no translations at {at}")));
+        match found.and_then(|text| {
+            serde_json::from_str(&text).map_err(|e| {
+                (
+                    "bad-locale",
+                    format!("{at} is not {{ \"source\": \"translation\" }}: {e}"),
+                )
+            })
+        }) {
+            Ok(m) => messages = m,
+            Err((code, message)) => return failed(at, code, message),
+        }
+    }
     let project = std::cell::RefCell::new(Project {
         read,
         done: HashMap::new(),
@@ -5083,27 +5270,42 @@ pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Outp
         pages_said: std::collections::HashSet::new(),
         root,
         packages,
+        lang: lang.map(str::to_owned),
+        messages,
+        words: vec![],
+        noted: Default::default(),
     });
     let Some(source) = read(entry) else {
-        let mut out = Output::default();
-        out.diagnostics.push(Diagnostic {
-            file: Some(entry.into()),
-            severity: Severity::Error,
-            code: "missing-file",
-            message: format!("there is no file at {entry}"),
-            line: 1,
-            column: 1,
-            end_line: 1,
-            end_column: 1,
-            element: None,
-            param: None,
-            expected: None,
-            suggestion: None,
-            fix: None,
-        });
-        return out;
+        return failed(
+            entry.into(),
+            "missing-file",
+            format!("there is no file at {entry}"),
+        );
     };
-    compile_file(&source, entry, None, &project, Rate::new(30, 1))
+    let mut out = compile_file(&source, entry, None, &project, Rate::new(30, 1));
+    out.words = project.into_inner().words;
+    out
+}
+
+/// What compiling answers when a file it cannot do without is not there or does not read.
+fn failed(file: String, code: &'static str, message: String) -> Output {
+    let mut out = Output::default();
+    out.diagnostics.push(Diagnostic {
+        file: Some(file),
+        severity: Severity::Error,
+        code,
+        message,
+        line: 1,
+        column: 1,
+        end_line: 1,
+        end_column: 1,
+        element: None,
+        param: None,
+        expected: None,
+        suggestion: None,
+        fix: None,
+    });
+    out
 }
 
 struct Project<'r> {
@@ -5119,6 +5321,12 @@ struct Project<'r> {
     /// the packages its moga.json names by package name (`@moga/motion`); keys that are a component's tag are 0.x
     /// packages, not imported by name
     packages: std::collections::BTreeSet<String>,
+    /// the language it is compiled in, when not the one it is written in, and that language's translations
+    lang: Option<String>,
+    messages: HashMap<String, String>,
+    /// the words read so far, each place once
+    words: Vec<Words>,
+    noted: std::collections::HashSet<Words>,
 }
 
 /// The project an entry file is in: the nearest folder up from it with a moga.json (read through `read`), and the
@@ -5184,7 +5392,9 @@ fn compile_file(
         project,
         components: HashMap::new(),
         scope: vec![],
+        shared: shared_values(&parsed.program),
         in_component: false,
+        listed: Listed::default(),
         shader_root: false,
         in_sound: false,
         filter_instance: false,
@@ -5357,9 +5567,15 @@ struct Compiler<'s, 'r> {
     components: HashMap<String, Arc<Component>>,
     /// inside a component: the parameters it declares, which its elements' values may name
     scope: Vec<ParamDecl>,
+    /// a file's own `const`s of written values (`const fade = [{ at: 0, value: 0 }, …]`): where each value is written,
+    /// so an attribute naming one (`opacity={fade}`) reads it there, and a key edited on any element that names it is
+    /// written back into the one definition every such element shares
+    shared: HashMap<String, Result<(u32, u32), &'static str>>,
     /// compiling a component, whose `duration` and `start` (outside a group of its own that times them) are its
     /// instance's: two arguments after its parameters, filled in by each instance
     in_component: bool,
+    /// what its `map`s draw, for its sums (`Expr::Sum`)
+    listed: Listed,
     /// compiling a component whose one element is a `<Shader>`: one that reads `uIn` is a shader file, whose
     /// instances take the picture (`Component::filter`)
     shader_root: bool,
@@ -5497,8 +5713,9 @@ impl Compiler<'_, '_> {
     /// the declared type (or is outside its min and max) `html/param-type`; an expression or keyframes are checked by
     /// what they give, at render. What is wrong in the page itself (its block, a network load, a real-time clock) is
     /// said against the page's own file, once per page. A page that cannot be read (no such file, or a source compiled
-    /// on its own, with no project to read from) is not checked here.
-    fn page_check(&mut self, el: &JSXElement, id: &str) {
+    /// on its own, with no project to read from) is not checked here. A parameter the page says to translate is given in
+    /// the language compiled in, its default as well.
+    fn page_check(&mut self, el: &JSXElement, id: &str, props: &mut Props) {
         use crate::html_page::{self, ParamValue};
         let attrs: Vec<&JSXAttribute> = el
             .opening_element
@@ -5645,6 +5862,18 @@ impl Compiler<'_, '_> {
                 && let Some(why) = html_page::param_value_issue(name, p, &v)
             {
                 self.error("html/param-type", &why, a.span, Some(id), Some(&full), None);
+            }
+        }
+        for (name, p) in declared.params.iter().filter(|(_, p)| p.translate) {
+            let full = intern(&format!("param:{name}"));
+            let written = match (props.get(full), &p.default) {
+                (Some(Param::Fixed(Value::Str(s))), _) => s.clone(),
+                (None, ParamValue::Text(s)) => s.clone(),
+                _ => continue,
+            };
+            let said = self.words(&written, &format!("{id}/{full}"));
+            if said != written {
+                props.insert(full, Param::Fixed(Value::Str(said)));
             }
         }
     }
@@ -5812,6 +6041,9 @@ impl Compiler<'_, '_> {
         };
         self.shader_root = tag_name(root) == "Shader";
         let body: Vec<Node> = self.element(root, "component").into_iter().collect();
+        let mut listed = HashSet::new();
+        body.iter().for_each(|n| n.listed(&mut listed));
+        let _ = self.listed.set(listed);
         // it reads its layer's picture itself, or in one of its steps
         let reads = |n: &Node| {
             matches!(n.props.get("frag"), Some(Param::Fixed(Value::Str(f)))
@@ -5883,6 +6115,7 @@ impl Compiler<'_, '_> {
             min: None,
             max: None,
             group: None,
+            translate: false,
         };
         self.scope
             .push(decl(names[0].as_deref().unwrap(), Type::String));
@@ -5997,8 +6230,10 @@ impl Compiler<'_, '_> {
                 min: None,
                 max: None,
                 group: None,
+                translate: false,
             };
             let mut default_span = None;
+            let mut translate_span = None;
             for f in &d.properties {
                 let ObjectPropertyKind::ObjectProperty(f) = f else {
                     continue;
@@ -6049,6 +6284,20 @@ impl Compiler<'_, '_> {
                     "min" => decl.min = number(&f.value),
                     "max" => decl.max = number(&f.value),
                     "group" => decl.group = text,
+                    "translate" => match unparen(&f.value) {
+                        Expression::BooleanLiteral(b) => {
+                            decl.translate = b.value;
+                            translate_span = Some(f.value.span());
+                        }
+                        _ => self.error(
+                            "bad-params",
+                            "translate is true or false",
+                            f.value.span(),
+                            None,
+                            Some(&name),
+                            None,
+                        ),
+                    },
                     "id" => match text {
                         Some(id) if !id.is_empty() => decl.id = id,
                         _ => self.error(
@@ -6061,9 +6310,12 @@ impl Compiler<'_, '_> {
                         ),
                     },
                     other => {
-                        let sug = closest(other, &["type", "default", "min", "max", "group", "id"])
-                            .map(|n| format!("did you mean `{n}`?"));
-                        self.error("bad-params", &format!("a parameter takes type, default, min, max, group and id, not `{other}`"), f.key.span(), None, Some(&name), sug);
+                        let sug = closest(
+                            other,
+                            &["type", "default", "min", "max", "group", "id", "translate"],
+                        )
+                        .map(|n| format!("did you mean `{n}`?"));
+                        self.error("bad-params", &format!("a parameter takes type, default, min, max, group, id and translate, not `{other}`"), f.key.span(), None, Some(&name), sug);
                     }
                 }
             }
@@ -6083,6 +6335,23 @@ impl Compiler<'_, '_> {
                     Some(&name),
                     None,
                 );
+            }
+            if decl.translate {
+                if matches!(decl.ty, Type::String | Type::List) {
+                    if let Some(text) = decl.default_text.take() {
+                        decl.default_text =
+                            Some(self.words_in(&text, decl.ty, &format!("params/{name}")));
+                    }
+                } else {
+                    self.error(
+                        "bad-params",
+                        "only a string or a list has words to translate",
+                        translate_span.unwrap_or(prop.span),
+                        None,
+                        Some(&name),
+                        None,
+                    );
+                }
             }
             if out.iter().any(|p| p.id == decl.id) {
                 self.error(
@@ -6106,6 +6375,7 @@ impl Compiler<'_, '_> {
             .map(|d| Spec {
                 gradient: false,
                 geometric: false,
+                words: d.translate,
                 name: d.name,
                 ty: d.ty,
                 keys: matches!(d.ty, Type::Number | Type::Bool | Type::String | Type::Color),
@@ -6193,6 +6463,7 @@ impl Compiler<'_, '_> {
         self.settle(&mut nodes, num("width", 1920.0));
         self.check_measures(&nodes);
         drop_broken(&mut nodes, &self.broken);
+        self.find_mattes(&mut nodes);
         let solo = nodes.iter().any(holds_solo);
         if self.tracks.is_some() {
             nodes.iter_mut().for_each(track_volume);
@@ -6201,6 +6472,7 @@ impl Compiler<'_, '_> {
         if self.tracks.is_some() {
             nodes = unfold_tracks(nodes);
         }
+        matte::laid(&mut nodes);
         Some(Comp {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
@@ -6218,6 +6490,7 @@ impl Compiler<'_, '_> {
             }),
             scheme,
             theme,
+            lang: self.project.borrow().lang.clone(),
             master: crate::sounds::Master {
                 loudness: opt("loudness"),
                 gain: opt("loudnessGain"),
@@ -6526,8 +6799,11 @@ impl Compiler<'_, '_> {
             children: vec![template?],
             parent: None,
             motion_path: None,
+            matte: None,
+            given: None,
             effect_pass: false,
             effect_picture: false,
+            whole: false,
             memo: Memo::default(),
         })
     }
@@ -6632,7 +6908,7 @@ impl Compiler<'_, '_> {
                     text,
                 };
                 d.fix = Some(fix.clone());
-                self.fixes.push(fix);
+                self.fix(fix);
             }
             self.out.diagnostics.push(d);
         }
@@ -6693,8 +6969,11 @@ impl Compiler<'_, '_> {
             children: clips.into_iter().map(|(_, n)| n).collect(),
             parent: None,
             motion_path: None,
+            matte: None,
+            given: None,
             effect_pass: false,
             effect_picture: false,
+            whole: false,
             memo: Memo::default(),
         })
     }
@@ -6816,7 +7095,7 @@ impl Compiler<'_, '_> {
             );
         }
         if kind == Kind::Html {
-            self.page_check(el, &id);
+            self.page_check(el, &id, &mut props);
         }
         if kind == Kind::SoundEffect {
             self.sound_effect(el, &tag, &id, &mut props);
@@ -7144,8 +7423,11 @@ impl Compiler<'_, '_> {
             children,
             parent: None,
             motion_path: None,
+            matte: None,
+            given: None,
             effect_pass: false,
             effect_picture: false,
+            whole: tag == "Layer",
             memo: Memo::default(),
         })
     }
@@ -7720,13 +8002,16 @@ impl Compiler<'_, '_> {
         }
         Some(Node {
             children: Node::filled_all(&c.body, &id, &nums, &texts),
+            given: Given::waiting(Arc::new(c.body.clone()), nums, texts),
             id,
             kind: Kind::Group,
             props: own,
             parent: None,
             motion_path: None,
+            matte: None,
             effect_pass: false,
             effect_picture: false,
+            whole: true,
             memo: Memo::default(),
         })
     }
@@ -7873,6 +8158,7 @@ impl Compiler<'_, '_> {
                 Spec {
                     gradient: false,
                     geometric: false,
+                    words: false,
                     name: intern(&name),
                     ty: if colour { Type::Color } else { Type::Number },
                     keys: true,
@@ -7950,6 +8236,7 @@ impl Compiler<'_, '_> {
                 Spec {
                     gradient: false,
                     geometric: false,
+                    words: false,
                     name: intern(&name),
                     ty,
                     keys: ty != Type::String,
@@ -7980,6 +8267,20 @@ impl Compiler<'_, '_> {
             };
             // the layer switches are a layer's, or any element's drawn on the clock: never a layer's node's
             let param = extra.iter().any(|s| s.name == name);
+            if matches!(name.as_str(), "matte" | "matteMode")
+                && !param
+                && let Some(layer) = self.layer.clone()
+            {
+                self.error(
+                    "matte-on-node",
+                    &format!("a layer's node has no matte: `{name}` goes on its layer `{layer}`"),
+                    a.name.span(),
+                    Some(&el),
+                    Some(&name),
+                    Some(format!("write `{name}` on <Layer> `{layer}`")),
+                );
+                continue;
+            }
             if SWITCHES.contains(&name.as_str())
                 && !param
                 && let Some(layer) = self.layer.clone()
@@ -8045,6 +8346,7 @@ impl Compiler<'_, '_> {
                     let part = Spec {
                         gradient: false,
                         geometric: false,
+                        words: false,
                         name: intern(&format!("{name}{VECTOR_SEP}{n}")),
                         ty: Type::Number,
                         keys: true,
@@ -8070,9 +8372,14 @@ impl Compiler<'_, '_> {
                     );
                     None
                 }
-                Some(JSXAttributeValue::StringLiteral(s)) => {
-                    self.string(s.value.as_str().unwrap_or(""), s.span, spec, &el, &path)
-                }
+                Some(JSXAttributeValue::StringLiteral(s)) => self.literal_at(
+                    s.value.as_str().unwrap_or(""),
+                    s.span,
+                    spec,
+                    &el,
+                    &path,
+                    true,
+                ),
                 Some(JSXAttributeValue::ExpressionContainer(c)) => {
                     match c.expression.as_expression() {
                         Some(x) => self.expr(unparen(x), spec, &el, &path),
@@ -8228,7 +8535,7 @@ impl Compiler<'_, '_> {
         }
         // where a reference to a sibling is written, for what `settle` finds wrong with it
         self.check_motion(&props, e.opening_element.span, id.as_deref());
-        for name in ["parent", "focusOn", "follow", "motionPath"] {
+        for name in ["parent", "focusOn", "follow", "motionPath", "matte"] {
             if let Some(Param::Fixed(Value::Str(_))) = props.get(name) {
                 let span = e.opening_element.attributes.iter().find_map(|a| match a {
                     JSXAttributeItem::Attribute(a) if attr_name(a) == name => Some(a.span),
@@ -8265,9 +8572,22 @@ impl Compiler<'_, '_> {
         }).ok()
     }
 
-    /// A string attribute: a string, a colour, a shape or an alignment, or a number written as a string (lint fixes
-    /// `"12px"` and `"12"` to `{12}`).
+    /// A string value inside an expression or a file's const: see `string_at`.
     fn string(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        self.string_at(v, span, spec, el, path, false)
+    }
+
+    /// A string attribute: a string, a colour, a shape or an alignment, or a number written as a string (lint fixes
+    /// `"12px"` and `"12"` to `{12}` written as an attribute, `12` inside an expression or a file's const).
+    fn string_at(
+        &mut self,
+        v: &str,
+        span: Span,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+        attribute: bool,
+    ) -> Option<Param> {
         match spec.ty {
             // an element followed is a measure now (docs/decisions/camera.md, point 4a)
             Type::Number | Type::Motion if spec.name == "target" && v.trim().starts_with('@') => {
@@ -8306,7 +8626,11 @@ impl Compiler<'_, '_> {
                 }
                 match string_number(v) {
                     Some(n) => {
-                        let text = format!("{{{}}}", fmt_num(n));
+                        let text = if attribute {
+                            format!("{{{}}}", fmt_num(n))
+                        } else {
+                            fmt_num(n)
+                        };
                         let mut d = self.diag(
                             Severity::Warning,
                             "number-as-string",
@@ -8320,7 +8644,7 @@ impl Compiler<'_, '_> {
                             end: span.end,
                             text: text.clone(),
                         });
-                        self.fixes.push(d.fix.clone().unwrap());
+                        self.fix(d.fix.clone().unwrap());
                         self.out.diagnostics.push(d);
                         Some(self.fixed_number(n, span, spec, el, path))
                     }
@@ -8475,7 +8799,9 @@ impl Compiler<'_, '_> {
             | Type::Velocity
             | Type::Theme
             | Type::Seed
-            | Type::Variant => {
+            | Type::Variant
+            | Type::NoiseKind
+            | Type::NoiseColor => {
                 let (names, what): (&[&str], _) = match spec.ty {
                     Type::FillRule => (&["nonzero", "evenodd"], "fillRule is nonzero or evenodd"),
                     Type::LineCap => (
@@ -8514,6 +8840,8 @@ impl Compiler<'_, '_> {
                     Type::Pitch => (PITCHES, "pitch is keep or shift"),
                     Type::Velocity => (&["velocity"], "align is velocity"),
                     Type::On => (&["area", "edge"], "on is area or edge"),
+                    Type::NoiseKind => (noise::KINDS, "type is fractal, turbulent, cells or grain"),
+                    Type::NoiseColor => (noise::COLORS, "color is mono or rgb"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
                 // a space of the project's colour configuration, which only the engine reading the project can
@@ -8549,6 +8877,63 @@ impl Compiler<'_, '_> {
             }
             _ => Some(Param::Fixed(Value::Str(v.to_owned()))),
         }
+    }
+
+    /// Words a person reads, noted as written and answered in the language compiled in.
+    fn words(&mut self, source: &str, path: &str) -> String {
+        if source.trim().is_empty() {
+            return source.to_owned();
+        }
+        let mut project = self.project.borrow_mut();
+        let said = project
+            .messages
+            .get(source)
+            .filter(|t| !t.is_empty())
+            .cloned();
+        let words = Words {
+            source: source.to_owned(),
+            path: path.to_owned(),
+            file: self.file.clone(),
+            missing: project.lang.is_some() && said.is_none(),
+        };
+        if project.noted.insert(words.clone()) {
+            project.words.push(words);
+        }
+        said.unwrap_or_else(|| source.to_owned())
+    }
+
+    /// `words` of a value of this type: a string, or each item of a list.
+    fn words_in(&mut self, text: &str, ty: Type, path: &str) -> String {
+        if ty != Type::List {
+            return self.words(text, path);
+        }
+        let items: Vec<String> = text
+            .split(LIST_SEP)
+            .map(|item| self.words(item, path).replace(LIST_SEP, " "))
+            .collect();
+        items.join(&LIST_SEP.to_string())
+    }
+
+    /// A string written in the source: its words translated when a person reads them. `attribute`: see `string_at`.
+    fn literal_at(
+        &mut self,
+        v: &str,
+        span: Span,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+        attribute: bool,
+    ) -> Option<Param> {
+        if spec.words {
+            let said = self.words(v, path);
+            return self.string_at(&said, span, spec, el, path, attribute);
+        }
+        self.string_at(v, span, spec, el, path, attribute)
+    }
+
+    /// A string written inside an expression or a file's const: see `literal_at`.
+    fn literal(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        self.literal_at(v, span, spec, el, path, false)
     }
 
     /// A colour token (`"{md.sys.color.primary}"`), checked: Some(its name) when it is one of M3 Expressive's colours.
@@ -8630,6 +9015,18 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// A fix lint applies, once per place: a value read by several elements (a layer's missing child, a file's
+    /// shared const) is found once by each, and two splices of one place would write it twice.
+    fn fix(&mut self, f: Splice) {
+        if !self
+            .fixes
+            .iter()
+            .any(|x| x.start < f.end.max(f.start + 1) && f.start < x.end.max(x.start + 1))
+        {
+            self.fixes.push(f);
+        }
+    }
+
     fn fixed_number(&mut self, n: f64, span: Span, spec: &Spec, el: &str, path: &str) -> Param {
         self.check_range(n, span, spec, el);
         self.record_literal(span, path.into());
@@ -8637,6 +9034,31 @@ impl Compiler<'_, '_> {
     }
 
     fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        // looked for inside out: a parameter or a local name (a component's `const`, a `map`'s index) of the same
+        // name hides the file's const
+        if let Expression::Identifier(name) = x
+            && !self.scope.iter().any(|d| d.name == name.name.as_str())
+            && !self.locals.iter().any(|(n, _)| n == name.name.as_str())
+            && let Some(&shared) = self.shared.get(name.name.as_str())
+        {
+            return match shared {
+                Ok((start, end)) => self.shared_value(start, end, spec, el, path),
+                Err(why) => {
+                    let n = name.name.as_str();
+                    self.error(
+                        "shared-form",
+                        &format!("`{n}` {why}, so elements cannot share it"),
+                        x.span(),
+                        Some(el),
+                        Some(spec.name),
+                        Some(format!(
+                            "declare it alone and without a type: `const {n} = …;`"
+                        )),
+                    );
+                    None
+                }
+            };
+        }
         if spec.ty == Type::Attractor {
             let value = particle_forces::attractor(x);
             if value.is_none() {
@@ -8704,7 +9126,7 @@ impl Compiler<'_, '_> {
         }
         match x {
             Expression::StringLiteral(s) => {
-                self.string(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
+                self.literal(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
             }
             // a colour picked over time: `t => (t < 1 ? "#fff" : accent)`
             Expression::ArrowFunctionExpression(f)
@@ -8865,7 +9287,7 @@ impl Compiler<'_, '_> {
                     .as_ref()
                     .and_then(|c| c.as_str())
                     .map_or_else(|| q.value.raw.to_string(), str::to_owned);
-                self.string(&text, tl.span, spec, el, path)
+                self.literal(&text, tl.span, spec, el, path)
             }
             Expression::CallExpression(c)
                 if matches!(spec.ty, Type::Layout | Type::Reference | Type::MotionPath)
@@ -8927,7 +9349,15 @@ impl Compiler<'_, '_> {
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::List => self
                 .list(arr, el)
-                .map(|l| Param::Fixed(Value::Str(l.join(&LIST_SEP.to_string())))),
+                .map(|l| l.join(&LIST_SEP.to_string()))
+                .map(|l| {
+                    if spec.words {
+                        self.words_in(&l, Type::List, path)
+                    } else {
+                        l
+                    }
+                })
+                .map(|l| Param::Fixed(Value::Str(l))),
             // a still point: one key, nothing to travel
             Expression::ArrayExpression(arr)
                 if spec.ty == Type::Motion
@@ -9118,6 +9548,25 @@ impl Compiler<'_, '_> {
                 None
             }
         }
+    }
+
+    /// A value a file's `const` writes, read where it is written: parsed again from the source over the same offsets, so
+    /// its spans (errors, and the keys and literals an editor writes back) are the definition's own.
+    fn shared_value(
+        &mut self,
+        start: u32,
+        end: u32,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<Param> {
+        let mut text = " ".repeat(start as usize);
+        text.push_str(&self.src[start as usize..end as usize]);
+        let alloc = Allocator::default();
+        let x = oxc_parser::Parser::new(&alloc, &text, SourceType::tsx())
+            .parse_expression()
+            .ok()?;
+        self.expr(unparen(&x), spec, el, path)
     }
 
     /// A picked word's body: the index of the word it picks, its words added to `words` as they are found.
@@ -9884,7 +10333,10 @@ impl Compiler<'_, '_> {
                 let (id, run) = match args[..] {
                     [Expression::StringLiteral(id), Expression::StringLiteral(w)] => (
                         id,
-                        SpanText::Found(Arc::from([w.value.as_str().unwrap_or("").to_owned()])),
+                        SpanText::Found(Arc::from([self.words(
+                            w.value.as_str().unwrap_or(""),
+                            &format!("{el}/{}", spec.name),
+                        )])),
                     ),
                     [Expression::StringLiteral(id), w]
                         if param(self, w, Type::String).is_some() =>
@@ -10179,7 +10631,7 @@ impl Compiler<'_, '_> {
                         ),
                     };
                     self.each_leave();
-                    return Some(Expr::Sum(k, slot, Box::new(out?)));
+                    return Some(Expr::Sum(k, slot, Box::new(out?), self.listed.clone()));
                 }
                 if matches!(name, "valueAt" | "loopOut" | "loopIn" | "ease") {
                     return self.time_call(name, c, spec, el);
@@ -10480,7 +10932,7 @@ impl Compiler<'_, '_> {
                             if spec.ty != Type::Bool && value.is_none() =>
                         {
                             if let Some(Param::Fixed(x)) =
-                                self.string(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
+                                self.literal(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
                             {
                                 value = Some(x)
                             }
@@ -11570,6 +12022,8 @@ fn type_name(t: Type) -> &'static str {
         Type::Theme => "theme",
         Type::Seed => "seed colour",
         Type::Variant => "scheme variant",
+        Type::NoiseKind => "fractal, turbulent, cells or grain",
+        Type::NoiseColor => "mono or rgb",
         Type::Spring => "a spring { bounce, duration }",
     }
 }
@@ -11713,7 +12167,8 @@ impl Comp {
     /// Sample a frame or query its bounds with the same glyphs and measurements as the painter.
     pub fn with_lay<R>(&self, lay: &mut dyn Lay, sample: impl FnOnce(&Measure) -> R) -> R {
         let cell = std::cell::RefCell::new(lay);
-        let outline = |item: &Item| cell.borrow_mut().outline(item);
+        let lang = self.lang.as_deref();
+        let outline = |item: &Item| cell.borrow_mut().outline(item, lang);
         let outline: &(dyn Fn(&Item) -> BezPath + '_) = &outline;
         // SAFETY: the lifetime is erased only for the thread-local, which is cleared before `outline` goes out of scope
         let erased: *const (dyn Fn(&Item) -> BezPath + 'static) =
@@ -11726,7 +12181,7 @@ impl Comp {
             }
         }
         let _restore = Restore(OUTLINER.with(|o| o.replace(Some(erased))));
-        sample(&|item: &Item, run: Option<[usize; 2]>| cell.borrow_mut().laid(item, run))
+        sample(&|item: &Item, run: Option<[usize; 2]>| cell.borrow_mut().laid(item, run, lang))
     }
 
     /// Where the elements named are drawn at `t` (core/preview-boxes.ts `boxes`); one not drawn is left out.
@@ -11909,7 +12364,8 @@ impl Comp {
             height: self.height,
             ground: self.background.as_deref().map(shown),
             blend_space: self.blend_space.unwrap_or_default(),
-            lang: None,
+            lang: self.lang.clone(),
+            codes: false,
             items,
         }
     }
@@ -11923,8 +12379,9 @@ pub type Measure<'a> = dyn Fn(&Item, Option<[usize; 2]>) -> [f64; 4] + 'a;
 /// What lays out a frame's texts as they will be drawn: their sizes and runs ([`Measure`]), and their glyphs as one
 /// outline, centred on the text's place (what an `<Outline>` of it is).
 pub trait Lay {
-    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4];
-    fn outline(&mut self, item: &Item) -> BezPath;
+    /// `lang`: the language its words are drawn in (`Comp::lang`).
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>, lang: Option<&str>) -> [f64; 4];
+    fn outline(&mut self, item: &Item, lang: Option<&str>) -> BezPath;
     /// Changes whenever the same text would measure or outline differently (a face added): held elements sampled
     /// with one measure are not handed out to another.
     fn measured(&self) -> u64 {
@@ -12659,8 +13116,11 @@ impl Comp {
             children.push(Node {
                 parent: None,
                 motion_path: None,
+                matte: None,
+                given: None,
                 effect_pass: false,
                 effect_picture: false,
+                whole: false,
                 memo: Memo::default(),
                 id: "ground".into(),
                 kind: Kind::Rect,
@@ -12692,8 +13152,11 @@ impl Comp {
             body: vec![Node {
                 parent: None,
                 motion_path: None,
+                matte: None,
+                given: None,
                 effect_pass: false,
                 effect_picture: false,
+                whole: false,
                 memo: Memo::default(),
                 id: self.id,
                 kind: Kind::Group,
@@ -12707,20 +13170,48 @@ impl Comp {
 impl Node {
     /// This element in an instance: its id under the instance's, each parameter it names given the instance's value.
     fn filled(&self, prefix: &str, nums: &[Expr], texts: &[TextArg]) -> Node {
+        let id = format!("{prefix}/{}", self.id);
+        let (children, given) = match &self.given {
+            None => (Node::filled_all(&self.children, prefix, nums, texts), None),
+            // an instance that waited for a word: made again from its own file, with what it is given filled in
+            Some(g) => {
+                let own: Vec<Expr> = g.nums.iter().map(|e| e.fill(nums, texts, prefix)).collect();
+                let words: Vec<TextArg> = g
+                    .texts
+                    .iter()
+                    .map(|a| match &a.track {
+                        Some(Param::Arg(i)) => texts.get(*i).cloned().unwrap_or_default(),
+                        track => TextArg {
+                            base: a.base.clone(),
+                            track: track
+                                .as_ref()
+                                .map(|p| self.filled_param("", p, prefix, nums, texts)),
+                        },
+                    })
+                    .collect();
+                (
+                    Node::filled_all(&g.body, &id, &own, &words),
+                    Given::waiting(g.body.clone(), own, words),
+                )
+            }
+        };
         Node {
             parent: None,
             motion_path: None,
+            matte: None,
+            given,
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            whole: self.whole,
             memo: Memo::default(),
-            id: format!("{prefix}/{}", self.id),
+            id,
             kind: self.kind,
             props: self
                 .props
                 .iter()
                 .map(|(k, v)| (*k, self.filled_param(k, v, prefix, nums, texts)))
                 .collect(),
-            children: Node::filled_all(&self.children, prefix, nums, texts),
+            children,
         }
     }
 
@@ -12736,7 +13227,7 @@ impl Node {
         match v {
             // Settle resolves references among the qualified ids of this instance.
             Param::Fixed(Value::Str(id))
-                if (matches!(k, "parent" | "motionPath")
+                if (matches!(k, "parent" | "motionPath" | "matte")
                     || (self.kind == Kind::Camera && matches!(k, "focusOn" | "follow")))
                     && !id.is_empty() =>
             {
@@ -12850,6 +13341,17 @@ impl Node {
         out
     }
 
+    /// The ids of what the `map`s in it draw.
+    fn listed(&self, out: &mut HashSet<String>) {
+        for c in &self.children {
+            if self.id == EACH {
+                c.ids(out);
+            } else {
+                c.listed(out);
+            }
+        }
+    }
+
     fn ids(&self, out: &mut HashSet<String>) {
         out.insert(self.id.clone());
         self.children.iter().for_each(|c| c.ids(out));
@@ -12860,8 +13362,21 @@ impl Node {
         Node {
             parent: None,
             motion_path: None,
+            matte: None,
+            given: self.given.as_ref().map(|g| {
+                Arc::new(Given {
+                    body: g.body.clone(),
+                    nums: g
+                        .nums
+                        .iter()
+                        .map(|e| e.copy_ids(&|id| own.contains(id), n))
+                        .collect(),
+                    texts: g.texts.clone(),
+                })
+            }),
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            whole: self.whole,
             memo: Memo::default(),
             id: format!("{}-{n}", self.id),
             kind: self.kind,
@@ -12871,7 +13386,7 @@ impl Node {
                 .map(|(k, v)| {
                     let v = match v {
                         Param::Fixed(Value::Str(id))
-                            if (*k == "motionPath"
+                            if (matches!(*k, "motionPath" | "matte")
                                 || (self.kind == Kind::Camera
                                     && matches!(*k, "focusOn" | "follow")))
                                 && own.contains(id) =>
@@ -14534,6 +15049,7 @@ impl Node {
             | Kind::Image
             | Kind::Video
             | Kind::Shader
+            | Kind::Noise
             | Kind::Html
             | Kind::Text
             | Kind::Row
@@ -14586,9 +15102,13 @@ impl Node {
     fn unanchored_extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
         let wh = |d: f64| [self.num("w", t, d), self.num("h", t, d)];
         match self.kind {
-            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video | Kind::Shader | Kind::Html => {
-                (wh(100.0), [0.0, 0.0])
-            }
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Image
+            | Kind::Video
+            | Kind::Shader
+            | Kind::Noise
+            | Kind::Html => (wh(100.0), [0.0, 0.0]),
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
             Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
             // a text's units take the room the text does
@@ -14996,6 +15516,17 @@ impl Node {
                 resolution: self.num("resolution", t, 1.0).clamp(0.05, 1.0),
                 time: t.t,
                 uniforms: self.uniforms(t),
+                fine: false,
+            }),
+            Kind::Noise => items.push(Item::Shader {
+                place,
+                w: self.num("w", t, 100.0),
+                h: self.num("h", t, 100.0),
+                frag: noise::FRAG.into(),
+                resolution: self.num("resolution", t, 1.0).clamp(0.05, 1.0),
+                time: t.t,
+                uniforms: self.noise_uniforms(t),
+                fine: true,
             }),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
@@ -15825,9 +16356,16 @@ fn contents(
             continue;
         }
         // what is kept on the frame is the camera's: a viewpoint leaves it out
-        if !c.drawn(inner) || (view.is_some() && c.fixed()) {
+        if !c.drawn(inner) || !c.matted().drawn(inner) || (view.is_some() && c.matted().fixed()) {
             continue;
         }
+        // a mask is drawn before everything it shows, wherever its depth is
+        if masked && n == 0 {
+            order.push((n, c, None));
+            keys.push((0, i64::MIN, n, 0));
+            continue;
+        }
+        let c = c.matted();
         let inner = c.view(inner, flat);
         let deep = inner.cam.is_some() && whole;
         let class = if !deep {
@@ -15841,7 +16379,10 @@ fn contents(
         };
         any |= class > 0;
         let key = |d: Option<f64>| (d.unwrap_or(0.0) * 100.0).round() as i64;
-        match c.line(inner).filter(|_| deep && !(masked && n == 0)) {
+        match c
+            .line(inner)
+            .filter(|_| deep && std::ptr::eq(c, &children[n]))
+        {
             Some((line, at)) => {
                 any = true;
                 for (p, d) in line.piece_depths(at).into_iter().enumerate() {
@@ -15852,7 +16393,7 @@ fn contents(
             None => {
                 let d = c.depth(inner);
                 any |= d.is_some();
-                order.push((n, c, None));
+                order.push((n, &children[n], None));
                 keys.push((class, key(d), n, 0));
             }
         }
@@ -15914,6 +16455,10 @@ fn contents(
             }),
             displace: None,
         });
+    }
+    // a mask not drawn now lets nothing through (`inverse`: everything), rather than leaving what follows to be it
+    if masked && !order.iter().any(|(n, ..)| *n == 0) {
+        items.push(Item::MaskEnd);
     }
     for (n, ch, piece) in order {
         // a lens of its own: the container has no camera with perspective, and it is switched into depth (`view`)
@@ -16584,6 +17129,144 @@ mod tests {
         );
         assert_eq!(comp.value_at("r", "rotate", 0.0), None);
         assert_eq!(comp.value_at("nobody", "x", 0.0), None);
+    }
+
+    /// A file's `const` of keys, named by several elements, is one definition: each element reads it, and a key
+    /// edited on any of them is written back into the const, so all of them change together. A const of a colour or
+    /// number reads the same way; a function or an exported value is still no value an attribute may name.
+    #[test]
+    fn elements_share_a_files_const_keys() {
+        let src = r##"const fade = [{ at: 0, value: 0 }, { at: 0.5, value: 1, ease: "linear" }];
+const brand = "#ff0000";
+const grow = (t) => t;
+export default (
+  <Composition id="c" width={640} height={360} fps={30} duration={1}>
+    <Rect id="a" w={10} h={10} fill={brand} opacity={fade} />
+    <Rect id="b" w={10} h={10} fill="#fff" opacity={fade} />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.as_ref().unwrap();
+        for id in ["a", "b"] {
+            assert_eq!(
+                comp.value_at(id, "opacity", 0.25),
+                Some(serde_json::json!(0.5))
+            );
+        }
+        assert_eq!(
+            comp.value_at("a", "fill", 0.0),
+            Some(serde_json::json!("#ff0000"))
+        );
+        // both elements' key spans are the const's
+        let span = |path: &str| {
+            let e = out.editable.iter().find(|e| e.path == path).unwrap();
+            (e.start, e.end)
+        };
+        assert_eq!(
+            span("a/opacity/keys/1/value"),
+            span("b/opacity/keys/1/value")
+        );
+        let edited = write_back(src, "a/opacity/keys/1/value", 0.5).unwrap();
+        assert!(edited.starts_with("const fade = [{ at: 0, value: 0 }, { at: 0.5, value: 0.5,"));
+        let comp = compile(&edited).comp.unwrap();
+        assert_eq!(
+            comp.value_at("b", "opacity", 0.5),
+            Some(serde_json::json!(0.5))
+        );
+
+        let function = compile(&src.replace(
+            "opacity={fade} />\n    <Rect id=\"b\"",
+            "opacity={grow} />\n    <Rect id=\"b\"",
+        ));
+        assert!(function.diagnostics.iter().any(|d| d.code == "not-literal"));
+        let exported = compile(&src.replace("const fade", "export const fade"));
+        assert!(exported.diagnostics.iter().any(|d| d.code == "not-literal"));
+    }
+
+    /// Lint's fix of a number written as a string, in a const two elements name, is applied once, and written as a
+    /// number where it stands (no `{…}` inside an expression): the fixed file compiles without the warning.
+    #[test]
+    fn a_fix_of_a_shared_value_is_applied_once() {
+        let src = r##"const size = "64px";
+export default (
+  <Composition id="c" width={640} height={360} fps={30} duration={1}>
+    <Rect id="a" w={size} h={10} fill="#fff" />
+    <Rect id="b" w={size} h={10} fill="#fff" />
+    <Rect id="d" w={"32px"} h={10} fill="#fff" />
+  </Composition>
+);"##;
+        let fixed = compile(src).fixed.expect("a fix");
+        assert!(fixed.starts_with("const size = 64;"), "{fixed}");
+        assert!(fixed.contains("w={32}"), "{fixed}");
+        let again = compile(&fixed);
+        assert_eq!(again.errors(), 0, "{:?}", again.diagnostics);
+        assert!(again.fixed.is_none());
+        assert_eq!(
+            again.comp.unwrap().value_at("b", "w", 0.0),
+            Some(serde_json::json!(64.0))
+        );
+    }
+
+    /// A value declared with other names in one `const`, or with a type, is not shared: an attribute naming it is
+    /// refused with why, as an editor could not write it back without touching the rest of the statement.
+    #[test]
+    fn a_const_with_other_names_or_a_type_is_not_shared() {
+        for head in [
+            "const fade = [{ at: 0, value: 0 }, { at: 1, value: 1 }], other = 2;",
+            "const fade: { at: number; value: number }[] = [{ at: 0, value: 0 }, { at: 1, value: 1 }];",
+        ] {
+            let out = compile(&format!(
+                r##"{head}
+export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
+    <Rect id="a" w={{10}} h={{10}} fill="#fff" opacity={{fade}} />
+  </Composition>
+);"##
+            ));
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.code == "shared-form" && d.param.as_deref() == Some("opacity")),
+                "{head}: {:#?}",
+                out.diagnostics
+            );
+        }
+    }
+
+    /// A name of the component's own (its `const`) hides a file's const of the same name, as JavaScript looks names
+    /// up from the inside out: the attribute names the component's `k`, which is not a written value an attribute
+    /// may name, and says so, rather than reading the file's `k` silently.
+    #[test]
+    fn a_local_name_hides_a_files_const_of_the_same_name() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "dot.tsx",
+                r##"const k = [{ at: 0, value: 50 }, { at: 1, value: 90 }];
+export default function Dot() {
+  const k = 7;
+  return <Rect id="dot" w={10} h={10} fill="#fff" x={k} />;
+}"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Dot from "./dot.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Dot id="d" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert!(
+            out.diagnostics
+                .iter()
+                .any(|d| d.code == "not-literal" && d.param.as_deref() == Some("x")),
+            "{:#?}",
+            out.diagnostics
+        );
     }
 
     /// A composition holding one `<Layer>` whose body is `body`.
@@ -21233,7 +21916,8 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
                 r##"export const params = { items: { type: "list", default: ["a"] }, pace: { type: "number", default: 1 } };
 export default () => (
   <Column id="list" gap={10}>
-    <Rect id="pill" w={10} h={(t) => sum(items, (item, j) => size("row").h * (j < 2 ? 1 : 0))} fill="#000" />
+    <Rect id="edge" w={30} h={4} fill="#000" />
+    <Rect id="pill" w={(t) => sum(items, (item, j) => size("edge").w)} h={(t) => sum(items, (item, j) => size("row").h * (j < 2 ? 1 : 0))} fill="#000" />
     {items.map((item, i) => (
       <Row id="row" x={(t) => sum(items, (it, j) => (j < i ? pace + words(it) : 0))} y={items.length * 100 + i + duration}>
         <Text id="label" text={item} size={20} />
@@ -21269,7 +21953,7 @@ export default (
         }
         let list = find(&comp.nodes, "l/list").unwrap();
         let ids: Vec<&str> = list.children.iter().map(|n| n.id.as_str()).collect();
-        assert_eq!(ids, ["l/pill", "l/row-0", "l/row-1", "l/row-2"]);
+        assert_eq!(ids, ["l/edge", "l/pill", "l/row-0", "l/row-1", "l/row-2"]);
         let at = At::default();
         assert_eq!(
             find(&comp.nodes, "l/label-1")
@@ -21294,10 +21978,13 @@ export default (
             Some("a")
         );
         assert!(find(&comp.nodes, "d/row-1").is_none());
-        let Some(Param::Expr(p)) = find(&comp.nodes, "l/pill").unwrap().props.get("h") else {
-            panic!("the pill's height is an expression");
+        let written = |k: &str| match find(&comp.nodes, "l/pill").unwrap().props.get(k) {
+            Some(Param::Expr(p)) => format!("{:?}", p.written()),
+            v => panic!("the pill's {k} is an expression: {v:?}"),
         };
-        assert!(format!("{:?}", p.written()).contains("l/row-2"));
+        assert!(written("h").contains("l/row-2"));
+        // drawn once: each item adds the size of the one there is
+        assert!(written("w").contains("\"l/edge\""), "{}", written("w"));
     }
 
     /// What an instance fills in keeps only its instructions once nothing can change it; one that still reads an
@@ -21372,6 +22059,41 @@ export default (
         assert!(program("a/next", "h").written().is_none());
         let reads = program("a/next", "w");
         assert!(format!("{:?}", reads.written()).contains("a/box"));
+    }
+
+    #[test]
+    fn a_size_is_read_of_the_nearest_element_of_its_id() {
+        // a card's own `label`, with another card's laid out before it in the same frame, on its own and in a row
+        let c = compile(
+            r##"export default (
+  <Composition id="c" width={400} height={400}>
+    <Group id="a">
+      <Row id="row"><Rect id="label" w={30} h={8} fill="#000" /></Row>
+      <Rect id="under-a" w={(t) => size("label").w + 1} h={2} fill="#000" />
+    </Group>
+    <Group id="b">
+      <Rect id="under-b" w={(t) => size("label").w + 1} h={3} fill="#000" />
+      <Rect id="label" w={70} h={8} fill="#000" />
+    </Group>
+    <Group id="d">
+      <Row id="row"><Rect id="label" w={90} h={8} fill="#000" /></Row>
+      <Rect id="under-d" w={(t) => size("label").w + 1} h={4} fill="#000" />
+    </Group>
+  </Composition>
+);"##,
+        );
+        assert_eq!(c.errors(), 0, "{:#?}", c.diagnostics);
+        let items = c.comp.unwrap().frame(0.0).items;
+        let wide = |tall: f64| {
+            items.iter().find_map(|i| match i {
+                Item::Box { w, h, .. } if *h == tall => Some(*w),
+                _ => None,
+            })
+        };
+        assert_eq!(
+            [wide(2.0), wide(3.0), wide(4.0)],
+            [Some(31.0), Some(71.0), Some(91.0)]
+        );
     }
 
     #[test]
@@ -22117,6 +22839,119 @@ export default (
         ));
     }
 
+    /// Words a component gives on to one inside it reach what that one works out from them: a condition, a colour
+    /// picked by it, each item of a list, a word of the list by its place, and through a third component as well. What
+    /// is drawn is what is drawn when they are given it directly.
+    #[test]
+    fn words_given_through_components_are_read_where_they_end() {
+        const PARAMS: &str = r##"export const params = {
+  look: { type: 'string', default: 'plain' },
+  words: { type: 'list', default: ['none'] },
+  n: { type: 'number', default: 1 },
+};
+"##;
+        let leaf = format!(
+            r##"{PARAMS}export default () => (
+  <Group id="leaf">
+    <Rect id="pill" when={{look === 'pill'}} w={{11}} h={{n}} fill={{look === 'pill' ? '#ff0000' : '#00ff00'}} />
+    <Rect id="plain" when={{look === 'plain'}} w={{22}} h={{n}} fill="#fff" />
+    <Rect id="count" w={{words.length * 10}} h={{sum(words, (w, j) => (w === 'two' ? 3 : 5))}} fill="#fff" />
+    {{words.map((word, i) => (
+      <Text id="word" text={{word}} when={{word === 'two' || look === 'pill'}} y={{i * 20}} size={{20}} />
+    ))}}
+  </Group>
+);"##
+        );
+        let through = |tag: &str, from: &str, on: &str| {
+            format!(
+                r##"import {tag} from './{from}.tsx';
+{PARAMS}export default () => (
+  <Group id="{from}-in">
+    {{words.map((w, i) => (
+      <{tag} id="each" look={{look}} words={{words}} n={{n + i}} y={{i * 100}} />
+    ))}}
+    <{tag} id="one" {on} />
+  </Group>
+);"##
+            )
+        };
+        let mid = through("Leaf", "leaf", "look={look} words={words} n={n * 2}");
+        let far = through("Mid", "mid", "look={look} words={words} n={n * 2}");
+        let film = |tag: &str, from: &str, more: &str| {
+            format!(
+                r##"import {tag} from './{from}.tsx';
+export default (<Composition id="f" width={{100}} height={{100}} fps={{30}} duration={{1}}>{more}</Composition>);"##
+            )
+        };
+        let boxes = |main: String| {
+            let out = compile_files("main.tsx", &|p| match p {
+                "main.tsx" => Some(main.clone()),
+                "leaf.tsx" => Some(leaf.clone()),
+                "mid.tsx" => Some(mid.clone()),
+                "far.tsx" => Some(far.clone()),
+                _ => None,
+            });
+            let c = out.comp.unwrap_or_else(|| panic!("{:#?}", out.diagnostics));
+            // what is drawn, each with how far down the groups around it put it
+            let (mut down, mut seen) = (vec![0.0], vec![]);
+            for item in c.frame(0.0).items {
+                match item {
+                    Item::Push { matrix, .. } => down.push(down[down.len() - 1] + matrix[5]),
+                    Item::Pop => {
+                        down.pop();
+                    }
+                    item => seen.push(format!("{} {item:?}", down[down.len() - 1])),
+                }
+            }
+            seen.sort();
+            assert!(seen.len() > 3, "{seen:?}");
+            seen
+        };
+        for (look, words) in [
+            ("pill", "['one', 'two', 'three']"),
+            ("plain", "['two', 'four']"),
+        ] {
+            let leaf_of = |id: &str, n: &str, y: &str| {
+                format!(
+                    r##"<Leaf id="{id}" look="{look}" words={{{words}}} n={{{n}}} y={{{y}}} />"##
+                )
+            };
+            let count = words.matches(',').count() + 1;
+            let mid_of = |at: usize, n: usize, y: usize| -> String {
+                (0..count)
+                    .map(|i| {
+                        leaf_of(
+                            &format!("a{at}-{i}"),
+                            &format!("{}", n + i),
+                            &format!("{}", y + i * 100),
+                        )
+                    })
+                    .chain([leaf_of(
+                        &format!("b{at}"),
+                        &format!("{}", n * 2),
+                        &format!("{y}"),
+                    )])
+                    .collect()
+            };
+            let direct = boxes(film("Leaf", "leaf", &mid_of(0, 5, 0)));
+            let given = format!(r##"look="{look}" words={{{words}}} n={{5}}"##);
+            assert_eq!(
+                boxes(film("Mid", "mid", &format!(r##"<Mid id="m" {given} />"##))),
+                direct,
+                "{look} through one"
+            );
+            let direct: String = (0..count)
+                .map(|i| mid_of(i, 5 + i, i * 100))
+                .chain([mid_of(99, 10, 0)])
+                .collect();
+            assert_eq!(
+                boxes(film("Far", "far", &format!(r##"<Far id="m" {given} />"##))),
+                boxes(film("Leaf", "leaf", &direct)),
+                "{look} through two"
+            );
+        }
+    }
+
     #[test]
     fn a_component_parameter_named_as_a_layer_switch_is_its_parameter() {
         // the library's components that name a parameter `label`: each compiles, and its instance's label is that
@@ -22493,5 +23328,194 @@ export default (
             "    <Marker id=\"m\" at={1} />\n    <Track id=\"main\">",
         );
         assert!(code(&noted).is_empty(), "{:?}", code(&noted));
+    }
+
+    #[test]
+    fn words_are_drawn_in_the_language_compiled_in() {
+        let files = |p: &str| {
+            Some(
+                match p {
+                    "film/moga.json" => "{}",
+                    "film/locales/en.json" => {
+                        r#"{ "你好": "Hello", "再见": "Bye", "好": "", "新": "New", "一": "One", "你": "He" }"#
+                    }
+                    "film/locales/bad.json" => "[1]",
+                    "film/compositions/main.tsx" => {
+                        r##"import Badge from "../components/badge.tsx";
+export default (
+  <Composition id="main" width={100} height={100} fps={10} duration={2}>
+    <Text id="title" text="你好" marks={[{ text: "你", color: "#f00" }]} />
+    <Text id="keyed" text={[{ at: 0, value: "你好" }, { at: 1, value: "再见" }]} />
+    <Text id="kept" text="好" />
+    <Text id="blank" text=" " />
+    <Badge id="own" tag="你好" />
+    <Badge id="given" label="你好" tag="你好" items={["一", "二"]} />
+  </Composition>
+);"##
+                    }
+                    "film/components/badge.tsx" => {
+                        r##"export const params = {
+  label: { type: "string", default: "新", translate: true },
+  items: { type: "list", default: ["一"], translate: true },
+  tag: { type: "string", default: "" },
+};
+export default () => (
+  <Group id="root">
+    <Text id="label" text={label} />
+    <Text id="tag" text={tag} />
+    {items.map((item, i) => (
+      <Text id="item" text={item} />
+    ))}
+  </Group>
+);"##
+                    }
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        };
+        let entry = "film/compositions/main.tsx";
+        let said = |out: &Output, t: f64| -> Vec<String> {
+            let frame = out.comp.as_ref().expect("compiles").frame(t);
+            frame
+                .flat_items()
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Text { text, .. } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let own = compile_files(entry, &files);
+        assert_eq!(own.errors(), 0, "{:?}", own.diagnostics);
+        assert!(own.words.iter().all(|w| !w.missing));
+        let en = compile_in(entry, Some("en"), &files);
+        assert_eq!(en.errors(), 0, "{:?}", en.diagnostics);
+        let (a, b) = (said(&own, 0.0), said(&en, 0.0));
+        assert_eq!(a.len(), b.len());
+        // each place it is written, a parameter that does not say `translate` left as it is
+        let pairs: Vec<_> = a
+            .iter()
+            .map(String::as_str)
+            .zip(b.iter().map(String::as_str))
+            .collect();
+        for want in [
+            ("你好", "Hello"),
+            ("新", "New"),
+            ("一", "One"),
+            ("二", "二"),
+            ("好", "好"),
+        ] {
+            assert!(pairs.contains(&want), "{want:?} in {pairs:?}");
+        }
+        assert_eq!(
+            pairs.iter().filter(|p| **p == ("你好", "你好")).count(),
+            2,
+            "{pairs:?}"
+        );
+        assert!(said(&en, 1.5).contains(&"Bye".to_owned()));
+        assert_eq!(
+            en.comp.as_ref().unwrap().frame(0.0).lang.as_deref(),
+            Some("en")
+        );
+        // what has no translation, or an empty one, is said to be missing
+        let mut missing: Vec<_> = en
+            .words
+            .iter()
+            .filter(|w| w.missing)
+            .map(|w| w.source.as_str())
+            .collect();
+        missing.sort();
+        assert_eq!(missing, ["二", "好"]);
+        assert!(en.words.iter().any(|w| w.source == "新"
+            && w.path == "params/label"
+            && w.file.as_deref().is_some_and(|f| f.ends_with("badge.tsx"))));
+        // a language with no file, or one that is not translations, does not compile
+        for lang in ["fr", "bad"] {
+            let out = compile_in(entry, Some(lang), &files);
+            assert_eq!(out.errors(), 1);
+            assert!(out.comp.is_none());
+        }
+    }
+
+    #[test]
+    fn a_page_is_given_its_words_in_the_language_compiled_in() {
+        let files = |p: &str| {
+            Some(
+                match p {
+                    "moga.json" => "{}",
+                    "locales/en.json" => r#"{ "你好": "Hello", "新": "New" }"#,
+                    "compositions/main.tsx" => {
+                        r#"export default (
+  <Composition id="main" width={100} height={100} fps={10} duration={1}>
+    <Html id="own" src="pages/a.html" w={10} h={10} />
+    <Html id="given" src="pages/a.html" w={10} h={10} param:label="你好" param:code="你好" />
+  </Composition>
+);"#
+                    }
+                    "pages/a.html" => {
+                        r#"<script type="application/moga+json">{"params": {
+  "label": {"type": "string", "default": "新", "translate": true},
+  "code": {"type": "string", "default": "新"}
+}}</script>"#
+                    }
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        };
+        let given = |lang: Option<&str>| {
+            let out = compile_in("compositions/main.tsx", lang, &files);
+            assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+            let words: Vec<_> = out
+                .words
+                .iter()
+                .map(|w| (w.path.clone(), w.source.clone()))
+                .collect();
+            let frame = out.comp.unwrap().frame(0.0);
+            let params: Vec<Vec<(String, String)>> = frame
+                .flat_items()
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Outside { params, .. } => Some(
+                        params
+                            .iter()
+                            .map(|(k, v)| (k.clone(), format!("{v:?}")))
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+                .collect();
+            (words, params)
+        };
+        let has = |params: &[(String, String)], k: &str, v: &str| {
+            params
+                .iter()
+                .any(|(name, said)| name == k && said.contains(v))
+        };
+        let (words, own) = given(None);
+        assert_eq!(words.len(), 2, "{words:?}");
+        assert!(own[0].is_empty(), "the page reads its own default: {own:?}");
+        let (_, en) = given(Some("en"));
+        assert!(has(&en[0], "label", "New"), "{en:?}");
+        assert!(
+            has(&en[1], "label", "Hello") && has(&en[1], "code", "你好"),
+            "{en:?}"
+        );
+    }
+
+    #[test]
+    fn only_words_can_say_translate() {
+        for (decl, ok) in [
+            (r#"{ type: "string", translate: true }"#, true),
+            (r#"{ type: "number", translate: true }"#, false),
+            (r#"{ type: "number", translate: false }"#, true),
+            (r#"{ type: "string", translate: "yes" }"#, false),
+        ] {
+            let out = compile(&format!(
+                "export const params = {{ a: {decl} }};\nexport default () => (<Group id=\"g\" />);"
+            ));
+            assert_eq!(out.errors() == 0, ok, "{decl}: {:?}", out.diagnostics);
+        }
     }
 }

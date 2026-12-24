@@ -236,7 +236,8 @@ preview and choose the page:
    `drawn` and `near`, naming only the elements the Studio can pick (`pickable` in `ops/engine-preview.ts`: each
    scene's elements with their scene) and each by the box around its drawn corners. `solo` is drawn by the engine too
    (`setShown`: only what the elements named drew, inside what places them; the hidden left out; an adjustment left out
-   grades nothing), and what it leaves out is not picked. Not yet: picking a nested composition as a whole, and an
+   grades nothing), and what it leaves out is not picked; `heard` names the elements whose sounds play. A source loaded
+   again keeps all three. Not yet: picking a nested composition as a whole, and an
    element's text in `drawn`.
 4. **Editing live**: `tune` sets a value on the compiled composition without compiling it again (the parameter's
    id), as dragging a slider needs at 60 fps; any other edit loads the source again. Built first, correct but slow:
@@ -382,11 +383,16 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     anything else in the composition keeps them.
   - **Named by what decides the pixels**: every file in the page's folder (by content; hidden files, `node_modules`
     and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
-    clock shim, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
-    A page that reads files outside its own folder is not followed there.
+    clock shim, the version of CEF, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
+    A page that reads a file from outside its own folder is drawn and not kept: that file could change without a new
+    name.
+  - **An edit reaches a page that is open** (#2550). A browser kept open shows the files it was opened from, so when a
+    page's files are others than it was opened with, it is closed and the next frame opens it again. The files are looked at again once a
+    frame is drawn: one drawn while they changed is not kept, as nobody can say which files it shows.
   - **A preview takes an export's frame** of the same size (the same frame, waited for), never the other way round:
     a page may draw less in a preview (`moga.mode`).
-  - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a preview's late frames (only
+  - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a page seen loading from the web, or doing
+    what its clock does not reach ([frame-supply.md](frame-supply.md#pages)); a preview's late frames (only
     the frame asked for, `Got::Fresh`); a run of `--unexact`, which draws each frame twice to compare them.
   - **Where**: `out/baked/pages/<XXH3-128>.rgba.z`, MOG2 (`engine/src/baked.rs`), written off the drawing thread and
     renamed into place. At most 1 GiB (`PAGE_FRAME_BUDGET`, ops/disk-budget.ts), beside the rest of out/baked/;
@@ -417,9 +423,24 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     draws its own pages. Built in runtime/engine-page-bake.ts.
   - **The desktop bakes the same way**, through its page server: the same walk asks `moga-gpu --pages` with
     `"bake": true`, which draws each frame with CEF as an export does and keeps it (`--page-cache`), sending nothing
-    back; playing reads the frames from their files (`outsideKept`) instead of asking CEF. The native wgpu preview
-    (studio/ext/moga-native) draws no pages yet; it takes this up when CEF is wired into it.
+    back; playing reads the frames from their files (`outsideKept`) instead of asking CEF.
     `outside_cef.rs` checks a bake keeps each frame.
+  - **The native preview asks ahead** (studio/ext/moga-native/src/pages.rs). Playing, it asks the page server for
+    each page at the first film frame within 256 of the playhead that has neither its picture nor a kept picture of
+    the whole, one ask at a time, and holds the answers in the memory ledger as the clips' read-ahead, at most an
+    eighth of the budget. Each page goes ahead on its own: one slower than the film stays at the frame due next, and
+    the others go on past it (asked for whole film frames, one slow page kept every other at the playhead). The page
+    server answers once those due next have come, within the budget, and one page is done, so that one goes on to its
+    next. Placements of one page go together, as
+    they share a browser. Under pressure the farthest go first and the next frame's stays. A seek, an edit or another
+    project drops them all. The page shows its last picture until the new one comes. Played from its kept frames a film
+    asks for no page, and the page server ends its browser after 30 s without an ask, so the frame shown is asked for
+    every 15 s of playing all the same: an edit finds the pages open. A page that lacks a picture is asked for again at once, as a page loads and draws only
+    while it is asked. A frame is drawn without a page that is late, and is then not kept. A page that names no
+    version (it reads the network or the clock) is asked for one frame ahead. A page whose folder is still being
+    hashed at the load (a large video beside it) is drawn and not kept; the hash is asked for again until it comes,
+    and frames are kept from then on, each only under the files the page server read. At rest, a frame gone from
+    memory is looked for on disk before its pages are drawn again.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
   - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
     `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly
@@ -455,6 +476,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Every picture carries its frame.** The viewport is 4 CSS px taller than the element, and 16 cells there hold
     frame + 1. A paint is used only when its marker is the frame asked for. An export fails on a page that passes it
     or never reaches it (30 s), and a preview keeps the frame before.
+    A page that reaches past its element gets no scrollbars: they would be in the picture, and the bottom one lies
+    over the cells (#2416). A box inside the page that scrolls keeps its own.
   - **The fixture** (`engine/fixture/outside`, 1280×720) has a rAF particle loop, an inline tween timeline, a CSS
     animation, timers and text from `performance.now` and `Date`. Two exports of 0–2 s at 30 fps are byte-identical,
     60 of 60, and frames reached by skipping ahead (`--step 7`) are those of a full run. The check is
@@ -563,8 +586,16 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - at 60 fps, 87–97% fresh (580/17, 521/76, 581/16), median 8.4 ms, p95 16 ms;
   - no frame went unpresented, and no page errors.
 
-  Software is enough for 1.0. The shared D3D11 texture (opened on wgpu's DX12 device) would save the CPU upload, and
-  is left until a measurement needs it. The fixtures export the same bytes twice there as well, pixel for pixel equal
+  Software is enough for the page itself, not for WebGL in it. On Windows only WebGL uses the GPU (#2527): Chromium
+  draws it there and copies it into the page, which it still paints in software. Measured in the desktop app on
+  BEAR-PC with a 1920×1080 three.js page of 4 s, SwiftShader → RTX 3090, medians of three:
+  - a heavy scene: 2.3 → 19.9 page pictures a second at 60 fps, 10.8 → 0.8 cores, and the export 111 → 12 s;
+  - a light scene: 19.0 → 21.2 page pictures a second, 2.6 → 0.7 cores, and the export 14.1 → 10.2 s;
+  - a page with no WebGL: the same pixels and speed, for 44 MB more memory and 12 MB of video memory.
+
+  Compositing on the GPU too was slower for a page with no WebGL (15.5 against 7.5 ms a frame), took more memory and
+  changed its pixels. The shared D3D11 texture (opened on wgpu's DX12 device) would save the CPU upload, and is left
+  until a measurement needs it. Two exports on one GPU are the same bytes; another GPU may round WebGL differently. The fixtures export the same bytes twice there as well, pixel for pixel equal
   to Chromium 158 with the font pinned. Windows' generic `sans-serif` is Arial in CEF but Segoe UI in Chrome, so a page
   names its font.
   Two fixes came from it, and both platforms take them:
@@ -1139,6 +1170,14 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
        starting winding, the fragment shader works out exact coverage. No MSAA or triangulation, independent of scale,
        and it draws skrifa glyph outlines too. The engine already draws paths and glyphs with exact coverage and no
        MSAA; benchmark against today's Draw before changing anything. Decided by: frame time on path- and text-heavy frames, and PSNR against today's coverage (must not drop).
+       First step done (#2068): a path over at least 32 rows is cut into bands of 16 rows of frame px (`bands` in
+       gpu.rs). Each band is an instance of its own, which reads only the segments that can cross its rows and is drawn
+       only between their leftmost and rightmost x there. Exact: a row's coverage sums only segments that cross it; left
+       of them all it is nothing, and right of them all it is the closed outline's winding, also nothing. A path is cut
+       whenever that lowers pixels run times segments read; no segment count is assumed, as a thin strand of a few dozen
+       segments turned across hundreds of rows gains about tenfold too. Binning across x as well (per-tile segments plus
+       the winding carried in from the left, as Vello and Pathfinder do) would also drop the segments left of a pixel
+       within its span; not needed yet.
     6. **Two kinds of blend modes** (Ruffle; about 1 week and 2 days). Those the fixed pipeline can do stay in the
        current pass; the rest break the batch and read a copy of the backdrop. Offscreen layers sized by content
        bounds plus the filter's reach, not the full screen (blurred layers already composite only their area grown by

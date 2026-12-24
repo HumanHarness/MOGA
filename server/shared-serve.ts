@@ -10,6 +10,7 @@ import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http
 import { atLeast, type ServeInfo } from '../core/serve-info.ts';
 import { log } from '../core/log.ts';
 import { json } from '../ops/stage-server.ts';
+import { BEAT_MS, keepAlive } from './stream.ts';
 
 const PACE = {
   /** how long nobody uses it before it leaves, when no app was the last to go */
@@ -18,8 +19,8 @@ const PACE = {
   look: 1000,
   /** an app's requests end together, in any order: what is still open this long after is somebody else's */
   gone: 500,
-  /** how often an app's stream says something: on macOS the app's fetch gives up on one silent for a minute */
-  beat: 15_000,
+  /** how often an app's stream says something (./stream.ts) */
+  beat: BEAT_MS,
 };
 
 export type Uses = {
@@ -83,9 +84,8 @@ export function sharedServe(o: {
     apps++;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
     res.write('\n');
-    const beat = setInterval(() => res.write('\n'), pace.beat);
+    keepAlive(res, pace.beat);
     res.on('close', () => {
-      clearInterval(beat);
       const until = asked;
       if (!--apps) setTimeout(() => ((appWasLast = asked === until), look()), pace.gone);
     });

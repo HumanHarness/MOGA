@@ -9,8 +9,8 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":7.5}};
 export const params = {
-  name: { type: 'string', default: 'Ada Lovelace', group: 'Text' },
-  role: { type: 'string', default: 'Analyst, Analytical Engine', group: 'Text' },
+  name: { type: 'string', default: 'Ada Lovelace', group: 'Text', translate: true },
+  role: { type: 'string', default: 'Analyst, Analytical Engine', group: 'Text', translate: true },
   side: { type: 'string', default: 'left', group: 'Look' },
   accent: { type: 'color', default: '{md.sys.color.primary}', group: 'Look' },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },

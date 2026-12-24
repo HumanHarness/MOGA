@@ -1,25 +1,31 @@
 ---------------------------- MODULE Busy ----------------------------
 EXTENDS Naturals
 CONSTANT Fault
-\* Room guard, manual live_sync_reconnect, and resource lifetime on refusal.
-VARIABLES owner, state, button, sockets, attempts, presses
-vars == <<owner,state,button,sockets,attempts,presses>>
-Init == /\ owner = TRUE /\ state = "hello" /\ button = FALSE
-        /\ sockets = 1 /\ attempts = 1 /\ presses = 0
-Answer == /\ state = "hello" /\ state' = IF owner THEN "error" ELSE "live"
-          /\ button' = (owner /\ Fault # "english")
-          /\ sockets' = IF owner THEN 0 ELSE 1
-          /\ UNCHANGED <<owner,attempts,presses>>
-Release == /\ owner /\ owner' = FALSE
-           /\ UNCHANGED <<state,button,sockets,attempts,presses>>
-Reconnect == /\ state = "error" /\ attempts < 4
-             /\ \E manual \in BOOLEAN :
-                  /\ IF manual THEN button ELSE Fault = "storm"
-                  /\ presses' = IF manual THEN presses + 1 ELSE presses
-             /\ state' = "hello" /\ sockets' = 1 /\ button' = FALSE
-             /\ attempts' = attempts + 1 /\ UNCHANGED owner
-Spec == Init /\ [][Answer \/ Release \/ Reconnect]_vars
+\* A copy says hello while the room still holds a socket under its id: another process's, or its own dead one, which
+\* the room lets go once it closes or falls silent (Release). own: the room can tell the hello is of the process that
+\* holds it, by its process id, or because it names none (0.3.0: its copy id lives in its process; room-access.ts
+\* sameSender). The copy turned away asks again after a wait (live-rejoin.ts) or when the person presses reconnect.
+VARIABLES held, own, state, button, sockets, waited, early
+vars == <<held,own,state,button,sockets,waited,early>>
+Init == /\ held = TRUE /\ own \in BOOLEAN /\ state = "hello" /\ button = FALSE
+        /\ sockets = 1 /\ waited = FALSE /\ early = FALSE
+Admits == ~held \/ (own /\ Fault # "unnamed")
+Answer == /\ state = "hello" /\ state' = IF Admits THEN "live" ELSE "error"
+          /\ button' = (~Admits /\ Fault # "english")
+          /\ sockets' = IF Admits THEN 1 ELSE 0
+          /\ waited' = FALSE /\ UNCHANGED <<held,own,early>>
+Release == /\ held /\ held' = FALSE
+           /\ UNCHANGED <<own,state,button,sockets,waited,early>>
+Wait == /\ state = "error" /\ ~waited /\ Fault # "manual" /\ waited' = TRUE
+        /\ UNCHANGED <<held,own,state,button,sockets,early>>
+Hello == /\ state' = "hello" /\ sockets' = 1 /\ button' = FALSE /\ waited' = FALSE /\ UNCHANGED <<held,own>>
+Again == /\ state = "error" /\ (waited \/ Fault = "storm") /\ early' = (early \/ ~waited) /\ Hello
+Press == /\ state = "error" /\ button /\ UNCHANGED early /\ Hello
+Spec == /\ Init /\ [][Answer \/ Release \/ Wait \/ Again \/ Press]_vars
+        /\ WF_vars(Answer) /\ WF_vars(Wait) /\ WF_vars(Again)
 Actionable == state = "error" => button /\ sockets = 0
-Manual == attempts = 1 + presses
-Single == state = "live" => ~owner /\ sockets = 1
+Calm == ~early
+Single == state = "live" => (~held \/ own) /\ sockets = 1
+Itself == state = "error" => ~own
+Returns == ~held ~> state = "live"
 =============================================================================

@@ -19,7 +19,7 @@ import { claimOutputs, writerOf } from '../render-outputs.ts';
 import { PRESENTATION_DECK_OPERATIONS } from './presentation-deck.ts';
 import { EXPORT_SOUND } from './export-sound.ts';
 import { pagesFor } from '../memory.ts';
-import { tsxTarget } from '../tsx-target.ts';
+import { drawnLang, tsxTarget } from '../tsx-target.ts';
 import { deliveryFor, viewAnswer } from '../colour-views.ts';
 import { NO_VIEW } from '../../core/project-colour.ts';
 
@@ -52,8 +52,6 @@ export const RENDER_OPERATIONS: Operation[] = [
       if (sound) throw new Error(sound);
       if (i.encode?.colour && i.encode.colour !== 'sdr' && (i.alone || (i.scale ?? 1) !== 1))
         throw new Error(`${i.encode.colour} is drawn by MOGA's engine, which renders the whole frame at scale 1: leave out alone and scale`);
-      if (i.encode?.colour && i.encode.colour !== 'sdr' && i.lang && i.lang !== ctx.project.sourceLang)
-        throw new Error(`${i.encode.colour} is drawn by MOGA's engine, which draws a composition in its own language (${ctx.project.sourceLang}) only so far`);
       // the display and view it is written through, checked against its colour before anything is drawn
       const view = await deliveryFor(ctx.project, i.view, i.encode?.colour);
       if (view && view.colour !== 'sdr' && (i.alone || (i.scale ?? 1) !== 1))
@@ -61,15 +59,14 @@ export const RENDER_OPERATIONS: Operation[] = [
       const ext = videoExt(codec);
       if (i.out && path.extname(i.out).toLowerCase() !== '.' + ext) throw new Error(`a ${codec} video is a .${ext} file: name out <name>.${ext}`);
       const encode = i.encode || i.transparent || view ? { ...i.encode, codec, ...(view ? { colour: view.colour } : {}) } : undefined;
-      // a TSX composition is drawn by the engine (ops/engine-draw.ts) as its file is now: no pin, one language, all of it
+      // a TSX composition is drawn by the engine (ops/engine-draw.ts) as its file is now: no pin, all of it
       const tsx = !!tsxTarget(ctx.project.dir, { composition: i.composition });
       if (!tsx && i.encode?.colour && i.encode.colour !== 'sdr')
         throw new Error(
           `${i.encode.colour} is drawn by MOGA's engine, which draws TSX: this composition is still JSON, convert the project first (convert_project)`,
         );
       if (!tsx && view) throw new Error(NO_VIEW);
-      if (tsx && (i.alone || i.transparent || i.lang))
-        throw new Error('a TSX composition renders whole, opaque and as written: leave out alone, transparent and lang');
+      if (tsx && (i.alone || i.transparent)) throw new Error('a TSX composition renders whole and opaque: leave out alone and transparent');
       // a composition with no ground keeps its transparency in a video that can hold it; an MP4 shows black there, and
       // so does a film in a colour only the engine writes (its ProRes is 422 HQ, without alpha)
       const wide = !!i.encode?.colour && i.encode.colour !== 'sdr';
@@ -96,12 +93,13 @@ export const RENDER_OPERATIONS: Operation[] = [
               ? i.composition
               : ctx.project.pin(i.composition, lang);
         if (!tsx) pins.push(composition);
-        // a pin is already in its language
-        const one = { ...i, composition, lang: undefined };
+        // a pin is already in its language; a TSX composition is compiled in it
+        const drawn = tsx ? drawnLang(ctx.project, lang) : undefined;
+        const one = { ...i, composition, lang: drawn };
         const rg = range(ctx, one);
         const part = i.alone ? `-${i.element}` : i.element || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
-        const pinLang = Project.pinLang(composition);
-        const suffix = pinLang ? '-' + pinLang : '';
+        const named = tsx ? lang : Project.pinLang(composition);
+        const suffix = named ? '-' + named : '';
         const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${name}${suffix}${part}${i.theme ? '-' + i.theme : ''}.${ext}`));
         return {
           rg,

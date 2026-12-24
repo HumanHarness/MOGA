@@ -722,14 +722,19 @@ In a room, a change sent before it is named reaches the other copies as made out
 - **Started**: `moga serve --background` finds the serve or starts one in a session of its own (on Windows with a hidden
   console of its own), waits until it answers, prints the address and ends. The app runs that through `moga-native`
   (`Outside`), because on Windows all that NSH's `process.spawn` starts is in a job that ends with the app.
-  The serve gets no output of its starter's to hold, or whoever reads the app's would wait for the serve to end; it
-  writes `<home>/serve/serve.log` itself once it has the lock, so those that lost it leave the log alone.
+  It is started with half of V8's default young generation, which it would otherwise keep nearly empty after each burst
+  of work (`SERVE_NODE`, #2526). The serve gets no output of its starter's to hold, or whoever reads the app's would
+  wait for the serve to end; it writes `<home>/serve/serve.log` itself once it has the lock, so those that lost it leave
+  the log alone.
 - **A `moga serve` typed in a terminal** is the home's serve if there is none, runs in that terminal and stays until it is
   stopped: a person is using it. With one running, it opens its project there, prints the address, and ends.
 - **The app** says it is there by a stream it holds open (`GET /api/serve/app`), not by a message when it quits: the
-  stream also ends when the app is killed. The serve says something on it every 15 seconds, because on
-  macOS the app's `fetch` gives up on an answer that has been silent for a minute (NSURLSession's default). When the serve goes first, the app finds or starts the next one. An address
-  set by hand in Settings is used as it is while it answers.
+  stream also ends when the app is killed. The serve says something on it, and on
+  the live updates (`/api/events`), every 15 seconds (`server/stream.ts`), because on macOS the app's `fetch` gives up on
+  an answer that has been silent for a minute (NSURLSession's default). When the serve goes first, the app finds or
+  starts the next one. An app that could start none (a build from source carries none, or its own failed) looks every
+  two seconds for one started beside it, on any port. An address set by hand in Settings is used as it is while it
+  answers.
 - **Leaving** (`server/shared-serve.ts`): what is unsent counts only while the room can still take it, not when the room
   refused it, is only read, or was given up after ten minutes offline ([sync.md](./sync.md#reconnect)); it is found
   again at the next start.

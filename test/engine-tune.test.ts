@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { tsxPreview } from '../ops/engine-preview.ts';
+import { previewTimeline, tsxPreview } from '../ops/engine-preview.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { tunedSource, type Editable } from '../runtime/engine-tune.ts';
 
@@ -43,6 +43,23 @@ test('in a TSX composition as written, any number or quoted string the engine re
   assert.equal(tunedSource(src, ed, { r: { w: 20, fill: '#123456' } }, true), '<Rect id="r" w={20} fill="#123456" x={(t) => t * 2} />');
   assert.equal(tunedSource(src, ed, { r: { fill: 3 } }, true), null); // a number over a string
   assert.equal(tunedSource(src, ed, { r: { x: 1 } }, true), null); // an expression
+});
+
+test('a TSX composition is served with what is locked in it: a layer, and all a locked group or track holds', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tsx-locked-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  const locked = (inner: string) => {
+    fs.writeFileSync(
+      path.join(dir, 'compositions/a.tsx'),
+      `export default (\n<Composition id="a" width={640} height={360} fps={30} duration={2}>${inner}</Composition>\n);\n`,
+    );
+    return tsxPreview(dir, 'compositions/a.tsx', parseTsx).locked?.sort();
+  };
+  const rect = (id: string, more = '') => `<Rect id="${id}" ${more} x={0} y={0} w={10} h={10} fill="#ffffff" />`;
+  assert.deepEqual(locked(rect('free') + rect('held', 'locked={true}')), ['held']);
+  assert.deepEqual(locked(`<Group id="g" locked={true}>${rect('in')}</Group>${rect('free')}`), ['g', 'in']);
+  assert.deepEqual(locked(`<Track id="t1">${rect('free')}</Track><Track id="t2" locked={true}>${rect('clip')}</Track>`), ['clip', 't2']);
+  assert.equal(locked(rect('free', 'locked={false}')), undefined);
 });
 
 test('a TSX composition is served as written, with what is tuned set in its tree, and nothing outside the project', () => {
@@ -127,6 +144,26 @@ test('legacy previews derive from the original document and leave its source tim
   assert.equal(tokens.brand.red.$value, '#123456');
   assert.equal(doc.elements[0]!.props!.in, 1);
   assert.equal(doc.elements[1]!.start, 2);
+});
+
+test('a held move drawn over a document that has an earlier move of it already moves it only the rest of the way (#2457)', () => {
+  // held 80 frames from where it started at 30; the stage then loads the first move, which put it at 60
+  const at = (start: number) => ({ meta: { fps: 30, duration: 10 }, elements: [{ id: 'a', start: start + 'f', end: start + 30 + 'f' }] });
+  const held = { $timeline: { edit: 'move', elements: ['a'], by: 80, from: 30 } };
+  assert.equal(previewDocument(at(30), {}, held).doc.elements![0]!.start, '110f');
+  assert.equal(previewDocument(at(60), {}, held).doc.elements![0]!.start, '110f');
+  const tree = (start: number) =>
+    parseTsx(`export default (
+  <Composition id="film" timeline="tracks" width={640} height={360} fps={30} duration={10}>
+    <Track id="v1">
+      <Rect id="a" w={10} h={10} start={${start / 30}} duration={1} />
+    </Track>
+  </Composition>
+);
+`);
+  const startOf = (t: ReturnType<typeof parseTsx>) => t.root[0]!.children[0]!.children[0]!.attrs.start;
+  assert.equal(startOf(previewTimeline(tree(30), held.$timeline)), startOf(previewTimeline(tree(60), held.$timeline)));
+  assert.equal(startOf(previewTimeline(tree(60), held.$timeline)), startOf(previewTimeline(tree(30), { ...held.$timeline, from: undefined })));
 });
 
 test('WebGPU edits only the named keys locally and sends copies and crossings to the tree editor', () => {

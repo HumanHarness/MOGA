@@ -1,10 +1,9 @@
 // Model-checks formal/node-lint/NodeLint.tla (a layer's graph of nodes under the Studio's writes: engine/format/src/format.rs
 // lint, docs/decisions/nodes.md sections 6 to 8) with TLC, once per config, and compares each result with what the
 // config is expected to give (EXPECT below); formal/tlc.mjs runs it.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // three nodes added, deleted, wired, unwired and taken in and out of Draw's list in any order: every reference names

@@ -7,6 +7,7 @@ import { ENGINE, MODEL, PROVIDER, type ContextUsage, type Message } from './chat
 import { noteOnField } from './note-rpc.ts';
 import { renderFields } from './render-rpc.ts';
 import { timeFields } from './timeline-rpc.ts';
+import type { PromptParts } from './types.ts';
 
 /** The orchestrator an assignment operation names; none: the one of an agent outside MOGA (over MCP), which hands out
  * work itself and waits for the reports with wait_assignments. */
@@ -189,7 +190,9 @@ export type ChatTurnResults = {
   withdraw_message: { withdrawn: string };
   answer_agent: { answered: string; allow: boolean; answers?: Record<string, string> };
   chat_context: ContextUsage;
-  prompt_preview: { quotes: string[]; refs: string[] };
+  /** parts: each quoted moment's words cut into what they are about (null for a quote that is one thing); also: what every
+   * message carries by itself (the composition as it is now, or the project when it is on none). */
+  prompt_preview: { quotes: string[]; refs: string[]; parts: (PromptParts | null)[]; also: string };
   resolve_assignment: AssignmentState;
   mark_read: { marked: number; unread: boolean };
   presence_set: Participant[];

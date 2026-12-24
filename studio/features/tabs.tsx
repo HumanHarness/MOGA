@@ -24,6 +24,7 @@ import { TabPeek } from './tab-card';
 import { startPublishItems } from './publish';
 import { tabItem } from './publish-pick';
 import { flipTabs, iconsOnly, otherSide, tabsPlace } from './tab-layout';
+import { tabShows } from './tab-views';
 import { boxOf, columnArea, columnRef, columnRefs, gridSlot, inside, pin, pinKey, pinnable, pinned, pins, unpin, type Box } from './pins';
 import { bind, here, scoped } from '../scope';
 import { othersOn, RowFaces } from './presence-rows';
@@ -193,7 +194,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
     const w = view();
     content();
     if (!t) return;
-    const key = `${t.kind}:${t.name}`;
+    const key = pinKey(t);
     if (key !== front) {
       front = key;
       follow = true;
@@ -333,7 +334,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
             if (hidden(t)) return null;
             const drag = tabDrag(i);
             // the guide (and a test's picture of a held drag) drags a tab by the same handlers as a hand
-            const mine = spot(`tab-${t.kind}-${t.name}`, undefined, { drag });
+            const mine = spot(`tab-${t.kind}-${tabShows(t)}`, undefined, { drag });
             const p = props.peek?.(t);
             const remember = columnRef(columnRefs().tabs, pinKey(t));
             return (
@@ -341,7 +342,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                 // a tab takes the column's width: a long name ends in … and
                 // shows whole on hover
                 class={`h-9 w-full flex-row items-center rounded-(--radius-full) ${named() ? 'pr-(--space-2)' : 'justify-center'} ${dragged() === i ? 'bg-secondary-container' : i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
-                testID={`tab-${t.kind}-${t.name}`}
+                testID={`tab-${t.kind}-${tabShows(t)}`}
                 ref={(r: ViewRef) => {
                   remember(r);
                   mine?.(r);
@@ -363,13 +364,13 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                         selected={i === active()}
                         class={`h-9 min-w-0 flex-row items-center gap-(--space-2) ${named() ? 'flex-1 pl-(--space-4) pr-(--space-2)' : 'shrink px-(--space-3)'}`}
                         accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
-                        testID={`tab-handle-${t.kind}-${t.name}`}
+                        testID={`tab-handle-${t.kind}-${tabShows(t)}`}
                       >
                         <Icon name={tabIcon(t)} size={16} tone={tabTone(t, i === active())} />
                         <If when={named()}>
                           <Text
                             class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
-                            testID={`tab-name-${t.kind}-${t.name}`}
+                            testID={`tab-name-${t.kind}-${tabShows(t)}`}
                           >
                             {title(t)}
                           </Text>
@@ -389,7 +390,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                     label={tr('layout.close_panel', { name: title(t) })}
                     size="sm"
                     onPress={() => closeTab(i)}
-                    testID={`close-${t.kind}-${t.name}`}
+                    testID={`close-${t.kind}-${tabShows(t)}`}
                   />
                 </If>
               </View>

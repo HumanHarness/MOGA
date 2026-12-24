@@ -19,7 +19,7 @@ import { COMP_H, COMP_ROW, COMP_W, compExtras, compGraph, compLayers, wireLabel,
 import { compAboutLines, compBoxAt, CompSection, compSectionPicked } from './graph-comp-extras';
 import { noteLink, NoteView, notePicked } from './graph-note';
 import { controls, drag, graphSaid, Surface, type ViewCtl, type XY } from './graph-surface';
-import { reveal } from './tsx-nodes';
+import { reveal } from './tsx-opened';
 import { layerRef } from '../../core/tsx-values.ts';
 import type { AttrEdit } from './tsx-phase';
 import { editTsx, tsxOpen } from './tsx-open';

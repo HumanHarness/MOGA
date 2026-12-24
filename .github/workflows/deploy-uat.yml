@@ -47,7 +47,9 @@ env:
   MOGA_UAT_WEB_URL: https://uat-app.trymoga.app
 
 jobs:
-  plan:
+  # Pins the commit and builds the site, without deployment credentials: it runs third-party actions and builds NSH, so
+  # it shares no runner with the job that holds the Cloudflare token.
+  build-web:
     if: >-
       (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/wgpu')) ||
       (github.event_name == 'workflow_run' &&
@@ -56,7 +58,7 @@ jobs:
        github.event.workflow_run.head_branch == 'feature/wgpu' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 50 # the first run of an NSH revision builds its CLI and web runtime (scripts/setup-nsh.ts)
     outputs:
       target_sha: ${{ steps.resolve.outputs.target_sha }}
       trigger: ${{ steps.resolve.outputs.trigger }}
@@ -100,21 +102,15 @@ jobs:
           echo "trigger=$EVENT_NAME" >> "$GITHUB_OUTPUT"
           echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
           echo "allow_rollback=$ALLOW_ROLLBACK" >> "$GITHUB_OUTPUT"
-
-  build-web:
-    needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 50 # the first run of an NSH revision builds its CLI and web runtime (scripts/setup-nsh.ts)
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ needs.plan.outputs.target_sha }}
-          persist-credentials: false
+      - name: Check out pinned target SHA
+        env:
+          TARGET_SHA: ${{ steps.resolve.outputs.target_sha }}
+        run: git checkout --detach "$TARGET_SHA"
       - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3 # v6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
-          cache: pnpm
+          package-manager-cache: false
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
@@ -149,10 +145,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    needs: [plan, build-web]
-    if: >-
-      always() && needs.plan.result == 'success' &&
-      needs.build-web.result == 'success'
+    needs: build-web
     runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency:
@@ -162,10 +155,10 @@ jobs:
       name: uat
       url: https://uat-app.trymoga.app
     env:
-      TARGET_SHA: ${{ needs.plan.outputs.target_sha }}
-      TRIGGER: ${{ needs.plan.outputs.trigger }}
-      DRY_RUN: ${{ needs.plan.outputs.dry_run }}
-      ALLOW_ROLLBACK: ${{ needs.plan.outputs.allow_rollback }}
+      TARGET_SHA: ${{ needs.build-web.outputs.target_sha }}
+      TRIGGER: ${{ needs.build-web.outputs.trigger }}
+      DRY_RUN: ${{ needs.build-web.outputs.dry_run }}
+      ALLOW_ROLLBACK: ${{ needs.build-web.outputs.allow_rollback }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -184,7 +177,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
-          cache: pnpm
+          package-manager-cache: false
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
 

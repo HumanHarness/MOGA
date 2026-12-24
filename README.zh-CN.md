@@ -31,7 +31,7 @@
 
 每条宣传视频都从零开始。同样的话要说一遍又一遍（「卡片弹得太厉害」「这里落得太早」），AI 这条改好了，下一条又犯同样的错。
 
-MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数，每个能力都是 Agent 能调用的操作。你说一句哪里不好，MOGA 就把它存成测试用例、提炼成 lint 规则，之后的每条视频都要过这条规则。**代码有 lint，现在品味也有了。**
+MOGA 把视频当代码：一条视频是一份文本文档，渲染是纯函数，每个能力都是 Agent 能调用的操作。你说一句哪里不好，MOGA 就把它存成测试用例、提炼成 lint 规则，之后的每条视频都要过这条规则。**代码有 lint，现在品味也有了。**
 
 ## 下载
 
@@ -114,12 +114,67 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 
 ## 为什么靠得住
 
-- **视频是文档。** 合成和素材都是 JSON 文件；颜色、圆角、弹簧都是设计 token（M3 Expressive），视频不会偏离设计系统。
+- **视频是文档。** 合成是 TSX 文件，可复用的素材是 JSON；颜色、圆角、弹簧都是设计 token（M3 Expressive），视频不会偏离设计系统。
 - **逐帧精确、无头运行。** 笔记本上和 CI 里渲染出来的每一帧都一样，不需要显示器和 GPU。
 - **给动效的 lint。** 数据级和渲染级规则逐帧检查，浅色深色都查：太快、没站稳、字太小、出安全区、对比度不足、布局重叠、指针没点中按钮。
 - **品味是量出来的。** 好和不好的标记都是回归用例：标过「不好」的东西原样回来，就是错误而不是见仁见智。仿一条参考片？`compare` 会告诉你每个元素比参考片早到还是晚到、落得稳不稳。
 - **一个注册表，三个入口。** 每个操作在 `ops/registry.ts` 里带 JSON Schema，CLI、MCP server 和 Studio 的 HTTP API 都由它生成，人能做的 Agent 都能做。
 - **多语言。** 一份合成出多种语言，每种语言对照自己的 golden 帧检查。
+
+## 横向对比
+
+按用途分成四类，和常用的软件一项一项比。按各家的文档、更新日志和公告整理，核对日期 2026-12-24。
+
+✓ 支持 · ◐ 部分支持或有条件 · – 不支持，或公开资料里没找到
+
+### 重度剪辑
+
+|                              | Premiere 27.0                                                                                                                                    | 达芬奇 21.2                                                                                                                                                                      | MOGA                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 多轨剪辑、调色、混音一应俱全 | ✓                                                                                                                                                | ✓                                                                                                                                                                                | – 专注动效视频                               |
+| 打开浏览器就能用，不用安装   | –                                                                                                                                                | –                                                                                                                                                                                | ✓ [app.trymoga.app](https://app.trymoga.app) |
+| 在 Claude、ChatGPT 里直接用  | – [计划 2027 年](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools)                                                      | ◐ [Studio 版](https://www.cined.com/davinci-resolve-21-1-released-ai-assistant-integration-via-mcp-individual-hdr-trims-and-python-scripting-moves-to-studio/)，接本机的 AI 助手 | ✓ 加一个连接器                               |
+| Agent 能改工程里的每一样     | ◐ [自带的助手](https://www.bottlerocketcontent.com/adobe-creative-agent-ai-assistant-premiere-after-effects-frame-io/)（测试版）能改素材和时间线 | ◐ 仅 Studio 版                                                                                                                                                                   | ✓ 每个操作都能调用                           |
+| Agent 能看到自己做出的画面   | –                                                                                                                                                | ✓ [21.2 起](https://www.newsshooter.com/2026/11/04/blackmagic-design-davinci-resolve-21-2/)，Studio 版                                                                           | ✓ 任意一帧，或一次看多帧                     |
+| 用节点图做特效               | –                                                                                                                                                | ✓ Fusion                                                                                                                                                                         | ✓ Agent 也能写                               |
+| 工程是可 diff 的文本         | ◐ [压缩过的 XML](https://community.adobe.com/questions-729/premiere-pro-cc-project-file-prproj-no-longer-xml-1354826)，要先解压                  | –                                                                                                                                                                                | ✓ TSX 文件                                   |
+
+### 重度特效
+
+|                             | After Effects 27.0                                                                                                                                           | Caddis 1.1.3                                                                                                                          | MOGA                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 打开浏览器就能用，不用安装  | –                                                                                                                                                            | –                                                                                                                                     | ✓ [app.trymoga.app](https://app.trymoga.app) |
+| 在 Claude、ChatGPT 里直接用 | – [计划 2027 年](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools)                                                                  | ◐ [MCP](https://docs.caddis.app/editor/agent-access)，接本机的 Agent                                                                  | ✓ 加一个连接器                               |
+| Agent 能改工程里的每一样    | ◐ 要写脚本                                                                                                                                                   | ◐ [大部分](https://docs.caddis.app/editor/agent-access)，跟踪数据和单个路径点还不能改                                                 | ✓ 每个操作都能调用                           |
+| Agent 能看到自己做出的画面  | ◐ [自带的助手](https://www.cined.com/adobe-after-effects-ai-assistant-enters-public-beta-whole-project-scope-expression-rigs-and-project-cleanup/)每次看单帧 | ✓ 任意一帧                                                                                                                            | ✓ 任意一帧，或一次看多帧                     |
+| 用节点图做特效              | – 一层层叠图层                                                                                                                                               | ✓ [每个图层一张图](https://www.cgchannel.com/2026/08/new-motion-graphics-tool-caddis-puts-a-node-graph-in-every-layer/)，180 多个节点 | ✓ Agent 也能写                               |
+| 预览实时渲染                | ◐ 缓存后才流畅                                                                                                                                               | ✓ GPU 绘制                                                                                                                            | ✓ GPU 绘制                                   |
+| 工程是可 diff 的文本        | ◐ 可存 [XML 副本](https://helpx.adobe.com/after-effects/desktop/work-with-projects/after-effects-projects/projects.html)，默认是二进制                       | –                                                                                                                                     | ✓ TSX 文件                                   |
+
+### 轻中度剪辑
+
+|                                  | 剪映 / CapCut                                                                                                                       | ChatCut                                                                            | WeftCut 0.9.3                                                                                | MOGA                                         |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 打开浏览器就能用，不用安装       | ◐ 仅海外 CapCut                                                                                                                     | ✓                                                                                  | – 开源桌面软件                                                                               | ✓ [app.trymoga.app](https://app.trymoga.app) |
+| 在 Claude、ChatGPT 里直接用      | ◐ [剪映的 MCP server](https://jianying.com/jianying-pc-mcp.md)、[CapCut 的 Codex 插件](https://www.capcut.com/tools/capcut-x-codex) | ◐ [MCP](https://chatcut.io/docs/external-agents-and-mcp)，接 Claude Code、Codex 等 | ◐ [MCP](https://github.com/WeftCut/WeftCut/blob/main/docs/mcp.md)，接本机的 Claude、Codex 等 | ✓ 加一个连接器                               |
+| Agent 能改工程里的每一样         | ◐ 把任务交给它自己的助手做                                                                                                          | ◐ 时间线、字幕和动效                                                               | ✓ 每个剪辑操作                                                                               | ✓ 每个操作都能调用                           |
+| Agent 能看到自己做出的画面       | –                                                                                                                                   | ◐ [自带的 Agent](https://chatcut.io/blog/best-video-editing-mcp-servers) 能看      | ✓ [任意时刻](https://github.com/WeftCut/WeftCut/blob/main/docs/mcp.md)                       | ✓ 任意一帧，或一次看多帧                     |
+| 外观、动作、文字内容都能打关键帧 | ◐ 部分属性                                                                                                                          | ◐ [仅桌面版](https://chatcut.io/apps/keyframe-animation-video)，文字内容不行       | ◐ [文字内容不行](https://github.com/WeftCut/WeftCut/blob/main/docs/data-model.md)            | ✓                                            |
+| 工程是可 diff 的文本             | ◐ JSON 草稿，[剪映已加密](https://voyager.so/blog/capcut-mcp)                                                                       | –                                                                                  | ✓ [JSON](https://github.com/WeftCut/WeftCut/blob/main/docs/data-model.md)                    | ✓ TSX 文件                                   |
+
+### 轻度和自动化剪辑
+
+|                                  | OpusClip                                                                   | Descript                                                                                                             | MOGA                                         |
+| -------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 擅长                             | 长视频切短片                                                               | 改文字稿剪口播                                                                                                       | 动效视频                                     |
+| 打开浏览器就能用，不用安装       | ✓                                                                          | ✓                                                                                                                    | ✓ [app.trymoga.app](https://app.trymoga.app) |
+| 在 Claude、ChatGPT 里直接用      | ✓ [MCP](https://www.opus.pro/mcp)                                          | ✓ [MCP](https://help.descript.com/api-and-mcp/mcp)                                                                   | ✓ 加一个连接器                               |
+| Agent 能改工程里的每一样         | ◐ 切片、字幕、画幅和发布                                                   | ◐ 交给它自己的助手 Underlord                                                                                         | ✓ 每个操作都能调用                           |
+| Agent 能看到自己做出的画面       | – [官方写明看不到](https://www.opus.pro/blog/opusclip-mcp-tools-reference) | –                                                                                                                    | ✓ 任意一帧，或一次看多帧                     |
+| 外观、动作、文字内容都能打关键帧 | –                                                                          | ◐ [位置、大小、旋转、裁剪、不透明度](https://help.descript.com/effects-animations-transitions/animate-visual-layers) | ✓                                            |
+| 工程是可 diff 的文本             | ◐ 单个片段的剪辑是 JSON                                                    | –                                                                                                                    | ✓ TSX 文件                                   |
+
+发现哪格写错或过时了，欢迎[开 issue](https://github.com/HumanHarness/MOGA/issues/new)。
 
 ## Studio
 
@@ -426,7 +481,7 @@ moga ci                            # 每个 composition：lint + golden 帧比�
 claude mcp add moga -s user -- npx -y moga-studio@latest mcp
 ```
 
-Codex 或其他 MCP 客户端，命令同样是 `npx -y moga-studio@latest mcp`（`@latest` 让 npx 每次启动时取最新版的 MOGA，而不是一直用第一次缓存的那份）。渲染需要 Playwright 的 Chromium（运行一次 `npx -y playwright@1.66.0 install chromium`）和 `PATH` 里的 ffmpeg；`npx -y moga-studio doctor` 会检查这两样，并给出缺的那个的安装命令（`--fix` 会自动下载 Chromium）。详见 [npm 包页面](https://www.npmjs.com/package/moga-studio)。
+Codex 或其他 MCP 客户端，命令同样是 `npx -y moga-studio@latest mcp`（`@latest` 让 npx 每次启动时取最新版的 MOGA，而不是一直用第一次缓存的那份）。渲染需要 MOGA 的引擎 `moga-gpu`（桌面版自带；从源码用 `cargo build --release --manifest-path engine/Cargo.toml` 编译，再用 `MOGA_GPU` 指给它），以及 `PATH` 里的 ffmpeg；`npx -y moga-studio doctor` 会检查 ffmpeg，缺了会给出安装命令。详见 [npm 包页面](https://www.npmjs.com/package/moga-studio)。
 
 服务器默认只列出 agent 几乎每一步都要用的工具（`search`、`lookup`、`look`、`lint`、`describe`、`inbox`、`trail`、`get_composition`、`timeline`、`element_params`、`put_composition`），合成本身是 TSX 文件，agent 用自己的文件工具改它；另加两个：`load_tools` 按类别列出其余工具的名字，`run` 按名字调用其中任意一个。这样 agent 上下文里的工具定义只占几千 token，而不是几万。如需把每个操作都列成单独的工具，设置 `MOGA_MCP_TOOLS=all`。
 
@@ -451,7 +506,7 @@ MOGA 已收录在 Glama，可以在那里浏览它的工具、查看质量评分
 moga.json                 { name, tokens }
 TASTE.md                  项目的风格、动效预设和学到的规则
 assets/<name>.json        可复用元素：type、props、动效、preview
-compositions/<name>.json  时间线：scenes → layers（"use": "<asset>"）→ 动效；notes
+compositions/<name>.tsx   TSX 格式的合成：元素、时间和关键帧（JSON 工程在 MOGA 打开时自动转换）
 library/                  标记过的例子：好的拿来复用，不好的当回归用例
 golden/                   CI 的基准帧
 ```

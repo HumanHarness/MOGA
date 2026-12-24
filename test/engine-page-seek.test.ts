@@ -32,7 +32,11 @@ test('a late page catches up with the last paused seek only', async (t) => {
   const files: number[] = [];
   const shown = new Set<number>();
   const name = (n: number) => n.toString(16).padStart(32, '0');
+  // a project served beside others: all of its files, pages and caches are under its own address
+  const root = 'http://localhost/p/p0123456789/';
+  const asked: string[] = [];
   stub(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    asked.push(url);
     if (url.includes('/api/page-folder?')) return Response.json({ hash: name(42) });
     if (url.endsWith('/api/pages')) {
       const { pages } = JSON.parse(String(init?.body));
@@ -73,7 +77,7 @@ test('a late page catches up with the last paused seek only', async (t) => {
       return { json: '{}' };
     },
   };
-  const paused = await serveEngine(undefined, () => {}, { pages: 'server' });
+  const paused = await serveEngine(undefined, () => {}, { pages: 'server', root });
   for (const frame of [1, 2, 3, 4]) {
     await paused.ask({ op: 'draw', at: { frame, rate } });
     await turn();
@@ -86,6 +90,10 @@ test('a late page catches up with the last paused seek only', async (t) => {
     }
   }
   assert.deepEqual(files, [1, 3, 4]);
+  assert.deepEqual(
+    asked.filter((url) => !url.startsWith(root)),
+    [],
+  );
   assert.deepEqual(served, [2, 3], 'only missing and damaged frames wake the server');
   async function scenario(seeks: number[], playback?: 'playing' | 'paused') {
     const asked: number[] = [],

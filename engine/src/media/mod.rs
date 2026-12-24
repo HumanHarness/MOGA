@@ -684,15 +684,21 @@ pub fn still_frames(timing: &Timing, rate: Rate) -> Vec<usize> {
 /// (yuv::Planes::reading). 16 bits for a clip deeper than 8, whose samples swscale shifts into the top bits; an 8-bit
 /// clip stays 8-bit (NV12, NV16 or NV24), because swscale widens 8-bit 4:2:0 to 16 bits by repeating its bits
 /// (v·257, 4:2:2 and 4:4:4 by a shift), which read in 8-bit steps of 256 put chroma half a code off its centre: a
-/// tint on every neutral grey, grown by the Log curve.
+/// tint on every neutral grey, grown by the Log curve. `space` is FFmpeg's name for the file's matrix; untagged it is
+/// BT.709, which cameras record their gamuts with, not the BT.601 FFmpeg takes for other untagged video.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn log_planes(
     pix: &str,
     even: bool,
-    matrix: YuvMatrix,
+    space: Option<&str>,
     full_range: bool,
 ) -> crate::yuv::Packed {
     use crate::yuv::{Chroma, Packed, Planes, Sampling};
+    let matrix = match space {
+        Some("bt2020nc" | "bt2020c") => YuvMatrix::Bt2020,
+        Some("smpte170m" | "bt470bg") => YuvMatrix::Bt601,
+        _ => YuvMatrix::Bt709,
+    };
     let sampling = if pix.contains("444") {
         Sampling::S444
     } else if pix.contains("422") && even {
@@ -1229,6 +1235,13 @@ impl Media {
     pub fn has_colour_config(&mut self) -> bool {
         self.read_project_colours(false);
         self.inputs.has_config()
+    }
+
+    /// The colour configuration the engine reads through now, and the working space its conversions end in (natively
+    /// read again from moga.json when that changed).
+    pub fn colour_config(&mut self) -> Option<(&Arc<moga_format::ocio::Config>, &str)> {
+        self.read_project_colours(true);
+        self.inputs.config()
     }
 
     /// What a layer said to be recorded in `id` (its `logPreset`) is drawn from, resolved as a file's own is.

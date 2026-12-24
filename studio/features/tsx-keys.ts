@@ -167,6 +167,14 @@ export function tsxParams(
   };
 }
 
+/** The values of the elements in `ids` alone, and only their keyframes. */
+export function paramsWithin(p: Params, ids: ReadonlySet<string>): Params {
+  // an element inside another composition is named by its path of ids
+  const inside = (at: NodeAt) => ('layer' in at ? at.layer : at.element).split('/').some((id) => ids.has(id));
+  const params = p.params.filter((x) => !x.node || inside(x.node));
+  return { ...p, params, keys: keysOf(Object.fromEntries(params.map((x) => [x.name, x.stops ?? []])), p.fps) };
+}
+
 /** The values of a sound's effects (docs/decisions/media.md#sound-effects), for each <Audio> and <Video> among `els`:
  * every value each turns, those not written at their defaults (with includeResting), with the range, unit, choices
  * and whether it keys from the effect's table (list_sound_effects). Each is named by its clip's id and its own,

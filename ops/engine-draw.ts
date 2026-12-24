@@ -22,16 +22,15 @@ import { holdFfmpegSoon, type FfmpegJob } from './ffmpeg.ts';
 import { hasSound, mixFilm, muxFilmSound } from './sound-mix.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
-import { componentPixels } from './engine-page.ts';
+import { srcFile } from './media-ids.ts';
 import { sessionStills } from './engine-session.ts';
-import type { Progress } from './render-jobs.ts';
-import { tsxTarget } from './tsx-target.ts';
+import { drawnLang, tsxTarget } from './tsx-target.ts';
 
 /** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF,
  * keeping their frames in `project`'s out/baked/pages/. */
-const gpu = async (args: string[], pages = false, project?: string, signal?: AbortSignal): Promise<Ran> => {
+const gpu = async (args: string[], pages = false, project?: string, signal?: AbortSignal, onFrame?: (done: number) => void): Promise<Ran> => {
   const run = engineCommand(pages, project);
-  const r = await runEngine(run.bin, [...args, ...run.outside, ...(project ? engineMemoryArgs() : [])], run.env, signal);
+  const r = await runEngine(run.bin, [...args, ...run.outside, ...(project ? engineMemoryArgs() : [])], run.env, signal, onFrame);
   if (r.code && project && /unknown (argument|option).*--memory-budget/i.test(r.err)) throw new Error(ENGINE_MEMORY_UPGRADE);
   return r;
 };
@@ -39,9 +38,12 @@ const lastLine = (r: Ran) => (r.err || r.out).trim().split('\n').at(-1) ?? `exit
 
 type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[]; master: SoundMaster };
 
+/** The language a source's words are drawn in (moga-gpu `--lang`), or nothing for the one it is written in. */
+const langArgs = (lang: string | undefined): string[] => (lang ? ['--lang', lang] : []);
+
 /** The composition's format, as the engine compiles it; an error names what does not compile. */
-async function formatOf(file: string, signal?: AbortSignal): Promise<Format> {
-  const r = await gpu(['--source', file, '--summary'], false, undefined, signal);
+async function formatOf(file: string, signal?: AbortSignal, lang?: string): Promise<Format> {
+  const r = await gpu(['--source', file, '--summary', ...langArgs(lang)], false, undefined, signal);
   type Said = {
     composition: {
       width: number;
@@ -73,15 +75,6 @@ async function formatOf(file: string, signal?: AbortSignal): Promise<Format> {
   };
 }
 
-/** The frames as runs the engine draws in one go: from, to (both in) and the step between them. */
-function runsOf(frames: number[]): { from: number; to: number; step: number }[] {
-  const sorted = [...new Set(frames)].sort((a, b) => a - b);
-  const step = sorted.length > 1 ? sorted[1]! - sorted[0]! : 1;
-  if (sorted.every((f, k) => f === sorted[0]! + k * step)) return [{ from: sorted[0]!, to: sorted.at(-1)!, step }];
-  return sorted.map((f) => ({ from: f, to: f, step: 1 }));
-}
-
-/** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png). */
 /** The project's working space for moga-gpu (`--working`, ops/project-colour.ts), or nothing for BT.709's. */
 function workingArgs(dir: string): string[] {
   const m = projectWorking(dir);
@@ -93,50 +86,47 @@ function viewArgs(v: EngineView | undefined): string[] {
   return v ? ['--view', JSON.stringify({ config: v.config, from: v.from, display: v.display, view: v.view })] : [];
 }
 
+/** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png), drawn by one engine: with
+ * `<Html>` layers, one start of CEF however the frames are spread. */
 export async function engineStills(
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView },
+  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string; sources?: string },
   signal?: AbortSignal,
 ): Promise<Still[]> {
-  const file = path.join(dir, rel);
-  const { fps, pages } = await formatOf(file, signal);
+  const file = path.join(o.sources ?? dir, rel);
+  const { fps, pages } = await formatOf(file, signal, o.lang);
+  if (!frames.length) return []; // nothing to draw, as a session answers it
   fs.mkdirSync(o.outDir, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(o.outDir, '.engine-'));
-  // the characters a run of frames drew as boxes, said once for the run
-  let noGlyph = '';
   const glyphs = new Map<number, string[]>();
   try {
-    for (const run of runsOf(frames)) {
-      const r = await gpu(
-        [
-          '--source',
-          file,
-          '--media',
-          dir,
-          '--from',
-          String(run.from),
-          '--to',
-          String(run.to),
-          '--step',
-          String(run.step),
-          '--out',
-          tmp,
-          ...(o.transparent ? ['--no-ground'] : []),
-          ...workingArgs(dir),
-          ...viewArgs(o.view),
-        ],
-        pages,
+    const r = await gpu(
+      [
+        '--source',
+        file,
+        '--media',
         dir,
-        signal,
-      );
-      if (r.code) throw new Error(`moga-gpu could not draw frames ${run.from}–${run.to}: ${lastLine(r)}`);
-      for (const [, frame, note] of r.err.matchAll(/^moga-gpu: frame (\d+): not drawn: (unsupported (?:CBDT|OpenType-SVG) glyph .+)$/gm)) {
-        glyphs.set(Number(frame), [...(glyphs.get(Number(frame)) ?? []), note!]);
-      }
-      for (const ch of /^moga-gpu: no face has (.+): drawn as boxes$/m.exec(r.err)?.[1] ?? '') if (!noGlyph.includes(ch)) noGlyph += ch;
+        '--at',
+        frames.join(','),
+        '--out',
+        tmp,
+        ...langArgs(o.lang),
+        ...(o.transparent ? ['--no-ground'] : []),
+        ...workingArgs(dir),
+        ...viewArgs(o.view),
+      ],
+      pages,
+      dir,
+      signal,
+    );
+    if (r.code) throw new Error(`moga-gpu could not draw frames ${frames.join(', ')}: ${lastLine(r)}`);
+    for (const [, frame, note] of r.err.matchAll(/^moga-gpu: frame (\d+): not drawn: (unsupported (?:CBDT|OpenType-SVG) glyph .+)$/gm)) {
+      glyphs.set(Number(frame), [...(glyphs.get(Number(frame)) ?? []), note!]);
     }
+    // the characters drawn as boxes, said once for the run
+    const noGlyph = /^moga-gpu: no face has (.+): drawn as boxes$/m.exec(r.err)?.[1];
     return frames.map((f) => {
       const drawn = path.join(tmp, `${String(f).padStart(5, '0')}.png`);
       if (!fs.existsSync(drawn)) throw new Error(`moga-gpu drew no frame ${f}`);
@@ -154,13 +144,13 @@ export async function engineStills(
 const MF_AAC_KBPS = [96, 128, 160, 192];
 
 /** Each sound as long as its file lets it play (a video's own sound, where its file has one). */
-const heard = (dir: string, sounds: PlacedSound[]) =>
+const heard = (dir: string, sounds: PlacedSound[], signal?: AbortSignal) =>
   heardFor(sounds, async (s) => {
-    const file = path.resolve(dir, s.src.replace(/^\//, ''));
+    const file = srcFile(dir, s.src);
     if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
     // a video's own sound: its file may have none
     if (s.video && !hasSound(file)) return 0;
-    return (await conformSound(dir, file)).frames / RATE;
+    return (await conformSound(dir, file, signal)).frames / RATE;
   });
 
 /** A TSX composition's sound as the engine places it (its `<Audio>` elements and its videos' own sound, each heard
@@ -171,10 +161,10 @@ export async function engineSoundOf(dir: string, rel: string) {
 }
 
 /** A video of a TSX composition's range, drawn and encoded by the engine (H.264 or H.265 MP4). */
-export async function engineVideoOf(dir: string, rel: string, o: VideoOptions, signal?: AbortSignal): Promise<VideoResult> {
+export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & { lang?: string }, signal?: AbortSignal): Promise<VideoResult> {
   const t0 = Date.now();
   const file = path.join(dir, rel);
-  const f = await formatOf(file, signal);
+  const f = await formatOf(file, signal, o.lang);
   const range = o.range ?? { fromFrame: 0, toFrame: f.frames };
   const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
   const e = o.encode ?? {};
@@ -199,7 +189,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions, s
   // The sound is mixed first and handed to the same encoder and muxer as the picture (moga-gpu --sound): AAC by
   // AVAssetWriter, Media Foundation's sink writer or ffmpeg, cut at the film's last frame. No pass after the encode.
   // A film asked for without sound (audioCodec none) gets no track.
-  const sounds = audioCodecOf(codec, e) === 'none' ? [] : await heard(dir, f.sounds);
+  const sounds = audioCodecOf(codec, e) === 'none' ? [] : await heard(dir, f.sounds, signal);
   const mix = sounds.length ? await mixFilm(dir, sounds, range.fromFrame / f.fps, total / f.fps, kbps, f.master) : undefined;
   // a software encoder runs on the export's share of the cores, not libx264's 1.5 a core (ops/cores.ts)
   const cores = holdCores(shareOf());
@@ -228,6 +218,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions, s
         String(cores.n),
         ...(scale === 1 ? [] : ['--size', `${size.w}x${size.h}`]),
         ...(mix && !after ? ['--sound', mix.file, '--audio-bitrate', String(kbps)] : []),
+        ...langArgs(o.lang),
         ...engineEncodeArgs(e, o.fast),
         ...workingArgs(dir),
         ...viewArgs(o.view),
@@ -235,6 +226,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions, s
       f.pages,
       dir,
       signal,
+      (done) => o.onFrame?.(done, total),
     );
     // "<out>: 120 frames of 1920×1080 with VideoToolbox H.264 (hardware) in …"
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
@@ -275,48 +267,22 @@ export class EngineRenderer extends Renderer {
     const rel = tsxTarget(this.project.dir, target);
     if (!rel) return super.stillsE(target, frames, o);
     const dir = this.project.dir;
-    if (o.componentPage) {
-      if (o.view) return Effect.fail(new RenderError({ message: 'a component page is drawn without a display and view: ask for view none' }));
-      const src = o.componentPage;
-      return Effect.scoped(
-        Effect.gen({ self: this }, function* () {
-          const browser = yield* attempt(() => this.browser());
-          const base = yield* attempt(() => this.stage());
-          // The engine picks the page's pixel density after applying the composition's transforms.
-          let draw: Awaited<ReturnType<typeof componentPixels>> | undefined;
-          const files = yield* sessionStills(dir, rel, frames, o, (w) =>
-            Effect.gen(function* () {
-              if (!draw) {
-                const page = yield* Effect.acquireRelease(
-                  attempt(() => browser.newPage({ deviceScaleFactor: w.scale })),
-                  (p) => Effect.promise(() => p.close().catch(() => {})),
-                );
-                draw = yield* attempt(() => componentPixels(page, base, dir, src));
-              }
-              const paint = draw;
-              return yield* attempt(() => paint(w));
-            }),
-          ).pipe(Effect.mapError((e) => new RenderError({ message: e.message })));
-          if (!files) return yield* Effect.fail(new RenderError({ message: 'could not draw component page' }));
-          return files;
-        }),
-      );
+    let lang: string | undefined;
+    try {
+      lang = drawnLang(this.project, target.lang);
+    } catch (e) {
+      return Effect.fail(new RenderError({ message: (e as Error).message }));
     }
-    // the kept engine draws MOGA's own output; a display and view is drawn by a run of its own until the engine
-    // protocol carries the config (docs/decisions/colour.md#views)
-    if (o.view) return attempt((signal) => engineStills(dir, rel, frames, o, signal));
-    return sessionStills(dir, rel, frames, o).pipe(
+    const drawn = { ...o, lang };
+    return sessionStills(dir, rel, frames, drawn).pipe(
       Effect.mapError((e) => new RenderError({ message: e.message })),
-      Effect.flatMap((drawn) => (drawn ? Effect.succeed(drawn) : attempt((signal) => engineStills(dir, rel, frames, o, signal)))),
+      Effect.flatMap((files) => (files ? Effect.succeed(files) : attempt((signal) => engineStills(dir, rel, frames, drawn, signal)))),
     );
   }
   override videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
     const rel = tsxTarget(this.project.dir, target);
-    return rel ? attempt((signal) => engineVideoOf(this.project.dir, rel, o, signal)) : super.videoE(target, o);
-  }
-  override videosE(items: { target: Target; options: VideoOptions }[], onFrame?: Progress): Effect.Effect<VideoResult[], RenderError> {
-    if (!items.some(({ target }) => tsxTarget(this.project.dir, target))) return super.videosE(items, onFrame);
-    // every range is given for a TSX composition (its compiled form is not the renderer's to read)
-    return Effect.forEach(items, ({ target, options }) => this.videoE(target, options), { concurrency: 1 });
+    return rel
+      ? attempt((signal) => engineVideoOf(this.project.dir, rel, { ...o, lang: drawnLang(this.project, target.lang) }, signal))
+      : super.videoE(target, o);
   }
 }

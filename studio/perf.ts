@@ -224,6 +224,13 @@ function roll() {
   save();
 }
 
+const probes = new Map<string, () => string[]>();
+/** What a part of the UI has in hand now, by name (`__mogaPerf.now()`): nothing once it let go. The hands' monkey
+ * (scripts/ui-perf/hands-check.ts) asks it after each step. */
+export function probe(name: string, read: () => string[]) {
+  probes.set(name, read);
+}
+
 let started = false;
 /** Starts the probe once, as the app starts. */
 export function startPerf() {
@@ -232,7 +239,14 @@ export function startPerf() {
   observeLong();
   if (typeof addEventListener === 'function') lastRun();
   setInterval(roll, 1000);
-  (globalThis as { __mogaPerf?: unknown }).__mogaPerf = { seconds: () => seconds.slice(), current: () => cur, crashed: () => crashed, lastSession, watch };
+  (globalThis as { __mogaPerf?: unknown }).__mogaPerf = {
+    seconds: () => seconds.slice(),
+    current: () => cur,
+    crashed: () => crashed,
+    lastSession,
+    watch,
+    now: () => Object.fromEntries([...probes].map(([name, read]) => [name, read()])),
+  };
 }
 
 /** Seconds summed up, for the diagnostics: frames a second while watched, the late ones, long work, the parts of the UI

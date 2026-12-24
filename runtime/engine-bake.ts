@@ -38,14 +38,18 @@ export type Baker = {
 
 type Size = { width: number; height: number };
 
+/** How a preview draws a frame, as the engine's requests say it: at a share of the composition's pixels (all when left
+ * out), and without motion blur. */
+export type Quality = { scale?: number; still?: true };
+
 export function baker(
   ask: (req: Ask, bytes?: Uint8Array, current?: () => boolean) => Promise<Answered>,
   exactly: (req: Ask, signal: AbortSignal) => Promise<Answered>,
   base: string,
   version = '',
   pages?: Pick<ReturnType<typeof pageFrames>, 'tell' | 'refresh' | 'same' | 'refuses'> | null,
-  /** The preview's picked resolution: a frame is baked at it, under a name of its own, and only one at it is shown. */
-  scale: () => number = () => 1,
+  /** The preview's picked quality: a frame is baked at it, under a name of its own, and only one at it is shown. */
+  quality: () => Quality = () => ({}),
 ): Baker {
   const url = (p: string) => new URL(p, base).href;
   /** Frames counted and frames skipped or late, by second. */
@@ -65,13 +69,12 @@ export function baker(
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const stampNow = () =>
-    (stamp ??= fetch(url('/api/baked-stamp'))
+    (stamp ??= fetch(url('api/baked-stamp'))
       .then((r) => r.json() as Promise<{ stamp?: string }>)
       .then((j) => j.stamp ?? '')
       .catch(() => ''));
   // as the engine sizes a frame drawn at a scale (engine/src/protocol.rs `draw_at`)
-  const pixels = (n: number) => Math.max(1, Math.round(n * scale()));
-  const scaled = () => (scale() < 1 ? { scale: scale() } : {});
+  const pixels = (n: number) => Math.max(1, Math.round(n * (quality().scale ?? 1)));
   const sizeNow = async () => {
     if (size) return size;
     const run = gen;
@@ -84,7 +87,7 @@ export function baker(
     fetched
       .set(
         key,
-        fetch(url(`/baked/engine/${key}.rgba.z`))
+        fetch(url(`baked/engine/${key}.rgba.z`))
           .then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null))
           .catch(() => null),
       )
@@ -121,7 +124,7 @@ export function baker(
         if (keys.has(frame)) continue;
         const at: At = { frame, rate };
         const named = async () =>
-          (await ask({ op: 'key', at, stamp: s, ...scaled() })).answer as { key?: string; pages?: Record<string, string>; unhashed?: string[] } | null;
+          (await ask({ op: 'key', at, stamp: s, ...quality() })).answer as { key?: string; pages?: Record<string, string>; unhashed?: string[] } | null;
         let a = await named();
         if (run !== gen) return;
         if (a?.unhashed && pages) {
@@ -144,7 +147,7 @@ export function baker(
         fetched.delete(key);
         if (run !== gen) return;
         reading = new AbortController();
-        const read = await exactly({ op: 'pixels', at, ...scaled() }, reading.signal);
+        const read = await exactly({ op: 'pixels', at, ...quality() }, reading.signal);
         if (run !== gen) return;
         reading = undefined;
         const got = read.answer as { width?: number; error?: string; pages?: { owed: boolean }[] } | null;
@@ -155,7 +158,7 @@ export function baker(
         // drawn from the files its key names, unless one changed meanwhile
         if (Object.keys(shows).length && !(await pages?.same(shows))) return;
         if (run !== gen) return;
-        const put = await fetch(url(`/baked/engine/${name}`), { method: 'PUT', body: file as BufferSource }).catch(() => null);
+        const put = await fetch(url(`baked/engine/${name}`), { method: 'PUT', body: file as BufferSource }).catch(() => null);
         if (put?.status !== 204 || run !== gen) return;
         keys.set(frame, key);
         damaged.delete(key);

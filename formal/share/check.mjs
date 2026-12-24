@@ -1,10 +1,9 @@
 // Model-checks formal/share/Share.tla (a public link kept in its project's room: its secret, take-downs, the owner's
 // plan, opens counted per visitor and viewers following the room) once per config and compares each result with EXPECT.
 // See formal/tlc.mjs.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 /** What each config gives on the code as it is (hub/room-share.ts, hub/shares.ts, Room.toViewer in hub/room.ts). */
 const EXPECT = process.env.ONLY
   ? { [process.env.ONLY]: 'pass' }

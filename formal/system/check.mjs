@@ -1,10 +1,9 @@
 // Model-checks formal/system/System.tla (a cloud project across its three layers: each device's copy, the room's
 // Durable Object, R2 and the owner's space; docs/decisions/sync.md#layers) with TLC, once per config, and compares each
 // result with what the config is expected to give (EXPECT below); formal/tlc.mjs runs it.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the code: A saves its project to the cloud and joins, B opens it from the cloud and joins; they edit online and
@@ -25,6 +24,9 @@ const EXPECT = {
   NoSweepGuard: 'NoDangling violated',
   // a room that applies a reader's change (one sent before it heard it was demoted)
   NoReaderFilter: 'ReaderNoEffect violated',
+  // a room that answers a reader's change as applied with nothing in it: its copy takes the edit off its disk, of a
+  // first upload the whole project (#2631)
+  ReaderEmptied: 'ProjectKept violated',
   // a room that reads the plan only at hello
   NoRecheck: 'WithinPlan violated',
   // a room that lets a copy back in after its project was deleted (an offline copy coming back fills it again)

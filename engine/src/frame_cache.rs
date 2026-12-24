@@ -19,7 +19,8 @@
 //! ([`FrameCache::draw`]).
 //!
 //! What it keeps is charged to the memory ledger as [`Class::Later`], up to [`HEADROOM`] short of its budget, so the
-//! clips' read-ahead finds room before the cache gives any back. Past that it gives back frames from before the latest
+//! clips' read-ahead finds room before the cache gives any back, and no further than the GPU has room for
+//! ([`crate::memory::video`]). Past that it gives back frames from before the latest
 //! edit first, then the one shown last ([`FrameCache::give_way`]): a looping play shows next what it showed longest
 //! ago. With disk backing, a moving window protects the playhead and read-ahead. Without it, keep the older
 //! one: a looping play longer than the cache otherwise let every frame go just before it came round again, and the
@@ -40,10 +41,7 @@ use crate::Prims;
 use crate::gpu::Renderer;
 use crate::memory::{Charge, Class, Ledger};
 
-/// The part of the ledger's budget the cache leaves to the clips' read-ahead: readers count what the cache holds as
-/// room and take it before the cache gives it back at the next draw, which took a full cache 56–64 MiB past a 1 GiB
-/// budget (BEAR-PC).
-pub const HEADROOM: u64 = 8;
+pub use crate::memory::HEADROOM;
 
 /// What a kept frame's content key covers beyond the frame: raise it when the same frame would draw differently.
 const KEY_VERSION: &str = "moga-frame-cache-2";
@@ -99,6 +97,11 @@ impl<'a> From<&'a wgpu::TextureView> for Target<'a> {
 }
 
 impl Target<'_> {
+    /// What a frame drawn into it holds once it is kept.
+    pub fn bytes(&self) -> u64 {
+        FrameCache::frame_bytes(self.drawn())
+    }
+
     fn drawn(&self) -> (u32, u32, wgpu::TextureFormat) {
         (self.size.0, self.size.1, self.view.texture().format())
     }
@@ -205,7 +208,7 @@ pub struct FrameCache {
     /// when the frame about to be drawn was begun ([`FrameCache::time_redraw`])
     #[cfg(not(target_arch = "wasm32"))]
     began: Option<std::time::Instant>,
-    /// what the last draw of each film frame cost in this edit, at the size in `drawn_at`; None for one with media
+    /// what the last draw of each film frame cost in this edit, at the size in `drawn_at`; None for one with media or pages
     #[cfg(not(target_arch = "wasm32"))]
     draws: std::collections::BTreeMap<i64, Option<std::time::Duration>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -247,12 +250,6 @@ fn least(
     last.truncate(READS - 1);
     last.push_front(cost);
     last.iter().min().copied().unwrap_or(cost)
-}
-
-/// The most a cache fills its ledger to: [`HEADROOM`] short of the budget.
-fn limit(ledger: &Ledger) -> u64 {
-    let budget = ledger.budget();
-    budget - budget / HEADROOM
 }
 
 impl FrameCache {
@@ -537,6 +534,22 @@ impl FrameCache {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    /// Whether the disk tier has the frame at `place`, at the view's `size`: None until it has been looked for, by the
+    /// reader, which wakes a paused view with its answer. A host that fills frames asks first, so one kept before and
+    /// gone from memory since is not drawn again.
+    pub fn on_disk(&mut self, place: Place, size: (u32, u32, wgpu::TextureFormat)) -> Option<bool> {
+        let key = self.place_key(place);
+        let edit = self.edit;
+        match &mut self.disk {
+            Some(d) if disk::Disk::takes(size.2) => {
+                d.ledger = self.ledger.clone();
+                d.there(key, edit, size)
+            }
+            _ => Some(false),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     /// Whether frames asked for ([`FrameCache::want`]) are still being read from disk: a host that rests draws again
     /// once they are in, rather than draw (or fill) a frame the disk holds.
     pub fn reading_back(&self) -> bool {
@@ -616,14 +629,19 @@ impl FrameCache {
                 d.retry_paused(l);
                 continue;
             }
-            let texture = self.texture(gpu, l.size);
+            let Some(texture) = self.texture(gpu, l.size) else {
+                let d = self.disk.as_mut().unwrap();
+                d.stats.yielded += 1;
+                d.retry_paused(l);
+                continue;
+            };
             px.copy_to(&gpu.device, &gpu.queue, &texture);
             drop(px);
             drop(l.reservation);
             self.last_read = Some(place.film);
             self.note_reuse(l.latency + upload.elapsed().max(self.landing));
             self.disk.as_mut().unwrap().stats.uploaded += 1;
-            let charge = self.ledger.charge(Class::Later, bytes);
+            let charge = self.ledger.charge_texture(Class::Later, bytes);
             self.places.insert(place.at, (place.film, l.key));
             self.kept.insert(
                 l.key,
@@ -853,8 +871,12 @@ impl FrameCache {
         let (texture, charge) = match self.through.take() {
             Some(held) if fits(&held.0) => held,
             _ => {
+                let Some(texture) = new_texture(gpu, &self.ledger, width, height, format) else {
+                    // drawn straight into a view of more pixels, the frame would fill only its corner
+                    return gpu.refuse_frame("no room for the frame at the picked resolution");
+                };
                 let charge = (self.ledger).charge(Class::Now, Self::frame_bytes(target.drawn()));
-                (new_texture(gpu, width, height, format), charge)
+                (texture, charge)
             }
         };
         gpu.draw(prims, &texture.create_view(&Default::default()));
@@ -867,7 +889,8 @@ impl FrameCache {
 
     /// Draws `prims` for `place` into a texture of the cache's of `size`, shown nowhere, and keeps it under the
     /// place's key ([`FrameCache::place_key`]) when `whole`: a host filling the frames it will play while it rests.
-    /// Whether it was kept (not when not whole, or there is no room).
+    /// Whether it was kept: not when not whole or there is no room, nor when the GPU refused it, which only then
+    /// [`Renderer::refused_frame`] says.
     pub fn fill(
         &mut self,
         gpu: &mut Renderer,
@@ -877,6 +900,7 @@ impl FrameCache {
         size: (u32, u32, wgpu::TextureFormat),
     ) -> bool {
         let key = self.place_key(place);
+        gpu.forget_refusal();
         self.paint(gpu, key, Some(place), prims, whole, size, None)
     }
 
@@ -901,14 +925,18 @@ impl FrameCache {
         {
             self.draws.clear();
         }
-        // a frame cheap to draw again takes no other's place: kept where there is room, as without a disk
+        // a frame cheap to draw again takes no other's place: kept where there is room, as without a disk. One with
+        // pages is not cheap: a browser drew them first, which is not in what the frame cost here
         #[cfg(not(target_arch = "wasm32"))]
-        let worth = self.worth_writing(place.map(|p| p.film));
+        let worth = !prims.outside.is_empty() || self.worth_writing(place.map(|p| p.film));
         #[cfg(target_arch = "wasm32")]
         let worth = false;
         // a frame that will not be kept is drawn straight into the view: through a texture of the cache's, every
         // miss of 16 tracks of 4K in real time (one frame in 2,000 kept) cost about 4 ms more (BEAR-PC)
-        if !whole || !self.room(bytes, (width, height, format), worth && view.is_some(), 0) {
+        // A completed page sequence has a finite range. With disk backing it can
+        // rotate old frames outside the playhead window even while resting.
+        let rotate = worth && (view.is_some() || !prims.outside.is_empty());
+        if !whole || !self.room(bytes, (width, height, format), rotate, 0) {
             if let Some(view) = view {
                 let size = (width, height);
                 self.draw_again(gpu, prims, Target { view, size });
@@ -917,7 +945,13 @@ impl FrameCache {
             }
             return false;
         }
-        let texture = self.texture(gpu, (width, height, format));
+        let Some(texture) = self.texture(gpu, (width, height, format)) else {
+            if let Some(view) = view {
+                let size = (width, height);
+                self.draw_again(gpu, prims, Target { view, size });
+            }
+            return false;
+        };
         let pages_late = gpu.outside_stale + gpu.outside_behind;
         gpu.draw(prims, &texture.create_view(&Default::default()));
         // a frame the GPU could not hold was not drawn (`Renderer::refused_frame`): the texture holds an older one,
@@ -935,7 +969,7 @@ impl FrameCache {
             self.spare = Some(texture);
             return false;
         }
-        let charge = self.ledger.charge(Class::Later, bytes);
+        let charge = self.ledger.charge_texture(Class::Later, bytes);
         self.stats.kept += 1;
         if let Some(place) = place {
             self.places.insert(place.at, (place.film, key));
@@ -966,7 +1000,7 @@ impl FrameCache {
             && let Some(place) = place
             && let Some(d) = &mut self.disk
         {
-            if prims.pictures.is_empty() {
+            if prims.pictures.is_empty() && prims.outside.is_empty() {
                 d.time(gpu, place.film, began);
             } else {
                 self.draws.insert(place.film, None);
@@ -979,14 +1013,8 @@ impl FrameCache {
     pub fn give_way(&mut self) {
         let limit = self.limit();
         let edit = self.edit;
-        // what the classes below it hold (the layer cache) is theirs to give back, not the cache's
-        while self
-            .ledger
-            .used()
-            .saturating_sub(self.ledger.below(Class::Later))
-            > limit
-            && self.ledger.held(Class::Later) > 0
-        {
+        // layers no longer drawn are the layer cache's to give back
+        while self.ledger.used_beside_spare() > limit && self.ledger.held(Class::Later) > 0 {
             // frames that will not be shown again as they are (another edit's, or another resolution's) first, then the one shown last: a looping play
             // shows next what it showed longest ago, so letting that go first gave back each frame just before it
             // came round again, and the second round of a film found almost none of the first's (BEAR-PC)
@@ -1009,7 +1037,7 @@ impl FrameCache {
     }
 
     fn limit(&self) -> u64 {
-        limit(&self.ledger)
+        self.ledger.fills_to()
     }
 
     /// Makes room for a frame of `bytes` in a view of `size` by letting go of frames that will not be shown again as
@@ -1023,9 +1051,9 @@ impl FrameCache {
         credit: u64,
     ) -> bool {
         let limit = self.limit().saturating_add(credit);
-        // the classes below it (the layer cache) give way to it: they let go as they next look
+        // layers no longer drawn give way to it: the layer cache lets them go as it next looks
         let ledger = self.ledger.clone();
-        let used = || ledger.used().saturating_sub(ledger.below(Class::Later));
+        let used = || ledger.used_beside_spare();
         let others = used().saturating_sub(self.ledger.held(Class::Later));
         // A 4K write can need more than the gap above the GPU window. Keep
         // room for one copy when possible, within the same account.
@@ -1065,15 +1093,18 @@ impl FrameCache {
         true
     }
 
-    /// A texture for a frame to keep: the one the frame it replaces was in, or a new one, 33 MB to clear at 4K.
+    /// A texture for a frame to keep: the one the frame it replaces was in, or a new one, 33 MB to clear at 4K. None
+    /// when the device has no memory for one: the frame is drawn and not kept.
     fn texture(
         &mut self,
         gpu: &Renderer,
         (width, height, format): (u32, u32, wgpu::TextureFormat),
-    ) -> wgpu::Texture {
+    ) -> Option<wgpu::Texture> {
         match self.spare.take() {
-            Some(t) if t.width() == width && t.height() == height && t.format() == format => t,
-            _ => new_texture(gpu, width, height, format),
+            Some(t) if t.width() == width && t.height() == height && t.format() == format => {
+                Some(t)
+            }
+            _ => new_texture(gpu, &self.ledger, width, height, format),
         }
     }
 
@@ -1202,11 +1233,12 @@ impl FrameCache {
 /// A texture for a kept frame: drawn into, or written from disk, then copied to a view and back to disk.
 fn new_texture(
     gpu: &Renderer,
+    ledger: &Ledger,
     width: u32,
     height: u32,
     format: wgpu::TextureFormat,
-) -> wgpu::Texture {
-    gpu.device.create_texture(&wgpu::TextureDescriptor {
+) -> Option<wgpu::Texture> {
+    let texture = wgpu::TextureDescriptor {
         label: Some("moga frame cache"),
         size: wgpu::Extent3d {
             width,
@@ -1223,7 +1255,24 @@ fn new_texture(
             | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: None,
-    })
+    };
+    // a browser answers only later, so there the device's own handler has it
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = ledger;
+        Some(gpu.device.create_texture(&texture))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let made = crate::gpu::refused_while(&gpu.device, || gpu.device.create_texture(&texture));
+        pollster::block_on(made)
+            .inspect_err(|e| {
+                if e.memory {
+                    ledger.refused();
+                }
+            })
+            .ok()
+    }
 }
 
 /// Texel for texel (`copy_fs`) where a kept frame is the view's size and format, so reading and writing it changes
@@ -1829,6 +1878,53 @@ mod tests {
             at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN),
             (true, drawn)
         );
+    }
+
+    /// A host filling frames asks the disk first, and a frame it has is not drawn again; one it lacks is.
+    #[test]
+    fn a_frame_to_fill_is_looked_for_on_disk_once() {
+        let store = Arc::new(TestStore::default());
+        let mut gpu = renderer();
+        let format = gpu.target(16, 8).format();
+        let size = (16, 8, format);
+        let mut painter = crate::Painter::new(false);
+        let red = frame("#ff0000", None);
+        at_place(&mut with_disk(&store), &mut gpu, &mut painter, &red, SEVEN);
+        let eight = Place { at: 8, film: 8 };
+        // the project opened again: neither is in memory
+        let mut cache = with_disk(&store);
+        let find = |cache: &mut FrameCache, gpu: &Renderer, place| {
+            for _ in 0..500 {
+                if let Some(there) = cache.on_disk(place, size) {
+                    return there;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                cache.tend(gpu);
+            }
+            panic!("no answer from the disk");
+        };
+        assert!(find(&mut cache, &gpu, SEVEN));
+        assert!(!find(&mut cache, &gpu, eight));
+        let looks = |cache: &FrameCache| {
+            let disk = cache.stats().disk;
+            (disk.verified, disk.missed)
+        };
+        assert_eq!(looks(&cache), (1, 1));
+        assert_eq!(cache.on_disk(SEVEN, size), Some(true));
+        assert_eq!(cache.on_disk(eight, size), Some(false));
+        assert!(!cache.reading_back());
+        // looked at, not taken into memory: it is still read to be shown
+        assert!(!cache.holds_place(SEVEN));
+        read_back(&mut cache, &gpu, SEVEN, format);
+        assert!(cache.holds_place(SEVEN));
+        // the one it lacked is drawn, and counts from then on, on its way there or arrived
+        at_place(&mut cache, &mut gpu, &mut painter, &red, eight);
+        cache.clear();
+        assert_eq!(cache.on_disk(eight, size), Some(true));
+        assert_eq!(looks(&cache), (1, 1));
+        // of other files, nothing is known
+        cache.keep_on_disk(store, "stamp-b");
+        assert!(!find(&mut cache, &gpu, SEVEN));
     }
 
     #[test]

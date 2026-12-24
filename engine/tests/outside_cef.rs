@@ -321,8 +321,35 @@ fn a_page_sized_by_moga_height_fills_its_element_exactly() {
 
 #[test]
 #[ignore = "needs CEF"]
+fn a_page_that_grows_past_its_edge_is_drawn_without_scrollbars() {
+    // a scrollbar along the bottom lay over the frame marker, and the export waited for a frame that had come (#2416)
+    let out = scratch("overflow");
+    let frames = export_of("overflow.tsx", &out, 1);
+    assert_eq!(frames.len(), 9);
+    let (page, bar) = ([0, 0, 255], [255, 204, 0]);
+    for (name, bytes) in &frames {
+        let frame = pixels(bytes);
+        near(
+            at(&frame, 200, 177),
+            page,
+            &format!("{name}, along the bottom"),
+        );
+        near(
+            at(&frame, 317, 120),
+            page,
+            &format!("{name}, along the right"),
+        );
+    }
+    let last = pixels(&frames[8].1);
+    near(at(&last, 319, 50), bar, "the wide bar at the right edge");
+    near(at(&last, 50, 179), bar, "the tall bar at the bottom edge");
+    let _ = std::fs::remove_dir_all(out);
+}
+
+#[test]
+#[ignore = "needs CEF"]
 fn a_page_that_draws_with_webgl_is_drawn_with_its_picture() {
-    // CEF paints in software on Linux and Windows (--disable-gpu): WebGL there is SwiftShader's (#1547)
+    // WebGL is SwiftShader's on Linux, and on Windows where there is no GPU (#1547)
     let out = scratch("webgl");
     let frames = export_of("webgl.tsx", &out, 1);
     let frame = pixels(&frames[0].1);
@@ -397,9 +424,12 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
     // its stderr in a file (Chromium logs plenty: a pipe nobody reads would fill), told when the server ends early
     let log = std::env::temp_dir().join(format!("moga-pages-{}.log", std::process::id()));
+    let home = scratch("pages-home");
     let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
         .arg("--pages")
         .arg(&dir)
+        .args(["--memory-budget", "4294967296", "0"])
+        .env("MOGA_HOME", &home)
         .current_dir(&dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -446,7 +476,11 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     stdin.write_all(&framed(&bake, &[])).unwrap();
     stdin.flush().unwrap();
     let (answer, _) = read_framed(&mut stdout).unwrap();
-    assert_eq!(answer["baked"], serde_json::json!(["page.html#0"]));
+    assert_eq!(
+        answer["baked"],
+        serde_json::json!(["page.html#0"]),
+        "{answer}"
+    );
     let mut next = ask.clone();
     for key in ["page.html#1", "page.html#2"] {
         next["pages"][0]["key"] = serde_json::json!(key);
@@ -464,8 +498,26 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
         let bytes = pixels.expect("frame 3 on the new target");
         assert!(bytes.chunks_exact(4).any(|p| p[3] != 0), "empty {key}");
     }
+    // the picture it holds is said to MOGA's other processes (written once a second), and taken back as it ends
+    let memory = home.join("memory");
+    let report = memory.join(format!("{}.json", child.id()));
+    let holds = || {
+        let said: serde_json::Value = serde_json::from_slice(&std::fs::read(&report).ok()?).ok()?;
+        Some(said["mib"].as_u64()? > said["later"].as_u64()?)
+    };
+    let began = std::time::Instant::now();
+    while holds() != Some(true) {
+        assert!(
+            began.elapsed().as_secs() < 30,
+            "the page server never said what it holds"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     drop(stdin);
     let _ = child.wait();
+    let left: Vec<_> = std::fs::read_dir(&memory).unwrap().flatten().collect();
+    assert!(left.is_empty(), "left behind: {left:?}");
+    let _ = std::fs::remove_dir_all(&home);
     let _ = std::fs::remove_file(&log);
     let (page, bytes) = got.expect("frame 3 of the page within 150 asks");
     assert_eq!(
@@ -475,6 +527,437 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     assert_eq!(bytes.len(), 320 * 180 * 4);
     // the page drew something: not every pixel the same
     assert!(bytes.chunks(4).any(|p| p != &bytes[..4]), "a blank page");
+}
+
+/// A page server on the fixture's folder, asked one message at a time.
+struct Server {
+    child: std::process::Child,
+    log: PathBuf,
+}
+
+impl Server {
+    fn new(name: &str) -> Self {
+        use std::process::Stdio;
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
+        let log =
+            std::env::temp_dir().join(format!("moga-pages-{name}-{}.log", std::process::id()));
+        let child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+            .arg("--pages")
+            .arg(&dir)
+            .current_dir(&dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .expect("moga-gpu --pages runs");
+        Self { child, log }
+    }
+
+    fn ask(&mut self, budget: u64, pages: &[serde_json::Value]) -> (serde_json::Value, Vec<u8>) {
+        self.ask_due(budget, pages, None)
+    }
+
+    /// `due`: each page asked for a frame of its own, and whether that is due now.
+    fn ask_due(
+        &mut self,
+        budget: u64,
+        pages: &[serde_json::Value],
+        due: Option<&[bool]>,
+    ) -> (serde_json::Value, Vec<u8>) {
+        use std::io::Write;
+        let ask = serde_json::json!({ "budget": budget, "pages": pages, "due": due });
+        let stdin = self.child.stdin.as_mut().unwrap();
+        stdin.write_all(&framed(&ask, &[])).unwrap();
+        stdin.flush().unwrap();
+        read_framed(self.child.stdout.as_mut().unwrap())
+            .unwrap_or_else(|| panic!("{}", std::fs::read_to_string(&self.log).unwrap_or_default()))
+    }
+
+    /// Asked until every page gives its frame: the pixels of each, and how many browsers were opened by then.
+    fn whole(&mut self, pages: &[serde_json::Value]) -> (Vec<(Vec<u8>, usize)>, u64) {
+        let mut got: Vec<Option<(Vec<u8>, usize)>> = vec![None; pages.len()];
+        for _ in 0..200 {
+            let (json, bytes) = self.ask(100, pages);
+            assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+            for p in json["pages"].as_array().unwrap() {
+                let i = pages.iter().position(|w| w["key"] == p["key"]).unwrap();
+                if p["frame"] == pages[i]["frame"] {
+                    let at = p["offset"].as_u64().unwrap() as usize;
+                    let len = p["len"].as_u64().unwrap() as usize;
+                    let width = p["width"].as_u64().unwrap() as usize;
+                    got[i] = Some((bytes[at..at + len].to_vec(), width));
+                }
+            }
+            if got.iter().all(Option::is_some) {
+                let browsers = json["browsers"].as_u64().unwrap();
+                return (got.into_iter().flatten().collect(), browsers);
+            }
+        }
+        panic!("not whole in 200 asks: {pages:?}");
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        let _ = self.child.wait();
+        let _ = std::fs::remove_file(&self.log);
+    }
+}
+
+fn placed(
+    src: &str,
+    n: usize,
+    frame: i64,
+    params: &[(&str, serde_json::Value)],
+) -> serde_json::Value {
+    serde_json::json!({
+        "key": format!("{src}#{n}"), "src": src, "t": frame as f64 / 30.0, "frame": frame, "fps": 30.0,
+        "css": [320, 180], "scale": 1.0, "width": 320, "height": 180, "duration": 9.0, "owed": true,
+        "params": params,
+    })
+}
+
+const CARDS: [([u8; 3], usize); 4] = [
+    ([255, 0, 0], 40),
+    ([0, 255, 0], 80),
+    ([0, 0, 255], 120),
+    ([255, 255, 0], 160),
+];
+
+/// A card of params.html: its colour in its left half (CSS) and in a bar `size` px wide in its right half (onFrame).
+fn is_card(
+    frame: &(Vec<u8>, usize),
+    (x, y): (usize, usize),
+    (colour, size): ([u8; 3], usize),
+    name: &str,
+) {
+    near(at(frame, x + 80, y + 120), colour, name);
+    near(at(frame, x + 160 + size - 4, y + 90), colour, name);
+    if size < 156 {
+        near(at(frame, x + 160 + size + 4, y + 90), [0; 3], name);
+    }
+}
+
+#[test]
+#[ignore = "needs CEF"]
+fn cards_of_one_page_share_a_browser_and_each_show_their_own() {
+    let mut server = Server::new("cards");
+    for frame in 0..40 {
+        let cards: Vec<_> = CARDS
+            .iter()
+            .enumerate()
+            .map(|(n, (colour, size))| {
+                // the sizes change from frame to frame, as keyed parameters do
+                let size = size - (frame % 3) as usize;
+                let params = [
+                    ("color", serde_json::json!({ "type": "color", "value": [colour[0], colour[1], colour[2], 255] })),
+                    ("size", serde_json::json!({ "type": "number", "value": size as f64 })),
+                ];
+                placed("params.html", n, frame, &params)
+            })
+            .collect();
+        let (got, browsers) = server.whole(&cards);
+        for (n, (colour, size)) in CARDS.iter().enumerate() {
+            let size = size - (frame % 3) as usize;
+            is_card(
+                &got[n],
+                (0, 0),
+                (*colour, size),
+                &format!("card {n} at frame {frame}"),
+            );
+        }
+        assert_eq!(browsers, 1, "at frame {frame}");
+    }
+    // and of other times: seek.html draws a bar 150 t px wide
+    for frame in 0..20 {
+        let two = [(0, frame + 20), (1, frame)];
+        let pages: Vec<_> = two
+            .iter()
+            .map(|&(n, f)| placed("seek.html", n, f, &[]))
+            .collect();
+        let (got, browsers) = server.whole(&pages);
+        assert_ne!(got[0].0, got[1].0, "at frame {frame}");
+        assert_eq!(browsers, 2, "at frame {frame}");
+    }
+}
+
+#[test]
+#[ignore = "needs CEF"]
+fn cards_of_one_page_are_exported_each_with_their_own() {
+    let out = scratch("cards");
+    let frames = export_of("cards.tsx", &out, 1);
+    assert_eq!(frames.len(), 15);
+    for (name, png) in &frames {
+        let frame = pixels(png);
+        for (n, card) in CARDS.iter().enumerate() {
+            is_card(
+                &frame,
+                (n % 2 * 320, n / 2 * 180),
+                *card,
+                &format!("{name} card {n}"),
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(out);
+    let (ok, said) = run("cards.tsx", &["--unexact"]);
+    assert!(ok, "{said}");
+    assert!(said.contains("browsers opened: 1\n"), "{said}");
+}
+
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_slower_than_the_film_still_moves() {
+    // late.html takes 50 ms a frame; asked for a new one every 33 ms, as playing asks
+    let mut server = Server::new("late");
+    server.whole(&[placed("late.html", 0, 0, &[])]);
+    let start = std::time::Instant::now();
+    let (mut shown, mut frame) = (vec![], 0);
+    while frame < 90 {
+        frame = (start.elapsed().as_secs_f64() * 30.0) as i64 + 1;
+        let (json, bytes) = server.ask(12, &[placed("late.html", 0, frame, &[])]);
+        if !bytes.is_empty() {
+            let of = (bytes, 320);
+            // its bar is a pixel a frame
+            let bar = (0..320).filter(|&x| at(&of, x, 90)[0] > 127).count() as i64;
+            assert!(bar <= frame, "{bar} past {frame}");
+            if json["pages"][0]["frame"] == frame {
+                assert_eq!(bar, frame, "called exact");
+            }
+            if shown.last() != Some(&bar) {
+                shown.push(bar);
+            }
+        }
+    }
+    assert!(shown.len() > 20, "{shown:?}");
+    assert!(shown.is_sorted(), "{shown:?}");
+}
+
+/// Pages asked for each at a frame of its own: those due now come in one answer, not one an ask, and a slow page that is
+/// not due holds up none.
+#[test]
+#[ignore = "needs CEF"]
+fn pages_due_together_come_in_one_answer() {
+    let mut server = Server::new("due");
+    let of = |frame| {
+        ["seek.html", "params.html", "unexact.html", "late.html"]
+            .map(|src| placed(src, 0, frame, &[]))
+            .to_vec()
+    };
+    server.whole(&of(0));
+    let came = |(json, _): (serde_json::Value, Vec<u8>), frame: i64| -> Vec<String> {
+        (json["pages"].as_array().unwrap().iter())
+            .filter(|p| p["frame"] == frame)
+            .map(|p| p["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    for frame in 1..12 {
+        let pages = of(frame);
+        let started = std::time::Instant::now();
+        let due = [true, true, true, false];
+        let got = came(server.ask_due(5000, &pages, Some(&due)), frame);
+        assert!(started.elapsed().as_secs() < 4, "it waited for its budget");
+        for page in &pages[..3] {
+            assert!(got.iter().any(|k| page["key"] == **k), "{got:?} at {frame}");
+        }
+        server.whole(&pages);
+    }
+    // none due: those that are done are not held up by one that is not. It never is, so no machine is slow enough to
+    // have it done with them.
+    server.whole(&[placed("never.html", 0, 0, &[])]);
+    for frame in 13..24 {
+        let mut next = of(frame);
+        next[3] = placed("never.html", 0, frame, &[]);
+        let started = std::time::Instant::now();
+        let got = came(server.ask_due(5000, &next, Some(&[false; 4])), frame);
+        assert!(started.elapsed().as_secs() < 4, "it waited for its budget");
+        assert!(
+            !got.is_empty() && !got.contains(&"never.html#0".into()),
+            "{got:?} at {frame}"
+        );
+        server.whole(&next[..3]);
+    }
+}
+
+/// A page that has drawn nothing yet sends nothing: its picture is empty, and shown it is a flash.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_sends_nothing_until_it_has_drawn() {
+    let mut server = Server::new("empty");
+    // page.html is opaque; asked for under a key, then another (a placement that comes), each new to the server
+    for n in 0..3 {
+        let page = [placed("page.html", n, 3, &[])];
+        let mut asks = 0;
+        loop {
+            // no time to draw in: the page loads, and goes on, between the answers
+            let (json, bytes) = server.ask(1, &page);
+            assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+            let sent = json["pages"].as_array().unwrap();
+            assert_eq!(sent.is_empty(), bytes.is_empty(), "{json}");
+            assert!(
+                bytes.chunks_exact(4).all(|p| p[3] == 255),
+                "placement {n} was sent empty after {asks} asks"
+            );
+            if sent.first().is_some_and(|p| p["frame"] == 3) {
+                break;
+            }
+            asks += 1;
+            assert!(asks < 5000, "placement {n} never drew");
+        }
+        assert!(n > 0 || asks > 0, "a page that takes no ask to load");
+    }
+}
+
+/// A page edited while the page server has it open, as in a preview: what it draws, shows and keeps next is the page
+/// as it is now, and a frame kept before the edit is found again once the edit is undone.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_edited_while_open_is_drawn_from_its_new_files() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let project = scratch("edited");
+    std::fs::create_dir_all(project.join("page")).unwrap();
+    let write = |colour: &str| {
+        let html =
+            format!("<!doctype html><style>html{{background:{colour}}}</style><body></body>");
+        std::fs::write(project.join("page/index.html"), html).unwrap();
+    };
+    write("#ff0000");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .arg("--pages")
+        .arg(&project)
+        .arg("--page-cache")
+        .arg(project.join("out/baked/pages"))
+        .current_dir(&project)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("moga-gpu --pages runs");
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    // each with a key of its own, so its picture is sent whole
+    let mut asked = 0;
+    let mut colour_at = |frame: i64| {
+        asked += 1;
+        let ask = serde_json::json!({ "budget": 200, "pages": [{
+            "key": format!("page/index.html#{asked}"), "src": "page/index.html", "t": frame as f64 / 30.0,
+            "frame": frame, "fps": 30.0, "css": [80, 40], "scale": 1.0, "width": 80, "height": 40, "params": [],
+            "duration": 2.0, "owed": true,
+        }]});
+        for _ in 0..150 {
+            stdin.write_all(&framed(&ask, &[])).unwrap();
+            stdin.flush().unwrap();
+            let (json, bytes) = read_framed(&mut stdout).expect("an answer");
+            assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+            if json["pages"][0]["frame"] == frame {
+                return [bytes[0], bytes[1], bytes[2]];
+            }
+        }
+        panic!("frame {frame} never came");
+    };
+    let (red, green) = ([255, 0, 0], [0, 255, 0]);
+    assert_eq!(colour_at(3), red);
+    write("#00ff00 ");
+    // the frame shown, one after it, and one before it
+    assert_eq!([3, 4, 1].map(&mut colour_at), [green; 3]);
+    write("#ff0000");
+    assert_eq!([3, 4].map(&mut colour_at), [red; 2]);
+    write("#00ff00 ");
+    assert_eq!([1, 4, 5].map(&mut colour_at), [green; 3]);
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&project);
+}
+
+/// Pages that do what their clock does not reach, each in its own way, beside one that does not: only the last is baked
+/// and on disk, and the others say why.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_that_loads_from_the_web_or_starts_real_time_work_is_not_kept() {
+    use std::io::{BufRead, Write};
+    use std::process::Stdio;
+    let project = scratch("live");
+    // a server of the test's own, for the page that reads from one
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines();
+            while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+            let _ = (&stream).write_all(
+                b"HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+            );
+        }
+    });
+    let pages = [
+        (
+            "web",
+            format!("fetch('http://127.0.0.1:{port}/data')"),
+            Some("loads http://127.0.0.1"),
+        ),
+        (
+            "worker",
+            "new Worker('data:text/javascript,')".to_owned(),
+            Some("worker"),
+        ),
+        (
+            "elsewhere",
+            "new Image().src = '../shared/logo.svg'".to_owned(),
+            Some("reads logo.svg"),
+        ),
+        ("still", "new Image().src = 'own/logo.svg'".to_owned(), None),
+    ];
+    for folder in ["shared", "still/own"] {
+        std::fs::create_dir_all(project.join(folder)).unwrap();
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>";
+        std::fs::write(project.join(folder).join("logo.svg"), svg).unwrap();
+    }
+    for (name, script, _) in &pages {
+        std::fs::create_dir_all(project.join(name)).unwrap();
+        let html = format!(
+            "<!doctype html><style>html{{background:#336699}}</style><body><script>{script}</script></body>"
+        );
+        std::fs::write(project.join(name).join("index.html"), html).unwrap();
+    }
+    let kept = project.join("out/baked/pages");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .arg("--pages")
+        .arg(&project)
+        .arg("--page-cache")
+        .arg(&kept)
+        .current_dir(&project)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("moga-gpu --pages runs");
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    for (name, _, why) in &pages {
+        let src = format!("{name}/index.html");
+        // more than one frame: what is seen a moment after the first was drawn takes that one away too
+        let mut last = serde_json::Value::Null;
+        for frame in 0..4 {
+            let ask = serde_json::json!({ "bake": true, "pages": [{
+                "key": format!("{src}#0"), "src": src, "t": f64::from(frame) / 30.0, "frame": frame, "fps": 30.0,
+                "css": [80, 40], "scale": 1.0, "width": 80, "height": 40, "params": [], "duration": 2.0, "owed": true,
+            }]});
+            stdin.write_all(&framed(&ask, &[])).unwrap();
+            stdin.flush().unwrap();
+            last = read_framed(&mut stdout).expect("an answer").0;
+        }
+        let on_disk = std::fs::read_dir(&kept).unwrap().count();
+        match why {
+            Some(why) => {
+                let said = last["errors"][0]["live"].as_str().unwrap_or_default();
+                assert!(said.contains(why), "{name}: {last}");
+                assert_eq!(on_disk, 0, "{name}");
+            }
+            None => assert_eq!((last["baked"].as_array().unwrap().len(), on_disk), (1, 4)),
+        }
+    }
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&project);
 }
 
 /// Frames kept (`--page-cache`, engine/src/outside/cache.rs): a second export of the same film draws no page and gives

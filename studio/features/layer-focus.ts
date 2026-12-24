@@ -4,6 +4,7 @@
 // page, any other element's JSON) is one press away in the preview's header.
 import { untracked } from 'nsh';
 import { activeTab, composition, docItem, timeline } from '../store';
+import { aloneSpan } from './alone';
 import { scoped, scopedComputed, scopeEffect } from '../scope';
 
 export type LayerFocus = { composition: string; scene: string; layer: string };
@@ -46,6 +47,8 @@ scopeEffect(() => {
 /** The stretch a layer's tab plays and its timeline covers: the element's own start to end, in composition time. */
 export const layerSpan = scopedComputed(
   () => {
+    const own = aloneSpan();
+    if (own) return own;
     const f = layerFocus();
     // a nested composition's tab plays its own stretch
     const scene = f && timeline()?.compositions?.find((s) => s.id === f.layer);
