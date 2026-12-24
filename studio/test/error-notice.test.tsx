@@ -1,21 +1,21 @@
 // An error stays at the bottom of the window until it is closed, with the error to copy and the log to download. Serve any
 // project on the default port from a MOGA home with no project folder in Settings: copying the project to one fails.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`an error stays until it is closed, with copy and download (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
       locale: 'zh-CN',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+      storage: { 'moga.settings': ZH, 'moga.library-view': 'list' },
     });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.staged({ timeout: 20000 });
     await app.press('id:rail-library');
     await app.press('id:project-menu');
     await app.press('label:把整个工程复制一份到工程文件夹');

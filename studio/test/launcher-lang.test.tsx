@@ -1,6 +1,7 @@
 // The language, picked from the start screen before any project is open: its gear opens Settings, whose 通用 page lists
 // every language the Studio speaks.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 import { UI_LANGUAGES } from '../languages';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -14,14 +15,13 @@ async function openLanguage(app: Awaited<ReturnType<typeof open>>) {
   await app.press('id:settings-ui-lang');
 }
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`start screen language picker (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'de' }), 'moga.onboarded': '1', 'moga.seen-version': '9.9.9' },
+      storage: { 'moga.launcher': 'on', 'moga.settings': JSON.stringify({ ui: 'de' }) },
     });
     await app.waitFor('id:launch-settings', { timeout: 20000 });
     await app.wait(2500); // the launch's zoom
@@ -35,18 +35,13 @@ for (const colorScheme of ['light', 'dark'] as const)
   }, 60000);
 
 // With no language picked, the picker names the device's language itself, not "follow device".
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`start screen language picker shows the device's language (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: {
-        'moga.ask-analytics': 'off',
-        'moga.onboarded': '1',
-        'moga.seen-version': '9.9.9',
-      },
+      storage: { 'moga.launcher': 'on' },
     });
     await app.waitFor('id:launch-settings', { timeout: 20000 });
     await app.wait(2500); // the launch's zoom

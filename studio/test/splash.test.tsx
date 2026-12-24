@@ -1,20 +1,20 @@
 // The launch: the mark plays the M3E loading indicator with the wordmark under it while the project loads, then the
 // window zooms through the soft-burst into the app.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`the launch zooms through the mark (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
     await app.waitFor('id:splash-logo', { timeout: 10000 });
     const logo = app.layout('id:splash-logo')!;

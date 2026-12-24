@@ -2,24 +2,21 @@
 // stage at once and writes nothing until it is let go, then writes once (one set_param, one commit, one change to the
 // room for live sync). Before, the colour picker wrote on every move. Light and dark; pictures in out/studio-nsh/.
 // Against a running `moga serve` (moga.server below names its address): nsh test --target web test/held-values.test.tsx
-import { expect, open, test, type App } from 'nsh/test';
+import { expect, test, type App } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const storage = {
-  'moga.server': SERVER,
-  'moga.ask-analytics': 'off',
   'moga.settings': ZH,
-  'moga.launcher': 'off',
   'moga.tabs': JSON.stringify({ width: 320, params: true }),
   'moga.params': JSON.stringify({ snap: false }),
 };
 const writes = (app: App) => app.requests().filter((r) => r.url.includes('/api/ops/set_param')).length;
 
-for (const colorScheme of ['light', 'dark'] as const) {
+for (const colorScheme of THEMES) {
   test(`a colour dragged on the picker is drawn as it moves and written once, as it is let go (${colorScheme})`, async () => {
-    const app = await open('./params-entry.tsx', { locale: 'zh-CN', width: 1600, height: 1000, colorScheme, network: 'live', storage });
+    const app = await open('./params-entry.tsx', { locale: 'zh-CN', width: 1600, height: 1000, colorScheme, storage });
     await app.waitFor('id:rail-chat', { timeout: 30000 });
     await app.keyboard.press('f6');
     try {
@@ -41,7 +38,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }, 120000);
 
   test(`the size slider dragged is written once, as it lifts (${colorScheme})`, async () => {
-    const app = await open('./params-entry.tsx', { locale: 'zh-CN', width: 1600, height: 1000, colorScheme, network: 'live', storage });
+    const app = await open('./params-entry.tsx', { locale: 'zh-CN', width: 1600, height: 1000, colorScheme, storage });
     await app.waitFor('id:rail-chat', { timeout: 30000 });
     await app.keyboard.press('f6');
     try {

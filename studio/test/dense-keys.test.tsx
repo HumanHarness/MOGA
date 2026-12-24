@@ -4,27 +4,23 @@
 // press on it takes the playhead to the nearest moment, never its neighbour; the curve area draws the angle's curve
 // without a point per keyframe. Pictures land in out/studio-nsh/dense-keys-*.png.
 // Against a running `moga serve` (moga.server below names its address): nsh test --target web test/dense-keys.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-const SERVER = 'http://127.0.0.1:8790';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 /** The views inside a node of the accessibility tree, all the way down. */
 const count = (n: { children?: unknown[] } | null): number => (n?.children ?? []).reduce<number>((a, c) => a + 1 + count(c as { children?: unknown[] }), 0);
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a dense run of keyframes on the row and in the curve area (${colorScheme})`, async () => {
     const app = await open('./params-entry.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
       storage: {
-        'moga.ask-analytics': 'off',
         'moga.settings': ZH,
-        'moga.launcher': 'off',
-        'moga.server': SERVER,
         'moga.tabs': JSON.stringify({ width: 320 }),
         'moga.params': JSON.stringify({ snap: false, curves: false }),
       },

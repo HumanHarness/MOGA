@@ -503,6 +503,49 @@ jobs:
         if: matrix.part == 'stage'
         run: |
           cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib stage:: -- --test-threads=1
+  # The Studio's interface tests that need no window (studio/test/ci.txt), each file on a project and a `moga serve` of its
+  # own. They wait for most of their time, so two runners take the list in about the time one takes the UI budget.
+  studio-ui:
+    needs: [changes, format-wasm]
+    if: ${{ !cancelled() && needs.changes.outputs.ui != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45 # the first run of an NSH revision builds its CLI (scripts/setup-nsh.ts); later runs restore it
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0 # nobody debugs it here, and the cache is a third of the size
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pnpm
+      - run: rustup show active-toolchain || rustup toolchain install
+      # the crates of the headless Studio nsh test builds, in the folder it builds them in
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: studio/ext/moga-native -> ../../target
+          shared-key: studio-ui
+          save-if: ${{ github.event_name == 'push' }}
+      # what moga-native and setup-nsh.ts need, and ffmpeg for the demo project's media
+      - uses: ./.github/actions/apt
+        with: { packages: ffmpeg libfontconfig1-dev libasound2-dev pkg-config clang llvm }
+      - id: nsh
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/moga-nsh
+          key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      - run: node scripts/setup-nsh.ts
+      # covers and pages are drawn in Chromium: the headless shell, cached as in `fast`
+      - id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: pnpm exec playwright install --only-shell chromium
+      - run: pnpm studio:ui
+        env:
+          MOGA_STUDIO_UI_PART: ${{ matrix.part }}
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
     needs: [changes, format-wasm]

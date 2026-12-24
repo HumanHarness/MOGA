@@ -23,6 +23,7 @@ const packages = {
   formal: 'ffmpeg',
   cef: drawing,
   'studio-native': 'libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers clang llvm',
+  'studio-ui': 'ffmpeg libfontconfig1-dev libasound2-dev pkg-config clang llvm',
   'ui-perf': 'clang llvm',
 };
 
