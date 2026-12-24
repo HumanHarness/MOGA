@@ -462,6 +462,7 @@ test/source-packages.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
 test/space-projects.test.ts
+test/speech-crew-monkey.test.ts
 test/speech-job.test.ts
 test/speech.test.ts
 test/stage-asks-monkey.test.ts
@@ -596,6 +597,7 @@ test/web-handles.test.ts
 test/web-local-copy.test.ts
 test/web-opfs-baked.test.ts
 test/web-resample.test.ts
+test/web-site-frames-monkey.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts
 test/windows-monkey.test.ts
