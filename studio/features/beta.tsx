@@ -6,8 +6,7 @@
 // (`beta_invites`). A build from source (`nsh run`, `pnpm web`) never asks; its operations still work. The desktop
 // app is the Studio only: while nothing answers at the server's address the lock shows how to start MOGA instead, and
 // it stays locked (no answer is no pass).
-import { cleanup, Clipboard, computed, openUrl, platform, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
-import { shellInfo } from 'nsh/updater';
+import { cleanup, Clipboard, computed, openUrl, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { PlatformIcon } from '../ui/brand';
@@ -18,7 +17,7 @@ import { Icon } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
 import { LanguagePick } from './setup';
 import { LinearProgress } from '../ui/progress';
-import { rpc, server, WEB } from '../api';
+import { DEFAULT_SERVER, RELEASED, rpc, WEB } from '../api';
 import type { BetaStatus, Invite, Tag } from '../../core/beta-rpc.ts';
 import { uiLocale } from '../store';
 import { VERSION } from './changelog';
@@ -26,11 +25,9 @@ import { engineProblem, engineSince, engineState, engineStep, ensureEngine } fro
 
 export type { BetaStatus, Invite };
 
-// web/src/boot.ts marks a web build that asks (VITE_MOGA_BETA=1); the desktop app's release has a version, a development run none
+// web/src/boot.ts marks a web build that asks (VITE_MOGA_BETA=1)
 type Page = { mogaBeta?: boolean; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
-/** The released desktop app: it carries MOGA and waits behind the lock's starting screen until MOGA answers. */
-const desktopRelease = !WEB && !!shellInfo()?.version && platform.os !== 'ios' && platform.os !== 'android';
 /** This build asks for an invite code: a web build made with VITE_MOGA_BETA=1, or a test that turned it on. The desktop
  * app asks no more since its launch in 0.3.0, and the phone app does not ask while it is in beta (Vain, 2026-12-04, 2026-12-08). */
 export const betaBuild = signal(WEB ? !!page.mogaBeta : false);
@@ -39,7 +36,7 @@ const forced = Storage.getItem('moga.beta')
   .catch(() => {});
 
 export const beta = signal<BetaStatus | null>(null);
-/** MOGA answered: false while nothing answers at the server's address (the desktop app needs `moga serve` running). */
+/** MOGA answered: false while nothing answers at the server's address. */
 export const reachable = signal<boolean | null>(null);
 /** Asks MOGA whether this computer may use the beta (checked on this computer only). */
 export const loadBeta = () =>
@@ -54,13 +51,13 @@ void ensureEngine().then((up) => void (up && !beta() && loadBeta()));
 
 /** The lock shows in a build that asks until MOGA says this computer holds a valid pass (no answer locks too), and in
  * the released desktop app until its MOGA answers, as the screen that says MOGA is starting or how to start it. */
-export const locked = () => (betaBuild() && !beta()?.unlocked) || (desktopRelease && reachable() !== true);
+export const locked = () => (betaBuild() && !beta()?.unlocked) || (RELEASED && reachable() !== true);
 
 /** Resolves once the lock is not showing (at once in a build that does not ask). While MOGA does not answer, asks
  * again every two seconds. True when MOGA answered only after the launch, so what the launch loaded is to load again. */
 export async function untilUnlocked(): Promise<boolean> {
   await first;
-  const late = (betaBuild() || desktopRelease) && reachable() === false;
+  const late = (betaBuild() || RELEASED) && reachable() === false;
   for (let k = 1; locked(); k++) {
     if (!beta() && k % 7 === 0) await loadBeta();
     await new Promise((r) => setTimeout(r, 300));
@@ -489,6 +486,7 @@ function StartingMoga() {
   const seconds = () => (now() ? Math.max(0, Math.round((now() - engineSince()) / 1000)) : 0);
   const label = () => {
     const s = engineStep();
+    if (s.step === 'handover') return tr('beta.engine_step_handover');
     if (!s.first) return tr('beta.engine_starting');
     return s.step === 'files' ? tr('beta.engine_step_files') : s.step === 'unpack' ? tr('beta.engine_step_unpack') : tr('beta.engine_step_boot');
   };
@@ -541,7 +539,7 @@ function StartMoga() {
       <View class="flex-row items-center gap-(--space-3)">
         <Icon name="refresh-cw" size={16} tone="muted-foreground" />
         <Text class={`${SMALL} flex-1 text-muted-foreground`} testID="beta-start-waiting">
-          {tr('beta.start_waiting', { server: server() })}
+          {tr('beta.start_waiting', { server: DEFAULT_SERVER })}
         </Text>
       </View>
       <View class="flex-row flex-wrap gap-(--space-3)">

@@ -287,3 +287,35 @@ fn a_page_edited_in_place_changes_the_key_and_owes_its_frame_again() {
     folder(&mut e, Value::Null);
     assert_eq!(key(&mut e), json!({ "unhashed": ["page.html"] }));
 }
+
+/// What a frame will want is known before a renderer draws it: the same as is wanted once it is drawn.
+#[test]
+fn a_frame_not_drawn_yet_says_which_pages_it_will_want() {
+    let mut e = Engine::new();
+    let at = protocol::At {
+        frame: 3,
+        rate: protocol::RateIn { num: 30, den: 1 },
+    };
+    let frame = e.session.frame_at(at).unwrap();
+    let (prims, _) = e.session.painter.paint(&frame);
+    let before = e
+        .session
+        .handed
+        .borrow()
+        .wants(&prims.outside, e.gpu.outside_mode);
+    let target = e.gpu.target(prims.width, prims.height);
+    e.gpu
+        .draw_target(&prims, &target.create_view(&Default::default()));
+    let drawn = e.session.handed.borrow_mut().take_wanted();
+    assert_eq!(before.len(), 1);
+    assert!(before[0].owed);
+    assert_eq!(json!(before), json!(drawn));
+
+    let (w, h) = (before[0].width, before[0].height);
+    let page = vec![255; (w * h * 4) as usize];
+    let mut handed = e.session.handed.borrow_mut();
+    handed
+        .hand(&before[0].key, before[0].frame, w, h, page)
+        .unwrap();
+    assert!(!handed.wants(&prims.outside, e.gpu.outside_mode)[0].owed);
+}

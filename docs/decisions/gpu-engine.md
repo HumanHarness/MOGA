@@ -172,6 +172,11 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
   `moga-gpu` names the frame, and `--serve` answers and ends for any frame the device refused, so the next still starts
   an engine on a new device
   (`ops/engine-session.ts`). wgpu does not report a command buffer Metal ended with an error.
+- **A process opens one device at a time** (`OPENING` in `engine/src/gpu.rs`, #2580). The first look for GPUs on an
+  instance makes Vulkan's loader free the drivers that found none, and opening a device makes it walk the drivers of
+  every instance in the process. Loaders before 1.4.345 (Ubuntu 26.04 has 1.4.341) guard the two with different locks,
+  so the walk could read a freed driver and the process ended with SIGSEGV, about 1 in 50 runs of the engine's tests.
+  A device opened without `gpu::device`, as nsh-gpu does the Studio's, is outside this.
 - `moga-gpu --observe --json` says how many submissions each frame took (`work.submissions`).
 
 ## Pictures and video
@@ -379,6 +384,9 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
     clock shim, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
     A page that reads files outside its own folder is not followed there.
+  - **An edit reaches a page that is open** (#2550). A browser kept open shows the files it was opened from, so when a
+    page's files are others than it was opened with, it is closed and the next frame opens it again. The files are looked at again once a
+    frame is drawn: one drawn while they changed is not kept, as nobody can say which files it shows.
   - **A preview takes an export's frame** of the same size (the same frame, waited for), never the other way round:
     a page may draw less in a preview (`moga.mode`).
   - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a preview's late frames (only
@@ -450,6 +458,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Every picture carries its frame.** The viewport is 4 CSS px taller than the element, and 16 cells there hold
     frame + 1. A paint is used only when its marker is the frame asked for. An export fails on a page that passes it
     or never reaches it (30 s), and a preview keeps the frame before.
+    A page that reaches past its element gets no scrollbars: they would be in the picture, and the bottom one lies
+    over the cells (#2416). A box inside the page that scrolls keeps its own.
   - **The fixture** (`engine/fixture/outside`, 1280×720) has a rAF particle loop, an inline tween timeline, a CSS
     animation, timers and text from `performance.now` and `Date`. Two exports of 0–2 s at 30 fps are byte-identical,
     60 of 60, and frames reached by skipping ahead (`--step 7`) are those of a full run. The check is
@@ -513,8 +523,10 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     frames. The clock shim is `engine/src/outside/shim.js`, so a browser page can inject the same file CEF does.
   - **The page server** is `moga-gpu --pages <project>`: the CEF outside renderer in `Mode::Preview`, as moga-play
     uses it, in a process of its own, never in the Studio server's. Each request names the wanted pages and a budget.
-    All the pages are asked, pumped together for the budget, then read back. Only frames that changed come back, with
-    the frame number, or -1 for an older frame from a late page.
+    All the pages are asked and pumped together for the budget. Only frames that changed come back, with
+    the frame number, or -1 for an older frame from a late page. It draws nothing itself, so it opens no GPU device: a
+    page's picture goes from CEF straight into memory (`outside::Target::Pixels`; an export's goes into a texture),
+    and on macOS CEF's IOSurface is read there. Until #2525 it had a device, only to copy each picture up and back.
   - **The relay** (`server/pages.ts`, `POST /api/pages`) starts one page server per project the first time a preview
     asks. It stops when the project closes or 30 seconds after the last outstanding request settles, matching
     the still engine's idle period. The next request starts a fresh relay with its own pipes. The disk cache
@@ -522,7 +534,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     one request at a time, and hands back what came. Playing never waits: it asks for the page's next frame, so the
     answer lands while the current frame shows. A still frame is drawn again when its pages land, and asks again
     while a page is loading.
-  - **Measured** (2026-12-14, M2 Pro, `fixture/outside/page.html`, 30 fps, budget 12 ms):
+  - **Measured** (2026-12-14, M2 Pro, `fixture/outside/page.html`, 30 fps, budget 12 ms, with the read back from the
+    GPU that is gone since):
 
     | where                                                   | frames on time      | copy cost (per frame)                       |
     | ------------------------------------------------------- | ------------------- | ------------------------------------------- |
@@ -542,6 +555,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     after each frame it draws with pages, one request at a time on a thread of its own, the next frame's pages while
     playing, the owed ones again (at most 100 times) while still. What comes is handed into its session (`outside`) and
     the frame drawn again. A frame with pages is not kept in its frame cache, since the page server keeps their frames.
+    On D3D12, whose shaders are compiled at every start, the first frame's pages are asked for and its clips opened
+    while the renderer is still being made on a thread of its own (`gpu::Making`); `loaded` is told once it can draw.
     A page the server cannot draw, or the server itself failing, is told as the engine page tells it (`unplayable`).
     The page server paints in software on Linux and Windows, so `<Html>` pages show on a machine with no GPU too.
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
@@ -1129,6 +1144,14 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
        starting winding, the fragment shader works out exact coverage. No MSAA or triangulation, independent of scale,
        and it draws skrifa glyph outlines too. The engine already draws paths and glyphs with exact coverage and no
        MSAA; benchmark against today's Draw before changing anything. Decided by: frame time on path- and text-heavy frames, and PSNR against today's coverage (must not drop).
+       First step done (#2068): a path over at least 32 rows is cut into bands of 16 rows of frame px (`bands` in
+       gpu.rs). Each band is an instance of its own, which reads only the segments that can cross its rows and is drawn
+       only between their leftmost and rightmost x there. Exact: a row's coverage sums only segments that cross it; left
+       of them all it is nothing, and right of them all it is the closed outline's winding, also nothing. A path is cut
+       whenever that lowers pixels run times segments read; no segment count is assumed, as a thin strand of a few dozen
+       segments turned across hundreds of rows gains about tenfold too. Binning across x as well (per-tile segments plus
+       the winding carried in from the left, as Vello and Pathfinder do) would also drop the segments left of a pixel
+       within its span; not needed yet.
     6. **Two kinds of blend modes** (Ruffle; about 1 week and 2 days). Those the fixed pipeline can do stay in the
        current pass; the rest break the batch and read a copy of the backdrop. Offscreen layers sized by content
        bounds plus the filter's reach, not the full screen (blurred layers already composite only their area grown by

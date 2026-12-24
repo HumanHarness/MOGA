@@ -110,7 +110,9 @@ Track compositions:
 - `I7` No operation changes an element on a `locked` track.
 
 Layer compositions: `I8` no element has `track`, and the composition has no `tracks`. `I9` the members of a layer group
-are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element.
+are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element; a track
+composition's clip locked itself keeps it too, written in TSX as in JSON ([#1844](https://github.com/HumanHarness/MOGA/issues/1844);
+`test/tsx-tracks-monkey.test.ts` and `test/tsx-ops-monkey.test.ts` check it after every step).
 
 ## 4. Actions
 
@@ -167,8 +169,10 @@ Hono client (`requestOperation`). Every one takes `composition` and `base` (the 
 
 The rows, and so `base`, are read again only after a write came back, so an edit made right after another one of the same
 window (an element dragged twice on the canvas, a drag then a split) still starts from the version before the first. The
-Studio's drags, nudges, splits, deletes and keyframe edits, and undo and redo, go one after the other
-(`writeOnRows` and `stepHistory` in `studio/features/own-writes.ts`), and each write answers the `version` it made. The
+Studio's drags, nudges, splits, deletes (a sound's effect taken away too) and keyframe edits, and undo and redo, go one
+after the other (`writeOnRows` and `stepHistory` in `studio/features/own-writes.ts`, checked by `formal/own-writes` and
+`test/own-writes-monkey.test.ts`), and each write answers the `version` it made. A window closing waits for those still in
+line and says when one was not saved; an undo with nothing to undo lost nothing. The
 rest (a track's switches, a group, a gap closed, a parameter set, the camera) is sent at once. `transform_elements`,
 and `split_element` and `delete_elements` in a layer composition, take the window's earlier ones of that line as `own`:
 they compare only the stretches of history between those commits (`othersSince` in `ops/history.ts`), so what another
@@ -177,7 +181,14 @@ before the rows have its last move goes on from where that move was let go, and 
 from there (`aheadOf` in `studio/features/held-timing.ts`, [#2457](https://github.com/HumanHarness/MOGA/issues/2457)).
 `move_elements` moves by an amount from where the rows have the clip, so it names as `own` only the moves of that clip it
 goes on from: any other edit that moved it since (a trim of its head, an insert before it, a move of it that was refused)
-still refuses it.
+still refuses it. The panel keeps a row's lane, each clip on it and each keyframe row under it while the row, the
+element or the value is there, and draws what changed in them in place (`studio/features/timeline-lane.tsx`,
+`timeline-key-rows.tsx`), its halves and trim grips with it: rows read again while a clip or its edge is held go on with
+the hand, from where they have it now and against their version, and a value being typed keeps its field
+([#2458](https://github.com/HumanHarness/MOGA/issues/2458)). A held move is drawn as far from where the rows have the clip
+now as the hand is from where it started (`moveBy`), so rows that bring an earlier move of it in never draw it that far
+again, and the stage does the same with the document it loads (`$timeline` `from`); an edge taken again goes on from where it is drawn. A clip whose row no longer has it (the first move took it to
+another track) is drawn anew there, and the drag under way ends, said.
 `delete_keyframes` compares everything since `base`, the window's own edits included: a keyframe is named by its time,
 which an own move changed.
 
@@ -269,14 +280,17 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   frame changes once it is written.
 - **holding → writing.** Letting go sends the one operation with `base`. Letting go where it started writes nothing.
 - **holding → idle (cancel).** Escape, a pointer cancelled by the system, the window losing focus, or this copy
-  becoming a reader: nothing is written, and the timeline and the frame show the document again.
+  becoming a reader: nothing is written, and the timeline and the frame show the document again. A clip's move, trim
+  or slip hears Escape while it is held (`clipPress` in `studio/features/timeline-clip-press.ts`, [#2451](https://github.com/HumanHarness/MOGA/issues/2451)); the release after it is ignored.
 - **writing → settling → idle.** As §14: the stage keeps the tuned picture until it has loaded the write, so the old
   times never flash. A moved clip is drawn from where the rows had it when it was let go: rows that have it on another
   row or at another start, the first rows read after the write is answered, or its refusal end that at once. Rows
   changed elsewhere leave it. A drag begun since is cleared only by its own end; put back or given up with Escape, it
   leaves the first move as it was let go. The keyframes of a moved clip go with it in the same batch, by as far as its
   row went, and their values are read after, so its rows do not wait for them (those of keyframes themselves let go
-  do). The window knows which clips it moved, and what they hold: one with no duration written ends at the film's end
+  do). A trimmed edge ends the same way, in the batch whose rows have the trim (with ripple, together with the values),
+  not when the stage has loaded it: drawn over rows that have it, a head's ripple trim showed cut at both ends for a
+  moment ([#2459](https://github.com/HumanHarness/MOGA/issues/2459)). The window knows which clips it moved, and what they hold: one with no duration written ends at the film's end
   wherever it starts, so its row alone looks trimmed. A move on tracks that inserts, overwrites or ripples also moves,
   trims or cuts other clips, which their rows do not tell apart: from its letting go until it landed, rows are shown
   together with the values, the clip staying where it was let go, for two seconds at most. After that, or
@@ -458,7 +472,8 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   row is passed, since it is not changed), one write when let go; `studio/test/timeline-move-row.test.tsx` drags the
   intro's kicker two rows up. A layer moved into a layer group's row joins it.
 - **Then (TB33).** New elements (`ops/registry/timeline-add.ts`): `add_elements { items: [{ kind }], start, end?, text?,
-  track? | row? }` adds a text (centred), a shape (a rectangle a quarter of the frame), an adjustment element or an empty
+  track? | row? }` adds a text (centred; in a TSX track composition, after another text on its track, in that text's look:
+  #2438), a shape (a rectangle a quarter of the frame), an adjustment element or an empty
   composition (made at this one's size and frame rate, as long as the element, `<composition>-part`, and nested), 3 s
   from the playhead unless `end`; on `track` (default the top one), up to the nearest free track when it lands on a clip,
   a new one on top when none is (`liftFree`, shared with `paste_elements free`); in a layer composition just above `row`
@@ -568,7 +583,9 @@ an element moved on the frame ([§7.19](#transform-box)).
 <a id="drop"></a>
 
 - **What drops.** From the library: videos, pictures, sounds, compositions, project components. Not skills, rules,
-  documents, colour looks or tokens (a colour look dropped on an element comes with effects, phase 3).
+  documents, colour looks or tokens (a colour look dropped on an element comes with effects, phase 3). A subtitle file
+  (from the library or the computer) becomes captions (`add_captions { subtitles }`, [captions](media.md#captions)):
+  let go on a clip that is heard, its lines follow that clip's cut; elsewhere they start at the drop time.
 - **Where.** On a track or row: at the drop time, with a marker showing the exact frame and track while dragging. On
   the frame: at the playhead, placed where it was dropped.
 - **Several at once.** Track composition: end to end on the target track, in the order they were picked; with Alt, all
@@ -1219,7 +1236,8 @@ own handles (spatial tangents, [§7.18](#interpolation)), which come with the wg
 - **TLC (interaction level).** `formal/timeline-held/` (`pnpm verify:timeline-held`) extends `Held.tla` with gestures
   over several elements, the `base` check and remote edits and agent edits during a hold: `OneWritePerRelease`,
   `NoFlashBack`, `Settles`, and `NoSilentOverwrite` (a write never replaces a value another copy set after `base` among those it
-  read), each with a config that takes its guard out and must fail. `formal/timeline-drop/`: an import and its add as
+  read), and `NoLostHold` (rows read again while a hand holds never end the hold; its next move takes what they
+  have as `base`, `DropOnRead` drops it instead), each with a config that takes its guard out and must fail. `formal/timeline-drop/`: an import and its add as
   one action, with cancel, failure, a project switched mid-import and undo (the media stays, the element goes).
 - **Studio tests.** Each interaction of [§7](#interactions) in `studio/test/`, web target, light and dark.
 - **Reference.** The clickable [prototype](https://claude.ai/artifact/98g6NsWdBCHm88Y7UboKMj) shows the layouts,

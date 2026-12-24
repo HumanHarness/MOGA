@@ -159,6 +159,8 @@ export const KINDS: Kind[] = [
       ['trim_elements', (r, l, name) => ({ op: 'trim_elements', input: { elements: [name], edge: pick(r, ['head', 'tail']), by: Math.round(r() * 30 - 15) } })],
       ['split_element', (r, l, name) => ({ op: 'split_element', input: { element: name, at: +(r() * 8).toFixed(2) } })],
       ['delete_elements', (r, l, name, top) => ({ op: 'delete_elements', input: { elements: [pick(r, top)?.path ?? name] } })],
+      // locked, a layer's place on the timeline is not changed by the steps above (#1844)
+      ['set_layers locked', (r, l, name, top) => ({ op: 'set_layers', input: { elements: [pick(r, top)?.path ?? name], locked: r() < 0.7 } })],
     ] as [string, (r: Rand, l: Look, name: string, top: Found[]) => Omit<Step, 'kind'>][]
   ).map(([name, make]): Kind => ({
     name,
@@ -228,7 +230,8 @@ export const KINDS: Kind[] = [
       ['set_props:opacity', (r, any, drawn) => ({ op: 'set_props', input: { element: drawn, props: { opacity: +r().toFixed(2) } } })],
       [
         'edit_elements:timing',
-        (r, any) => ({ op: 'edit_elements', input: { elements: [{ element: any, start: +(r() * 3).toFixed(2), end: +(3 + r() * 4).toFixed(2) }] } }),
+        // a layer's node has the layer's time: timing is a drawn element's
+        (r, any, drawn) => ({ op: 'edit_elements', input: { elements: [{ element: drawn, start: +(r() * 3).toFixed(2), end: +(3 + r() * 4).toFixed(2) }] } }),
       ],
       [
         'edit_elements:order',

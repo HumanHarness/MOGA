@@ -1,7 +1,8 @@
 // The ONNX runtime the speech models run on (#1871): onnxruntime-web, the same WebAssembly build in Node (the desktop
 // app's MOGA, the CLI) and in the browser tab, so both surfaces run one implementation and get the same words. It is
 // loaded the first time a model is, not with the operations. Threads: up to four on the desktop, within a heavy job's
-// share of the cores (ops/speech-job.ts `speechThreads`); in a tab, as many as the page allows (one unless it is cross-origin isolated).
+// share of the cores (ops/speech-job.ts `speechThreads`); in a tab, one, as the page is not cross-origin
+// isolated, so several readers run beside each other instead (web/src/speech-job.ts).
 import os from 'node:os';
 
 export type Ort = typeof import('onnxruntime-web');

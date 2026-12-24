@@ -17,7 +17,7 @@ import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../cor
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
 import { saidSources } from './search-said.ts';
-import { takeIn, idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
+import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -93,11 +93,11 @@ import { mayWrite } from './live-sync.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { convertOnOpen } from './registry/convert-project.ts';
-import { sameBytes, sizeOf } from './registry/file-bytes.ts';
+import { followFile } from './file-moved.ts';
+import { isThere, sizeOf } from './registry/file-bytes.ts';
 import { tsxHit, tsxNames } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
-import { collectText, type Where } from '../core/i18n.ts';
 import { joinPhrases } from './search-words.ts';
 import { libraryHits, rank, refOf, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
@@ -108,6 +108,7 @@ import { describedLine, describedWords, descriptionOf, readDescriptions } from '
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
 import { tsxRouted } from './registry/tsx-ops.ts';
+import { listStrings } from './registry/list-strings.ts';
 import { PICTURES } from './registry/still.ts';
 import { previewHint } from './component-build.ts';
 import { PROFILE } from './registry/profile.ts';
@@ -1230,17 +1231,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
       if (fs.existsSync(f)) throw new Error(`${to} exists already`);
       // a document that still names it by its path names it by its id first (reading it writes that)
       for (const kind of ['compositions', 'assets'] as const) for (const n of ctx.project.list(kind)) ctx.project.get(kind as 'assets', n);
-      fs.mkdirSync(path.dirname(f), { recursive: true });
-      fs.renameSync(path.join(dir, from), f);
-      moved(dir, id, to);
-      // it stays in its library folder, and the marks on a reference video stay on it
-      for (const kind of ['media', 'reference'] as const) renamed(ctx.project, { kind, name: from }, { kind, name: to });
-      const lib = new Library(ctx.project);
-      for (const e of lib.examples({ all: true }))
-        if (e.reference === from) {
-          const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
-          lib.save({ ...own, reference: to });
-        }
+      moveMedia(dir, id, from, to);
+      followFile(dir, from, to);
       return { id, src: `media:${id}`, from, to };
     },
   },
@@ -1313,10 +1305,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       if (media && i.path && !i.data) {
         const f = path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base);
         const rel = relPath(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) {
-          if (sameBytes(f, i.path)) return named(media, rel);
-          throw new Error(`${rel} exists already (replace=true to replace it)`);
-        }
+        if (!i.replace && isThere(ctx.project.dir, rel, i.path)) return named(media, rel);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         const tmp = `${f}.part-${process.pid}`;
         // beside the server, which keeps answering while a disk without clones copies gigabytes
@@ -1327,8 +1316,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       const bytes = sent ?? (i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!));
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
-        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) throw new Error(`${relPath(ctx.project.dir, f)} exists already (replace=true to replace it)`);
+        if (!i.replace && isThere(ctx.project.dir, relPath(ctx.project.dir, f), bytes)) return relPath(ctx.project.dir, f);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, bytes);
         return relPath(ctx.project.dir, f);
@@ -2033,28 +2021,14 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'list_strings',
     fr: 'FR1',
     description:
-      'Every readable string (text elements, component labels and titles) with where it appears and its translation in lang. missing=true lists only untranslated ones: translate those and save them with put_strings.',
+      "Every readable string (text elements, component labels and titles; in TSX a Text's words and the inputs a component marks translate: true) with where it appears and its translation in lang. missing=true lists only untranslated ones: translate those and save them with put_strings.",
     input: {
       type: 'object',
       required: ['lang'],
       properties: { lang: S.lang, composition: S.composition, missing: { type: 'boolean', default: false } },
     },
     positional: ['lang'],
-    run: (ctx, i) => {
-      const docs = i.composition
-        ? [ctx.project.stageDoc(i.composition)]
-        : [...ctx.project.list('compositions').map((n) => ctx.project.stageDoc(n)), { assets: ctx.project.assets(), elements: [] }];
-      const found = new Map<string, Where[]>();
-      for (const d of docs)
-        for (const [s, w] of collectText(d, ctx.project.components())) {
-          const all = [...(found.get(s) || []), ...w];
-          found.set(s, [...new Map(all.map((x) => [JSON.stringify(x), x])).values()]);
-        }
-      const m = i.lang === ctx.project.sourceLang ? null : ctx.project.messages(i.lang);
-      return [...found]
-        .map(([source, where]) => ({ source, translation: m ? (m[source] ?? null) : source, where }))
-        .filter((x) => !i.missing || x.translation === null);
-    },
+    run: (ctx, i) => listStrings(ctx, i as Parameters<typeof listStrings>[1]),
   },
   {
     name: 'put_strings',

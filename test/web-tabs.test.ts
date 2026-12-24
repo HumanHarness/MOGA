@@ -260,6 +260,55 @@ test('two tabs keep first replies, tags and translations across a reload', { tim
   assert.deepEqual(translated, { first: 'first', second: 'second' });
 });
 
+test('an older edit storage took late leaves the newer one of another tab, and stays in the history', { timeout: 90000 }, async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const open = async () => {
+    const page = await context.newPage();
+    await page.goto(base);
+    await started(page);
+    return page;
+  };
+  const a = await open();
+  assert.ok((await op(a, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  const b = await open();
+  assert.match((await source(b))!, /id="one" text=""/);
+  const worker = a.workers().find((w) => w.url().includes('engine-worker'))!;
+  await worker.evaluate(() => {
+    const state = { full: true };
+    Object.assign(globalThis, { quota: state });
+    const write = FileSystemFileHandle.prototype.createWritable;
+    FileSystemFileHandle.prototype.createWritable = async function (...args) {
+      if (state.full) throw new DOMException('No space', 'QuotaExceededError');
+      return write.apply(this, args);
+    };
+  });
+  assert.equal((await say(a, 'one', 'older')).applied, true);
+  await a.waitForTimeout(1500);
+  assert.ok((await say(b, 'one', 'newer')).ok);
+  await a.waitForTimeout(1500);
+  assert.equal((await say(a, 'two', 'last')).applied, true);
+  await worker.evaluate(() => {
+    (globalThis as { quota?: { full: boolean } }).quota!.full = false;
+  });
+  await a.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const both = /id="one" text="newer"[^]*id="two" text="last"/;
+  for (const page of [a, b]) {
+    for (let i = 0; i < 100 && !both.test((await source(page))!); i++) await page.waitForTimeout(100);
+    assert.match((await source(page))!, both);
+  }
+  await a.close();
+  await b.reload();
+  await started(b);
+  assert.match((await source(b))!, both);
+  const commits = (await op(b, 'history', {})).result as { id: string }[];
+  const kept = await Promise.all(commits.map(async (c) => JSON.stringify((await op(b, 'history', { commit: c.id, path: TABS })).result ?? '')));
+  assert.ok(
+    kept.some((shown) => shown.includes('id=\\"one\\" text=\\"older\\"')),
+    'the older edit can be restored',
+  );
+});
+
 for (const fallback of [false, true])
   test(
     'OPFS retries a parked edit on foreground, without a second edit (' + (fallback ? 'sync handle' : 'createWritable') + ')',

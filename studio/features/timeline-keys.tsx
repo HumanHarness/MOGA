@@ -40,7 +40,7 @@ import { inContent } from '../ui/zoom';
 import { keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
 import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyBox, keyCopying, keyPicked, keyShift, type PickedDrag } from './held-picked';
 import { DRAG_PX } from './param-looks';
-import { moveDraft } from './held-timing';
+import { moveBy, moveDraft } from './held-timing';
 import { keyLit, lit } from './feedback-lit';
 import { errorWords } from './error-words';
 
@@ -279,7 +279,7 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
   // its keyframes travel with its clip: drawn as far over as the clip while it is dragged
   const by = () => {
     const m = moveDraft();
-    return m?.element === props.row.id || m?.members?.includes(props.row.id) ? m.by : 0;
+    return m?.element === props.row.id || m?.members?.includes(props.row.id) ? moveBy() : 0;
   };
   const at = (t: number) => props.x(p().start + by() + t);
   const stops = () => props.param.stops ?? [];

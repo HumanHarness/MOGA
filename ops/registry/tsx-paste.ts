@@ -8,7 +8,7 @@ import { planSlip } from '../../core/tsx-clip-edit.ts';
 import { protectDriven } from '../../core/tsx-mapping.ts';
 import { findElement, swapAt } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
-import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { freeId, type TsxEl, type TsxTop, type TsxTree } from '../../core/tsx-tree.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { valueOf, type Stop } from '../../core/tsx-values.ts';
 import { editTree } from '../../core/tsx-edits.ts';
@@ -19,7 +19,8 @@ import { tsxOf } from './tsx-read.ts';
 import { copyVersion } from './timeline-paste.ts';
 import { show } from '../history.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { fpsOf, nodeAttr } from './tsx-timeline.ts';
+import { inlineShared, resolvedSource } from '../../core/tsx-shared.ts';
+import { checkLayerBase, fpsOf, nodeAttr } from './tsx-timeline.ts';
 import { refused } from '../../core/error-code.ts';
 import { freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, unlocked } from '../../core/tsx-tracks.ts';
 
@@ -60,6 +61,9 @@ export function tsxPasteElements(
     const stack = source.root[0]!.children;
     picked.sort((a, b) => stack.indexOf(a.el) - stack.indexOf(b.el));
   }
+  // a copy into another file (or from a past version) takes no file's statements by name: a shared value a copy names
+  // is written out in it, so it is not lost and never reads the target's const of the same name
+  if (fromRel !== rel || version) for (const p of picked) p.el = inlineShared(source, p.el);
   if (i.insert && picked.length !== 1) throw new Error('insert pastes one element at a time');
   const first = Math.min(...picked.map((p) => p.w.start));
   const last = Math.max(...picked.map((p) => p.w.end));
@@ -77,7 +81,15 @@ export function tsxPasteElements(
   };
   const onto = tracks ? picked.map(trackFor) : [];
   // what the copies draw that the file imports
-  if (fromRel !== rel || version) for (const top of source.tops) if (!tree.tops.some((t) => t.id === top.id)) tree = { ...tree, tops: [...tree.tops, top] };
+  // (a shared value is written out in the copies already, so its const stays behind; a statement is the target's
+  // own when the target declares the same name, as positional `stmt:` ids say nothing across files)
+  if (fromRel !== rel || version)
+    for (const top of source.tops) {
+      if (top.shared?.value !== undefined) continue;
+      const name = declaredName(top);
+      const same = (t: TsxTop) => (name !== undefined ? declaredName(t) === name : top.id.startsWith('stmt:') ? t.src === top.src : t.id === top.id);
+      if (!tree.tops.some(same)) tree = { ...tree, tops: [...tree.tops, top] };
+    }
   const how = i.overwrite ? 'overwrite' : i.insert ? 'insert' : i.free ? 'free' : null;
   const answer: TimedElement[] = [];
   const removed: string[] = [];
@@ -147,7 +159,7 @@ export function tsxPasteKeyframes(ctx: Context, rel: string, i: { keys: CopiedKe
   for (const l of lists.values()) {
     const f = findElement(tree, l.element);
     if ('why' in f) throw refused(f);
-    const src = f.el.attrs[l.attr];
+    const src = resolvedSource(tree, f.el.attrs[l.attr]);
     protectDriven(src, l.attr);
     const now = src === undefined ? null : valueOf(src);
     const kept = now?.kind === 'keys' ? now.stops.filter((s) => !l.stops.some((p) => Math.abs(p.at - s.at) < 1e-4)) : [];
@@ -158,8 +170,16 @@ export function tsxPasteKeyframes(ctx: Context, rel: string, i: { keys: CopiedKe
   return { keys: i.keys.length * (i.elements?.length ?? 1) };
 }
 
-export function tsxSlipElements(ctx: Context, rel: string, i: { elements: string[]; by: number }) {
+export function tsxSlipElements(ctx: Context, rel: string, i: { elements: string[]; by: number; base?: string; own?: string[] }) {
+  checkLayerBase(ctx, rel, i.base, i.own);
   const plan = planSlip(readTsx(ctx.project.dir, rel).tree, i);
   writeTsxTree(ctx.project.dir, rel, plan.tree);
   return { elements: plan.elements };
+}
+
+/** The name a statement declares (`const x`, `function x`, `class x`, exported or not), or none for an import or another
+ * statement: what tells two files' statements apart. */
+function declaredName(top: TsxTop): string | undefined {
+  if (top.id.startsWith('import:')) return undefined;
+  return top.shared?.name ?? /^(?:export\s+)?(?:const|let|var|function\*?|class)\s+([\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*)/u.exec(top.src)?.[1];
 }

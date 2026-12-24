@@ -1,11 +1,12 @@
 //! A draw belongs to a birth, and a force to the trajectory from that birth.
 use super::particle_limit::Births;
 use super::{
-    At, Func, Node, Param, Particle, Value, call, key_name, key_of, mix64, number, path_key,
-    unparen, wind,
+    At, Func, Node, PARTICLES, Param, Particle, Value, call, key_name, key_of, mix64, number,
+    path_key, unparen, wind,
 };
 use kurbo::Vec2;
 use oxc_ast::ast::{Expression, ObjectPropertyKind};
+use std::collections::HashMap;
 
 pub(super) fn attractor(x: &Expression) -> Option<Value> {
     let Expression::ObjectExpression(obj) = unparen(x) else {
@@ -158,10 +159,15 @@ impl Forces {
                 })
                 .collect();
         }
-        let key = self.key(&solver.id);
+        // copies whose particles differ fly on their own; the others are one flight, whichever copy asks
+        let place = reads_place(solver).then(|| [t.i, t.unit[0], t.unit[1]].map(f64::to_bits));
+        let key = self.key(&solver.id, place);
         // Take the flights out while integrating, as the wind takes its track. A nested evaluation sees none.
         let mut kept = FLIGHTS.take();
-        let flights = Flights::find(&mut kept, key, &self.turbulence, wind, first.index);
+        let mut flights = kept.of.remove(&key).unwrap_or_default();
+        kept.bytes -= flights.bytes;
+        flights.at = t.t;
+        flights.meet(&self.turbulence, wind, first.index);
         let marks: Vec<[u64; 6]> = particles
             .iter()
             .zip(launches)
@@ -183,6 +189,7 @@ impl Forces {
         // them. Every flight kept from here on has flown no further than now.
         let last = particles.iter().map(|p| p.index).max().unwrap_or(0);
         flights.flights.truncate(last + 1 - flights.base);
+        kept.keep(key, flights, HELD);
         FLIGHTS.set(kept);
     }
 
@@ -263,7 +270,7 @@ impl Forces {
         })
     }
 
-    fn key(&self, id: &str) -> u64 {
+    fn key(&self, id: &str, place: Option<[u64; 3]>) -> u64 {
         let (tx, ty, ts) = self.target.map_or((0, 0, u64::MAX), |(p, s)| {
             (p.x.to_bits(), p.y.to_bits(), s.to_bits())
         });
@@ -272,6 +279,7 @@ impl Forces {
             Amplitude::Fixed(v) => v.to_bits(),
             Amplitude::Ticks { .. } => u64::MAX,
         };
+        let [i, unit, units] = place.unwrap_or([u64::MAX; 3]);
         key_of(&[
             path_key(id),
             self.seed,
@@ -281,6 +289,9 @@ impl Forces {
             ty,
             ts,
             amplitude,
+            i,
+            unit,
+            units,
         ])
     }
 
@@ -384,8 +395,23 @@ fn threads() -> usize {
 /// At most this many steps per flight; a life above 10 s takes larger ones.
 const MAX_STEPS: usize = 1200;
 
-/// Emitters each drawing thread keeps flights for, least recently drawn first out.
-const KEEP_EMITTERS: usize = 4;
+/// The most the flights a drawing thread keeps hold, in bytes: those of four emitters of as many particles as one may
+/// have, or of thousands of small copies.
+// sched: exempt an emitter that finds no room flies from birth, so nobody waits for this room
+const HELD: usize = 4 * PARTICLES * size_of::<Option<Flight>>();
+/// Flights last drawn further than this from the playhead, in seconds, make room for others.
+const NEAR: f64 = 1.;
+
+/// Whether an element draws its particles differently in each copy of a `<Repeat>` or unit of a split text: a number
+/// or a path of it, or of what is in it, reads the copy's index or the unit.
+fn reads_place(node: &Node) -> bool {
+    node.props.values().any(|p| match p {
+        Param::Expr(p) => p.reads_place(),
+        Param::PathOf(f) => f.values.iter().any(super::Program::reads_place),
+        Param::Pick(p) => p.0.reads_place(),
+        _ => false,
+    }) || node.children.iter().any(reads_place)
+}
 
 /// A flight after `done` whole steps: its extra displacement and velocity.
 #[derive(Clone, Copy, Default)]
@@ -421,16 +447,43 @@ impl Flight {
 /// share drops them all; a change to one flight's own birth drops just that flight.
 #[derive(Default)]
 struct Flights {
-    key: u64,
-    used: u64,
+    /// The time they were last drawn at.
+    at: f64,
+    /// What they hold, as counted in [`Kept::bytes`].
+    bytes: usize,
     turbulence: (i64, Vec<u64>),
     wind: (i64, Vec<u64>),
     base: usize,
     flights: Vec<Option<Flight>>,
 }
 
+/// The flights a drawing thread keeps, by [`Forces::key`].
+#[derive(Default)]
+struct Kept {
+    of: HashMap<u64, Flights>,
+    bytes: usize,
+}
+
+impl Kept {
+    /// Keeps `flights` where they fit in `held` bytes. Those last drawn far from their time go first; those near it
+    /// stay, and these are not kept: copies are drawn in the same order every frame, so letting the longest unused go
+    /// would drop each copy's just before it is drawn again.
+    fn keep(&mut self, key: u64, mut flights: Flights, held: usize) {
+        flights.bytes = flights.flights.capacity() * size_of::<Option<Flight>>()
+            + (flights.turbulence.1.capacity() + flights.wind.1.capacity()) * size_of::<u64>();
+        if self.bytes + flights.bytes > held {
+            self.of.retain(|_, f| (f.at - flights.at).abs() <= NEAR);
+            self.bytes = self.of.values().map(|f| f.bytes).sum();
+        }
+        if self.bytes + flights.bytes <= held {
+            self.bytes += flights.bytes;
+            self.of.insert(key, flights);
+        }
+    }
+}
+
 thread_local! {
-    static FLIGHTS: std::cell::Cell<Vec<Flights>> = std::cell::Cell::default();
+    static FLIGHTS: std::cell::Cell<Kept> = std::cell::Cell::default();
 }
 
 #[cfg(test)]
@@ -447,14 +500,8 @@ fn agree(a: &(i64, Vec<u64>), b: &(i64, Vec<u64>)) -> bool {
 }
 
 impl Flights {
-    fn find<'a>(
-        kept: &'a mut Vec<Flights>,
-        key: u64,
-        turbulence: &Amplitude,
-        wind: &wind::History,
-        base: usize,
-    ) -> &'a mut Flights {
-        let used = kept.iter().map(|f| f.used).max().unwrap_or(0) + 1;
+    /// Drops the flights when what they share is no longer what they were flown against, and those born before `base`.
+    fn meet(&mut self, turbulence: &Amplitude, wind: &wind::History, base: usize) {
         let turbulence = match turbulence {
             Amplitude::Ticks { origin, values } => {
                 (*origin, values.iter().map(|v| v.to_bits()).collect())
@@ -462,38 +509,21 @@ impl Flights {
             _ => (0, vec![]),
         };
         let wind = wind.samples();
-        let i = match kept.iter().position(|f| f.key == key) {
-            Some(i) => i,
-            None => {
-                if kept.len() >= KEEP_EMITTERS {
-                    let oldest = (0..kept.len()).min_by_key(|&i| kept[i].used).unwrap_or(0);
-                    kept.swap_remove(oldest);
-                }
-                kept.push(Flights {
-                    key,
-                    ..Flights::default()
-                });
-                kept.len() - 1
-            }
-        };
-        let f = &mut kept[i];
-        f.used = used;
         // The wind history restarts from rest at a new origin, so its samples there differ in the last bits.
-        if !agree(&f.turbulence, &turbulence)
-            || f.wind.0 != wind.0
-            || f.wind.1.is_empty() != wind.1.is_empty()
-            || !agree(&f.wind, &wind)
-            || base < f.base
+        if !agree(&self.turbulence, &turbulence)
+            || self.wind.0 != wind.0
+            || self.wind.1.is_empty() != wind.1.is_empty()
+            || !agree(&self.wind, &wind)
+            || base < self.base
         {
-            f.flights.clear();
-            f.base = base;
+            self.flights.clear();
+            self.base = base;
         }
-        f.turbulence = turbulence;
-        f.wind = wind;
-        let gone = (base - f.base).min(f.flights.len());
-        f.flights.drain(..gone);
-        f.base = base;
-        f
+        self.turbulence = turbulence;
+        self.wind = wind;
+        let gone = (base - self.base).min(self.flights.len());
+        self.flights.drain(..gone);
+        self.base = base;
     }
 
     /// Where a flight with this birth can resume: its last whole step, or birth.
@@ -687,5 +717,99 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    /// Copies whose rate reads `i` each go on from where they were a frame before, and copies all alike fly once.
+    #[test]
+    fn copies_played_through_integrate_only_the_steps_since_the_last() {
+        const COPIES: u64 = 12;
+        let film = |rate: &str| {
+            let src = format!(
+                r##"export default (
+          <Composition id="r" width={{640}} height={{360}} fps={{30}} duration={{6}} background="#000">
+            <Repeat id="rep" count={{{COPIES}}} gap={{0}}>
+              <Layer id="f">
+                <Emitter id="e" rate={{{rate}}} seed={{7}} speed={{100}} life={{2}} />
+                <Solver id="s" in={{ref("e")}} turbulence={{120}} />
+                <Rect id="dot" w={{4}} h={{4}} fill="#fff" />
+                <Instances id="copies" in={{ref("s")}} of={{ref("dot")}} />
+                <Draw id="draw" in={{[ref("copies")]}} />
+                <Output id="out" in={{ref("draw")}} />
+              </Layer>
+            </Repeat>
+          </Composition>
+        );"##
+            );
+            crate::format::compile(&src).comp.unwrap()
+        };
+        std::thread::spawn(move || {
+            let steps = |comp: &crate::format::Comp, f: u64| {
+                STEPS.set(0);
+                comp.frame(f as f64 / 30.);
+                STEPS.get()
+            };
+            for (rate, alike) in [("(t, i) => 30 + i", false), ("40", true)] {
+                FLIGHTS.take();
+                let comp = film(rate);
+                let cold = steps(&comp, 89);
+                FLIGHTS.take();
+                for f in 0..90 {
+                    steps(&comp, f);
+                }
+                let played = steps(&comp, 90);
+                assert!(
+                    played * 5 < cold,
+                    "{rate}: {played} steps played, {cold} cold"
+                );
+                let kept = FLIGHTS.take();
+                assert_eq!(kept.of.len() == 1, alike, "{rate}: {} kept", kept.of.len());
+            }
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// Whatever is drawn, at whatever time, what is kept stays inside its total and is counted right; emitters drawn
+    /// in turn that do not all fit leave some of them kept from one turn to the next.
+    #[test]
+    fn kept_flights_monkey() {
+        let mut seed = 0x2433_u32;
+        let mut next = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % n
+        };
+        let of = |n: usize, at: f64| Flights {
+            at,
+            flights: vec![None; n],
+            ..Flights::default()
+        };
+        let each = 10 * size_of::<Option<Flight>>();
+        let held = 8 * each;
+        let mut kept = Kept::default();
+        for turn in 0..400 {
+            let key = u64::from(next(20));
+            if let Some(f) = kept.of.remove(&key) {
+                kept.bytes -= f.bytes;
+            }
+            kept.keep(key, of(next(30) as usize, f64::from(next(5))), held);
+            let sum: usize = kept.of.values().map(|f| f.bytes).sum();
+            assert_eq!(kept.bytes, sum, "turn {turn}");
+            assert!(sum <= held, "turn {turn}: {sum} of {held}");
+        }
+        let mut kept = Kept::default();
+        let mut found = 0;
+        for turn in 0..10 {
+            for key in 0..12 {
+                if let Some(f) = kept.of.remove(&key) {
+                    kept.bytes -= f.bytes;
+                    found += 1;
+                }
+                kept.keep(key, of(10, f64::from(turn) / 30.), held);
+            }
+        }
+        assert_eq!(found, 9 * 8);
+        // drawn far from there, they make room
+        kept.keep(99, of(80, 5.), held);
+        assert_eq!(kept.of.len(), 1);
     }
 }

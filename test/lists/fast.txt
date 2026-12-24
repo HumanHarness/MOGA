@@ -27,8 +27,10 @@ test/blur-steps.test.ts
 test/branch-sync.test.ts
 test/branches.test.ts
 test/broker-monkey.test.ts
+test/bundle.test.ts
 test/bundles.test.ts
 test/cache-store.test.ts
+test/cache-sweep.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-focus-surfaces.test.ts
@@ -53,6 +55,7 @@ test/chat-turn-rpc.test.ts
 test/chat.test.ts
 test/check-scope.test.ts
 test/ci-apt.test.ts
+test/ci-base.test.ts
 test/clip-stills.test.ts
 test/cloud-cover.test.ts
 test/cloud-fetch.test.ts
@@ -65,6 +68,7 @@ test/cloud-sync-rpc.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
+test/codex-patch.test.ts
 test/collaboration-agent.test.ts
 test/collaboration-batch.test.ts
 test/collaboration-branches.test.ts
@@ -85,6 +89,7 @@ test/context-usage.test.ts
 test/convert-core.test.ts
 test/convert-grade.test.ts
 test/convert-ids.test.ts
+test/convert-live.test.ts
 test/convert-monkey.test.ts
 test/convert-packaged.test.ts
 test/convert-pages.test.ts
@@ -177,6 +182,7 @@ test/format-wasm.test.ts
 test/format.test.ts
 test/frame-diff.test.ts
 test/frame-gesture.test.ts
+test/frame-grab.test.ts
 test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
 test/frame-rpc.test.ts
@@ -256,7 +262,9 @@ test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
 test/let-go.test.ts
+test/library-monkey.test.ts
 test/library-sort.test.ts
+test/library-sync.test.ts
 test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
@@ -297,6 +305,7 @@ test/local-guard.test.ts
 test/locales.test.ts
 test/log-hint.test.ts
 test/log.test.ts
+test/long-away-monkey.test.ts
 test/lut-fit.test.ts
 test/m3e-shape.test.ts
 test/market-preview.test.ts
@@ -325,10 +334,12 @@ test/monkey-ways.test.ts
 test/monkey.test.ts
 test/motion-components.test.ts
 test/motion-path-release.test.ts
+test/moved-files.test.ts
 test/near.test.ts
 test/node-edits.test.ts
 test/node-look.test.ts
 test/node-places.test.ts
+test/note-files-monkey.test.ts
 test/note-frame-files.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
@@ -342,6 +353,7 @@ test/orbit-under-cursor.test.ts
 test/orchestrate.test.ts
 test/org-life.test.ts
 test/org-rpc.test.ts
+test/own-writes-monkey.test.ts
 test/packages.test.ts
 test/page-bake.test.ts
 test/page-edit.test.ts
@@ -413,6 +425,7 @@ test/reply-mentions.test.ts
 test/restore-whole.test.ts
 test/reveal.test.ts
 test/review.test.ts
+test/right-press-monkey.test.ts
 test/room-ask-away.test.ts
 test/room-inflight.test.ts
 test/room-keep.test.ts
@@ -421,6 +434,7 @@ test/room-share.test.ts
 test/room-upgrade.test.ts
 test/rpc-child.test.ts
 test/said-clusters.test.ts
+test/same-path.test.ts
 test/sample-package.test.ts
 test/sampler.test.ts
 test/scale-lock.test.ts
@@ -433,6 +447,7 @@ test/secrets.test.ts
 test/send-keys.test.ts
 test/separate-compositions.test.ts
 test/sequence.test.ts
+test/serve-leave-monkey.test.ts
 test/server-unblocked.test.ts
 test/settings-rpc.test.ts
 test/setup-nsh.test.ts
@@ -441,6 +456,7 @@ test/shape-tool-monkey.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
 test/shared-serve-monkey.test.ts
+test/shared-serve.test.ts
 test/sound-heard.test.ts
 test/sound-mux.test.ts
 test/source-covers.test.ts
@@ -448,8 +464,10 @@ test/source-packages.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
 test/space-projects.test.ts
+test/speech-crew-monkey.test.ts
 test/speech-job.test.ts
 test/speech.test.ts
+test/stage-asks-monkey.test.ts
 test/stage-fonts.test.ts
 test/stage-html.test.ts
 test/stage-look.test.ts
@@ -468,6 +486,7 @@ test/tags.test.ts
 test/take-recording.test.ts
 test/test-lists.test.ts
 test/test-temp.test.ts
+test/text-animation-two-copies.test.ts
 test/text-animator.test.ts
 test/text-effects-monkey.test.ts
 test/time-view.test.ts
@@ -518,9 +537,11 @@ test/tsx-freeze.test.ts
 test/tsx-history.test.ts
 test/tsx-inputs-choices.test.ts
 test/tsx-keys.test.ts
+test/tsx-languages.test.ts
 test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
+test/tsx-matte.test.ts
 test/tsx-migrate.test.ts
 test/tsx-move-base.test.ts
 test/tsx-move-origin.test.ts
@@ -536,6 +557,8 @@ test/tsx-project-rules.test.ts
 test/tsx-read.test.ts
 test/tsx-refactor-sync.test.ts
 test/tsx-review.test.ts
+test/tsx-shared-monkey.test.ts
+test/tsx-shared.test.ts
 test/tsx-speed.test.ts
 test/tsx-steps.test.ts
 test/tsx-sync-monkey.test.ts
@@ -571,10 +594,12 @@ test/web-alive.test.ts
 test/web-async-hooks.test.ts
 test/web-buffer-utf8.test.ts
 test/web-crypto.test.ts
+test/web-edit-times.test.ts
 test/web-handles.test.ts
 test/web-local-copy.test.ts
 test/web-opfs-baked.test.ts
 test/web-resample.test.ts
+test/web-site-frames-monkey.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts
 test/windows-monkey.test.ts

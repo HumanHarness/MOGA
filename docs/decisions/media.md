@@ -693,10 +693,24 @@ so after it begins. The whole pipeline (VAD, segments, margins) costs about a po
 alone: en 11.8 % against 10.5 % WER, zh 12.7 % against 11.7 % CER, ja 8.8 % against 7.7 % (NFKC, punctuation removed,
 numbers as written, so not comparable with #1860's figures). The sentences were first brought to one peak level: 29 of
 the 40 English recordings peak under −30 dBFS, the VAD scores them 0, and as recorded 75.9 % of the English was wrong
-(#2444). `scripts/bench-speech.ts` measures speed on a machine, the desktop's operation or the web version in a
-Playwright browser. The Mac mini and the Dell G15 are yet to be measured with it (both were busy with other work when
-tried) and the MacBook Air was not available. Playwright's own Firefox 162 and WebKit 27.2
-have no WebGPU adapter, so the web version does not start in them: Safari and Firefox are measured in their releases.
+before quiet speech was raised (#2444, below). `scripts/bench-speech.ts` measures speed on a machine, the desktop's
+operation or the web version in a Playwright browser. On a 506.8 s reading the desktop took 0.062 of real time on the
+Mac mini (M2 Pro) and 0.033 on the Dell G15 (i7-11800H), and Chromium, with the model cached, 0.20 and 0.15: the tab is
+not cross-origin isolated, so the runtime has one thread. The MacBook Air was not measured. Playwright's own Firefox 162
+and WebKit 27.2 have no WebGPU adapter, so the web version does not start in them: Safari and Firefox are measured in
+their releases.
+
+<a id="speech-level"></a>
+**Quiet speech is raised before it is heard (#2444).** Silero VAD scores by level as well as by shape: speech peaking
+near −45 dBFS (a lavalier set low, gain turned down) scored 0 throughout and was written down as silence. Both passes
+read the sound through `leveled` (`ops/speech/level.ts`): a gain that brings the loudest peak within 2 s either side up
+to −18 dBFS, never lowers anything, raises by at most 30 dB, and moves smoothly from one 32 ms block to the next, so
+nothing moves in time and a recording made at a working level is read as it is. It is a function of the samples read
+in order, so both passes, and a run resumed, hear the same sound (`RUN_VERSION` 2: runs kept before are read again).
+On the 40 FLEURS sentences as recorded, English went from 75.8 % WER with 29 sentences empty to 12.6 % with none, and
+Japanese from 25.8 % CER with 7 empty to 9.6 % with none; Chinese, recorded at −25 to −5 dBFS, stayed at 12.8 %. Pink
+noise and hum alone at −40 to −60 dBFS still give no segment. A target of −26 dBFS heard the Japanese at 11.8 % and one
+of −12 dBFS changed the Chinese.
 
 <a id="captions"></a>
 **Captions are made from a cut, as ordinary texts.** `add_captions` takes the sounds a composition plays (the compiled
@@ -720,9 +734,19 @@ through the clips' maps as a transcript's words do and follow the cut; without, 
 composition's clock. Lines on screen at once get a track each. A `<Text>` has no runs, so italic, bold and underline are
 taken out, and an ASS or SSA file's look (styles and override tags: fonts, colours, outlines, positions, moves,
 karaoke) is not read: its animation is per-line commands, not keyframes, and half a conversion would look wrong. The
-answer's `left_out` says each of these, so a file is never said to have come in whole. `export_captions` writes a
+answer's `left_out` says each of these, so a file is never said to have come in whole. A subtitle file beside a video
+or sound (same folder and name, as a player looks for one: `talk.srt` or `talk.zh.vtt` beside `talk.mp4`) is what that
+file says when it has no transcript (`ops/transcripts.ts` `besideCues`; an empty file, or one that does not read, counts as
+none, so the recording is transcribed as usual): `transcribe` answers its lines at once
+(`by: subtitles`) and transcribes only with `replace`, `transcript` reads them with their times (a line is one entry,
+as the file gives no finer times), the library marks the file as written down (one pass over
+`media/`, each file looked up once in its folder's table of subtitle names, as it runs on every listing), and `add_captions` without `subtitles`
+captions it from those lines, as written, following the cut. `export_captions` writes a
 captions track (or group) back out as `.srt` or `.vtt` to upload beside the film; a round trip gives the same texts and
-frames.
+frames. In the Studio a subtitle file carried from the library, or from the computer, and let go on the timeline is
+placed this way: let go on a clip that is heard, its lines follow that clip's cut (`elements`); elsewhere they start
+where it was let go (`at`); the notice says when the file's own look was left behind. A captions track's menu has
+导出字幕文件 with SRT and WebVTT, delivered as any export is (saved in `out/` on the desktop, downloaded on the web).
 
 Each caption keeps its own look, and `apply_look` gives one caption's look to more of them in one write and one undo
 step, as a slide transition is set on one slide and applied to the rest: the texts named, its track (its group in a
@@ -735,7 +759,7 @@ many texts it reaches; the font for the whole project asks first, with how many 
 Why: a caption element that read the transcript as it drew would follow the cut by itself, but one line could not be
 corrected, moved or styled, and an agent could not see its words in the file.
 
-Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`, `studio/test/apply-look.test.tsx`,
+Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`, `studio/test/subtitle-drop.test.tsx`, `studio/test/apply-look.test.tsx`,
 `engine/format/src/captions.rs` (its tests).
 
 <a id="loudness"></a>
