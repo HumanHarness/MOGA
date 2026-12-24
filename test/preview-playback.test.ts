@@ -525,7 +525,7 @@ test('two worker pauses separated by a play each resolve on their own frame', as
   }
   const source = readFileSync(new URL('../runtime/engine-client.ts', import.meta.url), 'utf8');
   const { code } = transformSync(source, { loader: 'ts', format: 'cjs', define: { 'import.meta.url': JSON.stringify('https://example.test/client') } });
-  runInNewContext(code, { module, require: () => ({}), URL, Worker });
+  runInNewContext(code, { module, require: () => ({ stageRoot: () => 'https://example.test/' }), URL, Worker });
   const canvas = { transferControlToOffscreen: () => ({}) } as HTMLCanvasElement;
   const client = await module.exports.openEngine(canvas, () => {});
   client.play(0, [], 41);
@@ -575,6 +575,7 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
     workingChange: () => null,
     secondsOf: (n: number) => n / 30,
     frameOf: (t: number) => Math.round(t * 30),
+    stageRoot: () => 'https://example.test/',
     openEngine: async (_canvas: unknown, callback: typeof report) => {
       report = callback;
       return {
