@@ -32,15 +32,17 @@ export function pinyinForms(text: string): string[] {
 }
 
 /** How well one word matches one field: 4 the whole field, 3 its start, 2 inside it; by pinyin one less; 0 not at all. */
-export function textScore(field: string, word: string): number {
-  const f = normalize(field);
-  const w = normalize(word);
+export const textScore = (field: string, word: string) => normalScore(normalize(field), normalize(word), () => pinyinForms(field));
+
+/** textScore of a field and a word normalized already, the field's pinyin forms asked for only when needed: a caller
+ * that keeps them (search-rank.ts, for lines said that outnumber the cache) works each out once. */
+export function normalScore(f: string, w: string, forms: () => string[]): number {
   if (!w) return 0;
   if (f === w) return 4;
   if (f.startsWith(w)) return 3;
   if (f.includes(w)) return 2;
   if (!/^[a-z0-9]+$/.test(w)) return 0;
   let best = 0;
-  for (const p of pinyinForms(field)) best = Math.max(best, p === w ? 3 : p.startsWith(w) ? 2 : p.includes(w) ? 1 : 0);
+  for (const p of forms()) best = Math.max(best, p === w ? 3 : p.startsWith(w) ? 2 : p.includes(w) ? 1 : 0);
   return best;
 }
