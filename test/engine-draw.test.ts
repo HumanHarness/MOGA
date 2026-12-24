@@ -16,6 +16,7 @@ import { range, toFrame } from '../ops/registry/inputs.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
 import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
 import { reservePlace } from '../ops/memory-ledger.ts';
+import { engineStills } from '../ops/engine-draw.ts';
 import { engineBinary, engineMemoryArgs } from '../ops/engine-render.ts';
 
 const film = `export default (
@@ -165,6 +166,15 @@ test('still, look, preview and render of a TSX composition go to the engine', st
     calls,
   );
   assert.match(calls, /--from 0 --to 29 --encode/);
+});
+
+test('no frames asked for is no stills, with no engine started to draw them', standIn, async () => {
+  const { dir } = project();
+  const tools = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-'));
+  await withGpu(fake(tools), async () => {
+    assert.deepEqual(await engineStills(dir, 'compositions/film.tsx', [], { outDir: path.join(dir, 'out') }), []);
+  });
+  assert.doesNotMatch(fs.readFileSync(path.join(tools, 'calls'), 'utf8'), /--at/);
 });
 
 test('several videos count their frames as one, from the first to the last', standIn, async () => {

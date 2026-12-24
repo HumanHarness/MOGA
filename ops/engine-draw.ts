@@ -96,6 +96,7 @@ export async function engineStills(
 ): Promise<Still[]> {
   const file = path.join(dir, rel);
   const { fps, pages } = await formatOf(file, signal, o.lang);
+  if (!frames.length) return []; // nothing to draw, as a session answers it
   fs.mkdirSync(o.outDir, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(o.outDir, '.engine-'));
   const glyphs = new Map<number, string[]>();
