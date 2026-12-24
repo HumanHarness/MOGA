@@ -78,7 +78,7 @@ async function compiled(ctx: Context, rel: string) {
 
 /** Each element by id with its kind, parent, and start and end on the composition's clock where written as numbers;
  * one with no length of its own ends with its parent. */
-export function index(els: TsxElement[], duration: number) {
+function index(els: TsxElement[], duration: number) {
   const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
   // The compiler puts the picture an effect takes in a group of its own, and Glow and Shadow draw it twice. Index the
   // picture where that group stands, without the group. Only shared ids need their full path.

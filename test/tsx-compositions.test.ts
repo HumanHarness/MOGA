@@ -86,6 +86,8 @@ test('the parts of a composition go with it: what they place is a use, rename an
   assert.deepEqual(await registry.run('used_in', { composition: 'end-card' }, ctx), [
     { composition: 'compositions/film.tsx', element: 'outro/end', in: 'outro', start: 2.5, end: 3.5 },
   ]);
+  const [use] = (await registry.run('used_in', { composition: 'end-card', t: 0.5 }, ctx)) as { at?: number }[];
+  assert.equal(use!.at, 3, 'a time of it is counted through the part');
   await assert.rejects(registry.run('delete_composition', { name: 'end-card' }, ctx), /drawn in compositions\/film\.tsx/);
 
   await registry.run('rename', { kind: 'composition', from: 'film', to: 'movie' }, ctx);

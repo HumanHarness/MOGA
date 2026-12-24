@@ -23,6 +23,14 @@ export const opened = scoped<Record<string, Opened>>({});
 /** The values of the open layers and picked clips, by element id, as element_params last read them (timeline-keys.tsx). */
 export const keyParams = scoped<Record<string, ElementParams>>({});
 
+/** The source a clip plays and can be slipped along, however its composition is written: a row names a JSON element by
+ * its type (`video`) and a TSX one by its tag (`Video`). Null for one that plays none; a composition nested in TSX is
+ * named by its own tag and has no offset to slip. */
+export function clipPlays(c: RowClip): 'video' | 'audio' | 'composition' | null {
+  const type = c.type.toLowerCase();
+  return type === 'video' || type === 'audio' || type === 'composition' ? type : null;
+}
+
 /** What is picked, as the panel reads it for a track's picked clip (store.ts Selection). */
 export type Picked = { layer?: string; layers?: string[]; picks?: { layer: string }[] } | null | undefined;
 

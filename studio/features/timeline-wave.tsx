@@ -12,7 +12,7 @@ import type { RpcResults } from '../../core/operation-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
 import type { Look } from '../ui/labels';
-import { rows } from './timeline-rows';
+import { clipPlays, rows } from './timeline-rows';
 import { lanesRoom, scrollPx } from './timeline-view';
 import { gainAt, levelFor } from './timeline-wave-math';
 
@@ -205,7 +205,7 @@ export function ClipWave(props: { clip: RowClip; x: (t: number) => number; per: 
                 clip: c(),
                 from: from(),
                 per: props.per(),
-                foot: c().type === 'video' || c().type === 'Video',
+                foot: clipPlays(c()) === 'video',
                 ink: token(props.picked ? 'background' : props.look.ink) as string,
                 alpha: muted() ? 0.25 : 0.7,
               },

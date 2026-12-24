@@ -20,7 +20,7 @@ import { errorWords } from './error-words';
 import { writeOnRows } from './own-writes';
 import { closePickedGap } from './timeline-gaps';
 import { insertGap, pickForward } from './timeline-quick';
-import { rows } from './timeline-rows';
+import { clipPlays, rows } from './timeline-rows';
 import { splitPicked } from './timeline-split';
 
 export type Tool = 'select' | 'blade' | 'ripple' | 'slip' | 'pick';
@@ -65,7 +65,7 @@ export function separatePicked(w = here()): boolean {
   const videos = new Set(
     r?.rows
       .flatMap((x) => x.clips)
-      .filter((c) => c.type === 'video' && c.sound && !c.muted)
+      .filter((c) => clipPlays(c) === 'video' && c.sound && !c.muted)
       .map((c) => c.element) ?? [],
   );
   const ids = deletable(untracked(selection)).filter((id) => videos.has(id));
