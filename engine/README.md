@@ -133,7 +133,7 @@ for (a promise is waited for in an export); a page with `window.seek` is seeked 
 naming its pages (`html/unexact`). `engine/fixture/outside/pages.tsx` shows each; `outside_cef` checks them.
 
 Pictures and video: `moga-gpu --media <project>` reads `image` and `video` items' files from the project's folder,
-decoded by this platform's own decoder (AVFoundation on macOS and iOS, Media Foundation on Windows, ffmpeg on Linux; `--media-backend ffmpeg` to
+decoded by this platform's own decoder (AVFoundation on macOS and iOS, Media Foundation on Windows, FFmpeg on Linux: its libraries in process with `--features libav`, or the ones the app carries with `libav-static` and `scripts/linux-ffmpeg.sh`; `--media-backend ffmpeg` to
 compare). Whether a backend shows the frame a render shows, for every still, forward and seeking:
 
 ```sh

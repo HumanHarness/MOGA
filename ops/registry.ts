@@ -103,7 +103,8 @@ import { libraryHits, rank, refOf, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
-import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
+import { encodeArgs } from './encode.ts';
+import { ffmpegSync, ffmpeg, softwareH264 } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
@@ -500,10 +501,7 @@ function keepClip(ctx: Context, e: Example) {
         referenceFile(ctx.project.dir, e.reference!),
         '-vf',
         `scale=-2:${clipHeight(ctx)}`,
-        '-c:v',
-        'libx264',
-        '-preset',
-        'veryfast',
+        ...encodeArgs(30, false, { crf: 23 }, false, softwareH264()),
         '-pix_fmt',
         'yuv420p',
         '-an',

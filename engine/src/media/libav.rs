@@ -6,8 +6,9 @@
 //! process for every seek (150 ms on an i7-11800H, 400 to 550 ms with CUDA or VA-API, which set up their device in
 //! every process). Hardware decoding goes through one device a process (`hw_device_ctx`), set up once and shared by
 //! every clip: CUDA on a machine with NVIDIA's driver, VA-API elsewhere; a clip whose codec, profile or format the
-//! device cannot take, or that fails on it, decodes in software. Frames are downloaded as NV12 and uploaded as before,
-//! except NVDEC's on Linux while a renderer takes them on the GPU ([`CudaFrame`], `crate::linux_surface`).
+//! device cannot take, or that fails on it, decodes in software. Frames are downloaded as the device's own planes (NV12,
+//! or P010 for 10 bits), except NVDEC's NV12 on Linux while a renderer takes it on the GPU ([`CudaFrame`],
+//! `crate::linux_surface`).
 //!
 //! Frame times are read as `ops/references.ts` reads them (the packets' times from the stream's start), and each frame
 //! decoded is placed by its own time, so a decoder that drops or repeats a frame never shifts the ones after it.
@@ -266,7 +267,7 @@ struct Clip {
     size: (u32, u32),
     turn: u8,
     colour: crate::colour::Source,
-    /// decoded as its planes (`Layout::Nv12`; camera Log's as `Layout::Yuv`, 16 bits), or as RGBA
+    /// decoded as its planes (`Layout::Nv12`; 10-bit 4:2:0 and camera Log's as `Layout::Yuv`), or as RGBA
     planes: Option<Layout>,
     /// the frame the decoder puts out next, when it is decoding on from a known place
     next: Option<usize>,
@@ -443,6 +444,28 @@ impl Clip {
                     space.as_deref(),
                     range.as_deref() == Some("pc"),
                 )))
+            } else if matches!(pix, "yuv420p10le" | "p010le")
+                && range.as_deref() != Some("pc")
+                && even
+            {
+                // P010, the device's own for 10 bits: turned into RGB on the GPU, where swscale took 40 ms a 4K frame
+                let matrix = match space.as_deref() {
+                    Some("bt2020nc" | "bt2020c") => Some(YuvMatrix::Bt2020),
+                    _ => matrix,
+                };
+                matrix.map(|matrix| {
+                    Layout::Yuv(crate::yuv::Packed {
+                        planes: crate::yuv::Planes {
+                            matrix,
+                            sixteen: true,
+                            full_range: false,
+                            chroma: sited(&*par),
+                            codes: false,
+                        },
+                        sampling: Sampling::S420,
+                        alpha: false,
+                    })
+                })
             } else {
                 matrix
                     .filter(|_| {
@@ -457,8 +480,10 @@ impl Clip {
             let path = std::path::PathBuf::from(&clip.path);
             let timing = super::scanned("libav", &path, || clip.scan())?;
             clip.timing = timing;
-            let nv12 = matches!(clip.planes, Some(Layout::Nv12(_)));
-            clip.open_decoder(hardware == Hardware::Auto && nv12, overlap)?;
+            // what the devices put out: 4:2:0, in 8 bits or in 10
+            let device = clip.planes.is_some()
+                && matches!(pix, "yuv420p" | "nv12" | "yuv420p10le" | "p010le");
+            clip.open_decoder(hardware == Hardware::Auto && device, overlap)?;
         }
         Ok(clip)
     }
@@ -669,6 +694,14 @@ impl Clip {
         }
     }
 
+    /// Whether `self.frame` came out of the decoder the clip opened: false when the device did not take the stream after
+    /// all (a profile or size it lacks) and libavcodec went on in software, on one thread.
+    unsafe fn on_device(&self) -> bool {
+        self.hw
+            .as_ref()
+            .is_none_or(|(f, _)| unsafe { (*self.frame).format } == *f as c_int)
+    }
+
     /// `self.frame` as a picture in the clip's layout and size.
     unsafe fn picture(&mut self) -> Result<Picture, Error> {
         #[cfg(target_os = "linux")]
@@ -676,7 +709,7 @@ impl Clip {
             return Ok(p);
         }
         unsafe {
-            // a hardware frame comes down to memory first (NV12 for 8-bit 4:2:0)
+            // a hardware frame comes down to memory first (NV12 for 8-bit 4:2:0, P010 for 10-bit)
             let src = if self
                 .hw
                 .as_ref()
@@ -700,6 +733,7 @@ impl Clip {
             let desc =
                 ff::av_pix_fmt_desc_get(std::mem::transmute::<c_int, ff::AVPixelFormat>(format));
             let opaque = !desc.is_null() && (*desc).flags & ff::AV_PIX_FMT_FLAG_ALPHA as u64 == 0;
+            let deep = matches!(layout, Layout::Yuv(p) if p.planes.sixteen && p.sampling == Sampling::S420);
             // the decoder's row of plane `i`
             let line = |i: usize, y: usize, n: usize| {
                 std::slice::from_raw_parts(f.data[i].add(y * f.linesize[i] as usize), n)
@@ -730,6 +764,36 @@ impl Clip {
                         .zip(line(2, y, cw))
                     {
                         *o = [u, v];
+                    }
+                })
+            } else if same
+                && deep
+                && matches!(
+                    format,
+                    f if f == ff::AVPixelFormat::AV_PIX_FMT_P010LE as c_int
+                        || f == ff::AVPixelFormat::AV_PIX_FMT_P016LE as c_int
+                )
+            {
+                super::staging::pack(w, h, layout, opaque, &self.pool, |plane, y, row| {
+                    row.copy_from_slice(line(plane, y, row.len()))
+                })
+            } else if same && deep && format == ff::AVPixelFormat::AV_PIX_FMT_YUV420P10LE as c_int {
+                // each value into the top bits, as P010 has it
+                let up = |s: &[u8; 2]| (u16::from_le_bytes(*s) << 6).to_le_bytes();
+                super::staging::pack(w, h, layout, opaque, &self.pool, |plane, y, row| {
+                    let samples = row.as_chunks_mut::<2>().0;
+                    if plane == 0 {
+                        let l = line(0, y, samples.len() * 2);
+                        for (o, l) in samples.iter_mut().zip(l.as_chunks::<2>().0) {
+                            *o = up(l);
+                        }
+                        return;
+                    }
+                    let n = samples.len();
+                    let (u, v) = (line(1, y, n), line(2, y, n));
+                    let uv = u.as_chunks::<2>().0.iter().zip(v.as_chunks::<2>().0);
+                    for (o, (u, v)) in samples.as_chunks_mut::<2>().0.iter_mut().zip(uv) {
+                        *o = [up(u), up(v)];
                     }
                 })
             } else {
@@ -885,6 +949,26 @@ impl Clip {
     }
 }
 
+/// Where a 4:2:0 stream's chroma lies, for the renderer to spread it (`yuv::Chroma::Bicubic`): as tagged; untagged
+/// H.264 and HEVC on a row's first pixel, as their standards default, any other codec's between the pixels.
+fn sited(par: &ff::AVCodecParameters) -> crate::yuv::Chroma {
+    use ff::AVChromaLocation::*;
+    let (left, top) = match par.chroma_location {
+        AVCHROMA_LOC_LEFT => (true, false),
+        AVCHROMA_LOC_TOPLEFT => (true, true),
+        AVCHROMA_LOC_TOP => (false, true),
+        AVCHROMA_LOC_UNSPECIFIED => (
+            matches!(
+                par.codec_id,
+                ff::AVCodecID::AV_CODEC_ID_H264 | ff::AVCodecID::AV_CODEC_ID_HEVC
+            ),
+            false,
+        ),
+        _ => (false, false),
+    };
+    crate::yuv::Chroma::Bicubic { left, top }
+}
+
 /// `rows` rows of `width` bytes from a plane at `stride`, packed.
 unsafe fn copy_plane(src: *const u8, stride: c_int, width: usize, rows: usize, out: &mut [u8]) {
     for y in 0..rows {
@@ -1036,7 +1120,15 @@ impl Decoder for Clip {
 
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {
         let index = index.min(self.timing.times.len() - 1);
-        let got = unsafe { self.decode(index).and_then(|_| self.picture()) };
+        let got = unsafe {
+            self.decode(index).and_then(|_| {
+                if self.on_device() {
+                    self.picture()
+                } else {
+                    Err(err(format!("{}: not on the device", self.path)))
+                }
+            })
+        };
         match got {
             Ok(p) => Ok(p),
             // a hardware decoder that failed mid-stream: this clip decodes in software from here on. One given up has
@@ -1161,7 +1253,7 @@ mod tests {
             ])
             .args([
                 "-c:v",
-                "libx264",
+                "h264", // whichever encoder this ffmpeg has
                 "-g",
                 "30",
                 "-pix_fmt",
@@ -1200,6 +1292,65 @@ mod tests {
             Some(if on_device { "libav-hw" } else { "libav" })
         );
         drop(hw);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A 10-bit 4:2:0 clip comes as the values its stream holds, in the top bits of 16, from either decoder: what the
+    /// ffmpeg process decodes, to the bit.
+    #[test]
+    fn a_ten_bit_clip_keeps_its_values_on_the_device_and_off_it() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("moga-libav10-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ten.webm");
+        let how = "-v error -y -f lavfi -i testsrc2=s=640x360:r=30:d=1,format=yuv420p10le,setparams=range=tv:color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc -c:v libvpx-vp9 \
+                   -cpu-used 8 -g 10";
+        let made = std::process::Command::new("ffmpeg")
+            .args(how.split_whitespace())
+            .arg(&path)
+            .status()
+            .expect("ffmpeg makes the test clip");
+        assert!(made.success());
+        let whole = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&path)
+            .args(["-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let (w, h) = (640usize, 360usize);
+        let frame = w * h * 3;
+        assert_eq!(whole.len(), 30 * frame);
+        let value = |b: &[u8], i: usize| u16::from_le_bytes([b[2 * i], b[2 * i + 1]]);
+        for hardware in [Hardware::Off, Hardware::Auto] {
+            let mut clip = Libav { hardware }.open_clip(&path, None).unwrap();
+            for i in [0, 1, 17, 4, 29] {
+                let p = clip.frame(i).unwrap();
+                let Layout::Yuv(packed) = p.layout else {
+                    panic!("{:?}", p.layout);
+                };
+                assert_eq!(packed.planes.matrix, YuvMatrix::Bt2020);
+                assert!(p.opaque && !p.colour.is_srgb());
+                let (got, want) = (p.packed(), &whole[i * frame..][..frame]);
+                let quarter = w * h / 4;
+                for at in 0..w * h {
+                    assert_eq!(value(&got, at), value(want, at) << 6, "frame {i} Y {at}");
+                }
+                for at in 0..quarter {
+                    let (u, v) = (w * h + at, w * h + quarter + at);
+                    assert_eq!(
+                        value(&got, w * h + 2 * at),
+                        value(want, u) << 6,
+                        "frame {i} Cb"
+                    );
+                    assert_eq!(
+                        value(&got, w * h + 2 * at + 1),
+                        value(want, v) << 6,
+                        "frame {i} Cr"
+                    );
+                }
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

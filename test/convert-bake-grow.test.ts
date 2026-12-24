@@ -10,6 +10,9 @@ import { PNG } from 'pngjs';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 
+// a conversion draws its frames where nothing else in JSON is drawn, as on a person's computer
+delete process.env.MOGA_JSON_STAGE;
+
 test('a baked component whose box grows is baked on a canvas of its largest size, the component centred at each size', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-grow-'));
   fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });

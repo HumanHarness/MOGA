@@ -1,7 +1,7 @@
 //! How the renderer's pipelines are made. Compiling their shaders is most of what a renderer costs to start (on D3D12
 //! nothing is kept from one start to the next: #2401), so those every film may need are made at once there, on a
-//! thread each, and the ones only some projects need are made apart: with the project's colour configuration, when a
-//! project has one ([`Config::make`]).
+//! thread each, and the slowest, which few films draw with, are made apart ([`Apart`]): the blend modes that read their
+//! backdrop from the same moment on, the colour configuration's when a project has one.
 
 use std::sync::{Arc, OnceLock};
 
@@ -59,54 +59,85 @@ pub(super) fn made(_: &wgpu::Device, jobs: Vec<Job>) -> Vec<Vec<wgpu::RenderPipe
     jobs.iter().map(|job| job()).collect()
 }
 
-/// The pipeline of pictures read through the project's colour configuration, whose shader holds the whole of
-/// `ocio_run` and takes D3D12's compiler over a second.
-pub(super) struct Config {
+/// Makes one pipeline, on whichever thread.
+#[cfg(not(target_arch = "wasm32"))]
+type Make = dyn Fn() -> wgpu::RenderPipeline + Send + Sync;
+/// Makes one pipeline (the web's device stays on its thread).
+#[cfg(target_arch = "wasm32")]
+type Make = dyn Fn() -> wgpu::RenderPipeline;
+
+/// A pipeline the renderer is not kept waiting for, as its shader takes D3D12's compiler far longer than the others and
+/// most films never draw with it: the blend modes that read their backdrop, and pictures read through the project's
+/// colour configuration, whose shader holds the whole of `ocio_run`. A frame that needs it before it is there waits.
+pub(super) struct Apart {
     device: wgpu::Device,
-    shader: wgpu::ShaderModule,
-    layout: wgpu::PipelineLayout,
+    /// what its thread is called
+    #[cfg(not(target_arch = "wasm32"))]
+    name: &'static str,
+    make: Arc<Make>,
     made: Arc<OnceLock<Result<wgpu::RenderPipeline, Refused>>>,
     #[cfg(not(target_arch = "wasm32"))]
     making: std::sync::Once,
 }
 
-impl Config {
-    pub(super) fn new(
+impl Apart {
+    /// The blend modes that read their backdrop.
+    pub(super) fn blend(
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
         layout: &wgpu::PipelineLayout,
     ) -> Self {
+        let (on, shader, layout) = (device.clone(), shader.clone(), layout.clone());
+        let make =
+            move || render_pipeline(&on, &shader, &layout, "layer_vs", "blend_fs", WORK, None);
+        Self::new(device, "moga-gpu-blend", Arc::new(make))
+    }
+
+    /// Pictures read through the project's colour configuration.
+    pub(super) fn config(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+    ) -> Self {
+        let (on, shader, layout) = (device.clone(), shader.clone(), layout.clone());
+        let make = move || picture(&on, &shader, &layout, PictureShader::Config);
+        Self::new(device, "moga-gpu-config", Arc::new(make))
+    }
+
+    fn new(
+        device: &wgpu::Device,
+        #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] name: &'static str,
+        make: Arc<Make>,
+    ) -> Self {
         Self {
             device: device.clone(),
-            shader: shader.clone(),
-            layout: layout.clone(),
+            #[cfg(not(target_arch = "wasm32"))]
+            name,
+            make,
             made: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             making: std::sync::Once::new(),
         }
     }
 
-    /// Starts making it on a thread of its own, once, where [`on_threads`]: a frame that needs it before it is there
-    /// waits for it. Elsewhere that frame makes it.
-    pub(super) fn make(&self) {
+    /// Starts making it on a thread of its own, once, where [`on_threads`]. Answers whether it did: elsewhere the frame
+    /// that needs it makes it, unless [`Self::get`] is asked before.
+    pub(super) fn make(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         if on_threads(&self.device) {
             self.make_on_a_thread();
+            return true;
         }
+        false
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn make_on_a_thread(&self) {
         self.making.call_once(|| {
-            let (device, shader, layout) = (
-                self.device.clone(),
-                self.shader.clone(),
-                self.layout.clone(),
-            );
-            let made = self.made.clone();
+            let (device, make, made) = (self.device.clone(), self.make.clone(), self.made.clone());
             // no thread to be had: as elsewhere
-            let _ = crate::parallel::spawn("moga-gpu-config".into(), move || {
-                made.get_or_init(|| for_config(&device, &shader, &layout));
+            let _ = crate::parallel::spawn(self.name.into(), move || {
+                made.get_or_init(|| tried(&device, &make));
             });
         });
     }
@@ -114,30 +145,20 @@ impl Config {
     /// The pipeline, or why the device refused it: no frame that needs it can be drawn then.
     pub(super) fn get(&self) -> Result<&wgpu::RenderPipeline, &Refused> {
         self.made
-            .get_or_init(|| for_config(&self.device, &self.shader, &self.layout))
+            .get_or_init(|| tried(&self.device, &self.make))
             .as_ref()
     }
 }
 
 /// Whichever thread makes it, what the device refuses is kept with it: the device's own handler only logs it.
 #[cfg(not(target_arch = "wasm32"))]
-fn for_config(
-    device: &wgpu::Device,
-    shader: &wgpu::ShaderModule,
-    layout: &wgpu::PipelineLayout,
-) -> Result<wgpu::RenderPipeline, Refused> {
-    pollster::block_on(super::refused_while(device, || {
-        picture(device, shader, layout, PictureShader::Config)
-    }))
+fn tried(device: &wgpu::Device, make: &Arc<Make>) -> Result<wgpu::RenderPipeline, Refused> {
+    pollster::block_on(super::refused_while(device, || make()))
 }
 /// The web cannot wait for its error scopes in the middle of a frame: the device's handler hears of a refusal.
 #[cfg(target_arch = "wasm32")]
-fn for_config(
-    device: &wgpu::Device,
-    shader: &wgpu::ShaderModule,
-    layout: &wgpu::PipelineLayout,
-) -> Result<wgpu::RenderPipeline, Refused> {
-    Ok(picture(device, shader, layout, PictureShader::Config))
+fn tried(_: &wgpu::Device, make: &Arc<Make>) -> Result<wgpu::RenderPipeline, Refused> {
+    Ok(make())
 }
 
 /// The pipeline that draws pictures with `with`.
@@ -248,15 +269,20 @@ mod tests {
                 "{backends:?}: {refused}"
             );
             for ahead in [true, false] {
-                let config = Config::new(&device, &shader, &layout);
-                if ahead {
-                    config.make_on_a_thread();
+                for (apart, entry) in [
+                    (
+                        Apart::config(&device, &shader, &layout),
+                        "config_picture_fs",
+                    ),
+                    // no such vertex entry in this shader either
+                    (Apart::blend(&device, &shader, &layout), "layer_vs"),
+                ] {
+                    if ahead {
+                        apart.make_on_a_thread();
+                    }
+                    let refused = apart.get().expect_err("one made apart too");
+                    assert!(refused.message.contains(entry), "{backends:?}: {refused}");
                 }
-                let refused = config.get().expect_err("the configuration's too");
-                assert!(
-                    refused.message.contains("config_picture_fs"),
-                    "{backends:?}: {refused}"
-                );
             }
         }
     }

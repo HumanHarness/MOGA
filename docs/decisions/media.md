@@ -20,14 +20,14 @@ uses and `ops/references.ts` (framesOf) gives the stage, so every backend shows 
 `moga-media` (and `engine/media-check.ts` for the fixtures) holds a backend to ffmpeg's stills frame by frame, forward
 and shuffled.
 
-| platform   | decoder                                    | state                                                                                                                                   |
-| ---------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                                        |
-| Windows    | Media Foundation (`windows.rs`)            | exact; ProRes and DNx in process (`craft.rs`), HEVC to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF) |
-| Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); built with the `libav` feature, else the ffmpeg process                    |
-| others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact; ProRes and DNx in process (`craft.rs`)                                                                                           |
-| Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                  |
-| the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                              |
+| platform   | decoder                                    | state                                                                                                                                    |
+| ---------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                                         |
+| Windows    | Media Foundation (`windows.rs`)            | exact; ProRes and DNx in process (`craft.rs`), HEVC to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF)  |
+| Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); the app carries its own (`libav-static`); a source build links the system's |
+| others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact; ProRes and DNx in process (`craft.rs`)                                                                                            |
+| Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                   |
+| the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                               |
 
 <a id="ffmpeg-fallback"></a>
 On a desktop Mac ffmpeg takes over a clip AVFoundation cannot read, and one it fails on after `isDecodable` said yes, as
@@ -1032,7 +1032,7 @@ until the dip is laid along its time map.
    `libav` feature, linking the system's libavcodec): a demuxer and decoder kept open a clip, a seek a jump to the key
    frame before (open 134 → 17 ms, a shuffled seek's median 123 → 71 ms in the cloud container, software), and one
    hardware device for the process shared by every clip, CUDA where NVIDIA's driver is loaded and VA-API elsewhere
-   (`MOGA_HWDEC=cuda|vaapi|off`), six regular sessions and up to three for preview cuts. Frames are copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
+   (`MOGA_HWDEC=cuda|vaapi|off`), six regular sessions and up to three for preview cuts. Frames are copied back as NV12, or P010 for 10 bits (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
    into the GPU yet): VA-API on Intel and AMD, NVDEC on NVIDIA, for 8-bit H.264 and HEVC (Main 10 where the GPU has
    it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264 (`encode/ffmpeg.rs`, still one ffmpeg process an export, which costs
    nothing measurable): on the G15 a film of cuts exports at 129 fps with NVENC against 121 with libx264, on about one
@@ -1105,12 +1105,18 @@ until the dip is laid along its time map.
     and write 10-bit HDR (BT.2020 PQ or HLG, in HEVC or ProRes), with footage converted from its own tags. It changes
     how films look, so preview and export switch together on the wgpu line.
 11. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
-12. **Linux packages, once Linux is stable** (the owner's call, 2026-12-13): a person installs MOGA and configures
-    nothing. The app carries its own FFmpeg decode libraries, built in CI under the LGPL with VA-API and NVDEC (the
-    `libav` feature then links those, not the system's; the -dev packages and clang are for building only). NVIDIA
-    decodes through the driver's own libcuda and libnvcuvid, loaded at run time; Intel and AMD through VA-API, which
-    their Mesa drivers bring. With no device, an old driver or a failure, software. A driver updated but not yet
-    loaded (NVML "version mismatch") says to restart and decodes in software meanwhile. Channels, in order: an
-    AppImage on GitHub Releases behind the Studio's own updater (0008-studio-updates.md); then a signed apt
-    repository (.deb from CI, updates left to apt, the in-app updater off); then Flathub. Before any of them, export
-    must not ship GPL x264: NVENC or VA-API encode, or x264 kept out of the package.
+12. **Linux packages** (#1257; the owner's call, 2026-12-13): a person installs MOGA and configures nothing.
+    - **Done: the app carries its own FFmpeg.** `scripts/linux-ffmpeg.sh` builds FFmpeg and what it links from pinned
+      sources under the LGPL, with NVDEC, NVENC and VA-API and no x264 or x265 (CI job `linux-ffmpeg`). `moga-gpu` and
+      the Studio link its decoders (`libav-static`), and `bin/ffmpeg` is the same build. NVIDIA's libcuda and libnvcuvid
+      are opened at run time and need driver 470 or later; Intel and AMD go through the VA-API driver of the system's
+      Mesa or intel-media-driver, looked for where Debian, Fedora and Arch put it. With no device, an old driver or a
+      failure, software. A driver updated but not yet loaded (NVML "version mismatch") says to restart and decodes in
+      software meanwhile.
+    - **H.264 with no GPU encoder is OpenH264's**, chosen by asking the ffmpeg which encoders it has, so a system
+      ffmpeg with x264 still uses that. OpenH264 has no constant quality: its quantizer is held instead, at
+      `1.2 × CRF − 4.5`, fitted to x264's VMAF on four 1080p clips, for 1.1 to 1.6 times the bytes (0.3 to 0.7 on a
+      noisy one). It takes no picture over 4096×2304 (9,437,184 pixels in
+      whole 16×16 blocks, any shape), so such an export stops first and says to use a smaller size. H.265 needs a GPU encoder and says so.
+    - **Next**, in order: an AppImage on GitHub Releases behind the Studio's own updater (0008-studio-updates.md); then a
+      signed apt repository (.deb from CI, updates left to apt, the in-app updater off); then Flathub.
