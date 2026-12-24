@@ -3,7 +3,7 @@
 // every file it imports, by path, as the Wasm engine's `loadFiles` reads them.
 import { planTrackMove, planTrackTrim, planSlip } from '../core/tsx-clip-edit.ts';
 import { fpsOf, isTrackTree } from '../core/tsx-tracks.ts';
-import { timeEdit, SAME } from '../core/tsx-time.ts';
+import { timeEdit, SAME, windowOf } from '../core/tsx-time.ts';
 import { valueOf, sourceOf, keyAt } from '../core/tsx-values.ts';
 import { mapSource, type Mapping } from '../core/mapping-input.ts';
 import { findElement } from '../core/tsx-attr.ts';
@@ -200,8 +200,19 @@ const hasIn = (e: TsxEl, x: TsxEl): boolean => e.children.some((c) => c === x ||
 
 /** Apply the same frame edits as the timeline operations to the disposable preview tree. */
 export function previewTimeline(tree: TsxTree, action: Record<string, unknown>): TsxTree {
-  const { elements, by, edge, track, new_track, insert, overwrite, ripple, edit } = action;
+  const { elements, edge, track, new_track, insert, overwrite, ripple, edit, from } = action;
+  let { by } = action;
   if (!Array.isArray(elements) || !elements.every((e) => typeof e === 'string') || typeof by !== 'number' || !Number.isSafeInteger(by)) return tree;
+  // a held move's `by` is from where it started as it was held (`from`, frames): a file read since, which has an earlier
+  // move of it already, moves it only the rest of the way (#2457)
+  if (edit === 'move' && typeof from === 'number') {
+    const starts = elements.flatMap((name) => {
+      const f = findElement(tree, name);
+      const w = 'why' in f ? null : windowOf(tree, f.path);
+      return w && !('why' in w) ? [Math.round(w.start * fpsOf(tree) + 1e-9)] : [];
+    });
+    if (starts.length) by += from - Math.min(...starts);
+  }
   if (edit === 'slip') return planSlip(tree, { elements, by }).tree;
   const seconds = by / fpsOf(tree);
   const tracks = isTrackTree(tree);
