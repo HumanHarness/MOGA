@@ -303,6 +303,8 @@ struct PageState {
     unsure: Option<Seen>,
     /// what the page lost since it was last loaded
     loss: Option<Loss>,
+    /// whether the load that failed was cut off, rather than refused
+    aborted: bool,
     /// the page's asks when it was last loaded: what it says of one of them is of the document before
     loaded_at: u16,
     /// whether the last paint was of a page with a WebGL context
@@ -386,6 +388,24 @@ impl PageState {
     fn lost_context(&mut self, ask: u16) {
         if newer(ask, self.loaded_at) {
             self.loss.get_or_insert(Loss::Context);
+        }
+    }
+
+    /// The document did not load, or its load was cut off (`aborted`): by the end of the page's process, the end is why,
+    /// and Chromium says the two in either order.
+    fn load_failed(&mut self, why: String, aborted: bool) {
+        if aborted && self.loss == Some(Loss::Process) {
+            return;
+        }
+        self.aborted = aborted;
+        self.load = Load::Failed(why);
+    }
+
+    /// The page's own process ended.
+    fn process_ended(&mut self) {
+        self.loss = Some(Loss::Process);
+        if std::mem::take(&mut self.aborted) {
+            self.load = Load::Loading;
         }
     }
 
@@ -848,11 +868,11 @@ wrap_load_handler! {
                 });
             }
         }
-        fn on_load_error(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _code: Errorcode, text: Option<&CefString>, url: Option<&CefString>) {
+        fn on_load_error(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, code: Errorcode, text: Option<&CefString>, url: Option<&CefString>) {
             let (Some(b), Some(f)) = (browser, frame) else { return };
             if f.is_main() == 1 {
                 let why = format!("{} did not load: {}", url.map(|u| u.to_string()).unwrap_or_default(), text.map(|t| t.to_string()).unwrap_or_default());
-                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.load = Load::Failed(why); });
+                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.load_failed(why, code == Errorcode::ABORTED); });
             }
         }
     }
@@ -962,7 +982,7 @@ wrap_request_handler! {
         }
         fn on_render_process_terminated(&self, browser: Option<&mut Browser>, _status: TerminationStatus, _code: ::std::os::raw::c_int, _why: Option<&CefString>) {
             let Some(b) = browser else { return };
-            PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.loss = Some(Loss::Process); });
+            PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.process_ended(); });
         }
     }
 }
@@ -1948,6 +1968,28 @@ mod load_tests {
         s.copied(of(5, 1));
         s.held(1, false);
         assert_eq!((s.done, s.loss), (false, Some(Loss::Context)));
+    }
+
+    #[test]
+    fn a_load_cut_off_by_the_end_of_its_process_is_that_loss() {
+        let ends = |order: [bool; 2], aborted| {
+            let mut s = PageState::default();
+            for load in order {
+                if load {
+                    s.load_failed("no".into(), aborted);
+                } else {
+                    s.process_ended();
+                }
+            }
+            (s.load, s.loss)
+        };
+        for order in [[true, false], [false, true]] {
+            assert_eq!(ends(order, true), (Load::Loading, Some(Loss::Process)));
+            assert_eq!(ends(order, false).0, Load::Failed("no".into()));
+        }
+        let mut s = PageState::default();
+        s.load_failed("no".into(), true);
+        assert_eq!(s.load, Load::Failed("no".into()));
     }
 
     #[test]
