@@ -283,6 +283,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/runtime.ts`
   - `runtime/stage-load.ts`
   - `runtime/stage-engine-wasm.ts`
+  - `runtime/stage-faces.ts`
   - `runtime/stage-fonts.ts`
   - `ops/engine-download.ts`
   - `runtime/batch.ts`

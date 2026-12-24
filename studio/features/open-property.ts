@@ -6,7 +6,8 @@ import { pickTsx } from './tsx-picked';
 import { findElement } from '../../core/tsx-attr.ts';
 import { instanceAttrs } from '../../core/tsx-inputs.ts';
 import { readMap } from '../../core/tsx-mapping.ts';
-import { reveal, revealMapping } from './tsx-nodes';
+import { revealMapping } from './tsx-nodes';
+import { reveal } from './tsx-opened';
 import { focusParam } from './params';
 import { showMapping, clearMappingFocus } from './graph-focus';
 
