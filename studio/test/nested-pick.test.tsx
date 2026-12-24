@@ -5,7 +5,8 @@
 // 8790) on the demo project with its nested compositions (node scripts/studio-seed.ts --nested). Pictures in
 // out/studio-nsh/nested-pick-*.png.
 // nsh test --target web test/nested-pick.test.tsx
-import { expect, open, test, type App } from 'nsh/test';
+import { expect, test, type App } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -21,23 +22,22 @@ const clickMiddle = (app: App) => app.drag('id:inspector', { x: 0, y: 0 });
 const isPicked = (app: App, id: string) => app.accessibility(`id:element-row-${id}`)?.selected === true;
 const picked = (app: App, id: string) => app.waitUntil(() => isPicked(app, id) && app.shows('id:selection-toolbar'), { timeout: 5000 });
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a click picks the nested composition shown at the playhead (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 240 }) },
+      storage: { 'moga.settings': ZH, 'moga.tabs': JSON.stringify({ width: 240 }) },
     });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.staged({ timeout: 20000 });
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', 'reel');
     await app.waitFor('id:palette-row-composition:reel', { timeout: 5000 });
     await app.press('id:palette-row-composition:reel');
-    await app.waitFor('id:tab-composition-reel', { timeout: 5000 });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.waitFor('id:tab-tsx-compositions/reel.tsx', { timeout: 5000 });
+    await app.staged({ timeout: 20000 });
     // the reel's stage has loaded (a time set before would be reset by the load)
     await app.wait(2000);
 
@@ -61,10 +61,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the element list: a press picks the nested composition instead of opening it
     await app.press('id:element-row-shot-two');
     await picked(app, 'shot-two');
-    expect(app.shows('id:tab-composition-shot-two')).toBe(false);
+    expect(app.shows('id:tab-tsx-compositions/shot-two.tsx')).toBe(false);
     await app.wait(500);
     await app.screenshot(out(`nested-pick-list-${colorScheme}`));
     // its open button opens it in a tab
     await app.press('id:element-open-shot-two');
-    await app.waitFor('id:tab-composition-shot-two', { timeout: 5000 });
+    await app.waitFor('id:tab-tsx-compositions/shot-two.tsx', { timeout: 5000 });
   }, 120000);

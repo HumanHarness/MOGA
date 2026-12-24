@@ -6,6 +6,7 @@
 import { KeepFailed } from './live-keep-error.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { FORMAT } from '../core/format-version.ts';
 import { hasTsxParser, isBytes, type Bytes, type Change, type Lease, type Origin, type Files, type ToRoom } from '../core/sync-patch.ts';
 import { needsProjectFiles, projectFont, unsupported } from './sync-kinds.ts';
 import { flightOf, unsureOf, type Flight, type Link } from './live-link.ts';
@@ -34,7 +35,7 @@ export function resumeFiles(dir: string, agreed: Agreed, lazy?: boolean) {
 }
 
 /** A copy without a media mover cannot fetch binary project sources. */
-export const support = (o: LiveSyncOptions) => ({ projectFiles: hasTsxParser(), projectSources: !!o.media });
+export const support = (o: LiveSyncOptions) => ({ projectFiles: hasTsxParser(), projectSources: !!o.media, reads: FORMAT });
 
 /** What to measure offline edits against after a restart. */
 export function agreement(
@@ -155,8 +156,8 @@ export class CopyKeep {
   }
 
   /** The next change, numbered and kept before it goes. */
-  async next(changes: Change[], refactor?: Flight['refactor'], lease?: Lease): Promise<Flight> {
-    const flight: Flight = { seq: ++this.seq, changes, ...(refactor ? { refactor } : {}), ...(lease ? { lease } : {}) };
+  async next(changes: Change[], made: Flight['made'], refactor?: Flight['refactor'], lease?: Lease): Promise<Flight> {
+    const flight: Flight = { seq: ++this.seq, changes, made, ...(refactor ? { refactor } : {}), ...(lease ? { lease } : {}) };
     this.last = flight;
     this.unsure = true;
     if (this.keep && !(await this.checkpoint())) throw new KeepFailed();

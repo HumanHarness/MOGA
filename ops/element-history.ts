@@ -17,6 +17,7 @@ import * as history from './history.ts';
 import type { Commit, ListedCommit } from '../core/history.ts';
 import type { Project } from './project.ts';
 import { compiles } from './history-check.ts';
+import { partsFolder } from './tsx-files.ts';
 
 const fileOf = (composition: string) => `compositions/${composition}.json`;
 
@@ -37,10 +38,12 @@ function* matching(p: Project, page: Page) {
 /** `history`'s list: every commit newest first, or those that changed a file, a composition or one element of it. */
 export function listed(p: Project, i: Page & { path?: string; composition?: string; element?: string; snapshots?: boolean; limit?: number }): ListedCommit[] {
   if (i.composition && i.element) return elementCommits(p, i.composition, i.element, i.limit ?? 50, i);
-  const files = i.path ? [i.path] : i.composition ? [fileOf(i.composition), `compositions/${i.composition}.tsx`] : undefined;
+  // a composition's files are its own in either format, and its parts (ops/tsx-files.ts)
+  const tsx = `compositions/${i.composition}.tsx`;
+  const own = (f: string) => (i.path ? f === i.path : f === fileOf(i.composition!) || f === tsx || f.startsWith(`${partsFolder(tsx)}/`));
   const out: ListedCommit[] = [];
   for (const c of matching(p, i)) {
-    if (files && !c.changes.some((x) => files.includes(x.path))) continue;
+    if ((i.path || i.composition) && !c.changes.some((x) => own(x.path))) continue;
     if (i.snapshots && !c.snapshot) continue;
     const { tree: _tree, ...rest } = c;
     out.push(rest);

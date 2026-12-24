@@ -1,3 +1,4 @@
+import { mediaFindings } from '../tsx-media.ts';
 import { projectFindings } from '../tsx-rules.ts';
 import { attributes } from '../../core/tsx-properties.ts';
 import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
@@ -15,7 +16,6 @@ import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { readTsx } from '../tsx-nodes.ts';
-import { tsxFiles } from '../tsx-files.ts';
 import { drawnLang } from '../tsx-target.ts';
 import { untranslated } from './tsx-words.ts';
 import { instanceAttrs, trackKind, resting, rigControls, keyable } from '../../core/tsx-inputs.ts';
@@ -45,7 +45,7 @@ import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
 import type { LayerSwitches, RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
-import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
+import type { PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
 import { refused } from '../../core/error-code.ts';
 
 type Time = number | string;
@@ -264,6 +264,7 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
     ...(d.param ? { param: d.param } : {}),
     at: where(d),
   }));
+  issues.push(...mediaFindings(ctx.project.dir, s.files));
   if (lang) issues.push(...untranslated(ctx.project, s.words ?? [], lang));
   if (s.composition) issues.push(...(await projectFindings(ctx.project.dir, rel, !!input.render)));
   const reviews = issues.filter((i) => i.severity === 'review').length;
@@ -291,7 +292,7 @@ function overview(rel: string, c: { width: number; height: number; fps: number; 
     tracks: [...by].map(([id, e]) => ({
       track: id,
       asset: null,
-      // a nested composition's track names it, so a double click on it on the frame opens it (studio feedback.ts openLayer)
+      // a nested composition's track names it, so the Studio draws it in that one's icon and colour
       composition: nestedName(e.composition),
       type: e.kind,
       parts: [{ in: e.in ?? '', element: id, start: e.start ?? 0, end: e.end ?? c.duration }],
@@ -481,40 +482,6 @@ export function tsxItem(ctx: Context, kind: 'composition' | 'element', name: str
     text: `${body.map((l) => l.slice(indent)).join('\n')}\n`,
     path: `${rel} · ${found.path.join('/')}`,
   };
-}
-
-export const IMPORT = /^\s*import\s+([\w$]+)\s+from\s+["']([^"']+)["']/;
-
-/** `used_in` for a TSX composition: each element of another TSX composition that places it (an element whose tag is
- * the name the file imports it by), with the element it is in and its start and end where written. */
-export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionUse[]> {
-  const dir = ctx.project.dir;
-  const uses: CompositionUse[] = [];
-  for (const f of tsxFiles(dir)) {
-    if (f === rel) continue;
-    const tree = parseTsx(fs.readFileSync(path.join(dir, f), 'utf8'));
-    const tags = new Set(
-      tree.tops.flatMap((t) => {
-        const m = IMPORT.exec(t.src);
-        return m && path.posix.join(path.posix.dirname(f), m[2]!) === rel ? [m[1]!] : [];
-      }),
-    );
-    if (!tags.size) continue;
-    const placed: { id: string; in: string }[] = [];
-    const walk = (els: TsxEl[], parent: string) => {
-      for (const e of els) {
-        if (tags.has(e.tag)) placed.push({ id: e.id, in: parent });
-        walk(e.children, e.id);
-      }
-    };
-    walk(tree.root, '');
-    if (!placed.length) continue;
-    const s = await compileTsx(dir, f);
-    const by = s.composition ? index(s.composition.elements, s.composition.duration).by : new Map<string, { start?: number; end?: number }>();
-    for (const p of placed)
-      uses.push({ composition: f, element: p.id, in: p.in, start: by.get(p.id)?.start ?? 0, end: by.get(p.id)?.end ?? s.composition?.duration ?? 0 });
-  }
-  return uses;
 }
 
 /** Tags written in a composition that are not drawn, so not rows of its timeline. */

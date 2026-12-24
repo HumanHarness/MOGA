@@ -435,6 +435,16 @@ pub fn frame_start(t: f64, fps: f64) -> f64 {
     (t * fps + 1e-6).floor() / fps
 }
 
+/// The start of the film frame to show for a refresh that reaches the screen at `t` and stays for `refresh`: the one
+/// that holds the middle of that time. A play starts at a refresh, so where the film's rate divides the display's, each
+/// film frame starts exactly as a refresh does, and taking the frame at the refresh's own start let a prediction off
+/// by a fraction of a millisecond show it a refresh early or late: one refresh for one frame, three for the next. Taken
+/// at the middle, a small part of a refresh either way changes nothing. At most half a film frame on, so that where the play
+/// starts, its own frame is shown first on a display slower than the film too.
+pub fn frame_on(t: f64, fps: f64, refresh: std::time::Duration) -> f64 {
+    frame_start(t + (refresh.as_secs_f64() / 2.0).min(0.5 / fps), fps)
+}
+
 /// Exact playing's time, and how far the clock ran ahead of the film: `t` on the clock, `last` the film frame last
 /// drawn. The frame after `last` is drawn whenever the clock is in it, however late in its span the display asks for
 /// it (a host asks at its start, and the frame comes a few milliseconds after); only a clock already past it would

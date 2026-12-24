@@ -41,7 +41,9 @@ test('a baked component whose box grows is baked on a canvas of its largest size
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const walk = (els: TsxEl[]): TsxEl | undefined => els.map((e) => (e.id === 'arrow-el' ? e : walk(e.children))).find(Boolean);
-  const page = walk(parseTsx(fs.readFileSync(path.join(out, 'showcase.tsx'), 'utf8')).root)!;
+  // in the composition, or a part of it
+  const files = (fs.readdirSync(out, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx'));
+  const page = files.map((f) => walk(parseTsx(fs.readFileSync(path.join(out, f), 'utf8')).root)).find(Boolean)!;
   assert.equal(page?.attrs.src, '"components/arrow-note"', 'an <Html> of the baked component');
   // the canvas is the largest size, and so is the box the engine shows it in
   assert.deepEqual([page.attrs.w, page.attrs.h], ['{800}', '{400}']);

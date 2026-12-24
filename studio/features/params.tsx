@@ -26,7 +26,7 @@ import { paramLooks, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 import { editTsx } from './tsx-open';
-import { attributes, editParamKeys, paramsWithin, tsxParams, type KeyAsk } from './tsx-keys';
+import { attributes, editParamKeys, paramsWithin, tsxParams, type KeptParams, type KeyAsk } from './tsx-keys';
 import { soundKinds } from './sound-menu';
 
 import type { Params, Param, Stop } from '../param-data';
@@ -133,13 +133,19 @@ export const params = scopedComputed<Params | null>(() => {
   return p ? namedParams(p, uiLocale()) : null;
 });
 
+/** The values of the file's elements as last worked out, named in the Studio's language: another language names them again. */
+const named = scopedComputed((): KeptParams => {
+  uiLocale();
+  return new WeakMap();
+});
+
 /** A composition in TSX in front (its tab): its node values with keyframes, read from the file's tree as it was last
  * read or written (tsx-keys.ts), the values of the play bar's keyframe row; null in any other tab. Worked out as
  * `params` reads it, which keeps it until the tree changes. */
 const tsxFront = (): Params | null => {
   const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
   if (!o) return null;
-  const all = tsxParams(o.path, o.tree, true, attrLabel, soundKinds());
+  const all = tsxParams(o.path, o.tree, true, attrLabel, soundKinds(), named());
   // one element looked at alone: its values and those of what it holds
   const own = aloneIds();
   return own ? paramsWithin(all, own) : all;

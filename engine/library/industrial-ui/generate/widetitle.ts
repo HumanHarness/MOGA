@@ -207,4 +207,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(3, `</Group>`);
 });
 ind(0, `);`);
-write('wide-title.tsx', L);
+write('wide-title.tsx', L, 3);

@@ -6,21 +6,47 @@ import type { TsxTree, TsxEl } from './tsx-tree.ts';
 type Endpoint = { layer: string; path: string; attr: string };
 export type Dependency = { from: Endpoint; to: Endpoint; kind: 'draw' | 'layout' | 'prop' | 'link' };
 
+/** An expression's tokens, comments left out; a template string's are those of what it works out. */
+function tokensOf(src: string): string[] {
+  return Array.from(src.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[\w$]+|[^\s]/g), (m) => m[0]).flatMap((t) =>
+    t.startsWith('//') || t.startsWith('/*')
+      ? []
+      : t.startsWith('`')
+        ? Array.from(t.matchAll(/\$\{((?:[^{}]|\{[^{}]*\})*)\}/g), (m) => m[1]!).flatMap((code) => [';', ...tokensOf(code)])
+        : [t],
+  );
+}
+
 // Read the expression tokens, including quoted arguments but excluding comments and string contents.
 export function reads(src: string) {
   if (!src.trim().startsWith('{')) return [];
-  const tokens = Array.from(
-    src.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[\w$]+|[^\s]/g),
-    (m) => m[0],
-  ).filter((t) => !t.startsWith('//') && !t.startsWith('/*'));
+  const tokens = tokensOf(src);
   const literal = (t?: string) => (t && /^(['"])[^\\]*\1$/.test(t) ? t.slice(1, -1) : undefined);
   return tokens.flatMap((call, i) => {
-    if (!['ref', 'prop', 'size', 'positionOf', 'depthOf'].includes(call) || tokens[i - 1] === '.' || tokens[i + 1] !== '(') return [];
+    if (!['ref', 'prop', 'size', 'positionOf', 'depthOf', 'spanOf'].includes(call) || tokens[i - 1] === '.' || tokens[i + 1] !== '(') return [];
     const id = literal(tokens[i + 2]);
     if (!id) return [];
     const attr = call === 'prop' && tokens[i + 3] === ',' ? literal(tokens[i + 4]) : tokens[i + 4] === '.' ? tokens[i + 5] : undefined;
     return [{ id, call, attr: attr ?? call }];
   });
+}
+
+type Asked = { attr: string; reads: { id: string; call: string; attr: string }[] };
+/** What each element's attributes name, read from their source once: an edit leaves the elements it does not change the
+ * same objects (core/tree-share.ts), and reading every expression of the film again was most of this (#1834). */
+const asked = new WeakMap<TsxEl, Asked[]>();
+function askedBy(node: TsxEl): Asked[] {
+  let v = asked.get(node);
+  if (!v) {
+    v = Object.entries(node.attrs).flatMap(([attr, src]) => {
+      const parent = attr === 'parent' ? layerRef(src) : undefined;
+      const direct = parent ? [parent] : ['matte', 'to'].includes(attr) ? refsOf(src) : undefined;
+      const found = direct ? direct.map((id) => ({ id, call: 'link', attr })) : reads(src);
+      return found.length ? [{ attr, reads: found }] : [];
+    });
+    asked.set(node, v);
+  }
+  return v;
 }
 
 export function dependencies(tree: TsxTree) {
@@ -42,11 +68,9 @@ export function dependencies(tree: TsxTree) {
   const wires = new Map<string, Dependency>();
   const diagnostics = new Set<string>();
   for (const [node, to] of all)
-    for (const [attr, src] of Object.entries(node.attrs)) {
-      const parent = attr === 'parent' ? layerRef(src) : undefined;
-      const direct = parent ? [parent] : ['matte', 'to'].includes(attr) ? refsOf(src) : undefined;
+    for (const { attr, reads } of askedBy(node)) {
       const draw = ['in', 'of', 'map'].includes(attr);
-      for (const r of direct ? direct.map((id) => ({ id, call: 'link', attr })) : reads(src)) {
+      for (const r of reads) {
         const candidates = index.get(r.id) ?? [];
         const local = candidates.filter((x) => x.local && x.local === to.local);
         const found = local.length ? local : candidates.filter((x) => !x.local);

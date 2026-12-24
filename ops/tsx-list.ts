@@ -5,14 +5,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { formatOf, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import type { Project } from './project.ts';
-import { notesOf } from './feedback.ts';
+import { openNotes } from './feedback.ts';
 import { labelsOf } from './labels.ts';
+import { hasParts, partsFolder, tsxFiles } from './tsx-files.ts';
 import { metaOf } from './tsx-meta.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { tsxNames } from './tsx-where.ts';
 export { tsxNames };
 
-const IMPORT = /^\s*import\s+[\w$]+\s+from\s+["']\.\/([\w-]+)\.tsx["']/;
+const IMPORT = /^\s*import\s+[\w$]+\s+from\s+["'](\.\.?\/[^"']+)["']/gm;
 
 /** Every composition of the project by name: the ones in JSON, then the TSX ones. */
 export const compositionNames = (project: Project): string[] => [...project.list('compositions'), ...tsxNames(project)];
@@ -32,15 +33,25 @@ const read = (project: Project, name: string): TsxTree | null => {
 };
 /** Every element under the root. */
 const elementsOf = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => [e, ...elementsOf(e.children)]);
-/** The compositions a file nests: the ones it imports from beside it. */
-const nestsOf = (t: TsxTree) => t.tops.flatMap((x) => IMPORT.exec(x.src)?.[1] ?? []);
+/** The compositions composition `name` nests: the ones its file, or a file of its parts, imports. */
+function nestsOf(project: Project, name: string): string[] {
+  const own = `compositions/${name}.tsx`;
+  const parts = hasParts(project.dir, own) ? tsxFiles(project.dir).filter((f) => f.startsWith(`${partsFolder(own)}/`)) : [];
+  const nests = new Set<string>();
+  for (const f of [own, ...parts])
+    for (const [, src] of fs.readFileSync(path.join(project.dir, f), 'utf8').matchAll(IMPORT)) {
+      const nested = /^compositions\/([\w-]+)\.tsx$/.exec(path.posix.join(path.posix.dirname(f), src!))?.[1];
+      if (nested) nests.add(nested);
+    }
+  return [...nests];
+}
 
-/** A TSX composition as info lists one. */
-export function tsxSummary(project: Project, name: string) {
+/** A TSX composition as info lists one; `open` counts each composition's open comments. */
+export function tsxSummary(project: Project, name: string, open = openNotes(project)) {
   const t = read(project, name);
   const f = (t && formatOf(t)) ?? { width: 0, height: 0, fps: 0, duration: 0 };
   const meta = t ? metaOf(t) : {};
-  const nests = t ? nestsOf(t) : [];
+  const nests = t ? nestsOf(project, name) : [];
   return {
     name,
     title: meta.title || name,
@@ -52,7 +63,7 @@ export function tsxSummary(project: Project, name: string) {
     height: f.height,
     fps: f.fps,
     nests,
-    openNotes: notesOf(project, name).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
+    openNotes: open.get(name) ?? 0,
     format: 'tsx' as const,
   };
 }
@@ -69,6 +80,6 @@ export function tsxHit(project: Project, name: string, said: { line: string; wor
     title: (t && metaOf(t).title) || name,
     address: name,
     ...(said.line ? { detail: said.line } : {}),
-    words: [...said.words, ...own, ...(t ? nestsOf(t) : [])],
+    words: [...said.words, ...own, ...(t ? nestsOf(project, name) : [])],
   };
 }

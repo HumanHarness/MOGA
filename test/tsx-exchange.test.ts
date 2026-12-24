@@ -10,7 +10,8 @@ import { tmpProject } from './helpers.ts';
 import { checkGrain, grain, picture, shaderFiles } from './shader-files.ts';
 import { grainPreview, grainPng } from './shader-preview.ts';
 import { tsxMediaNamed } from '../ops/media-used.ts';
-import { tsxExportBundle } from '../ops/tsx-exchange.ts';
+import { compileTsx } from '../ops/tsx-compile.ts';
+import { tsxExportBundle, tsxPushBack } from '../ops/tsx-exchange.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const opened: { renderer: { close(): Promise<void> | void } }[] = [];
@@ -111,6 +112,74 @@ test('a TSX composition exported as a bundle and imported from it', async () => 
   const z = (await registry.run('export_item', { kind: 'composition', name: 'film', to, zip: true }, a)) as any;
   const c = project({});
   assert.equal(((await registry.run('import_item', { bundle: z.bundle }, c)) as any).name, 'film');
+});
+
+test('a composition copied from a project of an earlier format comes in with the files its groups went into', async () => {
+  const placed = '<Group id="stage" x={5}><Rect id="late" start={1} w={9} h={9} fill="#fff" /><Rect id="soon" w={9} h={9} fill="#fff" /></Group>';
+  const a = project({
+    'moga.json': JSON.stringify({ name: 'old', format: '2.0' }),
+    'compositions/film.tsx': `import Dot from "../components/dot.tsx";
+export default (<Composition id="film" width={320} height={180} fps={30} duration={4}>${placed}<Dot id="dot" /></Composition>);
+`,
+    'components/dot.tsx': `export default () => (<Group id="root">${placed}</Group>);\n`,
+  });
+  const b = project({});
+  const { id } = (await registry.run('open_project', { dir: a.project.dir }, a)) as { id: string };
+  fs.writeFileSync(path.join(a.project.dir, 'moga.json'), JSON.stringify({ name: 'old', format: '2.0' }));
+  await registry.run('import_item', { project: id, kind: 'composition', name: 'film', as: 'copy' }, b);
+  const has = (dir: string) =>
+    (fs.readdirSync(path.join(b.project.dir, dir), { recursive: true }) as string[])
+      .map((f) => f.split(path.sep).join('/'))
+      .filter((f) => f.endsWith('.tsx'))
+      .sort();
+  assert.deepEqual(has('compositions'), ['copy.tsx', 'copy/stage.tsx']);
+  assert.deepEqual(has('components'), ['dot.tsx', 'dot/stage.tsx']);
+  const { diagnostics } = await compileTsx(b.project.dir, 'compositions/copy.tsx');
+  assert.deepEqual(
+    diagnostics.filter((d) => d.severity === 'error'),
+    [],
+  );
+});
+
+test('a composition is copied with its parts, beside one of the same name, and back', async () => {
+  const parted = `import Intro from "./film/intro.tsx";
+
+export default (
+  <Composition id="film" width={1280} height={720} fps={30} duration={4}>
+    <Intro id="intro" duration={4} />
+  </Composition>
+);
+`;
+  const intro = (fill: string) => `import EndCard from "../end-card.tsx";
+
+export default () => (
+  <Group id="root">
+    <Rect id="ground" w={1280} h={720} x={640} y={360} fill="${fill}" />
+    <EndCard id="end" start={2} duration={2} />
+  </Group>
+);
+`;
+  const files = (fill: string) => ({ 'compositions/film.tsx': parted, 'compositions/film/intro.tsx': intro(fill), 'compositions/end-card.tsx': card });
+  const a = project(files('#ff0000'));
+  const b = project({ ...files('#0000ff'), 'compositions/end-card.tsx': card.replace('#6b4f8a', '#000000') });
+  const text = (c: typeof a, f: string) => fs.readFileSync(path.join(c.project.dir, 'compositions', f), 'utf8');
+  const { id } = (await registry.run('open_project', { dir: a.project.dir }, a)) as { id: string };
+  const r = (await registry.run('import_item', { project: id, kind: 'composition', name: 'film' }, b)) as any;
+  assert.equal(r.name, 'film-2');
+  assert.match(text(b, 'film-2.tsx'), /"\.\/film-2\/intro\.tsx"/);
+  assert.match(text(b, 'film-2/intro.tsx'), /#ff0000/);
+  assert.match(text(b, 'film-2/intro.tsx'), /"\.\.\/end-card-2\.tsx"/);
+  assert.match(text(b, 'film/intro.tsx'), /#0000ff/, 'the one here keeps its own part');
+  assert.ok((await compileTsx(b.project.dir, 'compositions/film-2.tsx')).composition);
+
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-parts-'));
+  tsxExportBundle(b.project, 'film-2', out, false);
+  assert.ok(fs.existsSync(path.join(out, 'compositions/film-2/intro.tsx')));
+
+  fs.writeFileSync(path.join(b.project.dir, 'compositions/film-2/intro.tsx'), text(b, 'film-2/intro.tsx').replace('#ff0000', '#00ff00'));
+  tsxPushBack(b.project, a.project, 'film-2');
+  assert.match(text(a, 'film/intro.tsx'), /#00ff00/);
+  assert.match(text(a, 'film/intro.tsx'), /"\.\.\/end-card\.tsx"/);
 });
 
 test('preview loses the sampler when its package is missing and reads a replacement at the same URL', async (t) => {

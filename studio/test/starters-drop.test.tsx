@@ -1,7 +1,8 @@
 // A starter that needs the person's own files shows a place to drop them; a file let go on the composer comes into the
 // project and goes along as a chip, and the place to drop goes away. Headless (dropping files): nsh test
 // test/starters-drop.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -14,9 +15,7 @@ test('a file dropped for a starter is imported and referenced', async () => {
     locale: 'zh-CN',
     width: 1440,
     height: 900,
-    network: 'live',
-    platform: 'macos',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.onboarded': '1', 'moga.seen-version': '99.0.0' },
+    storage: { 'moga.settings': ZH, 'moga.seen-version': '99.0.0' },
   });
   await app.waitFor('id:composer', { timeout: 20000 });
   if (!app.shows('id:new-chat')) await app.press('id:rail-chat');

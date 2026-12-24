@@ -13,6 +13,8 @@
 
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
 import { freeId } from '../core/tsx-tree.ts';
+import { earlier } from '../core/tsx-retime.ts';
+import { valueOf } from '../core/tsx-values.ts';
 import { isPath, refList, refOne, takesAny, takesIn } from '../core/node-edits.ts';
 
 /** What a group keeps that a layer has no place for. */
@@ -46,6 +48,20 @@ function sharedTime(children: TsxEl[]): Record<string, string> | null {
   return { ...(start !== undefined ? { start } : {}), ...(duration !== undefined ? { duration } : {}) };
 }
 
+/** What the group says of itself, for a layer that starts when its shapes do: on the layer's own clock, not the
+ * group's. Null when it cannot be read on another. */
+function onOwnClock(g: TsxEl): Record<string, string> | null {
+  const start = g.children[0]?.attrs.start;
+  const v = start === undefined ? { kind: 'number' as const, n: 0 } : valueOf(start);
+  const out: Record<string, string> = {};
+  for (const [k, src] of Object.entries(g.attrs)) {
+    const r = v.kind === 'number' ? earlier(src, v.n) : null;
+    if (!r || 'why' in r) return null;
+    out[k] = r.src;
+  }
+  return out;
+}
+
 /** The element without its time, as a node of a layer that has it. */
 function untimed(e: TsxEl): TsxEl {
   const { start: _start, duration: _duration, ...attrs } = e.attrs;
@@ -59,6 +75,7 @@ export function becomesLayer(e: TsxEl): boolean {
     e.children.length > 0 &&
     !Object.keys(e.attrs).some((k) => GROUP_ONLY.has(k)) &&
     sharedTime(e.children) !== null &&
+    onOwnClock(e) !== null &&
     e.children.every((c) => isNode(untimed(c)))
   );
 }
@@ -97,7 +114,7 @@ export function toLayer(g: TsxEl): TsxEl {
   return {
     ...g,
     tag: 'Layer',
-    attrs: { ...g.attrs, ...sharedTime(g.children) },
+    attrs: { ...(onOwnClock(g) ?? g.attrs), ...sharedTime(g.children) },
     children: [
       ...nodes,
       { id: draw, tag: 'Draw', attrs: { in: refList(top) }, children: [] },

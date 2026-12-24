@@ -3,7 +3,7 @@
 import { collectText, saidIn, type Where } from '../../core/i18n.ts';
 import type { Context } from '../context.ts';
 import { compileTsx } from '../tsx-compile.ts';
-import { tsxFiles } from '../tsx-files.ts';
+import { tsxCompositions } from '../tsx-files.ts';
 import { tsxOf } from './tsx-read.ts';
 import { wordsAt } from './tsx-words.ts';
 
@@ -12,7 +12,7 @@ import { wordsAt } from './tsx-words.ts';
 export async function listStrings(ctx: Context, i: { lang: string; composition?: string; missing?: boolean }) {
   const { project } = ctx;
   const tsx = tsxOf(ctx, i);
-  const films = i.composition ? (tsx ? [tsx] : []) : tsxFiles(project.dir);
+  const films = i.composition ? (tsx ? [tsx] : []) : tsxCompositions(project.dir);
   const docs = tsx
     ? []
     : i.composition

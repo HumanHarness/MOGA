@@ -15,7 +15,7 @@ import { logError } from '../core/log.ts';
 import type { Project } from '../ops/project.ts';
 import { denseTree, excerpts, overview } from './tsx-read.ts';
 import { FILE_MAX } from './results.ts';
-import { tsxClaimRefusal, tsxCompositionOf, tsxRefusal } from './tsx-guard.ts';
+import { tsxClaimRefusal, tsxCompositionOf, tsxFileOf, tsxRefusal } from './tsx-guard.ts';
 
 const WRITES = new Set(['write', 'edit']);
 const MAX_LINES = 2000;
@@ -213,11 +213,11 @@ function* walk(dir: string): Generator<string> {
 const rel = (root: string, p: string) => path.relative(root, p).split(path.sep).join('/') || '.';
 const isText = (b: Uint8Array) => !b.subarray(0, 8000).includes(0);
 
-/** A composition written in TSX is written only as text the engine reads, and not over an element another open
+/** A file of a film written in TSX is written only as text the engine reads, and not over an element another open
  * assignment owns (tsx-guard.ts). */
 function refuseBroken(cwd: string, file: string, text: string, chat?: string) {
-  const name = tsxCompositionOf(cwd, file);
-  const why = name ? tsxRefusal(name, text) || tsxClaimRefusal(cwd, chat, file, text) : '';
+  const rel = tsxFileOf(cwd, file);
+  const why = rel ? tsxRefusal(rel, text) || tsxClaimRefusal(cwd, chat, file, text) : '';
   if (why) throw new Error(why);
 }
 

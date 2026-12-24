@@ -65,7 +65,8 @@ function timeAttrs(e: TsxPlace, t: number, to?: number): string {
 const linesAttr = (e: TsxPlace) => (e.to > e.from ? `${e.from}-${e.to}` : `${e.from}`);
 
 /** The lines that write an element, numbered as the style says, cut at style.lines. */
-function sourceOf(w: TsxWhere, e: TsxPlace, style: PointStyle): string {
+function sourceOf(from: TsxWhere, e: TsxPlace, style: PointStyle): string {
+  const w = e.in ?? from;
   if (denseTree(w.source, w.tree)) return overview(w.source, { elements: [e.path.join('/')] }, 4000, w.tree);
   const all = w.source.split('\n');
   const until = Math.min(e.to, e.from + style.lines - 1);
@@ -80,7 +81,7 @@ export type Shown = { composition: string; lines: number };
 
 /** What a person calls an element: its timeline label, else the start of its text. */
 export function labelOf(w: TsxWhere, e: TsxPlace): string {
-  const f = findElement(w.tree, e.path.slice(1).join('/'));
+  const f = findElement((e.in ?? w).tree, e.path.slice(1).join('/'));
   if ('why' in f) return '';
   for (const k of ['label', 'text']) {
     const v = f.el.attrs[k] === undefined ? null : valueOf(f.el.attrs[k]!);
@@ -121,8 +122,9 @@ export function tsxPointed(
   const gone = named.filter((n) => !tsxPlaceOf(w, n));
   const wanted = (isPicked: boolean) => style.source === 'all' || (style.source === 'picked' && isPicked);
   // what a picked element holds (a layer's nodes) is in its lines already when those are cited, so it is not named again
-  const inside = (e: TsxPlace) => wanted(true) && picked.some((p) => e.path.length > p.path.length && p.path.every((x, i) => e.path[i] === x));
-  const live = tsxLive(w, about.t, to).filter((e) => !picked.includes(e) && !inside(e));
+  const inside = (e: TsxPlace) =>
+    wanted(true) && picked.some((p) => (p.in ?? w) === (e.in ?? w) && e.path.length > p.path.length && p.path.every((x, i) => e.path[i] === x));
+  const live = tsxLive(w, about.t, to).filter((e) => !picked.some((p) => p.ref === e.ref) && !inside(e));
   const now = (e: TsxPlace) => {
     const got = style.values && valuesAt(w, e, about.t);
     return got ? `\n    <now t="${about.t}">${got}</now>` : '';
@@ -133,7 +135,7 @@ export function tsxPointed(
       const cut = n.lastIndexOf('/');
       const layer = n.slice(0, cut);
       if (layer !== e.name && layer !== e.ref && layer !== e.path.slice(1).join('/')) return [];
-      const place = w.elements.find((x) => x.path.join('/') === [...e.path, n.slice(cut + 1)].join('/'));
+      const place = (e.in ?? w).elements.find((x) => x.path.join('/') === [...e.path, n.slice(cut + 1)].join('/'));
       return [`${n.slice(cut + 1)}${place ? ` (line${place.to > place.from ? 's' : ''} ${linesAttr(place)})` : ''}`];
     });
     return own.length ? ` nodes="${own.join(', ')}"` : '';
@@ -142,7 +144,7 @@ export function tsxPointed(
   const nodeKeys = (e: TsxPlace) => {
     if (to === undefined) return '';
     const [from, until] = [Math.max(about.t, e.start) - e.start, Math.min(to, e.end) - e.start];
-    const f = findElement(w.tree, e.path.slice(1).join('/'));
+    const f = findElement((e.in ?? w).tree, e.path.slice(1).join('/'));
     if ('why' in f) return '';
     return (about.nodes ?? [])
       .flatMap((n) => {
@@ -155,21 +157,18 @@ export function tsxPointed(
       })
       .join('');
   };
+  const above = (e: TsxPlace) => !e.in && e.to <= shown;
   const block = (e: TsxPlace, isPicked: boolean) =>
-    `<element id="${e.name}" tag="${e.tag}"${isPicked ? nodesIn(e) : ''}${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}"${timeAttrs(e, about.t, to)}${wanted(isPicked) && e.to <= shown ? ' source="above"' : ''}>` +
+    `<element id="${e.name}" tag="${e.tag}"${isPicked ? nodesIn(e) : ''}${e.src ? ` from="${e.src}"` : ''}${e.in ? ` file="${e.in.file}"` : ''} lines="${linesAttr(e)}"${timeAttrs(e, about.t, to)}${wanted(isPicked) && above(e) ? ' source="above"' : ''}>` +
     (isPicked ? now(e) + nodeKeys(e) : '') +
-    (wanted(isPicked) && e.to > shown
-      ? `\n${sourceOf(w, e, style)}\n  </element>`
-      : isPicked && (style.values || nodeKeys(e))
-        ? '\n  </element>'
-        : '</element>');
+    (wanted(isPicked) && !above(e) ? `\n${sourceOf(w, e, style)}\n  </element>` : isPicked && (style.values || nodeKeys(e)) ? '\n  </element>' : '</element>');
   let body = picked.map((e) => '\n  ' + block(e, true)).join('');
   if (live.length) {
     const folded = live.length > style.fold;
     const one = (e: TsxPlace) =>
       folded
         ? `${e.name}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''}`
-        : `${e.name} ${e.tag}${e.src ? ` from=${e.src}` : ''}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''} lines=${linesAttr(e)}${timeAttrs(e, about.t, to).replace(/ ([\w-]+)="([^"]*)"/g, ' $1=$2')}`;
+        : `${e.name} ${e.tag}${e.src ? ` from=${e.src}` : ''}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''}${e.in ? ` file=${e.in.file}` : ''} lines=${linesAttr(e)}${timeAttrs(e, about.t, to).replace(/ ([\w-]+)="([^"]*)"/g, ' $1=$2')}`;
     body +=
       style.source === 'all'
         ? live.map((e) => '\n  ' + block(e, false)).join('')
@@ -193,14 +192,14 @@ export function tsxElementRef(
   if (!e) return null;
   const q = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const named = `${part.node ? ` node="${q(part.node)}"` : ''}${part.node && part.param ? ` param="${q(part.param)}"` : ''}`;
-  return `<${tag} kind="element" composition="${composition}" file="${w.file}" id="${e.name}"${named} tag="${e.tag}"${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}" time="${e.start}–${e.end}s">\n${sourceOf(w, e, style)}\n</${tag}>`;
+  return `<${tag} kind="element" composition="${composition}" file="${(e.in ?? w).file}" id="${e.name}"${named} tag="${e.tag}"${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}" time="${e.start}–${e.end}s">\n${sourceOf(w, e, style)}\n</${tag}>`;
 }
 
 /** What the pictures and clips among these elements show, as described (ops/descriptions.ts shownIn for JSON). */
 export function tsxShown(p: Project, w: TsxWhere, els: TsxPlace[]): string[] {
   const all = readDescriptions(p);
   return els.flatMap((e) => {
-    const f = findElement(w.tree, e.path.slice(1).join('/'));
+    const f = findElement((e.in ?? w).tree, e.path.slice(1).join('/'));
     if ('why' in f || (e.tag !== 'Image' && e.tag !== 'Video') || !f.el.attrs.src) return [];
     const v = valueOf(f.el.attrs.src);
     if (v.kind !== 'text') return [];

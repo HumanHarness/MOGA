@@ -165,7 +165,7 @@ schedules('Agent reads never revive a departed participant or disclose another p
 test('a chat turn pins the directions it wrote, finds the person’s branches and replays both from the saved call', async (t) => {
   const src = (id: string, x: number) =>
     `export default (\n  <Composition id="${id}" width={640} height={360} fps={30} duration={2}>\n    <Rect id="bar" x={${x}} y={0} w={60} h={60} />\n  </Composition>\n);\n`;
-  const dir = project({ 'moga.json': { name: 'Turn pins', format: '2.0' }, 'compositions/main.tsx': src('main', 0) });
+  const dir = project({ 'moga.json': { name: 'Turn pins', format: '3.0' }, 'compositions/main.tsx': src('main', 0) });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   t.after(() => ctx.renderer.close());
@@ -259,7 +259,7 @@ test('a chat turn pins the directions it wrote, finds the person’s branches an
 // comes from MOGA's MCP server, which names an operation it does not list.
 for (const assignment of [false, true])
   test(`a chat model naming the person’s operation hears it is the person’s, as an outside client does${assignment ? ' (an assignment)' : ''}`, async (t) => {
-    const dir = project({ 'moga.json': { name: 'Refusal', format: '2.0' } });
+    const dir = project({ 'moga.json': { name: 'Refusal', format: '3.0' } });
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const ctx = createContext(dir);
     t.after(() => ctx.renderer.close());
@@ -315,7 +315,7 @@ schedules('a chat turn’s pins show what it wrote, whatever another writer does
   const src = (id: string, x: number) =>
     `export default (\n  <Composition id="${id}" width={640} height={360} fps={30} duration={2}>\n    <Rect id="bar" x={${x}} y={0} w={60} h={60} />\n  </Composition>\n);\n`;
   const names = ['a', 'b'];
-  const dir = project({ 'moga.json': { name: 'Turn schedule', format: '2.0' }, ...Object.fromEntries(names.map((n) => [`compositions/${n}.tsx`, src(n, 0)])) });
+  const dir = project({ 'moga.json': { name: 'Turn schedule', format: '3.0' }, ...Object.fromEntries(names.map((n) => [`compositions/${n}.tsx`, src(n, 0)])) });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   t.after(() => ctx.renderer.close());

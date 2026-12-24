@@ -181,4 +181,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(3, `))}`);
 });
 ind(0, `);`);
-write('record-list.tsx', L);
+write('record-list.tsx', L, 3.5);
