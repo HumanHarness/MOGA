@@ -64,6 +64,7 @@ type Msg = {
   picked?: string[];
   layer?: string;
   hidden?: string[];
+  heard?: string[];
   max?: number;
   tune?: Tune | null;
   wants?: { id: string; attr: string }[];
@@ -171,6 +172,8 @@ let follow: Pick[] = [];
 /** The Studio's solo and hide (runtime/host.ts `soloedOut`): what it leaves out is neither drawn nor picked. */
 let solo: string[] = [];
 let hidden: string[] = [];
+/** The elements heard alone, as the engine was last told (none: the whole film's sound). */
+let heard: string[] = [];
 const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
 let width = 0;
 let height = 0;
@@ -505,6 +508,8 @@ const comparison = comparisonSound(
     (src, d) => (/^\/?media\//.test(src) ? `../sound?src=${encodeURIComponent(src)}&denoise=${encodeURIComponent(d)}` : null),
   ),
 );
+/** What the composition loaded plays, or only what `shown` named to be heard. */
+const soundTrack = async (e: EngineClient) => (await e.ask<{ sounds: Sound[]; master?: SoundMaster } | null>({ op: 'sounds' })).answer;
 async function load(m: Msg) {
   cacheSeq = undefined;
   comparison.load();
@@ -537,7 +542,7 @@ async function load(m: Msg) {
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
   // its sound track as the engine places it, what an export mixes (engine/format/src/sounds.rs)
-  const track = (await e.ask<{ sounds: Sound[]; master?: SoundMaster } | null>({ op: 'sounds' })).answer;
+  const track = await soundTrack(e);
   if (gen !== loadGen) return;
   width = meta.width;
   height = meta.height;
@@ -666,7 +671,17 @@ async function handle(m: Msg) {
   if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? m.layers : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? m.hidden : [];
-    await e.ask({ op: 'shown', solo, hidden });
+    const gen = loadGen;
+    const before = heard;
+    heard = Array.isArray(m.heard) ? m.heard : [];
+    await e.ask({ op: 'shown', solo, hidden, heard });
+    // the same sounds asked again play on untouched
+    if (heard.join('\n') !== before.join('\n')) {
+      const track = await soundTrack(e);
+      if (gen !== loadGen) return;
+      comparison.load(track?.sounds, false, track?.master);
+      if (running) await comparison.play(t);
+    }
     if (!running) await draw(e);
     return;
   }

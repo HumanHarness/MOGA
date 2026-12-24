@@ -236,7 +236,8 @@ preview and choose the page:
    `drawn` and `near`, naming only the elements the Studio can pick (`pickable` in `ops/engine-preview.ts`: each
    scene's elements with their scene) and each by the box around its drawn corners. `solo` is drawn by the engine too
    (`setShown`: only what the elements named drew, inside what places them; the hidden left out; an adjustment left out
-   grades nothing), and what it leaves out is not picked. Not yet: picking a nested composition as a whole, and an
+   grades nothing), and what it leaves out is not picked; `heard` names the elements whose sounds play. A source loaded
+   again keeps all three. Not yet: picking a nested composition as a whole, and an
    element's text in `drawn`.
 4. **Editing live**: `tune` sets a value on the compiled composition without compiling it again (the parameter's
    id), as dragging a slider needs at 60 fps; any other edit loads the source again. Built first, correct but slow:

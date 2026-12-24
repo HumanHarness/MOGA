@@ -24,7 +24,7 @@ export function Row(props: {
   properties: boolean;
   toggleProperties: () => void;
   depth: number;
-  onPress: (e?: { modifiers?: { shift?: boolean; platform?: boolean; control?: boolean } }) => void;
+  onPress: (e?: { clickCount?: number; modifiers?: { shift?: boolean; platform?: boolean; control?: boolean } }) => void;
   testID: string;
 }) {
   return (

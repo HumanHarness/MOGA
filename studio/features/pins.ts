@@ -8,10 +8,11 @@ import { tellError } from '../error-notice';
 import { projectId } from '../api';
 import { perScope, scoped, scopeEffect, scopes } from '../scope';
 import { readIdentity } from './tsx-open';
+import { keyOf } from './tab-views';
 import { info, tabs, type Tab } from '../store';
 
-export type Pin = Pick<Tab, 'kind' | 'name' | 'origin' | 'unverifiedSince'>;
-export const pinKey = (t: Pin) => `${t.kind}:${t.name}`;
+export type Pin = Pick<Tab, 'kind' | 'name' | 'only' | 'origin' | 'unverifiedSince'>;
+export const pinKey = (t: Pin) => keyOf(t);
 /** What can be pinned: whatever a tab opens on its own. */
 export const pinnable = (t: Tab) => t.kind !== 'market';
 export const pins = scoped<Pin[]>([]);
@@ -75,6 +76,7 @@ async function restore(shelf: Shelf) {
           p &&
           typeof p.kind === 'string' &&
           typeof p.name === 'string' &&
+          (p.only === undefined || typeof p.only === 'string') &&
           (p.origin === undefined || typeof p.origin === 'string') &&
           (p.unverifiedSince == null || typeof p.unverifiedSince === 'string'),
       )
@@ -143,7 +145,7 @@ export function pin(t: Tab, at?: number) {
   const tab = t.kind === 'tsx' ? tabs().find((x) => pinKey(x) === pinKey(t)) : undefined;
   const unverifiedSince = tab ? tab.unverifiedSince : t.unverifiedSince;
   const origin = t.origin ?? tab?.origin ?? (t.kind === 'tsx' && unverifiedSince === undefined ? info()?.tsxOrigins?.[t.name] : undefined);
-  const item = { kind: t.kind, name: t.name, origin, unverifiedSince };
+  const item = { kind: t.kind, name: t.name, ...(t.only ? { only: t.only } : {}), origin, unverifiedSince };
   changePins((before) => {
     const list = before.filter((p) => pinKey(p) !== pinKey(item));
     list.splice(Math.max(0, Math.min(list.length, at ?? list.length)), 0, item);
