@@ -2,7 +2,7 @@
 // Job ownership and process-wide admission belong to the render pipeline.
 import path from 'node:path';
 
-import { runFfmpeg } from './ffmpeg.ts';
+import { runFfmpeg, softwareH264 } from './ffmpeg.ts';
 import { clipIndexAsync, clipProbe, proxyProbe, referenceFile, type FootageIndex } from './references.ts';
 import { resolved } from './proxy-settings.ts';
 import { proxyArgs, proxyVariant, readVariant, selectVariant, writeVariant, type ProxyVariant, type Encoder } from './proxy-variants.ts';
@@ -79,7 +79,7 @@ async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, sourc
         if (/no progress|no space left|permission denied|not on the PATH/i.test(String(e))) throw e;
       }
   }
-  return control.software(() => run(v.spec.format === 'prores' ? 'prores_ks' : v.spec.format === 'dnxhr' ? 'dnxhd' : 'libx264'));
+  return control.software(() => run(v.spec.format === 'prores' ? 'prores_ks' : v.spec.format === 'dnxhr' ? 'dnxhd' : softwareH264()));
 }
 
 export function proxyWork(v: ProxyVariant, manual: boolean, needed = false): ProxyWork {

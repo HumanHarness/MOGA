@@ -34,7 +34,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildEngine, clearEngine } from './engine-build.ts';
+import { buildEngine, clearEngine, linuxFfmpeg } from './engine-build.ts';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STUDIO = path.join(REPO, 'studio');
@@ -56,13 +56,28 @@ function flag(name: string) {
 function flags(name: string) {
   return rest.flatMap((a, i) => (a === `--${name}` && rest[i + 1] ? [rest[i + 1]] : []));
 }
-function run(cmd: string, args: string[], cwd = REPO) {
+function run(cmd: string, args: string[], cwd = REPO, env?: Record<string, string>) {
   console.log(`$ ${cmd} ${args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')}`);
-  execFileSync(cmd, args, { cwd, stdio: 'inherit' });
+  execFileSync(cmd, args, { cwd, stdio: 'inherit', env: { ...process.env, ...env } });
 }
 function fail(message: string): never {
   console.error(message);
   process.exit(1);
+}
+
+/** Runs `pack` with moga-native's `libav` feature on, so the Linux Studio decodes video with the FFmpeg the app carries
+ * and needs none installed. A build from source has no such FFmpeg, so studio/nsh.json is put back as it was. */
+function withLibav(pack: (env: Record<string, string>) => void) {
+  const { env } = linuxFfmpeg();
+  const kept = [MANIFEST, path.join(STUDIO, 'nsh.lock')].map((file) => ({ file, text: fs.readFileSync(file) }));
+  const manifest = JSON.parse(kept[0]!.text.toString()) as { dependencies: Record<string, { features?: string[] }> };
+  manifest.dependencies['moga-native']!.features = ['libav'];
+  try {
+    fs.writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
+    pack(env);
+  } finally {
+    for (const { file, text } of kept) fs.writeFileSync(file, text);
+  }
 }
 
 /** The archives of this version in out/release, as `nsh package` names them for the updater. */
@@ -199,7 +214,9 @@ if (command === 'keys') {
     // without --sign, nsh (0.10, longbridge/nsh#6154) leaves the Mac app unsigned and writes no update archive: `-` signs
     // it ad hoc, as a test build has always been
     const signAs = sign ?? (target === 'macos' ? '-' : undefined);
-    run('nsh', ['package', '--target', target, '-o', OUT, ...(arch ? ['--arch', arch] : []), ...(signAs ? ['--sign', signAs] : [])], STUDIO);
+    const args = ['package', '--target', target, '-o', OUT, ...(arch ? ['--arch', arch] : []), ...(signAs ? ['--sign', signAs] : [])];
+    if (target === 'linux') withLibav((env) => run('nsh', args, STUDIO, env));
+    else run('nsh', args, STUDIO);
     const archive = archives(a.version).find((f) => f.includes(`-${target}-${file}`));
     if (!archive) fail(`nsh package wrote no update archive for ${target}${arch ? ` ${arch}` : ''} in ${OUT}`);
     if (target === 'windows') {

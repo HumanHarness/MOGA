@@ -13,7 +13,7 @@ import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
 import { holdPlace } from '../ops/proxy-jobs.ts';
 import { reservedMiB } from '../ops/memory-ledger.ts';
 import { holdMemory, holdPages, poolState } from '../ops/memory-lease.ts';
-import { startFfmpeg, ffmpegSync, withFfmpegBudget, FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg } from '../ops/ffmpeg.ts';
+import { startFfmpeg, ffmpegSync, withFfmpegBudget, FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg, checkSoftware, listEncoders } from '../ops/ffmpeg.ts';
 import { coresIn, fastCores } from '../ops/power-throttling.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ffmpeg-run-'));
@@ -401,7 +401,7 @@ test('budget refusal leaves the existing render intact and gives the Studio a re
   t.mock.method(renderer, 'encoderR', (file: string, fps: number, fast: boolean) => {
     partial = file;
     fs.writeFileSync(file, 'incomplete');
-    return acquire(file, fps, fast);
+    return acquire(file, fps, fast, undefined, { size: { w: 320, h: 180 } });
   });
   setMemoryCap(UI_GIB);
   t.after(() => setMemoryCap(0));
@@ -542,3 +542,28 @@ test('five encoders or eight simultaneous page requests share a single emergency
   }
   assert.equal(poolState().held, 0);
 });
+
+test('a codec and size no software encoder here writes is refused with what to export instead', () => {
+  const app = new Set(['libopenh264', 'prores_aw', 'h264_nvenc']); // the Linux app's ffmpeg, which has no GPL part
+  checkSoftware('h264', 4096, 2304, app);
+  checkSoftware('h264', 2160, 4096, app);
+  checkSoftware('prores', 7680, 4320, app);
+  assert.throws(() => checkSoftware('h264', 4096, 2306, app), /export a smaller size/);
+  assert.throws(() => checkSoftware('h265', 1920, 1080, app), /export H\.264$/);
+  const full = new Set(['libx264', 'libx265', 'libopenh264']);
+  checkSoftware('h264', 7680, 4320, full);
+  checkSoftware('h265', 7680, 4320, full);
+});
+
+test(
+  'an ffmpeg that cannot list its encoders fails with its own words, and is asked again',
+  { skip: process.platform === 'win32' && 'the double is a shell script' },
+  () => {
+    const double = path.join(dir, 'ffmpeg-double');
+    const says = (script: string) => fs.writeFileSync(double, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    says('echo "libva.so.2: cannot open" >&2; exit 127');
+    assert.throws(() => listEncoders(double), /could not list its encoders: libva\.so\.2: cannot open/);
+    says('echo " V....D libopenh264  x"');
+    assert.ok(listEncoders(double).has('libopenh264'));
+  },
+);
