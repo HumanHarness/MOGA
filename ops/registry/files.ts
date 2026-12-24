@@ -48,7 +48,7 @@ export function takeUpload(id: string, name?: string): Buffer {
 type Sent = { name?: string; data?: string; upload?: string; path?: string; attached?: boolean };
 /** What an import brings in: the bytes of a file sent in parts, and for a picture attached to a message or a note its
  * smaller copy in place of the file given (ops/attached-picture.ts). */
-export async function takeSent<T extends Sent>(dir: string, given: T): Promise<{ i: T; sent?: Uint8Array }> {
+export async function takeSent<T extends Sent>(dir: string, given: T): Promise<{ i: T; sent?: Buffer }> {
   const sent = given.upload ? takeUpload(given.upload, given.name) : undefined;
   const small = given.attached ? await attachedPicture(dir, given, sent) : null;
   if (!small) return { i: given, sent };
