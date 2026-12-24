@@ -169,22 +169,6 @@ export function filesAt(p: Project, version: string, entry: string) {
   return sources(p, baseTree(root, true), { capture: {} }, entry);
 }
 
-/** The files of a TSX composition as they were in a version, written under `into` as a project of their own (its
- * translations into `lang` too), for the engine to draw with the media the project has now. */
-export function versionFolder(p: Project, version: string, entry: string, into: string, lang?: string) {
-  const files: Record<string, string> = { 'moga.json': '{}', ...filesAt(p, version, entry) };
-  const words = `locales/${lang}.json`;
-  const said = lang && history.get(p, version).tree[words];
-  if (said) files[words] = branchText(p.dir, words, said, 'base');
-  fs.rmSync(into, { recursive: true, force: true });
-  for (const [rel, text] of Object.entries(files)) {
-    const file = path.join(into, ...rel.split('/'));
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, text);
-  }
-  return into;
-}
-
 function retained(p: Project, state: ReturnType<typeof resolve>, entry: string) {
   return sources(p, state.tree, { retained: state.root.packages ?? {} }, entry);
 }
