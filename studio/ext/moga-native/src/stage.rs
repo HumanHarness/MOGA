@@ -930,10 +930,7 @@ pub struct Stage {
     /// afresh each draw makes even equal predictions disagree.
     view_epoch: Option<Instant>,
     last_target: Option<Instant>,
-    /// the refresh last predicted, unlike `last_target`, which a wake without a prediction sets too
-    last_prediction: Option<Instant>,
-    /// how long a picture stays before the next can come, as the predictions of this play are apart: the least seen, as
-    /// one that is late or missing sets two further apart (zero until two have come)
+    /// how long the display shows each picture, as NSH last told it (`GpuFrame::refresh_period`); zero where it does not
     refresh: Duration,
     plays: u64,
     // Props can stay unchanged across a restart even though now() stopped at the end.
@@ -1518,17 +1515,6 @@ impl Stage {
             // the speaker and the picture the same time even on that wake.
             shown_at = shown_at.max(self.last_target.unwrap_or(shown_at));
         }
-        if self.playback.started().is_none() {
-            self.refresh = Duration::ZERO;
-        } else if let (Some(last), Some(next)) = (self.last_prediction, prediction) {
-            let apart = next.saturating_duration_since(last);
-            // the same refresh predicted twice says nothing of the next
-            if apart >= SHORTEST_REFRESH {
-                let known = Some(self.refresh).filter(|r| !r.is_zero());
-                self.refresh = known.map_or(apart, |r| r.min(apart));
-            }
-        }
-        self.last_prediction = prediction.or(self.last_prediction);
         self.last_target = Some(shown_at);
         let clock = shown_at.saturating_duration_since(epoch);
         (shown_at, clock)
@@ -1594,10 +1580,6 @@ impl Stage {
         frame
     }
 }
-
-/// Two predictions closer than this are of one refresh: no display is as fast as 1000 Hz.
-// sched: exempt a time that tells predictions apart, not a resource held here
-const SHORTEST_REFRESH: Duration = Duration::from_millis(1);
 
 // Keep a narrow viewport covered even if the person scrolls away from the playhead.
 fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::ops::Range<i64> {
@@ -1915,6 +1897,7 @@ impl GpuRenderer for Stage {
         // the film is then. Where NSH cannot tell, it is shown once drawn.
         let (shown_at, clock) =
             self.display_time(begun, frame.time(), frame.shown_at(), Instant::now());
+        self.refresh = frame.refresh_period().unwrap_or(self.refresh);
         let exact = !self.real_time_now();
         // playing in real time with sound, the sound card is the clock (#2227): the picture shows where the card is
         // when it is shown, and the sound is never moved. Only once the play has drawn a frame (a play or seek
@@ -3025,6 +3008,7 @@ mod tests {
             rate: RateIn { num: fps, den: 1 },
             tracks,
         });
+        stage.refresh = period;
         stage.set_prop("playing", Some(&json!(true)));
         let origin = Instant::now();
         let start = origin + Duration::from_millis(50);
@@ -3055,15 +3039,15 @@ mod tests {
         }
     }
 
-    /// A film whose rate divides the display's, its frames starting exactly as refreshes do: predictions off by an
-    /// eighth of a refresh show none of them early or late, and nor does a draw between two refreshes.
+    /// A film whose rate divides the display's, its frames starting exactly as refreshes do: predictions off by a
+    /// fifth of a refresh show none of them early or late, and nor does a draw between two refreshes.
     #[test]
     fn a_prediction_a_little_off_shows_no_frame_early_or_late() {
         for seed in 0..200 {
             let mut random = random_from(seed);
             let (fps, each) = [(30, 2), (60, 1), (24, 5), (30, 4), (60, 2)][random(5) as usize];
             let period = Duration::from_secs(1) / (fps * each);
-            let off = period / 8;
+            let off = period / 5;
             let (tracks, wakes) = (random(2) == 0, random(2) == 0);
             let shown = frames_shown((fps, period, off), (tracks, wakes), 600, &mut random);
             // the first prediction is where the film starts, off as it may be
