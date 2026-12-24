@@ -43,9 +43,9 @@ export async function folderHashOf(files: [string, string][]): Promise<string> {
 }
 
 /** The hash of the folder of the page `src` (relative to the project), or null for a page whose frames are not kept
- * (on the web: an http(s) src) or that is not in the project. */
+ * (on the web: an http(s) src; made in the project's out/) or that is not in the project. */
 export async function pageFolderHash(projectDir: string, src: string): Promise<string | null> {
-  if (/^https?:/i.test(src)) return null;
+  if (/^(https?:|out\/)/i.test(src)) return null;
   const base = path.resolve(projectDir);
   const file = path.resolve(base, src);
   if (!file.startsWith(base + path.sep) || !fs.existsSync(file)) return null;

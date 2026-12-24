@@ -446,6 +446,16 @@ jobs:
       # dev dependencies once and can reuse the release objects for the test run.
       - run: cargo build --release --features cef --bins --test outside_cef --manifest-path engine/Cargo.toml
       - run: cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
+      # a component's own page, asked for as an agent or the library does: Node starts this moga-gpu
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - uses: ./.github/actions/format-wasm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          export MOGA_CEF_PATH=$(dirname "$(find "$CEF_PATH" -name libcef.so | head -1)")
+          export LD_LIBRARY_PATH=$MOGA_CEF_PATH MOGA_GPU_PAGES=$PWD/engine/target/release/moga-gpu
+          node --test test/component-pages.test.ts
   # moga-native, the Studio's own Rust: its types as NSH checks them, and its native stage's tests. Each is on a runner
   # of its own beside ui-perf, which they held up by six minutes when the three ran one after another.
   studio-native:

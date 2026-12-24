@@ -74,7 +74,7 @@ if (has('--summary')) {
   console.log(JSON.stringify({ composition: { id: 'film', width: 320, height: 180, fps: 30, duration: 4, elements: [], sounds: mode==="sound"?[{video:true,src:"media/a.mp4",dur:4}]:[] }, diagnostics: [] }));
   process.exit(0);
 }
-const from = Number(v('--from')), to = Number(v('--to')), step = has('--step') ? Number(v('--step')) : 1;
+const from = Number(v('--from')), to = Number(v('--to'));
 if (mode==='legacy') { console.error('unknown argument --memory-budget'); process.exit(1); }
 if (has('--encode')) {
   const n = to - from + 1;
@@ -84,7 +84,7 @@ if (has('--encode')) {
   console.log(v('--encode') + ': ' + n + ' frames of 320x180 with stand-in in 0.1 s');
   process.exit(0);
 }
-for (let f = from; f <= to; f += step) fs.copyFileSync(${JSON.stringify(png)}, path.join(v('--out'), String(f).padStart(5, '0') + '.png'));
+for (const f of v('--at').split(',')) fs.copyFileSync(${JSON.stringify(png)}, path.join(v('--out'), String(f).padStart(5, '0') + '.png'));
 `,
   );
   fs.chmodSync(bin, 0o755);

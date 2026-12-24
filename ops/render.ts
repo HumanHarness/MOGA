@@ -44,7 +44,6 @@ export type StillOptions = {
   outDir: string;
   scale?: number;
   width?: number;
-  componentPage?: string;
   transparent?: boolean;
   view?: EngineView;
 };

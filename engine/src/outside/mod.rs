@@ -94,9 +94,12 @@ pub fn page_state(request: &Request) -> serde_json::Value {
 const FRAME_VERSION: &str = "moga-page-frame-1";
 
 /// Whether a page's frames may be kept: not a page on the web (an http(s) src), whose content can change without
-/// MOGA knowing.
+/// MOGA knowing, nor one in the project's own out/ (a component's page made for one picture), whose files the folder
+/// hash leaves out.
 pub fn kept(src: &str) -> bool {
-    !(src.starts_with("http://") || src.starts_with("https://"))
+    !["http://", "https://", "out/"]
+        .iter()
+        .any(|p| src.starts_with(p))
 }
 
 /// The name a page's frame is kept under (out/baked/pages/<name>.rgba.z; docs/decisions/gpu-engine.md, "Html frames
