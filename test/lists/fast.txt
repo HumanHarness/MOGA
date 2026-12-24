@@ -534,6 +534,7 @@ test/tsx-camera-focus-monkey.test.ts
 test/tsx-camera-monkey.test.ts
 test/tsx-camera-moves.test.ts
 test/tsx-camera.test.ts
+test/tsx-ci.test.ts
 test/tsx-code.test.ts
 test/tsx-compositions.test.ts
 test/tsx-cut.test.ts

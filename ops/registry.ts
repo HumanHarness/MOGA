@@ -59,7 +59,8 @@ import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
-import { check as lint, ci, keyFrames, proveGuard } from './verify.ts';
+import { check as lint, keyFrames, proveGuard } from './verify.ts';
+import { CI } from './registry/ci.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, type Example } from './library.ts';
 import { codebases, checkCodebaseName, findCode, inside, nameFor, splitCodeId, summarize, type Codebase } from './codebases.ts';
@@ -2202,21 +2203,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     },
   },
   ...JOB_OPERATIONS,
-  {
-    name: 'ci',
-    writes: true,
-    fr: 'FR5',
-    description:
-      'Project CI: lint every composition and asset (render rules, light + dark), render key frames and compare them with the golden frames, and write contact sheets and out/ci/report.json. It renders, so it is slow: while working use lint on one composition, and run ci before you finish. update=true rewrites the goldens with what renders now; do that only once the person agreed to the new look.',
-    input: {
-      type: 'object',
-      properties: {
-        update: { type: 'boolean', default: false, description: 'Replace the golden frames with the ones rendered now' },
-        composition: S.composition,
-      },
-    },
-    run: (ctx, i) => ci(ctx, i),
-  },
+  CI,
   {
     name: 'compare',
     fr: 'FR5',
