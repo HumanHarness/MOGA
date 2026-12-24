@@ -78,7 +78,7 @@ fn software(codec: Codec, size: (u32, u32), encoders: &str) -> Result<&'static s
             {
                 return Err(format!(
                     "H.264 larger than 4096×2304 is written by the GPU here, and this one has no encoder for {w}×{h}: \
-                     export ProRes or a smaller size"
+                     export a smaller size"
                 ));
             }
             Ok(OPENH264)
@@ -86,7 +86,7 @@ fn software(codec: Codec, size: (u32, u32), encoders: &str) -> Result<&'static s
         Codec::H264 => Ok("libx264"),
         Codec::Hevc if has("libx265") => Ok("libx265"),
         Codec::Hevc => Err(
-            "H.265 is written by the GPU here, and this one has no encoder for it: export H.264 or ProRes"
+            "H.265 is written by the GPU here, and this one has no encoder for it: export H.264"
                 .into(),
         ),
     }
@@ -573,7 +573,7 @@ mod tests {
         // the second is a block over in height alone
         for over in [huge, (4096, 2306)] {
             let e = software(Codec::H264, over, app).unwrap_err();
-            assert!(e.contains("ProRes") && e.contains("GPU"), "{e}");
+            assert!(e.contains("smaller size") && e.contains("GPU"), "{e}");
         }
         assert!(
             software(Codec::Hevc, hd, app)

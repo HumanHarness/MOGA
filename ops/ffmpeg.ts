@@ -201,10 +201,10 @@ const OPENH264_PIXELS = 4096 * 2304;
 /** Refuses a codec and size that no software encoder in `has` writes, before a frame is drawn for it. The engine says
  * the same of its own exports (engine/src/encode/ffmpeg.rs software). */
 export function checkSoftware(codec: string, w: number, h: number, has = listEncoders()): void {
-  if (codec === 'h265' && !has.has('libx265')) throw new Error('H.265 is written by the GPU here, and not for this film: export H.264 or ProRes');
+  if (codec === 'h265' && !has.has('libx265')) throw new Error('H.265 is written by the GPU here, and not for this film: export H.264');
   const blocks = (n: number) => Math.ceil(n / 16) * 16;
   if (codec === 'h264' && !has.has('libx264') && has.has('libopenh264') && blocks(w) * blocks(h) > OPENH264_PIXELS)
-    throw new Error(`H.264 larger than 4096×2304 is written by the GPU here, and not for this film (${w}×${h}): export ProRes or a smaller size`);
+    throw new Error(`H.264 larger than 4096×2304 is written by the GPU here, and not for this film (${w}×${h}): export a smaller size`);
 }
 
 // ---- running ffmpeg or ffprobe in the background (proxies, the stills of video layers, decoded sound): a run that

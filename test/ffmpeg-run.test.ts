@@ -548,8 +548,8 @@ test('a codec and size no software encoder here writes is refused with what to e
   checkSoftware('h264', 4096, 2304, app);
   checkSoftware('h264', 2160, 4096, app);
   checkSoftware('prores', 7680, 4320, app);
-  assert.throws(() => checkSoftware('h264', 4096, 2306, app), /ProRes or a smaller size/);
-  assert.throws(() => checkSoftware('h265', 1920, 1080, app), /H\.264 or ProRes/);
+  assert.throws(() => checkSoftware('h264', 4096, 2306, app), /export a smaller size/);
+  assert.throws(() => checkSoftware('h265', 1920, 1080, app), /export H\.264$/);
   const full = new Set(['libx264', 'libx265', 'libopenh264']);
   checkSoftware('h264', 7680, 4320, full);
   checkSoftware('h265', 7680, 4320, full);

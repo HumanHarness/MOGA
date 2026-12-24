@@ -1011,7 +1011,7 @@ until the dip is laid along its time map.
    `libav` feature, linking the system's libavcodec): a demuxer and decoder kept open a clip, a seek a jump to the key
    frame before (open 134 → 17 ms, a shuffled seek's median 123 → 71 ms in the cloud container, software), and one
    hardware device for the process shared by every clip, CUDA where NVIDIA's driver is loaded and VA-API elsewhere
-   (`MOGA_HWDEC=cuda|vaapi|off`), six regular sessions and up to three for preview cuts. Frames are copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
+   (`MOGA_HWDEC=cuda|vaapi|off`), six regular sessions and up to three for preview cuts. Frames are copied back as NV12, or P010 for 10 bits (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
    into the GPU yet): VA-API on Intel and AMD, NVDEC on NVIDIA, for 8-bit H.264 and HEVC (Main 10 where the GPU has
    it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264 (`encode/ffmpeg.rs`, still one ffmpeg process an export, which costs
    nothing measurable): on the G15 a film of cuts exports at 129 fps with NVENC against 121 with libx264, on about one
@@ -1096,6 +1096,6 @@ until the dip is laid along its time map.
       ffmpeg with x264 still uses that. OpenH264 has no constant quality: its quantizer is held instead, at
       `1.2 × CRF − 4.5`, fitted to x264's VMAF on four 1080p clips, for 1.1 to 1.6 times the bytes (0.3 to 0.7 on a
       noisy one). It takes no picture over 4096×2304 (9,437,184 pixels in
-      whole 16×16 blocks, any shape), so such an export stops first and says to use ProRes or a smaller size. H.265 needs a GPU encoder and says so.
+      whole 16×16 blocks, any shape), so such an export stops first and says to use a smaller size. H.265 needs a GPU encoder and says so.
     - **Next**, in order: an AppImage on GitHub Releases behind the Studio's own updater (0008-studio-updates.md); then a
       signed apt repository (.deb from CI, updates left to apt, the in-app updater off); then Flathub.
