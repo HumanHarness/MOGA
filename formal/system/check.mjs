@@ -25,6 +25,9 @@ const EXPECT = {
   NoSweepGuard: 'NoDangling violated',
   // a room that applies a reader's change (one sent before it heard it was demoted)
   NoReaderFilter: 'ReaderNoEffect violated',
+  // a room that answers a reader's change as applied with nothing in it: its copy takes the edit off its disk, of a
+  // first upload the whole project (#2631)
+  ReaderEmptied: 'ProjectKept violated',
   // a room that reads the plan only at hello
   NoRecheck: 'WithinPlan violated',
   // a room that lets a copy back in after its project was deleted (an offline copy coming back fills it again)

@@ -145,3 +145,8 @@ test('a component row in the library takes its own label and icon', async () => 
   const [row] = labelRows([{ kind: 'component', name: 'pulse-dot' } as Labelled & { kind: string; name: string }], ctx.project, []);
   assert.deepEqual([row!.label, row!.icon], ['pink', 'heart']);
 });
+
+test('a Noise is coloured on the timeline as the code it is drawn by, as a Shader is', () => {
+  assert.equal(TAG_KIND.Noise, 'code');
+  assert.equal(TAG_KIND.Noise, TAG_KIND.Shader);
+});

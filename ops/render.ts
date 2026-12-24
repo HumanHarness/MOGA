@@ -416,6 +416,7 @@ export class Renderer extends JobRunner {
   // Frames [range) → MP4, through the frame cache.
   /** Several videos one after another (every language of a composition, say); progress counts frames across all of them. */
   videosE(items: { target: Target; options: VideoOptions }[], onFrame?: Progress): Effect.Effect<VideoResult[], RenderError> {
+    // a TSX composition's items give their range: its compiled form is not the renderer's to read
     const sizes = items.map(({ target, options }) => {
       const r = options.range ?? MG.frameRange(this.project.compiled(target));
       return r.toFrame - r.fromFrame;
