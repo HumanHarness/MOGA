@@ -4618,7 +4618,7 @@ mod tests {
     }
 
     /// A frame Media Foundation decoded on the GPU and handed over where it lies draws exactly as its planes copied
-    /// back into memory and uploaded, on Vulkan (Windows' default) and on D3D12: the shared planes are opened, and
+    /// back into memory and uploaded, on Vulkan (exports) and on D3D12 (the preview): the shared planes are opened, and
     /// read, as the bytes say. 4K too: Vulkan's import of the whole NV12 texture came out blank there (#1403).
     #[cfg(windows)]
     #[test]
