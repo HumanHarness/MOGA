@@ -1,64 +1,42 @@
-// A value tuned by hand (studio/features/value-tune.ts): the stage hears it at most once a display frame, the latest
+// A value tuned by hand (studio/features/value-tune.ts): the stage hears it in the turn it was set, the latest
 // value only; the stage draws a tuned value in place of the document's own (runtime/props.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frameGate, sameValue } from '../studio/features/value-tune.ts';
+import { turnGate, sameValue } from '../studio/features/value-tune.ts';
 import { compile, layersOf } from '../core/core.ts';
 import { propsOf, tune } from '../runtime/props.ts';
 
-/** A display clock run by hand: each tick runs what waits for the next frame. */
-function clock() {
-  let waiting: (() => void)[] = [];
-  return {
-    frame: (f: () => void) => void waiting.push(f),
-    tick() {
-      const run = waiting;
-      waiting = [];
-      for (const f of run) f();
-    },
-    get pending() {
-      return waiting.length;
-    },
-  };
-}
+/** A turn of JS over: what it queued has run. */
+const turn = () => new Promise<void>((r) => setImmediate(r));
 
-test('a drag reaches the stage before the overlay paints, with at most one update per frame', async () => {
-  const c = clock();
+test('each move of a drag reaches the stage in its own turn, however close they come, the latest of a turn only', async () => {
   const sent: number[] = [];
-  const g = frameGate<number>((v) => sent.push(v), c.frame);
+  const g = turnGate<number>((v) => sent.push(v));
   g.push(1);
   g.push(2);
   g.push(3);
-  assert.equal(c.pending, 1, 'one frame asked for, however many pushes');
-  await Promise.resolve();
-  assert.deepEqual(sent, [3], 'send the latest position before the first animation frame');
-  g.push(4);
-  g.push(5);
-  await Promise.resolve();
-  assert.deepEqual(sent, [3], 'extra pointer events do not flood the engine');
-  c.tick();
-  assert.deepEqual(sent, [3, 5]);
-  c.tick();
-  assert.deepEqual(sent, [3, 5], 'nothing pushed: nothing said');
-  g.push(6);
-  await Promise.resolve();
-  assert.deepEqual(sent, [3, 5, 6]);
+  assert.deepEqual(sent, [], 'one post for a turn, however many values it sets');
+  await turn();
+  assert.deepEqual(sent, [3]);
+  // two moves within one display frame, then more: none waits for a frame, or each after it would show one late (#1834)
+  for (const v of [4, 5, 6]) {
+    g.push(v);
+    await turn();
+    assert.equal(sent.at(-1), v);
+  }
   g.push(7);
   g.drop();
-  c.tick();
-  assert.deepEqual(sent, [3, 5, 6], 'Escape discards the last pending position');
+  await turn();
+  assert.deepEqual(sent, [3, 4, 5, 6], 'Escape discards the value not yet said');
 });
 
-test('a dropped value is never said, and the gate takes pushes again after', () => {
-  const c = clock();
+test('a dropped value is never said, and the gate takes pushes again after', async () => {
   const sent: (string | null)[] = [];
-  const g = frameGate<string | null>((v) => sent.push(v), c.frame);
+  const g = turnGate<string | null>((v) => sent.push(v));
   g.push('a');
   g.drop();
-  c.tick();
-  assert.deepEqual(sent, []);
   g.push(null);
-  c.tick();
+  await turn();
   assert.deepEqual(sent, [null], 'null is a value too (the document again)');
 });
 

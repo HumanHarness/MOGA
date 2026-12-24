@@ -26,7 +26,7 @@ import { mixSounds } from './sound-mix.ts';
 import { soundReport, type SoundReport } from '../core/sound-track.ts';
 import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium, letGo } from './chromium.ts';
-import { holdPages, holdPagesSoon, keepForLater, leasePages, retryForMemory } from './memory-lease.ts';
+import { firstPageGiB, holdPages, holdPagesSoon, keepForLater, leasePages, retryForMemory } from './memory-lease.ts';
 import { memoryWanted } from './memory-ledger.ts';
 import { COST } from './memory.ts';
 import { drained, JobRunner, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
@@ -300,10 +300,9 @@ export class Renderer extends JobRunner {
   // ---------------------------------------------------------------- resources (Effect)
   // A stage page, closed when the scope ends. scale < 1 renders the same layout at fewer pixels.
   pageR(target: Target, theme?: Theme, scale = 1, preview?: StagePreview, prepaid = false): Effect.Effect<StagePage, RenderError, Scope.Scope> {
-    const hold = prepaid ? undefined : async () => holdPages('page', 1);
-    return retryForMemory(
+    return retryForMemory(firstPageGiB('page'), (turn) =>
       Effect.acquireRelease(
-        attempt('open stage page', () => this.openPage(target, theme, scale, preview, hold)),
+        attempt('open stage page', () => this.openPage(target, theme, scale, preview, prepaid ? undefined : async () => turn(() => holdPages('page', 1)))),
         (p) => Effect.promise(() => this.release(p)),
       ),
     );
@@ -416,6 +415,7 @@ export class Renderer extends JobRunner {
   // Frames [range) → MP4, through the frame cache.
   /** Several videos one after another (every language of a composition, say); progress counts frames across all of them. */
   videosE(items: { target: Target; options: VideoOptions }[], onFrame?: Progress): Effect.Effect<VideoResult[], RenderError> {
+    // a TSX composition's items give their range: its compiled form is not the renderer's to read
     const sizes = items.map(({ target, options }) => {
       const r = options.range ?? MG.frameRange(this.project.compiled(target));
       return r.toFrame - r.fromFrame;

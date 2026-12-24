@@ -110,7 +110,9 @@ Track compositions:
 - `I7` No operation changes an element on a `locked` track.
 
 Layer compositions: `I8` no element has `track`, and the composition has no `tracks`. `I9` the members of a layer group
-are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element.
+are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element; a track
+composition's clip locked itself keeps it too, written in TSX as in JSON ([#1844](https://github.com/HumanHarness/MOGA/issues/1844);
+`test/tsx-tracks-monkey.test.ts` and `test/tsx-ops-monkey.test.ts` check it after every step).
 
 ## 4. Actions
 
@@ -581,7 +583,9 @@ an element moved on the frame ([§7.19](#transform-box)).
 <a id="drop"></a>
 
 - **What drops.** From the library: videos, pictures, sounds, compositions, project components. Not skills, rules,
-  documents, colour looks or tokens (a colour look dropped on an element comes with effects, phase 3).
+  documents, colour looks or tokens (a colour look dropped on an element comes with effects, phase 3). A subtitle file
+  (from the library or the computer) becomes captions (`add_captions { subtitles }`, [captions](media.md#captions)):
+  let go on a clip that is heard, its lines follow that clip's cut; elsewhere they start at the drop time.
 - **Where.** On a track or row: at the drop time, with a marker showing the exact frame and track while dragging. On
   the frame: at the playhead, placed where it was dropped.
 - **Several at once.** Track composition: end to end on the target track, in the order they were picked; with Alt, all

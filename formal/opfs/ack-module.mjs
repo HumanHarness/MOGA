@@ -45,9 +45,12 @@ export async function store(deps) {
     './storage-emptied.ts': { emptiedUnder: null },
     '../../ops/projects.ts': { closeProject: null, idOf: null },
   };
+  // modules of the store's that keep something of their tab: each tab has its own
+  const perTab = ['./opfs-write.ts', './edit-times.ts'];
   globalThis.mirrorMocks = mocks;
   const hooks = registerHooks({
     resolve(id, context, next) {
+      if (context.parentURL === url && perTab.includes(id)) return { shortCircuit: true, url: new URL(id + '?tab=' + sequence, url).href };
       if (context.parentURL !== url || !Object.hasOwn(mocks, id)) return next(id, context);
       const source = Object.keys(mocks[id])
         .map((key) => 'const v_' + key + ' = globalThis.mirrorMocks[' + JSON.stringify(id) + '].' + key + '; export {v_' + key + ' as ' + key + '};')

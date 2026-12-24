@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { Effect } from 'effect';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -79,6 +80,7 @@ if (has('--encode')) {
   const n = to - from + 1;
   const r = spawnSync(${JSON.stringify(ffmpeg())}, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=30', '-frames:v', String(n), '-pix_fmt', 'yuv420p', v('--encode')]);
   if (r.status) process.exit(1);
+  if (process.env.MOGA_PROGRESS) for (const k of [1, n - 1]) console.error('moga-gpu: encoded ' + k);
   console.log(v('--encode') + ': ' + n + ' frames of 320x180 with stand-in in 0.1 s');
   process.exit(0);
 }
@@ -163,6 +165,23 @@ test('still, look, preview and render of a TSX composition go to the engine', st
     calls,
   );
   assert.match(calls, /--from 0 --to 29 --encode/);
+});
+
+test('several videos count their frames as one, from the first to the last', standIn, async () => {
+  const { dir, ctx } = project();
+  await withGpu(fake(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-'))), async () => {
+    const seen: [number, number][] = [];
+    const item = (out: string, to: string) => {
+      const part = range(ctx, { composition: 'film', to });
+      return { target: { composition: 'film' }, options: { out: path.join(dir, out), range: part } };
+    };
+    await Effect.runPromise(ctx.renderer.videosE([item('a.mp4', '10f'), item('b.mp4', '20f')], (done, total) => seen.push([done, total])));
+    assert.deepEqual(
+      seen.map(([done]) => done),
+      [1, 9, 10, 11, 29, 30],
+    );
+    assert.ok(seen.every(([, total]) => total === 30));
+  });
 });
 
 test('render sends the HEVC speed hint only on request and keeps the chosen colour and rate', standIn, async () => {

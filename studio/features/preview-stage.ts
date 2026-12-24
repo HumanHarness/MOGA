@@ -143,7 +143,6 @@ const fromHere = (m: SoundMsg): SoundMsg =>
 const tuning = perScope((w) =>
   stageTune({
     post: (over) => w.run(() => post({ type: 'tune', tune: over })),
-    frame: (f) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16)),
     shows: () => w.run(() => JSON.stringify(untracked(loadWhat))),
     revision: () => w.run(() => untracked(loadRevision)),
     sent: () => w.run(() => st().sentSeq === st().loadSeq),
