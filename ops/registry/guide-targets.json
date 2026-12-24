@@ -11153,6 +11153,13 @@
       "file": "studio/features/splash.tsx"
     },
     {
+      "id": "splash-zoom",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
+      "kind": "Canvas",
+      "file": "studio/features/splash.tsx"
+    },
+    {
       "id": "stage-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
