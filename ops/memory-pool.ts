@@ -60,6 +60,8 @@ export async function askForRoom(cost: number, signal?: AbortSignal): Promise<vo
   // only for what another process holds for later: a job's own memory comes back when that job ends
   const short = () => {
     const granted = grantedMiB();
+    // The window giving its frames back is what moves the account: look again rather than take it for done.
+    if (granted === undefined) return true;
     return mib(memoryBudget() - UI_GIB) - held - reservedMiB() - granted < need && granted > countedMiB(others());
   };
   if (!short()) return;

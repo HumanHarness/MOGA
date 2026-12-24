@@ -59,6 +59,8 @@ npx -y moga-studio render teaser               # MP4
 npx -y moga-studio serve                       # the browser Studio at http://127.0.0.1:8790/
 ```
 
+One `moga serve` runs on a computer: a second one, or the desktop app, uses the one that runs already. If port 8790 is taken it listens on another and prints the address.
+
 `npm install -g moga-studio` gives you a `moga` command instead of `npx -y moga-studio` (`npm update -g moga-studio` keeps it current).
 
 ## License

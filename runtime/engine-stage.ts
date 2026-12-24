@@ -31,6 +31,8 @@ import { reachedServer, served } from './footage.ts';
 type Pick = { scene: string; layer: string };
 type Msg = {
   type: string;
+  /** a load's resolution, as a share of the composition's (studio/features/preview-quality.ts) */
+  previewScale?: number;
   volume?: number;
   t?: number;
   to?: number;
@@ -93,22 +95,14 @@ function applyView(m: Msg) {
   const { x = 0, y = 0, width: w = 0, height: h = 0, viewportWidth: vw = 0, viewportHeight: vh = 0 } = m;
   if (w > 0 && h > 0 && vw > 0 && vh > 0) {
     canvas.style.inset = 'auto';
-    canvas.style.margin = '0';
-    canvas.style.maxWidth = 'none';
-    canvas.style.maxHeight = 'none';
+    canvas.style.objectFit = 'fill';
     canvas.style.left = `${(x / vw) * 100}%`;
     canvas.style.top = `${(y / vh) * 100}%`;
     canvas.style.width = `${(w / vw) * 100}%`;
     canvas.style.height = `${(h / vh) * 100}%`;
   } else {
-    canvas.style.inset = '0';
-    canvas.style.margin = 'auto';
-    canvas.style.maxWidth = '100%';
-    canvas.style.maxHeight = '100%';
-    canvas.style.left = '';
-    canvas.style.top = '';
-    canvas.style.width = '';
-    canvas.style.height = '';
+    // as engine-stage.html has it: the page filled, the frame whole inside it, larger than its own pixels too
+    for (const k of ['inset', 'objectFit', 'left', 'top', 'width', 'height'] as const) canvas.style[k] = '';
   }
 }
 
@@ -499,6 +493,8 @@ async function load(m: Msg) {
   await stop(e, ++transport);
   if (gen !== loadGen) return;
   if (m.package) e.marketPage?.('');
+  await e.ask({ op: 'resolution', scale: m.previewScale ?? 1 });
+  if (gen !== loadGen) return;
   const loading = shown;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'source' });
   const got = await source(e, () => gen === loadGen, m.package ? (phase) => reply({ type: 'loading', seq: m.seq, phase }) : undefined);

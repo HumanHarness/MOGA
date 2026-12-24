@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
 import { normaliseTags, TAGS_PER_ITEM } from './tags.ts';
+import { mediaTable } from './media-ids.ts';
 
 import { KINDS, type Kind } from '../core/library.ts';
 import { jsonText } from '../core/json-tables.ts';
@@ -20,14 +21,24 @@ type Store = {
 };
 
 const SEG = /^[^/\\\0]{1,64}$/;
-const file = (p: Project) => path.join(p.dir, 'library', 'folders.json');
-const load = (p: Project): Store => (fs.existsSync(file(p)) ? JSON.parse(fs.readFileSync(file(p), 'utf8')) : { folders: [], items: {} });
-const save = (p: Project, s: Store) => {
+/** A project's folder is all this needs of it. */
+type At = Pick<Project, 'dir'>;
+const file = (p: At) => path.join(p.dir, 'library', 'folders.json');
+/** A folder with something filed in it is there, listed or not: in a synced project another copy may remove or rename a
+ * folder while this one files an item in it, and the item keeps its place (docs/decisions/sync.md#index-files). */
+const load = (p: At): Store => {
+  if (!fs.existsSync(file(p))) return { folders: [], items: {} };
+  const s = JSON.parse(fs.readFileSync(file(p), 'utf8')) as Partial<Store>;
+  const items = s.items ?? {};
+  const listed = new Set([...(s.folders ?? []), ...Object.values(items).flatMap(parentsOf)]);
+  return { ...s, items, folders: listed.size === s.folders?.length ? s.folders : [...listed].sort() };
+};
+const save = (p: At, s: Store) => {
   fs.mkdirSync(path.dirname(file(p)), { recursive: true });
   s.folders = [...new Set(s.folders)].sort();
   if (s.tags) {
+    // the map stays when its last tag goes: removed whole, it would take a tag another copy puts on meanwhile with it
     s.tags = Object.fromEntries(Object.entries(s.tags).filter(([, v]) => v.length));
-    if (!Object.keys(s.tags).length) delete s.tags;
   }
   fs.writeFileSync(file(p), jsonText('library/folders.json', s));
 };
@@ -150,7 +161,7 @@ export function itemsIn(p: Project, f: string): Item[] {
 }
 
 /** An item that got a new name (a media file moved on disk, a composition renamed) stays in its folder with its tags. */
-export function renamed(p: Project, from: Item, to: Item) {
+export function renamed(p: At, from: Item, to: Item) {
   const s = load(p);
   const [a, b] = [keyOf(from), keyOf(to)];
   const at = s.items[a];
@@ -163,6 +174,23 @@ export function renamed(p: Project, from: Item, to: Item) {
   if (tags && s.tags) {
     delete s.tags[a];
     s.tags[b] = tags;
+  }
+  save(p, s);
+}
+
+/** Drops what is kept for files that are gone and that no id names: one brought in at such a path is another file, not
+ * filed or tagged as the one that was there (moved by two devices at once, only one of the moves is where it went). */
+export function forgetGone(p: Project) {
+  const s = load(p);
+  const named = new Set(Object.values(mediaTable(p.dir)).map((e) => e.path));
+  const gone = [...Object.keys(s.items), ...Object.keys(s.tags ?? {})].filter((k) => {
+    const [, name] = /^(?:media|reference):([^]*)$/.exec(k) ?? [];
+    return name !== undefined && !named.has(name) && !fs.existsSync(path.resolve(p.dir, name));
+  });
+  if (!gone.length) return;
+  for (const k of gone) {
+    delete s.items[k];
+    delete s.tags?.[k];
   }
   save(p, s);
 }

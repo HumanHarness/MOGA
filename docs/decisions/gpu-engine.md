@@ -172,6 +172,11 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
   `moga-gpu` names the frame, and `--serve` answers and ends for any frame the device refused, so the next still starts
   an engine on a new device
   (`ops/engine-session.ts`). wgpu does not report a command buffer Metal ended with an error.
+- **A process opens one device at a time** (`OPENING` in `engine/src/gpu.rs`, #2580). The first look for GPUs on an
+  instance makes Vulkan's loader free the drivers that found none, and opening a device makes it walk the drivers of
+  every instance in the process. Loaders before 1.4.345 (Ubuntu 26.04 has 1.4.341) guard the two with different locks,
+  so the walk could read a freed driver and the process ended with SIGSEGV, about 1 in 50 runs of the engine's tests.
+  A device opened without `gpu::device`, as nsh-gpu does the Studio's, is outside this.
 - `moga-gpu --observe --json` says how many submissions each frame took (`work.submissions`).
 
 ## Pictures and video
@@ -545,6 +550,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     after each frame it draws with pages, one request at a time on a thread of its own, the next frame's pages while
     playing, the owed ones again (at most 100 times) while still. What comes is handed into its session (`outside`) and
     the frame drawn again. A frame with pages is not kept in its frame cache, since the page server keeps their frames.
+    On D3D12, whose shaders are compiled at every start, the first frame's pages are asked for and its clips opened
+    while the renderer is still being made on a thread of its own (`gpu::Making`); `loaded` is told once it can draw.
     A page the server cannot draw, or the server itself failing, is told as the engine page tells it (`unplayable`).
     The page server paints in software on Linux and Windows, so `<Html>` pages show on a machine with no GPU too.
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or

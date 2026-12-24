@@ -171,6 +171,16 @@ beta.engine_step_files:
   de: 'Schritt 1 von 3: MOGA wird aus der App kopiert'
   fr: 'Étape 1 sur 3 : copie de MOGA hors de l’app'
   pt: 'Etapa 1 de 3: copiando o MOGA do app'
+beta.engine_step_handover:
+  en: 'An older MOGA is finishing its work; this one starts after it'
+  zh: '旧版 MOGA 正在做完手头的工作，完成后启动新版'
+  zh-Hant: '舊版 MOGA 正在做完手邊的工作，完成後啟動新版'
+  ja: '以前のバージョンの MOGA が作業を終えています。終わり次第、起動します'
+  ko: '이전 버전의 MOGA가 작업을 마치는 중입니다. 끝나면 시작합니다'
+  es: 'Una versión anterior de MOGA está terminando su trabajo; esta se iniciará después'
+  de: 'Eine ältere MOGA-Version beendet noch ihre Arbeit; danach startet diese'
+  fr: 'Une version antérieure de MOGA termine son travail ; celle-ci démarrera ensuite'
+  pt: 'Uma versão anterior do MOGA está terminando o trabalho; esta inicia em seguida'
 beta.engine_step_unpack:
   en: 'Step 2 of 3: unpacking'
   zh: '第 2 步，共 3 步：解压'
