@@ -1,6 +1,6 @@
 // What MOGA keeps for the person outside any project and Settings shows: the memory it may use, orchestration, usage
 // analytics and feedback sharing, and the time spent on the start screen's card. The inputs the operation registry and
-// the Studio's Hono client share for memory, set_memory, orchestration, set_orchestration, analytics, set_analytics,
+// the Studio's Hono client share for memory, set_memory, caches, empty_caches, orchestration, set_orchestration, analytics, set_analytics,
 // set_feedback_text, track, activity and record_activity, and what each answers.
 
 /** Every usage event the app may record, in ops/analytics.ts EVENTS's order (test/settings-rpc.test.ts keeps them one). */
@@ -27,6 +27,11 @@ export type TrackedEvent = (typeof TRACKED)[number];
 export const settingsInputs = {
   memory: { type: 'object', properties: {} },
   set_memory: { type: 'object', required: ['gib'], properties: { gib: { type: 'number', minimum: 0, maximum: 256, description: 'GiB, or 0 for automatic' } } },
+  caches: { type: 'object', properties: {} },
+  empty_caches: {
+    type: 'object',
+    properties: { project: { type: 'string', description: "A project's folder, as `caches` names it; without it, every project's" } },
+  },
   orchestration: { type: 'object', properties: {} },
   set_orchestration: {
     type: 'object',
@@ -101,6 +106,14 @@ export type Analytics = {
   shareAsked: boolean;
   events: string[];
 };
+/** What MOGA's disk caches hold on this device, in bytes: together, the most they may, by kind and by project (its
+ * folder), the most first. */
+export type CachesHeld = {
+  bytes: number;
+  most: number;
+  kinds: Partial<Record<'footage' | 'baked' | 'pages' | 'frames' | 'covers' | 'strips', number>>;
+  projects: { dir: string; bytes: number }[];
+};
 /** One day of the card: seconds spent editing and conversing, and tokens used. */
 export type ActivityDay = { date: string; edit: number; chat: number; tokens: number };
 type Week = { edit: number; chat: number; tokens: number; days: number };
@@ -118,6 +131,8 @@ export type ActivityReport = {
 export type SettingsResults = {
   memory: MemoryState;
   set_memory: MemoryState;
+  caches: CachesHeld;
+  empty_caches: CachesHeld & { freed: number };
   orchestration: Orchestration;
   set_orchestration: Orchestration;
   analytics: Analytics;
