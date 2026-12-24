@@ -82,6 +82,7 @@ function randomFilm(seed: number): string {
   };
   const colour = () => `"#${(0x101010 + r.up(0xefefef)).toString(16).padStart(6, '0')}"`;
   const at = () => `x={${r.up(120) - 60}} y={${r.up(80) - 40}}`;
+  const turn = () => (r.chance(0.25) ? ` rotate={${r.up(90)}}` : '') + (r.chance(0.25) ? ` scale={[{ at: 0, value: 0.6 }, { at: 3, value: 1.1 }]}` : '');
   const time = () => (r.chance(0.25) ? ` start={${r.up(2)}} duration={${1 + r.up(2)}}` : '');
   const shape = (ids: Set<string>, copies = false): string => {
     const kind = r.of(['shape', 'shape', 'shape', 'label', 'units', 'repeat']);
@@ -103,18 +104,18 @@ function randomFilm(seed: number): string {
     const id = named(ids, r.of(['plate', 'photo']));
     const fade = r.chance(0.3) ? ` opacity={${r.of([0.3, 0.6])}}` : '';
     return r.chance(0.5)
-      ? `<Rect id="${id}" w={${20 + r.up(60)}} h={${20 + r.up(50)}} ${at()} fill=${colour()}${fade}${time()} />`
-      : `<Ellipse id="${id}" w={(t) => ${20 + r.up(50)} + t * 9} h={${20 + r.up(50)}} ${at()} fill=${colour()}${fade}${time()} />`;
+      ? `<Rect id="${id}" w={${20 + r.up(60)}} h={${20 + r.up(50)}} ${at()} fill=${colour()}${fade}${turn()}${time()} />`
+      : `<Ellipse id="${id}" w={(t) => ${20 + r.up(50)} + t * 9} h={${20 + r.up(50)}} ${at()} fill=${colour()}${fade}${turn()}${time()} />`;
   };
   const group = (deep: number, ids: Set<string>): string => {
     const id = named(ids, 'card');
     const own = new Set<string>();
-    const held = 1 + r.up(3);
+    const held = 1 + (r.chance(0.3) ? 0 : r.up(3));
     const says = [
       r.chance(0.5) && at(),
       r.chance(0.3) && `opacity={${r.of(['0.5', '(t) => 1 - t / 5'])}}`,
-      r.chance(0.2) && 'rotate={(t) => t * 20}',
-      r.chance(0.2) && 'scale={0.8}',
+      r.chance(0.2) && r.of(['rotate={(t) => t * 20}', 'rotate={30}']),
+      r.chance(0.2) && r.of(['scale={0.8}', 'scale={(t) => 0.6 + t / 9}']),
       r.chance(0.2) && `blend=${r.of(['"screen"', '"lighten"', '"multiply"'])}`,
       r.chance(0.2) && 'clip={true} w={70} h={60}',
       held > 1 && r.chance(0.35) && `mask=${r.of(['"alpha"', '"luma"', '"inverse"'])}`,
@@ -160,15 +161,18 @@ test('random films of groups draw the same pictures once their groups are folder
         const to = r.moved(`after-${seed}.tsx`, ids);
         const now = world.element(to.ids.join('/'));
         const said = `seed ${seed}: ${ids.join('/')} is at ${to.ids.join('/')}`;
-        // a group that is there no more is what draws what it held: around each of them
-        const around = () =>
-          e.children.every((c) =>
-            r
-              .moved(`after-${seed}.tsx`, [...ids, c.id])
-              .ids.join('/')
-              .startsWith(`${to.ids.join('/')}/`),
-          );
-        assert.ok(now && (to.ids.at(-1) === e.id || (e.tag === 'Group' && around())), said);
+        // a group that is there no more is what draws what it held: around everything drawn in it, however deep
+        const around = (g: TsxEl, held: string[]): boolean =>
+          g.children.every((c) => {
+            const its = [...held, c.id];
+            return c.tag === 'Group'
+              ? around(c, its)
+              : r
+                  .moved(`after-${seed}.tsx`, its)
+                  .ids.join('/')
+                  .startsWith(`${to.ids.join('/')}/`);
+          });
+        assert.ok(now && (to.ids.at(-1) === e.id || (e.tag === 'Group' && around(e, ids))), said);
         assert.equal(now.kind, to.tag, said);
         if (e.tag !== 'Group') assert.equal(now.kind, e.tag, said);
         e.children.forEach((c) => walk(c, ids));
@@ -188,7 +192,21 @@ const card = (id: string, x: number, text: string, fill: string) =>
   `<Group id="${id}" x={${x}} opacity={0.6}><Text id="label" text="${text}" size={20} y={-20} color="#ffffff" /><Rect id="plate" w={(t) => size("label").w + t * 4} h={20} y={10} fill="${fill}" /></Group>`;
 const units = (id: string, x: number, text: string) =>
   `<Group id="${id}" x={${x}} rotate={(t) => t * 10} opacity={0.6}><Units id="units" split="chars"><Text id="said" text="${text}" size={24} color="#ffd400" /><Text id="unit" y={(t, p) => 9 * sin(t * 4 + p.i)} /></Units><Rect id="plate" w={50} h={4} y={20} fill="#ffffff" /></Group>`;
+/** One thing, turned and as large as it says, late in a group that moves, turns, grows and shows for a while. */
+const alone = (thing: string) =>
+  `<Group id="card" x={[{ at: 0, value: -30 }, { at: 3, value: 30 }]} y={12} rotate={(t) => t * 25} scale={[{ at: 0, value: 0.5 }, { at: 3, value: 1.2 }]} opacity={0.7} start={0.3} duration={2.6}>${thing}</Group>`;
+const SAYS = 'rotate={20} scale={0.8} start={0.4} fill="#d04040"';
 const FORMS: Record<string, string> = {
+  'a rectangle alone in a group': alone(`<Rect id="thing" w={70} h={30} ${SAYS} />`),
+  'a star alone in a group': alone(`<Star id="thing" radius={30} inner={0.5} points={5} ${SAYS} />`),
+  'a text alone in a group': alone(`<Text id="thing" text="Abcd" size={30} rotate={20} scale={0.8} start={0.4} color="#ffd400" />`),
+  'a text at its left edge alone in a group': alone(`<Text id="thing" text="Abcd" size={30} w={60} align="left" rotate={20} scale={0.8} color="#ffd400" />`),
+  'a joined shape alone in a group': alone(`<Union id="thing" ${SAYS}><Rect id="a" w={50} h={20} x={-10} /><Ellipse id="b" w={30} h={40} x={20} /></Union>`),
+  'a row alone in a group': alone(
+    `<Row id="thing" gap={6} rotate={20} scale={0.8} start={0.4}><Rect id="a" w={30} h={20} fill="#d04040" /><Rect id="b" w={20} h={40} fill="#40a0d0" /></Row>`,
+  ),
+  'a thing turned about its corner alone in a group': alone(`<Rect id="thing" w={70} h={30} anchorX={0} anchorY={0} ${SAYS} />`),
+  'a thing wider than it is high by its scale alone in a group': alone(`<Rect id="thing" w={40} h={40} scaleX={1.5} ${SAYS} />`),
   'layers of one id in two groups': card('one', -45, 'Ab', '#d04040') + card('two', 45, 'Wide', '#40a0d0'),
   'a group in each of two groups, by one id': `<Group id="left" x={-45} blend="screen">${card('card', 0, 'M', '#d04040')}</Group><Group id="right" x={45} clip={true} w={60} h={40}>${card('card', 0, 'Ab', '#40a0d0')}</Group>`,
   'a folder in a placed group, each with a layer of one id':

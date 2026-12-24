@@ -52,11 +52,16 @@ type Ctx = {
   /** names taken in the folder of files written for this one */
   taken: Set<string>;
   tags: Set<string>;
-  imports: TsxTree['tops'];
+  /** the files written so far, by the tag that draws each */
+  imports: Map<string, TsxTree['tops'][number]>;
   made: Made[];
   notes: string[];
   /** what an element's size is read by once it is in a file of its own, in the order they went: `note`, `stage/note` */
   renamed: [from: string, to: string][];
+  /** what each element of the file as it was reads, read once: a film may hold a thousand groups */
+  reads: { by: string; id: string; call: string }[];
+  /** the lists and repeats an element is in */
+  lists: Map<string, string[]>;
 };
 
 /** Vector nodes only, each read on the group's own clock: what one `<Layer>` holds. */
@@ -150,8 +155,8 @@ const readBy = (ctx: Ctx, els: TsxEl[]) => [
 /** The element of this file an id names: `stage` for `stage/note`. */
 const first = (id: string) => id.split('/')[0]!;
 
-/** What is around what is moved: the elements outside it, and the names a list or a repeat gives inside it. */
-type Around = { outside: TsxEl[]; item: { name: string; as: string; src: string; drawn?: true }[] };
+/** What is around what is moved: the ids of what it is in, and the names a list or a repeat gives inside it. */
+type Around = { up: Set<string>; item: { name: string; as: string; src: string; drawn?: true }[] };
 
 /** What an element says that its measures do not come from: where it is, how it moves and how it looks. */
 const NOT_MEASURED =
@@ -181,21 +186,22 @@ function unseen(ctx: Ctx, id: string): TsxEl | null {
 }
 
 /** `els` in a component file of their own; the tag that draws it and the parameters it is given, or why they cannot go. */
-function apart(ctx: Ctx, id: string, els: TsxEl[], around: Around): { tag: string; attrs: Record<string, string> } | { why: string } {
+function apart(ctx: Ctx, id: string, els: TsxEl[], own: Set<string>, around: Around): { tag: string; attrs: Record<string, string> } | { why: string } {
   els = els.map((e) => remeasured(ctx, e));
   let inside = under(els);
   const here = new Set(inside.map((e) => e.id));
   const mappedIn = (all: TsxEl[]) => new Set(all.flatMap((e) => (e.tag === '{map}' || e.tag === 'Repeat' ? under(e.children).map((c) => c.id) : [])));
   const many = mappedIn(inside);
   const outer: [string, string][] = [];
-  for (const read of readBy(ctx, around.outside)) {
+  for (const read of ctx.reads) {
+    if (own.has(read.by)) continue;
     const now = ctx.renamed.reduce((of, [from, to]) => (of === from ? to : of), read.id);
     if (!here.has(first(now))) continue;
     if (!['size', 'spanOf'].includes(read.call) || many.has(first(now))) return { why: `\`${read.id}\` in it is read from outside it` };
     if (!outer.some(([from]) => from === now)) outer.push([now, `${id}/${now}`]);
   }
   // measured in it and not one number to give it (a run of a text, a list's items): it measures a copy of its own
-  const listed = mappedIn(around.outside);
+  const listed = { has: (of: string) => !own.has(of) && !!ctx.lists.get(of)?.some((l) => !around.up.has(l)) };
   for (const read of readBy(ctx, inside)) {
     const of = first(read.id);
     if (here.has(of) || !(read.call === 'spanOf' || (read.call === 'size' && listed.has(of)))) continue;
@@ -257,9 +263,10 @@ function apart(ctx: Ctx, id: string, els: TsxEl[], around: Around): { tag: strin
   const tag = freeId(pascal(`${ctx.home}-${part}`), ctx.tags).replaceAll('-', '');
   ctx.tags.add(tag);
   const used = new Set(inside.map((e) => e.tag));
-  const imports = [...ctx.tree.tops.filter((t) => t.id.startsWith('import:')), ...ctx.imports].filter((t) =>
-    used.has(/^import\s+(\w+)/.exec(t.src)?.[1] ?? ''),
-  );
+  const imports = [
+    ...ctx.tree.tops.filter((t) => t.id.startsWith('import:') && used.has(/^import\s+(\w+)/.exec(t.src)?.[1] ?? '')),
+    ...[...used].flatMap((t) => ctx.imports.get(t) ?? []),
+  ];
   ctx.made.push({
     name,
     tag,
@@ -275,7 +282,7 @@ function apart(ctx: Ctx, id: string, els: TsxEl[], around: Around): { tag: strin
     },
   });
   const from = `./${name}.tsx`;
-  ctx.imports.push({ id: `import:${from}`, src: `import ${tag} from "${from}";` });
+  ctx.imports.set(tag, { id: `import:${from}`, src: `import ${tag} from "${from}";` });
   return { tag, attrs };
 }
 
@@ -354,13 +361,12 @@ function timed(attrs: Record<string, string>, els: TsxEl[]): { attrs: Record<str
 }
 
 /** One element with what it holds moved, and what is drawn in its place. */
-function moved(ctx: Ctx, el: TsxEl, around: Around, op: boolean, node: boolean): TsxEl {
-  const inside = (c: TsxEl): Around => ({
-    outside: [...around.outside, { ...el, children: [] }, ...under(el.children.filter((x) => x !== c))],
-    item: [...around.item, ...itemsOf(el)],
-  });
+function moved(ctx: Ctx, el: TsxEl, around: Around, op: boolean, node: boolean, was = el.children): TsxEl {
+  const inside: Around = { up: new Set([...around.up, el.id]), item: [...around.item, ...itemsOf(el)] };
+  /** the ids of what it held as the file had it: what reads one of them from anywhere else is outside it */
+  const within = () => new Set(under(was).map((e) => e.id));
   const nodes = node || el.tag === 'Layer';
-  const out = { ...el, children: el.children.map((c) => moved(ctx, c, inside(c), op || PATH_OPS.has(el.tag), nodes)) };
+  const out = { ...el, children: el.children.map((c) => moved(ctx, c, inside, op || PATH_OPS.has(el.tag), nodes)) };
   if (!beyondFolder(el).length) return out;
   if (op) {
     const joined = unfolded(out.children);
@@ -370,7 +376,6 @@ function moved(ctx: Ctx, el: TsxEl, around: Around, op: boolean, node: boolean):
     ctx.notes.push(`${el.id}: it is kept as written, as ${why}`);
     return out;
   };
-  const own = { ...el, children: [] };
   if (el.attrs.mask === undefined) {
     if (isLayer(ctx, out.children)) {
       const children = unfolded(out.children);
@@ -378,7 +383,7 @@ function moved(ctx: Ctx, el: TsxEl, around: Around, op: boolean, node: boolean):
     }
     if (nodes) return keep('it is inside a layer, which holds no layer');
     const on = timed(out.attrs, out.children);
-    const r = apart(ctx, el.id, on.els, { ...around, outside: [...around.outside, own] });
+    const r = apart(ctx, el.id, on.els, within(), inside);
     if ('why' in r) return keep(r.why);
     const clash = Object.keys(r.attrs).find((k) => on.attrs[k] !== undefined);
     if (clash) return keep(`a parameter it reads is named \`${clash}\`, as what it says itself`);
@@ -390,22 +395,16 @@ function moved(ctx: Ctx, el: TsxEl, around: Around, op: boolean, node: boolean):
   if (!matte || !rest.length) return keep('it masks nothing');
   const { mask, ...attrs } = out.attrs;
   const ids = new Set(under(out.children).map((e) => e.id));
-  const one = (els: TsxEl[], id: string, others: TsxEl[]): TsxEl | null => {
+  const one = (els: TsxEl[], id: string, held: TsxEl[]): TsxEl | null => {
     const [only] = els;
     if (els.length === 1 && only!.tag !== 'Group' && only!.tag !== '{map}' && only!.attrs.matte === undefined) return only!;
-    const m = moved(
-      ctx,
-      { id: newId(id, ids), tag: 'Group', attrs: { opacity: '{1}' }, children: els },
-      { ...around, outside: [...around.outside, own, ...under(others)] },
-      false,
-      false,
-    );
+    const m = moved(ctx, { id: newId(id, ids), tag: 'Group', attrs: { opacity: '{1}' }, children: els }, inside, false, false, held);
     if (m.tag === 'Group') return null;
     const { opacity: _, ...plain } = m.attrs;
     return { ...m, attrs: plain };
   };
-  const through = one([matte], `${el.id}-matte`, el.children.slice(1));
-  const shown = one(rest, `${el.id}-shown`, el.children.slice(0, 1));
+  const through = one([matte], `${el.id}-matte`, was.slice(0, 1));
+  const shown = one(rest, `${el.id}-shown`, was.slice(1));
   if (!through || !shown) return keep('what it masks cannot be put together');
   // a group's mask that was off let nothing through; a matte is read whatever its own switch says
   const blind = through.attrs.off !== undefined && through.attrs.off !== '{false}';
@@ -422,7 +421,7 @@ function moved(ctx: Ctx, el: TsxEl, around: Around, op: boolean, node: boolean):
   const place = Object.fromEntries(Object.entries(attrs).filter(([k]) => !FOLDER.has(k)));
   if (!Object.keys(place).length) return pair;
   const on = timed(attrs, pair.children);
-  const r = apart(ctx, el.id, on.els, { ...around, outside: [...around.outside, own] });
+  const r = apart(ctx, el.id, on.els, within(), inside);
   if ('why' in r) return keep(r.why);
   return { ...pair, tag: r.tag, attrs: { ...on.attrs, ...r.attrs }, children: [] };
 }
@@ -529,23 +528,34 @@ export function foldersOnly(
     tree,
     taken: new Set(taken),
     tags: new Set([...importedTags(tree)].filter((t): t is string => t !== undefined)),
-    imports: [],
+    imports: new Map(),
     made: [],
     notes: [],
     renamed: [],
+    reads: [],
+    lists: new Map(),
   };
+  const read = (e: TsxEl, lists: string[]) => {
+    for (const r of readBy(ctx, [e])) ctx.reads.push({ by: e.id, id: r.id, call: r.call });
+    if (lists.length) ctx.lists.set(e.id, lists);
+    const inner = e.tag === '{map}' || e.tag === 'Repeat' ? [...lists, e.id] : lists;
+    for (const c of e.children) read(c, inner);
+  };
+  for (const r of tree.root) read(r, []);
   const root = tree.root.map((r) => {
-    const m = moved(ctx, r, { outside: [], item: [] }, false, false);
+    const m = moved(ctx, r, { up: new Set(), item: [] }, false, false);
     // a component's own element taken into a file of its own: this one's is the folder that shows it
     return m.tag !== r.tag && m.tag !== 'Layer' ? { id: newId('root', [r.id]), tag: 'Group', attrs: {}, children: [m] } : m;
   });
   const at = tree.tops.findLastIndex((t) => t.id.startsWith('import:')) + 1;
   const used = new Set(under(root).map((e) => e.tag));
-  const kept = [...tree.tops.slice(0, at), ...ctx.imports, ...tree.tops.slice(at)].filter(
+  const drew = new Set(under(tree.root).map((e) => e.tag));
+  const imports = [...ctx.imports.values()];
+  const kept = [...tree.tops.slice(0, at), ...imports, ...tree.tops.slice(at)].filter(
     (t) =>
       !t.id.startsWith('import:') ||
       used.has(/^import\s+(\w+)/.exec(t.src)?.[1] ?? '') ||
-      (!under(tree.root).some((e) => e.tag === /^import\s+(\w+)/.exec(t.src)?.[1]) && !ctx.imports.includes(t)),
+      (!drew.has(/^import\s+(\w+)/.exec(t.src)?.[1] ?? '') && !imports.includes(t)),
   );
   // the file's opening comment stays at its top, above an import it gets or one that went where it is used
   const [was] = tree.tops;

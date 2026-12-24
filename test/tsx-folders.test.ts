@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { foldersOnly, paramLines } from '../core/tsx-folders.ts';
+import { joinGroups } from '../core/tsx-join.ts';
 import { printTree, type TsxEl } from '../core/tsx-tree.ts';
 
 const film = (body: string) => `export default (
@@ -153,4 +154,18 @@ test('two layers of one id that one layer would hold stay in files of their own,
 test('a part in a repeat is given which copy it is as it is drawn', () => {
   const r = fold(film('<Repeat id="row" count={3}><Group id="card" x={9}><Image id="photo" src="a.png" w={(t) => 9 + i} h={9} /></Group></Repeat>'));
   assert.match(r.text, /index=\{\(t\) => i\}/);
+});
+
+test('a shape alone in a group says what the group did, in the same file, and one that cannot is left in the group', () => {
+  const joined = (body: string) => joinGroups(parseTsx(film(body))).root[0]!.children[0]!;
+  const card = joined(
+    '<Group id="card" x={40} rotate={30} scale={2} opacity={0.5} start={1} duration={2}><Rect id="plate" w={9} h={9} rotate={15} scale={0.5} start={0.5} /></Group>',
+  );
+  assert.deepEqual(card.attrs, {});
+  const { x, rotate, scale, opacity, start, duration } = card.children[0]!.attrs;
+  assert.deepEqual([x, rotate, scale, opacity, start, duration], ['{40}', '{45}', '{1}', '{0.5}', '{1.5}', '{1.5}']);
+  // turned about its corner, the group's turn is not the shape's
+  const corner = joined('<Group id="card" rotate={30}><Rect id="plate" w={9} h={9} anchorX={0} rotate={15} /></Group>');
+  assert.equal(corner.attrs.rotate, '{30}');
+  assert.equal(corner.children[0]!.attrs.rotate, '{15}');
 });

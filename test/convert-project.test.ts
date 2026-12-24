@@ -367,6 +367,7 @@ test('a TSX project of format 2.0 keeps its groups as folders: what they did goe
   <Composition id="film" width={320} height={180} fps={30} duration={4}>
     <Group id="badge" x={40} opacity={0.5}>
       <Rect id="plate" w={10} h={10} fill="#fff" />
+      <Rect id="mark" w={4} h={4} fill="#f00" />
     </Group>
     <Group id="stage" x={40}>
       <Group id="in" y={5}>

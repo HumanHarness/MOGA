@@ -3,7 +3,7 @@
 // (as the converter from JSON writes each) is one placed element, not a file for each group. A group that holds
 // several things is left whole: it is what moves them as one. Every element keeps its place in the tree. Pure.
 
-import { importedTags, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { canonValue, importedTags, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { earlier } from './tsx-retime.ts';
 import { beyondFolder } from './tsx-folders.ts';
 import { sourceOf, valueOf } from './tsx-values.ts';
@@ -70,18 +70,72 @@ function given(outer: TsxEl, inner: TsxEl, keys: string[], unless: string[]): [T
 }
 
 /** What stands where its `x` and `y` say. */
-const STANDS = new Set('Rect Ellipse Polygon Star Path Text Image Video Html Group Layer Row Column Union Subtract Intersect Xor'.split(' '));
+const STANDS = new Set('Rect Ellipse Polygon Star Path Morph Text Image Video Html Group Layer Row Column Union Subtract Intersect Xor'.split(' '));
 /** What is nowhere in the picture. */
 const NOWHERE = new Set(['Audio', 'Note', 'Section', 'Marker']);
 
 /** A value that much further: a number, keyframes of numbers or a function of time; null for any other. */
-function further(src: string | undefined, by: number): string | null {
-  const v = src === undefined ? { kind: 'number' as const, n: 0 } : valueOf(src);
-  const r = (n: number) => +(n + by).toFixed(6);
+const further = (src: string | undefined, by: number) => changed(src ?? '{0}', (n) => n + by, `${by < 0 ? '-' : '+'} ${Math.abs(by)}`);
+/** A value that many times as large. */
+const times = (src: string | undefined, by: number) => changed(src ?? '{1}', (n) => n * by, `* ${by}`);
+
+function changed(src: string, to: (n: number) => number, worked: string): string | null {
+  const v = valueOf(src);
+  const r = (n: number) => +to(n).toFixed(6);
   if (v.kind === 'number') return `{${r(v.n)}}`;
-  if (v.kind === 'keys' && v.numeric) return sourceOf({ ...v, stops: v.stops.map((s) => ({ ...s, value: r(s.value as number) })) }, true);
-  const worked = /^\{\(t\) => (?!\s*[{[])([\s\S]+)\}$/.exec(src!)?.[1];
-  return worked ? `{(t) => (${worked}) ${by < 0 ? '-' : '+'} ${Math.abs(by)}}` : null;
+  if (v.kind === 'keys' && v.numeric) return canonValue(sourceOf({ ...v, stops: v.stops.map((s) => ({ ...s, value: r(s.value as number) })) }, true));
+  const code = /^\{\(t\) => (?!\s*[{[])([\s\S]+)\}$/.exec(src)?.[1];
+  return code ? `{(t) => (${code}) ${worked}}` : null;
+}
+
+/** Whether an element turns and grows about its own place, so what its group does to it can be said by it. */
+const turnsInPlace = (el: TsxEl) => !Object.keys(el.attrs).some((k) => /^(origin|anchor)/.test(k));
+
+/** A group's place, turn and size said by the one thing in it that has a turn or a size of its own: turned by both,
+ * and as large as both make it, about the group's place. Where one of each two is a plain number. */
+function turned(outer: TsxEl, inner: TsxEl): [TsxEl, TsxEl] {
+  const same: [TsxEl, TsxEl] = [outer, inner];
+  const start = numberOf(inner, 'start');
+  if (!has(outer, GEOMETRY) || has(outer, [...BOX, ...TIED, 'scaleX', 'scaleY']) || has(inner, TIED) || paced(outer) || start === null) return same;
+  if (numberOf(inner, 'x') !== 0 || numberOf(inner, 'y') !== 0) return same;
+  const attrs = without(inner, ['x', 'y']);
+  for (const k of ['x', 'y', 'rotate', 'scale'] as const) {
+    if (outer.attrs[k] === undefined) continue;
+    const r = earlier(outer.attrs[k]!, start);
+    if ('why' in r) return same;
+    const rest = k === 'scale' ? 1 : 0;
+    const both = k === 'scale' ? times : further;
+    const plain = (src: string | undefined) => {
+      const v = src === undefined ? { kind: 'number' as const, n: rest } : valueOf(src);
+      return v.kind === 'number' ? v.n : null;
+    };
+    const [a, b] = [plain(r.src), plain(attrs[k])];
+    const src = b !== null ? (b === rest ? r.src : both(r.src, b)) : a !== null ? both(attrs[k], a) : null;
+    if (src === null) return same;
+    attrs[k] = src;
+  }
+  return [
+    { ...outer, attrs: without(outer, ['x', 'y', 'rotate', 'scale']) },
+    { ...inner, attrs },
+  ];
+}
+
+/** When a group shows, said by the one thing in it, where that is all the group still says. */
+function clocked(outer: TsxEl, inner: TsxEl): [TsxEl, TsxEl] {
+  const same: [TsxEl, TsxEl] = [outer, inner];
+  if (!has(outer, ['start', 'duration']) || beyondFolder(outer).some((k) => k !== 'start' && k !== 'duration')) return same;
+  const [from, at] = [numberOf(outer, 'start'), numberOf(inner, 'start')];
+  const [long, own] = [outer, inner].map((e) => (e.attrs.duration === undefined ? Infinity : numberOf(e, 'duration')));
+  if (from === null || at === null || at < 0 || long === null || long === undefined || own === null || own === undefined || at >= long) return same;
+  const lasts = Math.min(own, long - at);
+  const r = (n: number) => `{${+n.toFixed(6)}}`;
+  return [
+    { ...outer, attrs: without(outer, ['start', 'duration']) },
+    {
+      ...inner,
+      attrs: { ...without(inner, ['start', 'duration']), ...(from + at ? { start: r(from + at) } : {}), ...(lasts < Infinity ? { duration: r(lasts) } : {}) },
+    },
+  ];
 }
 
 /** A group that is only somewhere, the one thing another holds, as a folder: each element it holds stands that much
@@ -132,6 +186,13 @@ export function joinGroups(tree: TsxTree): TsxTree {
         [outer, inner] = given(outer, inner, has(outer, [...BOX, 'blur']) ? ['opacity'] : ['opacity', 'blend'], ['opacity', 'blend', ...TIED]);
         if (!has(outer, BOX)) [outer, inner] = given(outer, inner, GEOMETRY, [...GEOMETRY, ...BOX, ...TIED]);
         el = { ...outer, children: [inner] };
+      } else if (STANDS.has(inner.tag) && turnsInPlace(inner)) {
+        [outer, inner] = given(outer, inner, has(outer, [...BOX, 'blur']) ? ['opacity'] : ['opacity', 'blend'], ['opacity', 'blend', ...TIED]);
+        [outer, inner] = shifted(outer, inner);
+        [outer, inner] = turned(outer, inner);
+        [outer, inner] = clocked(outer, inner);
+        // all of it, or none: a group that still says something is drawn on its own either way
+        if (!beyondFolder(outer).length) el = { ...outer, children: [inner] };
       }
     }
     return { ...el, children: el.children.map(join) };

@@ -35,8 +35,8 @@ test('pack, publish, try in isolation, import and open a timed graph', async () 
   const ctx = project(graph + '<Rect id="private" w={20} h={20}/>');
   const pkg = await run(ctx, 'pack_layer', spec);
   assert.deepEqual([pkg.start, pkg.duration, pkg.fps], [1, 4, 24]);
-  // the component, and its placement in a file of its own (core/tsx-folders.ts)
-  assert.deepEqual([...pkg.files].sort(), ['badge.tsx', 'badge/placement.tsx']);
+  // the layer keeps its own placement, so the component is the whole package (core/tsx-join.ts)
+  assert.deepEqual(pkg.files, ['badge.tsx']);
   const published = await run(ctx, 'hub_publish', spec);
   assert.equal(published.hash, pkg.hash);
   const user = createContext(tmpProject());
@@ -51,10 +51,9 @@ test('pack, publish, try in isolation, import and open a timed graph', async () 
   await run(user, 'hub_import', { name: spec.name });
   const top = fs.readFileSync(file, 'utf8');
   assert.ok(Object.values(source.files).includes(top));
-  const text = fs.readFileSync(file.replace('badge.tsx', 'badge/placement.tsx'), 'utf8');
-  assert.doesNotMatch(text, /private/);
-  assert.match(text, /ref\("circle"\)/);
-  assert.match(text, /198/);
+  assert.doesNotMatch(top, /private/);
+  assert.match(top, /ref\("circle"\)/);
+  assert.match(top, /198/);
   const opened = await run(user, 'open_pack', { data: fs.readFileSync(pkg.file).toString('base64') });
   assert.equal(fs.readFileSync(path.join(opened.dir, rel), 'utf8'), top);
   assert.match(fs.readFileSync(path.join(opened.dir, 'compositions/badge.tsx'), 'utf8'), /duration=\{4\} fps=\{24\}/);
@@ -147,7 +146,7 @@ test('a local image follows the package name and stale or linked media is refuse
   const opened = await run(ctx, 'open_pack', { data: fs.readFileSync(pkg.file).toString('base64') });
   const rel = 'packages/@demo/picture/deps/media/pic.png';
   assert.deepEqual(fs.readFileSync(path.join(opened.dir, rel)), fs.readFileSync(asset));
-  assert.ok(fs.readFileSync(path.join(opened.dir, 'packages/@demo/picture/badge/placement.tsx'), 'utf8').includes(rel));
+  assert.ok(fs.readFileSync(path.join(opened.dir, 'packages/@demo/picture/badge.tsx'), 'utf8').includes(rel));
   fs.appendFileSync(asset, 'changed');
   await assert.rejects(run(ctx, 'pack_layer', args), /changed/);
   if (process.platform !== 'win32') {
@@ -219,7 +218,7 @@ test('a layer with its video travels to the Hub in pieces and comes back whole',
   await run(user, 'hub_import', { name: '@demo/clip' });
   const rel = 'packages/@demo/clip/media/clip.mp4';
   assert.deepEqual(fs.readFileSync(path.join(user.project.dir, rel)), fs.readFileSync(clip));
-  assert.ok(fs.readFileSync(path.join(user.project.dir, 'packages/@demo/clip/badge/placement.tsx'), 'utf8').includes(rel));
+  assert.ok(fs.readFileSync(path.join(user.project.dir, 'packages/@demo/clip/badge.tsx'), 'utf8').includes(rel));
 });
 test('the Marketplace lists a published layer under 图层 with its length, and only there', async () => {
   const ctx = project(graph);
