@@ -117,10 +117,13 @@ export const CLOSED: TsxState = {
 export const shownPhase = (s: TsxState): 'closed' | 'reading' | 'ready' | 'writing' | 'failed' =>
   s.phase === 'ready' && (s.queue.length || (s.flight && !s.flight.read)) ? 'writing' : s.phase;
 
-/** The text and tree taken from an answer: the revision goes up when the text is not the one held. */
+/** The text and tree taken from an answer: the revision goes up when the text is not the one held. An answer that says
+ * what is held already (one write is heard from its own refresh and from the file's change, so it is read twice) keeps
+ * the tree held, and nothing worked out from it is worked out again. The same text can still come with another tree: its
+ * imports' definitions are of other files. */
 const took = (s: TsxState, tree: TsxTree, text: string, places: GraphFile | null | undefined): TsxState => ({
   ...s,
-  tree,
+  tree: s.tree && text === s.text && JSON.stringify(tree) === JSON.stringify(s.tree) ? s.tree : tree,
   text,
   places: places === undefined ? s.places : places,
   phase: 'ready',
