@@ -14,7 +14,9 @@
    one media file F. Each guard is a constant so a config can show what breaks without it:
      UploadFirst   a copy sends the change naming F only once F's chunks are in R2 (flush, cloud.uploadFile)
      SweepGuard    the sweep leaves a reserved upload's chunks alone (hub/projects.ts sweep)
-     ReaderFilter  the room empties a reader's change (Room.handle)
+     ReaderFilter  the room applies nothing of a reader's change (RoomCore.receive)
+     ReaderKeeps   it says so, and the copy keeps the change until it edits again; FALSE: it is answered as applied with
+                   nothing in it, which the copy takes for the room's word on those files (the code before #2631)
      Recheck       the room reads the plan again and turns the editors past it into readers (pastLimit)
      Fence         a hello to a deleting or deleted project's room is refused with "deleted"
      SeedFromCopy  a copy joining an empty room makes the room its project (live-copy.ts, rev 0 and no files)
@@ -24,7 +26,7 @@
                    top what changed here since the snapshot it saved or opened *)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS UploadFirst, SweepGuard, ReaderFilter, Recheck, Fence, SeedFromCopy, SeedOnce, KeepBase, MaxPlan
+CONSTANTS UploadFirst, SweepGuard, ReaderFilter, ReaderKeeps, Recheck, Fence, SeedFromCopy, SeedOnce, KeepBase, MaxPlan
 
 Copies == {"A", "B"}
 Own == [c \in Copies |-> IF c = "A" THEN "a" ELSE "b"]   \* the value each copy's edits write
@@ -149,13 +151,16 @@ Send(c) ==
   /\ msg' = [msg EXCEPT ![c] = disk[c]] /\ seed' = [seed EXCEPT ![c] = (shadow[c] = None)]
   /\ UNCHANGED <<link, thinks, disk, shadow, base, hasF, up, pending, lost, saved, doc, ptr, editors, readers, store, life, stored, holds, limit, plans, byReader, overSeed>>
 
-\* the room takes a copy's message: a reader's is answered empty (ReaderFilter); an editor's is applied and sent to
+\* the room takes a copy's message: a reader's is answered as not applied (ReaderFilter); an editor's is applied and sent to
 \* every copy in the room, each keeping what it changed meanwhile on top
 Receive(c) ==
   /\ link[c] = "live" /\ msg[c] # None
   /\ msg' = [msg EXCEPT ![c] = None] /\ seed' = [seed EXCEPT ![c] = FALSE]
   /\ IF ReaderFilter /\ c \in readers
-       THEN UNCHANGED <<disk, shadow, pending, lost, doc, ptr, up, holds, byReader, overSeed>>
+       THEN /\ IF ReaderKeeps THEN UNCHANGED <<disk, shadow, pending, lost>>
+               ELSE /\ disk' = [disk EXCEPT ![c] = doc] /\ shadow' = [shadow EXCEPT ![c] = doc]
+                    /\ lost' = (lost \/ (pending[c] /\ doc # disk[c])) /\ pending' = [pending EXCEPT ![c] = FALSE]
+            /\ UNCHANGED <<doc, ptr, up, holds, byReader, overSeed>>
      ELSE IF SeedOnce /\ seed[c] /\ doc # None
        \* a seed into a room that has a project already: answered with the room's, as a join is
        THEN LET new == IF KeepBase /\ base[c] # None /\ disk[c] # base[c] THEN disk[c] ELSE doc

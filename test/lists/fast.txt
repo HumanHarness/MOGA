@@ -88,6 +88,7 @@ test/context-usage.test.ts
 test/convert-core.test.ts
 test/convert-grade.test.ts
 test/convert-ids.test.ts
+test/convert-live.test.ts
 test/convert-monkey.test.ts
 test/convert-packaged.test.ts
 test/convert-pages.test.ts
@@ -588,6 +589,7 @@ test/web-alive.test.ts
 test/web-async-hooks.test.ts
 test/web-buffer-utf8.test.ts
 test/web-crypto.test.ts
+test/web-edit-times.test.ts
 test/web-handles.test.ts
 test/web-local-copy.test.ts
 test/web-opfs-baked.test.ts
