@@ -4782,6 +4782,42 @@ mod tests {
         );
     }
 
+    /// A path's bands never take the table past what a frame may have: it is drawn whole then, not refused.
+    #[test]
+    fn a_path_is_drawn_whole_where_its_bands_have_no_room() {
+        let corner = |i: usize| {
+            let a = std::f32::consts::TAU * i as f32 / 90.0;
+            [200.0 + 180.0 * a.cos(), 200.0 + 180.0 * a.sin()]
+        };
+        let outline: Vec<[f32; 4]> = (0..90)
+            .map(|i| {
+                let ([x0, y0], [x1, y1]) = (corner(i), corner(i + 1));
+                [x0, y0, x1, y1]
+            })
+            .collect();
+        let path = crate::PathPrim {
+            bounds: [20.0, 20.0, 380.0, 380.0],
+            fill: (0, 90),
+            stroke: (0, 0),
+            fill_color: [1.0; 4],
+            stroke_color: [0.0; 4],
+            opacity: 1.0,
+            text: false,
+            matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            paint: None,
+            stroke_paint: None,
+        };
+        let cut = |most| {
+            let mut table = std::borrow::Cow::Borrowed(outline.as_slice());
+            let parts = bands(&path, path.bounds, &mut table, most);
+            (parts.len(), table.len())
+        };
+        let (parts, rows) = cut(usize::MAX);
+        assert!(parts > 1 && rows > 90);
+        assert_eq!(cut(rows), (parts, rows));
+        assert_eq!(cut(rows - 1), (0, 90));
+    }
+
     #[test]
     fn half_floats_round_to_nearest() {
         for (v, bits) in [
