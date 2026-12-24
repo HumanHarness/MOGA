@@ -332,6 +332,9 @@ function reload() {
 // per fetch was spent on the start screen and a project opened later was never started again, two tries and then none
 // left the preview loading for good, and a 30 s ceiling cut a page slower than that every time. The count goes back to
 // 0 only once the page draws: reset at its hello, a load slower than the wait would be cut over and over.
+// A desktop has no page (stage-page.ts `nativeStageShown`): its preview is drawn in this process, says hello at once and
+// owes its answer only while its renderer is made, which other programs can keep from a core for a minute. A restart
+// mends nothing there and drops the renderer half made (#2770), so it is not watched.
 // formal/stage/StageHello.tla checks these rules (verify-stage-hello skill).
 export const HELLO_MS = 8000;
 const WATCH_MS = 1000;
@@ -345,7 +348,7 @@ export function owed(): 'hello' | 'load' | null {
   return t && own.sentSeq === t.seq && (!untracked(ready) || untracked(refreshing)) && !t.error ? 'load' : null;
 }
 scopeEffect(function watchStage() {
-  if (!stageHtml()) return;
+  if (nativeStageShown() || !stageHtml()) return;
   const w = here();
   const own = st();
   const t = setInterval(
