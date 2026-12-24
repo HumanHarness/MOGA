@@ -1012,6 +1012,8 @@ pub struct Stage {
     /// afresh each draw makes even equal predictions disagree.
     view_epoch: Option<Instant>,
     last_target: Option<Instant>,
+    /// the refresh last predicted, unlike `last_target`, which a wake without a prediction sets too
+    last_prediction: Option<Instant>,
     /// how long a picture stays before the next can come, as the predictions of this play are apart: the least seen, as
     /// one that is late or missing sets two further apart (zero until two have come)
     refresh: Duration,
@@ -1656,14 +1658,15 @@ impl Stage {
         }
         if self.playback.started().is_none() {
             self.refresh = Duration::ZERO;
-        } else if let (Some(last), Some(_)) = (self.last_target, prediction) {
-            let apart = shown_at.saturating_duration_since(last);
+        } else if let (Some(last), Some(next)) = (self.last_prediction, prediction) {
+            let apart = next.saturating_duration_since(last);
             // the same refresh predicted twice says nothing of the next
             if apart >= SHORTEST_REFRESH {
                 let known = Some(self.refresh).filter(|r| !r.is_zero());
                 self.refresh = known.map_or(apart, |r| r.min(apart));
             }
         }
+        self.last_prediction = prediction.or(self.last_prediction);
         self.last_target = Some(shown_at);
         let clock = shown_at.saturating_duration_since(epoch);
         (shown_at, clock)
@@ -3366,10 +3369,11 @@ mod tests {
         }
     }
 
-    /// The film frames shown at `refreshes` predicted refreshes `period` apart, each off by up to `off` either way.
+    /// The film frames shown at `refreshes` predicted refreshes `period` apart, each off by up to `off` either way;
+    /// with `wakes`, the stage is also drawn now and then between two of them, with no prediction.
     fn frames_shown(
         (fps, period, off): (u32, Duration, Duration),
-        tracks: bool,
+        (tracks, wakes): (bool, bool),
         refreshes: u32,
         random: &mut impl FnMut(u64) -> u64,
     ) -> Vec<i64> {
@@ -3391,6 +3395,13 @@ mod tests {
         let mut events = vec![];
         (0..refreshes)
             .map(|n| {
+                if wakes && n > 0 && random(4) == 0 {
+                    let after = (period - 2 * off).mul_f64(random(1000) as f64 / 1000.0);
+                    let woken = start + period * (n - 1) + off + after;
+                    let (_, clock) = stage.display_time(origin, Duration::ZERO, None, woken);
+                    let film = image_frame(stage.now(clock, &mut events), fps as f64, None);
+                    stage.last = Some((film, Sizes::whole((40, 40)), None, None));
+                }
                 let early = Duration::from_micros(random(2 * off.as_micros() as u64 + 1));
                 let shown = start + period * n + early - off;
                 let (_, clock) = stage.display_time(origin, Duration::ZERO, Some(shown), origin);
@@ -3409,7 +3420,7 @@ mod tests {
     }
 
     /// A film whose rate divides the display's, its frames starting exactly as refreshes do: predictions off by an
-    /// eighth of a refresh show none of them early or late.
+    /// eighth of a refresh show none of them early or late, and nor does a draw between two refreshes.
     #[test]
     fn a_prediction_a_little_off_shows_no_frame_early_or_late() {
         for seed in 0..200 {
@@ -3417,14 +3428,14 @@ mod tests {
             let (fps, each) = [(30, 2), (60, 1), (24, 5), (30, 4), (60, 2)][random(5) as usize];
             let period = Duration::from_secs(1) / (fps * each);
             let off = period / 8;
-            let tracks = random(2) == 0;
-            let shown = frames_shown((fps, period, off), tracks, 600, &mut random);
+            let (tracks, wakes) = (random(2) == 0, random(2) == 0);
+            let shown = frames_shown((fps, period, off), (tracks, wakes), 600, &mut random);
             // the first prediction is where the film starts, off as it may be
             for (n, film) in shown.iter().enumerate().skip(1) {
                 assert_eq!(
                     *film,
                     n as i64 / each as i64,
-                    "seed {seed}: {fps} fps, {each} refreshes each, real time {tracks}, refresh {n}"
+                    "seed {seed}: {fps} fps, {each} refreshes each, real time {tracks}, wakes {wakes}, refresh {n}"
                 );
             }
         }
@@ -3441,8 +3452,8 @@ mod tests {
             // two predictions are never further apart than a film frame lasts, where the display is the faster
             let room = (1.0 / fps as f64 - 1.0 / hz).max(0.0) / 2.0;
             let off = Duration::from_secs_f64(room.min(0.25 / hz) * 0.9);
-            let tracks = random(2) == 0;
-            let shown = frames_shown((fps, period, off), tracks, 400, &mut random);
+            let playing = (random(2) == 0, random(2) == 0);
+            let shown = frames_shown((fps, period, off), playing, 400, &mut random);
             assert_eq!(shown[0], 0, "seed {seed}");
             for two in shown.windows(2) {
                 let on = two[1] - two[0];
