@@ -10,6 +10,8 @@
     "skills/extract-taste/canvas/**",
     "examples/**/media/**",
     "examples/**/*.min.js",
+    "examples/product-ui/packages/**",
+    "examples/product-ui/pages/**",
     "engine/library/product-ui/pages/device-3d.html",
     "packages/player/dist/**",
     "engine/format/dist/**",

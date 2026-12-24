@@ -1,4 +1,4 @@
-import ShowcasePh from "./ph.tsx";
+import ShowcasePh from './ph.tsx';
 
 export default () => (
   <Group id="phone3d-frame">

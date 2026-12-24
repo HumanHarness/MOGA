@@ -1,4 +1,4 @@
-import ShowcaseLap from "./lap.tsx";
+import ShowcaseLap from './lap.tsx';
 
 export default () => (
   <Group id="laptop3d-frame">
