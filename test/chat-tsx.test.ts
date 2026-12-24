@@ -2,12 +2,12 @@
 // picked, only its own lines, and an @-mentioned composition's source (issues #1749, #1791).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 test('on a composition written in TSX, a moment, a note and a mention cite the file, lines and times; only what was picked brings its lines', async () => {
   const { createContext } = await import('../ops/context.ts');
   const { registry } = await import('../ops/registry.ts');
-  const tsx = createContext(tmpProject());
+  const tsx = createContext(jsonProject());
   await registry.run('convert_project', {}, tsx);
   const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, tsx);
   const n = await go('add_note', { composition: 'teaser', t: 1, element: 'intro/intro-look/intro-frame/intro-world/sub', text: '副标题换成 primary' });
@@ -95,7 +95,7 @@ test('a note or a quote about a node of a layer names the node, with its own lin
   const path = await import('node:path');
   const { createContext } = await import('../ops/context.ts');
   const { registry } = await import('../ops/registry.ts');
-  const dir = tmpProject();
+  const dir = jsonProject();
   const ctx = createContext(dir);
   await registry.run('convert_project', {}, ctx);
   // layers with graphs: title is plate and words drawn, then a shadow (engine/fixture/source/layers.tsx)
@@ -139,7 +139,7 @@ test('the first message, mentions and selections fold large keyframe lists', asy
   const { createContext } = await import('../ops/context.ts');
   const { registry } = await import('../ops/registry.ts');
   const { denseFixture } = await import('../scripts/bench-dense.ts');
-  const tsx = createContext(denseFixture(tmpProject(), process.cwd()));
+  const tsx = createContext(denseFixture(jsonProject(), process.cwd()));
   const c = tsx.chats.create('deepseek', 'dense');
   const opening = tsx.chats.compose(c, { id: 'm', role: 'user', text: '看看', at: new Date().toISOString() } as never);
   const shown = (await registry.run(

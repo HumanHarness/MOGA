@@ -20,6 +20,7 @@ const doc = (v: string) => JSON.stringify({ v }) + '\n';
 
 function open() {
   const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'assets'));
   const p = new Project(dir);
   for (const f of [A, B]) fs.writeFileSync(path.join(dir, f), doc('start'));
   history.checkpoint(p);

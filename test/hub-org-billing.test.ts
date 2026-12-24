@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { devicesOf, planOf } from '../hub/plans.ts';
 import { orgAsk } from '../hub/space.ts';
 import { prepaidUsd, prorateUsd } from '../hub/billing.ts';
-import { GB, PRODUCTS, asked, orgs, inviting, env, url, person, deliver, lastSession, inMonths } from './hub-pay.ts';
+import { GB, PRODUCTS, asked, orgs, inviting, env, url, person, deliver, lastSession, inMonths, owner, buyers } from './hub-pay.ts';
 
 test('an organization opens once its subscription is paid, follows its events, and changes its seats', async () => {
   const ana = await person('user_ana');
@@ -45,7 +45,7 @@ test('an organization opens once its subscription is paid, follows its events, a
   const change = lastSession();
   assert.deepEqual(
     [change.originOrderId, change.changeTiming, change.productId, change.priceSnapshot.amount],
-    [order, 'immediate', PRODUCTS.team_monthly, '36.00'],
+    [order, 'immediate', PRODUCTS.team_monthly_2, '36.00'],
   );
   const changed = await deliver('subscription.plan_changed', {
     orderId: order,
@@ -558,4 +558,31 @@ test('a first payment under review stays visible without opening the organizatio
   assert.equal((await owner('/v1/me/orgs')).body.orgs[0].id, made.id);
   const v = (await owner('/v1/orgs/' + made.id)).body;
   assert.deepEqual([v.payment_review, v.state, v.quota, orgs.has(made.id)], [true, 'pending', 0, true]);
+});
+
+test('seats added on the first day of a long month, or of a year, cost no more than the whole period', async () => {
+  for (const [interval, days, whole] of [
+    ['monthly', 31, 24],
+    ['yearly', 365, 240],
+  ] as const) {
+    const o = await owner(`first${interval}`);
+    assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'applied');
+    await o.sub({ interval, periodEnd: new Date(Date.now() + days * 86_400_000).toISOString() });
+    await o.checkout({ seats: 3 });
+    assert.equal(Number(lastSession().changeAmount), whole);
+  }
+});
+
+test('a change of seats is confirmed as its buyer, and nobody else is given the means to', async () => {
+  const o = await owner('buyer');
+  assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'applied');
+  const link = async () => new URL((await o.client(`/v1/orgs/${o.id}/checkout`, { body: { seats: 3 } })).body.checkout_url);
+  const tokens = () => asked.filter((a) => a.path.endsWith('/issue-session-token')).length;
+  buyers.set('buyer_sub', 'User_buyer@example.com');
+  const mine = await link();
+  assert.deepEqual([mine.searchParams.get('test'), mine.hash], ['true', '#token=tok_1']);
+  // the organization was handed on: its new owner does not get into what the one before bought
+  buyers.set('buyer_sub', 'before@example.com');
+  const before = tokens();
+  assert.deepEqual([(await link()).hash, tokens()], ['', before]);
 });

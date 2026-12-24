@@ -58,9 +58,9 @@ const money = {
   // in the end everything paid is given, looked at or lost to an outage; a stopped organization can be paid for again
   MoneySettles: 'pass',
   MoneyBack: 'pass',
-  // known not to hold yet: a payment lost to an outage leaves nothing to see, and two checkouts opened before either was
-  // paid can both go on charging
+  // before: a payment lost to an outage left nothing to see
   MoneyLost: 'Traced violated',
+  // known not to hold yet: two checkouts opened before either was paid can both go on charging
   MoneyBeside: 'Single violated',
   // before: a payment that did not apply was stale, and nobody heard of it
   MoneyDrop: 'Paid violated',
@@ -90,6 +90,10 @@ const money = {
   MoneyLapsed: 'Sold violated',
   // before: a stopped organization was sold again while its old subscription may still charge
   MoneySold: 'Sold violated',
+  // a charge that failed, the end of its order and another one, in the days of grace
+  MoneyGrace: 'pass',
+  // given days of grace after its order ended, and a new order paid for in them was held for a person
+  MoneyAgain: 'Opens violated',
   // that refused, with no way to find out the old one is over
   MoneyStuck: 'temporal violated',
 };
