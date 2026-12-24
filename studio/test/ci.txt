@@ -1,5 +1,6 @@
 studio/test/account-window.test.tsx
 studio/test/apply-look.test.tsx
+studio/test/blend-menu.test.tsx
 studio/test/cache-extent.test.tsx
 studio/test/call-chips.test.tsx
 studio/test/captions.test.tsx
@@ -73,6 +74,7 @@ studio/test/rail-scroll.test.tsx
 studio/test/remote-delete.test.tsx
 studio/test/resize-preview.test.tsx
 studio/test/return-key.test.tsx
+studio/test/sessions-list.test.tsx
 studio/test/settings.test.tsx
 studio/test/slider-still.test.tsx
 studio/test/slogan-shots.test.tsx

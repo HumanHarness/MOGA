@@ -18,7 +18,8 @@ test('a file dropped on the composer is imported and referenced', async () => {
     height: 900,
     storage: { 'moga.settings': ZH },
   });
-  await app.waitFor('id:composer', { timeout: 20000 });
+  // the project's last conversation is there, so its feedback, which the @ list below offers, is read or about to be
+  await app.waitFor('id:messages', { timeout: 20000 });
   await app.dropFiles('id:composer-area', [MARK]);
   await app.waitUntil(() => app.count(chips) === 1, { timeout: 10000 });
   await app.waitFor('label:引用 moga-mark.svg', { timeout: 3000 });
