@@ -29,6 +29,7 @@ import {
   type Need,
   wantBriefly,
   wantMemory,
+  WINDOW,
 } from './memory-ledger.ts';
 
 const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
@@ -171,3 +172,16 @@ export const poolState = () => {
   const gib = (m: number) => Math.round((m / MIB_PER_GIB) * 10) / 10;
   return { pool: gib(total), held: gib(held + reservedMiB()), others: gib(othersMiB()) };
 };
+
+/** GiB every MOGA process on this device holds now, by what it is for: `preview` the Studio's windows, `engines` the
+ * render engines (exports, baking), `rest` the other processes, this one with them. `spare`, a part of these, is kept
+ * for later and given back when something needs it. Said by each process itself (memory-ledger.ts). */
+export function memoryInUse() {
+  const m = { preview: 0, engines: 0, rest: held + reservedMiB(), spare: 0 };
+  for (const h of others()) {
+    m[h.what === WINDOW ? 'preview' : h.what === 'engine' ? 'engines' : 'rest'] += h.mib;
+    m.spare += h.later ?? 0;
+  }
+  const gib = (n: number) => Math.round((n / MIB_PER_GIB) * 10) / 10;
+  return { preview: gib(m.preview), engines: gib(m.engines), rest: gib(m.rest), spare: gib(m.spare), total: gib(m.preview + m.engines + m.rest) };
+}

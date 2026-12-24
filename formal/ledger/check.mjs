@@ -1,9 +1,8 @@
 // Model-checks formal/ledger/Ledger.tla with TLC, once per config, and compares each result with what the config is
 // expected to give (EXPECT below); formal/tlc.mjs runs it. docs/decisions/hub.md#chunk-ledger is the design.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the design: count-ups need the bytes, uploads claim first, publishes touch, a split copies rows whole and the
