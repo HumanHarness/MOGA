@@ -22,7 +22,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:palette-input', 'cut');
     await app.waitFor('id:palette-row-composition:cut', { timeout: 5000 });
     await app.press('id:palette-row-composition:cut');
-    await app.waitFor('id:tab-composition-cut', { timeout: 5000 });
+    await app.waitFor('id:tab-tsx-compositions/cut.tsx', { timeout: 5000 });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-track-number-v1', { timeout: 10000 });
