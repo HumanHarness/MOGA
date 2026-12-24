@@ -307,6 +307,7 @@ test/live-undo-delivery.test.ts
 test/live-undo.test.ts
 test/live-unheard.test.ts
 test/live-unread.test.ts
+test/live-upload-wait.test.ts
 test/live-view.test.ts
 test/live-watch.test.ts
 test/local-guard.test.ts
