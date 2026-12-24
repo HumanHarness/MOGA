@@ -30,18 +30,20 @@ function unsent(dir: string): boolean {
 /** This process as the home's serve: `handler` to answer with, `up` once it listens. */
 export function shareServe(held: Held, door: Door, opened: () => string[], leaves: boolean) {
   let info: ServeInfo;
+  const jobs = () => jobsRunning() + workingFolders().length + downloadsRunning();
   const shared = sharedServe({
     info: () => info,
     leaves,
     uses: {
       sessions: () => sessionsOpen() + door.sessions(),
       calls: door.calls,
-      jobs: () => jobsRunning() + workingFolders().length + downloadsRunning(),
+      jobs,
       unsent: () => opened().filter(unsent).length,
     },
     handingOver: () => {
-      jobGate.closed = true;
-      door.drain();
+      // a turn at work is finished whole, with the renders and exports it asks for
+      jobGate.closed = () => !workingFolders().length;
+      door.drain(jobs);
     },
   });
   return {

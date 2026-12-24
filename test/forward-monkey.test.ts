@@ -2,7 +2,8 @@
 // random from a seed with real processes: SEED=7 STEPS=100 node scripts/tests.ts fast test/forward-monkey.test.ts
 //
 // Two agents on one project send edits, notes (which the history does not keep) and reads, one or several at once; the serve dies at a random moment, or in the
-// middle of a random write (kill-at-write.ts), or hands over to a newer MOGA. No connection is opened again by the test: only mcp/forward.ts does.
+// middle of a random write (kill-at-write.ts), or hands over to a newer MOGA, at times with a conversation of its own
+// still answering, whose agent's calls it goes on to take. No connection is opened again by the test: only mcp/forward.ts does.
 // - every call is answered, once, and none with a lost connection;
 // - an edit that was answered is in the project once, and in the history once, and a note is there once, however often
 //   each was sent;
@@ -19,6 +20,7 @@ import { parseServe } from '../core/serve-info.ts';
 import { notesOf } from '../ops/feedback.ts';
 import { checkpointLocked, commits } from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
+import { idOf } from '../ops/projects.ts';
 import { askServe } from '../ops/shared-serve.ts';
 import { REPO, tmpProject } from './helpers.ts';
 import { seeded } from './large-project.ts';
@@ -40,11 +42,55 @@ after(() => started.forEach((c) => c.kill()));
 
 type Answer = { result?: { isError?: boolean; content: { text?: string }[] }; error?: { message: string } };
 
+// a Codex whose turn lasts until the test ends it: it writes down how it was told to start `moga mcp`
+const BIN = fs.mkdtempSync(path.join(os.tmpdir(), 'bin-'));
+const TURN = path.join(BIN, 'turn');
+fs.writeFileSync(
+  path.join(BIN, 'codex'),
+  `#!${process.execPath}
+const fs = require('node:fs');
+const say = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method } = JSON.parse(line);
+  if (id === undefined || !method) return;
+  say({ id, result: { thread: { id: 'thread' }, turn: { id: 'turn' } } });
+  if (method !== 'turn/start') return;
+  const args = process.argv.find((a) => a.startsWith('mcp_servers.moga.args='));
+  fs.writeFileSync(${JSON.stringify(TURN)} + '.new', args.slice(args.indexOf('=') + 1));
+  fs.renameSync(${JSON.stringify(TURN)} + '.new', ${JSON.stringify(TURN)});
+  const wait = setInterval(() => {
+    if (fs.existsSync(${JSON.stringify(TURN)})) return;
+    clearInterval(wait);
+    say({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
+  }, 20);
+});
+`,
+  { mode: 0o755 },
+);
+
+/** Has a conversation in the project answer: what its agent starts `moga mcp` with. */
+async function turn(dir: string): Promise<string[]> {
+  const op = async (name: string, input: object) => {
+    const r = await askServe('POST', `${serve()!.url}/p/${idOf(dir)}/api/ops/${name}`, input);
+    return (JSON.parse(r.text) as { result: { id: string } }).result;
+  };
+  const chat = await op('new_chat', { engine: 'codex' });
+  await op('chat_send', { chat: chat.id, text: 'go on', background: true });
+  while (!fs.existsSync(TURN)) await new Promise((r) => setTimeout(r, 20));
+  return JSON.parse(fs.readFileSync(TURN, 'utf8')) as string[];
+}
+const endTurn = () => fs.rmSync(TURN);
+
 /** An agent, speaking to its `moga mcp` line by line as its harness does. */
-function agent(dir: string) {
-  const child = spawn(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir], {
+function agent(dir: string, args = [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir]) {
+  const child = spawn(process.execPath, args, {
     stdio: ['pipe', 'pipe', 'inherit'],
-    env: { ...process.env, MOGA_KILL_AT: ARMED, NODE_OPTIONS: `--import ${path.join(REPO, 'test/kill-at-write.ts')}` },
+    env: {
+      ...process.env,
+      PATH: `${BIN}${path.delimiter}${process.env.PATH}`,
+      MOGA_KILL_AT: ARMED,
+      NODE_OPTIONS: `--import ${path.join(REPO, 'test/kill-at-write.ts')}`,
+    },
   });
   started.push(child);
   const waits = new Map<number, (a: Answer) => void>();
@@ -64,6 +110,7 @@ function agent(dir: string) {
       say({ id: n, method, params });
     });
   return {
+    end: () => child.stdin!.end(),
     begin: async () => {
       await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'monkey', version: '1' } });
       say({ method: 'notifications/initialized' });
@@ -89,6 +136,7 @@ test('no edit is lost or made twice, whenever the serve dies', { timeout: 300_00
   const notes: string[] = [];
   // each cuts the first piece of what the last one left, so one after another they all can be made
   let cuts = 0;
+  let turns = 0;
   const pids = new Set([serve()!.pid]);
   let last = 'none';
   for (let i = 0; i < STEPS; i++) {
@@ -101,10 +149,24 @@ test('no edit is lost or made twice, whenever the serve dies', { timeout: 300_00
     });
     if (cuts < 25 && random() < 0.7) calls.push(pick(agents).call('split_element', { composition, element: 'intro-world', at: `${28 - cuts++}f` }));
     const how = pick(['write', 'write', 'moment', 'handover', 'none']);
+    // a conversation of MOGA's own is answering when it is asked to hand over
+    const own = how === 'handover' && random() < 0.5 ? agent(dir, await turn(dir)) : null;
     last = `SEED=${SEED} step ${i}: ${calls.length} calls, ends by ${how}`;
     if (how === 'write') fs.writeFileSync(ARMED, String(Math.floor(random() * 24)));
     // it does what it was asked, takes nothing more and goes; the agents' next serve is this version again
     if (how === 'handover') await askServe('POST', `${serve()?.url}/api/serve/handover`, { version: '999.0.0' }).catch(() => null);
+    if (own) {
+      await own.begin();
+      for (let k = 0; k < 2; k++) {
+        const text = `note ${i} of the turn ${k}`;
+        notes.push(text);
+        const r: { failed: boolean; text: string } = await own.call('note', { composition, t: i / 10, text });
+        assert.ok(!r.failed, `${last}, in a turn: ${r.text}`);
+      }
+      own.end();
+      endTurn();
+      turns++;
+    }
     if (how === 'moment') {
       await new Promise((r) => setTimeout(r, random() * 60));
       const at = serve();
@@ -131,6 +193,36 @@ test('no edit is lost or made twice, whenever the serve dies', { timeout: 300_00
     const at = serve();
     if (at) pids.add(at.pid);
   }
-  t.diagnostic(`${cuts} edits, ${notes.length} notes, ${pids.size} serves`);
+  t.diagnostic(`${cuts} edits, ${notes.length} notes, ${turns} turns, ${pids.size} serves`);
   assert.ok(pids.size > 2, 'the serve was killed');
+});
+
+test('a conversation that is answering when a newer MOGA asks for its place works to its end', { timeout: 120_000 }, async () => {
+  const dir = tmpProject();
+  const outside = agent(dir);
+  await outside.begin();
+  await outside.call('list_compositions', {});
+  const args = await turn(dir);
+  const old = serve()!;
+  const own = agent(dir, args);
+  await own.begin();
+  await own.call('list_compositions', {});
+  assert.equal((await askServe('POST', `${old.url}/api/serve/handover`, { version: '999.0.0' })).status, 200);
+
+  let served = 0;
+  const waits = outside.call('note', { composition: 'teaser', t: 0, text: 'outside' }).then(() => (served = serve()!.pid));
+  // the connection it has, and one it makes only now
+  const later = agent(dir, args);
+  await later.begin();
+  for (const a of [own, later]) {
+    const texts = [await a.call('note', { composition: 'teaser', t: 0, text: 'its own' }), await a.call('render', { composition: 'teaser', background: true })];
+    for (const r of texts) assert.ok(!r.failed, r.text);
+  }
+  assert.equal(served, 0, 'an agent from outside goes to the next serve');
+  assert.equal(serve()!.pid, old.pid);
+  own.end();
+  later.end();
+  endTurn();
+  await waits;
+  assert.notEqual(served, old.pid);
 });
