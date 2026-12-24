@@ -179,6 +179,9 @@ export type Example = {
   asset?: string;
   /** A reference video's path in the project (media/ref.mov); with from/to, t and region: which part of it. */
   reference?: string;
+  /** The id of the media file `on` or `reference` names (library/media.json), kept with it: the note stays on the file
+   * when another device moves it at the same time (ops/note-file.ts). */
+  file?: string;
   /** A track is every layer of a composition that shows the same asset (or the same inline layer id). */
   track?: string;
   layer?: string;

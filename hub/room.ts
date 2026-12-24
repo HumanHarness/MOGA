@@ -39,6 +39,7 @@ import {
   type ToRoom,
 } from '../core/sync-patch.ts';
 import { relocate } from '../core/tsx-refactor.ts';
+import { placed } from '../core/sync-beside.ts';
 
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
@@ -293,6 +294,7 @@ export class RoomCore {
    * and no answer, and a restart lost it (formal/sync Ghost.cfg, NoWatchdog.cfg). */
   private async take(copy: string, who: Who, m: Extract<ToRoom, { t: 'change' }>, had: Seen | undefined, proc?: string): Promise<Out[]> {
     const rev = this.rev;
+    m = { ...m, changes: placed(this.files, m.changes) };
     const before = new Map(m.changes.map((c) => [c.file, c.file in this.files ? { v: structuredClone(this.files[c.file]) } : null]));
     const media = m.changes.some((c) => isBytes(this.files[c.file]) || ('value' in c && isBytes(c.value)));
     const chunks = media ? chunksOf(this.files) : null;
