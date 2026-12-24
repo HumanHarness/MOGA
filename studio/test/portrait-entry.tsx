@@ -2,24 +2,27 @@
 // deletes it again (the seeded project has only landscape ones; preview-top.test.tsx looks at where its frame stands).
 import { keymap } from 'nsh';
 import { rpc } from '../api';
-import { closeTab, loadProject, openTab, tabs } from '../store';
+import { closeTab, loadProject, tabs } from '../store';
+import { openComposition } from '../features/open-composition';
 import '../App';
 
-const TALL = {
-  version: 2,
-  meta: { title: '竖屏演示', width: 1080, height: 1920, fps: 30, duration: 3, background: '{md.sys.color.primary-container}' },
-  elements: [{ id: 'tall-title', use: 'title', start: 0, end: 3, props: { text: '竖屏', y: 700 } }],
-};
+const TALL = `export const meta = {"title":"竖屏演示"};
+export default (
+  <Composition id="tall-demo" background="{md.sys.color.primary-container}" duration={3} fps={30} height={1920} width={1080}>
+    <Text id="tall-title" color="{md.sys.color.on-surface}" size={96} text="竖屏" x={540} y={700} />
+  </Composition>
+);
+`;
 
 keymap.bind(
   {
     f6: () =>
-      void rpc('put_composition', { name: 'tall-demo', composition: TALL })
+      void rpc('put_composition', { name: 'tall-demo', tsx: TALL })
         .then(() => loadProject())
-        .then(() => openTab({ kind: 'composition', name: 'tall-demo' })),
+        .then(() => openComposition('tall-demo')),
     // its tab closes first, so nothing asks for it once it is gone
     f7: () => {
-      closeTab(tabs().findIndex((t) => t.kind === 'composition' && t.name === 'tall-demo'));
+      closeTab(tabs().findIndex((t) => t.name === 'compositions/tall-demo.tsx'));
       void rpc('delete_composition', { name: 'tall-demo' }).then(() => loadProject());
     },
   },

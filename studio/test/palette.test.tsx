@@ -3,7 +3,8 @@
 // the highlight, Enter opens an asset in a preview tab and Shift+Enter puts it into the message: at the composer's caret
 // when it had the focus, else at the end. Against a running `moga serve` on the demo project
 // (node scripts/studio-seed.ts); pictures in out/studio-nsh/palette-*.png.
-import { expect, open, test, type App } from 'nsh/test';
+import { expect, test, type App } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -27,10 +28,10 @@ async function cite(app: App) {
 const top = (app: App, row: string) => app.layout(`id:palette-row-${row}`)?.y ?? -1;
 const before = (app: App, ...rows: string[]) => rows.every((r, i) => i === 0 || top(app, rows[i - 1]) < top(app, r));
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`the palette finds, filters, opens and quotes what is in the library (${colorScheme})`, async () => {
     // the list: the order is checked down it (the grid's own test is palette-grid.test.tsx)
-    const storage = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.palette-view': 'list' };
+    const storage = { 'moga.settings': ZH, 'moga.palette-view': 'list' };
     const options = { locale: 'zh-CN', width: 1440, height: 900, colorScheme, network: 'live' as const };
     // the project's key on this computer, learnt from a first run that opens something; the run after starts with
     // things opened before
@@ -43,7 +44,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await first.waitUntil(() => Object.keys(first.storage()).some((k) => k.startsWith('moga.palette-recent.')), { timeout: 3000 });
     const recent = Object.keys(first.storage()).find((k) => k.startsWith('moga.palette-recent.'))!;
     const app = await open('../App.tsx', { ...options, storage: { ...storage, [recent]: JSON.stringify(['asset:title', 'skill:brief']) } });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.staged({ timeout: 20000 });
 
     // empty: what is open in the preview (teaser), then what was opened lately, then the library, compositions first
     await app.keyboard.press('mod+k');
@@ -98,10 +99,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.texts().some((t) => t.includes('Tobs · / 调用 Skill 里的元素'))).toBe(true);
     await app.screenshot(out(`palette-element-${colorScheme}`));
     // Enter: its composition comes into a tab (it was not one), the playhead goes where it comes in, and it is picked
-    expect(app.shows('id:tab-composition-teaser-slash')).toBe(false);
+    expect(app.shows('id:tab-tsx-compositions/teaser-slash.tsx')).toBe(false);
     await app.keyboard.press('enter');
     await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
-    await app.waitFor('id:tab-composition-teaser-slash', { timeout: 5000 });
+    await app.waitFor('id:tab-tsx-compositions/teaser-slash.tsx', { timeout: 5000 });
     await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     expect(app.texts().some((t) => t.includes('say'))).toBe(true);
@@ -150,7 +151,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   }, 120000);
 
 // "hello world" with the caret put after "hello", then a reference cited
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   for (const at of ['caret', 'end'] as const)
     test(`a reference goes in at the ${at} (${colorScheme})`, async () => {
       const app = await open('../App.tsx', {
@@ -158,10 +159,9 @@ for (const colorScheme of ['light', 'dark'] as const)
         width: 1440,
         height: 900,
         colorScheme,
-        network: 'live',
-        storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+        storage: { 'moga.settings': ZH },
       });
-      await app.waitFor('id:stage-ready', { timeout: 20000 });
+      await app.staged({ timeout: 20000 });
       await app.type('id:composer', 'hello world');
       await says(app, 'hello world');
       for (let i = 0; i < ' world'.length; i++) await app.keyboard.press('left');

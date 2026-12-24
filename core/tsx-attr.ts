@@ -53,6 +53,14 @@ export function findElement(tree: TsxTree, name: string): { path: string[]; pare
   return { why: `\`${name}\` is the id of ${hits.length} elements: name one by its path, ${hits.map((h) => `\`${h.path.join('/')}\``).join(' or ')}` };
 }
 
+/** The element `name` names as the place other elements go in: as findElement, but the file's root by its id alone even
+ * when an element in it has the same id (a video's clip named after the composition it was dropped in), as nothing else
+ * can name the root. An element of that id is named by its path. */
+export function findPlace(tree: TsxTree, name: string): ReturnType<typeof findElement> {
+  const root = tree.root.filter((e) => e.id === name);
+  return root.length === 1 ? { path: [name], el: root[0]! } : findElement(tree, name);
+}
+
 /** The tree with the element at this path of ids swapped for what `change` makes of it. */
 export function swapAt(els: TsxEl[], path: string[], change: (e: TsxEl) => TsxEl): TsxEl[] {
   const [head, ...rest] = path;

@@ -253,8 +253,37 @@ test('used_in finds the TSX compositions that place this one', async () => {
     ),
   );
   const uses = await registry.run('used_in', { composition: 'badge' }, ctx);
-  assert.deepEqual(uses, [{ composition: 'compositions/film.tsx', element: 'b1', in: 'card', start: 1.5, end: 2.5 }]);
+  assert.deepEqual(uses, [{ composition: 'compositions/film.tsx', element: 'card/b1', in: 'card', start: 1.5, end: 2.5 }]);
   assert.deepEqual(await registry.run('used_in', { composition: 'film' }, ctx), []);
+});
+
+test('used_in says when a time of a TSX composition plays in the one that places it, twice under the same id too', async () => {
+  const { dir, ctx } = project();
+  const write = (name: string, body: string, head = '') =>
+    fs.writeFileSync(
+      path.join(dir, 'compositions', `${name}.tsx`),
+      `${head}export default (\n  <Composition id="${name}" width={200} height={200} fps={30} duration={10}>\n${body}\n  </Composition>\n);\n`,
+    );
+  write('badge', '    <Rect id="dot" w={20} h={20} fill="#fff" />');
+  // as nesting on a clock writes it: 0.5 s in at double speed from 3 s; then plainly, from 7 s
+  const placed = (id: string, clock: string) =>
+    `    <Group id="${id}">\n      <Group id="clock" ${clock}>\n        <Badge id="c" />\n      </Group>\n    </Group>`;
+  write(
+    'film',
+    `${placed('a', 'start={3} duration={3} time={[{ at: 0, value: 0.5 }, { at: 3, value: 6.5 }]}')}\n${placed('b', 'start={7} duration={2}')}`,
+    'import Badge from "./badge.tsx";\n\n',
+  );
+  const at = async (t: number) =>
+    ((await registry.run('used_in', { composition: 'badge', t }, ctx)) as { element: string; at: number }[]).map((u) => [u.element, u.at]);
+  assert.deepEqual(await at(1.5), [
+    ['a/clock/c', 3.5],
+    ['b/clock/c', 8.5],
+  ]);
+  // past the stretch it is held inside it
+  assert.deepEqual(await at(99), [
+    ['a/clock/c', 6 - 1 / 30],
+    ['b/clock/c', 9 - 1 / 30],
+  ]);
 });
 
 test('timeline_rows gives the markers, and Notes and Markers are not rows', async () => {

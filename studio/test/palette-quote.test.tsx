@@ -3,9 +3,10 @@
 // click) opens its menu with 预览 and 引用到对话; a tap still previews. Light and dark, at an iPad's size and a desktop's.
 // Headless (the desktop's own menu): nsh test test/palette-quote.test.tsx, against `moga serve` on the demo project
 // (node scripts/studio-seed.ts). The pictures, and the web's drawn menu: palette-quote-shots.test.tsx.
-import { expect, open, test, type App } from 'nsh/test';
+import { expect, test, type App } from 'nsh/test';
+import { open, THEMES } from './studio';
 
-const storage = { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'zh-CN' }), 'moga.launcher': 'off' };
+const storage = { 'moga.settings': JSON.stringify({ ui: 'zh-CN' }) };
 const chips = 'id:composer >> id:draft-chip';
 const TEASER = 'composition:teaser';
 
@@ -23,15 +24,13 @@ const SIZES = [
 ] as const;
 
 for (const size of SIZES)
-  for (const colorScheme of ['light', 'dark'] as const)
+  for (const colorScheme of THEMES)
     test(`the palette quotes without keys, and its switch is as tall as its field (${size.name}, ${colorScheme})`, async () => {
       const app = await open('../App.tsx', {
         locale: 'zh-CN',
-        platform: 'macos',
         width: size.width,
         height: size.height,
         colorScheme,
-        network: 'live',
         storage,
       });
       await app.waitFor('id:stage', { timeout: 20000 });
@@ -83,9 +82,9 @@ for (const size of SIZES)
 
       // a tap still previews: the palette closes on the composition's tab (teaser-slash, not open yet), and nothing
       // more goes into the message
-      expect(app.shows('id:tab-composition-teaser-slash')).toBe(false);
+      expect(app.shows('id:tab-tsx-compositions/teaser-slash.tsx')).toBe(false);
       await app.press('id:palette-row-composition:teaser-slash');
       await closed(app);
-      await app.waitFor('id:tab-composition-teaser-slash', { timeout: 5000 });
+      await app.waitFor('id:tab-tsx-compositions/teaser-slash.tsx', { timeout: 5000 });
       expect(app.count(chips)).toBe(2);
     }, 120000);
