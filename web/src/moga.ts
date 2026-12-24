@@ -28,6 +28,8 @@ import { configureWebHub, isUatRuntime } from './hub-config.ts';
 import { disableAnalytics } from '../../ops/analytics.ts';
 import { registerServiceWorker } from './sw-register.ts';
 import { setStageBase } from './stage-doc.ts';
+import { useIndexStore } from '../../ops/search-index.ts';
+import { webIndexStore } from './search-db.ts';
 
 // the tab keeps its projects in sync, hearing every write in its file system (ops/live-sync.ts)
 host.on = true;
@@ -61,6 +63,9 @@ local.marks = () =>
   listProjects()
     .filter((p) => !p.missing)
     .map((p) => described(p.dir, p.name));
+
+// search's index, in browser storage and shared by the tabs (search-db.ts): SQLite loads on the first search
+useIndexStore(webIndexStore());
 
 /** Starts MOGA in the tab; `step` hears each part begin, for the loading tile's progress line. */
 export async function start(

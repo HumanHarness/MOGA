@@ -1,9 +1,8 @@
 // Model-checks formal/agent/Agent.tla with TLC, once per config, and compares each result with what the config is
 // expected to give (EXPECT below); formal/tlc.mjs runs it. docs/decisions/sync.md#remote-mcp is the design.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the design: ok once the room applied it, an edit cut off settled in the room's turn, a new machine from the room

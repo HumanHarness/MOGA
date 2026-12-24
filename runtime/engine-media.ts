@@ -12,6 +12,7 @@
 // once from the key frame it started at; it seeks again only when the frame asked for is behind the frames it is
 // decoding, or past a key frame they do not reach.
 import type { Input, Source, VideoSampleSink } from 'mediabunny';
+import { loadMediabunny } from './mediabunny-load.ts';
 
 /** What the engine asks for, as `draw` and `pixels` answer it. */
 export type Wanted = { src: string; reading?: string; preview?: string; frames: number[]; waited: boolean; open?: boolean };
@@ -25,11 +26,9 @@ export type Answered = { answer: any; bytes?: Uint8Array };
 export type ProjectFiles = { blob(src: string): Promise<Blob>; source(src: string): Source };
 
 type Mb = typeof import('mediabunny');
-const MEDIABUNNY = '/node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
 let mb: Promise<Mb> | null = null;
-let from = () => import(/* @vite-ignore */ MEDIABUNNY as string) as Promise<Mb>;
-/** Where Mediabunny comes from: where the stage serves it, unless a bundle that has it says (the web version's kernel
- * worker, web/src/engine-draw.ts). */
+let from: () => Promise<Mb> = loadMediabunny;
+/** Where Mediabunny comes from, when it is not the build's own (a test's stand-in). */
 export function mediabunnyFrom(load: () => Promise<Mb>) {
   from = load;
   mb = null;

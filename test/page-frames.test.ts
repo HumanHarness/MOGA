@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { xxhash128 } from 'hash-wasm';
-import { folderHashOf, pageFolderHash } from '../ops/page-frames.ts';
+import { folderHashOf, pageFolderHash, pageKept } from '../ops/page-frames.ts';
 import { bakedFramePath, putBakedFrame } from '../ops/engine-baked.ts';
 import { pageFrames } from '../runtime/engine-page-frames.ts';
 import type { Answered, Ask } from '../runtime/engine-media.ts';
@@ -85,6 +85,21 @@ test('a folder with a video in it hashes the same in pieces, past 2 GiB too, and
   assert.equal(a, b);
   assert.ok(turns > 50, `${turns} turns while it hashed`);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('which pages are kept is one rule here and in the engine (outside/mod.rs asks the same list)', () => {
+  const asked: [string, boolean][] = [
+    ['sites/card/index.html', true],
+    ['./sites/card/index.html', true],
+    ['sites/out/index.html', true],
+    ['output/index.html', true],
+    ['out/card/index.html', false],
+    ['Out/card/index.html', false],
+    ['./out/card/index.html', false],
+    ['https://example.com/', false],
+    ['HTTP://example.com/', false],
+  ];
+  for (const [src, want] of asked) assert.equal(pageKept(src), want, src);
 });
 
 test('a kept page frame is handed in from its file, a missing one is asked for once, and the folder is told once', async () => {

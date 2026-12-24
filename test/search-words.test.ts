@@ -32,3 +32,27 @@ test('the index follows each change: a changed name is found by its new words on
   assert.deepEqual([...(await matching('t', later, [['modouzi']]))], ['b']);
   assert.deepEqual([...(await partly('t', later, [[['滤杯'], ['opening']]]))], [['a', 0.5]]);
 });
+
+test('a source whose stamp stays is passed over unread; a changed one is found by its new words, a gone one not at all', async () => {
+  let reads = 0;
+  const source = (name: string, stamp: string, text: string) => ({
+    source: name,
+    stamp,
+    docs: () => {
+      reads++;
+      return [{ key: `${name}@1`, fields: [text] }];
+    },
+  });
+  const a = source('a', '1', '水温到九十二度');
+  assert.deepEqual([...(await matching('src', [], [['九十二度']], [a, source('b', '1', '倒进滤杯')]))], ['a@1']);
+  reads = 0;
+  // unchanged: not read again; a one- or two-character word is found as well as a longer one
+  assert.deepEqual([...(await matching('src', [], [['滤杯']], [a, source('b', '1', '倒进滤杯')]))], ['b@1']);
+  assert.deepEqual([...(await matching('src', [], [['度']], [a, source('b', '1', '倒进滤杯')]))], ['a@1']);
+  assert.equal(reads, 0);
+  // without sources, the ones indexed stay; with them, a changed one is read again and a gone one is not found
+  assert.deepEqual([...(await matching('src', [], [['滤杯']]))], ['b@1']);
+  assert.deepEqual([...(await matching('src', [], [['滤杯']], [source('a', '2', '先把水烧开')]))], []);
+  assert.deepEqual([...(await matching('src', [], [['烧开']], [source('a', '2', '先把水烧开')]))], ['a@1']);
+  assert.deepEqual([...(await matching('src', [], [['九十二度']], [source('a', '2', '先把水烧开')]))], []);
+});

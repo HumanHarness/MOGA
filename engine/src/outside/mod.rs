@@ -19,8 +19,10 @@ pub mod handed;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "cef")))]
 mod leftovers;
 
+use crate::memory::{Charge, Class, Ledger};
 use std::cell::{Ref, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long the engine waits for a page's frame.
@@ -91,18 +93,63 @@ pub fn page_state(request: &Request) -> serde_json::Value {
 }
 
 /// Bumped when what a kept page frame holds changes meaning, so older frames are never read as newer ones.
-const FRAME_VERSION: &str = "moga-page-frame-1";
+/// 2: Windows draws WebGL on the GPU, which rounds differently than SwiftShader did (#2527).
+pub(crate) const FRAME_VERSION: &str = "moga-page-frame-2";
+/// The `cef` this engine draws pages with, as engine/Cargo.toml pins it: another Chromium may draw the same page
+/// otherwise. Said by every build, as the engine that names a frame may be one without CEF.
+const RENDERER: &str = "158.1.1";
 
 /// Whether a page's frames may be kept: not a page on the web (an http(s) src), whose content can change without
-/// MOGA knowing.
+/// MOGA knowing, nor one in the project's own out/ (a component's page made for one picture), whose files the folder
+/// hash leaves out. In any letter case, as Windows and macOS find the folder. The web's host says the same
+/// (ops/page-frames.ts `pageKept`).
 pub fn kept(src: &str) -> bool {
-    !(src.starts_with("http://") || src.starts_with("https://"))
+    let src = src.to_ascii_lowercase();
+    !["http:", "https:", "out/"]
+        .iter()
+        .any(|p| src.trim_start_matches("./").starts_with(p))
+}
+
+/// Whether what is at this address never changes: a published version of a package, at a host that never changes one.
+/// It is written in the page's own files, so their hash says what it is. The same rule as `fixedAddress` in
+/// runtime/page-files.ts (fixture/outside/addresses.json holds both to it).
+pub fn fixed_address(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let version = |v: &str| {
+        let v = v.split(['-', '+']).next().unwrap_or("");
+        let parts: Vec<_> = v.split('.').collect();
+        parts.len() == 3
+            && (parts.iter()).all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    // name@version or @scope/name@version, then its file
+    let package = |path: &str| {
+        let path = path.split(['?', '#']).next().unwrap_or("");
+        let path = match path.strip_prefix('@') {
+            Some(scoped) => scoped.split_once('/').map_or("", |(_, name)| name),
+            None => path,
+        };
+        let name = path.split('/').next().unwrap_or("");
+        name.split_once('@')
+            .is_some_and(|(name, v)| !name.is_empty() && version(v))
+    };
+    if let Some(path) = rest.strip_prefix("cdn.jsdelivr.net/npm/") {
+        return package(path);
+    }
+    if let Some(path) = rest.strip_prefix("unpkg.com/") {
+        return package(path);
+    }
+    if let Some(path) = rest.strip_prefix("cdnjs.cloudflare.com/ajax/libs/") {
+        return path.split('/').nth(1).is_some_and(version);
+    }
+    false
 }
 
 /// The name a page's frame is kept under (out/baked/pages/<name>.rgba.z; docs/decisions/gpu-engine.md, "Html frames
 /// kept"): an XXH3-128 over what decides its pixels. `folder` is the hash of every file in the page's own folder
 /// ([`folder_hash`] over them); then its src, CSS size, scale, frame rate, frame, length, its parameters at that
-/// frame, the clock shim, and whether it is an export's frame or a preview's. The same on every host: the desktop's
+/// frame, the browser that draws them, the clock shim, and whether it is an export's frame or a preview's. The same on every host: the desktop's
 /// kept frames (cache.rs) and those an engine with pages handed in keeps through its host (handed.rs) are one store.
 pub fn frame_name(request: &Request, folder: u128, export: bool) -> String {
     name(request, folder, export, false)
@@ -125,6 +172,7 @@ fn name(request: &Request, folder: u128, export: bool, exact: bool) -> String {
         // The page reads local seconds as well as the integer frame.
         h.update(&request.t.to_bits().to_le_bytes());
     }
+    h.update(RENDERER.as_bytes());
     h.update(SHIM.as_bytes());
     h.update(&folder.to_le_bytes());
     h.update(request.src.as_bytes());
@@ -191,14 +239,22 @@ pub struct Pixels(Rc<Picture>);
 struct Picture {
     size: (u32, u32),
     rgba: RefCell<Vec<u8>>,
+    /// it is what is shown or being drawn: held whatever the budget, and frames kept for later give way to it
+    _charge: Charge,
 }
 
 impl Pixels {
-    /// A transparent picture.
+    /// A transparent picture, counted in the process's memory for as long as a clone of it lives.
     pub fn new(width: u32, height: u32) -> Self {
+        Self::counted(&Ledger::shared(), width, height)
+    }
+
+    fn counted(ledger: &Arc<Ledger>, width: u32, height: u32) -> Self {
+        let bytes = u64::from(width) * u64::from(height) * 4;
         Self(Rc::new(Picture {
             size: (width, height),
             rgba: RefCell::new(vec![0; width as usize * height as usize * 4]),
+            _charge: ledger.charge(Class::Now, bytes),
         }))
     }
 
@@ -276,14 +332,16 @@ pub trait OutsideRenderer {
         None
     }
 
-    /// False when a page read something outside the versioned folder.
-    fn versioned(&self, _request: &Request) -> bool {
-        true
-    }
-
     /// The files of the page `src` are others now: one kept open is loaded again before it draws its next frame.
     fn edited(&mut self, src: &str) {
         let _ = src;
+    }
+
+    /// What the page `src`, as it is open now, was seen doing that its clock does not reach (it loads from the network,
+    /// it starts a worker): its frames may be others the next time they are drawn.
+    fn live(&self, src: &str) -> Option<String> {
+        let _ = src;
+        None
     }
 
     /// Whether every frame kept since this was last asked is on disk now, waiting for its writing. False when none are
@@ -314,6 +372,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_picture_counts_as_shown_until_its_last_clone_goes() {
+        let ledger = Arc::new(Ledger::default());
+        let held = |n: u64| assert_eq!(ledger.held(Class::Now), n * 40 * 20 * 4);
+        let first = Pixels::counted(&ledger, 40, 20);
+        let same = first.clone();
+        let other = Pixels::counted(&ledger, 40, 20);
+        held(2);
+        drop(first);
+        held(2);
+        drop(same);
+        held(1);
+        drop(other);
+        held(0);
+    }
+
+    #[test]
+    fn page_frames_are_named_by_the_browser_the_engine_is_built_with() {
+        let pinned = format!("cef = {{ version = \"={RENDERER}\"");
+        assert!(
+            include_str!("../../Cargo.toml").contains(&pinned),
+            "engine/Cargo.toml pins another cef: change RENDERER with it, or old pictures are shown for the new one's"
+        );
+    }
+
+    #[test]
+    fn an_address_that_never_changes_is_told_from_one_that_may() {
+        let cases: std::collections::BTreeMap<String, bool> =
+            serde_json::from_str(include_str!("../../fixture/outside/addresses.json")).unwrap();
+        for (url, fixed) in cases {
+            assert_eq!(fixed_address(&url), fixed, "{url}");
+        }
+    }
+
+    #[test]
     fn a_browsers_picture_is_taken_from_where_the_page_lies_in_it() {
         // 3 × 3, a row padded by 4 bytes: each pixel says its place in blue and green
         let mut bgra = vec![];
@@ -336,6 +428,24 @@ mod tests {
         pixels.take_bgra(&bgra[..16], 16, [0, 0]);
         let rgba = [[200, 0, 0, 255], [200, 0, 1, 255], [0; 4], [0; 4]];
         assert_eq!(*pixels.rgba(), *rgba.as_flattened());
+    }
+
+    #[test]
+    fn a_page_on_the_web_or_in_out_is_not_kept() {
+        // the same pages as test/page-frames.test.ts asks the web's host about
+        for (src, want) in [
+            ("sites/card/index.html", true),
+            ("./sites/card/index.html", true),
+            ("sites/out/index.html", true),
+            ("output/index.html", true),
+            ("out/card/index.html", false),
+            ("Out/card/index.html", false),
+            ("./out/card/index.html", false),
+            ("https://example.com/", false),
+            ("HTTP://example.com/", false),
+        ] {
+            assert_eq!(kept(src), want, "{src}");
+        }
     }
 
     #[test]

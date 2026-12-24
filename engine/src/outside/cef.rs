@@ -171,15 +171,19 @@ wrap_app! {
                 line.append_switch(Some(&s.into()));
             }
             // Linux and Windows paint in software (on_paint), the same pixels each run; Linux with no display either,
-            // on Chromium's headless platform. WebGL (three.js) then runs on SwiftShader, which Chromium no longer falls
-            // back to by itself: without enable-unsafe-swiftshader a page has no WebGL context and draws blank (#1547).
-            // "Unsafe" is about untrusted sites reaching a software GPU; these are the project's own pages.
+            // on Chromium's headless platform. Where there is no GPU, WebGL (three.js) runs on SwiftShader, which
+            // Chromium no longer falls back to by itself: without enable-unsafe-swiftshader a page has no WebGL context
+            // and draws blank (#1547). "Unsafe" is about untrusted sites reaching a software GPU; these are the
+            // project's own pages.
             #[cfg(not(target_os = "macos"))]
-            for s in ["disable-gpu", "disable-gpu-compositing", "enable-unsafe-swiftshader"] {
+            for s in ["disable-gpu-compositing", "enable-unsafe-swiftshader"] {
                 line.append_switch(Some(&s.into()));
             }
+            // Windows leaves the GPU to WebGL: a heavy three.js page took 408 ms a frame on SwiftShader and 32 ms on
+            // BEAR-PC's RTX 3090 (#2527). The page around it is still painted in software, pixel for pixel as before.
             #[cfg(target_os = "linux")]
             {
+                line.append_switch(Some(&"disable-gpu".into()));
                 line.append_switch(Some(&"no-zygote".into()));
                 line.append_switch_with_value(Some(&"ozone-platform".into()), Some(&"headless".into()));
             }
@@ -267,6 +271,10 @@ struct PageState {
     done: bool,
     /// the last `moga:` message the page logged (why a frame failed)
     said: Option<String>,
+    /// what it was seen doing that its clock does not reach ([`OutsideRenderer::live`])
+    live: Option<String>,
+    /// the URL of the folder of a page of the project: what its frames are named by
+    folder: Option<String>,
     /// whether the page has `window.seek` (it says so once it is ready): it goes back in time without a reload
     seeks: bool,
     /// the marker of the picture last copied into the engine's texture
@@ -732,14 +740,21 @@ wrap_load_handler! {
 }
 
 wrap_resource_request_handler! {
-    struct Fetches { folder: String, outside: std::sync::Arc<std::sync::atomic::AtomicBool>, }
+    struct Fetches { _x: (), }
     impl ResourceRequestHandler {
         // every load goes ahead: the trait's default answer is RV_CANCEL (0), which would cancel the page itself
-        fn on_before_resource_load(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut cef::Request>, _callback: Option<&mut Callback>) -> ReturnValue {
-            if let Some(request)=_request {
-                let url=CefString::from(&request.url()).to_string();
-                if !url.starts_with(&self.folder) && !url.starts_with("data:") && !url.starts_with("blob:") {
-                    self.outside.store(true,std::sync::atomic::Ordering::Release);
+        fn on_before_resource_load(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut cef::Request>, _callback: Option<&mut Callback>) -> ReturnValue {
+            if let (Some(b), Some(request)) = (browser, request) {
+                let url = CefString::from(&request.url()).to_string();
+                let web = ["http://", "https://", "ws://", "wss://"].iter().any(|s| url.starts_with(s));
+                if web && !super::fixed_address(&url) {
+                    let url: String = url.chars().take(200).collect();
+                    // on CEF's IO thread, as below
+                    let mut task = SeenLive::new(b.identifier(), format!("loads {url}"));
+                    post_task(ThreadId::UI, Some(&mut task));
+                } else if url.starts_with("file://") {
+                    let mut task = SeenFile::new(b.identifier(), url);
+                    post_task(ThreadId::UI, Some(&mut task));
                 }
             }
             ReturnValue::CONTINUE
@@ -784,6 +799,42 @@ wrap_task! {
     }
 }
 
+wrap_task! {
+    struct SeenLive { id: i32, what: String, }
+    impl Task {
+        fn execute(&self) {
+            seen_live(self.id, &self.what);
+        }
+    }
+}
+
+wrap_task! {
+    struct SeenFile { id: i32, url: String, }
+    impl Task {
+        // A page's frames are named by the files of its own folder: one read from elsewhere could change and nobody
+        // would know.
+        fn execute(&self) {
+            let outside = PAGES.with_borrow(|p| {
+                let folder = p.get(&self.id)?.folder.as_ref()?;
+                let inside = self.url.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with('/'));
+                (!inside).then(|| self.url.rsplit('/').next().unwrap_or_default().chars().take(200).collect::<String>())
+            });
+            if let Some(file) = outside {
+                seen_live(self.id, &format!("reads {file} from outside its folder"));
+            }
+        }
+    }
+}
+
+/// The first thing seen stays: it is what the person is told.
+fn seen_live(id: i32, what: &str) {
+    PAGES.with_borrow_mut(|p| {
+        if let Some(s) = p.get_mut(&id) {
+            s.live.get_or_insert_with(|| what.to_owned());
+        }
+    });
+}
+
 wrap_request_handler! {
     struct Requests { fetches: ResourceRequestHandler, }
     impl RequestHandler {
@@ -801,6 +852,10 @@ wrap_display_handler! {
             let m = m.to_string();
             if m == "moga:seeks" {
                 PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.seeks = true; });
+                return 1;
+            }
+            if let Some(what) = m.strip_prefix("moga:live ") {
+                seen_live(b.identifier(), what);
                 return 1;
             }
             if let Some(m) = m.strip_prefix("moga: ") {
@@ -855,7 +910,6 @@ struct Page {
     at: i64,
     /// how many asks it was sent, each with a number of its own on its picture
     asks: u16,
-    outside: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// the picture a preview's page is drawing, and those after it. A page placed several times (a card with other
     /// words) has one browser, which draws one placement after another, each whole.
     turn: Option<Turn>,
@@ -1108,15 +1162,11 @@ impl Cef {
             background_color: 0,
             ..Default::default()
         };
-        let outside = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let folder = url
-            .rsplit_once('/')
-            .map_or(String::new(), |(base, _)| format!("{base}/"));
         let mut client = PageClient::new(
             Paints::new(()),
             Loads::new(()),
             Says::new(()),
-            Requests::new(Fetches::new(folder, outside.clone())),
+            Requests::new(Fetches::new(())),
         );
         // the page's size must be known before CEF first asks for it: held under a placeholder id until the
         // browser has one
@@ -1126,6 +1176,9 @@ impl Cef {
                 PageState {
                     css,
                     scale,
+                    folder: url
+                        .strip_prefix("file://")
+                        .and_then(|_| Some(url.rsplit_once('/')?.0.to_owned())),
                     ..Default::default()
                 },
             )
@@ -1155,7 +1208,6 @@ impl Cef {
                 id,
                 at: -1,
                 asks: 0,
-                outside,
                 turn: None,
                 turns: VecDeque::new(),
                 shown: HashMap::new(),
@@ -1568,12 +1620,6 @@ impl OutsideRenderer for Cef {
         }
     }
 
-    fn versioned(&self, request: &Request) -> bool {
-        self.pages
-            .get(&(request.src.to_owned(), request.css, request.scale.to_bits()))
-            .is_some_and(|page| !page.outside.load(std::sync::atomic::Ordering::Acquire))
-    }
-
     fn overwritten(&mut self, target: &Target) {
         for page in self.pages.values_mut() {
             if let Some(shown) = page.shown.get_mut(target) {
@@ -1620,6 +1666,14 @@ impl OutsideRenderer for Cef {
         for key in idle {
             self.close(&key);
         }
+    }
+
+    fn live(&self, src: &str) -> Option<String> {
+        PAGES.with_borrow(|p| {
+            (self.pages.iter())
+                .filter(|((of, ..), _)| of == src)
+                .find_map(|(_, page)| p.get(&page.id)?.live.clone())
+        })
     }
 
     fn edited(&mut self, src: &str) {

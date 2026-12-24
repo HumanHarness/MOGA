@@ -43,7 +43,7 @@ export type PageJob = {
 };
 /** What a page says: a picture, why there is none, that it must be opened again to go back, or a file it needs. */
 export type PageSays =
-  | { id: number; frame: number; width: number; height: number; bitmap: ImageBitmap }
+  | { id: number; frame: number; width: number; height: number; bitmap: ImageBitmap; live?: string | null }
   | { id: number; error: string }
   | { id: number; again: true }
   | { ask: string };
@@ -88,7 +88,7 @@ const BODY = '__mogaBody';
 export const bodyScript = `<script>${BODY}();document.currentScript.remove()</script>`;
 export const headScript = (shim: string, base: string) => `<base href="${inAttribute(base)}"><script>${inScript(shim)}</script>`;
 
-type Shim = { goto(n: number, fps: number, state: unknown): void; shown(): number; frame(): number };
+type Shim = { goto(n: number, fps: number, state: unknown): void; shown(): number; frame(): number; live(): string | null };
 type Kit = { PROJECT: string; MARKER: number; FAILED: number; LATE: number; CELLS: number; PAINTS: number; BODY: string };
 
 function realm(k: Kit) {
@@ -580,7 +580,7 @@ function realm(k: Kit) {
         throw new Error(problems.join('; '));
       }
       if (gone()) return bitmap.close();
-      port.postMessage({ id: m.id, frame: m.frame, width: bitmap.width, height: bitmap.height, bitmap }, [bitmap]);
+      port.postMessage({ id: m.id, frame: m.frame, width: bitmap.width, height: bitmap.height, bitmap, live: clock.live() }, [bitmap]);
     } catch (e) {
       if (!gone()) port.postMessage({ id: m.id, error: e instanceof Error ? e.message : String(e) });
     }

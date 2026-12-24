@@ -13,7 +13,7 @@ import path from 'node:path';
 import { preview } from 'vite';
 import { chromium } from 'playwright';
 
-const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const repo = path.resolve(import.meta.dirname, '../..');
 const server = await preview({
   configFile: path.join(repo, 'web/vite.config.ts'),
   root: repo,
