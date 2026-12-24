@@ -28,7 +28,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:palette-input', 'cut');
     await app.waitFor('id:palette-row-composition:cut', { timeout: 5000 });
     await app.press('id:palette-row-composition:cut');
-    await app.waitFor('id:tab-composition-cut', { timeout: 5000 });
+    await app.waitFor('id:tab-tsx-compositions/cut.tsx', { timeout: 5000 });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-track-number-v1', { timeout: 10000 });
@@ -37,14 +37,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     for (const k of ['off', 'solo', 'locked', 'muted', 'sync']) expect(app.shows(`id:timeline-${k}-v2`)).toBe(true);
 
     const label = (id: string) => app.accessibility(`id:${id}`)?.label;
-    // track 1 named in place
+    // track 1 named in place: a TSX track is called by its id (docs/decisions/tsx-format.md, tracks)
     await app.press('id:timeline-name-v1');
     await app.press('id:timeline-name-v1');
     await app.waitFor('id:timeline-rename-v1', { timeout: 3000 });
     await app.clear('id:timeline-rename-v1');
-    await app.type('id:timeline-rename-v1', '主片');
+    await app.type('id:timeline-rename-v1', 'lead');
     await app.submit('id:timeline-rename-v1');
-    await app.waitUntil(() => app.texts().includes('主片'), { timeout: 5000 });
+    await app.waitUntil(() => app.texts().includes('lead'), { timeout: 5000 });
 
     // track 2 turned off, track 3 kept out of ripples: written at once
     expect(label('timeline-off-v2')).toBe('隐藏');
@@ -62,5 +62,5 @@ for (const colorScheme of ['light', 'dark'] as const)
     }
     expect(label('timeline-off-v2')).toBe('隐藏');
     expect(label('timeline-sync-v3')).toBe('不同步：波纹和插入不推动这条轨道');
-    expect(app.texts().includes('主片')).toBe(false);
+    expect(app.texts().includes('lead')).toBe(false);
   }, 120000);
