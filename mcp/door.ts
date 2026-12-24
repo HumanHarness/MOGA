@@ -8,6 +8,7 @@ import net from 'node:net';
 import path from 'node:path';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
+import { turnRuns } from '../agent/working.ts';
 import { logError } from '../core/log.ts';
 import { speaks } from '../core/serve-info.ts';
 import type { Context } from '../ops/context.ts';
@@ -29,7 +30,7 @@ type Session = {
   asked: Map<string | number, Message | null>;
   /** takes over the connection, and answers what hears it */
   attach(socket: net.Socket): (m: Message, own?: unknown) => void;
-  /** ends the connection once nothing begun is unanswered */
+  /** ends the connection once nothing begun is unanswered, unless its turn still runs */
   leave(): void;
   /** the project it is on, by its folder */
   project(): string | null;
@@ -42,8 +43,9 @@ export type Door = {
   sessions(): number;
   /** requests begun and not answered */
   calls(): number;
-  /** begins nothing more: what is begun is answered, and each agent goes to the next serve */
-  drain(): void;
+  /** begins nothing more: what is begun is answered, and each agent goes to the next serve. A turn of MOGA's own that
+   * runs here goes on to its end, since the next serve only comes after it. `jobs`: how many it still finishes */
+  drain(jobs: () => number): void;
   close(): void;
 };
 
@@ -51,7 +53,8 @@ export type Door = {
 export async function openDoor(contextOf: (dir: string) => Context, pace = { back: BACK_MS }): Promise<Door> {
   const sessions = new Map<string, Session>();
   const sockets = new Set<net.Socket>();
-  let draining = false;
+  let draining: (() => number) | null = null;
+  const leaves = (hello: Hello) => !!draining && !(hello.by && turnRuns(hello.by.chat));
 
   const begin = (hello: Hello): Session => {
     let socket: net.Socket | null = null;
@@ -68,11 +71,11 @@ export async function openDoor(contextOf: (dir: string) => Context, pace = { bac
           asked.set(m.id, m);
         }
         if (socket) say(socket, m);
-        if (draining) leave();
+        leave();
       },
     };
     const tell = (m: FromServe) => socket && say(socket, { moga: m });
-    const leave = () => void ([...asked.values()].includes(null) || socket?.end());
+    const leave = () => void (!leaves(hello) || [...asked.values()].includes(null) || socket?.end());
     const dir = hello.project ? path.resolve(hello.cwd, hello.project) : (findProject(hello.cwd) ?? listProjects().find((p) => !p.missing)?.dir);
     const { server, current } = createMcpServer(dir ? contextOf(dir) : null, {
       ...(hello.by ? { by: hello.by } : {}),
@@ -116,7 +119,7 @@ export async function openDoor(contextOf: (dir: string) => Context, pace = { bac
               if (answer) say(next, answer);
               return;
             }
-            if (draining) return tell({ not: m.id });
+            if (leaves(hello)) return tell({ not: m.id });
             asked.set(m.id, null);
           }
           if (m.method === 'notifications/cancelled') asked.delete((m.params as { requestId?: string | number }).requestId!);
@@ -137,7 +140,7 @@ export async function openDoor(contextOf: (dir: string) => Context, pace = { bac
       };
       const hello = (own as { hello?: Hello } | undefined)?.hello;
       if (!hello) return void socket.destroy();
-      if (draining) return refuse({ later: true });
+      if (leaves(hello)) return refuse({ later: draining!() });
       if (!speaks(hello.protocols)) return refuse({ refused: `this MOGA is ${hello.version} and the one running is another that does not speak its protocol` });
       try {
         const known = sessions.get(hello.session);
@@ -166,8 +169,8 @@ export async function openDoor(contextOf: (dir: string) => Context, pace = { bac
     channel,
     sessions: () => sessions.size,
     calls: () => [...sessions.values()].reduce((n, s) => n + [...s.asked.values()].filter((a) => a === null).length, 0),
-    drain() {
-      draining = true;
+    drain(jobs) {
+      draining = jobs;
       for (const s of sessions.values()) s.leave();
     },
     close() {

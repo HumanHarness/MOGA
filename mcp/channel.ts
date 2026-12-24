@@ -34,8 +34,8 @@ export type FromServe =
   | { welcome: { known: boolean; project: string | null } }
   /** no session: why, for the agent to read */
   | { refused: string }
-  /** the serve is handing over: come back to the next one */
-  | { later: true }
+  /** the serve is handing over: come back to the next one. How many jobs it finishes first */
+  | { later: number }
   /** this request was not begun, as the serve is handing over: it is for the next one */
   | { not: string | number }
   /** the session works on another project now */

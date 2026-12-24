@@ -664,7 +664,8 @@ taken).
 
 **On real processes**: `test/forward-monkey.test.ts` (in the fast list; `SEED=7 STEPS=100` replays). Two `moga mcp` on one
 project send edits, notes and reads, up to four at once, while the serve is killed at a random moment or at a random one of its
-own writes, starting included, or hands over to a newer MOGA. Each call is answered once; each edit and note is there
+own writes, starting included, or hands over to a newer MOGA, at times while a conversation of MOGA's own is
+answering, whose agent's calls all have to be taken. Each call is answered once; each edit and note is there
 once, and each edit is one version; the files are the last version's. It found that a note, which the history does not
 keep, was made twice, and that a call whose project was converted first was taken for made. No editor writes beside
 them in it: that is `PutBack` and the watch's tests.
@@ -757,7 +758,10 @@ In a room, a change sent before it is named reaches the other copies as made out
   refused it, is only read, or was given up after ten minutes offline ([sync.md](./sync.md#reconnect)); it is found
   again at the next start.
 - **Handing over** (`POST /api/serve/handover`, from a newer version only): the old serve takes no new job, ends after
-  the calls and jobs it has, and the new one starts. The app says that it waits for an older MOGA.
+  the calls and jobs it has, and the new one starts. The app says that it waits for an older MOGA. A turn of MOGA's own
+  that is running is such a job, so its agent's calls, and the renders they start, are taken until the turn ends: sent
+  to the next serve, they would wait for one that waits for them. An agent from outside goes to the next serve; when
+  that takes more than a minute, it is told how many jobs the old one still finishes.
 
 **Steps 4 and 5 as built** (2026-12-24, #2575): agents work in the one serve.
 

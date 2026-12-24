@@ -660,7 +660,7 @@ export class Chats {
     this.held.start(c);
     const abort = new AbortController();
     this.running.set(c.id, abort);
-    const here = startWorking(this.project.dir, () => this.stop(c.id));
+    const here = startWorking(this.project.dir, () => this.stop(c.id), c.id);
     const live = {
       saved: undefined as Promise<boolean> | undefined,
       reply: reply.id,

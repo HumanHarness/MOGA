@@ -39,6 +39,8 @@ export function forward(flags: Record<string, string | true>): void {
   let serve: net.Socket | null = null;
   /** the serve it is on: its pid and start */
   let which = '';
+  /** the serve it came to last is leaving, after this many jobs */
+  let leaving: number | null = null;
   let coming: Promise<void> | null = null;
 
   const answer = (m: Message) => say(process.stdout, m);
@@ -71,8 +73,10 @@ export function forward(flags: Record<string, string | true>): void {
           } else if ('refused' in said) {
             fail(new Error(said.refused));
             socket.destroy();
-          } else if ('later' in said) socket.destroy();
-          else if ('not' in said) {
+          } else if ('later' in said) {
+            leaving = said.later;
+            socket.destroy();
+          } else if ('not' in said) {
             const a = waiting.get(said.not);
             if (a?.sent === which) a.sent = undefined;
           } else if ('project' in said) {
@@ -96,6 +100,7 @@ export function forward(flags: Record<string, string | true>): void {
     const end = Date.now() + BACK_MS;
     for (;;) {
       const info = await wantServe(null, flags.desktop ? ['--desktop'] : []);
+      leaving = null;
       const at = await connect(info.channel);
       if (at && !at.socket.destroyed) {
         serve = at.socket;
@@ -107,7 +112,10 @@ export function forward(flags: Record<string, string | true>): void {
         for (const [id, a] of waiting) send(id, a);
         return;
       }
-      if (Date.now() > end) throw new Error('MOGA does not let this agent in');
+      if (Date.now() > end) {
+        const first = leaving ? `, once the older one has finished ${leaving === 1 ? 'the job' : `the ${leaving} jobs`} it has` : '';
+        throw new Error(leaving === null ? 'MOGA does not let this agent in' : `a newer MOGA takes over${first}: try again then`);
+      }
       await pause(100);
     }
   };
