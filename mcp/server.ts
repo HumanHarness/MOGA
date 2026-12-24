@@ -99,7 +99,8 @@ type Options = {
 export function createMcpServer(start: Context | null, options: Options = {}) {
   const { by, lintAtEnd, allTools, fixedProject, contextOf = (dir) => createContext(dir, { opened: true }), moved } = options;
   const all = !!by || !!allTools;
-  const mine = (c: Context): Context => ({ ...c, ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) });
+  // a project an outside agent opens is converted to TSX; a chat's agent leaves that to whoever has the project open
+  const mine = (c: Context): Context => ({ ...c, ...(by ? { by, opened: false } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) });
   const first = start && mine(start);
   let current = first;
   // this connection: its commits form one batch to review, named after the program that connected
