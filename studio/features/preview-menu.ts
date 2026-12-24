@@ -15,18 +15,7 @@ import { copy } from './copy';
 import { deletable, deletePicked } from './delete-elements';
 import { openLayerExport } from './export';
 import { hasCamera, lookAtPicked } from './camera-tool';
-import {
-  isFocused,
-  pickedHidden,
-  pickedTracks,
-  pickLayer,
-  picksOf,
-  commentOnPreviewed,
-  quotePreviewed,
-  sayAboutIt,
-  toggleFocus,
-  toggleHide,
-} from './feedback';
+import { isFocused, pickedHidden, pickedTracks, pickLayer, picksOf, commentOnPreviewed, quotePreviewed, sayAboutIt, toggleFocus, toggleHide } from './feedback';
 import { quoteSelection } from './said-moment';
 import { hovered, underPointer } from './element-hover';
 import { elementIcon } from './labels';
