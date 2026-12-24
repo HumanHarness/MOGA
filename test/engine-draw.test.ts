@@ -233,6 +233,36 @@ test('the engine draws a TSX composition’s frame', { skip: !fs.existsSync(real
 });
 
 test(
+  'text is drawn by an engine and a project that are both outside MOGA’s folder, as in the desktop app',
+  { skip: !fs.existsSync(real) && 'moga-gpu is not built' },
+  async () => {
+    const { dir, ctx } = project();
+    const text = film.replace(/    <Group[\s\S]*<\/Group>\n/, '    <Text id="line" x={160} y={90} size={60} color="#ffffff" text="MOGA 字幕" />\n');
+    fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), text);
+    const bin = path.join(tmpProject(), path.basename(real));
+    fs.copyFileSync(real, bin);
+    const cwd = process.cwd();
+    process.chdir(dir);
+    try {
+      await withGpu(bin, async () => {
+        const [s] = (await registry.run('still', { composition: 'film', t: [2] }, ctx)) as { file: string; noGlyph?: string }[];
+        const made = (await registry.run('render', { composition: 'film', to: 0.1 }, ctx)) as { out: string };
+        assert.equal(s!.noGlyph, undefined);
+        for (const file of [s!.file, made.out]) {
+          const px = spawnSync(ffmpeg(), ['-v', 'error', '-i', path.resolve(dir, file), '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']).stdout;
+          assert.ok(
+            px.some((v) => v > 200),
+            `no text in ${file}`,
+          );
+        }
+      });
+    } finally {
+      process.chdir(cwd);
+    }
+  },
+);
+
+test(
   'look against draws a TSX composition as it was, with the components it had then, beside it now',
   { skip: !fs.existsSync(real) && 'moga-gpu is not built' },
   async () => {

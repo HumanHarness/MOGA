@@ -105,6 +105,7 @@
     "studio:release": "node scripts/studio-release.ts",
     "studio:web": "node scripts/studio-web.ts",
     "npm:package": "node scripts/npm-package.ts",
+    "studio:ui": "node scripts/studio-ui.ts",
     "studio:shots": "cd studio && nsh test --target web test/shots.test.tsx",
     "web": "vite --config web/vite.config.ts",
     "web:studio": "cd studio && nsh package --target web -o ../web/.studio",

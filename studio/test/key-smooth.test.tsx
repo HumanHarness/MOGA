@@ -2,10 +2,10 @@
 // all of them, smoothed into 3; the fit shows dashed over the curve with how far it strays before it is applied, and once
 // applied the value has 3 keyframes. Pictures land in out/studio-nsh/key-smooth-*.png.
 // Against a running `moga serve` (moga.server below names its address): nsh test --target web test/key-smooth.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 const cases = [
@@ -20,12 +20,8 @@ for (const { name, shortcut, schemes } of cases)
         width: 1600,
         height: 1000,
         colorScheme,
-        network: 'live',
         storage: {
-          'moga.ask-analytics': 'off',
           'moga.settings': ZH,
-          'moga.launcher': 'off',
-          'moga.server': SERVER,
           'moga.tabs': JSON.stringify({ width: 320 }),
           'moga.params': JSON.stringify({
             mode: 'attrs',

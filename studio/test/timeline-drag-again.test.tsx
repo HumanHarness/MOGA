@@ -3,7 +3,8 @@
 // one. Pressed on the clip, on its lower half (with the halves on, what a mouse presses) and on its tail's grip (a
 // trim). Touch runs headless only. Against a running `moga serve` on its default port with the seeded demo's track
 // composition (node scripts/studio-seed.ts --tracks): nsh test test/timeline-drag-again.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 import { openTimeline } from './open-timeline';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -20,9 +21,7 @@ for (const [what, target, side] of [
       width: 1600,
       height: 1000,
       colorScheme: 'light',
-      network: 'live',
-      platform: 'macos',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
     await openTimeline(app, 'cut');
     // the magnet off, so the clip lands where the hand lets it go

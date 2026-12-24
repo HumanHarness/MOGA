@@ -2,9 +2,9 @@
 // they share, not only the transform: a size, a colour, each 混合 where the lines differ, and a number typed sets each
 // line to it in one set_tsx_attrs. Pictures land in out/studio-nsh/layers-mixed-*.png. Against `moga serve --project
 // <node scripts/studio-seed.ts --tracks --subtitles>` on its default port: nsh test --target web test/layers-mixed.test.tsx
-import { expect, open, test, type App } from 'nsh/test';
+import { expect, test, type App } from 'nsh/test';
+import { open, THEMES } from './studio';
 
-const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
@@ -14,19 +14,15 @@ async function shot(app: App, name: string) {
   await app.screenshot(out(name));
 }
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`several captions picked: every value they share, mixed where they differ (${colorScheme})`, async () => {
     const app = await open('./layers-mixed-entry.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
       storage: {
-        'moga.server': SERVER,
-        'moga.ask-analytics': 'off',
         'moga.settings': ZH,
-        'moga.launcher': 'off',
         'moga.tabs': JSON.stringify({ width: 320 }),
       },
     });
