@@ -470,7 +470,8 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   row is passed, since it is not changed), one write when let go; `studio/test/timeline-move-row.test.tsx` drags the
   intro's kicker two rows up. A layer moved into a layer group's row joins it.
 - **Then (TB33).** New elements (`ops/registry/timeline-add.ts`): `add_elements { items: [{ kind }], start, end?, text?,
-  track? | row? }` adds a text (centred), a shape (a rectangle a quarter of the frame), an adjustment element or an empty
+  track? | row? }` adds a text (centred; in a TSX track composition, after another text on its track, in that text's look:
+  #2438), a shape (a rectangle a quarter of the frame), an adjustment element or an empty
   composition (made at this one's size and frame rate, as long as the element, `<composition>-part`, and nested), 3 s
   from the playhead unless `end`; on `track` (default the top one), up to the nearest free track when it lands on a clip,
   a new one on top when none is (`liftFree`, shared with `paste_elements free`); in a layer composition just above `row`

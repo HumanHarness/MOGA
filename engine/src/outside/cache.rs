@@ -499,6 +499,10 @@ fn write_frames(dir: &Path, budget: u64, take: mpsc::Receiver<Write>) {
             continue;
         }
         let data = crate::baked::encode(&file, &px, width as usize);
+        if !crate::disk_room::leaves_room(dir, data.len() as u64) {
+            saved = false;
+            continue;
+        }
         let part = dir.join(format!("{file}.{}.part", std::process::id()));
         if std::fs::write(&part, &data).is_err() || std::fs::rename(&part, &path).is_err() {
             let _ = std::fs::remove_file(&part);

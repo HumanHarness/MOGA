@@ -130,6 +130,8 @@ const fixed: Record<string, string[]> = {
   Camera: ['shutter', 'orient'],
   Audio: ['offset', 'fadeIn', 'fadeOut'],
   Shader: ['resolution'],
+  // a Noise's speed and rate are one value: its pattern at t is the value times t, so a key would jump
+  Noise: ['type', 'color', 'seed', 'resolution', 'speed', 'rate'],
   // a clip's and a group's speed are keyed (their source time is its integral: docs/decisions/media.md#speed)
   Video: ['offset', 'fadeIn', 'fadeOut'],
   Html: ['offset'],

@@ -26,7 +26,7 @@ import { valueOf } from './tsx-values.ts';
 
 /** The engine's built-in elements (engine/format/src/format.rs `tag_kind`): any other tag is a placed component. */
 const BUILT_IN = new Set(
-  'Composition Rect Ellipse Polygon Star Path Morph Camera Null Audio Repeat Units Outline Trim Image Shader Step Video Html Union Intersect Subtract Xor Text Group Layer Row Column Grade Blur Glow Displace Emitter Solver Instances Shadow Draw Output Note Section Marker'.split(
+  'Composition Rect Ellipse Polygon Star Path Morph Camera Null Audio Repeat Units Outline Trim Image Shader Noise Step Video Html Union Intersect Subtract Xor Text Group Layer Row Column Grade Blur Glow Displace Emitter Solver Instances Shadow Draw Output Note Section Marker'.split(
     ' ',
   ),
 );

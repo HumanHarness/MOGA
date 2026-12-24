@@ -40,6 +40,11 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The format a frame and its layers are drawn and blended in before the present pass writes it out in [`FORMAT`]:
 /// 16-bit float, so blending loses nothing and linear light has room.
 pub const WORK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// What a `<Shader>` draws into before it is laid down as a picture: 8 bits, sRGB-encoded, as a WebGL canvas holds it.
+const SHADER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// What a field read as a map (`<Noise>`, `ShaderJob::fine`) draws into: half floats, so a smooth field read as a
+/// displacement map (or graded hard) does not step by 1/255 of its reach, combing what it moves.
+const FINE_SHADER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// A premultiplied sRGB-encoded colour (extended: a wide-gamut CSS colour has components outside [0, 1]) in the
 /// linear working space (docs/decisions/colour.md#blending).
@@ -1042,6 +1047,11 @@ impl Renderer {
     /// nothing was drawn for it; or the device refused it ([`REFUSED`]) or was lost ([`LOST`]).
     pub fn refused_frame(&self) -> Option<&str> {
         self.refused_frame.as_deref()
+    }
+
+    /// What is said of the last frame drawn is not of one that may not be drawn at all.
+    pub(crate) fn forget_refusal(&mut self) {
+        self.refused_frame = None;
     }
 
     /// Draws a frame into `view` (a texture of the frame's size: a [`Renderer::target`], or a window's) in
@@ -2508,8 +2518,17 @@ impl Renderer {
             load.passes += 1;
             load.reads += reads;
             let id = shader_id(job);
+            let format = if job.fine {
+                FINE_SHADER_FORMAT
+            } else {
+                SHADER_FORMAT
+            };
             let fresh = match self.textures.get(&id) {
-                Some(t) => t.texture.width() != job.size[0] || t.texture.height() != job.size[1],
+                Some(t) => {
+                    t.texture.width() != job.size[0]
+                        || t.texture.height() != job.size[1]
+                        || t.texture.format() != format
+                }
                 None => true,
             };
             if fresh {
@@ -2524,7 +2543,7 @@ impl Renderer {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     // what the shader writes (premultiplied, as a WebGL canvas holds it), sRGB-encoded: a picture
-                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    format,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
@@ -2558,7 +2577,7 @@ impl Renderer {
                     },
                 );
             }
-            let key = self.shader_pipe(&job.shader, wgpu::TextureFormat::Rgba8Unorm);
+            let key = self.shader_pipe(&job.shader, format);
             let t = self.textures.get_mut(&id).unwrap();
             t.used = frame;
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
