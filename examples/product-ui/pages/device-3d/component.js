@@ -4346,10 +4346,9 @@ function ja(t2, e, n) {
     const l = s.morphTargetInfluences, c = a.morphAttributes.position || a.morphAttributes.normal || a.morphAttributes.color, h2 = void 0 !== c ? c.length : 0;
     let u2 = i.get(a);
     if (void 0 === u2 || u2.count !== h2) {
-      let T2 = function() {
-        S2.dispose(), i.delete(a), a.removeEventListener("dispose", T2);
+      let T = function() {
+        S2.dispose(), i.delete(a), a.removeEventListener("dispose", T);
       };
-      var T = T2;
       void 0 !== u2 && u2.texture.dispose();
       const d2 = void 0 !== a.morphAttributes.position, p2 = void 0 !== a.morphAttributes.normal, m = void 0 !== a.morphAttributes.color, f = a.morphAttributes.position || [], g = a.morphAttributes.normal || [], v = a.morphAttributes.color || [];
       let _ = 0;
@@ -4366,7 +4365,7 @@ function ja(t2, e, n) {
           true === d2 && (r.fromBufferAttribute(E2, I2), M2[C2 + P2 + 0] = r.x, M2[C2 + P2 + 1] = r.y, M2[C2 + P2 + 2] = r.z, M2[C2 + P2 + 3] = 0), true === p2 && (r.fromBufferAttribute(A2, I2), M2[C2 + P2 + 4] = r.x, M2[C2 + P2 + 5] = r.y, M2[C2 + P2 + 6] = r.z, M2[C2 + P2 + 7] = 0), true === m && (r.fromBufferAttribute(R2, I2), M2[C2 + P2 + 8] = r.x, M2[C2 + P2 + 9] = r.y, M2[C2 + P2 + 10] = r.z, M2[C2 + P2 + 11] = 4 === R2.itemSize ? r.w : 1);
         }
       }
-      u2 = { count: h2, texture: S2, size: new Jn(x, y2) }, i.set(a, u2), a.addEventListener("dispose", T2);
+      u2 = { count: h2, texture: S2, size: new Jn(x, y2) }, i.set(a, u2), a.addEventListener("dispose", T);
     }
     if (true === s.isInstancedMesh && null !== s.morphTexture) o.getUniforms().setValue(t2, "morphTexture", s.morphTexture, n);
     else {

@@ -225,7 +225,7 @@ var settled = (w) => w.then(
 );
 
 // runtime/component-host.ts
-var { moga, __moga: given } = window;
+var moga = window.moga;
 var host = JSON.parse(document.getElementById("moga-host").textContent);
 document.documentElement.dataset.m3eMode = host.theme;
 function typed(type, v) {
@@ -244,20 +244,7 @@ var motion = motionCtx(host.tokens, host.theme);
 var colors = {};
 for (const [k, tok] of Object.entries(host.tokens)) if (tok.type === "color") colors[k] = String(host.theme === "dark" && tok.dark ? tok.dark : tok.value);
 var src = (p) => /^[a-z]+:/i.test(p) ? p : new URL(p.replace(/^\.?\//, ""), new URL(host.project, document.baseURI)).href;
-var styled = Promise.all(
-  (given.sheets ?? []).map((href) => {
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = href;
-    const done = new Promise((ok) => link.onload = link.onerror = ok);
-    document.head.insertBefore(link, document.querySelector("style"));
-    return done;
-  })
-);
 var ready = (async () => {
-  if (!given.sheets && !document.querySelector('link[rel="stylesheet"]'))
-    throw new Error(`<${host.tag}> draws with MOGA's own fonts, which the browser version cannot hand to a page yet: open it in the desktop app`);
-  await styled;
   const m = await import(
     /* @vite-ignore */
     new URL("component.js", document.baseURI).href
