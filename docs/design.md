@@ -91,6 +91,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/footage-cache.ts`
   - `ops/peaks.ts`
   - `ops/disk-budget.ts`
+  - `ops/cache-sweep.ts`
   - `ops/proxy.ts`
   - `ops/proxy-work.ts`
   - `ops/proxy-variants.ts`

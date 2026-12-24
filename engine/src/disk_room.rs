@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+// sched: later via disk (the room every volume keeps free, `leavesRoom` in ops/disk-budget.ts)
 const GIB: u64 = 1 << 30;
 
 /// What stays free on a volume of `size` bytes: 5 % of it, 2-10 GiB (`MOGA_DISK_FREE_MB` sets it).
