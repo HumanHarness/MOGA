@@ -674,6 +674,33 @@ jobs:
           key: ${{ steps.rust.outputs.cache-primary-key }}
       - run: pnpm web:build
       - run: pnpm ui:budget
+      # What Deploy UAT makes the site of, so it compiles nothing (deploy-uat.yml). The denoiser is 4 minutes to build and
+      # changes rarely, so what comes out of it is cached, not its crates
+      - if: github.event_name == 'push'
+        id: denoise
+        uses: actions/cache/restore@v6
+        with:
+          path: engine/denoise/pkg
+          key: denoise-wasm-${{ hashFiles('rust-toolchain.toml', 'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/denoise/**', 'engine/cpu/**', 'scripts/engine-wasm.ts') }}
+      - if: github.event_name == 'push' && steps.denoise.outputs.cache-hit != 'true'
+        run: node scripts/engine-wasm.ts denoise
+      - if: github.event_name == 'push' && steps.denoise.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: engine/denoise/pkg
+          key: ${{ steps.denoise.outputs.cache-primary-key }}
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-parts
+          path: |
+            web/.studio/
+            engine/pkg/
+            engine/denoise/pkg/
+            engine/format/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
       - if: '!cancelled()'
         uses: actions/upload-artifact@v7
         with:
