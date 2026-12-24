@@ -279,6 +279,7 @@ test('late frame failure cannot replace the next theme', async () => {
   let deliver, answer;
   const listener = fragment('runtime/engine-stage.ts', "addEventListener('message'", 'void boot();');
   runInNewContext(listener, {
+    leaving: false,
     boot: async () => ({}),
     addEventListener: (_, fn) => {
       deliver = fn;
@@ -303,7 +304,7 @@ test('late frame failure cannot replace the next theme', async () => {
   s.dispose();
 });
 function transportState() {
-  return { transport: 0, running: false, playId: undefined, loadGen: 0, t: 0 };
+  return { transport: 0, running: false, playId: undefined, loadGen: 0, t: 0, bare: false };
 }
 
 test('engine echoes the frame request and load sequence on success', async () => {
