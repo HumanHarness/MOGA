@@ -16,4 +16,5 @@ const pageFile = (f: string) => f.startsWith('pages/') && inPlace(f);
 /** `f` is relative to the project, with `/` between its parts. A project component's code is drawn too
  * (components/<tag>/component.js). */
 export const tellsStudio = (f: string) =>
-  !f.startsWith('out/') && (f.endsWith('.json') || f.startsWith('components/') || (f.startsWith('compositions/') && isTsxPath(f)) || mediaFile(f) || pageFile(f));
+  !f.startsWith('out/') &&
+  (f.endsWith('.json') || f.startsWith('components/') || (f.startsWith('compositions/') && isTsxPath(f)) || mediaFile(f) || pageFile(f));
