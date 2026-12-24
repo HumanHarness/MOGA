@@ -97,9 +97,14 @@ pub fn page_state(request: &Request) -> serde_json::Value {
 pub(crate) const FRAME_VERSION: &str = "moga-page-frame-2";
 
 /// Whether a page's frames may be kept: not a page on the web (an http(s) src), whose content can change without
-/// MOGA knowing.
+/// MOGA knowing, nor one in the project's own out/ (a component's page made for one picture), whose files the folder
+/// hash leaves out. In any letter case, as Windows and macOS find the folder. The web's host says the same
+/// (ops/page-frames.ts `pageKept`).
 pub fn kept(src: &str) -> bool {
-    !(src.starts_with("http://") || src.starts_with("https://"))
+    let src = src.to_ascii_lowercase();
+    !["http:", "https:", "out/"]
+        .iter()
+        .any(|p| src.trim_start_matches("./").starts_with(p))
 }
 
 /// The name a page's frame is kept under (out/baked/pages/<name>.rgba.z; docs/decisions/gpu-engine.md, "Html frames
@@ -326,6 +331,24 @@ mod tests {
         pixels.take_bgra(&bgra[..16], 16, [0, 0]);
         let rgba = [[200, 0, 0, 255], [200, 0, 1, 255], [0; 4], [0; 4]];
         assert_eq!(*pixels.rgba(), *rgba.as_flattened());
+    }
+
+    #[test]
+    fn a_page_on_the_web_or_in_out_is_not_kept() {
+        // the same pages as test/page-frames.test.ts asks the web's host about
+        for (src, want) in [
+            ("sites/card/index.html", true),
+            ("./sites/card/index.html", true),
+            ("sites/out/index.html", true),
+            ("output/index.html", true),
+            ("out/card/index.html", false),
+            ("Out/card/index.html", false),
+            ("./out/card/index.html", false),
+            ("https://example.com/", false),
+            ("HTTP://example.com/", false),
+        ] {
+            assert_eq!(kept(src), want, "{src}");
+        }
     }
 
     #[test]
