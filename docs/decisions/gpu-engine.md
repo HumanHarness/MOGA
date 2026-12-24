@@ -172,6 +172,11 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
   `moga-gpu` names the frame, and `--serve` answers and ends for any frame the device refused, so the next still starts
   an engine on a new device
   (`ops/engine-session.ts`). wgpu does not report a command buffer Metal ended with an error.
+- **A process opens one device at a time** (`OPENING` in `engine/src/gpu.rs`, #2580). The first look for GPUs on an
+  instance makes Vulkan's loader free the drivers that found none, and opening a device makes it walk the drivers of
+  every instance in the process. Loaders before 1.4.345 (Ubuntu 26.04 has 1.4.341) guard the two with different locks,
+  so the walk could read a freed driver and the process ended with SIGSEGV, about 1 in 50 runs of the engine's tests.
+  A device opened without `gpu::device`, as nsh-gpu does the Studio's, is outside this.
 - `moga-gpu --observe --json` says how many submissions each frame took (`work.submissions`).
 
 ## Pictures and video
