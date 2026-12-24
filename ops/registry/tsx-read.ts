@@ -78,7 +78,7 @@ async function compiled(ctx: Context, rel: string) {
 
 /** Each element by id with its kind, parent, and start and end on the composition's clock where written as numbers;
  * one with no length of its own ends with its parent. */
-export function index(els: TsxElement[], duration: number) {
+function index(els: TsxElement[], duration: number) {
   const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
   // The compiler puts the picture an effect takes in a group of its own, and Glow and Shadow draw it twice. Index the
   // picture where that group stands, without the group. Only shared ids need their full path.
@@ -290,7 +290,7 @@ function overview(rel: string, c: { width: number; height: number; fps: number; 
     tracks: [...by].map(([id, e]) => ({
       track: id,
       asset: null,
-      // a nested composition's track names it, so a double click on it on the frame opens it (studio feedback.ts openLayer)
+      // a nested composition's track names it, so the Studio draws it in that one's icon and colour
       composition: nestedName(e.composition),
       type: e.kind,
       parts: [{ in: e.in ?? '', element: id, start: e.start ?? 0, end: e.end ?? c.duration }],
