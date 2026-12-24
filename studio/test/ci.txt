@@ -73,6 +73,7 @@ studio/test/rail-scroll.test.tsx
 studio/test/remote-delete.test.tsx
 studio/test/resize-preview.test.tsx
 studio/test/return-key.test.tsx
+studio/test/sessions-list.test.tsx
 studio/test/settings.test.tsx
 studio/test/slider-still.test.tsx
 studio/test/slogan-shots.test.tsx
