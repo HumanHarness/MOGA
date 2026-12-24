@@ -200,11 +200,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
   - `core/tsx-tree.ts`
+  - `core/tree-share.ts`
   - `core/unsound.ts`
   - `core/node-edits.ts`
   - `core/effect-presets.ts`
   - `core/presets.ts`
   - `core/tsx-attr.ts`
+  - `core/tsx-shared.ts`
   - `core/tsx-edits.ts`
   - `core/tsx-values.ts`
   - `core/camera-focus.ts`
@@ -325,6 +327,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/engine-bake.ts`
   - `runtime/engine-page-bake.ts`
   - `runtime/engine-page-frames.ts`
+  - `runtime/mediabunny-load.ts`
   - `runtime/engine-media.ts`
   - `runtime/engine-colours.ts`
   - `runtime/engine-pages.ts`
@@ -395,6 +398,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/render-jobs.ts`
   - `ops/render-encoder.ts`
   - `ops/proxy-jobs.ts`
+  - `ops/attached-picture.ts`
   - `ops/speech-job.ts`
   - `ops/waveform.ts`
   - `ops/denoise-job.ts`
@@ -414,7 +418,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/clip-stills.ts`
   - `ops/engine-session.ts`
   - `ops/parts.ts`
-  - `ops/engine-page.ts`
   - `ops/cores.ts`
   - `ops/memory-lease.ts`
   - `ops/chromium.ts`

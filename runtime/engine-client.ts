@@ -55,7 +55,7 @@ export async function openEngine(
     drawer = null;
     device = html;
   };
-  const folder = (src: string) => (/^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, stageRoot(), true));
+  const folder = (src: string) => (/^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, engineOpts.root, true));
   const own = () => ({ folder, three: threeFiles(document.baseURI) });
   const drawPages: DrawPages = async (pages, budget, shim, signal) => {
     if (!signal) {
@@ -127,7 +127,7 @@ export async function openEngine(
             failed();
           }, failed);
         }
-        if (m.moga === 'time' || m.moga === 'ended' || m.moga === 'unplayable') return onPlay(m as unknown as PlayEvent);
+        if (m.moga === 'time' || m.moga === 'ended' || m.moga === 'unplayable' || m.moga === 'lost') return onPlay(m as unknown as PlayEvent);
         if (typeof m.id === 'number') {
           waiting.get(m.id)?.(m);
           waiting.delete(m.id);

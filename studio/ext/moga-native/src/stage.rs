@@ -21,7 +21,7 @@
 //! (none: they film), set again on each composition loaded or tuned, its number `n` said with every `answer` and
 //! `time` (`viewpoint`) so the Studio takes no box measured from another, and told with `viewpoint` `{ n }` once a frame
 //! is drawn from it. Events: `loaded`
-//! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
+//! `{ width, height, fps, rate, duration, pickable, locked, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, plays, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
 //! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, `unplayable` `{ src, message, html, failed }` for an `<Html>` page the page server could not draw (or the page server itself, `src` empty: crate::pages), and `ended` `{ plays }`.
@@ -188,12 +188,25 @@ struct Source {
     dir: Option<String>,
     /// each element the Studio can pick, by id, with the group it is in (ops/engine-preview.ts `pickable`)
     pickable: Option<JsonValue>,
+    /// the elements a click on the frame passes, locked themselves or by what holds them; absent when none is
+    #[serde(default)]
+    locked: Vec<String>,
     /// the project's working colour space, BT.709's linear RGB to its own (docs/decisions/colour.md#project-colour);
     /// absent or null on the built-in path
     #[serde(default)]
     working: Option<[[f64; 3]; 3]>,
+    /// this computer's monitor view, the display and view of the project's colour configuration the preview draws
+    /// through (ops/colour-views.ts previewView); absent or null for MOGA's own output
+    #[serde(default, rename = "monitorView")]
+    monitor_view: Option<DisplayView>,
     skipped: Option<String>,
     error: Option<String>,
+}
+
+#[derive(serde::Deserialize, Clone)]
+struct DisplayView {
+    display: String,
+    view: String,
 }
 
 /// A source compiled, with the faces it may use and the folder its clips are opened from: what the loader thread
@@ -204,10 +217,12 @@ struct Compiled {
     faces: Vec<moga_gpu::fonts::Face>,
     dir: String,
     pickable: JsonValue,
+    locked: Vec<String>,
     sounds: Vec<moga_gpu::mix::Sound>,
     /// what is done to their mix as a whole (docs/decisions/media.md#loudness)
     master: moga_gpu::sounds::Master,
     working: moga_gpu::colour::Working,
+    view: Option<DisplayView>,
 }
 
 /// A source drawn: the engine's session holding it, with its faces and clips.
@@ -249,6 +264,17 @@ impl Compiled {
         }
         moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
         session.painter.working = self.working;
+        if let Some(v) = &self.view {
+            // found in the config the project's moga.json names (the session's media reads it); a view it lacks draws
+            // MOGA's own output, and the Studio's view chip says the view is lost
+            let ask = Request::View {
+                display: Some(v.display.clone()),
+                view: Some(v.view.clone()),
+            };
+            if let Err(e) = session.answer(ask, None) {
+                log::warn!("display view {} / {}: {e}", v.display, v.view);
+            }
+        }
         let rate = RateIn {
             num: self.comp.rate.num,
             den: self.comp.rate.den,
@@ -693,8 +719,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
         Some(m) => moga_gpu::colour::Working::from_bt709(m)?,
         None => moga_gpu::colour::Working::BT709,
     };
-    let mut compiled =
-        format::compile_in(&entry, got.lang.as_deref(), &|p| files.get(p).cloned());
+    let mut compiled = format::compile_in(&entry, got.lang.as_deref(), &|p| files.get(p).cloned());
     errors_of(&compiled)?;
     let comp = compiled.comp.take().ok_or("nothing compiled")?;
     // the composition's sound track as an export mixes it (moga_format::sounds), played on the stage's clock (sound.rs)
@@ -731,9 +756,11 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             faces,
             dir,
             pickable: got.pickable.unwrap_or_else(|| json!({})),
+            locked: got.locked,
             sounds,
             master,
             working,
+            view: got.monitor_view,
         },
         base,
     ))
@@ -750,8 +777,8 @@ struct Ticker {
 struct Due {
     /// when to wake the view next (`None`: not until asked)
     at: Option<Instant>,
-    /// the least budget seen since a fill found no room: the view is woken once there is more
-    full: Option<u64>,
+    /// a fill found no room: the view is woken once a frame more fits
+    full: Option<moga_gpu::memory::Full>,
     /// the stage is gone
     gone: bool,
 }
@@ -774,14 +801,11 @@ impl Ticker {
                         state.at = None;
                         waker.wake();
                     }
-                    if let Some(least) = state.full {
-                        let budget = moga_gpu::memory::Ledger::shared().budget();
-                        if budget > least {
-                            state.full = None;
-                            waker.wake();
-                        } else {
-                            state.full = Some(budget);
-                        }
+                    if let Some(full) = &mut state.full
+                        && full.grew(&moga_gpu::memory::Ledger::shared())
+                    {
+                        state.full = None;
+                        waker.wake();
                     }
                     let next = state.at.map(|at| at - now);
                     let look = state.full.map(|_| GROWN);
@@ -814,10 +838,10 @@ impl Ticker {
         changed.notify_one();
     }
 
-    /// Wakes the view once the budget is past `least`, or past what it falls to meanwhile.
-    fn grown(&self, least: u64) {
+    /// Wakes the view once a frame more fits than when it was `full`.
+    fn grown(&self, full: moga_gpu::memory::Full) {
         let (lock, changed) = &*self.due;
-        lock.lock().unwrap_or_else(|e| e.into_inner()).full = Some(least);
+        lock.lock().unwrap_or_else(|e| e.into_inner()).full = Some(full);
         changed.notify_one();
     }
 
@@ -901,6 +925,8 @@ pub struct Stage {
     ticker: Option<Ticker>,
     /// gives back what is kept while the device's other jobs leave this process less than it holds
     shed: Option<std::sync::Arc<moga_gpu::memory::device::Shed>>,
+    /// what the system lets this process use of the GPU, asked by the account's thread
+    figure: Option<std::sync::Arc<moga_gpu::memory::video::Ask>>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
     /// the renderer being made for that format, and what is got ready meanwhile
@@ -925,6 +951,7 @@ pub struct Stage {
     opened: Option<String>,
     /// what the source drawn lets the Studio pick, answered again when the same source loads again
     pickable: JsonValue,
+    locked: Vec<String>,
     /// the play's clock on the view's (`GpuFrame::time`), and whether its clips were cued since the last load or play
     playback: Playback,
     /// Map Instant to the view clock once. Sampling elapsed and Instant
@@ -1017,7 +1044,10 @@ pub struct Stage {
     disk: Arc<DiskSlot>,
     /// the composition as the cache last took it ([`Stage::edited`]): an edit compares the next with it
     print: Option<Fingerprint>,
-    /// the project's files as the keys of the frames kept take them (`Fetched::Stamp`)
+    /// the project's files as the server stamps them (`Fetched::Stamp`)
+    files: String,
+    /// what the keys of the frames kept take besides what is drawn: `files`, and the display view the frames leave
+    /// through ([`Stage::restamp`])
     stamp: String,
     /// the Studio's viewpoint (`viewpoint`) and its number, set in every composition drawn; none: its cameras film
     seen: Option<Seen>,
@@ -1075,6 +1105,31 @@ impl Stage {
             disk: shared_disk(),
             ..Self::default()
         }
+    }
+
+    /// Says again what frames are kept under: the project's files, and the display view of the session shown, by its
+    /// program. Frames are kept as they left through the view, so those kept through another are let go.
+    fn restamp(&mut self) {
+        let view = self
+            .shown
+            .as_ref()
+            .and_then(|s| s.session.painter.view.as_ref());
+        let stamp = match view {
+            Some(v) => format!("{} view {:016x}", self.files, v.key()),
+            None => self.files.clone(),
+        };
+        if stamp == self.stamp {
+            return;
+        }
+        if let Some(cache) = &mut open(&self.shelf).frames {
+            cache.clear();
+            if !self.origin.is_empty() {
+                self.disk
+                    .attach(cache, || baked_store(&self.origin), &stamp);
+            }
+        }
+        self.stamp = stamp;
+        self.paused_read = PausedRead::default();
     }
 
     fn release_frames(&mut self) {
@@ -1219,19 +1274,12 @@ impl Stage {
                     self.strip = None;
                 }
                 Fetched::Stamp(stamp) => {
-                    if stamp != self.stamp {
-                        if let Some(cache) = &mut open(&self.shelf).frames {
-                            cache.clear();
-                            if !self.origin.is_empty() {
-                                self.disk.attach(cache, || baked_store(&self.origin), &stamp);
-                            }
-                        }
-                        self.stamp = stamp;
-                        self.paused_read = PausedRead::default();
-                    }
+                    self.files = stamp;
+                    self.restamp();
                 }
                 Fetched::Compiled(hash, mut compiled) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
+                    let locked = std::mem::take(&mut compiled.locked);
                     let sounds = std::mem::take(&mut compiled.sounds);
                     let master = std::mem::take(&mut compiled.master);
                     match compiled.open(self.real_time) {
@@ -1269,12 +1317,14 @@ impl Stage {
                                 self.heavy_of = id;
                             }
                             self.shown = Some(loaded);
+                            self.restamp();
                             self.ahead.opened = None;
                             if let Some(pages) = &mut self.pages {
                                 pages.reset();
                             }
                             self.see();
                             self.pickable = pickable;
+                            self.locked = locked;
                             self.playback.cue_again();
                             self.last = None;
                             self.edited();
@@ -1397,6 +1447,7 @@ impl Stage {
                 "rate": { "num": loaded.rate.num, "den": loaded.rate.den },
                 "duration": c.duration,
                 "pickable": self.pickable,
+                "locked": self.locked,
                 "tracks": loaded.tracks,
             }),
         ));
@@ -1655,12 +1706,17 @@ impl GpuRenderer for Stage {
                 // the Studio's strip of kept frames follows
                 waker.wake();
             }
-            // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. On a
-            // lost device this panics (Vulkan): the account then calls it no more, and a new device prepares again
-            let _ = device.poll(wgpu::PollType::Poll);
+            // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. A
+            // lost device answers an error: what is kept is still given back the next time
+            let _ = moga_gpu::gpu::poll(&device, wgpu::PollType::Poll);
         });
         moga_gpu::memory::device::on_over(&shed);
         self.shed = Some(shed);
+        let device = cx.device().clone();
+        let figure: Arc<moga_gpu::memory::video::Ask> =
+            Arc::new(move || moga_gpu::memory::video::figure(&device));
+        moga_gpu::memory::video::on_look(&figure);
+        self.figure = Some(figure);
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
@@ -1691,7 +1747,7 @@ impl GpuRenderer for Stage {
                         strip,
                         seq,
                         drawn: self.drawn,
-                        stamp: self.stamp.clone(),
+                        stamp: self.files.clone(),
                         url: url.to_owned(),
                         tuned,
                     });
@@ -2053,7 +2109,7 @@ impl GpuRenderer for Stage {
         cache.verify_writes();
         cache.playhead(film, (film + (fps * PREROLL).ceil() as i64).min(ends - 1));
         // read before anything is tried: what grows after it is seen by the ticker
-        let budget = moga_gpu::memory::Ledger::shared().budget();
+        let full = moga_gpu::memory::Full::new(&moga_gpu::memory::Ledger::shared(), target.bytes());
         // the frame drawn found no room to be kept
         let mut refused = false;
         gpu.layer_shed().give_back();
@@ -2217,7 +2273,7 @@ impl GpuRenderer for Stage {
             // giving back lets the frame shown last go first, which is this one: nothing is filled while it is not kept
             wait_for_room(
                 &self.ticker,
-                budget,
+                full,
                 &mut self.fill_failures,
                 &mut self.filled_up,
             );
@@ -2292,7 +2348,7 @@ impl GpuRenderer for Stage {
                         // no room: the cache is full, until its budget grows
                         wait_for_room(
                             &self.ticker,
-                            budget,
+                            full,
                             &mut self.fill_failures,
                             &mut self.filled_up,
                         );
@@ -2378,11 +2434,16 @@ impl GpuRenderer for Stage {
     }
 }
 
-/// The cache had no room for a frame at `budget`: resting, the preview stops filling until there is more.
-fn wait_for_room(ticker: &Option<Ticker>, budget: u64, failures: &mut u32, filled_up: &mut bool) {
+/// The cache was `full`: resting, the preview stops filling until a frame more fits.
+fn wait_for_room(
+    ticker: &Option<Ticker>,
+    full: moga_gpu::memory::Full,
+    failures: &mut u32,
+    filled_up: &mut bool,
+) {
     *failures = FILL_TRIES;
     if let Some(ticker) = ticker {
-        ticker.grown(budget);
+        ticker.grown(full);
         *filled_up = true;
     }
 }
@@ -2626,6 +2687,116 @@ mod tests {
         stage.take_loaded(&mut vec![]);
         assert_eq!(stage.origin, "current");
         assert_eq!(stage.loading_strip, Some(17));
+    }
+
+    /// Seeded choices of the monitor view, with loads answered late, out of order and after a file changed: the last
+    /// choice is drawn, frames are kept under one stamp for each view and state of the files, and a load is asked
+    /// with the server's stamp, which the loader compares. formal/monitor-view.
+    #[test]
+    fn frames_are_kept_apart_by_the_display_view() {
+        let config = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../engine/fixture/ocio/mini-v1/config.ocio");
+        let dir = std::env::temp_dir().join(format!("moga-stage-view-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(&config, dir.join("config.ocio")).unwrap();
+        let luts = dir.join("luts");
+        std::fs::create_dir_all(&luts).unwrap();
+        for f in std::fs::read_dir(config.with_file_name("luts")).unwrap() {
+            let f = f.unwrap();
+            std::fs::copy(f.path(), luts.join(f.file_name())).unwrap();
+        }
+        std::fs::write(
+            dir.join("moga.json"),
+            r#"{"colour":{"config":"config.ocio","working":"ACEScg"}}"#,
+        )
+        .unwrap();
+        let compiled = |view: Option<&str>| {
+            let source = json!({
+                "entry": "main.tsx",
+                "files": { "main.tsx": "export default <Composition id=\"a\" width={16} height={16} fps={30} duration={1}/>;" },
+                "dir": dir,
+                "monitorView": view.map(|v| json!({ "display": "sRGB", "view": v })),
+            });
+            Box::new(compile(&source.to_string()).unwrap().0)
+        };
+        let views = [None, Some("Film"), Some("Raw")];
+        for seed in 1..=24u64 {
+            let mut state = seed;
+            let mut pick = |n: usize| {
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                (state >> 33) as usize % n
+            };
+            let mut stage = Stage::default();
+            let (asks, asked) = channel();
+            let (answer, answers) = channel();
+            stage.loader = Some(Loader { asks, answers });
+            // the view each load was answered with, the newest load, and each view's stamp under each files' stamp
+            let (mut owed, mut newest) = (vec![], 0u64);
+            let mut stamps: HashMap<(usize, usize), String> = HashMap::new();
+            let (mut chosen, mut files) = (0, 0);
+            for step in 0..40 {
+                // the last steps choose nothing more and answer what is owed
+                match if step < 32 { pick(4) } else { 3 } {
+                    0 | 1 => {
+                        (chosen, newest) = (pick(views.len()), newest + 1);
+                        stage.set_prop("load", Some(&json!(format!("{newest} film"))));
+                        let Ask::Load { seq, stamp, .. } = asked.try_recv().unwrap() else {
+                            panic!()
+                        };
+                        assert_eq!(stamp, stage.files, "seed {seed}: the loader's own stamp");
+                        owed.push((seq, chosen));
+                    }
+                    2 => files = pick(2),
+                    _ if owed.is_empty() => {}
+                    // any answer owed, the newest last of all
+                    _ => {
+                        let (seq, view) = owed.remove(if step < 32 { pick(owed.len()) } else { 0 });
+                        let (hash, stamp) = (seq * 8 + view as u64 + 1, format!("files {files}"));
+                        answer.send((seq, Fetched::Stamp(stamp))).unwrap();
+                        answer
+                            .send((seq, Fetched::Compiled(hash, compiled(views[view]))))
+                            .unwrap();
+                        stage.take_loaded(&mut vec![]);
+                        if seq != newest {
+                            continue;
+                        }
+                        let drawn = stage.shown.as_ref().unwrap().session.painter.view.is_some();
+                        assert_eq!(drawn, views[view].is_some(), "seed {seed}");
+                        // the same view and files find their frames again, others find none of them
+                        let kept = stamps
+                            .entry((files, view))
+                            .or_insert_with(|| stage.stamp.clone());
+                        assert_eq!(*kept, stage.stamp, "seed {seed}");
+                    }
+                }
+            }
+            while let Some((seq, view)) = (!owed.is_empty()).then(|| owed.remove(0)) {
+                answer
+                    .send((
+                        seq,
+                        Fetched::Compiled(seq * 8 + view as u64 + 1, compiled(views[view])),
+                    ))
+                    .unwrap();
+                stage.take_loaded(&mut vec![]);
+            }
+            let apart: std::collections::HashSet<_> = stamps.values().collect();
+            assert_eq!(
+                apart.len(),
+                stamps.len(),
+                "seed {seed}: one stamp for two views"
+            );
+            if newest > 0 {
+                let drawn = stage.shown.as_ref().unwrap().session.painter.view.is_some();
+                assert_eq!(
+                    drawn,
+                    views[chosen].is_some(),
+                    "seed {seed}: the last choice"
+                );
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

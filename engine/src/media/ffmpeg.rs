@@ -168,13 +168,10 @@ impl Backend for Ffmpeg {
         let full_range = s["color_range"].as_str() == Some("pc");
         let planes = if colour.is_log() {
             // camera Log as its planes, in all their bits and its own range, which the renderer reads as code values
-            // (yuv::Planes::reading); its matrix as tagged (cameras record their gamuts with BT.709's)
-            let matrix = match s["color_space"].as_str() {
-                Some("bt2020nc" | "bt2020c") => YuvMatrix::Bt2020,
-                _ => matrix.unwrap_or(YuvMatrix::Bt709),
-            };
+            // (yuv::Planes::reading)
+            let space = s["color_space"].as_str();
             Some(Layout::Yuv(super::log_planes(
-                pix_fmt, even, matrix, full_range,
+                pix_fmt, even, space, full_range,
             )))
         } else {
             matrix
@@ -536,6 +533,40 @@ mod tests {
             }
         }
         drop(clip);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A camera Log clip that names no matrix is in BT.709's, as cameras record (Sony's XAVC in MXF reads as untagged),
+    /// while other untagged video stays in BT.601's, as ffmpeg takes it.
+    #[test]
+    fn an_untagged_log_clip_is_in_bt_709_s_matrix() {
+        let dir = std::env::temp_dir().join(format!("moga-log-untagged-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("untagged.mp4");
+        let made = Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(
+                "color=red:s=64x16:r=25:d=0.2,format=yuv420p,setparams=colorspace=unknown:range=tv",
+            )
+            .args(["-c:v", "libx264", "-qp", "0"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let log = crate::colour::Source::interpret("slog3-sgamut3cine").unwrap();
+        let matrix = |colour| match Ffmpeg::default()
+            .open_clip(&path, colour)
+            .unwrap()
+            .frame(0)
+            .unwrap()
+            .layout
+        {
+            Layout::Yuv(p) => p.planes.matrix,
+            Layout::Nv12(m) => m,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(matrix(Some(log)), YuvMatrix::Bt709);
+        assert_eq!(matrix(None), YuvMatrix::Bt601);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

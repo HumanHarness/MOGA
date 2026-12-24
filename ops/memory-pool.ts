@@ -25,8 +25,11 @@ import {
   reserveChild,
   reservedMiB,
   reservePlace,
+  aheadMiB,
+  type Need,
   wantBriefly,
   wantMemory,
+  WINDOW,
 } from './memory-ledger.ts';
 
 const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
@@ -35,11 +38,13 @@ let held = 0;
 const hold = (n: number) => holdingNow((held += n));
 
 /** Check the local balance synchronously, then validate the claim against a fresh device snapshot.
- * No permit is held while waiting for a peer. The reserve is accounted for separately. */
-function tryTake(n: number, budget = memoryBudget()) {
+ * No permit is held while waiting for a peer. The reserve is accounted for separately. Who waits for memory comes
+ * first: a borrowing after them in the queue leaves them their room (aheadMiB). */
+function tryTake(n: number, cls: MemoryClass, budget = memoryBudget()) {
   if (n === 0) return () => {};
-  const room = mib(budget - UI_GIB) - held - reservedMiB();
-  if (n + countedMiB(others()) > room) return;
+  const pool = mib(budget - UI_GIB);
+  const room = pool - held - reservedMiB();
+  if (n + countedMiB(others()) + aheadMiB(rank(cls), pool) > room) return;
   const withdraw = claimMiB(n, room);
   if (!withdraw) return;
   hold(n);
@@ -78,6 +83,8 @@ export async function askForRoom(cost: number, signal?: AbortSignal): Promise<vo
 export const CLASSES = ['now', 'ahead', 'asked', 'later', 'upkeep'] as const;
 export type MemoryClass = (typeof CLASSES)[number];
 const rank = (c: MemoryClass) => CLASSES.indexOf(c);
+/** A place in the queue for `cost` GiB, as wantMemory takes it. */
+export const needOf = (cost: number, cls: MemoryClass = 'asked'): Need => ({ rank: rank(cls), mib: mib(cost), since: Date.now() });
 type Borrowing = { cls: MemoryClass; mib: number; giveBack?: () => void; asked: boolean };
 const borrowings = new Set<Borrowing>();
 /** MiB `now` borrowings hold past the pool. */
@@ -117,7 +124,7 @@ export function holdMemory(cost: number, o: { class?: MemoryClass; giveBack?: ()
   const n = mib(cost);
   const free = availableGiB();
   const roomy = free === undefined || free >= reserveGiB() + cost;
-  const fromPool = roomy && tryTake(n);
+  const fromPool = roomy && tryTake(n, cls);
   let emergency: (() => void) | undefined;
   if (!fromPool) {
     askBack(cls, n);
@@ -143,7 +150,7 @@ export function holdMemory(cost: number, o: { class?: MemoryClass; giveBack?: ()
 export function takePages(kind: PageKind, want: number, budget?: number) {
   const cost = COST[kind];
   const releases: Array<() => void> = [];
-  const first = tryTake(mib(cost.base + cost.each), budget);
+  const first = tryTake(mib(cost.base + cost.each), 'asked', budget);
   if (!first) {
     askBack('asked', mib(cost.base + cost.each));
     const release = reservePlace('page', mib(cost.base + cost.each));
@@ -152,7 +159,7 @@ export function takePages(kind: PageKind, want: number, budget?: number) {
   releases.push(first);
   let n = 1;
   for (; n < Math.max(1, want); n++) {
-    const release = tryTake(mib(cost.each), budget);
+    const release = tryTake(mib(cost.each), 'asked', budget);
     if (!release) break;
     releases.push(release);
   }
@@ -165,3 +172,16 @@ export const poolState = () => {
   const gib = (m: number) => Math.round((m / MIB_PER_GIB) * 10) / 10;
   return { pool: gib(total), held: gib(held + reservedMiB()), others: gib(othersMiB()) };
 };
+
+/** GiB every MOGA process on this device holds now, by what it is for: `preview` the Studio's windows, `engines` the
+ * render engines (exports, baking), `rest` the other processes, this one with them. `spare`, a part of these, is kept
+ * for later and given back when something needs it. Said by each process itself (memory-ledger.ts). */
+export function memoryInUse() {
+  const m = { preview: 0, engines: 0, rest: held + reservedMiB(), spare: 0 };
+  for (const h of others()) {
+    m[h.what === WINDOW ? 'preview' : h.what === 'engine' ? 'engines' : 'rest'] += h.mib;
+    m.spare += h.later ?? 0;
+  }
+  const gib = (n: number) => Math.round((n / MIB_PER_GIB) * 10) / 10;
+  return { preview: gib(m.preview), engines: gib(m.engines), rest: gib(m.rest), spare: gib(m.spare), total: gib(m.preview + m.engines + m.rest) };
+}

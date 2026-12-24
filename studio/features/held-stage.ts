@@ -1,8 +1,9 @@
 // The Studio entry for edits under the hand. See docs/decisions/studio.md#held-values.
 import { here, perScope, scoped, scopedLinked } from '../scope';
 import { base } from '../api';
+import { probe } from '../perf';
 import { stageLoads, tsxShown } from './stage-page';
-import { holder, pictures, type Adapter as Implementation, type PictureEdit, type Overrides } from './held-value';
+import { heldNow, holder, pictures, type Adapter as Implementation, type PictureEdit, type Overrides } from './held-value';
 import { mappingDraft, saveMapping } from './held-mapping';
 import { tune, tuneAll, untune } from './preview-stage';
 
@@ -13,6 +14,7 @@ export { cancelHeld } from './held-value';
 const inner = Symbol();
 export type Adapter = { readonly key: string; readonly [inner]: Implementation };
 const wrap = (a: Implementation): Adapter => ({ key: a.key, [inner]: a });
+probe('held', heldNow);
 const shared = perScope(() => holder());
 export const held = perScope((w) => {
   const h = shared(w);

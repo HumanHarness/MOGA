@@ -4,6 +4,7 @@
 // only the file. So is each caption a composition shows (core/tsx-captions.ts), named by the composition, its track and its seconds,
 // composition:<name>/<track>@12.4-15.0. Lines are worked out again only when their source (the transcript, the subtitle file,
 // the composition) changes.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { captionLines, heard } from '../core/captions.ts';
@@ -16,16 +17,32 @@ import { SUBTITLE } from './references.ts';
 import { readSubtitles } from './subtitles.ts';
 import { readTranscript } from './transcripts.ts';
 import { parseTsx, TsxError } from './tsx-format-reader.ts';
-import type { Hit } from './search-rank.ts';
+import type { Hit, HitSource } from './search-rank.ts';
 
 /** A line said in a media file: its words and the seconds of the file it is said in. */
 export type SaidLine = { text: string; start: number; end: number };
 /** One file's lines, the path of the file they are said in, and where they come from: its transcript (what its sound
  * says), the subtitle file itself, or, for a composition (media is then its name), the captions it shows. */
-export type Said = { media: string; path: string; lines: SaidLine[]; from: 'transcript' | 'subtitle' | 'caption' };
+export type Said = {
+  media: string;
+  path: string;
+  lines: SaidLine[];
+  from: 'transcript' | 'subtitle' | 'caption';
+  /** of what its lines say and when, not of the file's time: the web version writes its files again on every visit */
+  hash: string;
+};
+
+/** A hash of lines, what the search index keeps them by (search-index.ts Source). */
+const hashOf = (lines: SaidLine[]) =>
+  crypto
+    .createHash('sha1')
+    .update(lines.map((l) => `${l.start} ${l.end} ${l.text}`).join('\n'))
+    .digest('hex');
 
 /** As wide as a caption line at most (a CJK character 1, a Latin letter 0.5): one thing said, read at a glance. */
 const WIDE = 18;
+/** Raised when how a source's lines are worked out changes (WIDE, captionLines), so the search index takes them again. */
+const LINES = '1';
 const cache = new Map<string, { stamp: string; said: Said }>();
 
 /** The lines said in one file: its transcript's, or a subtitle file's own; null when it has none. */
@@ -41,7 +58,7 @@ export function saidIn(dir: string, media: string): Said | null {
   if (had?.stamp === stamp) return had.said;
   const lines = subtitle ? subtitleLines(dir, at) : transcriptLines(dir, media);
   if (!lines) return null;
-  const said: Said = { media, path: at, lines, from: subtitle ? 'subtitle' : 'transcript' };
+  const said: Said = { media, path: at, lines, from: subtitle ? 'subtitle' : 'transcript', hash: hashOf(lines) };
   cache.set(key, { stamp, said });
   return said;
 }
@@ -125,12 +142,10 @@ export function captionsSaid(dir: string, name: string): Said[] {
   let said: Said[] = [];
   try {
     const tree = parseTsx(fs.readFileSync(path.join(dir, rel), 'utf8'));
-    said = captionHolders(tree).map((h) => ({
-      media: `${name}/${h.path}`,
-      path: rel,
-      lines: h.lines.map((l) => ({ text: l.text, start: round(l.start), end: round(l.end) })),
-      from: 'caption' as const,
-    }));
+    said = captionHolders(tree).map((h) => {
+      const lines = h.lines.map((l) => ({ text: l.text, start: round(l.start), end: round(l.end) }));
+      return { media: `${name}/${h.path}`, path: rel, lines, from: 'caption' as const, hash: hashOf(lines) };
+    });
   } catch (e) {
     if (!(e instanceof TsxError)) throw e;
     // a composition half written does not parse (an ordinary state of a file, docs/decisions/shared-serve.md): its
@@ -142,11 +157,13 @@ export function captionsSaid(dir: string, name: string): Said[] {
 
 /** Each line said in a transcribed file or a subtitle file, a moment of its own (media:<id>@<from>-<to>), and each caption
  * of the compositions named (address <name>@<from>s-<to>s, opened as composition:<name>/<track>@<from>-<to>), only for words:
- * a file holds hundreds of them. Made once each time its source is read, not again on every search. */
+ * a file holds hundreds of them. One source a file (or a composition's track), stamped by a hash of its lines, so the
+ * search index passes over one that did not change, on the desktop and on every visit of the web version alike (search-index.ts Source). Made once each time its source is read,
+ * not again on every search. */
 const saidHit = new WeakMap<Said, Hit[]>();
-export function saidHits(dir: string, compositions: string[] = []): Hit[] {
+export function saidSources(dir: string, compositions: string[] = []): HitSource[] {
   const captions = compositions.flatMap((n) => captionsSaid(dir, n));
-  return [...allSaid(dir), ...captions].flatMap((s) => {
+  return [...allSaid(dir), ...captions].map((s) => {
     let out = saidHit.get(s);
     if (!out) {
       const name = s.from === 'caption' ? s.media.replace('/', ' · ') : path.basename(s.path);
@@ -160,7 +177,7 @@ export function saidHits(dir: string, compositions: string[] = []): Hit[] {
       });
       saidHit.set(s, out);
     }
-    return out;
+    return { source: `said:${s.from}:${s.media}`, stamp: `${LINES}:${s.hash}`, hits: out };
   });
 }
 

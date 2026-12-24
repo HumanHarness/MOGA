@@ -44,15 +44,14 @@ export function recheck(others: Seated[], x: Seated, limit: number | null): 'rea
   return fits(others, x, limit) ? 'edit' : null;
 }
 
-/** What a reader's message becomes: its change emptied (answered, so its copy does not wait on it), an ask, a confirm
- * or a give-up refused (it runs edits on another device), take and check passed on for the room to refuse (a lease
- * needs a home that edits), presence shown as looking, hello and resync as they are, anything else dropped
+/** What a reader's message becomes: an ask, a confirm or a give-up refused (it runs edits on another device), a change,
+ * take and check passed on for the room to refuse (a change is answered as not applied, so its copy keeps it: room.ts; a
+ * lease needs a home that edits), presence shown as looking, hello and resync as they are, anything else dropped
  * (never stop, turn, done or progress: formal/access, Allow). */
 export function forReader(m: ToRoom): ToRoom | 'refuse' | null {
-  if (m.t === 'change') return Array.isArray(m.changes) ? { ...m, changes: [] } : m;
   if (m.t === 'ask' || m.t === 'confirm' || m.t === 'giveup') return 'refuse';
   // a home that only views asks for or checks a lease: the room refuses it (room-asks.ts), so its turn never waits on it
-  if (m.t === 'take' || m.t === 'check') return m;
+  if (m.t === 'take' || m.t === 'check' || m.t === 'change') return m;
   if (m.t === 'presence')
     return Array.isArray(m.list) ? { ...m, list: m.list.map((p) => (p?.state === 'editing' ? { ...p, state: 'looking' as const } : p)) } : m;
   return m.t === 'hello' || m.t === 'resync' ? m : null;

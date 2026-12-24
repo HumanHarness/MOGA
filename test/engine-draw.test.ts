@@ -8,13 +8,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { Effect } from 'effect';
 import { tmpProject } from './helpers.ts';
+import * as history from '../ops/history.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { range, toFrame } from '../ops/registry/inputs.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
 import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
 import { reservePlace } from '../ops/memory-ledger.ts';
+import { engineStills } from '../ops/engine-draw.ts';
 import { engineBinary, engineMemoryArgs } from '../ops/engine-render.ts';
 
 const film = `export default (
@@ -73,16 +76,17 @@ if (has('--summary')) {
   console.log(JSON.stringify({ composition: { id: 'film', width: 320, height: 180, fps: 30, duration: 4, elements: [], sounds: mode==="sound"?[{video:true,src:"media/a.mp4",dur:4}]:[] }, diagnostics: [] }));
   process.exit(0);
 }
-const from = Number(v('--from')), to = Number(v('--to')), step = has('--step') ? Number(v('--step')) : 1;
+const from = Number(v('--from')), to = Number(v('--to'));
 if (mode==='legacy') { console.error('unknown argument --memory-budget'); process.exit(1); }
 if (has('--encode')) {
   const n = to - from + 1;
   const r = spawnSync(${JSON.stringify(ffmpeg())}, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=30', '-frames:v', String(n), '-pix_fmt', 'yuv420p', v('--encode')]);
   if (r.status) process.exit(1);
+  if (process.env.MOGA_PROGRESS) for (const k of [1, n - 1]) console.error('moga-gpu: encoded ' + k);
   console.log(v('--encode') + ': ' + n + ' frames of 320x180 with stand-in in 0.1 s');
   process.exit(0);
 }
-for (let f = from; f <= to; f += step) fs.copyFileSync(${JSON.stringify(png)}, path.join(v('--out'), String(f).padStart(5, '0') + '.png'));
+for (const f of v('--at').split(',')) fs.copyFileSync(${JSON.stringify(png)}, path.join(v('--out'), String(f).padStart(5, '0') + '.png'));
 `,
   );
   fs.chmodSync(bin, 0o755);
@@ -165,6 +169,32 @@ test('still, look, preview and render of a TSX composition go to the engine', st
   assert.match(calls, /--from 0 --to 29 --encode/);
 });
 
+test('no frames asked for is no stills, with no engine started to draw them', standIn, async () => {
+  const { dir } = project();
+  const tools = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-'));
+  await withGpu(fake(tools), async () => {
+    assert.deepEqual(await engineStills(dir, 'compositions/film.tsx', [], { outDir: path.join(dir, 'out') }), []);
+  });
+  assert.doesNotMatch(fs.readFileSync(path.join(tools, 'calls'), 'utf8'), /--at/);
+});
+
+test('several videos count their frames as one, from the first to the last', standIn, async () => {
+  const { dir, ctx } = project();
+  await withGpu(fake(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-'))), async () => {
+    const seen: [number, number][] = [];
+    const item = (out: string, to: string) => {
+      const part = range(ctx, { composition: 'film', to });
+      return { target: { composition: 'film' }, options: { out: path.join(dir, out), range: part } };
+    };
+    await Effect.runPromise(ctx.renderer.videosE([item('a.mp4', '10f'), item('b.mp4', '20f')], (done, total) => seen.push([done, total])));
+    assert.deepEqual(
+      seen.map(([done]) => done),
+      [1, 9, 10, 11, 29, 30],
+    );
+    assert.ok(seen.every(([, total]) => total === 30));
+  });
+});
+
 test('render sends the HEVC speed hint only on request and keeps the chosen colour and rate', standIn, async () => {
   const { ctx } = project();
   const tools = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-'));
@@ -201,6 +231,43 @@ test('the engine draws a TSX composition’s frame', { skip: !fs.existsSync(real
     assert.ok(px(20, 20)[0]! < 60, `ground: ${[...px(20, 20)]}`);
   });
 });
+
+test(
+  'look against draws a TSX composition as it was, with the components it had then, beside it now',
+  { skip: !fs.existsSync(real) && 'moga-gpu is not built' },
+  async () => {
+    const { dir, ctx } = project();
+    const file = path.join(dir, 'compositions', 'film.tsx');
+    const plate = path.join(dir, 'components', 'plate.tsx');
+    const part = (fill: string) =>
+      `export default function Plate() {\n  return (\n    <Group id="plate">\n      <Rect id="face" w={100} h={60} x={160} y={90} fill="${fill}" />\n    </Group>\n  );\n}\n`;
+    fs.mkdirSync(path.dirname(plate), { recursive: true });
+    fs.writeFileSync(plate, part('#ff0000'));
+    fs.writeFileSync(file, `import Plate from '../components/plate.tsx';\n\n` + film.replace(/    <Group[\s\S]*<\/Group>\n/, '    <Plate id="card" />\n'));
+    const then = history.checkpoint(ctx.project)!;
+    // only the component changes: the composition's own file is the same in both versions
+    fs.writeFileSync(plate, part('#0000ff'));
+    history.checkpoint(ctx.project);
+    await withGpu(real, async () => {
+      const seen = (await registry.run('look', { composition: 'film', t: [1, 2], against: then }, ctx)) as {
+        against: string;
+        frames: { frame: number; changed: number }[];
+      };
+      assert.equal(seen.against, then);
+      assert.deepEqual(
+        seen.frames.map((f) => f.frame),
+        [30, 60],
+      );
+      for (const f of seen.frames) assert.ok(f.changed > 0.05 && f.changed < 0.5, `only the plate changed: ${f.changed}`);
+      // the project's own files are as they were
+      assert.match(fs.readFileSync(plate, 'utf8'), /#0000ff/);
+      const same = (await registry.run('look', { composition: 'film', t: 1, against: history.head(ctx.project)!.id }, ctx)) as {
+        frames: { changed: number }[];
+      };
+      assert.equal(same.frames[0]!.changed, 0);
+    });
+  },
+);
 
 test('a TSX composition’s render carries its sounds, each faded out where it ends', { skip: !fs.existsSync(real) && 'moga-gpu is not built' }, async () => {
   const { dir, ctx } = project();

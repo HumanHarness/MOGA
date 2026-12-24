@@ -5,7 +5,7 @@ import { fileUrl, type Codebase, type Example, type Ref } from '../api';
 import { composition, info, tabs, playhead, examples, references, media, timeline, listedAsNote } from '../store';
 import { clock, span } from './draft';
 import { iconOf, localDetail, refOf, type Row } from './assets-library';
-import { quoteSelection } from './feedback';
+import { quoteSelection } from './said-moment';
 import { iconOfComposition } from '../ui/labels';
 import { compositionIcon, elementLook, fileIcon, layerName } from './labels';
 import { t as tr } from 'nsh/i18n';

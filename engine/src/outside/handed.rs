@@ -8,9 +8,11 @@
 //! never handed in shows nothing.
 
 use super::{Got, OutsideRenderer, Request, Target};
+use crate::memory::{Charge, Class, Ledger};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// A page's pixels as handed in.
 enum Pixels {
@@ -38,6 +40,7 @@ struct Held {
     width: u32,
     height: u32,
     pixels: Pixels,
+    _charge: Charge,
     /// the texture it was last written into, and whether a newer frame came since
     written: Option<wgpu::Texture>,
 }
@@ -79,7 +82,6 @@ pub struct Wanted {
 }
 
 /// The frames handed in, and the pages wanted by the frame drawn last.
-#[derive(Default)]
 pub struct Handed {
     /// Web preview has its own page state and cache, including readbacks for the preview bake.
     pub preview_pages: bool,
@@ -89,9 +91,32 @@ pub struct Handed {
     seen: HashMap<String, usize>,
     /// each page's folder as the host hashed it ([`super::folder_hash`]), by src
     folders: HashMap<String, u128>,
+    /// the frames held are what is on screen now: they are held whatever the budget, and what is kept for later gives
+    /// way to them
+    ledger: Arc<Ledger>,
+}
+
+impl Default for Handed {
+    fn default() -> Self {
+        Self {
+            preview_pages: false,
+            held: HashMap::new(),
+            wanted: Vec::new(),
+            seen: HashMap::new(),
+            folders: HashMap::new(),
+            ledger: Ledger::shared(),
+        }
+    }
 }
 
 impl Handed {
+    /// Counts a frame of this size, once the one it takes the place of is let go.
+    fn charge(&mut self, key: &str, width: u32, height: u32) -> Charge {
+        self.held.remove(key);
+        let bytes = u64::from(width) * u64::from(height) * 4;
+        self.ledger.charge(Class::Now, bytes)
+    }
+
     /// A page's frame, handed in for `key` (as [`Wanted::key`]): RGBA, `width × height`, straight alpha. It is kept
     /// premultiplied, as every picture texture is (pictures.wgsl).
     pub fn hand(
@@ -109,6 +134,7 @@ impl Handed {
             ));
         }
         premultiply(&mut rgba);
+        let charge = self.charge(key, width, height);
         self.held.insert(
             key.to_owned(),
             Held {
@@ -116,6 +142,7 @@ impl Handed {
                 width,
                 height,
                 pixels: Pixels::Rgba(rgba),
+                _charge: charge,
                 written: None,
             },
         );
@@ -125,6 +152,7 @@ impl Handed {
     /// A page's frame read from where it was kept (a MOG2 file of [`Wanted::names`]): RGBA as the texture holds it,
     /// premultiplied, so written as it is.
     pub fn hand_kept(&mut self, key: &str, frame: i64, width: u32, height: u32, rgba: Vec<u8>) {
+        let charge = self.charge(key, width, height);
         self.held.insert(
             key.to_owned(),
             Held {
@@ -132,6 +160,7 @@ impl Handed {
                 width,
                 height,
                 pixels: Pixels::Rgba(rgba),
+                _charge: charge,
                 written: None,
             },
         );
@@ -166,6 +195,7 @@ impl Handed {
     /// A page's frame handed in as a browser picture, copied to the texture on the GPU.
     #[cfg(target_arch = "wasm32")]
     pub fn hand_bitmap(&mut self, key: &str, frame: i64, bitmap: web_sys::ImageBitmap) {
+        let charge = self.charge(key, bitmap.width(), bitmap.height());
         self.held.insert(
             key.to_owned(),
             Held {
@@ -173,6 +203,7 @@ impl Handed {
                 width: bitmap.width(),
                 height: bitmap.height(),
                 pixels: Pixels::Bitmap(bitmap),
+                _charge: charge,
                 written: None,
             },
         );
@@ -430,7 +461,29 @@ impl OutsideRenderer for HandedRenderer {
 
 #[cfg(test)]
 mod tests {
-    use super::{premultiply, unpremultiply};
+    use super::{Handed, premultiply, unpremultiply};
+    use crate::memory::{Class, Ledger};
+    use std::sync::Arc;
+
+    #[test]
+    fn the_frames_held_are_counted_until_their_page_goes() {
+        let ledger = Arc::new(Ledger::new(0));
+        let mut pages = Handed {
+            ledger: ledger.clone(),
+            ..Handed::default()
+        };
+        pages.hand("a.html#0", 0, 2, 2, vec![0; 16]).unwrap();
+        pages.hand_kept("b.html#0", 0, 4, 1, vec![0; 16]);
+        let held = ledger.held(Class::Now);
+        assert!(held > 0);
+        // a newer frame takes the older one's place, and one refused takes nothing
+        pages.hand("a.html#0", 1, 2, 2, vec![0; 16]).unwrap();
+        assert!(pages.hand("a.html#0", 2, 2, 2, vec![0; 3]).is_err());
+        assert_eq!(ledger.held(Class::Now), held);
+        // its files changed: its frame is let go, the other page's is not
+        pages.folder("a.html", None);
+        assert_eq!(ledger.held(Class::Now), held / 2);
+    }
 
     #[test]
     fn unpremultiplying_undoes_premultiplying() {

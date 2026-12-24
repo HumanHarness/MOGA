@@ -8,7 +8,7 @@ import { feedbackTags, noteOnField as ON } from '../../core/note-rpc.ts';
 import type { Note } from '../../core/types.ts';
 import { checkShape, feedbackShape, pathOf, type FeedbackShape, type FeedbackTime, type Target } from '../../core/feedback-targets.ts';
 import type { Context } from '../context.ts';
-import { asNote, fixOf, lookIn, onFeedback, readerKind, statusOf, trackElements, worldIn } from '../feedback.ts';
+import { asNote, fixOf, lookIn, hiddenFrom, onFeedback, readerKind, statusOf, trackElements, worldIn } from '../feedback.ts';
 import { feedbackVersion, opening, recallFeedback } from './feedback-recall.ts';
 import * as history from '../history.ts';
 import { feedbackState, inbox, listFeedbackTags, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
@@ -30,6 +30,17 @@ function onNote(ctx: Context, at: { composition?: string; on?: string }, id: str
   const n = onFeedback(ctx.project, at.on ? { on: at.on } : { composition: at.composition }, id, fn);
   markRead(ctx.project, whoOf(ctx), [id]);
   return n;
+}
+/** What a note is on, by its id, for a reader who may see it. */
+function subjectOfNote(ctx: Context, id: string) {
+  let e: Example | undefined;
+  try {
+    e = new Library(ctx.project).example(id);
+  } catch {
+    // said below, in a note's words
+  }
+  if (!e || (!e.composition && !e.on) || hiddenFrom(e, readerKind(whoOf(ctx)))) throw new Error(`note ${id} not found`);
+  return e.on ? { on: e.on } : { composition: e.composition };
 }
 function personOnly(ctx: Context) {
   if (ctx.surface === 'mcp' || ctx.by) throw new Error('only a person can settle or tag feedback');
@@ -381,7 +392,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
       properties: {
         composition: S.composition,
         on: ON,
-        id: { type: 'string', description: 'A note to answer or resolve; leave out to leave a new one' },
+        id: { type: 'string', description: 'A note to answer or resolve (its id is enough); leave out to leave a new one' },
         text: { type: 'string', minLength: 1, description: 'What the note or the reply says; with resolve, what was changed' },
         resolve: { type: 'boolean', description: 'With id: mark the note fixed' },
         commit: { type: 'string', description: 'With resolve: the change that made the fix (default the latest)' },
@@ -402,12 +413,13 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
       },
     },
     run: (ctx, i) => {
-      oneSubject(i);
+      oneSubject(i, !i.id);
       if (i.id && (i.tags?.length || i.verdict)) throw new Error('suggest tags in the reply text, only a person can tag or judge feedback');
-      if (i.id && i.resolve) return opNamed('resolve_note').run(ctx, { ...subjectOf(i), id: i.id, resolution: i.text, commit: i.commit });
+      const on = i.id && !i.composition && !i.on ? subjectOfNote(ctx, i.id) : subjectOf(i);
+      if (i.id && i.resolve) return opNamed('resolve_note').run(ctx, { ...on, id: i.id, resolution: i.text, commit: i.commit });
       if (i.id) {
         if (!i.text) throw new Error('give text: the reply');
-        return opNamed('reply_note').run(ctx, { ...subjectOf(i), id: i.id, text: i.text });
+        return opNamed('reply_note').run(ctx, { ...on, id: i.id, text: i.text });
       }
       if ((i.t === undefined && !i.on) || !i.text) throw new Error('a new note takes t and text (or give id to answer one)');
       const { id: _id, resolve: _r, commit: _c, ...add } = i;

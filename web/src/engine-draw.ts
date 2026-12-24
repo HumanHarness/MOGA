@@ -19,7 +19,7 @@ import { drawnLang, tsxTarget } from '../../ops/tsx-target.ts';
 import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-fonts.ts';
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
-import { load as mediabunny, mediabunnyFrom } from '../../runtime/engine-media.ts';
+import { load as mediabunny } from '../../runtime/engine-media.ts';
 import { exportFilm, mixSound } from '../../runtime/engine-export.ts';
 import { engine as engineBuild } from './engine-build.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
@@ -63,6 +63,11 @@ let pageErrors: string[] = [];
 const missing = new Set<string>();
 const without = () => (missing.size ? { missing: [...missing].sort() } : {});
 function heard(e: PlayEvent) {
+  // the work it was on fails with the reason, and the next opens another
+  if (e.moga === 'lost') {
+    engine = null;
+    facesAdded.clear();
+  }
   if (e.moga !== 'unplayable') return;
   if (e.missing) for (const file of e.missing) missing.add(file);
   else unplayable.push(e);
@@ -98,7 +103,6 @@ let engine: Promise<EngineServer> | null = null;
 /** The engine, opened the first time it is needed, headless: frames are only read back. */
 function open(): Promise<EngineServer> {
   engine ??= (async () => {
-    mediabunnyFrom(() => import('mediabunny'));
     try {
       const pages = (await pagesDrawable().catch(() => false)) ? 'canvas' : 'none';
       return await serveEngine(undefined, heard, { pages, files, wasm: await engineBuild?.load() }, drawPages);
@@ -173,15 +177,15 @@ async function addFonts(e: EngineServer, project: string, chars: Set<number>) {
   }
 }
 
-/** The engine with the TSX composition at `rel` of `project` loaded; its meta. */
-async function loaded(project: string, rel: string, lang?: string): Promise<{ e: EngineServer; meta: Meta }> {
+/** The engine with the TSX composition at `rel` of `project` loaded, from the files in `sources`; its meta. */
+async function loaded(project: string, rel: string, lang?: string, sources = project): Promise<{ e: EngineServer; meta: Meta }> {
   const e = await open();
   dir = project;
   unplayable = [];
   pageErrors = [];
   missing.clear();
   work = `${project}|${rel}|${Date.now()}`;
-  const src = sourceFiles(path.join(project, rel), undefined, lang);
+  const src = sourceFiles(path.join(sources, rel), undefined, lang);
   const chars = sourceChars(src.files);
   await addFonts(e, project, chars);
   // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
@@ -228,10 +232,10 @@ export function engineStills(
   project: string,
   rel: string,
   frames: number[],
-  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean; lang?: string },
+  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean; lang?: string; sources?: string },
 ): Promise<Still[]> {
   return oneAtATime(async () => {
-    const { e, meta } = await loaded(project, rel, o.lang);
+    const { e, meta } = await loaded(project, rel, o.lang, o.sources);
     fs.mkdirSync(o.outDir, { recursive: true });
     const out: Still[] = [];
     for (const frame of frames) {
@@ -376,7 +380,7 @@ export class EngineRenderer extends Renderer {
   override stills(
     target: Target,
     frames: number[],
-    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: unknown },
+    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: unknown; sources?: string },
   ): Promise<Still[]> {
     if (o.view) return Promise.reject(new Error(WEB_NO_VIEW));
     const rel = tsxTarget(this.project.dir, target);

@@ -14,6 +14,7 @@ import { runBeside } from './run-beside.ts';
 import { engineBinary } from './engine-render.ts';
 import { CHANNELS, RATE } from './sound-conform.ts';
 import { soundSamples } from './denoise-job.ts';
+import { srcFile } from './media-ids.ts';
 import { audioArgs, LOSSLESS_SOUND, SOUND_DEFAULTS, soundFileArgs, type AudioCodec, type SoundFile } from './encode.ts';
 
 /** A keyframed volume (gain points, seconds from the sound's start) as an ffmpeg expression of t, the time since
@@ -144,7 +145,7 @@ async function engineMix(
 ): Promise<{ file: string; mixed?: Mixed; dispose: () => void } | undefined> {
   const placed: Sound[] = [];
   for (const s of sounds) {
-    const f = path.resolve(dir, s.src.replace(/^\//, ''));
+    const f = srcFile(dir, s.src);
     if (!fs.existsSync(f)) throw new Error(`sound ${s.src} not found`);
     const at = s.at ?? 0;
     // one that plays only outside the stretch is not decoded for it
@@ -227,7 +228,7 @@ async function ffmpegGraph(dir: string, sounds: Sound[], from: number, len: numb
   const inputs: string[] = [];
   const chains: string[] = [];
   for (const [i, s] of sounds.entries()) {
-    const f = path.resolve(dir, s.src.replace(/^\//, ''));
+    const f = srcFile(dir, s.src);
     if (!fs.existsSync(f)) throw new Error(`sound ${s.src} not found`);
     const at = (s.at ?? 0) - from;
     const skip = (s.in ?? 0) + Math.max(0, -at);

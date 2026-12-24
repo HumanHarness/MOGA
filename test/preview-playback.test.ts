@@ -573,6 +573,7 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
     configChange: () => null,
     colourChanges: () => [],
     workingChange: () => null,
+    viewChange: () => null,
     secondsOf: (n: number) => n / 30,
     frameOf: (t: number) => Math.round(t * 30),
     stageRoot: () => 'https://example.test/',
