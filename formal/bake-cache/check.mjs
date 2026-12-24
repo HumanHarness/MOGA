@@ -21,6 +21,8 @@ import { monkeyMedia } from '../../test/monkey/media.ts';
 import { monkeyProject, random } from '../../test/monkey/project.ts';
 import { check } from '../tlc.mjs';
 
+process.env.MOGA_JSON_STAGE ??= '1'; // it draws JSON compositions
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-tlc-'));
 process.env.MOGA_HOME = path.join(root, 'home');
 process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));

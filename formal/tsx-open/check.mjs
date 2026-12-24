@@ -1,10 +1,9 @@
 // Model-checks formal/tsx-open/TsxOpen.tla (a composition in TSX open in a tab: studio/features/tsx-phase.ts, its
 // reads and its edits of a layer's nodes, docs/decisions/nodes.md TB7) with TLC, once per config, and compares each
 // result with what the config is expected to give (EXPECT below); formal/tlc.mjs runs it.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // one request in flight at a time, a read asked for meanwhile owed, a change heard before the last read sent not

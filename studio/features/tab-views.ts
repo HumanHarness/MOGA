@@ -9,6 +9,8 @@ export type Tab = {
   kind: 'composition' | 'asset' | 'reference' | 'media' | 'doc' | 'market' | 'tsx';
   /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
   name: string;
+  /** A tsx tab's: the one element of the file it shows alone (features/alone.ts), by its id. */
+  only?: string;
   /** Its compare mode: the change it shows before and after (features/review.tsx openCompare), until the compare bar's ✕. */
   compare?: CompareView;
   market?: { kind: string; name: string; title: string }; // the market preview tab's Hub item (features/market-preview.tsx)
@@ -40,7 +42,9 @@ export type ElementPick = { scene: string; layer: string };
 
 // each tab keeps where its playhead was and what was selected in it
 export const views = perScope(() => new Map<string, { playhead: number; selection: Selection | null }>());
-export const keyOf = (t: Tab) => `${t.kind}:${t.name}`;
+/** What a tab shows as the ids tests and the guide find it by say it: its name, with the element it shows alone. */
+export const tabShows = (t: Pick<Tab, 'name' | 'only'>) => t.name + (t.only ? '#' + t.only : '');
+export const keyOf = (t: Pick<Tab, 'kind' | 'name' | 'only'>) => `${t.kind}:${tabShows(t)}`;
 export function moveTabView(from: Tab, to: Tab) {
   const saved = views().get(keyOf(from));
   if (saved) {

@@ -179,7 +179,7 @@ async function bakeFrames(dir: string, b: Bake) {
   // the web version's files have no links, and its stage draws no stills
   if (os.platform() === ('browser' as string)) throw new Error('a part of it is drawn as frames, which only the desktop app or moga can convert');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-'));
-  const c = createContext(tmp, {});
+  const c = createContext(tmp, { converts: true });
   try {
     for (const e of fs.readdirSync(dir)) if (e !== 'compositions' && e !== 'out' && e !== 'history') fs.symlinkSync(path.resolve(dir, e), path.join(tmp, e));
     fs.mkdirSync(path.join(tmp, 'compositions'));
@@ -280,7 +280,7 @@ export async function convertProject(
         from: name,
         host: preview ? { ...host, read: (file) => (file === raw ? new TextEncoder().encode(JSON.stringify(preview)) : host.read(file)) } : host,
         live: true,
-        pageStyles: previewSource ? ((await previewSource.previewStyles?.()) ?? 'stage') : undefined,
+        pageStyles: await previewSource?.previewStyles?.(),
         ...(i.theme ? { theme: i.theme } : {}),
       }).catch((e: unknown) => {
         throw new Error(`${name} could not be converted: ${e instanceof Error ? e.message : String(e)}`);

@@ -21,7 +21,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use crate::memory::{Charge, Class, Ledger};
+use crate::memory::{Charge, Class, Ledger, Spare};
 
 /// The layers a renderer keeps, by name: what its painter asks before painting a steady element.
 #[derive(Default, Debug)]
@@ -125,6 +125,7 @@ pub struct LayerShed {
     kept: Arc<Shelf>,
     keys: Arc<KeptKeys>,
     ledger: Arc<Ledger>,
+    spare: Arc<Spare>,
 }
 
 impl LayerShed {
@@ -133,14 +134,20 @@ impl LayerShed {
     pub fn give_back(&self) {
         let mut kept = open(&self.kept);
         if let Some(last) = kept.values().map(|k| k.drawn).max() {
-            shed(&mut kept, &self.keys, &self.ledger, last);
+            shed(&mut kept, &self.keys, &self.ledger, &self.spare, last);
         }
     }
 }
 
-/// How many layers went.
-fn shed(kept: &mut HashMap<u128, Kept>, keys: &KeptKeys, ledger: &Ledger, frame: u64) -> u64 {
-    let limit = limit(ledger);
+/// How many layers went. Those of `frame` stay; the ledger is told what the others left hold.
+fn shed(
+    kept: &mut HashMap<u128, Kept>,
+    keys: &KeptKeys,
+    ledger: &Ledger,
+    spare: &Spare,
+    frame: u64,
+) -> u64 {
+    let limit = ledger.fills_to();
     let mut gone = 0;
     while ledger.used() > limit {
         let Some(key) = kept
@@ -155,6 +162,8 @@ fn shed(kept: &mut HashMap<u128, Kept>, keys: &KeptKeys, ledger: &Ledger, frame:
         keys.set(key, false);
         gone += 1;
     }
+    let others = kept.values().filter(|k| k.drawn != frame);
+    spare.set(others.map(|k| bytes(k.size)).sum());
     gone
 }
 
@@ -163,6 +172,8 @@ pub(crate) struct Layers {
     kept: Arc<Shelf>,
     pub keys: Arc<KeptKeys>,
     ledger: Arc<Ledger>,
+    /// what the layers beside the last frame's hold
+    spare: Arc<Spare>,
     /// the room steady elements' items take, handed to the thread that samples by [`crate::Painter::draws_with`]
     pub steady: Arc<SteadyRoom>,
     pub stats: LayerStats,
@@ -174,6 +185,7 @@ impl Layers {
             steady: Arc::new(SteadyRoom(ledger.clone())),
             kept: Arc::default(),
             keys: Arc::default(),
+            spare: Arc::new(Spare::new(ledger.clone())),
             ledger,
             stats: LayerStats::default(),
         }
@@ -182,6 +194,7 @@ impl Layers {
     pub fn set_ledger(&mut self, ledger: Arc<Ledger>) {
         self.clear();
         self.steady = Arc::new(SteadyRoom(ledger.clone()));
+        self.spare = Arc::new(Spare::new(ledger.clone()));
         self.ledger = ledger;
     }
 
@@ -191,6 +204,7 @@ impl Layers {
             kept: self.kept.clone(),
             keys: self.keys.clone(),
             ledger: self.ledger.clone(),
+            spare: self.spare.clone(),
         }
     }
 
@@ -221,7 +235,7 @@ impl Layers {
             .filter(|k| k.drawn != frame)
             .map(|k| self::bytes(k.size))
             .sum();
-        self.ledger.used() + bytes <= limit(&self.ledger) + spare
+        self.ledger.used() + bytes <= self.ledger.fills_to() + spare
     }
 
     /// Keeps a layer drawn in `frame`.
@@ -234,7 +248,7 @@ impl Layers {
         area: [f32; 4],
         frame: u64,
     ) {
-        let charge = self.ledger.charge(Class::Layers, bytes(size));
+        let charge = self.ledger.charge_texture(Class::Layers, bytes(size));
         self.open().insert(
             key,
             Kept {
@@ -254,9 +268,15 @@ impl Layers {
     /// layer drawn in `frame` (it would be drawn again by the next).
     pub fn give_way(&mut self, frame: u64) {
         let mut kept = open(&self.kept);
-        self.stats.evicted += shed(&mut kept, &self.keys, &self.ledger, frame);
+        self.stats.evicted += shed(&mut kept, &self.keys, &self.ledger, &self.spare, frame);
         self.stats.layers = kept.len();
         self.stats.bytes = self.ledger.held(Class::Layers);
+    }
+
+    /// The device had no memory for a frame: the caches of textures, this one and the frame cache's, keep less.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn refused(&self) {
+        self.ledger.refused();
     }
 
     /// Lets go of every kept layer.
@@ -265,6 +285,7 @@ impl Layers {
             self.keys.set(key, false);
             self.stats.evicted += 1;
         }
+        self.spare.set(0);
     }
 }
 
@@ -273,24 +294,18 @@ fn bytes(size: [u32; 2]) -> u64 {
     u64::from(size[0]) * u64::from(size[1]) * 8
 }
 
-/// The most the layers fill the ledger to: as the frame cache, [`crate::frame_cache::HEADROOM`] short of its budget.
-fn limit(ledger: &Ledger) -> u64 {
-    let budget = ledger.budget();
-    budget - budget / crate::frame_cache::HEADROOM
-}
-
 /// The room steady elements' sampled items take in the ledger: the layers' class and limit, so the items give way as
 /// the layers do and never take what the frame cache leaves.
 pub(crate) struct SteadyRoom(Arc<Ledger>);
 
 impl crate::format::SteadyAccount for SteadyRoom {
     fn take(&self, bytes: u64) -> Option<Box<dyn std::any::Any + Send>> {
-        (self.0.used() + bytes <= limit(&self.0))
+        (self.0.used() + bytes <= self.0.fills_to())
             .then(|| Box::new(self.0.charge(Class::Layers, bytes)) as _)
     }
 
     fn over(&self) -> bool {
-        self.0.used() > limit(&self.0)
+        self.0.used() > self.0.fills_to()
     }
 }
 
@@ -418,5 +433,62 @@ mod tests {
         // with room again, it is kept
         draw(&mut painter, &mut gpu, &other, 0.0);
         assert_eq!(gpu.layer_stats().layers, 1);
+    }
+
+    /// The Studio's window beside other jobs of the device: whatever its layers and frames hold, and whichever of them
+    /// was drawn last, one look at a smaller budget brings it down, to what the last frame is drawn with at most.
+    #[test]
+    fn large_layers_monkey() {
+        use crate::frame_cache::{FrameCache, Place};
+        use crate::memory::Class;
+        let look = |n: u64| comp(&SCENE.replace("#6750a4", &format!("#6750{n:02x}")));
+        let scenes: Vec<_> = (0..4).map(look).collect();
+        let (mut painter, mut gpu) = (Painter::new(false), renderer());
+        let ledger = Arc::new(Ledger::new(1 << 30));
+        gpu.set_layer_ledger(ledger.clone());
+        let shed = gpu.layer_shed();
+        let mut frames = FrameCache::new(ledger.clone());
+        frames.set_edit(1, |_| true);
+        let mut seed = 0x2411_u32;
+        let mut next = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % n
+        };
+        let (mut film, mut frames_gave, mut layers_alone) = (0, 0, 0);
+        for step in 0..150 {
+            for _ in 0..next(4) {
+                film += 1;
+                let place = Place {
+                    at: film,
+                    film: film as i64,
+                };
+                let scene = &scenes[next(4) as usize];
+                painter.draws_with(&gpu);
+                let frame = scene.frame_lay(0.0, &mut painter);
+                let target = gpu.target(160, 96);
+                let view = target.create_view(&Default::default());
+                let (prims, _) = painter.paint(&frame);
+                let key = frames.place_key(place);
+                frames.draw(&mut gpu, key, Some(place), &prims, true, &view);
+            }
+            let held = ledger.held(Class::Later);
+            ledger.set_budget(1 + 16 * u64::from(next(1 << 15)));
+            shed.give_back();
+            frames.give_way();
+            let later = ledger.held(Class::Later);
+            assert!(
+                ledger.used() <= ledger.fills_to() || later == 0,
+                "step {step}: {} held of {}, {later} of it frames",
+                ledger.used(),
+                ledger.fills_to(),
+            );
+            frames_gave += u32::from(later < held);
+            layers_alone += u32::from(ledger.used() > ledger.fills_to());
+            ledger.set_budget(1 << 30);
+        }
+        assert!(
+            frames_gave > 0 && layers_alone > 0,
+            "{frames_gave} {layers_alone}"
+        );
     }
 }

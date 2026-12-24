@@ -351,6 +351,7 @@ studio/test/tour.test.tsx
 studio/test/transcribe-shots.test.tsx
 studio/test/transform-box.test.tsx
 studio/test/trim-bar-layer.test.tsx
+studio/test/tsx-alone.test.tsx
 studio/test/tsx-code.test.tsx
 studio/test/tsx-comment.test.tsx
 studio/test/tsx-history-grid.test.tsx

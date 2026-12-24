@@ -16,6 +16,8 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 
+process.env.MOGA_JSON_STAGE ??= '1'; // it measures the JSON stage
+
 const REPO = path.resolve(import.meta.dirname, '..');
 const fresh = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-code-'));

@@ -54,7 +54,8 @@ export async function openEngine(
     drawer = null;
     device = html;
   };
-  const folder = (src: string) => (/^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, document.baseURI, true));
+  const folder = (src: string) =>
+    /^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, engineOpts.root ?? new URL('/', document.baseURI).href, true);
   const own = () => ({ folder, three: threeFiles(document.baseURI) });
   const drawPages: DrawPages = async (pages, budget, shim, signal) => {
     if (!signal) {

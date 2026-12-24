@@ -21,10 +21,10 @@ import { drawnBoxes, followedBoxes, type PreviewBox } from '../core/preview-boxe
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
-import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
+import { colourChanges, configChange, viewChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 import { answered, askVia, viaApp } from './app-fetch.ts';
-import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
+import { addFonts, addSheet, type PackageFonts } from './stage-faces.ts';
 import { stageEngine } from './stage-engine-wasm.ts';
 import { reachedServer, served } from './footage.ts';
 
@@ -64,6 +64,7 @@ type Msg = {
   picked?: string[];
   layer?: string;
   hidden?: string[];
+  heard?: string[];
   max?: number;
   tune?: Tune | null;
   wants?: { id: string; attr: string }[];
@@ -74,15 +75,6 @@ type Msg = {
   viewportHeight?: number;
 };
 type Tune = Record<string, Record<string, unknown>>;
-type PackageFonts = { css: string; files: Record<string, string> };
-type Face = {
-  family: string;
-  weight: number | null;
-  italic: boolean;
-  ranges: [number, number][];
-  url?: string;
-  base64?: string;
-};
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 
 const reply = (m: unknown) => {
@@ -130,11 +122,8 @@ if (!served()) {
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
     if (input instanceof URL && !init && url.pathname.endsWith('/moga_gpu_bg.wasm')) return stageEngine(url, own);
-    // Page and composition caches use origin-relative URLs. Send them back through
-    // this preview's project even when its base includes /p/<id>/.
-    const cache = url.origin === new URL(projectRoot).origin && /^\/(?:baked\/|api\/(?:baked-stamp|page-folder|pages-kept)$)/.test(url.pathname);
-    if (!cache && !ofProject(url)) return own(input, init);
-    const relative = cache ? url.pathname.slice(1) + url.search : url.href.slice(projectRoot.length);
+    if (!ofProject(url)) return own(input, init);
+    const relative = url.href.slice(projectRoot.length);
     const from = input instanceof Request ? input : undefined;
     return viaApp(relative, init?.method ?? from?.method ?? 'GET', shown?.package ? undefined : cacheSeq, {
       headers: init?.headers ?? from?.headers,
@@ -171,6 +160,8 @@ let follow: Pick[] = [];
 /** The Studio's solo and hide (runtime/host.ts `soloedOut`): what it leaves out is neither drawn nor picked. */
 let solo: string[] = [];
 let hidden: string[] = [];
+/** The elements heard alone, as the engine was last told (none: the whole film's sound). */
+let heard: string[] = [];
 const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
 let width = 0;
 let height = 0;
@@ -257,6 +248,7 @@ function onPlay(e: PlayEvent) {
 
 async function boot(): Promise<EngineClient> {
   engine ??= openEngine(canvas, onPlay, {
+    root: projectRoot,
     // A sandboxed Studio frame has an opaque origin and cannot start a module worker.
     page: window.origin === 'null' || new URLSearchParams(location.search).has('page'),
     // where there is no MOGA to ask (the web version), there is no page server either: this browser draws the <Html>
@@ -276,87 +268,6 @@ const draw = async (e: EngineClient) => {
     throw error;
   }
 };
-
-/** Each sheet's text as last added: a sheet that changes (the project's, when a font is added to it) is added again. */
-const sheetsAdded = new Map<string, string>();
-let stageSheets: Promise<string[]> | undefined;
-const shipped = new Map<string, Promise<Face[]>>();
-const facesAdded = new Map<string, Promise<void>>();
-
-async function readFaces(e: EngineClient, href: string, fonts?: PackageFonts) {
-  const css = fonts?.css ?? (await (await fetch(href, { cache: 'no-store' })).text());
-  if (sheetsAdded.get(href) === css) return [];
-  const faces = (await e.ask<Face[]>({ op: 'faces', css })).answer;
-  if (!shipped.has(href)) sheetsAdded.set(href, css);
-  return faces;
-}
-
-async function addSheet(e: EngineClient, href: string, fonts?: PackageFonts, chars?: Set<number>) {
-  let pending = chars && shipped.get(href);
-  if (!pending) {
-    pending = readFaces(e, href, fonts);
-    if (chars) {
-      shipped.set(href, pending);
-      pending.catch(() => shipped.delete(href));
-    }
-  }
-  const faces = await pending;
-  await Promise.all(
-    faces.map(async (f) => {
-      if (chars && !coversSource(f.ranges, chars)) return;
-      // a sheet added again (it changed) hands in only its new faces
-      const key = `${href}|${f.family}|${f.url ?? f.base64?.length}|${f.weight}|${f.italic}|${f.ranges.join()}`;
-      const loading = facesAdded.get(key);
-      if (loading) return loading;
-      const data = f.base64 ?? fonts?.files[f.url?.replace(/^\.\//, '') ?? ''];
-      if (fonts && (!data || typeof data !== 'string')) return;
-      const load = (async () => {
-        const bytes = data
-          ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
-          : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, document.baseURI)))).arrayBuffer());
-        await e.ask(
-          {
-            op: 'font',
-            family: f.family,
-            ranges: f.ranges,
-            weight: f.weight ?? undefined,
-            italic: f.italic,
-          },
-          bytes,
-        );
-      })();
-      facesAdded.set(key, load);
-      try {
-        await load;
-      } catch (error) {
-        facesAdded.delete(key);
-        throw error;
-      }
-    }),
-  );
-}
-
-/** The stage's faces (the stylesheets runtime/stage.html links) and the packs'. */
-async function addFonts(e: EngineClient, sheets: string[], files: Record<string, string>) {
-  if (!stageSheets) {
-    const page = new URL('./stage.html', document.baseURI);
-    stageSheets = fetch(page)
-      .then((r) => r.text())
-      .then((html) => stageStyles(html, page));
-    stageSheets.catch(() => {
-      stageSheets = undefined;
-    });
-  }
-  const chars = served() ? undefined : sourceChars(files);
-  for (const href of await stageSheets) await addSheet(e, href, undefined, chars).catch(() => {});
-  // the packs' and the project's, each time: the project's changes as fonts are added to it
-  for (const href of sheets) {
-    // Vite gives each pack stylesheet a content address. The desktop serves the original path.
-    const pack = !served() && /^\/engine\/library\/([^/]+)\/fonts\.css$/.exec(href);
-    const url = pack ? new URL(`../engine/library/${pack[1]}/fonts.css`, import.meta.url).href : href;
-    await addSheet(e, url).catch(() => {});
-  }
-}
 
 /** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */
 let shown: {
@@ -418,6 +329,7 @@ async function source(
     colours?: Record<string, string>;
     working?: number[][] | null;
     colourConfig?: ColourBundle | null;
+    monitorView?: { display: string; view: string } | null;
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
@@ -435,6 +347,14 @@ async function source(
   for (const req of colourChanges(e, got.colours ?? {})) await e.ask(req);
   const working = workingChange(e, got.working ?? null);
   if (working) await e.ask(working);
+  // this computer's monitor view, found in the config just told
+  const view = viewChange(e, got.monitorView ?? null);
+  if (view)
+    await e.ask(view).catch((err: unknown) => {
+      // a view the engine cannot find draws MOGA's own output; the Studio's view chip says the view is lost
+      viewChange(e, null);
+      console.warn('moga: display view', err);
+    });
   if (!gen()) return false;
   // the spans the engine keeps are this load's from here on: a tune meanwhile loads again rather than set them
   untuned = null;
@@ -496,6 +416,8 @@ const comparison = comparisonSound(
     (src, d) => (/^\/?media\//.test(src) ? `../sound?src=${encodeURIComponent(src)}&denoise=${encodeURIComponent(d)}` : null),
   ),
 );
+/** What the composition loaded plays, or only what `shown` named to be heard. */
+const soundTrack = async (e: EngineClient) => (await e.ask<{ sounds: Sound[]; master?: SoundMaster } | null>({ op: 'sounds' })).answer;
 async function load(m: Msg) {
   cacheSeq = undefined;
   comparison.load();
@@ -528,7 +450,7 @@ async function load(m: Msg) {
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
   // its sound track as the engine places it, what an export mixes (engine/format/src/sounds.rs)
-  const track = (await e.ask<{ sounds: Sound[]; master?: SoundMaster } | null>({ op: 'sounds' })).answer;
+  const track = await soundTrack(e);
   if (gen !== loadGen) return;
   width = meta.width;
   height = meta.height;
@@ -657,7 +579,17 @@ async function handle(m: Msg) {
   if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? m.layers : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? m.hidden : [];
-    await e.ask({ op: 'shown', solo, hidden });
+    const gen = loadGen;
+    const before = heard;
+    heard = Array.isArray(m.heard) ? m.heard : [];
+    await e.ask({ op: 'shown', solo, hidden, heard });
+    // the same sounds asked again play on untouched
+    if (heard.join('\n') !== before.join('\n')) {
+      const track = await soundTrack(e);
+      if (gen !== loadGen) return;
+      comparison.load(track?.sounds, false, track?.master);
+      if (running) await comparison.play(t);
+    }
     if (!running) await draw(e);
     return;
   }

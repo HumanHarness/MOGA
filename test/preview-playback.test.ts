@@ -565,7 +565,8 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
   };
   let pause = async () => 57;
   const imports = {
-    stageStyles: () => [],
+    addFonts: async () => {},
+    addSheet: async () => {},
     served: () => true,
     handSoundTo() {},
     comparisonSound: () => comparison,
@@ -573,6 +574,7 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
     configChange: () => null,
     colourChanges: () => [],
     workingChange: () => null,
+    viewChange: () => null,
     secondsOf: (n: number) => n / 30,
     frameOf: (t: number) => Math.round(t * 30),
     openEngine: async (_canvas: unknown, callback: typeof report) => {

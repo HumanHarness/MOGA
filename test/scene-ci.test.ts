@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { parallelChecks, testGroups, runChecks, type CheckLane } from '../scripts/check-plan.ts';
 import { testFiles } from '../scripts/tests.ts';
 import { PROJECTS, reached } from '../scripts/scene-ci.ts';
-import { formalGroups, reachesFormal, reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
+import { formalGroups, reachesFormal, reaches, reachesCef, reachesCi, reachesEngine, reachesLinuxFfmpeg, reachesUi, SKIP } from '../scripts/changes.ts';
 
 test('scene CI renders the example projects a change can reach: its own, none, or all of them', () => {
   assert.deepEqual(reached(['examples/tobs/compositions/teaser.json', 'examples/depth/moga.json']), ['tobs', 'depth']);
@@ -83,6 +83,13 @@ test('the CEF job runs for the engine, its outside fixtures and the job itself, 
   for (const f of ['engine/format/src/lib.rs', 'engine/fixture/source/film.tsx', 'engine/README.md', 'studio/app.tsx', 'docs/decisions/gpu-engine.md'])
     assert.equal(reachesCef([f]), false, f);
   assert.equal(reachesCef(null), true);
+});
+
+test("the Linux app's FFmpeg is built and tested for its script and the code that calls its encoders", () => {
+  for (const f of ['scripts/linux-ffmpeg.sh', 'engine/src/media/libav.rs', 'engine/src/encode/ffmpeg.rs', 'ops/encode.ts', 'ops/proxy-variants.ts'])
+    assert.equal(reachesLinuxFfmpeg([f]), true, f);
+  for (const f of ['engine/src/gpu.rs', 'ops/registry.ts', 'studio/app.tsx']) assert.equal(reachesLinuxFfmpeg([f]), false, f);
+  assert.equal(reachesLinuxFfmpeg(null), true);
 });
 
 const plan: { name: string; lane?: CheckLane }[] = [

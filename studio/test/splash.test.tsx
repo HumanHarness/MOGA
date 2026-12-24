@@ -21,7 +21,6 @@ for (const colorScheme of THEMES)
     // the tile is in the very middle of the window, where the zoom goes through
     expect(Math.abs(logo.x + logo.width / 2 - 720)).toBeLessThan(1);
     expect(Math.abs(logo.y + logo.height / 2 - 450)).toBeLessThan(1);
-    await app.wait(600);
     await app.screenshot(out(`splash-${colorScheme}`));
     for (let i = 0; i < 80 && app.shows('id:splash-logo'); i++) await app.wait(50);
     await app.wait(250);

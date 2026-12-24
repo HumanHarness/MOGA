@@ -89,6 +89,8 @@ function bakeFrames(bake: object, into: string, frames: number) {
       const ns = Array.from({ length: Math.min(500, frames - a) }, (_, i) => `${a + i}f`);
       execFileSync(process.execPath, [CLI, 'still', 'bake', JSON.stringify(ns)], {
         cwd: tmp,
+        // the bake is in JSON, which is drawn only where asked for (ops/chromium.ts)
+        env: { ...process.env, MOGA_JSON_STAGE: '1' },
         stdio: ['ignore', 'ignore', 'inherit'],
         maxBuffer: 1 << 28,
       });

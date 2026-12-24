@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { xxhash128 } from 'hash-wasm';
-import { folderHashOf, pageFolderHash } from '../ops/page-frames.ts';
+import { folderHashOf, pageFolderHash, pageKept } from '../ops/page-frames.ts';
 import { bakedFramePath, putBakedFrame } from '../ops/engine-baked.ts';
 import { pageFrames } from '../runtime/engine-page-frames.ts';
 import type { Answered, Ask } from '../runtime/engine-media.ts';
@@ -55,6 +55,51 @@ test("a page's folder is its files only: hidden ones, node_modules and the proje
   assert.equal(fs.readFileSync(path.join(dir, 'out', 'baked', 'pages', name)).length, 3);
   assert.equal(bakedFramePath(dir, '../x.rgba.z', 'pages'), null);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a folder with a video in it hashes the same in pieces, past 2 GiB too, and lets the server answer meanwhile', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-page-folder-'));
+  const media = path.join(dir, 'media');
+  fs.mkdirSync(media);
+  fs.writeFileSync(path.join(media, 'card.html'), '<p>hi</p>');
+  const clip = path.join(media, 'clip.mp4');
+  const bytes = Buffer.alloc(40 * 2 ** 20 + 7, 5);
+  for (let i = 0; i < bytes.length; i += 4093) bytes[i] = i % 251;
+  fs.writeFileSync(clip, bytes);
+  const page = ['card.html', await xxhash128('<p>hi</p>')] as [string, string];
+  assert.equal(await pageFolderHash(dir, 'media/card.html'), await folderHashOf([page, ['clip.mp4', await xxhash128(bytes)]]));
+  // three GiB of nothing: no disk is taken
+  fs.truncateSync(clip, 3 * 2 ** 30);
+  let turns = 0;
+  const timer = setInterval(() => turns++, 1);
+  const first = pageFolderHash(dir, 'media/card.html');
+  await new Promise((r) => setTimeout(r, 20));
+  // the page edited while its video is still being read: who asks now is told of the page as it is
+  const second = pageFolderHash(dir, 'media/card.html');
+  fs.writeFileSync(path.join(media, 'card.html'), '<p>edited</p>');
+  const third = pageFolderHash(dir, 'media/card.html');
+  const [a, b, c] = await Promise.all([first, second, third]);
+  clearInterval(timer);
+  assert.notEqual(a, c);
+  assert.match(a!, /^[0-9a-f]{32}$/);
+  assert.equal(a, b);
+  assert.ok(turns > 50, `${turns} turns while it hashed`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('which pages are kept is one rule here and in the engine (outside/mod.rs asks the same list)', () => {
+  const asked: [string, boolean][] = [
+    ['sites/card/index.html', true],
+    ['./sites/card/index.html', true],
+    ['sites/out/index.html', true],
+    ['output/index.html', true],
+    ['out/card/index.html', false],
+    ['Out/card/index.html', false],
+    ['./out/card/index.html', false],
+    ['https://example.com/', false],
+    ['HTTP://example.com/', false],
+  ];
+  for (const [src, want] of asked) assert.equal(pageKept(src), want, src);
 });
 
 test('a kept page frame is handed in from its file, a missing one is asked for once, and the folder is told once', async () => {

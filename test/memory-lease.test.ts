@@ -172,7 +172,7 @@ test('a queued video gives the encoder back before sleeping and starts only afte
   const occupied = holdPages('stage', 1, 1.5);
   const dir = path.join(home(), 'memory');
   const out = path.join(home(), 'retry.mp4');
-  const render = () => Effect.scoped(Effect.map(encoderR(out, 24, true), (ff) => ff.pid));
+  const render = () => Effect.scoped(Effect.map(encoderR(out, 24, true, undefined, { size: { w: 320, h: 180 } }), (ff) => ff.pid));
   try {
     const cancel = Effect.runFork(render());
     await new Promise((r) => setTimeout(r, 150));

@@ -60,7 +60,7 @@ export const other = {
   'Exports and jobs':
     'pack_folder pack_layer pack_component pack_project_package pack_media export_logs pin cut_still clip_stills render export_frame export_sound export_captions export_html create_proxy proxy_demand waveform jobs cancel export_project pack_project export_feedback export_item',
   'Device and Studio': [
-    'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory',
+    'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory empty_caches',
     'record_activity set_analytics set_feedback_text set_price proxy_settings set_monitor_view open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',
   ].join(' '),
 };
@@ -93,7 +93,7 @@ export const remaining = {
   ].join(' '),
   'Inspect and render': 'lint motion elements_at still look profile sheet preview compare measure_loudness list_sound_effects',
   'Device and settings':
-    'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders extensions',
+    'list_engines list_providers memory caches usage activity logs analytics list_prices list_projects working_projects indexed_folders extensions',
 };
 
 // Relayed tags have the same meaning in both directions, although the payloads can differ.

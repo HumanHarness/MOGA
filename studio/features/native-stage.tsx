@@ -148,6 +148,8 @@ type Msg = {
   picked?: string[];
   layer?: string;
   hidden?: string[];
+  /** a "solo" message's elements heard alone (none: the whole film's sound) */
+  heard?: string[];
   max?: number;
   wants?: { id: string; attr: string }[];
   /** a load's or a `tune` message's values tuned and not yet written */
@@ -319,7 +321,7 @@ export function EngineView(props: {
       solo = Array.isArray(m.layers) ? m.layers : m.layer ? [m.layer] : [];
       hidden = Array.isArray(m.hidden) ? m.hidden : [];
       // the renderer draws the frame again once it has answered
-      await ask({ op: 'shown', solo, hidden });
+      await ask({ op: 'shown', solo, hidden, heard: Array.isArray(m.heard) ? m.heard : [] });
       return;
     }
     if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {

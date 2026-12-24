@@ -18,6 +18,7 @@ test/bake-compression.test.ts
 test/bake-expression.test.ts
 test/bake-key.test.ts
 test/baked-http.test.ts
+test/bench-devices.test.ts
 test/bench-gpu.test.ts
 test/bench-playback.test.ts
 test/bench-tobs.test.ts

@@ -12,7 +12,7 @@ import { editTree } from '../../core/tsx-edits.ts';
 import { addTrack, freeClipId, inOrder, isTrackTree, laneOf, lanes, OWN, switchOf, unlocked } from '../../core/tsx-tracks.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { TranscriptWord } from '../../core/transcript.ts';
-import { idOf } from '../media-ids.ts';
+import { idOf, srcFile } from '../media-ids.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { besideCues, readTranscript } from '../transcripts.ts';
 import { readSubtitles, subtitleCues, writeSubtitles, type SubtitleCue, type SubtitleRead } from '../subtitles.ts';
@@ -181,7 +181,7 @@ export const CAPTION_OPERATIONS: Operation[] = [
           for (const { src } of sounds) {
             if (said.has(src)) continue;
             const rel = src.replace(/^\//, '');
-            const id = idOf(dir, path.resolve(dir, rel));
+            const id = idOf(dir, srcFile(dir, src));
             const words = id ? readTranscript(dir, id)?.words : undefined;
             const beside = words ? null : besideCues(dir, rel);
             said.set(src, words ? { words } : beside ? { cues: beside.cues } : null);
