@@ -14,7 +14,7 @@ import {
 } from 'node:child_process';
 import os from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { neverThrottled } from './power-throttling.ts';
+import { hasConsole, neverThrottled, onFastCores } from './power-throttling.ts';
 
 // Proxy, waveform, clip still and speech jobs already budget their decoders.
 // Scope that ownership to the job, even when independent calls overlap.
@@ -214,12 +214,11 @@ export function placeChildren(place: (pid: number) => void): void {
   placed = place;
 }
 
-/** Hears once why Windows or Node would not take a background run off power throttling (ops/log-store.ts logs it). */
+/** Hears once why Windows or Node would not take a background run off power throttling, or keep it to the performance cores (ops/log-store.ts logs it). */
 export const throttled = { say: (_why: string) => {} };
 let throttleSaid = false; // each child would be refused alike
-/** Puts a background run below the Studio. On Windows that is below normal and off power throttling: its lowest class,
- * throttled, can get no time at all on efficiency cores that other programs keep busy (#2396). Windows still picks the
- * cores, and on such a computer a run may wait while the performance cores are idle. */
+/** Puts a background run below the Studio. On Windows that is below normal, off power throttling and on the performance
+ * cores: it would wait for seconds in the queue of efficiency cores that other programs keep busy (#2396). */
 function lower(pid: number): void {
   const { PRIORITY_LOW, PRIORITY_BELOW_NORMAL } = os.constants.priority;
   try {
@@ -227,7 +226,7 @@ function lower(pid: number): void {
   } catch {
     // Priority changes may be denied, or the child has already exited.
   }
-  const why = neverThrottled(pid);
+  const why = neverThrottled(pid) ?? onFastCores(pid);
   if (why && !throttleSaid) {
     throttleSaid = true;
     throttled.say(why);
@@ -272,7 +271,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
     cmd,
     () =>
       spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], {
-        windowsHide: true,
+        windowsHide: !(o.background && hasConsole()),
         stdio: [o.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       }),
     release,
