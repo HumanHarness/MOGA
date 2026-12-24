@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { seeded } from './large-project.ts';
-import type { Doc, IndexDb, IndexStore } from '../ops/search-index.ts';
+import type { Doc, IndexDb, IndexStore, Source } from '../ops/search-index.ts';
 
 const seed = Number(process.env.SEED ?? 2437);
 const steps = Number(process.env.STEPS ?? 300);
@@ -31,6 +31,8 @@ function sqliteStore(full = { left: Infinity }): IndexStore {
           all: (sql, ...bind) => raw.prepare(sql).all(...bind) as Record<string, unknown>[],
           each: (sql, rows) => {
             const st = raw.prepare(sql);
+            // a delete from a contentless table leaves a last row id past 2^53
+            st.setReadBigInts(true);
             for (const r of rows) {
               if (full.left-- <= 0) throw new Error('database or disk is full');
               st.run(...r);
@@ -44,10 +46,10 @@ function sqliteStore(full = { left: Infinity }): IndexStore {
   };
 }
 
-// words that share trigrams and pieces, two-letter ones (LIKE, not the trigram index), Chinese (and its pinyin), a
+// words that share trigrams and pieces, one- and two-letter ones (the pairs, not the trigram index), Chinese (and its pinyin), a
 // quote and LIKE's own characters
 const WORDS = ['水温', '九十二度', '闷蒸', '滤杯', 'boil', 'boiling', 'oil', 'heat', 'pour', 'po', 'ur', '"q"', '50%', 'a_b', 'shuiwen'];
-const ASKS = ['水温', '闷蒸', 'boil', 'oil', 'oil', 'po', 'shuiwen', 'menzheng', '"q"', '50%', 'a_b', '十二', 'heat'];
+const ASKS = ['水温', '闷蒸', 'boil', 'oil', 'oil', 'po', 'shuiwen', 'menzheng', '"q"', '50%', 'a_b', '十二', 'heat', '度', 'o', '水'];
 
 test(`tabs taking turns with one search index find what a new index finds, seed ${seed}`, async () => {
   const random = seeded(seed);
@@ -63,6 +65,13 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
   });
   const fresh = await tab('fresh');
   let docs: Doc[] = [];
+  // sources (a transcript's lines): each is passed over while its stamp stays, and taken again whole when it changes
+  let sources: Source[] = [];
+  let stamps = 0;
+  const source = (name: string): Source => {
+    const lines = Array.from({ length: 1 + Math.floor(random() * 4) }, (_, k) => ({ key: `${name}@${k}`, fields: [words()] }));
+    return { source: name, stamp: `t${stamps++}`, docs: () => lines };
+  };
   let checks = 0;
   const done = new Set<string>();
   const trace: string[] = [];
@@ -79,20 +88,32 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
     } else if (r < 0.45) {
       docs = docs.filter((_, k) => k !== Math.floor(random() * docs.length));
       done.add('remove');
-    } else if (r < 0.55 && docs.length > 2) {
+    } else if (r < 0.5) {
+      const name = `f${Math.floor(random() * 5)}`;
+      const had = sources.some((x) => x.source === name);
+      // a file taken in, or written again (another stamp), or gone
+      if (had && random() < 0.4) {
+        sources = sources.filter((x) => x.source !== name);
+        done.add('source gone');
+      } else {
+        sources = [...sources.filter((x) => x.source !== name), source(name)];
+        done.add(had ? 'source changed' : 'source added');
+      }
+    } else if (r < 0.57 && docs.length > 2) {
       // the storage fills up partway through a tab's write: that search fails, its write is rolled back, and every
       // later search, in any tab, still finds what a new index finds
       const i = Math.floor(random() * tabs.length);
       docs = [...docs, { key: `k${Math.floor(random() * 30)}`, fields: [words()] }, { key: `n${step}`, fields: [words()] }];
       full.left = Math.floor(random() * 3);
-      const failed = await tabs[i]!.matching('p', docs, [[pick(ASKS)]]).then(
+      if (random() < 0.5) sources = [...sources, source(`f${Math.floor(random() * 5)}x`)];
+      const failed = await tabs[i]!.matching('p', docs, [[pick(ASKS)]], sources).then(
         () => false,
         () => true,
       );
       full.left = Infinity;
       trace.push(`${'abc'[i]} storage full after ${docs.length} docs${failed ? '' : ' (wrote nothing new)'}`);
       if (failed) done.add('full');
-    } else if (r < 0.6) {
+    } else if (r < 0.62) {
       // what is searched among is a copy of the docs, reordered
       docs = [...docs].sort(() => random() - 0.5);
       done.add('reorder');
@@ -103,9 +124,11 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
       away[i] = random() < 0.15;
       const ask = [[pick(ASKS)], ...(random() < 0.3 ? [[pick(ASKS), pick(ASKS)]] : [])];
       const scope = `s${checks}`;
-      const [got, want] = [await t.matching('p', docs, ask), await fresh.matching(scope, docs, ask)];
-      const [gotPart, wantPart] = [await t.partly('p', docs, [ask]), await fresh.partly(`${scope}-part`, docs, [ask])];
-      trace.push(`${'abc'[i]}${away[i] ? ' (memory)' : ''} ${JSON.stringify(ask)} among ${docs.length}`);
+      const [got, want] = [await t.matching('p', docs, ask, sources), await fresh.matching(scope, docs, ask, sources)];
+      const [gotPart, wantPart] = [await t.partly('p', docs, [ask], 0.5, sources), await fresh.partly(`${scope}-part`, docs, [ask], 0.5, sources)];
+      trace.push(
+        `${'abc'[i]}${away[i] ? ' (memory)' : ''} ${JSON.stringify(ask)} among ${docs.length} and ${sources.map((x) => `${x.source}:${x.stamp}`).join(' ')}`,
+      );
       const why = `seed ${seed}, step ${step}:\n${trace.slice(-12).join('\n')}`;
       assert.deepEqual([...got].sort(), [...want].sort(), why);
       assert.deepEqual([...gotPart].sort(), [...wantPart].sort(), why);
@@ -114,5 +137,6 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
     }
   }
   assert.ok(checks > steps / 3, `${checks} searches`);
-  for (const d of ['add', 'edit', 'remove', 'reorder', 'full', 'memory', 'tab a', 'tab b', 'tab c']) assert.ok(done.has(d), `never ${d}`);
+  for (const d of ['add', 'edit', 'remove', 'reorder', 'full', 'memory', 'tab a', 'tab b', 'tab c', 'source added', 'source changed', 'source gone'])
+    assert.ok(done.has(d), `never ${d}`);
 });

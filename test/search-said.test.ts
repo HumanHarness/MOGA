@@ -260,3 +260,24 @@ test('a clip whose time is an expression leaves search answering; export_caption
   fs.utimesSync(path.join(p.dir, 'compositions', 'film.tsx'), new Date(), new Date(Date.now() + 5000));
   assert.equal((await captionHits(p, 'ninety')).length, 1);
 });
+
+test("a file written again with the same lines keeps its stamp, so search's index does not take it again", async () => {
+  const p = transcribed();
+  p.write(SAID);
+  const { saidSources } = await import('../ops/search-said.ts');
+  const before = saidSources(p.dir).map((s) => s.stamp);
+  // as the web version does on every visit: the same bytes, written again later
+  const f = path.join(p.dir, transcriptPath(p.id));
+  const later = new Date(Date.now() + 60_000);
+  fs.utimesSync(f, later, later);
+  assert.deepEqual(
+    saidSources(p.dir).map((s) => s.stamp),
+    before,
+  );
+  p.write([...SAID, '闷蒸三十秒。']);
+  fs.utimesSync(f, new Date(Date.now() + 120_000), new Date(Date.now() + 120_000));
+  assert.notDeepEqual(
+    saidSources(p.dir).map((s) => s.stamp),
+    before,
+  );
+});
