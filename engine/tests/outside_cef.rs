@@ -321,6 +321,33 @@ fn a_page_sized_by_moga_height_fills_its_element_exactly() {
 
 #[test]
 #[ignore = "needs CEF"]
+fn a_page_that_grows_past_its_edge_is_drawn_without_scrollbars() {
+    // a scrollbar along the bottom lay over the frame marker, and the export waited for a frame that had come (#2416)
+    let out = scratch("overflow");
+    let frames = export_of("overflow.tsx", &out, 1);
+    assert_eq!(frames.len(), 9);
+    let (page, bar) = ([0, 0, 255], [255, 204, 0]);
+    for (name, bytes) in &frames {
+        let frame = pixels(bytes);
+        near(
+            at(&frame, 200, 177),
+            page,
+            &format!("{name}, along the bottom"),
+        );
+        near(
+            at(&frame, 317, 120),
+            page,
+            &format!("{name}, along the right"),
+        );
+    }
+    let last = pixels(&frames[8].1);
+    near(at(&last, 319, 50), bar, "the wide bar at the right edge");
+    near(at(&last, 50, 179), bar, "the tall bar at the bottom edge");
+    let _ = std::fs::remove_dir_all(out);
+}
+
+#[test]
+#[ignore = "needs CEF"]
 fn a_page_that_draws_with_webgl_is_drawn_with_its_picture() {
     // CEF paints in software on Linux and Windows (--disable-gpu): WebGL there is SwiftShader's (#1547)
     let out = scratch("webgl");
