@@ -125,7 +125,7 @@ export class RoomCore {
     if (was && was.who !== who) return;
     const through = Math.min(Number.MAX_SAFE_INTEGER, (was?.seq ?? 0) + 1);
     const landed = Math.max(was?.collision?.landed ?? 0, was?.forgot ? was.seq : (doneOf(was) ?? 0));
-    const seen: Seen = { who, seq: through, done: 0, at: Date.now(), collision: { through, landed, rev: this.rev } };
+    const seen: Seen = { who, seq: through, done: 0, at: Date.now(), collision: { through, landed, rev: this.rev, apart: true } };
     await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
     this.seen.set(copy, seen);
   }
@@ -625,6 +625,7 @@ export class Room {
       a.device = typeof m.device?.id === 'string' ? m.device.id : `anon:${a.id}`;
       a.proc = processId(m.proc);
       a.fullProc = true;
+      a.unnamed = m.proc === undefined;
       const others = editing(this.state).filter((o) => o.ws !== ws);
       if (competingSender(ws, a, m.copy, others)) return;
       a.fp = typeof m.fp === 'string' ? m.fp.slice(0, 64) : '';
