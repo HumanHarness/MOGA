@@ -18,6 +18,8 @@ function fragment(file, start, end, prefix = '', suffix = '') {
   assert.ok(a >= 0 && b > a, file);
   return stripTypeScriptTypes(prefix + text.slice(a, b) + suffix);
 }
+/** A phone's app: neither the web version nor a desktop. */
+const PHONE = { WEB: false };
 const body = fragment('studio/features/market-stage.tsx', '  let web: WebViewRef', '  const meta =');
 const item = { package: { name: '@moga/backgrounds' }, kind: 'layer', name: 'dot-field' };
 function mount(i = item, native = false, detail = {}, frames = {}) {
@@ -71,8 +73,8 @@ function mount(i = item, native = false, detail = {}, frames = {}) {
       marketStageTarget,
       readLayer,
       splashDone,
-      ...frames,
       WEB: !native,
+      ...frames,
       native: () => native,
       html: signal('stage'),
       rpc: () => new Promise((resolve, reject) => asks.push((error) => (error ? reject(error) : resolve({ doc: {}, tokens: {} })))),
@@ -101,7 +103,7 @@ function mount(i = item, native = false, detail = {}, frames = {}) {
         .forEach((fn) => fn()),
   };
 }
-test('legacy web, phone and native routing', () => {
+test('web, phone and native routing', () => {
   for (const kind of ['component', 'composition', 'layer']) {
     const i = { ...item, kind };
     for (const [web, native] of [
@@ -110,8 +112,8 @@ test('legacy web, phone and native routing', () => {
       [false, false],
     ]) {
       const route = marketStageTarget(i, web, native);
-      assert.equal(route.engine, native || (web && kind === 'layer'));
-      assert.equal(route.page, web && kind === 'layer' ? 'engine-stage' : 'stage');
+      assert.equal(route.engine, native || web);
+      assert.equal(route.page, web ? 'engine-stage' : 'stage');
       assert.equal(route.target.item, (kind === 'layer' ? 'component' : kind) + ':' + i.name);
     }
   }
@@ -443,9 +445,9 @@ test('same name in another package has independent replies and disposal', async 
   b.dispose();
 });
 
-test('desktop and legacy documents keep untagged frames', async () => {
+test('desktop and phone documents keep untagged frames', async () => {
   for (const native of [true, false]) {
-    const s = mount({ ...item, kind: 'component' }, native);
+    const s = mount({ ...item, kind: 'component' }, native, {}, native ? {} : PHONE);
     s.send({ type: 'hello' });
     if (!native) {
       s.asks[0]();
@@ -459,7 +461,7 @@ test('desktop and legacy documents keep untagged frames', async () => {
     s.dispose();
     assert.equal(s.timers.size, 0);
   }
-  const old = mount({ ...item, kind: 'component' });
+  const old = mount({ ...item, kind: 'component' }, false, {}, PHONE);
   old.dispose();
   old.asks[0]();
   await new Promise((resolve) => setImmediate(resolve));
@@ -509,7 +511,7 @@ test('Saira bytes reach the engine, absent package fonts never fetch from a proj
   assert.deepEqual(calls, [fs.readFileSync(path.join(root, 'saira.woff2'))]);
 });
 test('Home and an open project forward the same package query under their own base', async () => {
-  const bridge = fragment('studio/features/stage-asks.ts', 'const kept', '/**\n * The web version').replace('export function', 'function');
+  const bridge = fragment('studio/features/stage-asks.ts', 'const kept', '/**\n * The media for a stage').replace('export function', 'function');
   for (const prefix of ['', '/p/open']) {
     let url;
     const ask = runInNewContext(bridge + 'answerAsk', {
