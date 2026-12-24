@@ -242,13 +242,12 @@ impl Broker {
         match (m.op.as_str(), class) {
             ("welcome", _) => self.welcome = true,
             ("lent", Some(class)) => {
+                self.lent[class] += m.mib;
                 if self.ask.as_ref().is_some_and(|a| a.id == m.id) {
                     self.ask = None;
-                    self.lent[class] += m.mib;
                     return m.mib;
                 }
-                // for an ask given up meanwhile
-                self.say(&[back(class, m.mib)]);
+                // for an ask given up meanwhile: nobody holds it, and `holds` gives it back
             }
             ("wait" | "never", _) => {
                 if let Some(ask) = self.ask.as_mut().filter(|a| a.id == m.id) {
