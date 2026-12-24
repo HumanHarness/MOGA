@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { devicesOf, planOf } from '../hub/plans.ts';
 import { orgAsk } from '../hub/space.ts';
 import { prepaidUsd, prorateUsd } from '../hub/billing.ts';
-import { GB, PRODUCTS, asked, orgs, inviting, env, url, person, deliver, lastSession, inMonths } from './hub-pay.ts';
+import { GB, PRODUCTS, asked, orgs, inviting, env, url, person, deliver, lastSession, inMonths, owner } from './hub-pay.ts';
 
 test('an organization opens once its subscription is paid, follows its events, and changes its seats', async () => {
   const ana = await person('user_ana');
@@ -558,4 +558,17 @@ test('a first payment under review stays visible without opening the organizatio
   assert.equal((await owner('/v1/me/orgs')).body.orgs[0].id, made.id);
   const v = (await owner('/v1/orgs/' + made.id)).body;
   assert.deepEqual([v.payment_review, v.state, v.quota, orgs.has(made.id)], [true, 'pending', 0, true]);
+});
+
+test('seats added on the first day of a long month, or of a year, cost no more than the whole period', async () => {
+  for (const [interval, days, whole] of [
+    ['monthly', 31, 24],
+    ['yearly', 365, 240],
+  ] as const) {
+    const o = await owner(`first${interval}`);
+    assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'applied');
+    await o.sub({ interval, periodEnd: new Date(Date.now() + days * 86_400_000).toISOString() });
+    await o.checkout({ seats: 3 });
+    assert.equal(Number(lastSession().changeAmount), whole);
+  }
 });

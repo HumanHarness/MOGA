@@ -366,7 +366,13 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
         ...(sub.periodEnd ? { quote: { base: sub.seats, until: sub.periodEnd } } : {}),
         changeTiming: more ? 'immediate' : 'next_period',
         ...(more && sub.periodEnd
-          ? { changeAmountUsd: prorateUsd((offer('team')[sub.interval].usd / (sub.interval === 'yearly' ? 12 : 1)) * (seats - sub.seats), sub.periodEnd, t) }
+          ? {
+              // a month of 31 days, or a year, never costs more than its own price
+              changeAmountUsd: Math.min(
+                periodUsd('team', sub.interval, seats - sub.seats),
+                prorateUsd((offer('team')[sub.interval].usd / (sub.interval === 'yearly' ? 12 : 1)) * (seats - sub.seats), sub.periodEnd, t),
+              ),
+            }
           : {}),
       },
       look,
