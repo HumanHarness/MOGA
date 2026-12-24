@@ -10,12 +10,12 @@ const held = signal<Held[]>([]);
 let made = 0;
 const chat = (id: string) => ({ id, title: id, engine: 'claude', messages: [] });
 const row = (id: string) => ({ id, title: id, engine: 'claude', preview: '', status: 'done', at: '2026-12-24T00:00:00.000Z' });
-const ANSWERS: Record<string, (input: { id?: string }) => unknown> = {
+const ANSWERS: Record<string, (input: { id?: string; composition?: string }) => unknown> = {
   list_engines: () => [{ id: 'claude', name: 'Claude', ok: true, models: [] }],
   list_skills: () => [],
   list_chats: () => ['a', 'b'].map(row),
   get_chat: ({ id }) => chat(id!),
-  new_chat: () => chat(`new-${++made}`),
+  new_chat: ({ composition }) => ({ ...chat(`new-${++made}`), composition }),
 };
 (globalThis as { fetch: unknown }).fetch = (url: string, init?: { body?: string }) => {
   const name = String(url).split('/').at(-1)!;
@@ -42,9 +42,11 @@ mount(() => (
       <Button label="b" onPress={() => void store.openChat('b')} testID="open-b" />
       <Button label="first" onPress={() => held()[0]?.answer()} testID="answer-first" />
       <Button label="last" onPress={() => held().at(-1)?.answer()} testID="answer-last" />
+      <Button label="film" onPress={() => store.tabs.set([{ kind: 'tsx', name: 'compositions/teaser.tsx' }])} testID="film" />
     </View>
     <Text class="tabular-nums">{`held ${held().length}`}</Text>
     <Text>{`shown ${store.chat()?.id ?? 'none'}`}</Text>
+    <Text>{`about ${store.chat()?.composition ?? 'the project'}`}</Text>
     <ChatPane />
   </View>
 ));

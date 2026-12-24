@@ -588,7 +588,7 @@ export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate
         ...(orchestrate ? { mode: 'orchestrate' as const } : {}),
         ...(pick.model ? { model: pick.model } : {}),
         ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
-        ...(composition() ? { composition: composition() } : {}),
+        ...(shownComposition() ? { composition: shownComposition() } : {}),
       },
       w,
     ),

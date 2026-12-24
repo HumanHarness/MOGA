@@ -64,3 +64,11 @@ for (const seed of SEEDS)
       if (twice || holds.length > 1 || (t.into && holds[0] !== t.into)) throw new Error(`${t.word} is in ${holds}, not ${t.into}: ${about}`);
     }
   }, 60000);
+
+test('a new conversation is about the composition on show, a TSX one too', async () => {
+  const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+  await app.press('id:film');
+  await app.press('id:new');
+  await app.press('id:answer-last');
+  await app.waitFor('text:about teaser', { timeout: 3000 });
+});
