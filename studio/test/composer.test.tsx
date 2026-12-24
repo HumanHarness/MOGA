@@ -34,7 +34,7 @@ for (const colorScheme of THEMES)
     await app.waitFor('id:suggestions', { timeout: 5000 });
     // the model: the list of engines, ones not ready greyed out
     await app.press('id:engine-pick');
+    await app.waitUntil(() => app.texts().includes('DeepSeek'), { timeout: 5000 });
     await app.wait(300);
     await app.screenshot(out(`composer-model-${colorScheme}`));
-    expect(app.texts().includes('DeepSeek')).toBe(true);
   }, 90000);

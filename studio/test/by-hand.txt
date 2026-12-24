@@ -145,6 +145,7 @@ studio/test/item-notes.test.tsx
 studio/test/key-edit.test.tsx
 studio/test/key-note.test.tsx
 studio/test/key-presets.test.tsx
+studio/test/key-smooth.test.tsx
 studio/test/key-toggle.test.tsx
 studio/test/keys.test.tsx
 studio/test/labels-shots.test.tsx

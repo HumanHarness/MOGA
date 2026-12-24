@@ -516,16 +516,23 @@ jobs:
         part: [1/2, 2/2]
     env:
       CARGO_PROFILE_DEV_DEBUG: 0 # nobody debugs it here, and the cache is a third of the size
+      CARGO_INCREMENTAL: 0 # for the same reason: each run builds once
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pnpm
       - run: rustup show active-toolchain || rustup toolchain install
-      # the crates of the headless Studio nsh test builds, in the folder it builds them in
-      - uses: Swatinem/rust-cache@v2
+      # The headless Studio nsh test builds, whole: rust-cache would keep moga-native's own crates and drop the 300 more
+      # its runner is made of (studio/.nsh/rust, written by nsh). A push that needs another build starts from nothing, so
+      # the cache does not grow; a pull request starts from the nearest one.
+      - id: rust
+        uses: actions/cache/restore@v6
         with:
-          workspaces: studio/ext/moga-native -> ../../target
-          shared-key: studio-ui
-          save-if: ${{ github.event_name == 'push' }}
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            studio/target
+          key: studio-ui-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'studio/ext/moga-native/Cargo.toml', 'studio/ext/moga-native/Cargo.lock') }}
+          restore-keys: ${{ github.event_name != 'push' && format('studio-ui-{0}-', runner.os) || '' }}
       # what moga-native and setup-nsh.ts need, and ffmpeg for the demo project's media
       - uses: ./.github/actions/apt
         with: { packages: ffmpeg libfontconfig1-dev libasound2-dev pkg-config clang llvm }
@@ -546,6 +553,15 @@ jobs:
       - run: pnpm studio:ui
         env:
           MOGA_STUDIO_UI_PART: ${{ matrix.part }}
+      # what is built does not depend on the tests' outcome; both parts build the same
+      - if: ${{ !cancelled() && matrix.part == '1/2' && github.event_name == 'push' && steps.rust.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            studio/target
+          key: ${{ steps.rust.outputs.cache-primary-key }}
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
     needs: [changes, format-wasm]

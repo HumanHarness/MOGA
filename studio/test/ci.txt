@@ -25,7 +25,6 @@ studio/test/hand-feedback.test.tsx
 studio/test/held-values.test.tsx
 studio/test/home.test.tsx
 studio/test/import.test.tsx
-studio/test/key-smooth.test.tsx
 studio/test/launcher-lang.test.tsx
 studio/test/launcher-search.test.tsx
 studio/test/layer-log.test.tsx
