@@ -1,5 +1,6 @@
 // The step that leaves `<Group>` a timeline folder (core/tsx-folders.ts, issue #1847) draws the same pictures: random
-// films of groups in groups (placed, faded, blended, clipped, masked, timed), drawn by this engine before and after.
+// films of groups in groups (placed, faded, blended, clipped, masked, timed), with layers of one id in several groups, texts
+// split into units and repeated layers in them, and one film for each of those forms, drawn by this engine before and after.
 // Needs the engine built (cd engine && cargo build --release --bin moga-gpu).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,6 +40,16 @@ async function pictures(file: string, frames: { from: number; to: number; step: 
 /** How many values of two frames are told apart by eye: more than rounding on an edge leaves. */
 const apart = (a: Buffer, b: Buffer) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]!) > 16 ? 1 : 0), 0);
 
+/** Where the frames of two films differ. */
+async function compared(name: string, before: string, after: string, frames: { from: number; to: number; step: number }): Promise<string[]> {
+  const [a, b] = await Promise.all([pictures(before, frames), pictures(after, frames)]);
+  assert.equal(b.length, a.length);
+  return a.flatMap((x, k) => {
+    const off = apart(x, b[k]!);
+    return off > 60 ? [`${name}, frame ${frames.from + k * frames.step}: ${off} values`] : [];
+  });
+}
+
 async function each<T>(all: T[], work: (one: T) => Promise<void>) {
   const left = [...all];
   await Promise.all(
@@ -63,18 +74,41 @@ function random(seed: number) {
 function randomFilm(seed: number): string {
   const r = random(seed);
   let n = 0;
+  // the same few ids in every group, each once beside its siblings
+  const named = (ids: Set<string>, id: string) => {
+    const free = [id, `${id}-b`, `${id}-c`, `${id}-d`].find((x) => !ids.has(x)) ?? `${id}${n++}`;
+    ids.add(free);
+    return free;
+  };
   const colour = () => `"#${(0x101010 + r.up(0xefefef)).toString(16).padStart(6, '0')}"`;
   const at = () => `x={${r.up(120) - 60}} y={${r.up(80) - 40}}`;
   const time = () => (r.chance(0.25) ? ` start={${r.up(2)}} duration={${1 + r.up(2)}}` : '');
-  const shape = () => {
-    const id = `e${n++}`;
+  const shape = (ids: Set<string>, copies = false): string => {
+    const kind = r.of(['shape', 'shape', 'shape', 'label', 'units', 'repeat']);
+    if (kind === 'label') {
+      const label = named(ids, 'label');
+      return `<Text id="${label}" text="${r.of(['Ab', 'Wide', 'M'])}" size={${16 + r.up(16)}} ${at()} color=${colour()} /><Rect id="${named(ids, 'plate')}" w={(t) => size("${label}").w + 6} h={8} ${at()} fill=${colour()} />`;
+    }
+    if (kind === 'units')
+      return `<Units id="${named(ids, 'units')}" split=${r.of(['"chars"', '"words"'])}><Text id="said" text="Ab cd" size={${16 + r.up(16)}} ${at()} color=${colour()} /><Text id="unit" y={(t, p) => ${r.up(12)} * sin(t * 3 + p.i)} opacity={(t, p) => 1 - p.i / 9} /></Units>`;
+    // a repeat holds no other, and what it holds reads which copy it is
+    if (kind === 'repeat' && !copies) {
+      const inside = new Set<string>();
+      const plate = `<Rect id="${named(inside, 'plate')}" w={14} h={(t) => 8 + i * 5 + t} fill=${colour()} />`;
+      const held = r.chance(0.5)
+        ? `<Group id="${named(inside, 'card')}" ${at()} rotate={(t) => i * 15 + t * 9} opacity={0.7}>${plate}${shape(new Set(['plate']), true)}</Group>`
+        : plate;
+      return `<Repeat id="${named(ids, 'copies')}" count={3} columns={${r.of([1, 3])}} gap={${20 + r.up(12)}} ${at()}>${held}</Repeat>`;
+    }
+    const id = named(ids, r.of(['plate', 'photo']));
     const fade = r.chance(0.3) ? ` opacity={${r.of([0.3, 0.6])}}` : '';
     return r.chance(0.5)
       ? `<Rect id="${id}" w={${20 + r.up(60)}} h={${20 + r.up(50)}} ${at()} fill=${colour()}${fade}${time()} />`
       : `<Ellipse id="${id}" w={(t) => ${20 + r.up(50)} + t * 9} h={${20 + r.up(50)}} ${at()} fill=${colour()}${fade}${time()} />`;
   };
-  const group = (deep: number): string => {
-    const id = `g${n++}`;
+  const group = (deep: number, ids: Set<string>): string => {
+    const id = named(ids, 'card');
+    const own = new Set<string>();
     const held = 1 + r.up(3);
     const says = [
       r.chance(0.5) && at(),
@@ -88,10 +122,11 @@ function randomFilm(seed: number): string {
       r.chance(0.1) && 'off={true}',
       r.chance(0.1) && r.of(['time={(t) => min(t, 1)}', 'offset={0.5}', 'speed={2}']),
     ].filter(Boolean);
-    const inside = Array.from({ length: held }, () => (deep > 0 && r.chance(0.45) ? group(deep - 1) : shape()));
+    const inside = Array.from({ length: held }, () => (deep > 0 && r.chance(0.45) ? group(deep - 1, own) : shape(own)));
     return `<Group id="${id}" ${says.join(' ')}>${inside.join('')}</Group>`;
   };
-  const body = Array.from({ length: 2 }, () => group(2)).join('') + shape();
+  const top = new Set<string>();
+  const body = Array.from({ length: 2 }, () => group(2, top)).join('') + shape(top);
   return `export default (<Composition id="film" width={200} height={140} fps={10} duration={4} background="#445566"><Group id="middle" x={100} y={70}>${body}</Group></Composition>);`;
 }
 
@@ -124,26 +159,73 @@ test('random films of groups draw the same pictures once their groups are folder
         const ids = [...at, e.id];
         const to = r.moved(`after-${seed}.tsx`, ids);
         const now = world.element(to.ids.join('/'));
-        // (a group in a layer is gone: on the layer)
-        assert.ok(
-          now && (to.ids.at(-1) === e.id || (e.tag === 'Group' && ids.includes(to.ids.at(-1)!))),
-          `seed ${seed}: ${ids.join('/')} is at ${to.ids.join('/')}`,
-        );
-        assert.equal(now.kind, to.tag);
-        if (e.tag !== 'Group') assert.equal(now.kind, e.tag);
+        const said = `seed ${seed}: ${ids.join('/')} is at ${to.ids.join('/')}`;
+        // a group that is there no more is what draws what it held: around each of them
+        const around = () =>
+          e.children.every((c) =>
+            r
+              .moved(`after-${seed}.tsx`, [...ids, c.id])
+              .ids.join('/')
+              .startsWith(`${to.ids.join('/')}/`),
+          );
+        assert.ok(now && (to.ids.at(-1) === e.id || (e.tag === 'Group' && around())), said);
+        assert.equal(now.kind, to.tag, said);
+        if (e.tag !== 'Group') assert.equal(now.kind, e.tag, said);
         e.children.forEach((c) => walk(c, ids));
       };
       tree.root[0]!.children.forEach((c) => walk(c, []));
       const frames = { from: 4, to: 34, step: 10 };
-      const [a, b] = await Promise.all([pictures(before, frames), pictures(after, frames)]);
-      assert.equal(b.length, a.length);
-      a.forEach((x, k) => {
-        const off = apart(x, b[k]!);
-        if (off > 60) differ.push(`seed ${seed}, frame ${4 + k * 10}: ${off} values`);
-      });
+      differ.push(...(await compared(`seed ${seed}`, before, after, frames)));
     });
     assert.deepEqual(differ, []);
     assert.ok(groups > SEEDS.length && files.size > SEEDS.length / 2, `${groups} values on groups, ${files.size} files`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const card = (id: string, x: number, text: string, fill: string) =>
+  `<Group id="${id}" x={${x}} opacity={0.6}><Text id="label" text="${text}" size={20} y={-20} color="#ffffff" /><Rect id="plate" w={(t) => size("label").w + t * 4} h={20} y={10} fill="${fill}" /></Group>`;
+const units = (id: string, x: number, text: string) =>
+  `<Group id="${id}" x={${x}} rotate={(t) => t * 10} opacity={0.6}><Units id="units" split="chars"><Text id="said" text="${text}" size={24} color="#ffd400" /><Text id="unit" y={(t, p) => 9 * sin(t * 4 + p.i)} /></Units><Rect id="plate" w={50} h={4} y={20} fill="#ffffff" /></Group>`;
+const FORMS: Record<string, string> = {
+  'layers of one id in two groups': card('one', -45, 'Ab', '#d04040') + card('two', 45, 'Wide', '#40a0d0'),
+  'a group in each of two groups, by one id': `<Group id="left" x={-45} blend="screen">${card('card', 0, 'M', '#d04040')}</Group><Group id="right" x={45} clip={true} w={60} h={40}>${card('card', 0, 'Ab', '#40a0d0')}</Group>`,
+  'a folder in a placed group, each with a layer of one id':
+    '<Group id="card" x={10} opacity={0.6} blend="screen"><Ellipse id="plate" w={(t) => 40 + t * 9} h={50} x={-30} fill="#d04040" /><Group id="more"><Rect id="plate" w={40} h={(t) => 30 + t * 5} x={30} fill="#40a0d0" /></Group></Group>',
+  'a clipped group blends with what is under it, not what it holds':
+    '<Rect id="plate" w={90} h={60} fill="#11b1e1" /><Group id="card" blend="multiply" clip={true} w={70} h={60}><Group id="card" rotate={(t) => t * 20}><Rect id="plate" w={60} h={40} x={20} opacity={0.7} fill="#c08030" /></Group></Group>',
+  'units in a group': units('line', 0, 'Ab cd'),
+  'units of one id in two groups': units('one', -45, 'Ab') + units('two', 45, 'Wide'),
+  'a repeat in a group':
+    '<Group id="row" y={-10} scale={0.8} opacity={0.6}><Repeat id="copies" count={4} columns={4} gap={30}><Rect id="plate" w={20} h={(t) => 10 + i * 8 + t * 3} fill="#d04040" /></Repeat></Group>',
+  'a group in a repeat, which reads the copy':
+    '<Repeat id="copies" count={4} columns={4} gap={36}><Group id="card" y={(t) => i * 6 - t * 4} rotate={(t) => i * 12} opacity={(t) => 1 - i * 0.2}><Rect id="plate" w={24} h={24} fill="#d04040" /><Ellipse id="dot" w={(t) => 6 + i * 3} h={10} fill="#ffffff" /></Group></Repeat>',
+  'units in a group in a repeat': `<Repeat id="copies" count={2} columns={1} gap={50}>${units('card', 0, 'Ab')}</Repeat>`,
+};
+
+test('units, repeats and layers of one id in several groups draw the same pictures once the groups are folders', { skip }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-folder-forms-'));
+  const differ: string[] = [];
+  try {
+    await each(Object.entries(FORMS), async ([name, body]) => {
+      const id = `f${Object.keys(FORMS).indexOf(name)}`;
+      const tree = parseTsx(
+        `export default (<Composition id="film" width={200} height={140} fps={10} duration={4} background="#445566"><Group id="middle" x={100} y={70}>${body}</Group></Composition>);`,
+      );
+      const r = upgrade([{ path: `after-${id}.tsx`, tree }], '2.0');
+      assert.deepEqual(r.notes, [], name);
+      const left = (e: TsxEl): number => beyondFolder(e).length + e.children.reduce((k, c) => k + left(c), 0);
+      for (const { tree: t } of r.files) assert.equal(left(t.root[0]!), 0, `${name}: ${printTree(t)}`);
+      const before = path.join(dir, `before-${id}.tsx`);
+      fs.writeFileSync(before, printTree(tree));
+      for (const f of r.files) {
+        fs.mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true });
+        fs.writeFileSync(path.join(dir, f.path), printTree(f.tree));
+      }
+      differ.push(...(await compared(name, before, path.join(dir, `after-${id}.tsx`), { from: 4, to: 34, step: 10 })));
+    });
+    assert.deepEqual(differ, []);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

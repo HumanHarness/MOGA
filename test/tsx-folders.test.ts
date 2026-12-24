@@ -140,3 +140,17 @@ test('parameters are told apart whatever their text holds', () => {
     ['a', 'd', 'e'],
   );
 });
+
+test('two layers of one id that one layer would hold stay in files of their own, each found where it went', () => {
+  const r = fold(film('<Group id="card" x={9}><Rect id="plate" w={9} h={9} /><Group id="card"><Ellipse id="plate" w={9} h={9} /></Group></Group>'));
+  assert.deepEqual([under(r), r.notes], ['FilmCard#card', []]);
+  assert.doesNotMatch(r.files['film/card']!, /ref\(/);
+  const made = 'film/card';
+  assert.deepEqual(r.where(['card', 'plate']), { ids: ['card', 'plate'], tag: 'Rect', made });
+  assert.deepEqual(r.where(['card', 'card', 'plate']), { ids: ['card', 'card', 'plate'], tag: 'Ellipse', made });
+});
+
+test('a part in a repeat is given which copy it is as it is drawn', () => {
+  const r = fold(film('<Repeat id="row" count={3}><Group id="card" x={9}><Image id="photo" src="a.png" w={(t) => 9 + i} h={9} /></Group></Repeat>'));
+  assert.match(r.text, /index=\{\(t\) => i\}/);
+});

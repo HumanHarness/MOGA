@@ -26,8 +26,8 @@ const EFFECTS = new Set(['Grade', 'Blur', 'Glow', 'Displace', 'Shadow', 'Shader'
 const PATH_OPS = new Set(['Union', 'Subtract', 'Intersect', 'Xor']);
 
 /** A file written for what a group held: its path from the file it was in, in a folder named as that file is (no
- * `.tsx`), and its tree, which imports as that file does. */
-export type Made = { name: string; tree: TsxTree };
+ * `.tsx`), its tree, which imports as that file does, and the tag that draws it. */
+export type Made = { name: string; tag: string; tree: TsxTree };
 
 /** What a group says beyond a folder's. */
 export const beyondFolder = (el: TsxEl) => (el.tag === 'Group' ? Object.keys(el.attrs).filter((k) => !FOLDER.has(k)) : []);
@@ -36,6 +36,12 @@ const under = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => [e, ...under(e.child
 const names = (e: TsxEl) => Object.values(e.attrs).flatMap((src) => [...reads(src).map((r) => r.id), ...(refsOf(src) ?? [])]);
 const says = (src: string, name: string) => new RegExp(`(?<![\\w$.])${name}(?![\\w$])`).test(src);
 const pascal = (name: string) => name.replace(/(^|[^A-Za-z0-9])([a-z0-9])/g, (_, _s, c: string) => c.toUpperCase()).replace(/^(?=[^A-Z])/, 'C');
+
+/** What tells elements of one id apart while they are moved: after it, a number, 0 on one that was not there. */
+const MARK = '\uE000';
+const plain = (src: string) => src.replace(/\uE000\d+/g, '');
+/** An id for an element that was not there, none of those beside it. */
+const newId = (id: string, beside: Iterable<string>) => `${freeId(id, new Set([...beside].map(plain)))}${MARK}0`;
 
 /** The name a `const` line gives. */
 const letName = (src: string) => /^const\s+([\w$]+)/.exec(src.trim())?.[1];
@@ -78,20 +84,21 @@ const unfolded = (els: TsxEl[]): TsxEl[] =>
 function drawn(nodes: TsxEl[]): TsxEl[] {
   const ids = new Set(under(nodes).map((e) => e.id));
   const takenIn = new Set(under(nodes).flatMap((e) => ['in', 'of'].flatMap((k) => refsOf(e.attrs[k] ?? '') ?? [])));
-  const draw = freeId('draw', ids);
+  const draw = newId('draw', ids);
   const listed = nodes.filter((e) => !takenIn.has(e.id)).map((e) => `ref("${e.id}")`);
   return [
     ...nodes,
     { id: draw, tag: 'Draw', attrs: { in: `{[${listed.join(', ')}]}` }, children: [] },
-    { id: freeId('out', ids), tag: 'Output', attrs: { in: `{ref("${draw}")}` }, children: [] },
+    { id: newId('out', ids), tag: 'Output', attrs: { in: `{ref("${draw}")}` }, children: [] },
   ];
 }
 
 /** What a list's `.map` writes, which has no id a `<Draw>` could list. */
 const mapped = (e: TsxEl) => e.id.startsWith('{');
 
+/** Whether each id written on these is on one of them only: two folders may each have held a `plate`. */
 const unique = (els: TsxEl[]) => {
-  const ids = under(els).map((e) => e.id);
+  const ids = under(els).map((e) => plain(e.id));
   return new Set(ids).size === ids.length;
 };
 
@@ -144,7 +151,7 @@ const readBy = (ctx: Ctx, els: TsxEl[]) => [
 const first = (id: string) => id.split('/')[0]!;
 
 /** What is around what is moved: the elements outside it, and the names a list or a repeat gives inside it. */
-type Around = { outside: TsxEl[]; item: { name: string; as: string; src: string }[] };
+type Around = { outside: TsxEl[]; item: { name: string; as: string; src: string; drawn?: true }[] };
 
 /** What an element says that its measures do not come from: where it is, how it moves and how it looks. */
 const NOT_MEASURED =
@@ -168,9 +175,9 @@ function unseen(ctx: Ctx, id: string): TsxEl | null {
     ([k, v]) => k === 'start' || k === 'duration' || says(v.replace(/"[^"]*"|'[^']*'/g, ''), 't') || /^\{\[\s*\{/.test(v),
   );
   if (moves || Object.values(attrs).some((v) => reads(v).length)) return null;
-  const copy: TsxEl = { id, tag: got.el.tag, attrs: { ...attrs, opacity: '{0}' }, children: [] };
+  const copy: TsxEl = { id: `${plain(id)}${MARK}0`, tag: got.el.tag, attrs: { ...attrs, opacity: '{0}' }, children: [] };
   const [list] = got.list;
-  return list ? { id: list.id, tag: list.tag, attrs: list.attrs, children: [copy] } : copy;
+  return list ? { id: `${plain(list.id)}${MARK}0`, tag: list.tag, attrs: list.attrs, children: [copy] } : copy;
 }
 
 /** `els` in a component file of their own; the tag that draws it and the parameters it is given, or why they cannot go. */
@@ -231,7 +238,7 @@ function apart(ctx: Ctx, id: string, els: TsxEl[], around: Around): { tag: strin
   ctx.renamed.push(...outer);
   const all = [code.src, ...code.lets].join('\n');
   for (const v of items) {
-    attrs[v.as] = `{${v.name}}`;
+    attrs[v.as] = v.drawn ? `{(t) => ${v.name}}` : `{${v.name}}`;
     given.push(`${v.as}: ${v.src}`);
   }
   for (const p of declared)
@@ -255,6 +262,7 @@ function apart(ctx: Ctx, id: string, els: TsxEl[], around: Around): { tag: strin
   );
   ctx.made.push({
     name,
+    tag,
     tree: {
       $tsx: 1,
       tops: [...imports, ...(given.length ? [{ id: 'export:params', src: `export const params = {${given.join(', ')}};` }] : [])],
@@ -263,7 +271,7 @@ function apart(ctx: Ctx, id: string, els: TsxEl[], around: Around): { tag: strin
       root:
         held.length === 1 && held[0]!.tag === 'Group' && !beyondFolder(held[0]!).length
           ? held
-          : [{ id: freeId('root', here), tag: 'Group', attrs: {}, children: held }],
+          : [{ id: newId('root', here), tag: 'Group', attrs: {}, children: held }],
     },
   });
   const from = `./${name}.tsx`;
@@ -295,10 +303,11 @@ export function paramLines(src: string): { name: string; src: string }[] {
   return out;
 }
 
-/** The names a list (`{labels.map((label, i) => …)}`) or a repeat gives what it holds, and what they are given on as. */
+/** The names a list (`{labels.map((label, i) => …)}`) or a repeat gives what it holds, and what they are given on as; which
+ * copy of a repeat it is is known only as it is drawn. */
 const itemsOf = (el: TsxEl): Around['item'] => {
   const count = { as: 'index', src: "{ type: 'number', default: 0 }" };
-  if (el.tag === 'Repeat') return [{ name: 'i', ...count }];
+  if (el.tag === 'Repeat') return [{ name: 'i', ...count, drawn: true }];
   if (el.tag !== '{map}') return [];
   const [item, i] = (el.attrs.params ?? '').split(',').map((s) => s.trim());
   return [...(item ? [{ name: item, as: item, src: "{ type: 'string', default: '' }" }] : []), ...(i ? [{ name: i, ...count }] : [])];
@@ -353,7 +362,10 @@ function moved(ctx: Ctx, el: TsxEl, around: Around, op: boolean, node: boolean):
   const nodes = node || el.tag === 'Layer';
   const out = { ...el, children: el.children.map((c) => moved(ctx, c, inside(c), op || PATH_OPS.has(el.tag), nodes)) };
   if (!beyondFolder(el).length) return out;
-  if (op) return { ...out, tag: 'Union', children: unfolded(out.children) };
+  if (op) {
+    const joined = unfolded(out.children);
+    return { ...out, tag: 'Union', children: unique(joined) ? joined : out.children };
+  }
   const keep = (why: string) => {
     ctx.notes.push(`${el.id}: it is kept as written, as ${why}`);
     return out;
@@ -383,7 +395,7 @@ function moved(ctx: Ctx, el: TsxEl, around: Around, op: boolean, node: boolean):
     if (els.length === 1 && only!.tag !== 'Group' && only!.tag !== '{map}' && only!.attrs.matte === undefined) return only!;
     const m = moved(
       ctx,
-      { id: freeId(id, ids), tag: 'Group', attrs: { opacity: '{1}' }, children: els },
+      { id: newId(id, ids), tag: 'Group', attrs: { opacity: '{1}' }, children: els },
       { ...around, outside: [...around.outside, own, ...under(others)] },
       false,
       false,
@@ -415,11 +427,19 @@ function moved(ctx: Ctx, el: TsxEl, around: Around, op: boolean, node: boolean):
   return { ...pair, tag: r.tag, attrs: { ...on.attrs, ...r.attrs }, children: [] };
 }
 
-/** What tells elements of one id apart while they are moved: after it, a number. */
-const MARK = '\uE000';
-const plain = (src: string) => src.replace(/\uE000\d+/g, '');
 /** What names an element by its id alone. */
 const NAMES = ['parent', 'motionPath', 'follow', 'focusOn'];
+
+/** The element an id names among `els`, as the engine looks for it: one of them, else the first inside one of them. */
+const found = (els: TsxEl[], id: string): TsxEl | undefined => {
+  const own = els.find((x) => plain(x.id) === id);
+  if (own) return own;
+  for (const e of els) {
+    const got = found(e.children, id);
+    if (got) return got;
+  }
+  return undefined;
+};
 
 /** The tree with each id once, and what names one naming the element the engine finds by it: the nearest, from inside
  * the container of what reads it outward. */
@@ -437,7 +457,7 @@ function marked(tree: TsxTree): TsxTree {
       const [own, ...rest] = id.split('/');
       if ((count.get(own!) ?? 0) < 2) return id;
       for (const holder of [...up].reverse()) {
-        const got = under(holder.children).find((x) => plain(x.id) === own);
+        const got = found(holder.children, own!);
         if (got) return [got.id, ...rest].join('/');
       }
       return id;
@@ -468,10 +488,41 @@ const unmarked = (e: TsxEl): TsxEl => ({
   children: e.children.map(unmarked),
 });
 
-/** A file whose groups are folders only, the files written for what they held, and what could not be carried over.
+/** Where an element is: the ids from under the root of the film's file down to it, its tag, and the file written for a
+ * group (`Made.name`) that it is in, if it is in one. */
+export type Where = { ids: string[]; tag: string; made?: string };
+
+/** Every element of the file as it is written now, by its marked id. */
+function places(root: TsxEl[], made: Made[]): Map<string, Where> {
+  const at = new Map<string, Where>();
+  const byTag = new Map(made.map((m) => [m.tag, m]));
+  const walk = (els: TsxEl[], ids: string[], file?: string) => {
+    for (const e of els) {
+      const here: Where = { ids: [...ids, plain(e.id)], tag: e.tag, ...(file === undefined ? {} : { made: file }) };
+      at.set(e.id, here);
+      const into = byTag.get(e.tag);
+      if (into) {
+        // the root of a file is no part of a path: one that was a folder is what draws the file
+        for (const own of into.tree.root) {
+          at.set(own.id, here);
+          walk(own.children, here.ids, into.name);
+        }
+      } else walk(e.children, here.ids, file);
+    }
+  };
+  for (const e of root) walk(e.children, []);
+  return at;
+}
+
+/** A file whose groups are folders only, the files written for what they held, what could not be carried over, and where
+ * an element is now, by the ids down to it from under the root; the nearest around it when it is there no more.
  * home: the file's own name; taken: the names of the files in the
  * folder of that name. */
-export function foldersOnly(tree: TsxTree, home: string, taken: Iterable<string> = []): { tree: TsxTree; made: Made[]; notes: string[] } {
+export function foldersOnly(
+  tree: TsxTree,
+  home: string,
+  taken: Iterable<string> = [],
+): { tree: TsxTree; made: Made[]; notes: string[]; where: (ids: string[]) => Where | undefined } {
   tree = marked(tree);
   const ctx: Ctx = {
     home,
@@ -486,7 +537,7 @@ export function foldersOnly(tree: TsxTree, home: string, taken: Iterable<string>
   const root = tree.root.map((r) => {
     const m = moved(ctx, r, { outside: [], item: [] }, false, false);
     // a component's own element taken into a file of its own: this one's is the folder that shows it
-    return m.tag !== r.tag && m.tag !== 'Layer' ? { id: freeId('root', new Set([r.id])), tag: 'Group', attrs: {}, children: [m] } : m;
+    return m.tag !== r.tag && m.tag !== 'Layer' ? { id: newId('root', [r.id]), tag: 'Group', attrs: {}, children: [m] } : m;
   });
   const at = tree.tops.findLastIndex((t) => t.id.startsWith('import:')) + 1;
   const used = new Set(under(root).map((e) => e.tag));
@@ -511,9 +562,22 @@ export function foldersOnly(tree: TsxTree, home: string, taken: Iterable<string>
     tops: t.tops.map((x) => ({ ...x, src: plain(x.src) })),
     root: t.root.map(unmarked),
   });
+  const now = places(root, ctx.made);
+  const where = (ids: string[]) => {
+    let els = tree.root.flatMap((e) => e.children);
+    let at: Where | undefined;
+    for (const id of ids) {
+      const el = els.find((e) => plain(e.id) === id);
+      if (!el) break;
+      at = now.get(el.id) ?? at;
+      els = el.children;
+    }
+    return at;
+  };
   return {
     tree: done({ ...tree, ...lets, tops: kept, root: root.map((e) => remeasured(ctx, e)) }),
-    made: ctx.made.map((m) => ({ name: m.name, tree: done(m.tree) })),
+    made: ctx.made.map((m) => ({ ...m, tree: done(m.tree) })),
     notes: ctx.notes.map(plain),
+    where,
   };
 }

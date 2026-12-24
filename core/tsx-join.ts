@@ -128,7 +128,8 @@ export function joinGroups(tree: TsxTree): TsxTree {
           const children = spread(inner, x, y, placed);
           if (children) inner = { ...inner, attrs: without(inner, ['x', 'y']), children };
         }
-        [outer, inner] = given(outer, inner, ['opacity', 'blend'], ['opacity', 'blend', ...TIED]);
+        // what is cut or softened is put together first: inside it there is nothing to blend with
+        [outer, inner] = given(outer, inner, has(outer, [...BOX, 'blur']) ? ['opacity'] : ['opacity', 'blend'], ['opacity', 'blend', ...TIED]);
         if (!has(outer, BOX)) [outer, inner] = given(outer, inner, GEOMETRY, [...GEOMETRY, ...BOX, ...TIED]);
         el = { ...outer, children: [inner] };
       }

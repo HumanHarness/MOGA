@@ -5,7 +5,7 @@
 // - 2.0 → 3.0 (tsx-folders.ts, #1847): a `<Group>` is a folder of the timeline, what it did is on layers and in files.
 
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
-import { foldersOnly } from './tsx-folders.ts';
+import { foldersOnly, type Where } from './tsx-folders.ts';
 import { joinGroups } from './tsx-join.ts';
 import { migrateTree } from './tsx-migrate.ts';
 
@@ -80,6 +80,7 @@ export function upgrade(files: TsxFile[], said: unknown, beside: Iterable<string
   const taken = new Set([...files.map((f) => f.path), ...beside]);
   const out: TsxFile[] = [];
   const notes: string[] = [];
+  const followed = new Map<string, Followed>();
   for (const { path, tree } of files) {
     let now = tree;
     const note = (all: string[]) => notes.push(...all.map((n) => `${path}: ${n}`));
@@ -95,6 +96,7 @@ export function upgrade(files: TsxFile[], said: unknown, beside: Iterable<string
       const names = [...taken].filter((f) => folderOf(f) === parts).map((f) => f.slice(parts.length, -'.tsx'.length));
       const r = foldersOnly(joinGroups(now), home, names);
       note(r.notes);
+      followed.set(path, { tree: now, where: r.where, fileOf: (name) => placed(name) });
       const placed = (name: string) => `${parts}${name.slice(home.length + 1)}.tsx`;
       const at = new Map(r.made.map((m) => [`${folder}${m.name}.tsx`, placed(m.name)]));
       for (const m of r.made) {
@@ -106,54 +108,29 @@ export function upgrade(files: TsxFile[], said: unknown, beside: Iterable<string
     }
     out.push({ path, tree: now });
   }
-  const given = new Set(files.map((f) => f.path));
-  const byPath = new Map(out.map((f) => [f.path, f.tree]));
-  return { files: out, notes, moved: (path, ids) => moved((p) => (given.has(p) ? undefined : byPath.get(p)), path, byPath.get(path), ids) };
+  return { files: out, notes, moved: (path, ids) => moved(followed.get(path), path, ids) };
 }
 
-/** The file of the project a tag draws. */
-function drawnBy(tree: TsxTree, path: string, tag: string): string | undefined {
-  for (const t of tree.tops) {
-    const m = /^import\s+([\w$]+)\s+from\s+["'](\.[^"']+)["']/.exec(t.src);
-    if (m?.[1] === tag) return resolved(folderOf(path), m[2]!);
-  }
-  return undefined;
-}
+/** A file on its way: its tree before its groups became folders, and where each element of it went. */
+type Followed = { tree: TsxTree; where: (ids: string[]) => Where | undefined; fileOf: (made: string) => string };
 
-/** A path of ids as it is once its file is upgraded. An id that is there no more (a clock group taken away, a folder
- * that became the root of a file of its own) is left out where what it held is found, what was put between two (a layer
- * around what a mask shows) is written in, and what went into a file of its own is under what draws that file. */
-function moved(made: (path: string) => TsxTree | undefined, path: string, tree: TsxTree | undefined, ids: string[]): Moved {
-  if (!tree) return { ids, file: path };
-  /** what an element holds, in the file it is in: its own, or that of the file written for it */
-  const held = ({ el, file, at }: Place): Place[] => {
-    const into = drawnBy(at, file, el.tag);
-    const inner = into && made(into);
-    if (!inner) return el.children.map((c) => ({ el: c, file, at }));
-    return (inner.root[0]?.children ?? []).map((c) => ({ el: c, file: into, at: inner }));
-  };
+/** A path of ids as it is once its file is upgraded: the element is looked for in the file before its groups became
+ * folders, where a clock group of 1.0 taken away is left out and any id names the nearest under the one before it, and
+ * is followed from there. One that is there no more (a folder in what became a layer) is the nearest around it. */
+function moved(file: Followed | undefined, path: string, ids: string[]): Moved {
+  if (!file) return { ids, file: path };
   /** down to the nearest element of that id */
-  const pathTo = (from: Place, id: string): Place[] | undefined => {
-    let level = held(from).map((p) => [p]);
+  const pathTo = (from: TsxEl, id: string): TsxEl[] | undefined => {
+    let level = from.children.map((c) => [c]);
     while (level.length) {
-      const hit = level.find((p) => p.at(-1)!.el.id === id);
+      const hit = level.find((p) => p.at(-1)!.id === id);
       if (hit) return hit;
-      level = level.flatMap((p) => held(p.at(-1)!).map((c) => [...p, c]));
+      level = level.flatMap((p) => p.at(-1)!.children.map((c) => [...p, c]));
     }
     return undefined;
   };
-  const out: Place[] = [];
-  let here: Place = { el: tree.root[0]!, file: path, at: tree };
-  for (const [k, id] of ids.entries()) {
-    const found = pathTo(here, id) ?? pathTo(here, `${id}-sound`);
-    if (found) {
-      out.push(...found);
-      here = found.at(-1)!;
-      // a folder a layer has no place for: the layer
-    } else if (ids[k + 1] === undefined && !out.length) return { ids, file: path };
-  }
-  return { ids: out.map((p) => p.el.id), tag: here.el.tag, file: here.file };
+  const was: TsxEl[] = [];
+  for (const id of ids) was.push(...(pathTo(was.at(-1) ?? file.tree.root[0]!, id) ?? pathTo(was.at(-1) ?? file.tree.root[0]!, `${id}-sound`) ?? []));
+  const at = file.where(was.map((e) => e.id));
+  return at ? { ids: at.ids, tag: at.tag, file: at.made === undefined ? path : file.fileOf(at.made) } : { ids, file: path };
 }
-
-/** An element, and the file it is written in. */
-type Place = { el: TsxEl; file: string; at: TsxTree };
