@@ -324,7 +324,9 @@ const needs = new Set<Need>();
 /** Whose try runs now (tryFor). */
 let trying: Need | undefined;
 let wants = 0;
-const wantFile = () => path.join(dir(), `${process.pid}.want`);
+// a thread waits by itself (ops/broker/process.ts)
+const thread = process.getBuiltinModule?.('node:worker_threads').threadId;
+const wantFile = () => path.join(dir(), `${process.pid}${thread ? `.${thread}` : ''}.want`);
 function writeWants(): void {
   try {
     if (!wants) return void fs.rmSync(wantFile(), { force: true });
@@ -374,7 +376,7 @@ export function aheadMiB(rank: number, pool: number): number {
 function othersNeeds(): Need[] {
   try {
     return fs.readdirSync(dir()).flatMap((name) => {
-      const pid = Number(/^(\d+)\.want$/.exec(name)?.[1]);
+      const pid = Number(/^(\d+)(?:\.\d+)?\.want$/.exec(name)?.[1]);
       if (!pid || pid === process.pid) return [];
       try {
         return JSON.parse(fs.readFileSync(path.join(dir(), name), 'utf8')) as Need[];
@@ -409,7 +411,7 @@ export function memoryWanted(): boolean {
     return false;
   }
   return names.some((name) => {
-    const pid = Number(/^(\d+)\.want$/.exec(name)?.[1]);
+    const pid = Number(/^(\d+)(?:\.\d+)?\.want$/.exec(name)?.[1]);
     if (!pid || pid === process.pid) return false;
     if (alive(pid)) return true;
     withdraw(path.join(dir(), name));

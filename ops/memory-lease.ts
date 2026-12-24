@@ -2,8 +2,8 @@
 import { Effect, type Scope } from 'effect';
 import { coded, errorCode } from '../core/error-code.ts';
 import { COST, type PageKind } from './memory.ts';
-import { tryFor, wantMemory, type Need } from './memory-ledger.ts';
-import { askForRoom, needOf, nextTry, takePages } from './memory-pool.ts';
+import { tryFor, type Need } from './memory-ledger.ts';
+import { askForRoom, needOf, nextTry, takePages, waiting } from './memory-pool.ts';
 import { RenderError } from './render-jobs.ts';
 export { NOW_RESERVE_GIB } from './memory.ts';
 export {
@@ -37,7 +37,7 @@ export const retryForMemory = <A, R>(
       Effect.tapError((e) =>
         Effect.promise(async (signal) => {
           if (e.code !== 'media/memory') return;
-          enough ??= wantMemory((need = needOf(gib)));
+          enough ??= waiting((need = needOf(gib)));
           await nextTry(100, signal).catch(() => {});
         }),
       ),

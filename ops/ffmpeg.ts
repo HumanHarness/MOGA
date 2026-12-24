@@ -2,7 +2,7 @@
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { holdsPlace, reservePlace, tryFor, wantMemory, type Place } from './memory-ledger.ts';
-import { holdMemory, needOf, nextTry, unanswered } from './memory-pool.ts';
+import { holdMemory, needOf, nextTry, unanswered, waiting } from './memory-pool.ts';
 import {
   spawn,
   spawnSync,
@@ -68,7 +68,7 @@ const askAgain = () => 50 + Math.random() * 100;
 async function reserveSoon(cmd: string, ms: number, signal?: AbortSignal, past?: Place): Promise<() => void> {
   const until = Date.now() + ms;
   const need = needOf(costOf(cmd) / 1024, past === 'background' ? 'later' : 'asked');
-  const enough = wantMemory(need);
+  const enough = waiting(need);
   try {
     for (;;) {
       await nextTry(Math.min(askAgain(), Math.max(1, until - Date.now())), signal);

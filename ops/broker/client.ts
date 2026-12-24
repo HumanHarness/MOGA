@@ -115,8 +115,9 @@ export class Client {
   }
 
   /** Calls `heard` at every word of the broker: room was lent, or the broker is gone. */
-  onAnswer(heard: () => void): void {
+  onAnswer(heard: () => void): () => void {
     this.listeners.add(heard);
+    return () => void this.listeners.delete(heard);
   }
 
   close(): void {

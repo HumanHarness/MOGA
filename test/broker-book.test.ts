@@ -117,6 +117,20 @@ test('those that know only the files are asked for room by what is more pressing
   assert.equal(book.short(), false);
   book.said(1, { op: 'ask', id: 2, class: 'asked', mib: 20 }, 1);
   assert.equal(book.short(), true);
+  // everyone who could give is connected, and is asked by the broker itself
+  book.said(2, hello(21, { holds: { later: 100 } }), 2);
+  assert.equal(book.short(), false);
+});
+
+test('what the budget keeps for the window is not asked back: it would be no room for others', () => {
+  const { book, said } = booked();
+  book.said(1, hello(11, { role: 'window', holds: { now: 10, later: 60 } }), 0);
+  book.said(2, hello(12, { holds: { asked: 60 } }), 0);
+  book.said(3, hello(13), 0);
+  said();
+  // 40 of the window's 70 count
+  book.said(3, { op: 'ask', id: 1, class: 'now', mib: 100, least: 1 }, 0);
+  assert.deepEqual(said()[0], [1, 'give', 40]);
 });
 
 test('what is no message of the protocol is not taken for one', () => {

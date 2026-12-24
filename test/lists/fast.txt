@@ -30,6 +30,7 @@ test/branch-sync.test.ts
 test/branches.test.ts
 test/broker-book.test.ts
 test/broker-client.test.ts
+test/broker-engine.test.ts
 test/broker-monkey.test.ts
 test/broker.test.ts
 test/bundle.test.ts

@@ -153,6 +153,8 @@ weigh most there, and a full cache beside them would pass the memory the machine
 least grant (128 MiB) asks the same way. A process that waits reads the account while the window is giving grants back,
 so a reading can catch it moving: such a reading is made again, and one that never settles counts as still short. It once
 counted as nothing held, which ended the wait early and left a whole export with fewer pages.
+Work that asks nobody for room (kept only in case, or with a place of its own) reads what is granted before it claims:
+the window makes room for any claim it sees, and one that looked in that moment gave up frames to a background job.
 
 Memory goes back in one order: the budget goes down, the frames and layers go, and the marker goes at least one read
 later. The GPU frees a texture only once it has finished with it. The window gives it that time, one or two reads of
