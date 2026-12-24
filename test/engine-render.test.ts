@@ -525,9 +525,9 @@ test('a placed composition element is drawn by the engine where the stage places
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'convert.json'), 'utf8')).missing, []);
   const tsx = converted(out, 'f');
-  // the groups that place it have handed their place to it (core/tsx-join.ts)
-  assert.match(element(tsx, 'moved-anchor').attrs.x!, /^\{\[\{ ?at: 0, value: -100 ?\}/);
-  const turned = element(tsx, 'turned-anchor').attrs;
+  // the groups that place it have handed their place to its layer (core/tsx-join.ts)
+  assert.match(element(tsx, 'moved').attrs.x!, /^\{\[\{ ?at: 0, value: -100 ?\}/);
+  const turned = element(tsx, 'turned').attrs;
   assert.deepEqual([turned.rotate, turned.scale], ['{90}', '{2}']);
   if (!fs.existsSync(gpu)) return;
   // frame 30 (1 s): the moved frame's centre at 200, its red dot at 240
