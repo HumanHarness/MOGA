@@ -311,6 +311,9 @@ function byPath(input: Step['input'], id: string, tree: TsxTree): Step['input'] 
 
 async function walk(seed: number) {
   const dir = tmpProject();
+  // the files the film names, and those a step of the walk gives it
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  for (const f of ['a.mp4', 'm.mp3', 'vo.wav', `other-${seed}.mp4`]) fs.writeFileSync(path.join(dir, 'media', f), f);
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
   const file = path.join(dir, 'compositions', 'film.tsx');
   // half the walks have a clip named as the composition is, whose bare id names both: it is called by its path, as the

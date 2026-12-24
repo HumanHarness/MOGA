@@ -63,7 +63,7 @@ export const PROJECT_TOOLS = [
     name: 'list_media',
     title: "List a cloud project's media",
     description:
-      'The video, pictures and sound a cloud project uses, by id (an element names one as media:<id>): its path, size, what a person said about it (use, loop, tempo, credit), its description when someone looked at it, and where its bytes are: in the cloud, still uploading from a device, or only on a device (and why).',
+      'The video, pictures and sound a cloud project uses, by id: its path (what a TSX composition writes as src), size, what a person said about it (use, loop, tempo, credit), its description when someone looked at it, and where its bytes are: in the cloud, still uploading from a device, or only on a device (and why).',
     inputSchema: { type: 'object', properties: { project: PROJECT_ARG }, required: ['project'] },
     annotations: read("List a cloud project's media"),
   },
