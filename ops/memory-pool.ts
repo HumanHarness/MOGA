@@ -13,7 +13,7 @@
 //   are asked to, the lowest class and the largest first; a `now` borrowing (what a person's hand waits on) is granted
 //   from a small reserve past the pool rather than refused. A process borrows for the children it starts: their memory
 //   is its own holding.
-import { availableGiB, COST, MIB_PER_GIB, NOW_RESERVE_GIB, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
+import { COST, deviceShort, MIB_PER_GIB, NOW_RESERVE_GIB, memoryBudget, UI_GIB, type PageKind } from './memory.ts';
 import { CLASSES, type MemoryClass } from './memory-classes.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from './broker/client.ts';
@@ -196,10 +196,8 @@ export function keepForLater(cost: number, giveBack: () => void): () => void {
 export function holdMemory(cost: number, o: { class?: MemoryClass; giveBack?: () => void; ask?: boolean; now?: boolean } = {}): (() => void) | undefined {
   const cls = o.class ?? 'asked';
   const n = mib(cost);
-  const free = availableGiB();
-  const roomy = free === undefined || free >= reserveGiB() + cost;
   standing = undefined;
-  const fromPool = roomy && tryTake(n, cls, undefined, o.now);
+  const fromPool = !deviceShort(cost) && tryTake(n, cls, undefined, o.now);
   let emergency: (() => void) | undefined;
   if (!fromPool) {
     // the broker asks whoever holds the least pressing, here or elsewhere
