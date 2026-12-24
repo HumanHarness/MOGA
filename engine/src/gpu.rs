@@ -354,6 +354,9 @@ impl Pass {
     }
 }
 
+/// Multiply as shaders.wgsl `blend_mode` reads it, after the modes of `LayerBlend::backdrop_code`.
+const MULTIPLY_CODE: f32 = 15.0;
+
 /// A frame Media Foundation shared, and its planes opened on the renderer's device (`windows_surface`).
 #[cfg(windows)]
 type Opened = (
@@ -456,57 +459,34 @@ pub struct Renderer {
     pub notes: Vec<String>,
 }
 
-impl Renderer {
-    pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
-        Self::with_output(device, queue, FORMAT)
-    }
+/// What a renderer is made of that takes long to make: its shaders, compiled, and the layouts they are read through.
+/// None of it belongs to a thread, so [`Making`] has it made on one of its own.
+struct Kit {
+    group0: wgpu::BindGroupLayout,
+    group1: wgpu::BindGroupLayout,
+    group2: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    shader: wgpu::ShaderModule,
+    shader_group: wgpu::BindGroupLayout,
+    shader_vs: wgpu::ShaderModule,
+    with_layer: wgpu::PipelineLayout,
+    with_picture: wgpu::PipelineLayout,
+    boxes: wgpu::RenderPipeline,
+    paths: wgpu::RenderPipeline,
+    layers: [wgpu::RenderPipeline; 4],
+    masked: [wgpu::RenderPipeline; 4],
+    blend: wgpu::RenderPipeline,
+    blur: wgpu::RenderPipeline,
+    shrink: wgpu::RenderPipeline,
+    grow: wgpu::RenderPipeline,
+    pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
+    config_pictures: pipelines::Config,
+    presents: HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
+    programs: programs::Programs,
+}
 
-    /// Where an OpenColorIO conversion's program starts in the shaders' `colour_programs`, for a primitive to run it
-    /// with (`ocio.wgsl` `ocio_run`): added the first time it is asked for, then kept for the renderer's life.
-    pub fn colour_program(&mut self, program: &crate::ocio::Program) -> u32 {
-        self.programs.start(&self.device, &self.queue, program)
-    }
-
-    /// Has what draws pictures read through a colour configuration made by the time one comes, off this thread: for a
-    /// project that has one ([`crate::media::Media::has_colour_config`]). Without this the first such picture waits.
-    pub fn expect_colour_config(&self) {
-        self.config_pictures.make();
-    }
-
-    /// The display view frames leave through (docs/decisions/colour.md#views), or None for the output transform of
-    /// section 2. `program` converts the working space to the display's code values (moga-format
-    /// `Config::view_processor`); the present pass runs it once on the finished frame, straight colour, alpha kept,
-    /// and writes the codes as they are, and [`Renderer::draw_working`] hands the encoder those codes.
-    pub fn set_view(&mut self, program: Option<&crate::ocio::Program>) {
-        self.view = program.map(|p| self.colour_program(p));
-    }
-
-    /// True when frames leave as a display view's code values rather than through [`Renderer::output`]'s transform:
-    /// an encoder takes them as they are (`encode::Convert::new` `encoded`).
-    pub fn delivers_codes(&self) -> bool {
-        self.view.is_some()
-    }
-
-    /// [`Renderer::with_output`], or what the device refused while making it: a shader or pipeline its backend could
-    /// not build (D3D12's compiler refusing a shader, #2262). Made with [`Renderer::with_output`] alone, such a
-    /// renderer is handed to the device's uncaptured-error handler and draws nothing, so a window that keeps it shows
-    /// an empty frame and no reason.
-    pub async fn checked(
-        device: wgpu::Device,
-        queue: wgpu::Queue,
-        output: wgpu::TextureFormat,
-    ) -> Result<Self, Refused> {
-        let made = device.clone();
-        refused_while(&made, move || Self::with_output(device, queue, output)).await
-    }
-
-    /// A renderer whose frames go out in `output`, the format of a window's surface (Bgra8Unorm on most), rather than
-    /// [`FORMAT`]. [`Renderer::target`] still makes [`FORMAT`] textures, for reading back.
-    pub fn with_output(
-        device: wgpu::Device,
-        queue: wgpu::Queue,
-        output: wgpu::TextureFormat,
-    ) -> Self {
+impl Kit {
+    fn new(device: &wgpu::Device, output: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu"),
             source: wgpu::ShaderSource::Wgsl(shaders().into()),
@@ -610,7 +590,7 @@ impl Renderer {
             immediate_size: 0,
         });
         let pipeline = |layout, vs, fs, format, blend| {
-            render_pipeline(&device, &shader, layout, vs, fs, format, blend)
+            render_pipeline(device, &shader, layout, vs, fs, format, blend)
         };
         let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         // a `<Shader>`: one triangle over its texture, its fragment shader reading one uniform block
@@ -642,7 +622,8 @@ impl Renderer {
             bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1)],
             immediate_size: 0,
         });
-        // premultiplied: multiply drops the term for where the backdrop is transparent, exact over an opaque one
+        // premultiplied: multiply drops the term for where the backdrop is transparent, exact over an opaque one; over
+        // any other it is drawn as the modes that read the backdrop are (MULTIPLY_CODE)
         let modes = |op: wgpu::BlendComponent| {
             Some(wgpu::BlendState {
                 color: op,
@@ -681,7 +662,7 @@ impl Renderer {
             blurs,
             presents,
         ] = pipelines::made(
-            &device,
+            device,
             vec![
                 Box::new(|| vec![pipeline(&flat, "box_vs", "box_fs", WORK, over)]),
                 Box::new(|| vec![pipeline(&flat, "path_vs", "path_fs", WORK, over)]),
@@ -698,7 +679,7 @@ impl Renderer {
                 Box::new(|| vec![pipeline(&with_backdrop, "layer_vs", "blend_fs", WORK, None)]),
                 Box::new(|| {
                     let tagged = PictureShader::Tagged;
-                    let make = || pipelines::picture(&device, &shader, &with_picture, tagged);
+                    let make = || pipelines::picture(device, &shader, &with_picture, tagged);
                     native.then(make).into_iter().collect()
                 }),
                 Box::new(|| {
@@ -709,7 +690,7 @@ impl Renderer {
                 Box::new(|| {
                     formats
                         .iter()
-                        .map(|f| present_pipeline(&device, &shader, &with_layer, *f, false))
+                        .map(|f| present_pipeline(device, &shader, &with_layer, *f, false))
                         .collect()
                 }),
             ],
@@ -726,13 +707,191 @@ impl Renderer {
             .next()
             .map_or_else(Default::default, Into::into);
         let presents = formats.iter().map(|f| (*f, false)).zip(presents).collect();
-        let config_pictures = pipelines::Config::new(&device, &shader, &with_picture);
-        #[cfg(windows)]
-        let opened = crate::windows_surface::enable(&device).then(HashMap::new);
-        #[cfg(all(feature = "libav", target_os = "linux"))]
-        let cuda = crate::linux_surface::Link::new(&device);
-        let staging = crate::media::staging::share(&device, &queue);
-        let programs = programs::Programs::new(&device);
+        let config_pictures = pipelines::Config::new(device, &shader, &with_picture);
+        Self {
+            group0,
+            group1,
+            group2,
+            sampler,
+            shader,
+            shader_group,
+            shader_vs,
+            with_layer,
+            with_picture,
+            boxes,
+            paths,
+            layers,
+            masked,
+            blend,
+            blur,
+            shrink,
+            grow,
+            pictures,
+            config_pictures,
+            presents,
+            programs: programs::Programs::new(device),
+        }
+    }
+}
+
+/// How decoded frames reach a renderer's device without a copy through memory. A clip opened before its device is
+/// shared hands its first frames over in memory.
+struct Decoders {
+    staging: std::sync::Arc<crate::media::staging::Ring>,
+    #[cfg(windows)]
+    opened: Option<HashMap<u64, Opened>>,
+    #[cfg(all(feature = "libav", target_os = "linux"))]
+    cuda: Option<crate::linux_surface::Link>,
+}
+
+impl Decoders {
+    fn share(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        Self {
+            staging: crate::media::staging::share(device, queue),
+            #[cfg(windows)]
+            opened: crate::windows_surface::enable(device).then(HashMap::new),
+            #[cfg(all(feature = "libav", target_os = "linux"))]
+            cuda: crate::linux_surface::Link::new(device),
+        }
+    }
+}
+
+/// A renderer being made while its host does something else: opens the film's clips, asks for its pages. It ends as
+/// what the device refused, where its backend could not build a shader or pipeline (D3D12's compiler refusing one,
+/// #2262): made with [`Renderer::with_output`] such a renderer draws nothing, and only the device's uncaptured-error
+/// handler hears why. Its shaders take D3D12's compiler most of a second at every start (#2401). They are compiled on
+/// a thread of their own where that gains anything ([`pipelines::on_threads`]), and before [`Making::start`] returns
+/// elsewhere.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Making {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    kit: std::sync::mpsc::Receiver<Result<Kit, Refused>>,
+    decoders: Option<Decoders>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Making {
+    /// Starts making a renderer whose frames go out in `output`, its device shared with the decoders at once, so clips
+    /// opened meanwhile hand their frames to it. `done` is called once [`Making::take`] has an answer.
+    pub fn start(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        output: wgpu::TextureFormat,
+        done: impl FnOnce() + Send + 'static,
+    ) -> Self {
+        let (send, kit) = std::sync::mpsc::channel();
+        let on = device.clone();
+        let make = move || {
+            // native wgpu answers its error scopes as they pop, and tells an error to those of the thread it is on
+            let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                pollster::block_on(refused_while(&on, || Kit::new(&on, output)))
+            }));
+            // its host is told of a panic here as of a refusal: it would wait for an answer that never comes
+            let _ = send.send(made.unwrap_or_else(|_| {
+                Err(Refused {
+                    message: "making its shaders panicked".into(),
+                })
+            }));
+            done();
+        };
+        if pipelines::on_threads(&device) {
+            crate::parallel::spawn("moga-gpu-renderer".into(), make)
+                .expect("a thread to make the renderer on");
+        } else {
+            make();
+        }
+        let decoders = Some(Decoders::share(&device, &queue));
+        Self {
+            device,
+            queue,
+            kit,
+            decoders,
+        }
+    }
+
+    /// The renderer, or what the device refused while making it, once: None while it is still being made.
+    pub fn take(&mut self) -> Option<Result<Renderer, Refused>> {
+        let kit = self.kit.try_recv().ok()?;
+        let decoders = self.decoders.take()?;
+        let (device, queue) = (self.device.clone(), self.queue.clone());
+        Some(kit.map(|kit| Renderer::of(device, queue, kit, decoders)))
+    }
+}
+
+impl Renderer {
+    pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+        Self::with_output(device, queue, FORMAT)
+    }
+
+    /// Where an OpenColorIO conversion's program starts in the shaders' `colour_programs`, for a primitive to run it
+    /// with (`ocio.wgsl` `ocio_run`): added the first time it is asked for, then kept for the renderer's life.
+    pub fn colour_program(&mut self, program: &crate::ocio::Program) -> u32 {
+        self.programs.start(&self.device, &self.queue, program)
+    }
+
+    /// Has what draws pictures read through a colour configuration made by the time one comes, off this thread: for a
+    /// project that has one ([`crate::media::Media::has_colour_config`]). Without this the first such picture waits.
+    pub fn expect_colour_config(&self) {
+        self.config_pictures.make();
+    }
+
+    /// The display view frames leave through (docs/decisions/colour.md#views), or None for the output transform of
+    /// section 2. `program` converts the working space to the display's code values (moga-format
+    /// `Config::view_processor`); the present pass runs it once on the finished frame, straight colour, alpha kept,
+    /// and writes the codes as they are, and [`Renderer::draw_working`] hands the encoder those codes.
+    pub fn set_view(&mut self, program: Option<&crate::ocio::Program>) {
+        self.view = program.map(|p| self.colour_program(p));
+    }
+
+    /// True when frames leave as a display view's code values rather than through [`Renderer::output`]'s transform:
+    /// an encoder takes them as they are (`encode::Convert::new` `encoded`).
+    pub fn delivers_codes(&self) -> bool {
+        self.view.is_some()
+    }
+
+    /// A renderer whose frames go out in `output`, the format of a window's surface (Bgra8Unorm on most), rather than
+    /// [`FORMAT`]. [`Renderer::target`] still makes [`FORMAT`] textures, for reading back.
+    pub fn with_output(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        output: wgpu::TextureFormat,
+    ) -> Self {
+        let decoders = Decoders::share(&device, &queue);
+        Self::of(device.clone(), queue, Kit::new(&device, output), decoders)
+    }
+
+    fn of(device: wgpu::Device, queue: wgpu::Queue, kit: Kit, decoders: Decoders) -> Self {
+        let Kit {
+            group0,
+            group1,
+            group2,
+            sampler,
+            shader,
+            shader_group,
+            shader_vs,
+            with_layer,
+            with_picture,
+            boxes,
+            paths,
+            layers,
+            masked,
+            blend,
+            blur,
+            shrink,
+            grow,
+            pictures,
+            config_pictures,
+            presents,
+            programs,
+        } = kit;
+        let Decoders {
+            staging,
+            #[cfg(windows)]
+            opened,
+            #[cfg(all(feature = "libav", target_os = "linux"))]
+            cuda,
+        } = decoders;
         Self {
             staging,
             device,
@@ -1662,7 +1821,12 @@ impl Renderer {
                         }
                     }
                     let parent = open.last().map_or(root, |p| p.target);
-                    let kind = if shows && let Some(code) = o.mode.backdrop_code() {
+                    // the fixed-function multiply is right only over an opaque picture: under a layer inside another, or a
+                    // frame with no ground, there may be nothing, and it leaves the layer black there (#2568)
+                    let opaque = parent == root && prims.ground[3] >= 1.0;
+                    let multiply = o.mode == crate::scene::LayerBlend::Multiply && !opaque;
+                    let code = multiply.then_some(MULTIPLY_CODE).or(o.mode.backdrop_code());
+                    let kind = if shows && let Some(code) = code {
                         // The parent cannot be sampled while it is attached. Save only the affected
                         // pixels in its own blending space. Filter and blur scratch is free again.
                         let backdrop = targets.len();
@@ -2298,7 +2462,12 @@ impl Renderer {
                 duration: job.duration,
                 mode,
             };
-            let got = outside.frame(&self.device, &self.queue, &request, &t.texture);
+            let target = crate::outside::Target::Texture {
+                device: self.device.clone(),
+                queue: self.queue.clone(),
+                texture: t.texture.clone(),
+            };
+            let got = outside.frame(&request, &target);
             if !count && got.is_ok() {
                 continue;
             }
@@ -3277,6 +3446,23 @@ fn half(v: f32) -> u16 {
 mod tests {
     use super::*;
 
+    /// Two devices never open at once: Vulkan's loader can crash when they do ([`OPENING`]).
+    #[test]
+    fn a_device_waits_for_the_one_being_opened() {
+        let (tell, opened) = std::sync::mpsc::channel();
+        let before = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+        // sched: exempt a test's one thread, waiting for a lock and then opening a device
+        let thread = std::thread::spawn(move || {
+            let instance = wgpu::Instance::default();
+            tell.send(pollster::block_on(device(&instance, None)).is_ok())
+        });
+        let early = opened.recv_timeout(std::time::Duration::from_secs(1));
+        assert!(early.is_err(), "it opened beside the other");
+        drop(before);
+        assert!(opened.recv().unwrap());
+        thread.join().unwrap().unwrap();
+    }
+
     #[test]
     fn gradient_strokes_and_text_share_their_elements_box_and_keep_their_own_stops() {
         let out = crate::format::compile(
@@ -3880,7 +4066,14 @@ mod tests {
                 continue;
             };
             let name = adapter.get_info().name;
-            let mut r = pollster::block_on(Renderer::checked(device.clone(), queue, FORMAT))
+            let (made, heard) = std::sync::mpsc::channel();
+            let mut making = Making::start(device.clone(), queue, FORMAT, move || {
+                let _ = made.send(());
+            });
+            heard.recv().expect("told when it is made");
+            let mut r = making
+                .take()
+                .expect("an answer by then")
                 .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the renderer: {e}"));
             // and what it leaves for a project with a colour configuration or a display view
             if let Err(e) = r.config_pictures.get() {
@@ -4696,7 +4889,7 @@ pub fn taken(
     index.ok_or_else(|| format!("the GPU did not take {what}"))
 }
 
-/// What a device refused while something was made on it ([`Renderer::checked`]): wgpu's own words, the backend's
+/// What a device refused while something was made on it ([`Making`]): wgpu's own words, the backend's
 /// compiler output included.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -4733,8 +4926,29 @@ async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Re
     }
 }
 
+/// Held while a device is opened, so a process opens one at a time. The first look for GPUs on an instance has Vulkan's
+/// loader free the drivers that found none, and opening a device has it walk the drivers of every instance in the
+/// process, those included. Loaders before 1.4.345 guard the two with different locks, so side by side the walk could
+/// read a freed driver and the process died (#2580).
+#[cfg(not(target_arch = "wasm32"))]
+static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The first adapter wgpu offers (the high-performance one), and a device on it.
 pub async fn device(
+    instance: &wgpu::Instance,
+    surface: Option<&wgpu::Surface<'_>>,
+) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
+    // natively wgpu answers at once, so the thread waits here, not with the lock held across an await
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _one = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+        pollster::block_on(open(instance, surface))
+    }
+    #[cfg(target_arch = "wasm32")]
+    open(instance, surface).await
+}
+
+async fn open(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
 ) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {

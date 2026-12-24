@@ -136,6 +136,8 @@ export function refused(error: string | undefined, code: ErrorCode | undefined, 
   };
 }
 
-/** Whether an upload was refused for want of space, as the Hub answers it (cloud/full: a 413 it marks full), never as
+/** Whether an upload was refused for want of space (or by an organization that keeps nothing new until paid, where the
+ * file waits the same way), as the Hub answers it (a 413 it marks full), never as
  * the words say: an offline error names its address, and a chunk too large is a 413 too. Said as the status's `full`. */
-export const spaceFull = (e: unknown) => hubStatus(e) === 413 && (e as { code?: string }).code === 'cloud/full';
+export const spaceFull = (e: unknown) =>
+  hubStatus(e) === 413 && ['cloud/full', 'cloud/org_suspended', 'cloud/org_unpaid'].includes(String((e as { code?: unknown }).code));

@@ -145,6 +145,31 @@ test('each kind of work starts soon beside a full preview cache, which then fill
   assert.equal(reservedMiB(), 0);
 });
 
+test('a preview seen while it is giving its frames back is still asked for the rest', async (t) => {
+  await preview(t, 8192);
+  // While it is asked, the account changes under each of the first readings: the second listing of each lacks a claim.
+  const list = fs.readdirSync as (dir: fs.PathLike) => string[];
+  let torn = 3;
+  let again = false;
+  t.mock.method(fs, 'readdirSync', (at: fs.PathLike) => {
+    const all = list(at);
+    if (!torn || String(at) !== ledger() || !all.some((n) => n.endsWith('.want'))) return all;
+    again = !again;
+    if (again) return all;
+    torn--;
+    const last = all.findLastIndex((n) => n.endsWith('.claim'));
+    return all.filter((_, i) => i !== last);
+  });
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        assert.equal(yield* leasePages('page', 3), 3);
+      }),
+    ),
+  );
+  assert.equal(torn, 0);
+});
+
 test('work kept only in case, and work with a place of its own, ask nothing of the preview', async (t) => {
   const { granted } = await preview(t, 8192);
   assert.equal(holdMemory(0.5, { class: 'later', ask: false }), undefined);

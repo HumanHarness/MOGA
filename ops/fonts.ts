@@ -9,7 +9,10 @@ const run = (cmd: string, args: string[]) =>
   );
 
 const MAC = "ObjC.import('AppKit'); JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))";
-const WINDOWS = 'Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }';
+// Windows PowerShell writes to a pipe in the console's code page (936 on a Chinese system), not UTF-8, so a family named
+// 微软雅黑 came back garbled (#2504): the command sets its output to UTF-8 first.
+const WINDOWS =
+  '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }';
 
 /** Family names as the system lists them: one per line, a fontconfig line's first name (before a comma) only. */
 export function familiesOf(text: string): string[] {

@@ -9,7 +9,9 @@ type FileAsk = { type: 'fetch'; id: number; url: string; range?: string };
 type BakeAsk = { type: 'keepFrame'; seq: number; id: number; url: string; data: string };
 let send: ((m: FileAsk | BakeAsk) => void) | null = null;
 const waiting = new Map<number, (r: Response) => void>();
-let seq = 0;
+// a page's asks are numbered from a start of its own: the frame loads again while reads are out, and an answer to the
+// page before never carries a number this one waits for (formal/stage-asks)
+let seq = Math.floor(Math.random() * 2 ** 48);
 
 /** Where asks go (the host's reply to the app), or null where the page fetches for itself. */
 export function askVia(to: typeof send) {

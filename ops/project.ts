@@ -408,10 +408,14 @@ export class Project {
   putMessages(lang: string, m: Messages): void {
     writeJSON(this.localeFile(lang), sortedKeys(m));
   }
+  /** Refuses a language the project has no translations for. */
+  needLang(lang: string): void {
+    if (!this.langs().includes(lang)) throw new Error(`no translations for "${lang}" (add locales/${lang}.json; languages: ${this.langs().join(', ')})`);
+  }
   // The doc in a language; the source language (or none) returns it unchanged.
   localize(doc: Doc, lang?: string): Doc {
     if (!lang || lang === this.sourceLang) return doc;
-    if (!this.langs().includes(lang)) throw new Error(`no translations for "${lang}" (add locales/${lang}.json; languages: ${this.langs().join(', ')})`);
+    this.needLang(lang);
     return translate(doc, this.components(), this.messages(lang)).doc;
   }
 

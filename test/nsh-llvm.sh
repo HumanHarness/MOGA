@@ -7,7 +7,7 @@ export LOG=$dir/log
 node=$(command -v node)
 mkdir "$dir/bin"
 # the system's own (command -p): one found on PATH may be a wrapper that looks for the next on PATH, where there is none
-for cmd in sh cat rm mktemp cp; do ln -s "$(command -p -v "$cmd")" "$dir/bin/$cmd"; done
+for cmd in sh cat rm mktemp cp mkdir; do ln -s "$(command -p -v "$cmd")" "$dir/bin/$cmd"; done
 cat > "$dir/bin/dpkg" <<'MOCK'
 #!/bin/sh
 echo "$ARCH"
@@ -15,6 +15,7 @@ MOCK
 cat > "$dir/bin/sudo" <<'MOCK'
 #!/bin/sh
 set -eu
+if [ "$1" = rm ]; then exec "$@"; fi
 test "$1" = apt-get
 test "$2" = -o
 file=${3#Dir::Etc::sourcelist=}
@@ -22,7 +23,7 @@ cp "$file" "$LOG.sources"
 echo "$*" >> "$LOG"
 case "$*" in
   *" update --error-on=any -q") test "$FAIL" != update ;;
-  *" install -y -q clang llvm") test "$FAIL" != install ;;
+  *" install -y -q --download-only -o Dir::Cache::archives="*" clang llvm") test "$FAIL" != install ;;
   *) exit 2 ;;
 esac
 MOCK

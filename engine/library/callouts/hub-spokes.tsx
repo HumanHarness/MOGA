@@ -11,8 +11,8 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":4}};
 export const params = {
-  center: { type: 'string', default: 'MOGA', group: 'Text' },
-  items: { type: 'list', default: ['Figma', 'Slack', 'Notion', 'GitHub', 'Linear', 'Drive'], group: 'Text' },
+  center: { type: 'string', default: 'MOGA', group: 'Text', translate: true },
+  items: { type: 'list', default: ['Figma', 'Slack', 'Notion', 'GitHub', 'Linear', 'Drive'], group: 'Text', translate: true },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   every: { type: 'number', default: 0.18, min: 0.08, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },

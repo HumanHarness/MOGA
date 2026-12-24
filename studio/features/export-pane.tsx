@@ -126,8 +126,7 @@ function Offers() {
   // the composition on screen, a TSX tab's too
   const shown = shownComposition;
   const tl = () => (shown() ? formatOf(shown()) : undefined);
-  // a TSX composition renders as written, in its source language
-  const ls = () => (isTsx(shown()) ? 1 : (info()?.langs?.length ?? 1));
+  const ls = () => info()?.langs?.length ?? 1;
   const p = () => picked();
   return (
     <Scroll class="flex-1">

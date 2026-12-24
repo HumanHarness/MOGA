@@ -66,6 +66,7 @@ const makeStage = () =>
       volume: number | null;
       memory: number | null;
       view: Placed | null;
+      resolution: number;
       cacheView: number[] | null;
       viewpoint: StageViewpoint | null;
     },
@@ -83,7 +84,23 @@ const makeStage = () =>
       unplayable: { src: string; message: string; html: true; failed: true };
     }
   >('moga/stage', {
-    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'memory', 'view', 'viewpoint', 'cacheView'],
+    props: [
+      'load',
+      't',
+      'plays',
+      'playing',
+      'request',
+      'follow',
+      'asks',
+      'realTime',
+      'tune',
+      'volume',
+      'memory',
+      'view',
+      'resolution',
+      'viewpoint',
+      'cacheView',
+    ],
     events: ['cached', 'loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint', 'unplayable'],
   });
 let generation = 0;
@@ -113,6 +130,8 @@ type Msg = {
   theme?: string;
   version?: string;
   branch?: string;
+  /** the language to draw a composition's words in; none: as written */
+  lang?: string;
   picks?: Pick[];
   x?: number;
   y?: number;
@@ -129,6 +148,8 @@ type Msg = {
   /** a load's or a `tune` message's values tuned and not yet written */
   tune?: Tuned | null;
   volume?: number;
+  /** a load's resolution (preview-quality.ts `previewScale`) */
+  previewScale?: number;
   /** a "view" message's frame, in a viewport of the size given (runtime/protocol.ts `PreviewFrame`) */
   width?: number;
   height?: number;
@@ -152,6 +173,7 @@ function sourceUrl(m: Msg): string {
     ...what,
     ...(m.version !== undefined ? { version: m.version } : {}),
     ...(m.branch !== undefined ? { branch: m.branch } : {}),
+    ...(m.lang && !m.package && !m.reference ? { lang: m.lang } : {}),
     ...(m.tune ? { tune: JSON.stringify(m.tune) } : {}),
   });
   return `${base()}/api/engine-source?${q}`;
@@ -191,6 +213,8 @@ export function EngineView(props: {
   const volume = signal<number | null>(null);
   /** where the frame is in the view (the preview's canvas), or null to fit it whole */
   const view = signal<Placed | null>(null);
+  /** the preview's picked resolution, as a share of the composition's (preview-quality.ts) */
+  const resolution = signal(1);
   /** the device's memory account in GiB (ops/memory.ts), which the preview's ledger shares with MOGA's other processes
    * on this computer (#2102): only a server on this computer answers for it, so a remote one leaves it unset */
   const memory = signal<number | null>(null);
@@ -394,6 +418,7 @@ export function EngineView(props: {
           ...(m.branch !== undefined ? { branch: m.branch } : {}),
         };
         playing.set(false);
+        resolution.set(m.previewScale ?? 1);
         // its number first: each load is answered, the same source again too
         strip?.close();
         strip = undefined;
@@ -478,6 +503,7 @@ export function EngineView(props: {
       volume={volume()}
       memory={memory()}
       view={view()}
+      resolution={resolution()}
       cacheView={props.viewpoint ? [viewFrom(), shownLength()] : null}
       viewpoint={props.viewpoint?.() ?? null}
       onCached={bind((batch: CacheBatch) => strip?.sample(batch))}

@@ -2,10 +2,10 @@
 
 Run `node formal/page-cache/check.mjs` with Node and Java.
 
-- `PageTextures` follows the texture keys held in `engine/src/outside/cache.rs` through one or two asks per frame. It assumes each target has one unchanged name in that frame and the writer owns its copy at frame end. `Retained` holds the keys into idle. `Early` drops them before the second ask.
+- `PageTextures` follows the target keys (a texture, or the page server's memory) held in `engine/src/outside/cache.rs` through one or two asks per frame. It assumes each target has one unchanged name in that frame and the writer owns its copy at frame end. `Retained` holds the keys into idle. `Early` drops them before the second ask.
 - `PageTargets` follows a browser shared by a bake and two preview targets in `engine/src/outside/cef.rs`. It checks that a preview reporting a fresh frame has written that frame into its own target. `MarkerOnly` reuses another target's marker. A successful repaint is one step here. Scheduling, failed paints and actual pixels are outside this model.
 
-The Rust cache tests exercise randomized frame batches and pixel readback.
+The Rust cache tests exercise randomized frame batches, into textures and into memory, and read the pixels.
 The CEF test in `engine/tests/outside_cef.rs` asks a real browser for the
 same picture after a bake and two target changes.
 
@@ -25,6 +25,14 @@ acknowledged bakes. `DropPending` exits while frames are still queued.
 It assumes successful writes, room for the files and no forced kill.
 The texture monkey checks distinct names before dropping the cache, and
 the CEF integration test checks the directory after the server exits.
+
+`PageEdit` follows a page's files edited, and edited back, before, while and after its browser opens it and draws.
+A frame shows the files as they are when nothing changed while it was drawn, and one kept is what its name says.
+`KeptOpen` does not tell the browser of an edit, so it goes on showing the page it opened. `NamedBefore` keeps a
+frame without looking at the files again once it is drawn. `OpenAfter` looks, but leaves the page open that may have
+been read in between. Files edited and edited back within one drawing are outside it.
+`page_edit_monkey_never_shows_or_keeps_the_page_as_it_was` in `engine/src/outside/cache.rs` runs the same steps on the
+code.
 
 `BrowserStart` covers the first cache miss, successful and failed browser
 starts, and disk hits after either outcome. `EagerBrowser` starts on a hit

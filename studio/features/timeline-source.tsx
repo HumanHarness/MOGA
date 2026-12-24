@@ -4,7 +4,7 @@
 import { View } from 'nsh';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import type { Look } from '../ui/labels';
-import { edgeDraft, moveDraft } from './held-timing';
+import { edgeDraft, moveBy, moveDraft } from './held-timing';
 import { ROW_GAP } from './timeline-folder';
 
 export function SourceSpans(props: { row: TimelineRow; x: (t: number) => number; look: (c: RowClip) => Look }) {
@@ -15,7 +15,7 @@ export function SourceSpans(props: { row: TimelineRow; x: (t: number) => number;
         // moved with its clip while dragged
         const by = () => {
           const m = moveDraft();
-          return m?.element === c.element || m?.members?.includes(c.element) ? m.by : 0;
+          return m?.element === c.element || m?.members?.includes(c.element) ? moveBy() : 0;
         };
         // a track's clip shows its source only while an edge of it is held
         const shows = () => !!props.row.layer || edgeDraft()?.element === c.element;

@@ -9,6 +9,9 @@
 //! the composition's elements (kind, start, length) with the diagnostics, as JSON, and draws nothing; `--items` prints
 //! each frame's display list, one line a frame, and draws nothing (to compare two sources that should draw the same).
 //!
+//! `--lang <language>` draws a source's words as its project's `locales/<language>.json` translates them, and those it
+//! has no translation of as written.
+//!
 //! A text draws only with the faces it is given: the ones listed, or for a source the stage's and the project's own
 //! (`<media>/fonts/fonts.css`, ops/project-fonts.ts), so it draws the same on every computer and on the web
 //! (docs/decisions/web.md section 8). `--device-fonts` also looks a family up among the device's own fonts, as
@@ -318,6 +321,8 @@ fn run() -> Result<(), String> {
     let mut view = None::<moga_gpu::ocio::Program>;
     // html/unexact: draw the frames again in reverse order and fail on any that differs
     let mut unexact = false;
+    // the language its words are drawn in: the project's locales/<lang>.json
+    let mut lang = None::<String>;
     // <Html> frames kept on disk (outside/cache.rs): the folder, and the bytes it may hold
     let (mut page_cache, mut page_budget) = (None::<String>, PAGE_BUDGET);
     while let Some(a) = args.next() {
@@ -378,6 +383,7 @@ fn run() -> Result<(), String> {
             "--view" => view = Some(view_program(&args.next().ok_or("--view <json>")?)?),
             "--outside" => outside = args.next(),
             "--unexact" => unexact = true,
+            "--lang" => lang = Some(args.next().ok_or("--lang <language>")?),
             "--page-cache" => page_cache = args.next(),
             "--page-cache-budget" => {
                 page_budget = args
@@ -422,7 +428,7 @@ fn run() -> Result<(), String> {
     let mut pending = None;
     let mut list: Vec<Line> = if let Some(src) = &source {
         let t = Instant::now();
-        let mut compiled = format::compile_files(&format::entry_path(src), &|p| {
+        let mut compiled = format::compile_in(&format::entry_path(src), lang.as_deref(), &|p| {
             std::fs::read_to_string(p).ok()
         });
         compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
@@ -1473,7 +1479,7 @@ fn stage_runtime(start: Option<&std::path::Path>) -> Option<std::path::PathBuf> 
 ))]
 fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> {
     use moga_gpu::outside::handed::Wanted;
-    use moga_gpu::outside::{Got, OutsideRenderer};
+    use moga_gpu::outside::{Got, OutsideRenderer, Pixels, Target};
     #[derive(serde::Deserialize)]
     struct Ask {
         pages: Vec<Wanted>,
@@ -1485,12 +1491,9 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         bake: bool,
     }
     struct Page {
-        texture: wgpu::Texture,
+        pixels: Pixels,
         sent: bool,
     }
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     use moga_gpu::outside::cef::Cef;
     let base = project.to_owned();
     let mut counts = None;
@@ -1516,29 +1519,12 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             let skipped = || counts.as_ref().map_or(0, |c| c.get().skipped);
             let before = skipped();
             for w in &ask.pages {
-                let texture = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("moga-gpu page bake"),
-                    size: wgpu::Extent3d {
-                        width: w.width.max(1),
-                        height: w.height.max(1),
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::COPY_SRC
-                        | wgpu::TextureUsages::COPY_DST
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                });
+                let target = Target::Pixels(Pixels::new(w.width.max(1), w.height.max(1)));
                 let request = moga_gpu::outside::Request {
                     mode: moga_gpu::outside::Mode::Export,
                     ..page_request(w)
                 };
-                match cef.frame(&device, &queue, &request, &texture) {
+                match cef.frame(&request, &target) {
                     Ok(Got::Fresh) => baked.push(w.key.clone()),
                     Ok(_) => errors.push(
                         serde_json::json!({ "key": w.key, "error": "not drawn at its frame" }),
@@ -1564,33 +1550,12 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         }
         held.retain(|k, _| ask.pages.iter().any(|w| &w.key == k));
         for w in &ask.pages {
-            let fits = held.get(&w.key).is_some_and(|p| {
-                (p.texture.width(), p.texture.height()) == (w.width.max(1), w.height.max(1))
-            });
-            if !fits {
-                let texture = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("moga-gpu pages"),
-                    size: wgpu::Extent3d {
-                        width: w.width.max(1),
-                        height: w.height.max(1),
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    // COPY_DST: a frame kept on disk is written in (--page-cache)
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::COPY_SRC
-                        | wgpu::TextureUsages::COPY_DST
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                });
+            let size = (w.width.max(1), w.height.max(1));
+            if (held.get(&w.key)).is_none_or(|p| p.pixels.size() != size) {
                 held.insert(
                     w.key.clone(),
                     Page {
-                        texture,
+                        pixels: Pixels::new(size.0, size.1),
                         sent: false,
                     },
                 );
@@ -1598,7 +1563,8 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         }
 
         for w in &ask.pages {
-            let _ = cef.frame(&device, &queue, &page_request(w), &held[&w.key].texture);
+            let target = Target::Pixels(held[&w.key].pixels.clone());
+            let _ = cef.frame(&page_request(w), &target);
         }
         cef.pump(std::time::Duration::from_secs_f64(
             ask.budget.max(0.0) / 1000.0,
@@ -1607,7 +1573,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         let mut copy = std::time::Duration::ZERO;
         for w in &ask.pages {
             let page = held.get_mut(&w.key).unwrap();
-            let got = cef.frame(&device, &queue, &page_request(w), &page.texture);
+            let got = cef.frame(&page_request(w), &Target::Pixels(page.pixels.clone()));
             let changed = match &got {
                 Ok(Got::Fresh | Got::Behind) => true,
                 Ok(Got::Stale) => false,
@@ -1623,17 +1589,17 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                 continue;
             }
             let began = std::time::Instant::now();
-            let rgba = read_rgba(&device, &queue, &page.texture)?;
+            let offset = bytes.len();
+            bytes.extend_from_slice(&page.pixels.rgba());
             copy += began.elapsed();
             metas.push(serde_json::json!({
                 "key": w.key,
                 "frame": if got == Ok(Got::Fresh) { w.frame } else { -1 },
-                "width": page.texture.width(),
-                "height": page.texture.height(),
-                "offset": bytes.len(),
-                "len": rgba.len(),
+                "width": page.pixels.size().0,
+                "height": page.pixels.size().1,
+                "offset": offset,
+                "len": bytes.len() - offset,
             }));
-            bytes.extend_from_slice(&rgba);
             page.sent = true;
         }
         cef.end_frame();
@@ -1662,56 +1628,6 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
 )))]
 fn pages(_project: &str, _cache: Option<&str>, _budget: u64) -> Result<(), String> {
     Err("--pages needs a moga-gpu built with --features cef (macOS, Linux or Windows)".into())
-}
-
-/// A texture's pixels, row by row (the copy's rows padded to 256 bytes taken out).
-#[cfg(all(
-    feature = "cef",
-    any(target_os = "macos", target_os = "linux", windows)
-))]
-fn read_rgba(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    texture: &wgpu::Texture,
-) -> Result<Vec<u8>, String> {
-    let (w, h) = (texture.width(), texture.height());
-    let row = w * 4;
-    let padded = row.div_ceil(256) * 256;
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("moga-gpu pages read back"),
-        size: (padded * h) as u64,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut enc = device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: None,
-            },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
-    queue.submit([enc.finish()]);
-    buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    gpu::wait(device, queue, wgpu::PollType::wait_indefinitely())?;
-    let data = buffer
-        .slice(..)
-        .get_mapped_range()
-        .map_err(|e| format!("map: {e}"))?;
-    let mut out = Vec::with_capacity((row * h) as usize);
-    for y in 0..h as usize {
-        out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);
-    }
-    Ok(out)
 }
 
 /// A page `--pages` was asked for, as the outside renderer is asked: in preview, with no wait of its own.

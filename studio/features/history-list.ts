@@ -27,6 +27,10 @@ export function tabComposition(tab: { kind: string; name: string } | null) {
   if (tab?.kind === 'composition') return tab.name;
 }
 
+/** The composition a timeline is of, by name: one in TSX says its file. */
+export const timelineName = (tl: { composition?: string | null } | null | undefined) =>
+  tl?.composition ? (compositionOf(tl.composition) ?? tl.composition) : undefined;
+
 /** A conversion may have changed both files in one version. Follow the listed changes back from
  * the project's current format to choose the page for each side, including a since-deleted file. */
 export function tsxAt(name: string, version: string, current: boolean, versions: readonly Pick<ListedCommit, 'id' | 'changes'>[]) {

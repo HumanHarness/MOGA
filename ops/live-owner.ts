@@ -1,8 +1,7 @@
-// A native host is the sole sender for its folder and its kept record. SQLite's
-// reserved lock lasts until close or process death, including SIGKILL. Never
-// unlink or steal a "stale" file: a suspended process may still hold its inode.
-// No rows, journal or clock. Browser tabs have no shared native file system.
+// A native host is the sole sender for its folder and its kept record, by a lock
+// that lasts as long as its process (process-lock.ts).
 import { logError } from '../core/log.ts';
+import { holdFile } from './process-lock.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { home } from './projects.ts';
 import fs from 'node:fs';
@@ -16,18 +15,9 @@ export class SyncBusy extends Error {
 }
 
 export function ownCopy(file: string) {
-  if (typeof process === 'undefined' || !process.getBuiltinModule) return () => {};
-  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const db = new DatabaseSync(file);
-  try {
-    db.exec('BEGIN IMMEDIATE');
-  } catch (e) {
-    db.close();
-    if (e instanceof Error && 'errcode' in e && e.errcode === 5) throw new SyncBusy();
-    throw e;
-  }
-  return () => db.close();
+  const release = holdFile(file);
+  if (!release) throw new SyncBusy();
+  return release;
 }
 
 // A stopped writer must leave either complete record. In particular Windows

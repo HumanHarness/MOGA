@@ -23,7 +23,7 @@ import { bakedStamp } from './engine-baked.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { pngWidth } from './png-work.ts';
 import { thumbOf } from './thumb.ts';
-import { tsxTarget } from './tsx-target.ts';
+import { drawnLang, tsxTarget } from './tsx-target.ts';
 import type { Project, Target } from './project.ts';
 
 type Still = { frame: number; t: number; file: string; noGlyph?: string; unsupportedGlyphs?: string[]; missing?: string[] };
@@ -132,9 +132,10 @@ function keyerOf(project: Project, tg: Target, theme: string | undefined): (fram
     const c = project.compiled(tg);
     return bakeFrameKeyer(c, theme ?? c.meta.theme ?? 'light');
   }
-  const { files } = sourceFiles(path.join(project.dir, rel));
+  const { files } = sourceFiles(path.join(project.dir, rel), undefined, drawnLang(project, tg.lang));
   const source = fingerprint([
     'tsx',
+    tg.lang ?? '',
     bakedStamp(project.dir),
     ...Object.keys(files)
       .sort()

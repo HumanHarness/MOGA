@@ -21,6 +21,8 @@ const EXPECT = process.env.ONLY
       // the code: one write with base as the hand lets go, refused when what it read changed since, the stage kept
       // until this copy has the write, a refused hold dropped
       TimelineHeld: 'pass',
+      // rows read again while held end the hold, its view drawn anew: the move is lost (#2457)
+      DropOnRead: 'NoLostHold violated',
       MoveContent: 'pass',
       ClockOnly: 'KeepReplacement violated',
       // no base check: a write replaces what another device or an agent set meanwhile
