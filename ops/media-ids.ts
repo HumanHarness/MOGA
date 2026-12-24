@@ -318,6 +318,12 @@ export function filePath(dir: string, x: string): string {
   return at ?? x.replace(/^\/(?=media\/)/, '');
 }
 
+/** Where the file an element's compiled `src` names is, as the engine reads it (engine/src/media/mod.rs `path_in`): a
+ * video linked from outside the project by its absolute path, anything else under the project's folder. */
+export function srcFile(dir: string, src: string): string {
+  return path.isAbsolute(src) && fs.existsSync(src) ? src : path.join(dir, src);
+}
+
 /** Records that the file of an id now lives at `to` (after MOGA moved or renamed it). */
 export function moved(dir: string, id: string, to: string) {
   const t = mediaTable(dir);

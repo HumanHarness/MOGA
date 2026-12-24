@@ -22,6 +22,7 @@ import { holdFfmpegSoon, type FfmpegJob } from './ffmpeg.ts';
 import { hasSound, mixFilm, muxFilmSound } from './sound-mix.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
+import { srcFile } from './media-ids.ts';
 import { sessionStills } from './engine-session.ts';
 import { drawnLang, tsxTarget } from './tsx-target.ts';
 
@@ -145,7 +146,7 @@ const MF_AAC_KBPS = [96, 128, 160, 192];
 /** Each sound as long as its file lets it play (a video's own sound, where its file has one). */
 const heard = (dir: string, sounds: PlacedSound[]) =>
   heardFor(sounds, async (s) => {
-    const file = path.resolve(dir, s.src.replace(/^\//, ''));
+    const file = srcFile(dir, s.src);
     if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
     // a video's own sound: its file may have none
     if (s.video && !hasSound(file)) return 0;
