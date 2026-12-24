@@ -32,9 +32,8 @@ import { ceilingAt, heardFor, soundReport, type PlacedSound, type SoundMaster } 
 import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
 import { denoiseOf } from '../../ops/denoise.ts';
 import { soundSamples } from './denoise-job.ts';
-import { probe } from './media.ts';
 import { say } from './words.ts';
-import { Renderer, type Progress, type Still, type Theme, type VideoResult } from './render.ts';
+import { Renderer, type Film, type Progress, type Still, type Theme } from './render.ts';
 
 type VideoItem = Parameters<Renderer['videosE']>[0][number];
 type Face = { family: string; weight: number | null; italic: boolean; ranges: [number, number][]; url?: string; base64?: string };
@@ -323,7 +322,7 @@ export function engineSound(what: Drawn, range: { fromFrame: number; toFrame: nu
 }
 
 /** A video of a TSX composition's range, drawn by the engine and encoded by this browser (an MP4 in H.264 or H.265). */
-export function engineVideo(what: Drawn, o: VideoItem['options'], signal?: AbortSignal, onFrame?: Progress): Promise<VideoResult> {
+export function engineVideo(what: Drawn, o: VideoItem['options'], signal?: AbortSignal, onFrame?: Progress): Promise<Film> {
   return oneAtATime(async () => {
     const t0 = performance.now();
     const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
@@ -365,11 +364,7 @@ export function engineVideo(what: Drawn, o: VideoItem['options'], signal?: Abort
       },
     });
     drewAll(what.rel);
-    fs.mkdirSync(path.dirname(o.out), { recursive: true });
-    fs.writeFileSync(o.out, Buffer.from(film.bytes));
-    // read once, so render's check of the file (ffprobe on the desktop) answers what it holds
-    await probe(o.out);
-    return {
+    const result = {
       out: o.out,
       width: film.width,
       height: film.height,
@@ -382,6 +377,7 @@ export function engineVideo(what: Drawn, o: VideoItem['options'], signal?: Abort
       ...without(),
       ...(film.sound && { sound: soundReport(film.sound) }),
     };
+    return { bytes: Buffer.from(film.bytes), result };
   });
 }
 
@@ -394,17 +390,7 @@ export class EngineRenderer extends Renderer {
   ): Promise<Still[]> {
     return engineStills(await drawnOf(this.project, target, o.theme), frames, o);
   }
-  override videosE(items: VideoItem[], onFrame?: Progress): (signal?: AbortSignal) => Promise<VideoResult[]> {
-    return async (signal) => {
-      const total = items.reduce((n, it) => n + it.options.range.toFrame - it.options.range.fromFrame, 0);
-      let before = 0;
-      const out: VideoResult[] = [];
-      for (const it of items) {
-        const step: Progress = (d) => onFrame?.(before + d, total);
-        out.push(await engineVideo(await drawnOf(this.project, it.target, it.options.theme), it.options, signal, step));
-        before += it.options.range.toFrame - it.options.range.fromFrame;
-      }
-      return out;
-    };
+  override async film(it: VideoItem, signal?: AbortSignal, onFrame?: Progress): Promise<Film> {
+    return engineVideo(await drawnOf(this.project, it.target, it.options.theme), it.options, signal, onFrame);
   }
 }

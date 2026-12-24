@@ -4,6 +4,7 @@
 import { saveBackground } from './background-save.ts';
 import type { Look } from '../../ops/input-look.ts';
 import { EventEmitter } from 'events';
+import fs from 'node:fs';
 import path from 'node:path';
 import type { DisplayView } from '../../core/project-colour.ts';
 import type { Range } from '../../core/types.ts';
@@ -11,7 +12,7 @@ import { stripFrames, type Crop, type Encode } from '../../ops/encode.ts';
 import type { PreviewResult } from '../../ops/render.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { JobProgress } from '../../ops/render-jobs.ts';
-import { mediaStill } from './media.ts';
+import { mediaStill, probe } from './media.ts';
 import { contactSheet } from './sheet.ts';
 
 export type Theme = 'light' | 'dark';
@@ -28,6 +29,8 @@ export type VideoResult = {
   cached: number;
   seconds: number;
 };
+/** A video's file, and what is said of it. */
+export type Film = { bytes: Uint8Array; result: VideoResult };
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
 export type Job = {
   id: string;
@@ -97,13 +100,13 @@ export class Renderer extends EventEmitter {
     target: Target,
     o: { range: Range; theme?: Theme; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
   ): Task<PreviewResult> {
-    return async (signal) => {
+    return async (signal, write) => {
       const t0 = performance.now();
       const { fromFrame, toFrame, frames } = o.range;
       const out: PreviewResult = { fromFrame, toFrame, frames, seconds: 0 };
       if (o.video) {
         const options = { out: path.join(o.outDir, o.name + '.mp4'), theme: o.theme, range: o.range, scale: o.scale, fast: true };
-        const [v] = await this.videosE([{ target, options }], o.onFrame)(signal);
+        const [v] = await this.videosE([{ target, options }], o.onFrame)(signal, write);
         Object.assign(out, { video: v!.out, rendered: v!.rendered, cached: v!.cached });
       }
       if (o.strip) {
@@ -111,15 +114,37 @@ export class Renderer extends EventEmitter {
         // as wide as the sheet's tiles (contactSheet)
         const stills = await this.stills(target, at, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), width: 480 });
         signal?.throwIfAborted();
-        out.strip = await contactSheet(stills, path.join(o.outDir, o.name + '-strip.png'), Math.min(at.length, 6));
+        out.strip = await contactSheet(stills, path.join(o.outDir, o.name + '-strip.png'), Math.min(at.length, 6), write);
       }
       out.seconds = +((performance.now() - t0) / 1000).toFixed(1);
       return out;
     };
   }
-  /** Each item's video, one after another: drawn by the engine (EngineRenderer). */
-  videosE(_items: VideoItem[], _onFrame?: Progress): Task<VideoResult[]> {
-    return () => Promise.reject(new Error('videos are drawn by EngineRenderer'));
+  /** One item's video, drawn by the engine (EngineRenderer) and not written yet. */
+  film(_item: VideoItem, _signal?: AbortSignal, _onFrame?: Progress): Promise<Film> {
+    return Promise.reject(new Error('videos are drawn by EngineRenderer'));
+  }
+  /** Each item's video, one after another; progress counts frames across all of them. A file is written through the
+   * job's `write`, so the job knows it as its own and says it is done once the browser's storage holds it. */
+  videosE(items: VideoItem[], onFrame?: Progress): Task<VideoResult[]> {
+    return async (signal, write = (run) => run()) => {
+      const total = items.reduce((n, it) => n + it.options.range.toFrame - it.options.range.fromFrame, 0);
+      let before = 0;
+      const out: VideoResult[] = [];
+      for (const it of items) {
+        const { bytes, result } = await this.film(it, signal, (done) => onFrame?.(before + done, total));
+        const file = result.out;
+        write(() => {
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, bytes);
+        });
+        // read once, so render's check of the file (ffprobe on the desktop) answers what it holds
+        await probe(file);
+        out.push(result);
+        before += it.options.range.toFrame - it.options.range.fromFrame;
+      }
+      return out;
+    };
   }
   private jobs = new Map<string, Job & { stop: AbortController; finishedP: Promise<void> }>();
   private seq = 0;
