@@ -55,6 +55,9 @@ const EXPECT = process.env.ONLY
       LateKept: 'OtherTogether violated',
       // only the open rows' values are read: a curve of a clip no longer picked loses its keyframes for good
       RowsOnly: 'temporal violated',
+      // a value set on a clip the move changes, from the keyframes shown before it landed: at the wrong time (#2434)
+      TypeShown: 'TypedRight violated',
+      TypeAlone: 'LastKept violated',
     };
 
 const HANDOVER = [
@@ -70,6 +73,8 @@ const HANDOVER = [
   'WaitForAnswer',
   'LateKept',
   'RowsOnly',
+  'TypeShown',
+  'TypeAlone',
 ];
 /** The model of a config, where it is not TimelineHeld. */
 const MODEL = {
