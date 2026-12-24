@@ -15,6 +15,7 @@ import type { SpeechSegment, Transcript, TranscriptWord } from '../../core/trans
 import { sampleChunks } from '../media-read.ts';
 import { RATE } from './fbank.ts';
 import { SPEECH_FILES, SPEECH_MODEL, speechFile } from './files.ts';
+import { leveled } from './level.ts';
 import { loadSenseVoice, type Recognised, type Recogniser, type SpeechLanguage } from './sense-voice.ts';
 import { segmentsOf, speechScores } from './vad.ts';
 import { wordsOf } from './words.ts';
@@ -30,7 +31,8 @@ export type TranscribeProgress = (step: TranscribeStep, done: number, total: num
 
 export type Transcribed = Pick<Transcript, 'duration' | 'lang' | 'by' | 'segments' | 'words'>;
 
-export const RUN_VERSION = 1;
+/** 2: the sound is leveled (#2444), so a run kept before found its segments in other samples. */
+export const RUN_VERSION = 2;
 
 /** How far a run got: the segments it found (those read so far with the ends their words gave them), how many it has
  * read, their words, and how long each language was heard. */
@@ -76,7 +78,8 @@ export async function transcribeFile(
     ),
   );
   o.signal?.throwIfAborted();
-  const sound = () => floats(sampleChunks(file, { rate: RATE, channels: 1, ...(o.signal ? { signal: o.signal } : {}) }));
+  // quiet speech is raised before either pass hears it (level.ts)
+  const sound = () => leveled(floats(sampleChunks(file, { rate: RATE, channels: 1, ...(o.signal ? { signal: o.signal } : {}) })), RATE);
   // reading and finding are one pass over the sound; a run that resumes has its segments already
   say('read', 0, 1);
   say('find', 0, 1);

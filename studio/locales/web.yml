@@ -41,6 +41,16 @@ web.export_no_codec:
   de: 'Dieser Browser kann kein Video kodieren (kein WebCodecs-Encoder). Bitte nutze ein aktuelles Chrome, Edge oder Safari.'
   fr: "Ce navigateur ne peut pas encoder de vidéo (pas d'encodeur WebCodecs). Utilisez une version récente de Chrome, Edge ou Safari."
   pt: 'Este navegador não consegue codificar vídeo (sem codificador WebCodecs). Use uma versão recente do Chrome, Edge ou Safari.'
+web.export_no_h265:
+  en: 'This browser cannot encode H.265 at this size. Please export H.264 here, or H.265 from the MOGA desktop app.'
+  zh: '这个浏览器不能按这个尺寸编码 H.265。请在这里导出 H.264，或用 MOGA 桌面版导出 H.265。'
+  zh-Hant: '這個瀏覽器不能按這個尺寸編碼 H.265。請在這裡匯出 H.264，或用 MOGA 桌面版匯出 H.265。'
+  ja: 'このブラウザは、このサイズの H.265 をエンコードできません。ここでは H.264 で書き出すか、MOGA デスクトップ版で H.265 を書き出してください。'
+  ko: '이 브라우저는 이 크기의 H.265를 인코딩할 수 없습니다. 여기서는 H.264로 내보내거나 MOGA 데스크톱 앱에서 H.265로 내보내세요.'
+  es: 'Este navegador no puede codificar H.265 a este tamaño. Exporta aquí en H.264, o en H.265 desde la app de escritorio de MOGA.'
+  de: 'Dieser Browser kann H.265 in dieser Größe nicht kodieren. Exportiere hier H.264 oder H.265 mit der MOGA-Desktop-App.'
+  fr: "Ce navigateur ne peut pas encoder en H.265 à cette taille. Exportez ici en H.264, ou en H.265 depuis l'app de bureau MOGA."
+  pt: 'Este navegador não consegue codificar H.265 neste tamanho. Exporte aqui em H.264, ou em H.265 pelo app desktop do MOGA.'
 web.export_no_prores:
   en: 'ProRes is encoded by the MOGA desktop app. In the browser, a transparent video is a WebM (VP9).'
   zh: 'ProRes 由 MOGA 桌面版编码。在浏览器里，透明视频导出为 WebM（VP9）。'

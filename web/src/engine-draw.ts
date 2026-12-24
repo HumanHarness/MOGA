@@ -19,7 +19,7 @@ import { tsxTarget } from '../../ops/tsx-target.ts';
 import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-fonts.ts';
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
-import { mediabunnyFrom } from '../../runtime/engine-media.ts';
+import { load as mediabunny, mediabunnyFrom } from '../../runtime/engine-media.ts';
 import { exportFilm, mixSound } from '../../runtime/engine-export.ts';
 import { engine as engineBuild } from './engine-build.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
@@ -32,6 +32,7 @@ import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
 import { denoiseOf } from '../../ops/denoise.ts';
 import { soundSamples } from './denoise-job.ts';
 import { probe } from './media.ts';
+import { say } from './words.ts';
 import { Renderer, type Progress, type Still, type Theme, type VideoResult } from './render.ts';
 
 type VideoItem = Parameters<Renderer['videosE']>[0][number];
@@ -302,23 +303,27 @@ export function engineSound(project: string, rel: string, range: { fromFrame: nu
   });
 }
 
-/** A video of a TSX composition's range, drawn by the engine and encoded by this browser (H.264 MP4). */
+/** A video of a TSX composition's range, drawn by the engine and encoded by this browser (an MP4 in H.264 or H.265). */
 export function engineVideo(project: string, rel: string, o: VideoItem['options'], signal?: AbortSignal, onFrame?: Progress): Promise<VideoResult> {
   return oneAtATime(async () => {
     const t0 = performance.now();
     const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
     const e0 = o.encode ?? {};
     const codec = e0.codec ?? d.codec;
-    if (codec !== 'h264') throw new Error(`the web version's engine writes H.264: ${codec} is not one of them yet (export it from the desktop app)`);
+    if (codec !== 'h264' && codec !== 'h265') throw new Error(`the engine writes H.264 or H.265: ${codec} is not one of them yet`);
+    // Display P3 and HDR need 10-bit planes, which only the desktop's engine reads back
+    if (e0.colour && e0.colour !== 'sdr') throw new Error(say('web.export_no_colour'));
     if (path.extname(o.out).toLowerCase() !== '.mp4') throw new Error('the engine writes MP4: name out <name>.mp4');
     if (o.alpha || o.crop) throw new Error('transparency and crops are not drawn by the engine yet');
     const { e, meta } = await loaded(project, rel);
     const range = o.range;
     const size = sized(meta.width, meta.height, o.scale ?? 1);
+    if (codec === 'h265' && !(await (await mediabunny()).canEncodeVideo('hevc', size))) throw new Error(say('web.export_no_h265'));
     // a film asked for without sound (audioCodec none) gets no track
     const track = (e0.audioCodec ?? 'aac') === 'none' ? { sounds: [], master: undefined, decoded: new Map<string, Float32Array>() } : await filmSound(e);
     const { sounds, decoded } = track;
     const film = await exportFilm(e.ask, {
+      codec,
       rate: meta.rate,
       from: range.fromFrame,
       to: range.toFrame,
