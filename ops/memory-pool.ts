@@ -102,14 +102,17 @@ function taken(n: number, cls: MemoryClass, unclaim: () => void) {
 /** Check the local balance synchronously, then validate the claim against a fresh device snapshot.
  * No permit is held while waiting for a peer. The reserve is accounted for separately. Who waits for memory comes
  * first: a borrowing after them in the queue leaves them their room (aheadMiB; the broker keeps its own queue).
- * `now`: for a caller that cannot come back for the broker's answer. It takes by the files, and the broker is told. */
-function tryTake(n: number, cls: MemoryClass, budget = memoryBudget(), now = false) {
+ * `now`: for a caller that cannot come back for the broker's answer. It takes by the files, and the broker is told.
+ * `quiet`: for one that asks nobody for room. It claims only what is free already. */
+function tryTake(n: number, cls: MemoryClass, budget = memoryBudget(), { now = false, quiet = false } = {}) {
   standing = undefined;
   if (n === 0) return () => {};
   if (broker.on() && !now) return borrow(n, cls);
   const pool = mib(budget - UI_GIB);
   const room = pool - held - reservedMiB();
   if (n + countedMiB(others()) + aheadMiB(rank(cls), pool) > room) return;
+  // the window makes room for a claim it sees, before the claim is settled
+  if (quiet && n + (grantedMiB() ?? Infinity) > room) return;
   const withdraw = claimMiB(n, room);
   if (!withdraw) return;
   return taken(n, cls, withdraw);
@@ -193,14 +196,15 @@ export function keepForLater(cost: number, giveBack: () => void): () => void {
 export function holdMemory(cost: number, o: { class?: MemoryClass; giveBack?: () => void; ask?: boolean; now?: boolean } = {}): (() => void) | undefined {
   const cls = o.class ?? 'asked';
   const n = mib(cost);
+  const quiet = cls === 'upkeep' || o.ask === false;
   standing = undefined;
-  const fromPool = !deviceShort(cost) && tryTake(n, cls, undefined, o.now);
+  const fromPool = !deviceShort(cost) && tryTake(n, cls, undefined, { now: o.now, quiet });
   let emergency: (() => void) | undefined;
   if (!fromPool) {
     // the broker asks whoever holds the least pressing, here or elsewhere
     if (standing === undefined) askBack(cls, n);
     if (cls !== 'now' || beyond + n > mib(NOW_RESERVE_GIB)) {
-      if (standing === undefined && cls !== 'upkeep' && o.ask !== false) wantBriefly();
+      if (standing === undefined && !quiet) wantBriefly();
       return;
     }
     beyond += n;

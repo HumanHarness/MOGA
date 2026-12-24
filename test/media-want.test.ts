@@ -198,6 +198,24 @@ test('one more reader of a transcription asks nothing of the preview while it wa
   assert.equal(granted(), 8192);
 });
 
+test('work that asks for nothing takes nothing of a preview that looks while the account is read', async (t) => {
+  const { granted } = await preview(t, 8192);
+  const list = fs.readdirSync as (dir: fs.PathLike) => string[];
+  let looks = 0;
+  t.mock.method(fs, 'readdirSync', (at: fs.PathLike) => {
+    // a claim of this process is out: the preview looks twice before the account is read
+    if (String(at) === ledger() && list(at).some((n) => n.startsWith(`${process.pid}.`) && n.endsWith('.claim'))) {
+      looks++;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+    return list(at);
+  });
+  assert.equal(holdMemory(1.1, { class: 'later', ask: false }), undefined);
+  assert.equal(holdMemory(1.1, { class: 'upkeep' }), undefined);
+  assert.equal(looks, 0);
+  assert.equal(granted(), 8192);
+});
+
 const workerCode = `
 import { holdMemory, holdPagesSoon } from './ops/memory-lease.ts';
 import { ffmpeg, runFfmpeg } from './ops/ffmpeg.ts';
