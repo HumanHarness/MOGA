@@ -550,7 +550,7 @@ export function EngineView(props: {
         say({ type: 'shown', ...d });
       })}
       onTime={bind((d: { t: number; plays?: number; boxes?: EngineBox[]; viewpoint?: number }) => {
-        if (stale(d.plays)) return;
+        if (stale(d.plays) || !clock.playing) return;
         move({ type: 'time', t: d.t });
         say(
           d.boxes && follow.length

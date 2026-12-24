@@ -31,6 +31,13 @@ test('another film loaded while one plays holds the picture where the play got t
   assert.deepEqual(at([...played, change, { type: 'pause' }]), { t: 7.5, now: 7.5, plays: 1, playing: false, through: false });
 });
 
+test('a time drawn as the pause was asked moves nothing, nor does the load after it', () => {
+  const paused = at([...played, { type: 'pause' }]);
+  const late = moved(paused, { type: 'time', t: 7.6 });
+  assert.equal(late.now, 7.5);
+  assert.equal(moved(late, change).t, 7.5);
+});
+
 test('whatever is asked in whatever order, the film goes back only when it is told to', () => {
   for (let seed = 1; seed <= 300; seed++) {
     let state = seed;

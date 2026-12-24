@@ -47,7 +47,8 @@ export function moved(clock: StageClock, move: StageMove): StageClock {
       if (clock.through && move.t === clock.now) return { ...clock, through: false };
       return { t: move.t ?? 0, now: move.t ?? 0, plays: clock.plays + 1, playing: true, through: false };
     case 'time':
-      return { ...clock, now: move.t };
+      // drawn before the renderer heard of a pause: the film stands where that put it, and the next load holds it there
+      return clock.playing ? { ...clock, now: move.t } : clock;
     case 'ended': {
       const end = move.duration ?? clock.now;
       return { ...clock, t: end, now: end, playing: false, through: false };
