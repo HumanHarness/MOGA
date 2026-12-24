@@ -125,6 +125,15 @@ export function probeMedia(file: string): MediaProbe {
   return hit.probe;
 }
 
+/** What the tab read of the file ahead; undefined when it was not read or cannot be. */
+export function knownMedia(file: string): MediaProbe | undefined {
+  try {
+    return probeMedia(file);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The size a still is drawn at: its own, made smaller to fit the width or the box asked for (never bigger). */
 function fitted(w: number, h: number, o: StillOptions): [number, number] {
   if (o.box) {

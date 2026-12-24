@@ -144,13 +144,13 @@ export async function engineStills(
 const MF_AAC_KBPS = [96, 128, 160, 192];
 
 /** Each sound as long as its file lets it play (a video's own sound, where its file has one). */
-const heard = (dir: string, sounds: PlacedSound[]) =>
+const heard = (dir: string, sounds: PlacedSound[], signal?: AbortSignal) =>
   heardFor(sounds, async (s) => {
     const file = srcFile(dir, s.src);
     if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
     // a video's own sound: its file may have none
     if (s.video && !hasSound(file)) return 0;
-    return (await conformSound(dir, file)).frames / RATE;
+    return (await conformSound(dir, file, signal)).frames / RATE;
   });
 
 /** A TSX composition's sound as the engine places it (its `<Audio>` elements and its videos' own sound, each heard
@@ -189,7 +189,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & 
   // The sound is mixed first and handed to the same encoder and muxer as the picture (moga-gpu --sound): AAC by
   // AVAssetWriter, Media Foundation's sink writer or ffmpeg, cut at the film's last frame. No pass after the encode.
   // A film asked for without sound (audioCodec none) gets no track.
-  const sounds = audioCodecOf(codec, e) === 'none' ? [] : await heard(dir, f.sounds);
+  const sounds = audioCodecOf(codec, e) === 'none' ? [] : await heard(dir, f.sounds, signal);
   const mix = sounds.length ? await mixFilm(dir, sounds, range.fromFrame / f.fps, total / f.fps, kbps, f.master) : undefined;
   // a software encoder runs on the export's share of the cores, not libx264's 1.5 a core (ops/cores.ts)
   const cores = holdCores(shareOf());

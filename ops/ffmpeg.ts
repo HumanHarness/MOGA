@@ -1,7 +1,7 @@
 // ffmpeg, which encoding and reading footage need beyond MOGA's npm packages (Chromium: ops/chromium.ts). Installed
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { holdsPlace, reservePlace, tryFor, wantMemory } from './memory-ledger.ts';
+import { holdsPlace, reservePlace, tryFor, wantMemory, type Place } from './memory-ledger.ts';
 import { holdMemory, needOf, nextTry, unanswered } from './memory-pool.ts';
 import {
   spawn,
@@ -39,7 +39,7 @@ const placeOf = (cmd: string) => (/ffprobe(\.exe)?$/i.test(cmd) ? 'ffprobe' : 'f
 const costOf = (cmd: string) => (placeOf(cmd) === 'ffprobe' ? PROBE_MIB : FFMPEG_MIB);
 /** The job's own place, room in the pool, or the device's one place past it (ops/memory-ledger.ts PLACES): a machine
  * whose pool is smaller than one ffmpeg, or short of free memory, still encodes and reads, one at a time. */
-function tryReserve(cmd: string, background = false, waits = true): (() => void) | undefined {
+function tryReserve(cmd: string, past: Place = placeOf(cmd), waits = true): (() => void) | undefined {
   const job = covered.getStore();
   if (job?.active && !job.busy) {
     job.busy = true;
@@ -48,17 +48,16 @@ function tryReserve(cmd: string, background = false, waits = true): (() => void)
       if (!job.active) job.idle?.();
     };
   }
-  const place = placeOf(cmd);
   const cost = costOf(cmd);
   // refused both, the caller asks the other processes for as long as it waits (reserveSoon, reserveNow)
   const held = holdMemory(cost / 1024, { ask: false, now: !waits });
   // the next try finds the broker's answer
   if (held || unanswered()) return held;
-  return reservePlace(background ? 'background' : place, cost);
+  return reservePlace(past, cost);
 }
 const refused = (cmd: string) => new FfmpegMemoryError(cmd, 'Not enough memory to start media work. Try again after another job finishes.');
-function reserve(cmd: string) {
-  const release = tryReserve(cmd, false, false);
+function reserve(cmd: string, past?: Place) {
+  const release = tryReserve(cmd, past, false);
   if (!release) throw refused(cmd);
   return release;
 }
@@ -66,14 +65,14 @@ function reserve(cmd: string) {
 /** How often a run that waits for memory asks again. The spread keeps two processes from asking in step. */
 const askAgain = () => 50 + Math.random() * 100;
 /** Waits for memory at most `ms`, or until stopped. */
-async function reserveSoon(cmd: string, ms: number, signal?: AbortSignal, background = false): Promise<() => void> {
+async function reserveSoon(cmd: string, ms: number, signal?: AbortSignal, past?: Place): Promise<() => void> {
   const until = Date.now() + ms;
-  const need = needOf(costOf(cmd) / 1024, background ? 'later' : 'asked');
+  const need = needOf(costOf(cmd) / 1024, past === 'background' ? 'later' : 'asked');
   const enough = wantMemory(need);
   try {
     for (;;) {
       await nextTry(Math.min(askAgain(), Math.max(1, until - Date.now())), signal);
-      const release = tryFor(need, () => tryReserve(cmd, background));
+      const release = tryFor(need, () => tryReserve(cmd, past));
       if (release) return release;
       if (Date.now() >= until) throw refused(cmd);
     }
@@ -89,7 +88,7 @@ function reserveNow(cmd: string) {
   let enough: (() => void) | undefined;
   try {
     for (;;) {
-      const release = tryFor(need, () => tryReserve(cmd, false, false));
+      const release = tryFor(need, () => tryReserve(cmd, undefined, false));
       if (release) return release;
       if (holdsPlace(placeOf(cmd)) || Date.now() >= until) throw refused(cmd);
       enough ??= wantMemory(need);
@@ -102,15 +101,16 @@ function reserveNow(cmd: string) {
 
 /** One ffmpeg's memory for a job of several, one after another: an export keeps its encoder's until its sound is
  * written, so a film that is drawn is never thrown away for want of memory at the last step. What runs in `run`
- * uses it; given back while one still runs, it lasts until that one ends. */
+ * uses it; given back while one still runs, it lasts until that one ends. It is held for minutes, so past the pool it
+ * has a place of its own: a still or a sheet asked for meanwhile takes the other (#2408). */
 export type FfmpegJob = { run<T>(work: () => T): T; release(): void };
 export function holdFfmpeg(cmd: string): FfmpegJob {
-  return ffmpegJob(reserve(cmd));
+  return ffmpegJob(reserve(cmd, 'export'));
 }
 /** holdFfmpeg, waiting for the memory. */
 export async function holdFfmpegSoon(cmd: string, signal?: AbortSignal): Promise<FfmpegJob> {
   signal?.throwIfAborted();
-  return ffmpegJob(tryReserve(cmd) ?? (await reserveSoon(cmd, STALL_MS, signal)));
+  return ffmpegJob(tryReserve(cmd, 'export') ?? (await reserveSoon(cmd, STALL_MS, signal, 'export')));
 }
 function ffmpegJob(free: () => void): FfmpegJob {
   let held = true;
@@ -193,9 +193,12 @@ const killAll = () => {
 
 export class FfmpegError extends Error {
   readonly cmd: string;
-  constructor(cmd: string, message: string) {
+  /** what it ended with by itself, when it did: it ran, and this is what it makes of its input */
+  readonly exit?: number;
+  constructor(cmd: string, message: string, exit?: number) {
     super(`${cmd}: ${message}`);
     this.cmd = cmd;
+    if (exit !== undefined) this.exit = exit;
   }
 }
 
@@ -268,7 +271,8 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
   }
   o.signal?.throwIfAborted();
   const isProbe = /ffprobe(\.exe)?$/.test(cmd);
-  const release = tryReserve(cmd, o.background) ?? (await reserveSoon(cmd, o.waitMs ?? o.stallMs ?? STALL_MS, o.signal, o.background));
+  const past = o.background ? 'background' : undefined;
+  const release = tryReserve(cmd, past) ?? (await reserveSoon(cmd, o.waitMs ?? o.stallMs ?? STALL_MS, o.signal, past));
   const p = startFfmpeg(
     cmd,
     () =>
@@ -353,7 +357,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
     clearTimeout(startup);
     live.delete(p);
     o.signal?.removeEventListener('abort', stop);
-    closed = why ?? (code !== 0 ? new FfmpegError(cmd, err.trim() || `exit ${code ?? sig}`) : null);
+    closed = why ?? (code !== 0 ? new FfmpegError(cmd, err.trim() || `exit ${code ?? sig}`, code ?? undefined) : null);
     poke();
   });
   try {
