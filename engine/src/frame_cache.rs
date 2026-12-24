@@ -97,6 +97,11 @@ impl<'a> From<&'a wgpu::TextureView> for Target<'a> {
 }
 
 impl Target<'_> {
+    /// What a frame drawn into it holds once it is kept.
+    pub fn bytes(&self) -> u64 {
+        FrameCache::frame_bytes(self.drawn())
+    }
+
     fn drawn(&self) -> (u32, u32, wgpu::TextureFormat) {
         (self.size.0, self.size.1, self.view.texture().format())
     }

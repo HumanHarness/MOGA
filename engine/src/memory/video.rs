@@ -38,7 +38,8 @@ pub fn on_look(figure: &Arc<Ask>) {
 }
 
 /// Sizes what `ledger` may hold in textures to what the system says now. Looks are long apart beside the frames in
-/// flight (the account's thread takes one a second), so what was let go before the last one is out of use.
+/// flight (the account's thread takes one a second, however often it reads the account), so what was let go before the
+/// last one is out of use. On a GPU that takes longer more goes than had to, and comes back with the next looks.
 pub fn look(ledger: &Ledger) {
     let asked: Vec<_> = {
         let all = ASKED.lock().unwrap_or_else(|e| e.into_inner());
@@ -155,7 +156,7 @@ fn system(_: &wgpu::Device) -> Option<Figure> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Charge, Class};
+    use super::super::{Charge, Class, Full};
     use super::*;
 
     const MIB: u64 = 1 << 20;
@@ -235,6 +236,48 @@ mod tests {
             assert!(held <= c.fair() && held + 2 * FRAME > c.fair(), "{held}");
         }
         assert!(c.ledger.textures() < full);
+    }
+
+    /// The system's figure goes up and down by itself: a full cache is woken for it only where it is what holds the
+    /// cache back, and then once a whole frame more fits.
+    #[test]
+    fn a_full_cache_wakes_only_for_a_frame_more() {
+        const STEP: u64 = FRAME / 8;
+        let mut c = Cache::new(8192 * MIB, 0);
+        c.ledger.set_budget(1024 * MIB);
+        c.look();
+        c.draw();
+        let mut full = Full::new(&c.ledger, FRAME);
+        for i in 0..100 {
+            c.gpu.budget = (8192 - (i % 7) * 512) * MIB;
+            c.look();
+            assert!(!full.grew(&c.ledger), "the budget holds it back");
+        }
+        c.gpu.budget = 1024 * MIB;
+        c.ledger.set_budget(8192 * MIB);
+        for _ in 0..3 {
+            c.look();
+            c.draw();
+        }
+        let mut full = Full::new(&c.ledger, FRAME);
+        for i in 0..100 {
+            c.gpu.budget = 1024 * MIB + (i % 3) * STEP;
+            c.look();
+            assert!(!full.grew(&c.ledger), "less than a frame more");
+        }
+        let mut woken = 0;
+        for i in 0..=20 {
+            c.gpu.budget = 1024 * MIB + i * STEP;
+            c.look();
+            if full.grew(&c.ledger) {
+                woken += 1;
+                let had = c.ledger.textures();
+                c.draw();
+                assert!(c.ledger.textures() > had, "woken for nothing");
+                full = Full::new(&c.ledger, FRAME);
+            }
+        }
+        assert!((1..=3).contains(&woken), "{woken}");
     }
 
     /// The GPU's figure bounds textures alone: a clip's frames decoded into memory go on finding room.

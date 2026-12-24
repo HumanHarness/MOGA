@@ -60,11 +60,13 @@ impl Rig {
         }
     }
 
-    /// Draws once if the view was woken, as the host does.
-    fn draw_if_woken(&mut self) {
-        if self.woken.swap(false, Ordering::SeqCst) {
+    /// Draws once if the view was woken, as the host does; whether it was.
+    fn draw_if_woken(&mut self) -> bool {
+        let woken = self.woken.swap(false, Ordering::SeqCst);
+        if woken {
             self.draw();
         }
+        woken
     }
 
     /// Lets the host draw what it is woken for until `done`.
@@ -247,7 +249,7 @@ fn a_preview_nobody_draws_gives_back_what_another_process_waits_for() {
 }
 
 /// A 4K preview beside real processes: they ask for memory and are timed. Drawn when it
-/// is woken, and not at all while `hidden` is there; until `stop` is.
+/// is woken, and not at all while `hidden` is there; until `stop` is. Says every ten seconds how often it was.
 /// `MOGA_HOME=<empty> POOL_GIB=4 cargo test --release --lib a_full_4k_preview -- --ignored --nocapture`
 #[test]
 #[ignore = "needs gigabytes of video memory and another process"]
@@ -257,9 +259,14 @@ fn a_full_4k_preview_beside_other_processes() {
     // as many pixels as 3840x2160: a film of 32 MiB frames that no 8 GB machine holds whole
     let mut rig = Rig::new(2880, 6);
     let account = Device::start(Ledger::shared(), &home, pool, "window");
+    let (mut draws, mut said) = (0, Instant::now());
     while !home.join("stop").exists() {
         if !home.join("hidden").exists() {
-            rig.draw_if_woken();
+            draws += u32::from(rig.draw_if_woken());
+        }
+        if said.elapsed() > Duration::from_secs(10) {
+            println!("{draws} draws, {} frames kept", frames(&rig.stage));
+            (draws, said) = (0, Instant::now());
         }
         std::thread::sleep(Duration::from_millis(2));
     }
