@@ -91,6 +91,7 @@ async function refund(env: Env, binding: CheckoutRow, r: Receipt): Promise<Taken
     interval: sub.interval,
     plan: profile.plan ?? 'team',
     periodEnd: null,
+    refunded: true,
     // whatever came before it, the money is back
     eventAt: sub.eventAt && sub.eventAt > r.eventAt ? sub.eventAt : r.eventAt,
     now: t,

@@ -10,7 +10,7 @@
 import { profileOf } from './people.ts';
 import { fail, json, now, type Env, type Who } from './base.ts';
 import { orgAsk, orgEventAsk, planAsk, type BillingInterval, type OrgProfile, type PaidPlan } from './space.ts';
-import { renews } from './org-pay.ts';
+import { lapsed, renews } from './org-pay.ts';
 import { whoIs } from './who.ts';
 import { liveBillingRoute, on } from './billing-live.ts';
 import { receiveTestWebhook } from './billing-webhook.ts';
@@ -173,7 +173,7 @@ async function changeTestPlan(req: Request, env: Env): Promise<Response> {
 export async function cancelOrg(env: Env, id: string, org: OrgProfile): Promise<Response> {
   const sub = org.sub;
   // the webhook said so since the owner last looked
-  if (sub?.pay === 'subscription' && sub.status === 'canceled' && orgStateOf(org) === 'suspended')
+  if (sub?.pay === 'subscription' && sub.status === 'canceled' && (orgStateOf(org) === 'suspended' || lapsed(org)))
     return json({ id, canceling: false, until: sub.periodEnd }, 200, 'no-store');
   if (!sub?.orderId || !renews(sub)) return fail(409, 'it has no renewing subscription to cancel');
   // a change of seats that waits for the next period would go on charging in its place
@@ -279,7 +279,8 @@ export async function paymentHeld(env: Env, id: string, state: OrgState): Promis
 }
 
 /** Opens the checkout that pays for an organization's seats, as its state allows (org-life.ts):
- *   unpaid or suspended   nothing while its earlier subscription may still charge (renews); else
+ *   unpaid, suspended, or in the days after a failed charge ended its subscription (lapsed)
+ *                         nothing while its earlier subscription may still charge (renews); else
  *                         a subscription { pay: 'subscription', interval, seats } or a prepaid period { pay: 'prepaid',
  *                         months, seats }; seats at least those taken (members and open invitations), and 1
  *   paid by subscription  { seats }: more now (Waffo charges the difference for what is left), fewer from the next
@@ -305,7 +306,7 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
   if (seats !== null && seats < least)
     return fail(409, `${org.taken} seats are taken (members and open invitations); withdraw an invitation or free a seat first`);
   const base = { user: who.id, email, org: org.id, plan: 'team' as const, originOrderId: sub?.orderId ?? undefined };
-  const fresh = state === 'pending' || state === 'suspended';
+  const fresh = state === 'pending' || state === 'suspended' || lapsed(org.profile, t);
   if (fresh) {
     // it stopped because a charge failed, and Waffo may still take it: paid for twice, it would work once
     if (renews(sub))

@@ -13,6 +13,7 @@ export { Space } from './space.ts';
 export { Tally } from './tally.ts';
 // the chunk ledger's shards: the Durable Object class wrangler.jsonc binds as LEDGERS
 export { Ledger } from './ledger.ts';
+import { checked } from './billing-check.ts';
 import { remindStaff } from './billing-review.ts';
 import { recoverOrgs } from './org-recovery.ts';
 import { reconcile } from './space.ts';
@@ -45,8 +46,10 @@ export default {
   // once a day (wrangler.jsonc triggers): every publisher's packages put in line (space.ts reconcile), and what D1 kept
   // before rooms and spaces did carried into any still owed it (carry-over.ts), then chunks nobody holds deleted (the
   // chunk ledger's sweep, projects.ts sweep). A deletion that stopped half way is
-  // carried on by its room's alarm, what a room let go by its space's alarm. MOGA's staff hear of the payments that
-  // still wait for them (billing-review.ts)
+  // carried on by its room's alarm, what a room let go by its space's alarm. What Waffo took is compared with what came
+  // (billing-check.ts), and MOGA's staff hear of the payments that still wait for them (billing-review.ts)
   scheduled: (_: unknown, env: Env, ctx: Parameters<typeof worker.fetch>[2]) =>
-    ctx.waitUntil(Promise.all([carryAll(sealed(env)).then(() => sweep(sealed(env))), reconcile(sealed(env)), recoverOrgs(env), remindStaff(env)])),
+    ctx.waitUntil(
+      Promise.all([carryAll(sealed(env)).then(() => sweep(sealed(env))), reconcile(sealed(env)), recoverOrgs(env), checked(env).then(() => remindStaff(env))]),
+    ),
 };

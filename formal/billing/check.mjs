@@ -90,6 +90,10 @@ const money = {
   MoneyLapsed: 'Sold violated',
   // before: a stopped organization was sold again while its old subscription may still charge
   MoneySold: 'Sold violated',
+  // a charge that failed, the end of its order and another one, in the days of grace
+  MoneyGrace: 'pass',
+  // given days of grace after its order ended, and a new order paid for in them was held for a person
+  MoneyAgain: 'Opens violated',
   // that refused, with no way to find out the old one is over
   MoneyStuck: 'temporal violated',
 };
