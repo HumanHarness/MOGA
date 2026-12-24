@@ -32,7 +32,7 @@
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
 //   (cloud renders, a render's video kept in a space to download, /v1/me/renders… and /v1/renders/…: renders.ts)
 import type { ProjectSupport } from '../core/sync-patch.ts';
-import { UPGRADE } from '../ops/sync-kinds.ts';
+import { supportOf, UPGRADE } from '../ops/sync-kinds.ts';
 import { LEGACY_HELD, legacyOwnedBy } from './legacy.ts';
 import { holds, listAsk, reads, release, reserve, spaceUsed } from './space.ts';
 import { renderRoute } from './renders.ts';
@@ -324,7 +324,7 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
   // unless forced. Nothing is lost either way: the other save stays in the history.
   const items = all.map((h) => ({ hash: h, size: have.get(h)! }));
   const snap = { id, size, files, public: !!b?.public, created: t };
-  const support = { projectFiles: b?.projectFiles === true, projectSources: b?.projectSources === true };
+  const support = supportOf(b ?? {});
   const keep = { support, ...(b?.base !== undefined ? { base: b.base ?? null } : {}), ...(b?.force ? { force: true } : {}) };
   let owner = String(p.owner);
   let quota: number | null = null;

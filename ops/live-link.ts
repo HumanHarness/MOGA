@@ -18,6 +18,7 @@
 // if still on disk). A room from before (no `last`) leaves it as before: measured from the room's files alone.
 import type { Refactor } from '../core/tsx-refactor.ts';
 import type { Change, Lease } from '../core/sync-patch.ts';
+import type { Made } from '../core/format-version.ts';
 import { machine } from '../core/machine.ts';
 
 /** What the Studio shows of the link. */
@@ -25,7 +26,8 @@ export type SyncState = 'connecting' | 'live' | 'offline' | 'error';
 
 /** A change this copy sent, or is about to: its number and what it carries. */
 /** lease: made while this copy ran a chat ask under it (live-asks.ts). */
-export type Flight = { seq: number; changes: Change[]; refactor?: Refactor; lease?: Lease };
+/** made: the project it was measured from (sync.md#formats). */
+export type Flight = { seq: number; changes: Change[]; refactor?: Refactor; lease?: Lease; made?: Made };
 /** Where this copy's link to the room is (see the drawing at the top); a state object is replaced, never changed, so
  * work that awaited checks it is still in the state it started in. */
 export type Link =

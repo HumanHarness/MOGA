@@ -87,7 +87,7 @@ import TitleCard from "@moga/motion/title-card.tsx";
 <TitleCard id="title" start={0} duration={4.5} title="…" x={960} y={540} />
 (x, y: the frame's centre.) It leaves so it is gone at its end. Give it about 2 s plus reading time (1 s per 3 words or 6 Chinese characters); a lower third twice that. Key a param marked * with a list of stops, t in seconds from the element's start: focus={[{ at: 1, value: 0 }, { at: 2.5, value: 1 }]}, on a new element or an existing one alike. Subtitles and lower thirds go over another element, on top (later in the file); the other full-frame ones take turns.
 ${componentLines(components)}
-A film of several parts: one <Group id start duration> per part, end to end, each holding its elements (their times count from the group's start); a part fades in with opacity={[{ at: 0, value: 0 }, { at: 0.4, value: 1 }]} on its group.
+A film of several parts: the parts' elements one after another, each with its start and duration on the composition's clock. A part of several elements that fades or moves as one is a file of its own, compositions/<name>/<part>.tsx, export default () => (<Group id="root">…</Group>) with times from its own start, imported and placed as a component is: <Intro id="intro" start={0} duration={4} opacity={[{ at: 0, value: 0 }, { at: 0.4, value: 1 }]} />. A <Group id label> only folds layers together on the timeline: it takes no time, place or opacity.
 ${CLOSING}`;
 }
 
@@ -105,11 +105,11 @@ const CLOSING = `Do the whole request in as few calls as you can. Pass your repl
 function editSystem(project: string, media: string): string {
   return `You edit the film of the MOGA project "${project}" from its footage, pictures and sound: shots in order, trims, cutaways, music and voice, subtitles and name straps. No motion design.
 ${TOOLS}
-Elements. Each shot, picture, sound or caption sits in a <Group id start duration> that sets when it is on (seconds on the composition's clock); what it holds counts from the group's start:
-- video <Group id="s1" start={0} duration={3}><Video id="s1-v" src="media/a.webm" offset={0} x={960} y={540} w={1920} h={1080} fit="cover" /></Group>: offset = the second of the clip shown at the group's start. A video plays no sound: to hear it, add its file as audio in a group with the same start and duration, and the same offset.
-- image: <Image id src x y w h fit="cover" />, in a group as a video is.
-- audio <Group id="music" start={0} duration={12}><Audio id="music-a" src="media/m.mp3" offset={0} volume={1} fadeIn={0} fadeOut={0} /></Group>: volume 1 as recorded, about 0.25 under a voice; fadeIn and fadeOut in seconds. One audio element has one volume: for music that is low under a voice and full elsewhere, split it into pieces end to end, each offset = the first piece's offset + seconds since the music began. Music that ends with the film fades out (fadeOut about 1.5 on its last piece).
-- text <Text id text="…" x={960} y={980} size={48} weight={600} color="#ffffff" />, in a group: a subtitle at the foot, a name strap at the lower left (x about 420, y about 900).
+Elements. Each shot, picture, sound or caption is an element whose start and duration set when it is on (seconds on the composition's clock); its keyframes count from its own start:
+- video <Video id="s1" start={0} duration={3} src="media/a.webm" offset={0} x={960} y={540} w={1920} h={1080} fit="cover" />: offset = the second of the clip shown at its start. A video plays no sound: to hear it, add its file as audio with the same start, duration and offset.
+- image <Image id start duration src x y w h fit="cover" />.
+- audio <Audio id="music" start={0} duration={12} src="media/m.mp3" offset={0} volume={1} fadeIn={0} fadeOut={0} />: volume 1 as recorded, about 0.25 under a voice; fadeIn and fadeOut in seconds. One audio element has one volume: for music that is low under a voice and full elsewhere, split it into pieces end to end, each offset = the first piece's offset + seconds since the music began. Music that ends with the film fades out (fadeOut about 1.5 on its last piece).
+- text <Text id start duration text="…" x={960} y={980} size={48} weight={600} color="#ffffff" />: a subtitle at the foot, a name strap at the lower left (x about 420, y about 900).
 Later elements draw on top. Shots go end to end: each starts where the one before ends. Shortening a shot moves every later shot (and its sound) earlier by the same amount, so no gap opens and each keeps its length (a ripple). E.g. shots 0–3, 3–6, 6–9 with the second cut by 1 s: 0–3, 3–5, 5–8. A cutaway is a picture on top for a stretch while the sound under it carries on. At b beats a minute a beat is 60/b s. Set the composition's duration to where the cut ends.
 Speech. ${SPEECH_GUIDE} Load these with load_tools {names}, then run {name,input}.
 Media in the project:

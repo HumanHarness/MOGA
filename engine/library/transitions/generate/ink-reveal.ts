@@ -1,9 +1,8 @@
 // Writes ../ink-reveal.tsx from the stage's component (examples/transitions/components/ink-reveal): its drops (dropsOf)
 // are worked out per drop by expressions, each a uniform array element, and its fragment shader draws the joined field
 // as the stage's does. Edit the stage's shader or drops there and this again (node engine/library/transitions/generate/ink-reveal.ts).
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
 import path from 'node:path';
+import { writeComponents } from '../../write.ts';
 
 const MAX = 24;
 const ROLES: Record<string, string> = {
@@ -107,6 +106,4 @@ void main() {
   />
 );
 `;
-fs.writeFileSync(path.join(import.meta.dirname, '../ink-reveal.tsx'), src);
-// laid out as every file of the repository is
-execFileSync('npx', ['oxfmt', path.join(import.meta.dirname, '../ink-reveal.tsx')], { stdio: 'inherit' });
+writeComponents([{ file: path.join(import.meta.dirname, '../ink-reveal.tsx'), src }]);

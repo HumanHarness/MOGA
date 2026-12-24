@@ -73,7 +73,7 @@ function spoken(
   });
 }
 
-/** The film second at 0 on the clock a placed sound's volume keys are read on (its parent's). */
+/** The film second at 0 on the clock a placed sound's volume keys are written on (its own). */
 const clockZero = (s: PlacedSound) => s.clock ?? 0;
 
 export const DUCK_OPERATIONS: Operation[] = [

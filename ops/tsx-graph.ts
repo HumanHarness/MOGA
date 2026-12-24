@@ -9,7 +9,8 @@ import { layoutTargets } from '../core/tsx-dependencies.ts';
 import { compileTsx, compileTsxSources } from './tsx-compile.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { parseTsx } from './tsx-parse.ts';
-import { prepareTsxAttrs, readTsx, tsxCompositions } from './tsx-nodes.ts';
+import { tsxCompositions } from './tsx-files.ts';
+import { prepareTsxAttrs, readTsx } from './tsx-nodes.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { refused } from '../core/error-code.ts';
 
@@ -30,7 +31,7 @@ export async function graphChange(dir: string, i: Change) {
     const caller = readTsx(dir, i.path);
     const at = findElement(caller.tree, i.instance ?? '');
     const def = 'el' in at ? caller.tree.definitions?.[at.el.tag] : undefined;
-    if (!def || !def.file.startsWith('components/') || !def.file.endsWith('.tsx')) throw Error('Choose a local definition');
+    if (!def || !/^(components|compositions)\//.test(def.file) || !def.file.endsWith('.tsx')) throw Error('Choose a local definition');
     const file = path.resolve(dir, def.file);
     if (def.revision !== i.expected) throw Error(changed);
     const result = setAttr(parseTsx(def.source), element, attr, value);
