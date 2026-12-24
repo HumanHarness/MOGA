@@ -112,7 +112,7 @@ function nestClips(ctx: Context, rel: string, tree: TsxTree, i: { elements: stri
     ...new Map(
       asked.map((n) => {
         const { clip, lane } = clipOf(tree, n);
-        unlocked(lane, clip.id, 'nesting it');
+        unlocked(lane, clip, 'nesting it');
         return [clip.id, { clip, lane }] as const;
       }),
     ).values(),

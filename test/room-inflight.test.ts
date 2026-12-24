@@ -253,7 +253,7 @@ for (const delay of [false, true]) test('stop cancels retry across restart, dela
 
 schedules('stop, reconnect, deliver late answers and take over', async (_, random, t) => restart(t, random, 20));
 
-test('a busy copy waits for manual reconnect and releases every refused socket', (t) => restart(t, () => 0, 0));
+test('a busy copy asks again by itself or when told, and releases every refused socket', (t) => restart(t, () => 0, 0));
 
 async function restart(t: TestContext, random: () => number, rounds: number) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -318,10 +318,10 @@ async function restart(t: TestContext, random: () => number, rounds: number) {
     sync.start();
     for (let i = 0; i <= 20; i++) {
       if (i === 20) x.drop(owner);
-      if (i) {
+      if (i % 2) {
         sync.rejoin();
         sync.rejoin();
-      }
+      } else if (i) t.mock.timers.tick(600_000);
       await new Promise<void>((resolve) => setImmediate(resolve));
       const { remote, s, sent } = connections.at(-1)!;
       s.onopen!();
@@ -337,8 +337,6 @@ async function restart(t: TestContext, random: () => number, rounds: number) {
         break;
       }
       assert.equal(sync.status().code, 'sync/copy_busy');
-      t.mock.timers.tick(600_000);
-      await sync.idle();
       assert.equal(connections.length, i + 1);
       assert.equal(live.size, 0);
     }
@@ -382,14 +380,34 @@ async function restart(t: TestContext, random: () => number, rounds: number) {
   for (const { s } of connections) assert.deepEqual([s.onopen, s.onclose, s.onmessage, s.onerror], [null, null, null, null]);
 }
 
+test('a copy whose client names no process comes back while the room still holds its dead socket, and stays the one sender', async () => {
+  const x = await fixture();
+  // 0.3.0: its copy id lives in the process, so the same id is the same process (#2642)
+  const hello = (proc?: string, seq = 0) =>
+    ({ t: 'hello', token: 'mh_' + editor + '.' + 'a'.repeat(64), copy: 'copy-xxxxxxxx', seq, keys: true, ...(proc && { proc }) }) as const;
+  const write = (seq: number, name: string): ToRoom => ({ t: 'change', seq, changes: [{ file: 'moga.json', path: [], value: { name } }] });
+  const dead = x.attach();
+  await x.say(dead, hello());
+  await x.say(dead, write(1, 'before'));
+  const back = x.attach();
+  await x.say(back, hello(undefined, 1));
+  assert.partialDeepStrictEqual(back.messages.at(-1), { last: 1 });
+  await x.say(dead, write(1, 'late'));
+  await x.say(back, write(2, 'after'));
+  assert.partialDeepStrictEqual(back.messages.at(-1), { t: 'applied', seq: 2 });
+  assert.deepEqual(x.storage.all.get('f:moga.json'), { name: 'after' });
+  const other = x.attach();
+  await x.say(other, hello('named', 2));
+  assert.partialDeepStrictEqual(other.messages.at(-1), { t: 'error', code: 'busy' });
+});
+
 for (const [first, second] of [
-  [undefined, undefined],
   [undefined, 'new'],
   ['new', undefined],
   ['new', ''],
   ['a'.repeat(64) + '1', 'a'.repeat(64) + '2'],
 ]) {
-  test('a live copy cannot prove a reconnect without both process ids ' + JSON.stringify([first, second]), async () => {
+  test('a live copy cannot prove a reconnect when a process id is missing on one side or cut ' + JSON.stringify([first, second]), async () => {
     const x = await fixture();
     const join = (s: ReturnType<typeof socket>, proc?: string, seq = 0) =>
       x.say(s, { t: 'hello', token: 'mh_' + editor + '.' + 'a'.repeat(64), copy: 'copy-legacy', seq, proc, keys: true });

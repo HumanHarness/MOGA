@@ -14,7 +14,8 @@ virtualClock();
 
 const copy = 'copy-xxxxxxxx';
 const key = 's:' + copy;
-const hello = { t: 'hello', token: 'mh_' + editor + '.' + 'a'.repeat(64), copy, seq: 1, rev: 0 } as const;
+// a client that keeps its copy id on disk, so two processes may have shared it; it names its process
+const hello = { t: 'hello', token: 'mh_' + editor + '.' + 'a'.repeat(64), copy, seq: 1, rev: 0, proc: 'kept-on-disk' } as const;
 const write = (seq: number) => ({ t: 'change' as const, seq, changes: [{ file: 'moga.json', path: [], value: { name: 'edit' + seq } }] });
 
 async function legacy() {
@@ -224,6 +225,24 @@ for (const fault of ['short', 'ENOSPC', 'EACCES', 'second'])
       }
     }
   });
+
+test('a 0.3.0 copy that wrote before the deploy and is behind another device goes on syncing after it', async () => {
+  const { x, a } = await legacy();
+  x.drop(a);
+  const b = x.attach();
+  await x.say(b, { ...hello, copy: 'copy-another1', proc: undefined, seq: 0, rev: undefined });
+  await x.say(b, { ...write(1), changes: [{ file: 'moga.json', path: ['other'], value: 'edit' }] });
+  assert.equal(b.messages.at(-1)?.t, 'applied');
+  x.wake();
+  // 0.3.0 has no newer version to update to while only the Hub is new (#2642); its id was never on a disk
+  const back = x.attach();
+  await x.say(back, { ...hello, proc: undefined, rev: 1 });
+  const said = back.messages.at(-1);
+  assert.partialDeepStrictEqual(said, { rev: 2, last: 1 });
+  await x.say(back, { t: 'change', seq: 2, changes: [{ file: 'moga.json', path: ['name'], value: 'after' }] });
+  assert.partialDeepStrictEqual(back.messages.at(-1), { t: 'applied', seq: 2 });
+  assert.deepEqual(x.storage.all.get('f:moga.json'), { name: 'after', other: 'edit' });
+});
 
 test('fresh legacy copy and admitted writer with no pending edit survive the upgrade', async () => {
   const x = await fixture();

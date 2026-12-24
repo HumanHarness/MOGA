@@ -2,6 +2,9 @@
 //! calling thread lowered ([`lower`]), or a process started lowered ([`spawn`]). A crate of its own so the programs
 //! beside the engine (moga-denoise) run their work under the same rule without carrying the engine.
 
+#[cfg(any(windows, test))]
+mod cores;
+
 /// Lowers the calling thread's scheduling priority below the drawing thread's, which stays at the default, and keeps
 /// it off the efficiency cores the system sends background work to.
 pub fn lower() {
@@ -9,7 +12,7 @@ pub fn lower() {
     // SAFETY: the pseudo handle of the calling thread, always valid for it; the state is a live local of the size passed.
     unsafe {
         use windows::Win32::System::Threading::{
-            GetCurrentThread, SetThreadInformation, SetThreadPriority,
+            GetCurrentThread, SetThreadInformation, SetThreadPriority, SetThreadSelectedCpuSets,
             THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_EXECUTION_SPEED,
             THREAD_POWER_THROTTLING_STATE, THREAD_PRIORITY_BELOW_NORMAL, ThreadPowerThrottling,
         };
@@ -27,6 +30,10 @@ pub fn lower() {
             (&raw const state).cast(),
             size_of::<THREAD_POWER_THROTTLING_STATE>() as u32,
         );
+        let fast = cores::fast();
+        if !fast.is_empty() {
+            let _ = SetThreadSelectedCpuSets(thread, fast);
+        }
     }
     #[cfg(target_os = "linux")]
     // SAFETY: plain system calls on the calling thread's own id; on Linux a thread's nice value is its own.
@@ -73,7 +80,8 @@ pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::proces
         use windows::Win32::Foundation::HANDLE;
         use windows::Win32::System::Threading::{
             PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-            PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation,
+            PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessDefaultCpuSets,
+            SetProcessInformation,
         };
         // its threads are libav's, out of reach of `lower`: the process as a whole opts out
         let state = PROCESS_POWER_THROTTLING_STATE {
@@ -87,6 +95,10 @@ pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::proces
             (&raw const state).cast(),
             size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
         );
+        let fast = cores::fast();
+        if !fast.is_empty() {
+            let _ = SetProcessDefaultCpuSets(HANDLE(child.as_raw_handle()), Some(fast));
+        }
     }
     Ok(child)
 }

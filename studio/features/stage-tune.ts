@@ -2,7 +2,7 @@
 // the document. Each release keeps its own layer: the next element dragged while the first one's write is on its way adds
 // to it, or the first would go back to its old place. preview-stage.ts binds this to the window's stage; kept free of the
 // UI (test/stage-tune.test.ts).
-import { frameGate } from './value-tune.ts';
+import { turnGate } from './value-tune.ts';
 
 export type Tuned = Record<string, Record<string, unknown>>;
 /** One edit's values; `on`: what the stage showed when they were tuned (a copy of a composition has the same ids). */
@@ -10,7 +10,6 @@ type Layer = { over: Tuned; on: string; state: 'held' | 'writing' | 'written'; b
 
 export function stageTune(stage: {
   post(over: Tuned | null): void;
-  frame(f: () => void): unknown;
   /** What the stage shows. */
   shows(): string;
   /** What the document's next load would be of. */
@@ -28,7 +27,7 @@ export function stageTune(stage: {
     return Object.keys(out).length ? out : null;
   }
   // read as it is sent: a layer that ended meanwhile is not drawn again
-  const gate = frameGate<true>(() => stage.post(values()), stage.frame);
+  const gate = turnGate<true>(() => stage.post(values()));
   const held = () => layers.find((l) => l.state === 'held');
   function remove(gone: Layer[]) {
     layers = layers.filter((l) => !gone.includes(l));
@@ -50,7 +49,7 @@ export function stageTune(stage: {
     gate.push(true);
   }
   return {
-    /** The values of the edit under the hand, in place of what it tuned before: once a display frame at most. */
+    /** The values of the edit under the hand, in place of what it tuned before, said as this turn ends. */
     tuneAll,
     /** One more value of the edit under the hand. */
     tuneProp: (element: string, prop: string, value: unknown) => tuneAll({ [element]: { ...held()?.over[element], [prop]: value } }),
@@ -78,8 +77,8 @@ export function stageTune(stage: {
         });
       });
     },
-    /** What a load carries: the values not yet written; none into another composition, where a value waiting for its
-     * frame is not posted either (formal/frame-gesture DrawnOnFront). */
+    /** What a load carries: the values not yet written; none into another composition, where a value not yet said
+     * is not posted either (formal/frame-gesture DrawnOnFront). */
     forLoad(): Tuned | null {
       endWritten();
       if (here().length < layers.length) gate.drop();
