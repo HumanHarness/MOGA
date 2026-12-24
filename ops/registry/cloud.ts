@@ -30,6 +30,7 @@ export const ACCOUNT_ANYWHERE = [
   'hub_plan',
   'hub_org_ending',
   'hub_org_give',
+  'hub_payments',
   ...RENDER_ANYWHERE,
 ];
 

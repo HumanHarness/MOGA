@@ -60,5 +60,13 @@
   // and optional WORKOS_STAGING_ADMIN_ORG maps to HUB_ADMIN_ORG. Production WorkOS IDs are intentionally absent.
   "vars": {
     "MOGA_ENV": "uat",
+    // organizations may pay here, in Waffo Test Mode; production leaves it out (billing-pay.ts openOrgCheckout)
+    "WAFFO_ORG_CHECKOUT": "on",
+    // the Team products of Waffo's Test Mode, not secret: two of each period, for a change of seats goes to the other one
+    "WAFFO_TEST_PRODUCT_TEAM_MONTHLY": "PROD_6jfIn2oKzh7dGGgYMfvrPD",
+    "WAFFO_TEST_PRODUCT_TEAM_MONTHLY_2": "PROD_10KXltplFDNB2weXQkHxM0",
+    "WAFFO_TEST_PRODUCT_TEAM_YEARLY": "PROD_7TvOPiEKssxypEWpwrBlsh",
+    "WAFFO_TEST_PRODUCT_TEAM_YEARLY_2": "PROD_5HXaGvY7hCMOyJexbYWde9",
+    "WAFFO_TEST_PRODUCT_ONETIME_TEAM": "PROD_5DkQqDrOrkHlvB6b6q0zUU",
   },
 }

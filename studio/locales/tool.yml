@@ -1972,6 +1972,16 @@ tool.hub_plan:
   de: 'Tarif festlegen'
   fr: 'Définir l’offre'
   pt: 'Definir plano'
+tool.hub_payments:
+  en: 'Payments waiting for review'
+  zh: '待核对的付款'
+  zh-Hant: '待核對的付款'
+  ja: '確認待ちの支払い'
+  ko: '확인 대기 중인 결제'
+  es: 'Pagos pendientes de revisión'
+  de: 'Zahlungen in Prüfung'
+  fr: 'Paiements à vérifier'
+  pt: 'Pagamentos a verificar'
 tool.hub_org_ending:
   en: 'Retry or clear an organization removal'
   zh: '重试或清除组织移除'
