@@ -165,7 +165,12 @@ function Readout(props: { p: Params; x: Param }) {
 function Strip(props: { p: Params }) {
   const tracks = computed(() => keyed(props.p));
   const count = computed(() => tracks().length + (focusedParam() && !focusedParam()?.stops?.length ? 1 : 0));
-  const titles = computed(() => chipTitles(props.p.params.filter((x) => x.keyable)));
+  // the titles tell apart the names of every value: worked out again when a name does, not on every write (#1834)
+  const named = computed((was: Param[] | undefined) => {
+    const now = props.p.params.filter((x) => x.keyable);
+    return was?.length === now.length && now.every((x, i) => x === was[i] || (x.name === was[i]!.name && x.label === was[i]!.label)) ? was : now;
+  });
+  const titles = computed(() => chipTitles(named()));
   // Drop the clock subscription while playing. Scrubbing only changes views
   // when the membership actually changes, never for a distance swap.
   const visible = computed<Param[]>((previous: Param[] | undefined) => {
