@@ -2,6 +2,7 @@
 test/anchor-render.test.ts
 test/cloud-cover-render.test.ts
 test/code.test.ts
+test/component-pages.test.ts
 test/component-render.test.ts
 test/convert-bake-grow.test.ts
 test/crop-render.test.ts

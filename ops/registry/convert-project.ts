@@ -260,7 +260,7 @@ export async function convertProject(
         from: name,
         host: preview ? { ...host, read: (file) => (file === raw ? new TextEncoder().encode(JSON.stringify(preview)) : host.read(file)) } : host,
         live: true,
-        pageStyles: previewSource ? ((await previewSource.previewStyles?.()) ?? 'stage') : undefined,
+        pageStyles: await previewSource?.previewStyles?.(),
         ...(i.theme ? { theme: i.theme } : {}),
       }).catch((e: unknown) => {
         throw new Error(`${name} could not be converted: ${e instanceof Error ? e.message : String(e)}`);

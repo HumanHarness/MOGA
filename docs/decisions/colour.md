@@ -846,11 +846,13 @@ spaces are section 9's ([input space](#input-space)).
 _Accepted (2026-12-18, #2006). Built: the conversion (`engine/format/src/ocio/view.rs`), the operations `colour_views`,
 `set_monitor_view`, `set_delivery_view` and `convert_colour { display, view }` (`ops/colour-views.ts`), set_project_colour's
 check, and the Studio's monitor view chip (`studio/features/monitor-view.tsx`) and 交付视图 (`project-colour.tsx`).
-The engine draws a view once on the finished frame on the GPU processor of #2096 (`engine/src/gpu.rs` `set_view`, the
-present pass's `present_colour`), and `render`, `export_frame`, `still`, `look` and covers draw through the delivery
-view with `moga-gpu --view` (`ops/engine-draw.ts`). Not yet: the Studio's preview drawing through the monitor view,
-and stills through a view on the kept engine (each such still is a `moga-gpu` run of its own), which wait for the engine
-protocol to carry the project's config (#2004)._
+The engine draws a view once on the finished frame on the GPU processor of #2096: the painter's view travels with
+each frame it paints (`Painter::view`, `Prims::view`), and the present pass runs it in place of the output transform
+(`present_colour`). The engine protocol's `view { display, view }` finds it in the config the engine reads (#2004's
+`colourConfig`; natively the project's moga.json) and finds it again when that config changes. `render` and
+`export_frame` draw through the delivery view with `moga-gpu --view`, `still`, `look` and covers on the kept engine
+(`ops/engine-session.ts`), and the Studio's preview, web and native, through this computer's monitor view, which the
+engine source answers (`monitorView`, `ops/colour-views.ts` previewView) and a choice in the chip loads again._
 
 A configuration's displays each list views: a view transform (scene light to a display's light, the tone scale and
 gamut mapping) and the display's colour space (that light encoded for the screen), with looks before them. A person
@@ -918,7 +920,12 @@ within 2, an H.264 film decoded back within 4 (8-bit 4:2:0 at CRF 18), neutral U
 (`engine/src/gpu/view_tests.rs`, lavapipe) every patch within 1.6 codes, twice white added over white reaching the view
 as a highlight rather than clipped, and the encoder writing the view's codes without a second output transform. A
 cover's name holds the view's fingerprint, so a cover kept for one delivery view is never shown for another or for
-none. The preview's pixels come with the Studio drawing through the monitor view.
+none. The preview, drawn by the engine in the protocol the stage speaks, is within 2 codes of the CPU through the
+monitor view, and bypassed is MOGA's own output byte for byte as an export without a view; a view the config lacks is
+refused and nothing is kept. A baked frame's key names the view, and a baked frame shown again (its pixels already
+the view's codes, `Frame::codes`) leaves through none, so a view never runs twice. The native stage's kept frames, in
+memory and on disk, are under a stamp that names the view's program too (`Stage::restamp`): choosing another view lets
+those in memory go, and choosing it again finds its own on disk (`formal/monitor-view`).
 
 ## 9. A file's input colour space from the config
 

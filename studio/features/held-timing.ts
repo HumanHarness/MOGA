@@ -214,9 +214,14 @@ export function moveHeld(d: MoveDrag): Adapter {
       const fresh = d.tracks && newTrack !== undefined;
       // these change the clips it lands on or leaves too
       const changes = d.tracks && !!(insert || overwrite || ripple);
-      const moved = movesClips([d.element, ...(d.members ?? [])], changes, w);
       // taken again before the rows had its last move: written from where that one put it, once that one was written
       const ahead = d.ahead;
+      // rows that have it elsewhere than it was let go over have it, as they end its drawing (moveDraft); over a move
+      // on its way, they may have only that one, so it is shown once it landed
+      const draft = { element: d.element, ...(d.members ? { members: d.members } : {}), from: d.start, ...move };
+      const onRow = d.tracks ? null : move.track;
+      const before = w.run(() => untracked(() => placeOf(draft, onRow)));
+      const moved = movesClips([d.element, ...(d.members ?? [])], changes, w, () => !ahead && placeOf(draft, onRow) !== before);
       // only the commits the move goes on from are its own: another own edit that moved the clip (a trim, an insert
       // before it) is not in the rows it was let go over, so a move worked out on them is refused for it
       const send = (chain: string[] | null) => {

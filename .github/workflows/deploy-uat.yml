@@ -110,7 +110,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
-          cache: pnpm
+          package-manager-cache: false
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
@@ -177,7 +177,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
-          cache: pnpm
+          package-manager-cache: false
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
 

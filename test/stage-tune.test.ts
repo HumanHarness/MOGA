@@ -5,10 +5,9 @@ import { stageTune, type Tuned } from '../studio/features/stage-tune.ts';
 import { random } from './monkey/project.ts';
 
 function setup() {
-  const stage = { drawn: null as Tuned | null, shows: 'poster', revision: 0, sent: true, waiting: [] as (() => void)[], frames: [] as (() => void)[] };
+  const stage = { drawn: null as Tuned | null, shows: 'poster', revision: 0, sent: true, waiting: [] as (() => void)[] };
   const tune = stageTune({
     post: (over) => (stage.drawn = over),
-    frame: (f) => stage.frames.push(f),
     shows: () => stage.shows,
     revision: () => String(stage.revision),
     sent: () => stage.sent,
@@ -16,7 +15,6 @@ function setup() {
   });
   const settle = async () => {
     for (let i = 0; i < 4; i++) await Promise.resolve();
-    for (let i = 0; i < 3; i++) for (const f of stage.frames.splice(0)) f();
   };
   const draw = () => stage.waiting.splice(0).forEach((f) => f());
   return { stage, tune, settle, draw };
