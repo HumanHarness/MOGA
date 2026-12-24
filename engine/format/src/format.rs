@@ -2774,11 +2774,11 @@ thread_local! {
     static UNIT: std::cell::RefCell<Option<UnitNow>> = const { std::cell::RefCell::new(None) };
     /// the scheme and theme of the composition being drawn: what its colour tokens read as
     static LOOK: std::cell::Cell<(Scheme, Theme)> = const { std::cell::Cell::new((Scheme { seed: 0, variant: 0 }, Theme::Light)) };
-    /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
-    static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
-    // An expanded sum can read the same absent copy of a size thousands of times. Only
-    // remember a failed search while the set of containers being searched stays the same.
-    static MISSING_SIZES: std::cell::RefCell<HashSet<String>> = Default::default();
+    /// what is laid out so far this frame
+    static LAID: std::cell::RefCell<LaidOut> = Default::default();
+    /// Which element each `size("id")` read so far in the container being drawn names, none when there is no such
+    /// element (an expanded sum can read the same absent copy thousands of times): cleared as `SCOPE` changes.
+    static NEAREST: std::cell::RefCell<HashMap<String, Option<*const Node>>> = Default::default();
     /// while the preview asks where elements are drawn: each element's run of items, as it draws it
     static MARKS: std::cell::RefCell<Option<Vec<crate::boxes::Mark>>> = const { std::cell::RefCell::new(None) };
     /// while the preview asks what is under a point: the camera filming the composition (set by the outermost
@@ -2799,26 +2799,56 @@ thread_local! {
     static OUTLINER: std::cell::Cell<Option<*const (dyn Fn(&Item) -> BezPath + 'static)>> = const { std::cell::Cell::new(None) };
 }
 
+/// x, y (from its row's centre), w, h of the elements laid out, by id: two containers may each hold one of the same id.
+type LaidOut = HashMap<Arc<str>, Vec<(*const Node, [f64; 4])>>;
+
+/// The element `size("id")` names where it is read: the nearest, from the container being drawn outward.
+fn nearest(id: &str) -> Option<*const Node> {
+    if let Some(n) = NEAREST.with(|m| m.borrow().get(id).copied()) {
+        return n;
+    }
+    let found = SCOPE.with(|s| {
+        s.borrow().iter().rev().find_map(|&(ptr, len, at)| {
+            // SAFETY: as in `measure_of`
+            let (n, _) = holder(unsafe { std::slice::from_raw_parts(ptr, len) }, id, at)?;
+            let own = (n.id != id).then(|| n.children.iter().find(|c| c.id == id));
+            Some(own.flatten().unwrap_or(n) as *const Node)
+        })
+    });
+    NEAREST.with(|m| m.borrow_mut().insert(id.to_owned(), found));
+    found
+}
+
+/// What is laid out of `id`: of the element `of`, or of any so named when none is found from here.
+fn laid_as(id: &str, of: Option<*const Node>) -> Option<[f64; 4]> {
+    LAID.with(|m| {
+        let m = m.borrow();
+        let all = m.get(id)?;
+        match of {
+            Some(n) => all.iter().find(|(p, _)| *p == n),
+            None => all.last(),
+        }
+        .map(|(_, v)| *v)
+    })
+}
+
 /// An element's place and size as laid out this frame (`size("id")`). One not laid out yet (drawn after what reads
 /// it: a plate under the row it backs) is laid out now, from the containers being drawn: its size, and where its row
 /// lays it when its row is laid out with it.
 fn laid_of(id: &str, field: usize) -> f64 {
-    if let Some(v) = LAID.with(|m| m.borrow().get(id).copied()) {
+    let of = nearest(id);
+    if let Some(v) = laid_as(id, of) {
         return v[field];
-    }
-    if MISSING_SIZES.with(|m| m.borrow().contains(id)) {
-        return 0.0;
     }
     let cx = CX.get();
     let depth = MEASURING.get();
-    if cx.is_null() || depth > 16 {
+    if of.is_none() || cx.is_null() || depth > 16 {
         return 0.0;
     }
     MEASURING.set(depth + 1);
     // SAFETY: `Drawing` holds the pointer only while the `Cx` it points at is borrowed by the frame being drawn
     let cx = unsafe { &*(cx as *const Cx) };
     let scopes: Vec<(*const Node, usize, At)> = SCOPE.with(|s| s.borrow().clone());
-    let mut found = false;
     for &(ptr, len, at) in scopes.iter().rev() {
         // SAFETY: as in `measure_of`
         let siblings = unsafe { std::slice::from_raw_parts(ptr, len) };
@@ -2830,19 +2860,15 @@ fn laid_of(id: &str, field: usize) -> f64 {
             ..at
         };
         if let Some((n, at)) = holder(siblings, id, at) {
-            found = true;
             let (size, _) = n.extent(at, cx);
-            if n.id == id && LAID.with(|m| !m.borrow().contains_key(id)) {
-                lay(id, None, size);
+            if n.id == id && laid_as(id, of).is_none() {
+                lay(n, None, size);
             }
             break;
         }
     }
     MEASURING.set(depth);
-    if !found {
-        MISSING_SIZES.with(|m| m.borrow_mut().insert(id.to_owned()));
-    }
-    LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
+    laid_as(id, of).map_or(0.0, |v| v[field])
 }
 
 /// `spanOf`: of the text `id` (before \u{1} in `key`), the box of the last of the runs after it (each looked for
@@ -2934,7 +2960,7 @@ struct Scope;
 
 impl Scope {
     fn enter(children: &[Node], at: At) -> Scope {
-        MISSING_SIZES.with(|m| m.borrow_mut().clear());
+        NEAREST.with(|m| m.borrow_mut().clear());
         SCOPE.with(|s| s.borrow_mut().push((children.as_ptr(), children.len(), at)));
         Scope
     }
@@ -2942,7 +2968,7 @@ impl Scope {
 
 impl Drop for Scope {
     fn drop(&mut self) {
-        MISSING_SIZES.with(|m| m.borrow_mut().clear());
+        NEAREST.with(|m| m.borrow_mut().clear());
         SCOPE.with(|s| s.borrow_mut().pop());
     }
 }
@@ -3141,10 +3167,16 @@ fn within(nodes: &[Node], id: &str, at: At) -> Option<[f64; 3]> {
         })
 }
 
-fn lay(id: &str, x: Option<[f64; 2]>, size: [f64; 2]) {
+fn lay(n: &Node, x: Option<[f64; 2]>, size: [f64; 2]) {
     LAID.with(|m| {
         let mut m = m.borrow_mut();
-        let e = m.entry(Arc::from(id)).or_insert([0.0; 4]);
+        let all = m.entry(Arc::from(&*n.id)).or_default();
+        let i = all.iter().position(|(p, _)| std::ptr::eq(*p, n));
+        let i = i.unwrap_or_else(|| {
+            all.push((n, [0.0; 4]));
+            all.len() - 1
+        });
+        let e = &mut all[i].1;
         if let Some([px, py]) = x {
             e[0] = px;
             e[1] = py;
@@ -21715,6 +21747,41 @@ export default (
         assert!(program("a/next", "h").written().is_none());
         let reads = program("a/next", "w");
         assert!(format!("{:?}", reads.written()).contains("a/box"));
+    }
+
+    #[test]
+    fn a_size_is_read_of_the_nearest_element_of_its_id() {
+        // a card's own `label`, with another card's laid out before it in the same frame, on its own and in a row
+        let c = compile(
+            r##"export default (
+  <Composition id="c" width={400} height={400}>
+    <Group id="a">
+      <Row id="row"><Rect id="label" w={30} h={8} fill="#000" /></Row>
+      <Rect id="under-a" w={(t) => size("label").w + 1} h={2} fill="#000" />
+    </Group>
+    <Group id="b">
+      <Rect id="under-b" w={(t) => size("label").w + 1} h={3} fill="#000" />
+      <Rect id="label" w={70} h={8} fill="#000" />
+    </Group>
+    <Group id="d">
+      <Row id="row"><Rect id="label" w={90} h={8} fill="#000" /></Row>
+      <Rect id="under-d" w={(t) => size("label").w + 1} h={4} fill="#000" />
+    </Group>
+  </Composition>
+);"##,
+        );
+        assert_eq!(c.errors(), 0, "{:#?}", c.diagnostics);
+        let items = c.comp.unwrap().frame(0.0).items;
+        let wide = |tall: f64| {
+            items.iter().find_map(|i| match i {
+                Item::Box { w, h, .. } if *h == tall => Some(*w),
+                _ => None,
+            })
+        };
+        assert_eq!(
+            [wide(2.0), wide(3.0), wide(4.0)],
+            [Some(31.0), Some(71.0), Some(91.0)]
+        );
     }
 
     #[test]
