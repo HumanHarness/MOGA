@@ -140,7 +140,7 @@ export class Client {
   }
 
   private word() {
-    for (const w of [...this.waiters]) w();
+    for (const w of this.waiters) w();
     for (const l of this.listeners) l();
   }
 

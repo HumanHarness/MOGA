@@ -14,7 +14,6 @@ import {
   type SpawnSyncReturns,
 } from 'node:child_process';
 import os from 'node:os';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { neverThrottled } from './power-throttling.ts';
 
 // Proxy, waveform, clip still and speech jobs already budget their decoders.
