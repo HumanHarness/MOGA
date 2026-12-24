@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Library } from '../ops/library.ts';
 import { mediaTable, pathOf } from '../ops/media-ids.ts';
-import { filed, tagged } from '../ops/organize.ts';
+import { filed, forgetGone, tagged } from '../ops/organize.ts';
 import { member, memoryMedia, ready, until, type Member } from './collaboration-member.ts';
 import { memoryRoom, settle, ticking, virtualClock } from './live-room.ts';
 
@@ -350,6 +350,22 @@ test('a file filed by its path before it had an id is filed by its id once the l
   assert.deepEqual(filed(a.ctx.project), { 'media:media/logo.glb': '旧' });
   await run(a, 'make_folder', { folder: '新' });
   assert.deepEqual(JSON.parse(fs.readFileSync(folders, 'utf8')).items, { [`media:${id}`]: '旧' });
+});
+
+test('a folder and tags that come before the file they are of are kept until it comes', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-filed-first-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'library'));
+  const gone = 'media:media/gone.glb';
+  fs.writeFileSync(
+    path.join(dir, 'library/folders.json'),
+    JSON.stringify({ folders: ['品牌'], items: { 'media:logo-04af': '品牌', [gone]: '品牌' }, tags: { 'media:logo-04af': ['主标志'], [gone]: ['旧'] } }),
+  );
+  forgetGone({ dir });
+  fs.writeFileSync(path.join(dir, 'library/media.json'), JSON.stringify({ 'logo-04af': { path: 'media/logo.glb', bytes: 1, hash: 'x' } }));
+  // what was kept by a path with no file is dropped: the next file there is another one
+  assert.deepEqual(filed({ dir }), { 'media:media/logo.glb': '品牌' });
+  assert.deepEqual(tagged({ dir }), { 'media:media/logo.glb': ['主标志'] });
 });
 
 test('the media table is read again when the file is replaced within a tick of the clock', (t) => {

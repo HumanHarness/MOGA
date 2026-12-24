@@ -98,7 +98,7 @@ const parentsOf = (f: string) => f.split('/').map((_, k, a) => a.slice(0, k + 1)
 export const folders = (p: Project) => load(p).folders;
 /** The folder an item is filed in ("" at the top). */
 export const folderOf = (p: Project, i: Item) => load(p).items[keyOf(i)] ?? '';
-export const filed = (p: Project) => load(p).items;
+export const filed = (p: At) => load(p).items;
 
 export function makeFolder(p: Project, f: string): string {
   const s = load(p);
@@ -164,7 +164,7 @@ export function forget(p: Project, i: Item) {
 }
 
 /** Every tagged item's tags, by "<kind>:<name>". */
-export const tagged = (p: Project): Record<string, string[]> => load(p).tags ?? {};
+export const tagged = (p: At): Record<string, string[]> => load(p).tags ?? {};
 
 /** Changes items' tags: set replaces them, add puts new ones after them, remove takes some away. Every tag is
  * normalised (tags.ts); an item keeps at most TAGS_PER_ITEM. Answers each item's tags as they are now. */
@@ -220,14 +220,15 @@ export function renamed(p: At, from: Item, to: Item) {
   save(p, s);
 }
 
-/** Drops what is kept for files that are gone and that no id names: one brought in at such a path is another file, not
- * filed or tagged as the one that was there (moved by two devices at once, only one of the moves is where it went). */
-export function forgetGone(p: Project) {
+/** Drops what is kept by a path that no file is at and no id names: one brought in at such a path is another file, not
+ * filed or tagged as the one that was there (moved by two devices at once, only one of the moves is where it went). What
+ * is kept by an id stays, also one the media table does not have: its file may still be on its way here. */
+export function forgetGone(p: At) {
   const s = load(p);
   const named = new Set(Object.values(mediaTable(p.dir)).map((e) => e.path));
   const gone = [...Object.keys(s.items), ...Object.keys(s.tags ?? {})].filter((k) => {
-    const [, name] = /^(?:media|reference):([^]*)$/.exec(k) ?? [];
-    return name !== undefined && !named.has(name) && !fs.existsSync(path.resolve(p.dir, name));
+    const [kind, name] = split(k);
+    return isFile(kind) && !MEDIA_ID.test(name) && !named.has(name) && !fs.existsSync(path.resolve(p.dir, name));
   });
   if (!gone.length) return;
   for (const k of gone) {
