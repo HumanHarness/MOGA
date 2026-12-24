@@ -88,7 +88,7 @@ export type ConvertOptions = {
   tune?: Record<string, Record<string, unknown>>;
   /** a project's own components drawn live by the outside renderer, rather than baked */
   live?: boolean;
-  /** The stylesheets a page links instead of the checkout's own: the web build's bundled ones. */
+  /** The stylesheets a page links itself: the web build's bundled ones. */
   pageStyles?: string[];
   /** groups of shapes written as they were before explicit layers (test/explicit-frames.test.ts) */
   groups?: boolean;
@@ -777,33 +777,15 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
               ...(p?.['x-m3e-text'] || p?.items?.['x-m3e-text'] ? { translate: true as const } : {}),
             };
     }
-    const repo = path.join(here, '..');
-    const rel = (f: string) => path.relative(into, path.join(repo, f));
-    const faces = [
-      'roboto/400',
-      'roboto/500',
-      'roboto/600',
-      'roboto/700',
-      'roboto/800',
-      'noto-sans-sc/400',
-      'noto-sans-sc/500',
-      'noto-sans-sc/600',
-      'noto-sans-sc/700',
-      'noto-sans-sc/800',
-      'noto-serif/400',
-      'noto-serif/500',
-      'jetbrains-mono/400',
-      'jetbrains-mono/500',
-    ];
-    const styles = o.pageStyles ?? [...faces.map((f) => rel(`node_modules/@fontsource/${f}.css`)), rel('runtime/m3e.css')];
+    // on the desktop the page is given MOGA's own sheets when it is drawn (runtime/component-host.ts)
+    const styles = o.pageStyles ?? [];
     const config = { tag, props, theme, tokens: c.tokens, project: path.relative(into, path.resolve(dir)) + '/' };
     const page = `<!doctype html>
 <!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts --live-components -->
 <html>
   <head>
     <meta charset="utf-8" />
-${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&quot;')}" />`).join('\n')}
-    <style>
+${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&quot;')}" />\n`).join('')}    <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
       html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
       #stage { position: absolute; left: 0; top: 0; width: var(--moga-width, 100%); height: var(--moga-height, 100%); color: #000; font-family: Roboto, 'Noto Sans SC', 'Noto Color Emoji', sans-serif; }

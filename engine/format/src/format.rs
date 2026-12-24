@@ -582,6 +582,8 @@ pub struct Node {
     pub(crate) effect_pass: bool,
     /// The group an effect puts the picture it takes in, written nowhere: what it holds is still selected and edited.
     pub(crate) effect_picture: bool,
+    /// The `param:<name>`s its page declares as strings: given as written, also when the words name a colour ("silver").
+    pub(crate) page_words: Vec<&'static str>,
     /// a `<Layer>` or a component placed: one layer, where a `<Group>` only folds the rows of those it holds
     pub(crate) whole: bool,
     pub kind: Kind,
@@ -1626,6 +1628,7 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         given: None,
         effect_pass: false,
         effect_picture: false,
+        page_words: vec![],
         whole: false,
         memo: Memo::default(),
     }
@@ -5714,8 +5717,8 @@ impl Compiler<'_, '_> {
     /// what they give, at render. What is wrong in the page itself (its block, a network load, a real-time clock) is
     /// said against the page's own file, once per page. A page that cannot be read (no such file, or a source compiled
     /// on its own, with no project to read from) is not checked here. A parameter the page says to translate is given in
-    /// the language compiled in, its default as well.
-    fn page_check(&mut self, el: &JSXElement, id: &str, props: &mut Props) {
+    /// the language compiled in, its default as well. Gives the parameters the page declares as strings (`page_words`).
+    fn page_check(&mut self, el: &JSXElement, id: &str, props: &mut Props) -> Vec<&'static str> {
         use crate::html_page::{self, ParamValue};
         let attrs: Vec<&JSXAttribute> = el
             .opening_element
@@ -5760,10 +5763,10 @@ impl Compiler<'_, '_> {
                     _ => None,
                 })
         else {
-            return;
+            return vec![];
         };
         if src.contains("://") || src.starts_with("data:") {
-            return;
+            return vec![];
         }
         let (root, read) = {
             let p = self.project.borrow();
@@ -5778,7 +5781,7 @@ impl Compiler<'_, '_> {
             .map(|t| (path.clone(), t))
             .or_else(|| read(&index).map(|t| (index, t)))
         else {
-            return;
+            return vec![];
         };
         let declared = html_page::page_params(&page);
         // the page's own issues, against its file, once per page
@@ -5876,6 +5879,12 @@ impl Compiler<'_, '_> {
                 props.insert(full, Param::Fixed(Value::Str(said)));
             }
         }
+        declared
+            .params
+            .iter()
+            .filter(|(_, p)| matches!(p.ty, html_page::ParamType::String))
+            .map(|(name, _)| intern(&format!("param:{name}")))
+            .collect()
     }
 
     /// `import Badge from "./badge.tsx"`: each import compiled (once per project) and named for this file's elements.
@@ -6803,6 +6812,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            page_words: vec![],
             whole: false,
             memo: Memo::default(),
         })
@@ -6973,6 +6983,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            page_words: vec![],
             whole: false,
             memo: Memo::default(),
         })
@@ -7094,8 +7105,9 @@ impl Compiler<'_, '_> {
                     .collect(),
             );
         }
+        let mut page_words = vec![];
         if kind == Kind::Html {
-            self.page_check(el, &id, &mut props);
+            page_words = self.page_check(el, &id, &mut props);
         }
         if kind == Kind::SoundEffect {
             self.sound_effect(el, &tag, &id, &mut props);
@@ -7427,6 +7439,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            page_words,
             whole: tag == "Layer",
             memo: Memo::default(),
         })
@@ -8011,6 +8024,7 @@ impl Compiler<'_, '_> {
             matte: None,
             effect_pass: false,
             effect_picture: false,
+            page_words: vec![],
             whole: true,
             memo: Memo::default(),
         })
@@ -13127,6 +13141,7 @@ impl Comp {
                 given: None,
                 effect_pass: false,
                 effect_picture: false,
+                page_words: vec![],
                 whole: false,
                 memo: Memo::default(),
                 id: "ground".into(),
@@ -13163,6 +13178,7 @@ impl Comp {
                 given: None,
                 effect_pass: false,
                 effect_picture: false,
+                page_words: vec![],
                 whole: false,
                 memo: Memo::default(),
                 id: self.id,
@@ -13209,6 +13225,7 @@ impl Node {
             given,
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            page_words: self.page_words.clone(),
             whole: self.whole,
             memo: Memo::default(),
             id,
@@ -13383,6 +13400,7 @@ impl Node {
             }),
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            page_words: self.page_words.clone(),
             whole: self.whole,
             memo: Memo::default(),
             id: format!("{}-{n}", self.id),
@@ -14211,6 +14229,9 @@ impl Node {
             .filter_map(|(k, p)| {
                 let name = k.strip_prefix("param:")?;
                 let v = match p {
+                    Param::Fixed(Value::Str(s)) if self.page_words.contains(k) => {
+                        ParamValue::String(s.clone())
+                    }
                     Param::Fixed(Value::Str(s)) => {
                         match self.color_of(Some(p), t).and_then(|c| crate::color(&c)) {
                             Some(c) => ParamValue::Color(straight(c)),
@@ -18281,6 +18302,36 @@ void main() {
                 .as_str(),
         );
         assert!(page_codes(&o, "main.tsx").is_empty(), "{:?}", o.diagnostics);
+    }
+
+    #[test]
+    fn a_page_reads_a_declared_string_as_written_even_when_it_names_a_colour() {
+        use crate::outside::ParamValue;
+        let read = |o: Output, name: &str| {
+            assert_eq!(o.errors(), 0, "{:#?}", o.diagnostics);
+            let page = o
+                .comp
+                .unwrap()
+                .frame(0.0)
+                .items
+                .into_iter()
+                .find_map(|i| match i {
+                    Item::Outside { params, .. } => Some(params),
+                    _ => None,
+                });
+            page.unwrap()
+                .into_iter()
+                .find(|(n, _)| n == name)
+                .unwrap()
+                .1
+        };
+        let silver = ParamValue::String("silver".into());
+        assert_eq!(read(with_page(r#"param:label="silver""#), "label"), silver);
+        assert_eq!(read(with_page("param:label={`silver`}"), "label"), silver);
+        assert_eq!(
+            read(with_page(r##"param:color="#c0c0c0""##), "color"),
+            ParamValue::Color([192, 192, 192, 255])
+        );
     }
 
     #[test]

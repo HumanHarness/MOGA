@@ -50,12 +50,16 @@ enum Source {
     Data(String),
 }
 
+/// The stylesheets the stage links, in its order. `runtime` is the runtime folder.
+pub fn stage_sheets(runtime: &Path) -> Result<Vec<PathBuf>, String> {
+    let html = crate::files::read_to_string(&runtime.join("stage.html"))?;
+    Ok(links(&html).iter().map(|href| runtime.join(href)).collect())
+}
+
 /// Every face the stage's stylesheets declare, in the order the stage links them. `runtime` is the runtime folder.
 pub fn stage_faces(runtime: &Path) -> Result<Vec<Face>, String> {
-    let html = crate::files::read_to_string(&runtime.join("stage.html"))?;
     let mut faces = vec![];
-    for href in links(&html) {
-        let sheet = runtime.join(&href);
+    for sheet in stage_sheets(runtime)? {
         let Ok(css) = crate::files::read_to_string(&sheet) else {
             continue;
         };
