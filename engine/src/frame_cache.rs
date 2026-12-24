@@ -1013,14 +1013,8 @@ impl FrameCache {
     pub fn give_way(&mut self) {
         let limit = self.limit();
         let edit = self.edit;
-        // what the classes below it hold (the layer cache) is theirs to give back, not the cache's
-        while self
-            .ledger
-            .used()
-            .saturating_sub(self.ledger.below(Class::Later))
-            > limit
-            && self.ledger.held(Class::Later) > 0
-        {
+        // layers no longer drawn are the layer cache's to give back
+        while self.ledger.used_beside_spare() > limit && self.ledger.held(Class::Later) > 0 {
             // frames that will not be shown again as they are (another edit's, or another resolution's) first, then the one shown last: a looping play
             // shows next what it showed longest ago, so letting that go first gave back each frame just before it
             // came round again, and the second round of a film found almost none of the first's (BEAR-PC)
@@ -1057,9 +1051,9 @@ impl FrameCache {
         credit: u64,
     ) -> bool {
         let limit = self.limit().saturating_add(credit);
-        // the classes below it (the layer cache) give way to it: they let go as they next look
+        // layers no longer drawn give way to it: the layer cache lets them go as it next looks
         let ledger = self.ledger.clone();
-        let used = || ledger.used().saturating_sub(ledger.below(Class::Later));
+        let used = || ledger.used_beside_spare();
         let others = used().saturating_sub(self.ledger.held(Class::Later));
         // A 4K write can need more than the gap above the GPU window. Keep
         // room for one copy when possible, within the same account.
