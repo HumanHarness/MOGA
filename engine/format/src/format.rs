@@ -3407,6 +3407,11 @@ impl Program {
             })
     }
 
+    /// Whether it reads which copy of a `<Repeat>` or unit of a split text it is in.
+    pub(crate) fn reads_place(&self) -> bool {
+        self.uses_i || self.uses_u || self.code.iter().any(|i| matches!(i, Inst::UnitInfo(_)))
+    }
+
     /// Whether it reads nothing but the time (and its own keys and eases): its value at a time is the same wherever it
     /// is read, in every copy of a `<Repeat>`, every unit of a split text, and whatever is laid out around it.
     pub(crate) fn reads_only_time(&self) -> bool {
