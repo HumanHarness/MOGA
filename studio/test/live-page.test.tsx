@@ -6,8 +6,8 @@ const project = 'http://127.0.0.1:8790/p/editor/api/';
 const told = (file: string) => `data: ${JSON.stringify({ file })}\n\n`;
 
 for (const [file, drawn] of [
-  ['pages/ring.html', true],
-  ['pages/ring/scene.js', true],
+  ['pages/orbit.html', true],
+  ['pages/orbit/scene.js', true],
   ['descriptions.json', false],
 ] as const) {
   test(`${file} changed: the preview is ${drawn ? '' : 'not '}drawn again`, async () => {
