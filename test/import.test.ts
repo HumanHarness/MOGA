@@ -315,7 +315,7 @@ test('a picture or video in the library carries a blurred placeholder, worked ou
   assert.ok(Math.abs(got.w / got.h - 16 / 9) < 0.2 && got.rgba[1] > got.rgba[0], `${got.w}x${got.h} ${got.rgba.slice(0, 3)}`);
   // kept under out/ by file: the next browse reads no picture
   const kept = JSON.parse(fs.readFileSync(path.join(ctx.outDir, 'placeholders.json'), 'utf8'));
-  assert.equal(kept[path.join(ctx.project.dir, 'media/field.png')].placeholder, row.placeholder);
+  assert.equal(kept[path.relative(ctx.outDir, path.join(ctx.project.dir, 'media/field.png'))].placeholder, row.placeholder);
   // a file that is not a picture has none, and the library still lists it
   const broken = (await run('browse', { deep: true })).items.find((r: { name: string }) => r.name === 'media/logo.png');
   assert.equal(broken.placeholder, undefined);

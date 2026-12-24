@@ -98,7 +98,7 @@ function made(file: string, st: fs.Stats, at: number, look?: Look): Promise<stri
 type Cached = { size: number; mtime: number; colour?: string; placeholder: string | null };
 
 /** The project's placeholders for its pictures and videos, kept under out/ by file and checked by size and time, so
- * a file changed on disk is read again. `placeholders(outDir).get(file)` works one out the first time it is asked;
+ * a file changed on disk is read again. A file is named from out/ on: a project moved or copied keeps its own. `placeholders(outDir).get(file)` works one out the first time it is asked;
  * `save()` writes what was added. */
 export function placeholders(outDir: string) {
   const store = path.join(outDir, 'placeholders.json');
@@ -110,10 +110,11 @@ export function placeholders(outDir: string) {
     }
   };
   const table = stored();
+  const keyOf = (file: string) => path.relative(outDir, file).replaceAll(path.sep, '/');
   let added: Record<string, Cached> = {};
   /** What is stored of the file, when it is still the same file drawn the same way. */
   const kept = (file: string, st: fs.Stats, colour?: string): Cached | undefined => {
-    const had = table[file];
+    const had = table[keyOf(file)];
     return had && had.size === st.size && had.mtime === Math.round(st.mtimeMs) && had.colour === colour ? had : undefined;
   };
   return {
@@ -137,13 +138,14 @@ export function placeholders(outDir: string) {
       const p = await made(file, st, at, look);
       // an unreadable file is remembered as having none, unless nothing could read it (ffmpeg missing, installed later)
       if (p || readable()) {
-        added[file] = table[file] = { size: st.size, mtime: Math.round(st.mtimeMs), ...(colour ? { colour } : {}), placeholder: p ?? null };
+        added[keyOf(file)] = table[keyOf(file)] = { size: st.size, mtime: Math.round(st.mtimeMs), ...(colour ? { colour } : {}), placeholder: p ?? null };
       }
       return p;
     },
     /** Only what is cached: never reads a file. */
     peek(file: string, look?: Look): string | undefined {
-      return table[file]?.colour === look?.key ? (table[file]?.placeholder ?? undefined) : undefined;
+      const had = table[keyOf(file)];
+      return had?.colour === look?.key ? (had?.placeholder ?? undefined) : undefined;
     },
     save() {
       if (!Object.keys(added).length) return;

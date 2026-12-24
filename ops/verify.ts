@@ -12,7 +12,7 @@ import { translate } from '../core/i18n.ts';
 import type { Compiled, Note } from '../core/types.ts';
 import { layersOf, shots } from '../core/core.ts';
 import type { Project, Target } from './project.ts';
-import { contactSheet, type Renderer, type Theme } from './render.ts';
+import { contactSheet, type Renderer, type Still, type Theme } from './render.ts';
 import '../runtime/protocol.ts';
 import { notesOf } from './feedback.ts';
 import { Library, regressionDoc, repeats, fingerprint, type Example } from './library.ts';
@@ -240,10 +240,67 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   };
 }
 
-export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?: string }) {
+/** A target as project CI judged it. */
+export type CiResult = Omit<CheckResult, 'issues'> & {
+  issues: { rule: string; severity: string; message: string }[];
+  visualDiffs: FrameChange[];
+  /** golden frames written because there was none (or with update) */
+  written: number;
+  /** golden frames there that no drawn frame was compared with (update clears them) */
+  unused?: number;
+  sheets: string[];
+  openNotes: Note[];
+};
+type FrameChange = { frame: number; t: number; theme?: Theme; ratio: number; diff: string };
+
+const ciDirOf = (ctx: VerifyContext) => path.join(ctx.outDir, 'ci');
+/** Where project CI draws the frames of `key` (a target's name in golden/). */
+export const ciFrames = (ctx: VerifyContext, key: string) => path.join(ciDirOf(ctx), 'frames', key);
+
+/** Drawn frames against the goldens in golden/<key>/: what changed, and how many goldens were written (all of them with
+ * `update`, else the ones not there yet). */
+export async function againstGoldens(ctx: VerifyContext, key: string, files: Still[], o: { update?: boolean; theme?: Theme } = {}) {
   const { PNG } = await import('pngjs');
   const { frameDiff, MAX_DIFF } = await import('./frame-diff.ts');
-  const ciDir = path.join(ctx.outDir, 'ci');
+  const diffs: FrameChange[] = [];
+  let written = 0;
+  for (const f of files) {
+    const g = goldenPath(path.join(ctx.project.dir, 'golden', key), f.file);
+    if (o.update || !fs.existsSync(g)) {
+      if (o.update && g.endsWith('.png')) fs.rmSync(g);
+      writeGolden(f.file, o.update ? g.replace(/\.png$/, '.webp') : g);
+      written++;
+      continue;
+    }
+    const B = PNG.sync.read(fs.readFileSync(f.file));
+    const A = readGolden(g, B.width, B.height, PNG.sync);
+    const D = new PNG({ width: B.width, height: B.height });
+    const ratio = A ? frameDiff(A, B.data, B.width, B.height, D.data) : 1;
+    // a pixel counts only when neither frame has the other's colour within 2 px (ops/frame-diff.ts): text laid out
+    // on another machine (macOS or Linux, another CPU) lands up to a pixel or two over and stays under 0.1% of a
+    // frame; 0.3% leaves room for that three times, and a real change to layout or colour moves far more
+    if (ratio > MAX_DIFF) {
+      const df = path.join(ciDirOf(ctx), 'diff', key, path.basename(f.file));
+      fs.mkdirSync(path.dirname(df), { recursive: true });
+      fs.writeFileSync(df, PNG.sync.write(D));
+      diffs.push({ frame: f.frame, t: +f.t.toFixed(3), ...(o.theme ? { theme: o.theme } : {}), ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
+    }
+  }
+  return { diffs, written };
+}
+
+/** The frames of a target side by side in out/ci/. */
+export const ciSheet = async (ctx: VerifyContext, name: string, files: Still[]) =>
+  rel(ctx, await contactSheet(files, path.join(ciDirOf(ctx), `${name}.png`), 4, ctx.signal));
+
+/** A composition's notes still to be dealt with (a "good" case is a keeper, not something to fix). */
+export const openNotes = (project: Project, composition: string): Note[] =>
+  notesOf(project, composition).filter((n) => !n.mark && n.status !== 'resolved' && n.verdict !== 'good');
+
+/** Project CI: every composition and asset checked and compared with its goldens. `tsx` judges the compositions written
+ * in TSX, from the layer that reads them (ops/registry/ci.ts). */
+export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?: string }, tsx: () => Promise<CiResult[]>) {
+  const ciDir = ciDirOf(ctx);
   fs.rmSync(ciDir, { recursive: true, force: true });
   // every composition and asset, in every language: translated text can overflow, overlap or go missing
   const base: Target[] = [
@@ -255,54 +312,28 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
   ];
   const source = ctx.project.sourceLang;
   const targets: Target[] = ctx.project.langs().flatMap((lang) => base.map((tg) => (lang === source ? tg : { ...tg, lang })));
-  const results: (CheckResult & { visualDiffs: unknown[]; sheets: string[]; openNotes: Note[] })[] = [];
+  const results: CiResult[] = [];
   for (const tg of targets) {
     const key: string = (tg.asset !== undefined ? `assets/${tg.asset}` : tg.composition) + (tg.lang ? `@${tg.lang}` : '');
     const l = await check(ctx, { ...tg, render: true });
     const c = ctx.project.compiled(tg);
     const frames = tg.asset ? [c.frames - 1] : keyFrames(c, 2);
-    const diffs: { frame: number; t: number; theme: Theme; ratio: number; diff: string }[] = [];
+    const visualDiffs: FrameChange[] = [];
     const sheets: string[] = [];
+    let written = 0;
     for (const theme of ['light', 'dark'] as const) {
-      const files = await ctx.renderer.stills(tg, frames, { theme, outDir: path.join(ciDir, 'frames', key) });
-      for (const f of files) {
-        const g = goldenPath(path.join(ctx.project.dir, 'golden', key), f.file);
-        if (i.update || !fs.existsSync(g)) {
-          if (i.update && g.endsWith('.png')) fs.rmSync(g);
-          writeGolden(f.file, i.update ? g.replace(/\.png$/, '.webp') : g);
-          continue;
-        }
-        const B = PNG.sync.read(fs.readFileSync(f.file));
-        const A = readGolden(g, B.width, B.height, PNG.sync);
-        const D = new PNG({ width: B.width, height: B.height });
-        const ratio = A ? frameDiff(A, B.data, B.width, B.height, D.data) : 1;
-        // a pixel counts only when neither frame has the other's colour within 2 px (ops/frame-diff.ts): text laid out
-        // on another machine (macOS or Linux, another CPU) lands up to a pixel or two over and stays under 0.1% of a
-        // frame; 0.3% leaves room for that three times, and a real change to layout or colour moves far more
-        if (ratio > MAX_DIFF) {
-          const df = path.join(ciDir, 'diff', key, path.basename(f.file));
-          fs.mkdirSync(path.dirname(df), { recursive: true });
-          fs.writeFileSync(df, PNG.sync.write(D));
-          diffs.push({ frame: f.frame, t: +f.t.toFixed(3), theme, ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
-        }
-      }
-      if (!tg.asset)
-        sheets.push(
-          rel(ctx, await contactSheet(files, path.join(ciDir, `${tg.composition}${tg.lang ? '@' + tg.lang : ''}-sheet-${theme}.png`), 4, ctx.signal)),
-        );
+      const files = await ctx.renderer.stills(tg, frames, { theme, outDir: ciFrames(ctx, key) });
+      const r = await againstGoldens(ctx, key, files, { update: i.update, theme });
+      visualDiffs.push(...r.diffs);
+      written += r.written;
+      if (!tg.asset) sheets.push(await ciSheet(ctx, `${key}-sheet-${theme}`, files));
     }
-    results.push({
-      target: tg,
-      errors: l.errors,
-      warnings: l.warnings,
-      reviews: l.reviews,
-      issues: l.issues,
-      visualDiffs: diffs,
-      sheets,
-      // a "good" case is a keeper, not something to fix
-      openNotes: tg.composition ? notesOf(ctx.project, tg.composition).filter((n) => !n.mark && n.status !== 'resolved' && n.verdict !== 'good') : [],
-    });
+    results.push({ ...l, visualDiffs, written, sheets, openNotes: tg.composition ? openNotes(ctx.project, tg.composition) : [] });
   }
+  results.push(...(await tsx()));
+  // a check that looked at nothing says nothing about the project: it must not read as a pass
+  if (!results.length)
+    throw new Error(i.composition ? `no composition ${i.composition} to check` : 'nothing to check: the project has no composition and no asset');
   const failed = results.filter((r) => r.errors || r.visualDiffs.length);
   // each taste rule still says what its good and bad cases said when it was accepted
   const rules = ctx.project.taste().rules;
@@ -326,6 +357,8 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
       warnings: r.warnings,
       reviews: r.reviews,
       visualDiffs: r.visualDiffs.length,
+      ...(r.written ? { goldensWritten: r.written } : {}),
+      ...(r.unused ? { goldensUnused: r.unused } : {}),
     })),
   };
 }

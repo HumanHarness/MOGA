@@ -8,6 +8,8 @@ import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
 import { afterYes } from '../ui/ask';
 import { RightMenu, type MenuEntries } from '../ui/menu';
+import { UNREAD } from '../keep-same';
+import { RowSkeleton } from '../ui/skeleton';
 import { Dot, Empty } from '../ui/surface';
 import { chat, chats, deleteChat, renameChat, sessionsOpen, watchSessions, defaultEngine, engines, newChat, openChat } from '../store';
 import type { ChatSummary } from '../api';
@@ -118,7 +120,14 @@ export function Sessions() {
     <View class="flex-1 gap-(--space-3) px-(--space-4) pb-(--space-4)">
       <TextField value={query()} onChange={query.set} label={tr('chat.search')} placeholder={tr('chat.search')} icon="search" testID="session-search" />
       <Scroll class="flex-1" contentClass="gap-(--space-2)" testID="session-list">
-        <If when={shown().length} else={<Empty icon="chat-spark" title={tr('chat.none')} body={tr('chat.none_body')} />}>
+        <If
+          when={shown().length}
+          else={
+            <If when={chats() !== UNREAD} else={<RowSkeleton testID="sessions-loading" />}>
+              <Empty icon="chat-spark" title={tr('chat.none')} body={tr('chat.none_body')} />
+            </If>
+          }
+        >
           <Each of={shown()} key={(c: ChatSummary) => c.id}>
             {(c: () => ChatSummary) => (
               <RightMenu items={() => sessionMenu(c(), () => startRename(c()))} testID={`session-menu-${c().id}`}>

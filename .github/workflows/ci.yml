@@ -443,13 +443,15 @@ jobs:
       # Compile the binaries and integration test together so Cargo resolves the
       # dev dependencies once and can reuse the release objects for the test run.
       - run: cargo build --release --features cef --bins --test outside_cef --manifest-path engine/Cargo.toml
+      # CEF is used from where it was unpacked, as the app uses its own: cef-rs copies it beside the binaries only when its
+      # build script runs, and with the crates restored from the cache it does not
+      - run: |
+          dir=$(dirname "$(find "$CEF_PATH" -name libcef.so | head -1)")
+          printf 'MOGA_CEF_PATH=%s\nLD_LIBRARY_PATH=%s\n' "$dir" "$dir" >> "$GITHUB_ENV"
       - run: cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
       # a component's own page, asked for as an agent or the library does: Node starts this moga-gpu
       - uses: ./.github/actions/pnpm
-      - run: |
-          export MOGA_CEF_PATH=$(dirname "$(find "$CEF_PATH" -name libcef.so | head -1)")
-          export LD_LIBRARY_PATH=$MOGA_CEF_PATH MOGA_GPU_PAGES=$PWD/engine/target/release/moga-gpu
-          node --test test/component-pages.test.ts
+      - run: MOGA_GPU_PAGES=$PWD/engine/target/release/moga-gpu node --test test/component-pages.test.ts
       - if: github.event_name == 'push' && steps.cef.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
