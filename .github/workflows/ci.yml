@@ -425,42 +425,36 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/apt
         with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
+      # not the whole lockfile: 670 MB would be saved again for every crate that moves
+      - id: version
+        run: echo "cef=$(grep -A1 '^name = "cef-dll-sys"$' engine/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')" >> "$GITHUB_OUTPUT"
+      - run: rustup show active-toolchain || rustup toolchain install
       - id: cef
         uses: actions/cache/restore@v6
         with:
           path: .cache/cef
-          key: cef-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
-          restore-keys: cef-${{ runner.os }}-
-      - id: rust
-        uses: actions/cache/restore@v6
+          key: cef-${{ runner.os }}-${{ steps.version.outputs.cef }}
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            engine/target
-          key: cef-target-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
-          restore-keys: ${{ github.event_name != 'push' && format('cef-target-{0}-', runner.os) || '' }}
+          workspaces: engine
+          save-if: ${{ github.event_name == 'push' }}
       # Compile the binaries and integration test together so Cargo resolves the
       # dev dependencies once and can reuse the release objects for the test run.
       - run: cargo build --release --features cef --bins --test outside_cef --manifest-path engine/Cargo.toml
+      # CEF is used from where it was unpacked, as the app uses its own: cef-rs copies it beside the binaries only when its
+      # build script runs, and with the crates restored from the cache it does not
+      - run: |
+          dir=$(dirname "$(find "$CEF_PATH" -name libcef.so | head -1)")
+          printf 'MOGA_CEF_PATH=%s\nLD_LIBRARY_PATH=%s\n' "$dir" "$dir" >> "$GITHUB_ENV"
       - run: cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
       # a component's own page, asked for as an agent or the library does: Node starts this moga-gpu
       - uses: ./.github/actions/pnpm
-      - run: |
-          export MOGA_CEF_PATH=$(dirname "$(find "$CEF_PATH" -name libcef.so | head -1)")
-          export LD_LIBRARY_PATH=$MOGA_CEF_PATH MOGA_GPU_PAGES=$PWD/engine/target/release/moga-gpu
-          node --test test/component-pages.test.ts
+      - run: MOGA_GPU_PAGES=$PWD/engine/target/release/moga-gpu node --test test/component-pages.test.ts
       - if: github.event_name == 'push' && steps.cef.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: .cache/cef
           key: ${{ steps.cef.outputs.cache-primary-key }}
-      - if: github.event_name == 'push' && steps.rust.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            engine/target
-          key: ${{ steps.rust.outputs.cache-primary-key }}
   # The FFmpeg the Linux app carries (scripts/linux-ffmpeg.sh, issue #1257): built from its pinned sources, or restored
   # when the script is as it was, linked into the engine, then decoded, exported and proxied with, since it has no x264.
   linux-ffmpeg:
