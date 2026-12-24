@@ -3,7 +3,7 @@
 // Delete (the delete shortcut) takes it away. Where the playhead stands on no keyframe of the value, a hollow diamond
 // there (the ghost) adds one with the value already there, the motion unchanged (set_param split), and opens its value.
 // What is picked out lasts only while the playhead stands on it.
-// While its value is open, the value follows the hand on the stage (tune, once a display frame) and nothing is written;
+// While its value is open, the value follows the hand on the stage (tune) and nothing is written;
 // closing it in any way (done, a press outside, Escape, a press on its keyframe, the keyframe dragged, the keyframe
 // leaving the playhead) writes it once, one history entry, when it changed. Reset puts back what it held as it opened.
 import { untracked } from 'nsh';

@@ -1,8 +1,8 @@
 // ffmpeg, which encoding and reading footage need beyond MOGA's npm packages (Chromium: ops/chromium.ts). Installed
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { holdsPlace, reservePlace, wantMemory } from './memory-ledger.ts';
-import { holdMemory } from './memory-pool.ts';
+import { holdsPlace, reservePlace, tryFor, wantMemory } from './memory-ledger.ts';
+import { holdMemory, needOf } from './memory-pool.ts';
 import { runBeside, type Ran } from './run-beside.ts';
 import {
   spawn,
@@ -15,7 +15,7 @@ import {
 } from 'node:child_process';
 import os from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { neverThrottled } from './power-throttling.ts';
+import { hasConsole, neverThrottled, onFastCores } from './power-throttling.ts';
 
 // Proxy, waveform, clip still and speech jobs already budget their decoders.
 // Scope that ownership to the job, even when independent calls overlap.
@@ -38,6 +38,7 @@ const FFMPEG_MIB = 512;
 // sched: asked via memory
 export const FFMPEG_GIB = FFMPEG_MIB / 1024;
 const placeOf = (cmd: string) => (/ffprobe(\.exe)?$/i.test(cmd) ? 'ffprobe' : 'ffmpeg');
+const costOf = (cmd: string) => (placeOf(cmd) === 'ffprobe' ? PROBE_MIB : FFMPEG_MIB);
 /** The job's own place, room in the pool, or the device's one place past it (ops/memory-ledger.ts PLACES): a machine
  * whose pool is smaller than one ffmpeg, or short of free memory, still encodes and reads, one at a time. */
 function tryReserve(cmd: string, background = false): (() => void) | undefined {
@@ -50,7 +51,7 @@ function tryReserve(cmd: string, background = false): (() => void) | undefined {
     };
   }
   const place = placeOf(cmd);
-  const cost = place === 'ffprobe' ? PROBE_MIB : FFMPEG_MIB;
+  const cost = costOf(cmd);
   // refused both, the caller asks the other processes for as long as it waits (reserveSoon, reserveNow)
   return holdMemory(cost / 1024, { ask: false }) ?? reservePlace(background ? 'background' : place, cost);
 }
@@ -66,11 +67,12 @@ const askAgain = () => 50 + Math.random() * 100;
 /** Waits for memory at most `ms`, or until stopped. */
 async function reserveSoon(cmd: string, ms: number, signal?: AbortSignal, background = false): Promise<() => void> {
   const until = Date.now() + ms;
-  const enough = wantMemory();
+  const need = needOf(costOf(cmd) / 1024, background ? 'later' : 'asked');
+  const enough = wantMemory(need);
   try {
     for (;;) {
       await sleep(Math.min(askAgain(), Math.max(1, until - Date.now())), undefined, { signal }).catch(() => signal?.throwIfAborted());
-      const release = tryReserve(cmd, background);
+      const release = tryFor(need, () => tryReserve(cmd, background));
       if (release) return release;
       if (Date.now() >= until) throw refused(cmd);
     }
@@ -82,13 +84,14 @@ async function reserveSoon(cmd: string, ms: number, signal?: AbortSignal, backgr
 const SYNC_WAIT_MS = 2000;
 function reserveNow(cmd: string) {
   const until = Date.now() + SYNC_WAIT_MS;
+  const need = needOf(costOf(cmd) / 1024);
   let enough: (() => void) | undefined;
   try {
     for (;;) {
-      const release = tryReserve(cmd);
+      const release = tryFor(need, () => tryReserve(cmd));
       if (release) return release;
       if (holdsPlace(placeOf(cmd)) || Date.now() >= until) throw refused(cmd);
-      enough ??= wantMemory();
+      enough ??= wantMemory(need);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, askAgain());
     }
   } finally {
@@ -230,12 +233,11 @@ export function placeChildren(place: (pid: number) => void): void {
   placed = place;
 }
 
-/** Hears once why Windows or Node would not take a background run off power throttling (ops/log-store.ts logs it). */
+/** Hears once why Windows or Node would not take a background run off power throttling, or keep it to the performance cores (ops/log-store.ts logs it). */
 export const throttled = { say: (_why: string) => {} };
 let throttleSaid = false; // each child would be refused alike
-/** Puts a background run below the Studio. On Windows that is below normal and off power throttling: its lowest class,
- * throttled, can get no time at all on efficiency cores that other programs keep busy (#2396). Windows still picks the
- * cores, and on such a computer a run may wait while the performance cores are idle. */
+/** Puts a background run below the Studio. On Windows that is below normal, off power throttling and on the performance
+ * cores: it would wait for seconds in the queue of efficiency cores that other programs keep busy (#2396). */
 function lower(pid: number): void {
   const { PRIORITY_LOW, PRIORITY_BELOW_NORMAL } = os.constants.priority;
   try {
@@ -243,7 +245,7 @@ function lower(pid: number): void {
   } catch {
     // Priority changes may be denied, or the child has already exited.
   }
-  const why = neverThrottled(pid);
+  const why = neverThrottled(pid) ?? onFastCores(pid);
   if (why && !throttleSaid) {
     throttleSaid = true;
     throttled.say(why);
@@ -288,7 +290,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
     cmd,
     () =>
       spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], {
-        windowsHide: true,
+        windowsHide: !(o.background && hasConsole()),
         stdio: [o.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       }),
     release,

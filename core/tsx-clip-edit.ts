@@ -2,8 +2,8 @@
 import { toFrames } from './core.ts';
 import { findElement } from './tsx-attr.ts';
 import { editTree } from './tsx-edits.ts';
-import { valueOf } from './tsx-values.ts';
-import { coded, refused } from './error-code.ts';
+import { numberOf, playedIn } from './tsx-time.ts';
+import { coded, refused, type Refusal } from './error-code.ts';
 import type { TsxTree } from './tsx-tree.ts';
 import {
   addTrack,
@@ -21,6 +21,7 @@ import {
   trackId,
   trimClip,
   unlocked,
+  elementUnlocked,
   type Clip,
   type Lane,
 } from './tsx-tracks.ts';
@@ -65,7 +66,7 @@ export function planTrackMove(tree: TsxTree, i: TrackInput & { elements: string[
   if (how && els.length !== 1) throw new Error(`${how} moves one element at a time`);
   if (i.track !== undefined && i.new_track !== undefined) throw new Error('track or new_track, one of them');
   for (const { clip, lane } of els) {
-    unlocked(lane, clip.id, 'the move');
+    unlocked(lane, clip, 'the move');
     if (clip.from + i.by < 0) throw coded('timeline/before_zero', { id: clip.id }, `\`${clip.id}\` would start before the composition`);
   }
   // a new empty track at that place (counted from the bottom, as add_track's at) takes them, in the same change
@@ -120,7 +121,7 @@ export function planTrackTrim(tree: TsxTree, i: TrackInput & { elements: string[
   const changed: string[] = [];
   for (const e of els) {
     const { clip: c, lane } = clipOf(tree, e.clip.id);
-    unlocked(lane, c.id, 'the trim');
+    unlocked(lane, c, 'the trim');
     const old = i.edge === 'head' ? c.from : c.to;
     const delta = (i.to !== undefined ? framesOf(tree, i.to) : old + framesOf(tree, i.by!)) - old;
     if (!delta) continue;
@@ -147,12 +148,18 @@ export function planSlip(tree: TsxTree, i: { elements: string[]; by: number }) {
   for (const name of i.elements) {
     const f = findElement(tree, name);
     if ('why' in f) throw refused(f);
+    elementUnlocked(f.el);
     if (f.el.tag !== 'Video' && f.el.tag !== 'Audio')
       throw coded('timeline/wrong_kind', { id: f.el.id }, `"${name}" plays no source: only a <Video> or an <Audio> slips`);
-    const v = f.el.attrs.offset === undefined ? null : valueOf(f.el.attrs.offset);
-    const now = v === null ? 0 : v.kind === 'number' ? v.n : null;
-    if (now === null) throw coded('timeline/time_written', { id: f.el.id }, `"${name}"'s offset is not a number: change it in the file`);
-    const next = Math.round((now + by) * 10000) / 10000;
+    if (f.el.attrs.offset !== undefined && numberOf(f.el, 'offset') === null)
+      throw coded('timeline/time_written', { id: f.el.id }, `"${name}"'s offset is not a number: change it in the file`);
+    if (f.el.attrs.time !== undefined)
+      throw coded('timeline/time_written', { id: f.el.id }, `"${name}"'s time is remapped (time): change its keyframes instead`);
+    // what it plays in that time, at its speed; a still frame plays nothing, so it moves by the time itself
+    const still = numberOf(f.el, 'speed') === 0;
+    const moved = still ? { offset: `{${(numberOf(f.el, 'offset') ?? 0) + by}}` } : playedIn(f.el, f.el.attrs, by);
+    if ('why' in moved) throw refused(moved as Refusal);
+    const next = Math.round((numberOf({ ...f.el, attrs: moved }, 'offset') ?? 0) * 10000) / 10000;
     if (next < 0) throw coded('timeline/source_bounds', { id: f.el.id }, `"${name}" would show from before its source starts`);
     const edit = editTree(tree, { edit: 'attr', element: f.path.join('/'), attr: 'offset', value: '{' + next + '}' });
     if (!edit.ok) throw refused(edit);

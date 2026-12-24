@@ -24,14 +24,13 @@ import type { Target } from './project.ts';
 import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
 import { componentPixels } from './engine-page.ts';
 import { sessionStills } from './engine-session.ts';
-import type { Progress } from './render-jobs.ts';
 import { drawnLang, tsxTarget } from './tsx-target.ts';
 
 /** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF,
  * keeping their frames in `project`'s out/baked/pages/. */
-const gpu = async (args: string[], pages = false, project?: string, signal?: AbortSignal): Promise<Ran> => {
+const gpu = async (args: string[], pages = false, project?: string, signal?: AbortSignal, onFrame?: (done: number) => void): Promise<Ran> => {
   const run = engineCommand(pages, project);
-  const r = await runEngine(run.bin, [...args, ...run.outside, ...(project ? engineMemoryArgs() : [])], run.env, signal);
+  const r = await runEngine(run.bin, [...args, ...run.outside, ...(project ? engineMemoryArgs() : [])], run.env, signal, onFrame);
   if (r.code && project && /unknown (argument|option).*--memory-budget/i.test(r.err)) throw new Error(ENGINE_MEMORY_UPGRADE);
   return r;
 };
@@ -100,10 +99,10 @@ export async function engineStills(
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string },
+  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string; sources?: string },
   signal?: AbortSignal,
 ): Promise<Still[]> {
-  const file = path.join(dir, rel);
+  const file = path.join(o.sources ?? dir, rel);
   const { fps, pages } = await formatOf(file, signal, o.lang);
   fs.mkdirSync(o.outDir, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(o.outDir, '.engine-'));
@@ -240,6 +239,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & 
       f.pages,
       dir,
       signal,
+      (done) => o.onFrame?.(done, total),
     );
     // "<out>: 120 frames of 1920×1080 with VideoToolbox H.264 (hardware) in …"
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
@@ -327,10 +327,5 @@ export class EngineRenderer extends Renderer {
     return rel
       ? attempt((signal) => engineVideoOf(this.project.dir, rel, { ...o, lang: drawnLang(this.project, target.lang) }, signal))
       : super.videoE(target, o);
-  }
-  override videosE(items: { target: Target; options: VideoOptions }[], onFrame?: Progress): Effect.Effect<VideoResult[], RenderError> {
-    if (!items.some(({ target }) => tsxTarget(this.project.dir, target))) return super.videosE(items, onFrame);
-    // every range is given for a TSX composition (its compiled form is not the renderer's to read)
-    return Effect.forEach(items, ({ target, options }) => this.videoE(target, options), { concurrency: 1 });
   }
 }

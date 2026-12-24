@@ -335,7 +335,12 @@ test('short of storage, a lazy copy lets go of the media read least lately, whic
   // 1.5 MB past the budget: the file read least lately (1.2 MB) is not enough, so the next goes too; a small one stays
   const quota = 10_000_000;
   const estimate = async () => ({ quota, usage: quota * 0.6 + 1_500_000 });
-  const gone = await keepWithinBudget({ estimate, recentMs: 0 });
+  // frames go before media: with enough of them to let go, no media does
+  const asked: number[] = [];
+  const frames = async (_most: number, over: number) => (asked.push(over), 0);
+  assert.deepEqual(await keepWithinBudget({ frames: async (_most, over) => over, estimate, recentMs: 0 }), []);
+  const gone = await keepWithinBudget({ frames, estimate, recentMs: 0 });
+  assert.deepEqual(asked, [1_500_000]);
   assert.deepEqual(
     gone.map((g) => path.relative(tab.dir, g).split(path.sep).join('/')),
     ['media/old.wav', 'media/recent.wav'],
@@ -351,10 +356,10 @@ test('short of storage, a lazy copy lets go of the media read least lately, whic
     'none is missing',
   );
   // within the budget nothing goes, nor a file read lately
-  assert.deepEqual(await keepWithinBudget({ estimate: async () => ({ quota, usage: 1000 }), recentMs: 0 }), []);
+  assert.deepEqual(await keepWithinBudget({ frames, estimate: async () => ({ quota, usage: 1000 }), recentMs: 0 }), []);
   assert.equal(await tab.bring('media/old.wav'), true);
   assert.ok(fs.readFileSync(path.join(tab.dir, 'media/old.wav')).equals(old));
-  assert.deepEqual(await keepWithinBudget({ estimate }), [], 'the files left were read lately');
+  assert.deepEqual(await keepWithinBudget({ frames, estimate }), [], 'the files left were read lately');
   forget();
   tab.stop();
 });

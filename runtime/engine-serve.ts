@@ -24,6 +24,8 @@ export type At = { frame: number; rate: Rate };
 export type PlayEvent =
   | { moga: 'time'; playId?: number; frame: number; boxes?: unknown; decodedSamples?: number; decodeLate?: number }
   | { moga: 'ended'; playId?: number; frame: number }
+  /** The browser took the graphics device away: this engine draws nothing more, and another has to be opened. */
+  | { moga: 'lost'; error: string }
   /** `missing`: an `<Html>` page drawn, but without these files, which the project does not have */
   | { moga: 'unplayable'; src: string; error: string; html?: boolean; failed?: boolean; missing?: string[] };
 /** The composition loaded, as `meta` answers it. */
@@ -37,7 +39,10 @@ export type Meta = {
 
 type Wasm = {
   default(input?: { module_or_path: ArrayBuffer }): Promise<unknown>;
-  createEngine(target?: OffscreenCanvas | HTMLCanvasElement): Promise<{
+  createEngine(
+    target?: OffscreenCanvas | HTMLCanvasElement,
+    lost?: (why: string) => void,
+  ): Promise<{
     handle(request: string, bytes?: Uint8Array): Promise<{ json: string; bytes?: Uint8Array }>;
     resetPages?(preview: boolean): void;
     handPage(key: string, frame: number, bitmap: ImageBitmap): void;
@@ -60,7 +65,8 @@ const WAITING = 'waiting' as const;
 /** `browserRgb`: clips' frames in the browser's own conversion to RGB, not the engine's from their planes (the A/B of
  * web.md, section 4). `pages`: who draws `<Html>` pages: the desktop's page server (`server`, the default), this
  * browser with HTML-in-Canvas (`canvas`, web.md section 7a, through `drawPages`), or nobody (`none`: a browser without
- * it, which says so); `pageBase`, where the page's thread reads a page's src from (the stage's root by default).
+ * it, which says so); `root`, the project's own address, ending in `/` (`/p/<id>/` of a server with several): its media,
+ * pages and caches are read under it, the origin's root when not said; `pageBase`, where the page's thread reads a page's src from (the stage's root by default).
  * `opfs`: the project's folder in OPFS, which clips, pictures and files are read from (the web version) rather than
  * the stage's routes. `files`, where the engine runs on the thread that has the project's files (the web version's
  * kernel worker, web/src/engine-draw.ts): each file as that thread reads it; never sent to a worker. */
@@ -87,15 +93,29 @@ export async function serveEngine(
   if (!('gpu' in navigator)) throw new Error('this browser has no WebGPU');
   const pkg = (await import('/engine/pkg/moga_gpu.js' as string)) as Wasm;
   await pkg.default(opts.wasm ? { module_or_path: opts.wasm } : undefined);
-  const engine = await pkg.createEngine(target);
+  // An ask the device was lost under may never be answered (the Wasm stops where the GPU refuses it), so each is raced
+  // with the loss.
+  let gone: Error | null = null;
+  let lose!: (e: Error) => void;
+  const lost = new Promise<never>((_, reject) => (lose = reject));
+  lost.catch(() => {});
+  const engine = await pkg.createEngine(target, (why) => {
+    gone = new Error(`the browser's graphics device was lost${why ? ` (${why})` : ''}`);
+    lose(gone);
+    emit({ moga: 'lost', error: gone.message });
+  });
+  const root = opts.root ?? stageRoot();
+  /** Where a clip or picture of the composition is read from: the project's own routes (media/…). */
+  const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : atRoot(src, root));
   // one request at a time: the engine is borrowed for the whole of each, a read back included
   let queue: Promise<unknown> = Promise.resolve();
   let pageEpoch = 0;
   const ask = (req: Ask, bytes?: Uint8Array, current?: () => boolean): Promise<Answered> => {
     const run = queue.then(async () => {
+      if (gone) throw gone;
       if (current && !current()) return { answer: { miss: 'superseded' } };
       if (req.op === 'load' || req.op === 'tune' || req.op === 'shown') engine.resetPages?.(!!target && opts.pages === 'canvas' && !req.market);
-      const a = await engine.handle(JSON.stringify(req), bytes);
+      const a = await Promise.race([engine.handle(JSON.stringify(req), bytes), lost]);
       return {
         answer: JSON.parse(a.json),
         ...(a.bytes ? { bytes: a.bytes } : {}),
@@ -113,9 +133,6 @@ export async function serveEngine(
   let noPages = '';
   let waitingSaid = '';
   let lastAt: At | null = null;
-  const root = opts.root ?? stageRoot();
-  // where a clip or picture of the composition is read from: the stage's own routes (/media/…)
-  const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : atRoot(src, root));
   const pagesUrl = atRoot('/api/pages', root);
   /** The preview's picked quality: what is drawn to be shown or baked for it is drawn so. A read back asked by an
    * export or a check says nothing of it: every pixel, with motion blur. */
@@ -144,7 +161,7 @@ export async function serveEngine(
     const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + n))) as {
       error?: string;
       waiting?: string;
-      pages?: { key: string; frame: number; width: number; height: number; offset: number; len: number }[];
+      pages?: { key: string; frame: number; width: number; height: number; offset: number; len: number; live?: string | null }[];
       errors?: { key: string; error: string }[];
     };
     if (head.error) throw new Error(head.error);
@@ -157,6 +174,7 @@ export async function serveEngine(
     stats.asks++;
     stats.fetchMs += fetched - began;
     stats.bytes += bytes.length;
+    for (const p of head.pages ?? []) pageLive(p.key.split('#')[0]!, p.live);
     for (const p of head.pages ?? [])
       await ask({ op: 'outside', key: p.key, frame: p.frame, width: p.width, height: p.height }, bytes.slice(p.offset, p.offset + p.len));
     stats.handMs += performance.now() - fetched;
@@ -192,7 +210,9 @@ export async function serveEngine(
         if (signal?.aborted || epoch !== pageEpoch) return [];
         pageWithout(w.src, d.missing);
         // a frame without a file is not kept: read back, it would say nothing of it
-        if (!got.errors.length && !d.missing) kept?.keep(w, d.bitmap, d.folder);
+        pageLive(w.src, d.live);
+        // nor is one its page may draw otherwise the next time
+        if (!got.errors.length && !d.missing && !d.live) kept?.keep(w, d.bitmap, d.folder);
         const run = queue.then(() => {
           if (!signal?.aborted && epoch === pageEpoch) {
             engine.handPage(d.key, d.frame, d.bitmap);
@@ -227,6 +247,7 @@ export async function serveEngine(
         if (e.error !== unfinished && e.error !== letGo) console.warn(`moga: html bake ${w.src}: ${e.error}`);
         if (!signal.aborted && e.error === unsupported) kept!.refuse(w);
       }
+      if (d && !signal.aborted) pageLive(w.src, d.live);
       try {
         if (
           signal.aborted ||
@@ -234,6 +255,7 @@ export async function serveEngine(
           got.errors.length ||
           got.drawn.length !== 1 ||
           d.missing ||
+          d.live ||
           d.key !== w.key ||
           d.frame !== w.frame ||
           d.bitmap.width !== w.width ||
@@ -248,15 +270,18 @@ export async function serveEngine(
     const res = await fetch(pagesUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pages: [w], bake: true }) });
     const buf = new Uint8Array(await res.arrayBuffer());
     const n = new DataView(buf.buffer).getUint32(0, true);
-    const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + n))) as { baked?: string[]; errors?: { error: string }[] };
-    for (const e of head.errors ?? []) console.warn(`moga: html bake ${w.src}: ${e.error}`);
+    const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + n))) as { baked?: string[]; errors?: { error: string; live?: string }[] };
+    for (const e of head.errors ?? []) {
+      if (e.live) pageLive(w.src, e.live);
+      else console.warn(`moga: html bake ${w.src}: ${e.error}`);
+    }
     return !!head.baked?.length;
   };
   // pages drawn here or by the page server: each baked whole while the preview rests (runtime/engine-page-bake.ts)
   const pageBake = kept
     ? pageBaker({
         ask,
-        frames: kept,
+        frames: { ...kept, refuses: (src: string) => unkept.has(src) || kept.refuses(src) },
         bake: bakeOne,
         preview: opts.pages === 'canvas',
         scale: () => quality.scale ?? 1,
@@ -280,14 +305,20 @@ export async function serveEngine(
     failedSaid.add(src + '\n' + error);
     emit({ moga: 'unplayable', src, error, html: true, failed: true });
   };
-  /** Pages drawn without a file they name, until their files change: no frame showing one is kept, whole or its own,
-   * so the next opening of the composition draws it and says so again. */
-  const lacking = new Set<string>();
+  /** Pages no frame of which is kept, whole or its own, until their files change: one drawn without a file it names, so
+   * the next opening of the composition draws it and says so again, and one that does what its clock does not reach
+   * (docs/decisions/frame-supply.md#pages), so what it draws may be another picture the next time. */
+  const unkept = new Set<string>();
+  const pageLive = (src: string, what: string | null | undefined) => {
+    if (!what || unkept.has(src)) return;
+    unkept.add(src);
+    console.warn(`moga: html ${src}: ${what}, so its frames are not kept and each is drawn when it is shown`);
+  };
   /** A page drawn without files it names: said once while its composition is open, all of them together (the Studio
    * shows one notice at a time), and again with those it asks for later. */
   const pageWithout = (src: string, missing: string[] | undefined) => {
     if (!missing?.length) return;
-    lacking.add(src);
+    unkept.add(src);
     const fresh = missing.filter((file) => !failedSaid.has(`${src}\nwithout ${file}`));
     if (!fresh.length) return;
     for (const file of fresh) failedSaid.add(`${src}\nwithout ${file}`);
@@ -499,8 +530,8 @@ export async function serveEngine(
   // the preview's own bake (runtime/engine-bake.ts): what it cannot play in time is baked while it rests
   const whole = kept && {
     ...kept,
-    refuses: (src: string) => lacking.has(src) || kept.refuses(src),
-    same: async (pages: Record<string, string>) => !Object.keys(pages).some((src) => lacking.has(src)) && kept.same(pages),
+    refuses: (src: string) => unkept.has(src) || kept.refuses(src),
+    same: async (pages: Record<string, string>) => !Object.keys(pages).some((src) => unkept.has(src)) && kept.same(pages),
   };
   const bake =
     target && !opts.opfs && !opts.files
@@ -513,7 +544,7 @@ export async function serveEngine(
     pageEpoch++;
     fromDisk = [];
     tries = 0;
-    lacking.clear();
+    unkept.clear();
     bake?.renew();
     pageBake?.forget();
     if (market || playingNow) return;
@@ -628,7 +659,7 @@ export async function serveEngine(
           // read back (a still, an export), each load is a work of its own, which says all it lacks
           if (!target || req.entry !== entry) failedSaid.clear();
           entry = req.entry;
-          lacking.clear();
+          unkept.clear();
         }
         lastAt = null;
         bake?.forget();
