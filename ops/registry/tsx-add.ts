@@ -17,7 +17,7 @@ import { compileTsx } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { LASTS, mediaElement } from './timeline-add.ts';
-import { mediaTable } from '../media-ids.ts';
+import { mediaTable, tsxSrc } from '../media-ids.ts';
 import { tsxOf } from './tsx-read.ts';
 import { fpsOf } from './tsx-timeline.ts';
 import { coded } from '../../core/error-code.ts';
@@ -89,8 +89,7 @@ export async function tsxAddElements(
       const { src, in: _in, ...rest } = m.el.props as Record<string, unknown>;
       void src;
       // a project path: the file as the media table has it, where the project keeps it
-      const kept = mediaTable(ctx.project.dir)[it.media]!.path;
-      const file = path.isAbsolute(kept) ? path.relative(ctx.project.dir, kept).split(path.sep).join('/') : kept;
+      const file = tsxSrc(ctx.project.dir, mediaTable(ctx.project.dir)[it.media]!.path);
       made.push({ tag: TAGS[m.el.type!]!, want: it.media, attrs: { src: file, ...rest }, seconds: m.el.type === 'image' ? LASTS : (m.seconds ?? LASTS) });
     } else {
       const other = tsxOf(ctx, { composition: it.composition });
