@@ -1492,9 +1492,8 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         bake: bool,
         #[serde(default)]
         sequence: Option<bool>,
-        /// answered once a page has given all it was asked ([`OutsideRenderer::pump`] `apart`)
-        #[serde(default)]
-        apart: bool,
+        /// each page is asked for a frame of its own, and whether it is due now ([`OutsideRenderer::pump`] `due`)
+        due: Option<Vec<bool>>,
         decimals: Option<Vec<Vec<String>>>,
     }
     struct Page {
@@ -1596,7 +1595,12 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             page.moved = matches!(cef.frame(&page_request(w), &target), Ok(Got::Behind));
         }
         let budget = std::time::Duration::from_secs_f64(ask.budget.max(0.0) / 1000.0);
-        cef.pump(budget, ask.apart);
+        let due = ask.due.map(|due| {
+            (ask.pages.iter().zip(due))
+                .filter_map(|(w, due)| due.then(|| page_request(w)))
+                .collect::<Vec<_>>()
+        });
+        cef.pump(budget, due.as_deref());
         let (mut metas, mut errors, mut bytes) = (vec![], vec![], vec![]);
         let mut copy = std::time::Duration::ZERO;
         for w in &ask.pages {

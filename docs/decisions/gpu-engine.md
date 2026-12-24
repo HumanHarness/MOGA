@@ -427,9 +427,12 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     the whole, one ask at a time, and holds the answers in the memory ledger as the clips' read-ahead, at most an
     eighth of the budget. Each page goes ahead on its own: one slower than the film stays at the frame due next, and
     the others go on past it (asked for whole film frames, one slow page kept every other at the playhead). The page
-    server answers once one of them is done, so that one goes on to its next. Placements of one page go together, as
+    server answers once those due next have come, within the budget, and one page is done, so that one goes on to its
+    next. Placements of one page go together, as
     they share a browser. Under pressure the farthest go first and the next frame's stays. A seek, an edit or another
-    project drops them all. A page that lacks a picture is asked for again at once, as a page loads and draws only
+    project drops them all. The page shows its last picture until the new one comes. Played from its kept frames a film
+    asks for no page, and the page server ends its browser after 30 s without an ask, so the frame shown is asked for
+    every 15 s of playing all the same: an edit finds the pages open. A page that lacks a picture is asked for again at once, as a page loads and draws only
     while it is asked. A frame is drawn without a page that is late, and is then not kept. A page that names no
     version (it reads the network or the clock) is asked for one frame ahead. A page whose folder is still being
     hashed at the load (a large video beside it) is drawn and not kept; the hash is asked for again until it comes,

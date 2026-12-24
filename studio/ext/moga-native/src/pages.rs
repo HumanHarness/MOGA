@@ -43,6 +43,11 @@ const STILL_TRIES: u32 = 100;
 // sched: ahead via ledger
 const AHEAD: i64 = 256;
 
+/// How long pages that need nothing drawn go unasked, playing. The page server ends its browser after 30 s without an
+/// ask (server/pages.ts `PAGE_IDLE_MS`), and a film played from its kept frames asks for none: an edit made then waited
+/// for a browser to start and its pages to load.
+const WARM: Duration = Duration::from_secs(15);
+
 /// How long an ask waits for its answer. The server gives a page process that says nothing up before this
 /// (server/pages.ts `ANSWER_MS`): this is for a server that does not answer either.
 const ANSWERED: Duration = Duration::from_secs(90);
@@ -103,6 +108,10 @@ struct Demand {
     film: i64,
     idle: bool,
     persistent: bool,
+    /// of the film frame shown or the one after it
+    due: bool,
+    /// asked for only so that the page stays open ([`Pages::keep_warm`]): its pictures are not used
+    warming: bool,
     wanted: Vec<Wanted>,
     _charge: Charge,
 }
@@ -477,6 +486,10 @@ pub(crate) struct Pages {
     ahead_bytes: u64,
     /// the still frame last asked for, and how many times
     still: (i64, u32),
+    /// when the page server last gave what it was asked
+    warm: Option<Instant>,
+    /// the pages it is asked for to stay open, until it gives them, and how many times
+    warming: Option<(Vec<Wanted>, u32)>,
     /// what was said to the Studio already (a page's src and its error), said once
     said: HashSet<String>,
 }
@@ -544,6 +557,8 @@ impl Pages {
             ledger: Ledger::shared(),
             ahead_bytes: 0,
             still: (i64::MIN, 0),
+            warm: None,
+            warming: None,
             said: HashSet::new(),
         })
     }
@@ -562,6 +577,13 @@ impl Pages {
             };
             self.busy = false;
             self.failed = alone;
+            if demands.iter().any(|d| d.warming) {
+                self.warmed(&demands, &got);
+                continue;
+            }
+            if matches!(got, Answer::Drawn { .. }) {
+                self.warm = Some(Instant::now());
+            }
             let idle = demands.iter().any(|d| d.idle);
             if demands.iter().any(|d| d.generation != self.generation) || (playing && idle) {
                 log::trace!("page answers discarded, asked for in another generation or at rest");
@@ -861,6 +883,50 @@ impl Pages {
         }
     }
 
+    /// Playing a film that asks for no page, as its frames are kept: its pages (`layout`, of the frame shown) are asked
+    /// for now and then all the same, so an edit finds them open.
+    pub(crate) fn keep_warm(&mut self, origin: &str, layout: impl FnOnce() -> Vec<Wanted>) {
+        if !self.available() || origin.is_empty() {
+            return;
+        }
+        if self.warming.is_none() {
+            if self.warm.is_some_and(|at| at.elapsed() < WARM) {
+                return;
+            }
+            self.warming = Some((layout(), 0));
+        }
+        let wanted = self.warming.as_ref().map_or(vec![], |(w, _)| w.clone());
+        let room = |b: &u64| *b > 0 && self.ledger.room_for(Class::Later, *b);
+        if size_of(&wanted).filter(room).is_none() {
+            self.warming = None;
+            self.warm = Some(Instant::now());
+            return;
+        }
+        // not kept, and so not read back either: that would open no browser
+        let mut demand = self.demand(self.playhead, wanted, Class::Later, false, false);
+        demand.warming = true;
+        self.send(origin, vec![demand], PLAYING_BUDGET);
+    }
+
+    /// An answer to [`Pages::keep_warm`]: asked again until every page has given its frame, as a page loads only while
+    /// it is asked.
+    fn warmed(&mut self, demands: &[Demand], got: &Answer) {
+        let done = match got {
+            Answer::Drawn { pages, errors } => demands.iter().flat_map(|d| &d.wanted).all(|w| {
+                pages.iter().any(|p| exact(p, w)) || errors.iter().any(|(key, _)| *key == w.key)
+            }),
+            Answer::Waiting => return,
+            Answer::Failed(_) => true,
+        };
+        if let Some((_, tries)) = &mut self.warming {
+            *tries += 1;
+            if done || *tries >= STILL_TRIES {
+                self.warming = None;
+                self.warm = Some(Instant::now());
+            }
+        }
+    }
+
     fn demand(
         &self,
         film: i64,
@@ -882,6 +948,8 @@ impl Pages {
             film,
             idle,
             persistent,
+            due: film <= self.playhead.saturating_add(1),
+            warming: false,
             _charge: self.ledger.charge(class, size_of(&wanted).unwrap_or(0)),
             wanted,
         }
@@ -928,6 +996,7 @@ impl Pages {
         self.generation = self.generation.wrapping_add(1);
         self.streams.clear();
         self.layouts.clear();
+        self.warming = None;
         self.playhead = i64::MAX;
         self.landed = true;
         self.cursor = None;
@@ -1018,12 +1087,19 @@ fn ask(origin: &str, demands: &[Demand], budget: u64) -> Answer {
     let wanted: Vec<_> = demands.iter().flat_map(|d| &d.wanted).collect();
     let bytes: u64 = demands.iter().map(|d| d._charge.bytes()).sum();
     let first = demands.first();
-    // playing, each page is asked for the frame it lacks: one that has given it is sent to its next at once
-    let apart = budget == PLAYING_BUDGET && first.is_some_and(|d| !d.idle);
+    // Playing, each page is asked for the frame it lacks, and one that has given it is sent to its next at once: a page
+    // slower than the film holds up none that is ahead of it. Those due next are waited for, all of them within the
+    // budget: answered one at a time, each of several quick pages came once in as many asks, and all but one late.
+    let due = (budget == PLAYING_BUDGET && first.is_some_and(|d| !d.idle)).then(|| {
+        let each = demands
+            .iter()
+            .flat_map(|d| std::iter::repeat_n(d.due, d.wanted.len()));
+        each.collect::<Vec<bool>>()
+    });
     let body = json!({
         "pages": wanted,
         "decimals": wanted.iter().map(|w| w.decimals()).collect::<Vec<_>>(),
-        "budget": budget, "apart": apart, "sequence": demands.iter().any(|d| d.persistent),
+        "budget": budget, "due": due, "sequence": demands.iter().any(|d| d.persistent),
         "generation": first.map(|d| d.generation), "film": demands.iter().map(|d| d.film).min(),
         "idle": first.is_some_and(|d| d.idle)
     });
@@ -1223,6 +1299,8 @@ mod tests {
                 film: 90,
                 persistent: true,
                 idle: false,
+                due: true,
+                warming: false,
                 wanted,
                 _charge: ledger.charge(Class::Now, 16),
             },
@@ -1848,6 +1926,86 @@ mod tests {
         }
         let ahead = pages.streams[A].ahead.len();
         assert!(ahead > 20, "{ahead} ahead");
+    }
+
+    /// A film played from its kept frames, stopped, sought and edited in any order, its page server answering whole,
+    /// late or not at all: its pages are asked for as soon as they have gone unasked for a while, again until they come
+    /// and then not before that while is over; at rest they are not; and what comes is never shown.
+    /// formal/page-cache/PageWarm.tla models the same.
+    #[test]
+    fn a_film_played_from_kept_frames_keeps_its_pages_open() {
+        let (mut warmed, mut again) = (0, 0);
+        for seed in 1..200u64 {
+            let mut s = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+            let mut r = |n: u64| {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                (s >> 20) % n
+            };
+            let (mut pages, server) = served();
+            let ledger = pages.ledger.clone();
+            let mut out: Option<Vec<Demand>> = None;
+            let (mut film, mut playing) = (0, false);
+            for step in 0..200 {
+                match r(8) {
+                    0 => playing = !playing,
+                    1 => {
+                        film = r(40) as i64;
+                        pages.cancel();
+                    }
+                    // the while goes by
+                    2 => pages.warm = pages.warm.and_then(|at| at.checked_sub(WARM)),
+                    3..=5 => {
+                        if let Some(demands) = out.take() {
+                            match r(5) {
+                                0 => {
+                                    let alone = Alone {
+                                        times: 1,
+                                        until: Instant::now(),
+                                    };
+                                    let failed = Answer::Failed("it stopped".into());
+                                    let _ = server.answer.send((demands, failed, Some(alone)));
+                                }
+                                1 => {
+                                    let _ = server.answer.send((demands, Answer::Waiting, None));
+                                }
+                                2 => server.give(demands, |i| Some(i == 0)),
+                                _ => server.give(demands, |_| Some(true)),
+                            }
+                        }
+                    }
+                    _ => film += i64::from(playing),
+                }
+                // one draw of the stage, its frame kept
+                pages.take(playing, &mut vec![]);
+                pages.follow(film, playing);
+                assert!(!pages.arrived(film), "seed {seed} step {step}: shown");
+                let cold =
+                    pages.warming.is_some() || pages.warm.is_none_or(|at| at.elapsed() >= WARM);
+                let free = pages.available();
+                again += u32::from(free && playing && pages.warming.is_some());
+                if playing {
+                    pages.keep_warm("o", || layout(film, 2));
+                }
+                let asked = server.asked.try_recv().ok();
+                assert_eq!(
+                    asked.is_some(),
+                    playing && free && cold,
+                    "seed {seed} step {step}"
+                );
+                if let Some(Asked { demands, .. }) = asked {
+                    warmed += 1;
+                    assert!(out.is_none(), "seed {seed} step {step}: two asks out");
+                    out = Some(demands);
+                }
+            }
+            drop(out);
+            pages.cancel();
+            pages.take(false, &mut vec![]);
+            assert_eq!(ledger.used(), 0, "seed {seed}");
+        }
+        assert!(warmed > 1000 && again > 300, "{warmed} {again}");
     }
 
     /// Any order of playing, stopping, seeking, edits, pages that come, come late or fail, and answers that never come,

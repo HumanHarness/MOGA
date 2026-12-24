@@ -1179,14 +1179,15 @@ impl Stage {
         self.reported = None;
     }
 
-    // The renderer identifies a handed texture by occurrence, size and frame only.
-    // It cannot tell two generations with the same local clock apart.
+    /// What was asked of the pages is of no use now. Their pictures stay on screen until the new ones come, and are
+    /// owed again: the renderer knows a picture by its page, size and frame, and could not tell the old one from the
+    /// new.
     fn cancel_pages(&mut self) {
         if let Some(pages) = &mut self.pages {
             pages.cancel();
-            if let Some(shown) = &self.shown {
-                *shown.session.handed.borrow_mut() = Handed::default();
-            }
+        }
+        if let Some(shown) = &self.shown {
+            shown.session.handed.borrow_mut().owe_all();
         }
     }
 
@@ -1194,11 +1195,8 @@ impl Stage {
     /// those of the film frames the edit did not change carried over, and the places it had when it last stood so (an
     /// undo, a solo turned off) included.
     fn edited(&mut self) {
-        if let Some(pages) = &mut self.pages {
-            pages.cancel();
-        }
+        self.cancel_pages();
         if let Some(shown) = &self.shown {
-            *shown.session.handed.borrow_mut() = Handed::default();
             self.page_plan = shown
                 .session
                 .comp
@@ -1344,9 +1342,10 @@ impl Stage {
                         // pages have come again, named
                         let more = (self.page_versions.iter())
                             .all(|(src, hash)| folders.get(src) == Some(hash));
-                        match &self.shown {
-                            Some(shown) if more => shown.session.handed.borrow_mut().owe_all(),
-                            _ => self.cancel_pages(),
+                        if !more {
+                            self.cancel_pages();
+                        } else if let Some(shown) = &self.shown {
+                            shown.session.handed.borrow_mut().owe_all();
                         }
                         self.page_versions = folders;
                         if let Some(pages) = &mut self.pages {
@@ -1402,6 +1401,9 @@ impl Stage {
                             if id != self.heavy_of {
                                 self.heavy.forget();
                                 self.heavy_of = id;
+                            } else if let Some(shown) = &self.shown {
+                                // its pages show the pictures they had until theirs come
+                                loaded.session.handed.swap(&shown.session.handed);
                             }
                             self.shown = Some(loaded);
                             self.ahead.opened = None;
@@ -2333,6 +2335,15 @@ impl GpuRenderer for Stage {
                     persistent,
                     kept,
                 );
+                if self.page_plan.includes(film) {
+                    pages.keep_warm(&self.origin, || {
+                        let Ok(mut drawn) = session.frame_at(at) else {
+                            return vec![];
+                        };
+                        lay_out(&mut drawn, sizes, placed);
+                        Handed::preview(&session.painter.layout_only(&drawn).outside)
+                    });
+                }
             } else if let Some(prims) = &prims
                 && !prims.outside.is_empty()
             {
@@ -2749,6 +2760,74 @@ mod tests {
         stage.ahead.events.extend(held);
         stage.set_prop("load", None);
         assert_eq!(stage.ahead.events, [("answer", json!({ "id": 1 }))]);
+    }
+
+    /// A page's picture stays on screen, owed again, through any order of edits, seeks, plays and moves of the view,
+    /// until another film is drawn. Asked for once more, it is no longer taken for the frame wanted
+    /// (formal/page-cache/PageShown.tla).
+    #[test]
+    fn a_page_shows_its_last_picture_until_the_next_comes() {
+        const KEY: &str = "page.html#0";
+        let compiled = |id: &str, code: u32| {
+            let film = format!(
+                r#"export default <Composition id="{id}" width={{40}} height={{40}} fps={{30}} duration={{8}}><Html id="p" src="page.html" w={{4}} h={{4}} param:code={{{code}}}/></Composition>;"#
+            );
+            let body = json!({"entry":"film.tsx","files":{"film.tsx":film}});
+            Box::new(compile(&body.to_string()).unwrap().0)
+        };
+        let mut state = 2478u64;
+        let mut roll = move |n: u64| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 33) % n
+        };
+        let ((asks, _asked), (reply, answers)) = (channel(), channel());
+        let mut stage = Stage {
+            loader: Some(Loader { asks, answers }),
+            ..Stage::default()
+        };
+        let (mut load, mut id) = (0, "a");
+        for step in 0..600 {
+            let other = step == 0 || roll(20) == 0;
+            if !other {
+                // the page's picture comes, whole
+                let mut handed = stage.shown.as_ref().unwrap().session.handed.borrow_mut();
+                handed.hand(KEY, 0, 4, 4, vec![255; 64]).unwrap();
+            }
+            match roll(if other { 1 } else { 6 }) {
+                0 => {
+                    if other {
+                        id = if id == "a" { "b" } else { "a" };
+                    }
+                    load += 1;
+                    stage.set_prop("load", Some(&json!(format!("{load} film"))));
+                    let film = Fetched::Compiled(load, compiled(id, step));
+                    reply.send((load, film)).unwrap();
+                    stage.take_loaded(&mut vec![]);
+                }
+                1 => stage.set_prop("t", Some(&json!(roll(8)))),
+                2 => stage.set_prop("plays", Some(&json!(step))),
+                3 => stage.set_prop("viewpoint", None),
+                4 => {
+                    let folders = HashMap::from([("page.html".to_owned(), u128::from(step))]);
+                    let stamp = Fetched::Stamp(step.to_string(), folders);
+                    reply.send((load, stamp)).unwrap();
+                    stage.take_loaded(&mut vec![]);
+                }
+                _ => stage.edited(),
+            }
+            let session = &mut stage.shown.as_mut().unwrap().session;
+            let rate = RateIn { num: 30, den: 1 };
+            let drawn = session.frame_at(At { frame: 0, rate }).unwrap();
+            let jobs = session.painter.layout_only(&drawn).outside;
+            let handed = session.handed.borrow();
+            assert_eq!(handed.has(KEY), !other, "step {step}");
+            let budget = Duration::ZERO;
+            let wanted = handed.wants(&jobs, moga_gpu::outside::Mode::Preview { budget });
+            assert!(
+                wanted[0].owed,
+                "step {step}: an old picture taken for the new"
+            );
+        }
     }
 
     /// Films loaded, switched and let go of, and asks made, in any order while the renderer is being made

@@ -15,6 +15,16 @@ leave an old timer armed, arm while another client is waiting, or never
 retire an idle server. The relay monkey test in `test/pages-relay.test.ts`
 uses a virtual clock and also checks overlapping retirement and restart.
 
+`PageWarm` plays a film from its kept frames, which asks for no page, against
+that release: its pages are asked for now and then all the same, so an edit
+finds them open, and at rest the browser still goes. `NeverAsked` leaves them
+to the timer, and `AskedLate` asks less often than it waits.
+
+`PageShown` edits a composition, or moves its playhead, while a page draws.
+The page goes on showing its last picture, which is never taken for the new
+one. `Cleared` empties the page until the new one comes and `OldTaken` keeps
+the old one as if it were right. A page whose size changed is outside it.
+
 `ExactDraw` models the first page error in a three-frame export in
 `engine/src/bin/moga-gpu.rs`. `Deferred` allows a failed frame into readback
 or encoding. The CEF test `a_failed_page_stops_the_encode_at_its_first_bad_frame`

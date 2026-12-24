@@ -533,8 +533,18 @@ impl Server {
     }
 
     fn ask(&mut self, budget: u64, pages: &[serde_json::Value]) -> (serde_json::Value, Vec<u8>) {
+        self.ask_due(budget, pages, None)
+    }
+
+    /// `due`: each page asked for a frame of its own, and whether that is due now.
+    fn ask_due(
+        &mut self,
+        budget: u64,
+        pages: &[serde_json::Value],
+        due: Option<&[bool]>,
+    ) -> (serde_json::Value, Vec<u8>) {
         use std::io::Write;
-        let ask = serde_json::json!({ "budget": budget, "pages": pages });
+        let ask = serde_json::json!({ "budget": budget, "pages": pages, "due": due });
         let stdin = self.child.stdin.as_mut().unwrap();
         stdin.write_all(&framed(&ask, &[])).unwrap();
         stdin.flush().unwrap();
@@ -700,6 +710,42 @@ fn a_page_slower_than_the_film_still_moves() {
     }
     assert!(shown.len() > 20, "{shown:?}");
     assert!(shown.is_sorted(), "{shown:?}");
+}
+
+/// Pages asked for each at a frame of its own: those due now come in one answer, not one an ask, and a slow page that is
+/// not due holds up none.
+#[test]
+#[ignore = "needs CEF"]
+fn pages_due_together_come_in_one_answer() {
+    let mut server = Server::new("due");
+    let of = |frame| {
+        ["seek.html", "params.html", "unexact.html", "late.html"]
+            .map(|src| placed(src, 0, frame, &[]))
+            .to_vec()
+    };
+    server.whole(&of(0));
+    let came = |(json, _): (serde_json::Value, Vec<u8>), frame: i64| -> Vec<String> {
+        (json["pages"].as_array().unwrap().iter())
+            .filter(|p| p["frame"] == frame)
+            .map(|p| p["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    for frame in 1..12 {
+        let pages = of(frame);
+        let started = std::time::Instant::now();
+        let due = [true, true, true, false];
+        let got = came(server.ask_due(5000, &pages, Some(&due)), frame);
+        assert!(started.elapsed().as_secs() < 4, "it waited for its budget");
+        for page in &pages[..3] {
+            assert!(got.iter().any(|k| page["key"] == **k), "{got:?} at {frame}");
+        }
+        server.whole(&pages);
+        // none due: the first that is done is not held up by the slow one, nor by the others
+        let next = of(frame + 1);
+        let got = came(server.ask_due(5000, &next, Some(&[false; 4])), frame + 1);
+        assert!(!got.is_empty() && got.len() < 4, "{got:?} at {frame}");
+        server.whole(&next);
+    }
 }
 
 /// A page that has drawn nothing yet sends nothing: its picture is empty, and shown it is a flash.
