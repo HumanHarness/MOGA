@@ -463,7 +463,7 @@ export class LiveSync {
         const unbased = !this.shadow && !this.o.agreed?.base && retry;
         if (flight && (forgot || unbased)) this.dropped.forgotten(flight.changes, m.files, m.rev);
         // The room's project with local edits since startup on top (formal/system, KeepBase).
-        if (this.base && (m.rev > 0 || Object.keys(m.files).length) && !Object.keys(this.shadow ?? {}).length) {
+        if (this.base && Object.keys(m.files).length && !Object.keys(this.shadow ?? {}).length) {
           this.shadow = this.o.share ? this.base : this.snapshot.base(this.dir, this.room, this.base, m);
           for (const f of this.localPaths()) this.dirty.add(f);
         }
@@ -591,10 +591,10 @@ export class LiveSync {
    * follow: a revision went missing, and the whole project is asked for again. */
   private async applyRemote(m: Applied, retry?: Retry): Promise<boolean> {
     const l = this.link;
-    // heard only while joined (a catchup's changes, or live)
+    // heard only while joined; a room this copy, a reader, found empty and another filled is taken whole, as a join takes it
     if (!this.shadow || !(l.s === 'catching' || l.s === 'idle' || l.s === 'uploading' || l.s === 'sending')) return false;
     if (m.rev <= this.rev) return true;
-    if (m.rev !== this.rev + 1) {
+    if (m.rev !== this.rev + 1 || (this.base && !Object.keys(this.shadow).length && m.by !== this.you && l.s === 'idle')) {
       this.send({ t: 'resync' });
       return false;
     }

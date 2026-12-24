@@ -700,9 +700,19 @@ through the clips' maps as a transcript's words do and follow the cut; without, 
 composition's clock. Lines on screen at once get a track each. A `<Text>` has no runs, so italic, bold and underline are
 taken out, and an ASS or SSA file's look (styles and override tags: fonts, colours, outlines, positions, moves,
 karaoke) is not read: its animation is per-line commands, not keyframes, and half a conversion would look wrong. The
-answer's `left_out` says each of these, so a file is never said to have come in whole. `export_captions` writes a
+answer's `left_out` says each of these, so a file is never said to have come in whole. A subtitle file beside a video
+or sound (same folder and name, as a player looks for one: `talk.srt` or `talk.zh.vtt` beside `talk.mp4`) is what that
+file says when it has no transcript (`ops/transcripts.ts` `besideCues`; an empty file, or one that does not read, counts as
+none, so the recording is transcribed as usual): `transcribe` answers its lines at once
+(`by: subtitles`) and transcribes only with `replace`, `transcript` reads them with their times (a line is one entry,
+as the file gives no finer times), the library marks the file as written down (one pass over
+`media/`, each file looked up once in its folder's table of subtitle names, as it runs on every listing), and `add_captions` without `subtitles`
+captions it from those lines, as written, following the cut. `export_captions` writes a
 captions track (or group) back out as `.srt` or `.vtt` to upload beside the film; a round trip gives the same texts and
-frames.
+frames. In the Studio a subtitle file carried from the library, or from the computer, and let go on the timeline is
+placed this way: let go on a clip that is heard, its lines follow that clip's cut (`elements`); elsewhere they start
+where it was let go (`at`); the notice says when the file's own look was left behind. A captions track's menu has
+导出字幕文件 with SRT and WebVTT, delivered as any export is (saved in `out/` on the desktop, downloaded on the web).
 
 Each caption keeps its own look, and `apply_look` gives one caption's look to more of them in one write and one undo
 step, as a slide transition is set on one slide and applied to the rest: the texts named, its track (its group in a
@@ -715,7 +725,7 @@ many texts it reaches; the font for the whole project asks first, with how many 
 Why: a caption element that read the transcript as it drew would follow the cut by itself, but one line could not be
 corrected, moved or styled, and an agent could not see its words in the file.
 
-Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`, `studio/test/apply-look.test.tsx`,
+Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`, `studio/test/subtitle-drop.test.tsx`, `studio/test/apply-look.test.tsx`,
 `engine/format/src/captions.rs` (its tests).
 
 <a id="loudness"></a>

@@ -128,6 +128,29 @@ else say({id:m.id,result:{}})});`);
   assert.deepEqual(named, ['a.tsx', 'b.tsx']);
 });
 
+test('a Codex told of a broken composition only as its turn ends goes on with another turn', fakes, async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-turn-'));
+  const film = path.join(repo, 'compositions', 'film.tsx');
+  fs.mkdirSync(path.dirname(film));
+  const item = { type: 'fileChange', id: 'i1', status: 'completed', changes: [{ path: film, kind: { type: 'add' }, diff: '' }] };
+  const dir = fakeCodex(`
+const fs=require('fs');const say=(m)=>process.stdout.write(JSON.stringify(m)+'\\n');let turns=0;
+require('readline').createInterface({input:process.stdin}).on('line',(l)=>{const m=JSON.parse(l);if(m.id===undefined)return;
+if(m.method==='thread/start')say({id:m.id,result:{thread:{id:'t1'}}});
+else if(m.method==='turn/steer')say({id:m.id,error:{message:'no active turn'}});
+else if(m.method==='turn/start'){const id='u'+(++turns);say({id:m.id,result:{turn:{id}}});
+const item=${JSON.stringify(item)};
+if(turns===1){say({method:'item/started',params:{item:{...item,status:'inProgress'}}});
+setTimeout(()=>{fs.writeFileSync(${JSON.stringify(film)},'export default <Composition');say({method:'item/completed',params:{item}});
+say({method:'turn/completed',params:{turn:{id,status:'completed'}}})},50)}
+else{say({method:'item/completed',params:{item:{type:'agentMessage',text:'told: '+m.params.input[0].text}}});say({method:'turn/completed',params:{turn:{id,status:'completed'}}})}}
+else say({id:m.id,result:{}})});`);
+  const r = await onPath(dir, () => ENGINES.codex.turn({ system: '', prompt: 'hi', conversation: 'c', projectDir: repo, repo }, () => {}));
+  assert.match(r.text, /^told: compositions\/film\.tsx would not read/);
+  assert.equal(fs.existsSync(film), false);
+  assert.deepEqual(r.tools, []);
+});
+
 test('a Codex that never answers its first request fails the turn in time', fakes, async () => {
   const dir = fakeCodex(`process.stdin.resume()`);
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-turn-'));
