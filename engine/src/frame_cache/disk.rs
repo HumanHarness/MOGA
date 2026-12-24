@@ -891,7 +891,7 @@ impl Disk {
     fn grant(ledger: &Ledger, raw: u64, gives: Option<u64>) -> Option<u64> {
         let mut free = ledger.budget().saturating_sub(ledger.used());
         if let Some(gives) = gives {
-            let held = ledger.used().saturating_sub(ledger.below(Class::Later));
+            let held = ledger.used_beside_spare();
             free = free.min((ledger.fills_to() + gives).saturating_sub(held));
         }
         let bytes = raw.saturating_mul(3).saturating_add(512).min(free);

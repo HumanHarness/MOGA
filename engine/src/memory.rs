@@ -69,6 +69,8 @@ pub struct Ledger {
     /// bytes held by each class, by [`Class`] as an index
     by_class: [AtomicU64; CLASSES],
     peak: AtomicU64,
+    /// bytes of the kept layers that go as soon as the frame cache wants their room ([`Spare`])
+    spare: AtomicU64,
     /// room set aside for one frame of each reader playing ([`Ledger::set_aside`])
     aside: AtomicU64,
     /// the textures kept for later, and what the GPU leaves them
@@ -113,6 +115,34 @@ impl Default for Ledger {
     }
 }
 
+/// What the layers one renderer keeps beside its last frame's hold, as its ledger knows it for as long as this lives.
+#[derive(Debug)]
+pub(crate) struct Spare {
+    ledger: Arc<Ledger>,
+    bytes: AtomicU64,
+}
+
+impl Spare {
+    pub fn new(ledger: Arc<Ledger>) -> Self {
+        Self {
+            ledger,
+            bytes: AtomicU64::new(0),
+        }
+    }
+
+    pub fn set(&self, bytes: u64) {
+        self.ledger.spare.fetch_add(bytes, Ordering::Relaxed);
+        let was = self.bytes.swap(bytes, Ordering::Relaxed);
+        self.ledger.spare.fetch_sub(was, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Spare {
+    fn drop(&mut self) {
+        self.set(0);
+    }
+}
+
 impl Ledger {
     pub fn new(budget: u64) -> Self {
         Self {
@@ -121,6 +151,7 @@ impl Ledger {
             uncovered: AtomicU64::new(0),
             by_class: Default::default(),
             peak: AtomicU64::new(0),
+            spare: AtomicU64::new(0),
             aside: AtomicU64::new(0),
             textures: Textures::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -251,6 +282,14 @@ impl Ledger {
         (class as usize + 1..CLASSES)
             .map(|c| self.by_class[c].load(Ordering::Relaxed))
             .sum()
+    }
+
+    /// Bytes held, as the frame cache is to count them: less the layers that go for it as they next look. The layers
+    /// of the last frame drawn stay, and steady elements' items go only when another is sampled, so both count: left
+    /// out, a frame of large layers held more than the budget beside a frame cache that saw nothing to give back.
+    pub fn used_beside_spare(&self) -> u64 {
+        self.used()
+            .saturating_sub(self.spare.load(Ordering::Relaxed))
     }
 
     /// Sets `bytes` of the budget aside for as long as the guard lives: room every reader playing keeps for the one
