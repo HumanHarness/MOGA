@@ -15,6 +15,7 @@ import {
 } from 'node:child_process';
 import os from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { neverThrottled } from './power-throttling.ts';
 
 // Proxy, waveform, clip still and speech jobs already budget their decoders.
 // Scope that ownership to the job, even when independent calls overlap.
@@ -229,6 +230,26 @@ export function placeChildren(place: (pid: number) => void): void {
   placed = place;
 }
 
+/** Hears once why Windows or Node would not take a background run off power throttling (ops/log-store.ts logs it). */
+export const throttled = { say: (_why: string) => {} };
+let throttleSaid = false; // each child would be refused alike
+/** Puts a background run below the Studio. On Windows that is below normal and off power throttling: its lowest class,
+ * throttled, can get no time at all on efficiency cores that other programs keep busy (#2396). Windows still picks the
+ * cores, and on such a computer a run may wait while the performance cores are idle. */
+function lower(pid: number): void {
+  const { PRIORITY_LOW, PRIORITY_BELOW_NORMAL } = os.constants.priority;
+  try {
+    os.setPriority(pid, process.platform === 'win32' ? PRIORITY_BELOW_NORMAL : PRIORITY_LOW);
+  } catch {
+    // Priority changes may be denied, or the child has already exited.
+  }
+  const why = neverThrottled(pid);
+  if (why && !throttleSaid) {
+    throttleSaid = true;
+    throttled.say(why);
+  }
+}
+
 type RunOptions = {
   signal?: AbortSignal;
   stallMs?: number;
@@ -275,13 +296,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
   live.add(p);
   // it may stop reading once it has what it needs (one picture): how it ends says whether that went well
   p.stdin?.on('error', () => {}).end(o.input);
-  if (o.background && p.pid) {
-    try {
-      os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW);
-    } catch {
-      // Priority changes may be denied, or the child has already exited.
-    }
-  }
+  if (o.background && p.pid) lower(p.pid);
   const queue: Buffer[] = [];
   let queued = 0;
   let err = '';

@@ -101,6 +101,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
   - `ops/run-beside.ts`
+  - `ops/power-throttling.ts`
   - `ops/codebases.ts`
   - `ops/sites.ts`
   - `ops/documents.ts`

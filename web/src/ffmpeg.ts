@@ -40,6 +40,9 @@ export function streamFfmpeg(cmd: string, _args: string[], _o: { signal?: AbortS
 /** No program starts in a tab, so there is nothing to place. */
 export function placeChildren(_place: (pid: number) => void): void {}
 
+/** No program starts in a tab, so no background run is throttled and nothing is said. */
+export const throttled = { say: (_why: string) => {} };
+
 export function withFfmpegBudget<T>(run: () => Promise<T>): Promise<T> {
   return run();
 }
