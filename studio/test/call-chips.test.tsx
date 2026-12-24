@@ -1,6 +1,6 @@
 // Under each call of a reply, what it worked on as chips in their kind's colour (its composition, at the moment a look
 // asked for), and the elements it touched: one it read or changed shows
-// that element in the preview (its composition's tab, the element picked); one it removed is muted and cannot be
+// that element in the preview (the tab of the file that writes it, the element picked); one it removed is muted and cannot be
 // pressed. Against `moga serve` with the seeded project (node scripts/studio-seed.ts):
 // nsh test --target web test/call-chips.test.tsx
 import { expect, test } from 'nsh/test';
@@ -34,8 +34,8 @@ for (const colorScheme of THEMES)
     // worked on, at the moment the look asked for
     await app.waitFor('id:tool-call-elements');
     await app.waitFor('id:tool-call-item-composition-teaser-6.2 >> nth=1', { timeout: 10000 });
-    await app.waitFor('id:tool-call-element-read-cta', { timeout: 10000 });
-    await app.waitFor('id:tool-call-element-edited-cta');
+    await app.waitFor('id:tool-call-element-read-action/action-look/action-frame/cta', { timeout: 10000 });
+    await app.waitFor('id:tool-call-element-edited-action/action-look/action-frame/cta');
     await app.waitFor('id:tool-call-element-removed-sticker');
     expect(app.shows('label:删除了 sticker')).toBe(true);
     // up to the reply's calls (the conversation opens at its end)
@@ -49,9 +49,9 @@ for (const colorScheme of THEMES)
     );
     expect(pressed).toBe(false);
     expect(app.shows('id:selection-toolbar')).toBe(false);
-    // pressed, the button's chip opens its composition in the preview and picks it
-    await app.press('id:tool-call-element-edited-cta');
-    await app.waitFor('id:tab-tsx-compositions/teaser.tsx', { timeout: 10000 });
+    // pressed, the button's chip opens the part of its composition that writes it, and picks it there
+    await app.press('id:tool-call-element-edited-action/action-look/action-frame/cta');
+    await app.waitFor('id:tab-tsx-compositions/teaser/action-frame.tsx', { timeout: 10000 });
     await openWords(app, 10000);
     await app.waitFor('id:selection-toolbar', { timeout: 10000 });
     await app.wait(1000);
