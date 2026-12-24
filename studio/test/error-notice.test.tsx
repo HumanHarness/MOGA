@@ -14,6 +14,7 @@ for (const colorScheme of THEMES)
       colorScheme,
       locale: 'zh-CN',
       storage: { 'moga.settings': ZH, 'moga.library-view': 'list' },
+      clock: {},
     });
     await app.staged({ timeout: 20000 });
     await app.press('id:rail-library');
@@ -24,6 +25,8 @@ for (const colorScheme of THEMES)
     await app.wait(4000);
     expect(app.shows('id:error-notice')).toBe(true);
     await app.screenshot(out(`error-notice-${colorScheme}`));
+    // a button says it is done for 2 s, and a press may take that long to settle while the preview loads: held still here
+    await app.clock!.pause();
     // the error to paste into a report: what was said, the error's own words and its reference
     await app.press('id:error-notice-copy');
     await app.waitFor('id:error-notice-copy >> text:已复制', { timeout: 3000 });
@@ -35,6 +38,7 @@ for (const colorScheme of THEMES)
     // the log of that error, saved as a download
     await app.press('id:error-notice-download');
     await app.waitFor('id:error-notice-download >> text:已保存', { timeout: 10000 });
+    await app.clock!.resume();
     await app.press('id:error-notice-close');
     await app.wait(600);
     expect(app.shows('id:error-notice')).toBe(false);
