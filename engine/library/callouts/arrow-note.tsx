@@ -12,7 +12,7 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":3}};
 export const params = {
-  text: { type: 'string', default: 'New in 2.0', group: 'Text' },
+  text: { type: 'string', default: 'New in 2.0', group: 'Text', translate: true },
   tx: { type: 'number', default: 1200, group: 'Target' },
   ty: { type: 'number', default: 790, group: 'Target' },
   lx: { type: 'number', default: 1500, group: 'Note' },

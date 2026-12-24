@@ -3,7 +3,7 @@
 //   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>, or
 //                                                 &version=<id> for one still in JSON at an older version)
 //   GET  /api/engine-source?package=<name>&item=<kind:name> → a Hub item as the engine's source (ops/market-preview.ts)
-//   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON> or &version=<id> with optional &branch=<name>)
+//   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&lang=<language>, &tune=<JSON> or &version=<id> with optional &branch=<name>)
 //   GET  /api/engine-source?reference=<path>      → a reference video as a composition that draws it (ops/engine-preview.ts)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
@@ -38,6 +38,7 @@ import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionProject, versionSource } from '../ops/engine-history.ts';
 import { marketSource } from '../ops/market-source.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { drawnLang } from '../ops/tsx-target.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
@@ -307,6 +308,7 @@ export function createHandler(
                 read,
                 read ? {} : flattenTokens(readOwn(project)),
                 u.searchParams.get('theme') ?? 'light',
+                drawnLang(project, u.searchParams.get('lang') ?? undefined),
               ),
               ...(read ? { version } : {}),
               ...(branch !== null ? { branch } : {}),
@@ -322,13 +324,14 @@ export function createHandler(
         }
         const composition = u.searchParams.get('composition') || '';
         const theme = u.searchParams.get('theme') || undefined;
+        const lang = u.searchParams.get('lang') || undefined;
         let compiled, tune;
         // a composition still in JSON at an older version (the compare, studio/features/compare.tsx): converted from
         // that version's files, written out as a project of their own
         let dir = project.dir;
         try {
           if (version !== null) dir = versionProject(project, version);
-          compiled = dir === project.dir ? project.compiled({ composition }) : new Project(dir).compiled({ composition });
+          compiled = dir === project.dir ? project.compiled({ composition, lang }) : new Project(dir).compiled({ composition, lang });
           // values the Studio tuned and has not written (&tune=<JSON>), converted in place of the elements' own
           tune = JSON.parse(u.searchParams.get('tune') || 'null');
         } catch (e) {

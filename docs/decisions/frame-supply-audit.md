@@ -122,6 +122,9 @@ gives them.
 
 ### F7. An ask for a page can wait for ever, and one failure stops asking
 
+- **Closed**: a page process that does not answer within a minute is ended and the next ask starts another
+  (`server/pages.ts`); the native preview asks a failed server again after a wait that doubles, a minute at most, and
+  is woken for it at rest; a load asks at once; a download is not one of a still frame's tries.
 - Evidence (direct): `pages.rs:206-208`, no time limit and `limit(u64::MAX)`; (survey) one transport error sets
   `failed` until the next compiled load, and an unchanged reload does not reset it.
 - Impact: `busy` stays set; the frame is never whole; with F1 fixed, the fill stops there.
@@ -174,6 +177,10 @@ gives them.
 
 ### F13. The classes are not what orders the work
 
+- **Closed in part**: a decoder waiting for its turn now waits with what its clip needs at the moment, is said to be
+  waited on before the frame is asked for, and stops waiting when the clip is closed (`engine/src/media/ahead.rs`
+  `Turns::take`, `formal/frame-supply/DecodeTurns.tla`). Nothing rises by waiting ([D7](frame-supply.md#decisions)).
+  Open: the proxy jobs' own classes, the web bakers.
 - Evidence: `engine/src/memory.rs:30-45` (direct) has six classes where `resources.md` has five;
   `engine/src/media/ahead.rs:196-218` (direct) `Turns::take` is strict with nothing that lets an old waiter through;
   (survey) `Reader::frame` and `enter` ask before they urge, so a turn can be taken as not urgent, and a `Due` is
@@ -214,6 +221,8 @@ gives them.
 
 ### F15. Quality is in one cache's names and not the other's
 
+- **Closed** by #2407: a whole frame's name says it is a preview's. Motion blur turned off is in what the frame
+  draws, which names it (#2533).
 - Evidence (direct): a page frame's name has the CSS size, the scale and export or preview
   (`engine/src/outside/mod.rs:114,126`); a preview looks for an export's frame first and then its own
   (`engine/src/outside/handed.rs:258-262`), and an export for its own only. A whole frame's name on disk has width,
@@ -231,6 +240,7 @@ gives them.
 
 ### F23. The picked preview resolution does not reach the engine
 
+- **Closed** by #2407: the native and web stages draw, keep and bake at the picked share of the composition's pixels.
 - Evidence (direct): `studio/features/preview-quality.ts` and `core/bake-scale.ts` give five steps from full to a
   sixteenth; `studio/features/preview-stage.ts:639,670` sends `previewScale` to the older runtime
   (`runtime/code.ts`, `runtime/host.ts`, `runtime/runtime.ts`); a search of `runtime/engine-*`, `engine/src` and

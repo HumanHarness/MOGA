@@ -356,10 +356,10 @@ mod tests {
     struct Flat(u64);
 
     impl Lay for Flat {
-        fn laid(&mut self, _: &Item, _: Option<[usize; 2]>) -> [f64; 4] {
+        fn laid(&mut self, _: &Item, _: Option<[usize; 2]>, _: Option<&str>) -> [f64; 4] {
             [100.0, 20.0, 0.0, 0.0]
         }
-        fn outline(&mut self, _: &Item) -> BezPath {
+        fn outline(&mut self, _: &Item, _: Option<&str>) -> BezPath {
             BezPath::new()
         }
         fn measured(&self) -> u64 {

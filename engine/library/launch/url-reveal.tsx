@@ -10,8 +10,8 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":4}};
 export const params = {
-  url: { type: 'string', default: 'lumen.app', group: 'Text' },
-  kicker: { type: 'string', default: 'Available now', group: 'Text' },
+  url: { type: 'string', default: 'lumen.app', group: 'Text', translate: true },
+  kicker: { type: 'string', default: 'Available now', group: 'Text', translate: true },
   click: { type: 'number', default: 1, min: 0, max: 1, group: 'Timing' },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },

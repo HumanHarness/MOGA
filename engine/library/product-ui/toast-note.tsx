@@ -14,11 +14,11 @@
 export const meta = {"preview":{"duration":2.5}};
 export const params = {
   look: { type: 'string', default: 'banner', group: 'Look' },
-  title: { type: 'string', default: 'Render finished', group: 'Text' },
-  body: { type: 'string', default: 'Launch film, cut 3 is ready to share', group: 'Text' },
-  stamp: { type: 'string', default: 'now', group: 'Text' },
+  title: { type: 'string', default: 'Render finished', group: 'Text', translate: true },
+  body: { type: 'string', default: 'Launch film, cut 3 is ready to share', group: 'Text', translate: true },
+  stamp: { type: 'string', default: 'now', group: 'Text', translate: true },
   letter: { type: 'string', default: 'S', group: 'Text' },
-  action: { type: 'string', default: 'Undo', group: 'Text' },
+  action: { type: 'string', default: 'Undo', group: 'Text', translate: true },
   from: { type: 'string', default: 'top', group: 'Look' },
   enter: { type: 'string', default: 'drop', group: 'Look' },
   width: { type: 'number', default: 400, min: 1, group: 'Box' },

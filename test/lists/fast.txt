@@ -54,6 +54,7 @@ test/chat-turn-rpc.test.ts
 test/chat.test.ts
 test/check-scope.test.ts
 test/ci-apt.test.ts
+test/ci-base.test.ts
 test/clip-stills.test.ts
 test/cloud-cover.test.ts
 test/cloud-fetch.test.ts
@@ -303,6 +304,7 @@ test/local-guard.test.ts
 test/locales.test.ts
 test/log-hint.test.ts
 test/log.test.ts
+test/long-away-monkey.test.ts
 test/lut-fit.test.ts
 test/m3e-shape.test.ts
 test/market-preview.test.ts
@@ -532,9 +534,11 @@ test/tsx-freeze.test.ts
 test/tsx-history.test.ts
 test/tsx-inputs-choices.test.ts
 test/tsx-keys.test.ts
+test/tsx-languages.test.ts
 test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
+test/tsx-matte.test.ts
 test/tsx-migrate.test.ts
 test/tsx-move-base.test.ts
 test/tsx-move-origin.test.ts

@@ -22,7 +22,7 @@ import { deletable } from './delete-elements';
 import { secondPress } from './double-press';
 import { pickMany } from './feedback';
 import { clipPress } from './timeline-clip-press';
-import { aheadOf, cancelMove, dropMove, holdMove, moveDraft, type MoveDrag } from './held-timing';
+import { aheadOf, cancelMove, dropMove, holdMove, moveBy, moveDraft, type MoveDrag } from './held-timing';
 import { DRAG_PX } from './param-looks';
 import { opened, rows, type RowEdit } from './timeline-rows';
 import { treeRows } from './timeline-tree';
@@ -194,7 +194,7 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
   const look = () => LOOK[labelOf(b().label)];
   const shift = () => {
     const m = moveDraft();
-    return m?.element === b().id ? m.by : 0;
+    return m?.element === b().id ? moveBy() : 0;
   };
   let x0 = 0;
   let drag: MoveDrag | null = null;
@@ -222,6 +222,9 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
   };
   const move = (e: GestureResponderEvent) => {
     if (!drag) return;
+    // the rows read again under the hand: it goes on from where they have it now, against their version
+    const r = rows();
+    if (r && r.version !== drag.version) Object.assign(drag, { start: from(), version: r.version, ahead: aheadOf(b().id) });
     const dx = inContent(e).pageX - x0;
     if (!moving && Math.abs(dx) < DRAG_PX) return;
     moving = true;

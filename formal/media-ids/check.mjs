@@ -26,8 +26,15 @@ check(
       expect: {
         TwoMoves: 'pass',
         MoveLeft: 'Once violated', // the earlier move's file stays, named by no id
-        NotSpared: 'Named violated', // a move removes the old path, which another id names by now
+        NotWhose: 'Named violated', // a move or a deletion removes the old path, which another id names by now
         SaidNothing: 'Named violated', // the same bytes back at the old path are no change, and another's move removes them
+      },
+    },
+    {
+      module: 'Filing', // a file filed or tagged while another device moves it (ops/organize.ts)
+      expect: {
+        Filing: 'pass',
+        FiledByPath: 'Kept violated', // the folder stays with the old path
       },
     },
     {

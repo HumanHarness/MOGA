@@ -5,13 +5,13 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":4}};
 export const params = {
-  label: { type: 'string', default: 'TERMINAL · 在终端里运行', group: 'Text' },
+  label: { type: 'string', default: 'TERMINAL · 在终端里运行', group: 'Text', translate: true },
   command: { type: 'string', default: 'moga hub_import @moga/industrial-ui', group: 'Text' },
   line: { type: 'string', default: '$ moga hub_import @moga/industrial-ui', group: 'Text' },
   lead: { type: 'number', default: 2, group: 'Text' },
-  outs: { type: 'list', default: ['✓ industrial-ui  已导入 16 个部件'], group: 'Text' },
-  quoteLabel: { type: 'string', default: '// THEN TELL YOUR AGENT 然后对 AI 说', group: 'Text' },
-  quote: { type: 'string', default: '', group: 'Text' },
+  outs: { type: 'list', default: ['✓ industrial-ui  已导入 16 个部件'], group: 'Text', translate: true },
+  quoteLabel: { type: 'string', default: '// THEN TELL YOUR AGENT 然后对 AI 说', group: 'Text', translate: true },
+  quote: { type: 'string', default: '', group: 'Text', translate: true },
   typeAt: { type: 'number', default: 0.5, min: 0, group: 'Timing' },
   cps: { type: 'number', default: 16, min: 4, max: 40, group: 'Timing' },
   zoom: { type: 'number', default: 1, min: 0.3, max: 3, group: 'Look' },

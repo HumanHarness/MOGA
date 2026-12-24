@@ -14,16 +14,16 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":4.5}};
 export const params = {
-  items: { type: 'list', default: ['Render', 'Export', 'Review'], group: 'Data' },
+  items: { type: 'list', default: ['Render', 'Export', 'Review'], group: 'Data', translate: true },
   froms: { type: 'list', default: ['12', '9', '22'], group: 'Data' },
   values: { type: 'list', default: ['41', '28', '35'], group: 'Data' },
   chips: { type: 'list', default: ['+29', '+19', '+13'], group: 'Data' },
   peak: { type: 'number', default: 50, group: 'Data' },
   places: { type: 'number', default: 0, min: 0, max: 6, group: 'Data' },
-  title: { type: 'string', default: '', group: 'Text' },
+  title: { type: 'string', default: '', group: 'Text', translate: true },
   valueText: { type: 'string', default: '{}', group: 'Text' },
-  before: { type: 'string', default: 'Before', group: 'Text' },
-  after: { type: 'string', default: 'After', group: 'Text' },
+  before: { type: 'string', default: 'Before', group: 'Text', translate: true },
+  after: { type: 'string', default: 'After', group: 'Text', translate: true },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },
   exit: { type: 'number', default: 1, min: 0, max: 1, group: 'Timing' },
