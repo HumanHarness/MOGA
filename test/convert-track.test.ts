@@ -97,10 +97,15 @@ test("a track composition becomes <Track>s with the document's switches and lock
     version: 2,
     meta: { width: 320, height: 180, fps: 30, duration: 2 },
     timeline: 'tracks',
-    tracks: [{ id: 'main' }, { id: 'over', off: true }, { id: 'top', locked: true, sync: false }, { id: 'music', muted: true }],
+    tracks: [
+      { id: 'main', name: '主片' },
+      { id: 'over', off: true },
+      { id: 'top', locked: true, sync: false },
+      { id: 'music', muted: true },
+    ],
     elements: [
       // written out of time order and out of track order: the tracks are written bottom first, each in time order
-      rect('b', 1, 2, { track: 'main' }),
+      rect('b', 1, 2, { track: 'main', name: '镜头 "二"' }),
       rect('t', 1, 2, { track: 'top', label: 'teal' }),
       rect('a', 0, 1, { track: 'main', locked: true }),
       rect('o', 0.5, 1.5, { track: 'over' }),
@@ -137,6 +142,8 @@ test("a track composition becomes <Track>s with the document's switches and lock
     assert.deepEqual(attrs(clip('a'), ...sw), { locked: '{true}' });
     assert.deepEqual(attrs(clip('e'), ...sw), { off: '{true}' });
     assert.deepEqual(attrs(clip('t'), ...sw), { label: '"teal"' });
+    // the names people gave them stay beside their ids, any text (tsx-format.md#ids)
+    assert.deepEqual([tracks[0]!.attrs.displayName, clip('b').attrs.displayName], ['"主片"', '{"镜头 \\"二\\""}']);
     assert.deepEqual(await drawnInTsx(out), drawnInJson(dir));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

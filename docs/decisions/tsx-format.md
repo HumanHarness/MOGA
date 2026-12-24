@@ -246,7 +246,7 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
 </Composition>
 ```
 
-- A track takes `id`, the track's switches `off`, `solo`, `muted`, `locked`, `label`, and `sync={false}` for a
+- A track takes `id`, its `displayName` ([ids](#ids)), the track's switches `off`, `solo`, `muted`, `locked`, `label`, and `sync={false}` for a
   track a ripple leaves alone, and `volume`, its fader (0 to 2, 1 when left out, never keyed): every sound on the track
   is multiplied by it after its own volume, keyed or still. It has no place, effect or time of its own (`unknown-prop`): it is a folder, as a layer group is
   ([#1847](https://github.com/HumanHarness/MOGA/issues/1847)). Its number ("track 1") is its place in the file, never
@@ -273,7 +273,7 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
   switches; the converter compiles with every switch on and writes them as the document has them, in any composition.
   A video's sound stays in its clip. What the document breaks is kept and reported, not dropped: clips that overlap on a
   track go on a track of their own just above it, anything on no track on a track of its own under the others. A
-  track's `name` has no place (a track is named by its place) and is reported.
+  track's or an element's `name` becomes its `displayName` ([ids](#ids)).
 
 <a id="presets"></a>
 
@@ -308,6 +308,15 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
 - Every element has an `id` literal, unique among its siblings (`duplicate-id`). Its path is its ancestors' ids and
   its own (`launch/hero`), which is how the timeline, MCP, write-back and sync name it. Lint adds a missing id
   (`missing-id`, fixed: the tag in lower case and a number free among the siblings).
+- **What people call it is apart from its id (Vain, 2026-12-24; [#2716](https://github.com/HumanHarness/MOGA/issues/2716)).**
+  Any element, a `<Track>` and a `<Group>` too, may take `displayName="主片"`: any text, spaces and quotes included
+  (written `{"…"}` when JSX cannot hold it as a string), not unique, never drawn (like `label`). The timeline, the layers
+  panel and the operations' answers show it, else the id. Renaming a track, a layer, a clip or a group in the Studio or
+  through the operations (`set_track`, `edit_elements`, `set_group` and `add_track`'s or `group_elements`' `name`) writes
+  it, and the id stays, so notes, history, sync, `ref()` and the operations still name it by its id. It is
+  `displayName`, not `name`, because a component may take a parameter `name` (a name card), which would leave
+  its instances no way to be named. A layer's node may take one too; the node graph still shows ids.
+  It came in format 3.1.
 - A parameter's id is its key in `params`, or its `id` field when it is renamed for people (`id` is kept apart from
   the display name, [Code layer](gpu-engine.md#components-and-code-the-engines-own-element-format)). Renaming, deleting
   and retyping a parameter follow the rules already decided there.
