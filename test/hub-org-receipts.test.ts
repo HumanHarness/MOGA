@@ -45,7 +45,7 @@ test('a change of seats charges the difference at once and the new price after',
   await o.send('subscription.plan_changed', 'two', change, 1, 1);
   assert.equal(await paid('difference_two', change, 2, 'PAY_d1', money('36.00', changeAmount)), 'paid');
   assert.equal(await paid('difference_two', change, 3, 'PAY_d2', money('36.00')), 'paid');
-  assert.equal(await paid('difference_two', change, 4, 'PAY_d3', money('24.00')), 'look');
+  assert.equal(await paid('difference_two', change, 4, 'PAY_d3', money('30.00')), 'look');
 });
 
 test('a one-time order says what it took itself; off, it still opens the organization', async () => {

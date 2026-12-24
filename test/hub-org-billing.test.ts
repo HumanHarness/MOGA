@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { devicesOf, planOf } from '../hub/plans.ts';
 import { orgAsk } from '../hub/space.ts';
 import { prepaidUsd, prorateUsd } from '../hub/billing.ts';
-import { GB, PRODUCTS, asked, orgs, inviting, env, url, person, deliver, lastSession, inMonths, owner } from './hub-pay.ts';
+import { GB, PRODUCTS, asked, orgs, inviting, env, url, person, deliver, lastSession, inMonths, owner, buyers } from './hub-pay.ts';
 
 test('an organization opens once its subscription is paid, follows its events, and changes its seats', async () => {
   const ana = await person('user_ana');
@@ -571,4 +571,18 @@ test('seats added on the first day of a long month, or of a year, cost no more t
     await o.checkout({ seats: 3 });
     assert.equal(Number(lastSession().changeAmount), whole);
   }
+});
+
+test('a change of seats is confirmed as its buyer, and nobody else is given the means to', async () => {
+  const o = await owner('buyer');
+  assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'applied');
+  const link = async () => new URL((await o.client(`/v1/orgs/${o.id}/checkout`, { body: { seats: 3 } })).body.checkout_url);
+  const tokens = () => asked.filter((a) => a.path.endsWith('/issue-session-token')).length;
+  buyers.set('buyer_sub', 'User_buyer@example.com');
+  const mine = await link();
+  assert.deepEqual([mine.searchParams.get('test'), mine.hash], ['true', '#token=tok_1']);
+  // the organization was handed on: its new owner does not get into what the one before bought
+  buyers.set('buyer_sub', 'before@example.com');
+  const before = tokens();
+  assert.deepEqual([(await link()).hash, tokens()], ['', before]);
 });

@@ -39,6 +39,8 @@ export const asked: { path: string; body: Record<string, any> }[] = [];
  * canceled once, a second time is refused with its status, and the query answers the status it has now. `down`: Waffo
  * cancels nothing and answers no query, with this status if it is one. */
 export const standing = { orders: new Map<string, string>(), down: false as boolean | number };
+/** The email each order was bought with. */
+export const buyers = new Map<string, string>();
 /** What Waffo lists as paid and as charging, newest first, when the Hub compares (hub/billing-check.ts). */
 export const listed: Record<'payments' | 'subscriptionOrders', { id: string; createdAt: string; [field: string]: unknown }[]> = {
   payments: [],
@@ -73,6 +75,7 @@ const waffo = http.createServer(async (req, res) => {
       const all = listed[list[1] as keyof typeof listed].filter((r) => r.createdAt >= from && r.createdAt <= to);
       return send({ [list[1]!]: all.slice(Number(list[3]), Number(list[3]) + Number(list[2])) });
     }
+    if (/buyerEmail/.test(body.query)) return send({ subscriptionOrder: { buyerEmail: buyers.get(body.variables.id) ?? null } });
     const status = standing.orders.get(body.variables.id);
     return send({ subscriptionOrder: status ? { status } : null });
   }

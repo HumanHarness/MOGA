@@ -354,6 +354,22 @@ export type Purchase = {
   changeAmountUsd?: number;
 };
 
+/** The link that confirms a change of plan: Waffo's page asks who the buyer is, by a customer token in the fragment (it
+ * lives 15 minutes; never kept or logged). One is made only when the order was bought with this person's own email, for it
+ * opens everything bought with it; without one the page mails the buyer a code. */
+async function changeLink(cfg: CheckoutConfig, checkoutUrl: string, p: Purchase): Promise<string> {
+  const link = new URL(checkoutUrl);
+  link.searchParams.set('test', 'true');
+  if (!p.email || !p.originOrderId) return link.href;
+  const query = 'query($id: String!) { subscriptionOrder(id: $id) { buyerEmail } }';
+  const o = await waffo<{ subscriptionOrder?: { buyerEmail?: string | null } | null }>(cfg, '/v1/graphql', { query, variables: { id: p.originOrderId } });
+  const buyer = o.ok ? o.data.subscriptionOrder?.buyerEmail : null;
+  if (!buyer || buyer.toLowerCase() !== p.email.toLowerCase()) return link.href;
+  const s = await waffo<{ token?: string }>(cfg, '/v1/actions/auth/issue-session-token', { storeId: cfg.storeId, buyerIdentity: buyer });
+  if (s.ok && s.data.token) link.hash = `token=${s.data.token}`;
+  return link.href;
+}
+
 /** Opens a Waffo Test Mode checkout for a purchase and binds it to who pays and what for; the checkout to send them to. */
 export async function openCheckout(env: Env, cfg: CheckoutConfig, p: Purchase, look: Look): Promise<Response> {
   const externalId = `moga_test_${randomBytes(16).toString('hex')}`;
@@ -432,7 +448,7 @@ export async function openCheckout(env: Env, cfg: CheckoutConfig, p: Purchase, l
       amount: p.changeAmountUsd ?? p.amountUsd ?? (p.interval && p.plan !== 'team' ? PERSONAL_OFFERS[p.plan][p.interval].usd : null),
       checkout_id: externalId,
       session_id: sessionId,
-      checkout_url: checkoutUrl,
+      checkout_url: change ? await changeLink(cfg, checkoutUrl, p) : checkoutUrl,
       expires_at: expiresAt,
     },
     201,
