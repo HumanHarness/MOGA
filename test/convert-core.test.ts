@@ -19,9 +19,15 @@ test('the converter bundles for the browser and writes what the CLI writes', asy
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-convert-core-'));
   try {
     const es = createRequire(import.meta.url)('esbuild') as typeof import('esbuild');
-    // platform browser: a Node built-in anywhere in its imports fails the build
+    // platform browser: a Node built-in anywhere in its imports fails the build. The TSX reader's Wasm is loaded as the
+    // web version loads it, by the file web/vite.config.ts puts in place of Node's
+    const webLoad = path.join(REPO, 'web/src/node/format-load.ts');
     const built = await es.build({
-      entryPoints: [path.join(REPO, 'engine/convert-core.ts')],
+      stdin: {
+        contents: `export { convertComposition } from './engine/convert-core.ts';\nexport { loadFormat } from './web/src/node/format-load.ts';`,
+        resolveDir: REPO,
+      },
+      plugins: [{ name: 'web', setup: (b) => b.onResolve({ filter: /^\.\/format-load\.ts$/ }, () => ({ path: webLoad })) }],
       bundle: true,
       platform: 'browser',
       format: 'esm',
@@ -30,7 +36,11 @@ test('the converter bundles for the browser and writes what the CLI writes', asy
     });
     const bundle = path.join(tmp, 'convert-core.mjs');
     fs.writeFileSync(bundle, built.outputFiles[0]!.text);
-    const { convertComposition } = (await import(pathToFileURL(bundle).href)) as { convertComposition: typeof Convert };
+    const { convertComposition, loadFormat } = (await import(pathToFileURL(bundle).href)) as {
+      convertComposition: typeof Convert;
+      loadFormat: () => Promise<void>;
+    };
+    await loadFormat();
 
     // a film with nested compositions, and one with code elements (written as pages, issue #1358)
     for (const [where, composition] of [

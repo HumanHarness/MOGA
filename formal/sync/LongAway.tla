@@ -24,12 +24,17 @@
 \* (Room.tla TwoDrops). KeepAnswer = TRUE is the code: the room keeps what it answered, the last number it applied or
 \* that it forgot B (Seen.forgot), and answers it again until B gives a number past the fence. FALSE is the code before:
 \* after a forgot answer it kept 0 applied, so the second hello heard that nothing landed and B sent its change again.
+\* A may delete what B edits (Gone; what is made again under its id is another element, so it stays gone for B). An edit
+\* that finds it gone has no place. SaysGone = TRUE is the code: the room's answer, or the project it sends when that answer
+\* was lost, says which of B's edits had none (Applied.nowhere), and a forgotten B looks for it itself; B keeps them aside.
+\* FALSE is the code before: a change on its way as B went was taken as landed, or as already in the room, and gone unsaid.
 
 EXTENDS Naturals, Sequences
 
-CONSTANTS MaxA, MaxB, MaxSeq, ResumeMarks, Forgot, KeepAnswer
+CONSTANTS MaxA, MaxB, MaxSeq, ResumeMarks, Forgot, KeepAnswer, SaysGone
 
 Init0 == [by |-> "A", id |-> 0]
+Gone == [by |-> "gone", id |-> 0]
 
 VARIABLES
   files,    \* the room's value
@@ -41,39 +46,40 @@ VARIABLES
   wire,     \* B's changes on their way to the room, in order (a message may still land after B let its socket go)
   took,     \* ghost: the last of B's numbers the room applied, kept even when the room lets go of B's id
   landed,   \* ghost: B's edits the room applied
+  nowhere,  \* B's edits that reached the room with no place there
   replay,   \* ghost: the room applied a landed edit of B's again over a later value
   aside,    \* B's edits kept aside on B
   local, shadow, dirty, flight, fv, seq, mode, conn,
   aEdits, bEdits, bLast, forgets, losts
 
-vars == <<files, hist, known, done, fence, rforgot, wire, took, landed, replay, aside, local, shadow, dirty, flight, fv, seq, mode,
+vars == <<files, hist, known, done, fence, rforgot, wire, took, landed, nowhere, replay, aside, local, shadow, dirty, flight, fv, seq, mode,
           conn, aEdits, bEdits, bLast, forgets, losts>>
 
 Max(a, b) == IF a > b THEN a ELSE b
 
 Init ==
   /\ files = Init0 /\ hist = {Init0} /\ known = TRUE /\ done = 0 /\ fence = 0 /\ rforgot = FALSE /\ wire = <<>>
-  /\ took = 0 /\ landed = {} /\ replay = FALSE /\ aside = {}
+  /\ took = 0 /\ landed = {} /\ nowhere = {} /\ replay = FALSE /\ aside = {}
   /\ local = Init0 /\ shadow = Init0 /\ dirty = FALSE /\ flight = 0 /\ fv = Init0 /\ seq = 0
   /\ mode = "on" /\ conn = TRUE /\ aEdits = 0 /\ bEdits = 0 /\ bLast = 0 /\ forgets = 0 /\ losts = 0
 
-Room == <<files, hist, known, done, fence, rforgot, took, landed, replay>>
+Room == <<files, hist, known, done, fence, rforgot, took, landed, nowhere, replay>>
 B == <<local, shadow, dirty, flight, fv, seq, mode, conn, bEdits, bLast, aside>>
 
 \* A writes a new value, or one the room had before (an undo)
 AWrite(v) ==
-  /\ aEdits < MaxA
+  /\ aEdits < MaxA /\ files # Gone
   /\ files' = v /\ hist' = hist \cup {v} /\ aEdits' = aEdits + 1
-  /\ UNCHANGED <<known, done, fence, rforgot, wire, took, landed, replay, aside, local, shadow, dirty, flight, fv, seq, mode, conn,
+  /\ UNCHANGED <<known, done, fence, rforgot, wire, took, landed, nowhere, replay, aside, local, shadow, dirty, flight, fv, seq, mode, conn,
                  bEdits, bLast, forgets, losts>>
 
 \* B edits; heard (LiveSync.noteWrite, its stamps) only while its link runs
 BEdit ==
-  /\ bEdits < MaxB
+  /\ bEdits < MaxB /\ local # Gone
   /\ bEdits' = bEdits + 1 /\ bLast' = bEdits + 1
   /\ local' = [by |-> "B", id |-> bEdits + 1]
   /\ dirty' = IF mode = "on" THEN TRUE ELSE dirty
-  /\ UNCHANGED <<files, hist, known, done, fence, rforgot, wire, took, landed, replay, aside, shadow, flight, fv, seq, mode,
+  /\ UNCHANGED <<files, hist, known, done, fence, rforgot, wire, took, landed, nowhere, replay, aside, shadow, flight, fv, seq, mode,
                  conn, aEdits, forgets, losts>>
 
 \* LiveSync.flush: one change at a time, numbered (CopyKeep.next keeps it before it goes)
@@ -90,9 +96,11 @@ RoomTake ==
        /\ wire' = Tail(wire)
        /\ IF known /\ m.seq <= fence
             THEN UNCHANGED Room
-            ELSE /\ files' = m.val /\ hist' = hist \cup {m.val}
-                 /\ replay' = (replay \/ (m.val.id \in landed /\ files # m.val))
-                 /\ landed' = landed \cup {m.val.id}
+            ELSE /\ IF files = Gone
+                      THEN nowhere' = nowhere \cup {m.val.id} /\ UNCHANGED <<files, hist, replay, landed>>
+                      ELSE /\ files' = m.val /\ hist' = hist \cup {m.val}
+                           /\ replay' = (replay \/ (m.val.id \in landed /\ files # m.val))
+                           /\ landed' = landed \cup {m.val.id} /\ UNCHANGED nowhere
                  /\ took' = Max(took, m.seq) /\ done' = m.seq /\ fence' = Max(fence, m.seq) /\ known' = TRUE
                  /\ rforgot' = FALSE
   /\ UNCHANGED <<B, aEdits, forgets, losts>>
@@ -106,14 +114,18 @@ Lose ==
 BAnswer ==
   /\ mode = "on" /\ conn /\ flight # 0 /\ took >= flight
   /\ flight' = 0 /\ shadow' = fv
-  /\ UNCHANGED <<Room, wire, local, dirty, fv, seq, mode, conn, aEdits, bEdits, bLast, aside, forgets, losts>>
+  /\ aside' = IF fv.id \in nowhere /\ SaysGone THEN aside \cup {fv.id} ELSE aside
+  /\ UNCHANGED <<Room, wire, local, dirty, fv, seq, mode, conn, aEdits, bEdits, bLast, forgets, losts>>
 
-\* another copy's change heard live (applyRemote): what changed here stays on top
+\* another copy's change heard live (applyRemote): what changed here stays on top, or has no place (Dropped.apply)
 BHear ==
   /\ mode = "on" /\ conn /\ flight = 0 /\ shadow # files
-  /\ local' = IF dirty /\ local # shadow THEN local ELSE files
+  /\ LET mine == dirty /\ local # shadow IN
+       /\ local' = IF mine /\ files # Gone THEN local ELSE files
+       /\ dirty' = (dirty /\ files # Gone)
+       /\ aside' = IF mine /\ files = Gone THEN aside \cup {local.id} ELSE aside
   /\ shadow' = files
-  /\ UNCHANGED <<Room, wire, dirty, flight, fv, seq, mode, conn, aEdits, bEdits, bLast, aside, forgets, losts>>
+  /\ UNCHANGED <<Room, wire, flight, fv, seq, mode, conn, aEdits, bEdits, bLast, forgets, losts>>
 
 \* offline for LINK_GIVE_UP_MS: the link stops (LiveSync.stop); its change on its way is unsure
 Pause ==
@@ -130,7 +142,7 @@ Quit ==
 Forget ==
   /\ forgets < 1 /\ mode # "on" /\ known /\ wire = <<>>
   /\ known' = FALSE /\ done' = 0 /\ fence' = 0 /\ rforgot' = FALSE /\ forgets' = forgets + 1
-  /\ UNCHANGED <<files, hist, wire, took, landed, replay, B, aEdits, losts>>
+  /\ UNCHANGED <<files, hist, wire, took, landed, nowhere, replay, B, aEdits, losts>>
 
 \* What the room answers B's hello (RoomCore hello, join): it forgot B (it let go of B's id, or said so last and B gives
 \* no number past the fence), or the last of B's numbers it applied
@@ -148,7 +160,7 @@ RoomHello ==
 LostAnswer ==
   /\ mode \in {"paused", "off"} /\ losts < 1 /\ losts' = losts + 1
   /\ RoomHello
-  /\ UNCHANGED <<files, hist, wire, took, landed, replay, B, aEdits, forgets>>
+  /\ UNCHANGED <<files, hist, wire, took, landed, nowhere, replay, B, aEdits, forgets>>
 
 \* back: hello, and the room's whole project (its log no longer reaches B's revision), saying the last of B's numbers
 \* it applied, or that it forgot B; then every number up to B's is fenced
@@ -164,15 +176,18 @@ Back ==
          \* started again: every file measured (a restart always; a paused link with ResumeMarks), and a change on its
          \* way the room never applied measured again
          d == mode = "off" \/ ResumeMarks \/ dirty \/ (flight # 0 /\ ~taken)
-     IN /\ local' = IF d /\ local # base THEN local ELSE files
-        /\ dirty' = (d /\ local # base)
-        /\ aside' = IF blind /\ files # fv THEN aside \cup {fv.id} ELSE aside
+         mine == d /\ local # base
+         lost == \/ blind /\ files # fv /\ (SaysGone \/ files # Gone)
+                 \/ taken /\ ~forgot /\ fv.id \in nowhere /\ SaysGone
+     IN /\ local' = IF mine /\ files # Gone THEN local ELSE files
+        /\ dirty' = (mine /\ files # Gone)
+        /\ aside' = aside \cup (IF lost THEN {fv.id} ELSE {}) \cup (IF mine /\ files = Gone THEN {local.id} ELSE {})
   /\ shadow' = files /\ flight' = 0 /\ mode' = "on" /\ conn' = TRUE
   /\ RoomHello
-  /\ UNCHANGED <<files, hist, wire, took, landed, replay, fv, seq, aEdits, bEdits, bLast, forgets, losts>>
+  /\ UNCHANGED <<files, hist, wire, took, landed, nowhere, replay, fv, seq, aEdits, bEdits, bLast, forgets, losts>>
 
 Next ==
-  \/ \E v \in hist \cup {[by |-> "A", id |-> aEdits + 1]} : AWrite(v)
+  \/ \E v \in hist \cup {[by |-> "A", id |-> aEdits + 1], Gone} : AWrite(v)
   \/ BEdit \/ BFlush \/ RoomTake \/ Lose \/ BAnswer \/ BHear \/ Pause \/ Quit \/ Forget \/ LostAnswer \/ Back
 
 Spec == Init /\ [][Next]_vars

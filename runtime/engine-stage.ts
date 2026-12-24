@@ -31,6 +31,10 @@ import { reachedServer, served } from './footage.ts';
 type Pick = { scene: string; layer: string };
 type Msg = {
   type: string;
+  /** a load's resolution, as a share of the composition's (studio/features/preview-quality.ts) */
+  previewScale?: number;
+  /** how its motion blur is drawn (preview-quality.ts `MotionLevel`): the engine draws it whole, or leaves it out */
+  motion?: string;
   volume?: number;
   t?: number;
   to?: number;
@@ -47,6 +51,8 @@ type Msg = {
   version?: string;
   branch?: string;
   theme?: string;
+  /** the language to draw a composition's words in (`locales/<lang>.json`); none: as written */
+  lang?: string;
   picks?: Pick[];
   x?: number;
   y?: number;
@@ -360,6 +366,7 @@ let shown: {
   version?: string;
   branch?: string;
   theme?: string;
+  lang?: string;
   tune: Tune | null;
 } | null = null;
 /** The source last loaded untuned, with the spans the engine can edit in it, by `id/prop` as tunes have asked for them
@@ -367,6 +374,7 @@ let shown: {
 let untuned: {
   entry: string;
   files: Record<string, string>;
+  lang?: string;
   spans: Map<string, Editable[]>;
 } | null = null;
 
@@ -388,12 +396,15 @@ async function source(
           : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
     ...(s.version !== undefined ? { version: s.version } : {}),
     ...(s.branch !== undefined ? { branch: s.branch } : {}),
+    ...(s.lang && !s.package && s.reference === undefined ? { lang: s.lang } : {}),
     ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}),
   });
   const got = (await (await fetch(`../api/engine-source?${q}`)).json()) as {
     version?: string;
     branch?: string;
     entry?: string;
+    /** the language its words are drawn in, when not the one it is written in */
+    lang?: string;
     files?: Record<string, string>;
     sheets?: string[];
     deviceHtml?: string;
@@ -425,15 +436,15 @@ async function source(
   // the spans the engine keeps are this load's from here on: a tune meanwhile loads again rather than set them
   untuned = null;
   progress?.('compile');
-  await compile(e, got.entry, got.files);
+  await compile(e, got.entry, got.files, got.lang);
   if (!gen()) return false;
-  untuned = s.tune ? null : { entry: got.entry, files: got.files, spans: new Map() };
+  untuned = s.tune ? null : { entry: got.entry, files: got.files, lang: got.lang, spans: new Map() };
   return got;
 }
 
 /** Compiles the files into the engine, or throws its errors. `tune`: the last load's source with values set in place,
  * whose spans the engine keeps as they were. */
-async function compile(e: EngineClient, entry: string, files: Record<string, string>, tune = false): Promise<void> {
+async function compile(e: EngineClient, entry: string, files: Record<string, string>, lang?: string, tune = false): Promise<void> {
   const checked = (
     await e.ask<{
       diagnostics: {
@@ -442,7 +453,7 @@ async function compile(e: EngineClient, entry: string, files: Record<string, str
         column: number;
         message: string;
       }[];
-    }>({ op: 'load', entry, files, ...(tune ? { tune } : {}) })
+    }>({ op: 'load', entry, files, ...(lang ? { lang } : {}), ...(tune ? { tune } : {}) })
   ).answer;
   const errors = checked.diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
@@ -497,6 +508,7 @@ async function load(m: Msg) {
     version: m.version,
     branch: m.branch,
     theme: m.theme,
+    lang: m.lang,
     tune: m.tune ?? null,
   };
   held = m.tune?.$look ? { $look: m.tune.$look } : null;
@@ -505,6 +517,8 @@ async function load(m: Msg) {
   await stop(e, ++transport);
   if (gen !== loadGen) return;
   if (m.package) e.marketPage?.('');
+  await e.ask({ op: 'quality', scale: m.previewScale ?? 1, still: m.motion === 'off' });
+  if (gen !== loadGen) return;
   const loading = shown;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'source' });
   const got = await source(e, () => gen === loadGen, m.package ? (phase) => reply({ type: 'loading', seq: m.seq, phase }) : undefined);
@@ -578,7 +592,7 @@ async function applyTune(e: EngineClient, gen: number, over: Tune | null) {
           !!shown.tsx,
         )
       : sourceText;
-    if (fast) return compile(e, u.entry, { ...u.files, [u.entry]: fast }, !!over);
+    if (fast) return compile(e, u.entry, { ...u.files, [u.entry]: fast }, u.lang, !!over);
   }
   await source(e, () => gen === loadGen);
 }

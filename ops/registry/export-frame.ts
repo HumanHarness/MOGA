@@ -49,7 +49,6 @@ export const EXPORT_FRAME = rpcOperation('export_frame', {
     if (i.out && !EXTS[format].includes(path.extname(i.out).toLowerCase()))
       throw new Error(`a ${format} picture is a ${EXTS[format].join(' or ')} file: name out <name>${EXTS[format][0]}`);
     const tsx = !!tsxTarget(ctx.project.dir, { composition: i.composition });
-    if (tsx && i.lang) throw new Error('a TSX composition is drawn in the language it is written in: leave out lang');
     // a picture is 8-bit SDR: a view for HDR is refused here, before anything is drawn
     const view = await deliveryFor(ctx.project, i.view, 'sdr');
     if (view && !tsx) throw new Error(NO_VIEW);

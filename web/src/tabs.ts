@@ -10,6 +10,7 @@
 // lock, unless it changed the file itself meanwhile (its own next mirror merges them).
 import { applyAll, diff, formatFile, parseFile } from '../../core/sync-patch.ts';
 import { isTsxPath } from '../../core/tsx-tree.ts';
+import { keyOf, newer, settled, type Times } from './edit-times.ts';
 
 /** Files merged by their content: JSON documents, compositions in TSX and text; any other file (media) is replaced
  * whole, the later wins. */
@@ -21,17 +22,21 @@ export const merges = (abs: string, size: number) => MERGED.test(abs) && size <=
 const base = new Map<string, string>();
 const dec = new TextDecoder();
 export function remember(abs: string, data: Uint8Array | null) {
-  if (data && merges(abs, data.length)) base.set(abs, dec.decode(data));
+  const text = data && merges(abs, data.length) ? dec.decode(data) : undefined;
+  if (text !== undefined) base.set(abs, text);
   else base.delete(abs);
+  settled(abs, text);
 }
 export const agreed = (abs: string) => base.get(abs);
 
 /** This tab's text and another tab's, both changed from what they agreed on: this tab's changes on top of the other's.
  * A composition in TSX is merged as its tree (core/sync-patch.ts parseFile), as live sync merges it. Text that is
- * neither (or does not parse) is one value: this tab's, written later, wins. */
-export function merge(file: string, agreedText: string | undefined, mine: string, theirs: string): string {
+ * neither (or does not parse) is one value. A value both changed is the newer edit's (edit-times.ts), whichever tab
+ * stores its own last; without the times, this tab's. */
+export function merge(file: string, agreedText: string | undefined, mine: string, theirs: string, times?: { mine: Times; theirs: Times }): string {
+  const whole = times && times.theirs.at > times.mine.at ? theirs : mine;
   // Both tabs can add independent first translations or read marks.
-  if (agreedText === undefined && file !== 'library/reads.json' && !/^locales\/[^/]+\.json$/.test(file)) return mine;
+  if (agreedText === undefined && file !== 'library/reads.json' && !/^locales\/[^/]+\.json$/.test(file)) return whole;
   if (theirs === agreedText) return mine;
   if (mine === agreedText) return theirs;
   // a history's log of commits (ops/history.ts): each tab appended its own; both kept, the other's first
@@ -40,13 +45,14 @@ export function merge(file: string, agreedText: string | undefined, mine: string
     const more = mine.split('\n').filter((l) => l && !had.has(l));
     return more.length ? `${theirs.replace(/\n?$/, '\n')}${more.join('\n')}\n` : theirs;
   }
-  if (!file.endsWith('.json') && !isTsxPath(file)) return mine;
+  if (!file.endsWith('.json') && !isTsxPath(file)) return whole;
   const [a, m, t] = [agreedText, mine, theirs].map((s) => (s === undefined ? undefined : parseFile(file, s)));
-  if ([a, m, t].some((v) => typeof v === 'string')) return mine;
+  if ([a, m, t].some((v) => typeof v === 'string')) return whole;
   // JSON collection edits need the project path. Keep tab-local TSX id handling unchanged.
-  const key = file.endsWith('.json') ? file : 'f';
+  const key = keyOf(file);
   const files: Record<string, unknown> = { [key]: t };
-  applyAll(files, diff(key, a, m));
+  const own = diff(key, a, m);
+  applyAll(files, times ? newer(own, diff(key, a, t), times) : own);
   return formatFile(file, files[key]);
 }
 
@@ -58,14 +64,17 @@ export function alone<T>(fn: () => Promise<T>): Promise<T> {
 
 const ID = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Math.random());
 const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('moga-opfs') : null;
-/** Tells the other tabs which files this one just wrote to browser storage, or removed there. */
-export function tell(paths: string[]) {
-  if (paths.length) channel?.postMessage({ tab: ID, paths });
+/** What a tab says it wrote to browser storage, or removed there, and when it had changed each file. */
+export type Told = { paths: string[]; times?: Record<string, Times> };
+export function tell(paths: string[], times: Record<string, Times> = {}) {
+  if (paths.length) channel?.postMessage({ tab: ID, paths, times } satisfies Told & { tab: string });
 }
 /** Files another tab's are never taken from: a project's lock is the tab's own (taken over, it would stop this tab's
  * changes until it was broken), and so is a write the other tab has not finished. */
 export const ownOnly = (abs: string) => /\/history\/lock(\/|$)|\.moga-tmp$/.test(abs);
 /** Hears another tab's files. */
-export function hear(f: (paths: string[]) => void) {
-  if (channel) channel.onmessage = (e: MessageEvent<{ tab: string; paths: string[] }>) => e.data?.tab !== ID && Array.isArray(e.data?.paths) && f(e.data.paths);
+export function hear(f: (said: Required<Told>) => void) {
+  if (channel)
+    channel.onmessage = (e: MessageEvent<Told & { tab: string }>) =>
+      e.data?.tab !== ID && Array.isArray(e.data?.paths) && f({ paths: e.data.paths, times: e.data.times ?? {} });
 }

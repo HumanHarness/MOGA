@@ -520,6 +520,8 @@ export default defineConfig({
       },
       // the TSX reader's Wasm, loaded when a project's sync starts (ops/tsx-parse.ts imports it as ./format-load.ts)
       { find: /^\.\/format-load\.ts$/, replacement: node('format-load.ts') },
+      // and the one with the compiler, fetched on its first use (ops/tsx-compile.ts, ops/colour-config.ts)
+      { find: /^\.\/format-full\.ts$/, replacement: node('format-full.ts') },
       { find: /^node:path$/, replacement: 'path-browserify' },
       { find: /^node:events$/, replacement: 'events' },
       { find: /^node:url$/, replacement: 'url' },

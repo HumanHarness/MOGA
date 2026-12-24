@@ -11,9 +11,9 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":3.5}};
 export const params = {
-  number: { type: 'string', default: '02', group: 'Text' },
-  title: { type: 'string', default: 'Render in the cloud', group: 'Text' },
-  kicker: { type: 'string', default: 'CHAPTER', group: 'Text' },
+  number: { type: 'string', default: '02', group: 'Text', translate: true },
+  title: { type: 'string', default: 'Render in the cloud', group: 'Text', translate: true },
+  kicker: { type: 'string', default: 'CHAPTER', group: 'Text', translate: true },
   align: { type: 'string', default: 'left', group: 'Look' },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },

@@ -5,7 +5,6 @@
 import { trackMirror } from './mirror-progress.ts';
 export { TRIES } from './mirror-progress.ts';
 import { mirrorQueue } from './mirror-queue.ts';
-import { workerWrite } from './worker-write.ts';
 import { Buffer } from 'buffer';
 import fs, { touched, vol, written } from './node/fs.ts';
 import { backCold, backed, backWith, forget, type ByteSource, type ColdSource } from './node/handles.ts';
@@ -16,6 +15,7 @@ import { addPrebuilt } from '../../ops/components.ts';
 import { log } from '../../core/log.ts';
 import { exclusiveAfter } from '../../ops/history.ts';
 import { agreed, alone, hear, merge, merges, ownOnly, remember, tell } from './tabs.ts';
+import { edited, heard, mine as mineAt, rebased, theirs as theirsAt, type Times } from './edit-times.ts';
 import { Local } from './local-copy.ts';
 import { removedFolders, SENTINEL, Sentinel, startAlone, writtenIn, type Why } from './storage-loss.ts';
 import { emptiedUnder, type EmptiedDeps } from './storage-emptied.ts';
@@ -23,7 +23,9 @@ import { closeProject, idOf } from '../../ops/projects.ts';
 import { writeWithFrameEviction } from './opfs-baked.ts';
 import { keepFrames } from './site-frames.ts';
 import { heldFrames } from './held-frames.ts';
-import { dirFor, opfs, OPFS_DIR, removeOpfs, walk } from './opfs-dir.ts';
+import { dirFor, opfs, OPFS_DIR, removeOpfs, storedAt, walk } from './opfs-dir.ts';
+import { writeOpfs } from './opfs-write.ts';
+import { sessionKey } from './session-file.ts';
 
 /** What the tab keeps: the project and the MOGA home (MOGA_HOME: projects, provider settings, the library index). */
 export const ROOT = '/moga';
@@ -34,7 +36,13 @@ const TMP = '.moga-tmp';
 /** What of the tab's projects is only in the tab (local-copy.ts): told of each write storage takes or refuses. */
 export const local = new Local();
 // a write in the tab's folder waits for the mirror until it is stored
-written.add((p) => p.startsWith(ROOT + '/') && local.writing(true));
+written.add((p) => {
+  if (!p.startsWith(ROOT + '/')) return;
+  local.writing(true);
+  if (local.memory || ownOnly(p) || p.endsWith('.jsonl') || !merges(p, 0)) return;
+  const st = fs.statSync(p, { throwIfNoEntry: false });
+  if (st?.isFile() && merges(p, st.size)) edited(p, fileOf(p), fs.readFileSync(p, 'utf8') as string, agreed(p));
+});
 const waiting = () => [...touched].some((p) => p.startsWith(ROOT + '/'));
 /** The generation of the mirror's own file this tab knows (storage-loss.ts): read or written at the start, or by the
  * first mirror with room. */
@@ -72,30 +80,6 @@ export function loadLibrary(): Promise<void> {
   ));
 }
 
-// How this browser writes to OPFS. createWritable where it exists (Chromium, Firefox, Safari 26+); Safari before 26
-// (iOS 18 and earlier) has getFileHandle but no createWritable, so the write goes to a worker with a sync access handle
-// (opfs-writer.ts). If neither works the project stays in memory for this visit: the tab still starts.
-const canCreateWritable = typeof FileSystemFileHandle !== 'undefined' && 'createWritable' in FileSystemFileHandle.prototype;
-const writeInWorker = workerWrite(() => new Worker(new URL('./opfs-writer.ts', import.meta.url), { type: 'module' }));
-// Every file is replaced whole or not at all, so a tab ended mid-write (jetsam on an iPad, a crash, a reload) leaves the
-// old file, never a cut one. createWritable writes to a swap file the browser puts in place on close (the standard);
-// the worker writes beside the file and moves it in (opfs-writer.ts).
-async function writeOpfs(root: FileSystemDirectoryHandle, rel: string, data: Uint8Array) {
-  if (canCreateWritable) {
-    const { dir, name } = await dirFor(root, rel, true);
-    const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
-    try {
-      await w.write(data as unknown as ArrayBuffer);
-    } catch (err) {
-      // the swap file is dropped and the file stays as it was
-      await w.abort().catch(() => {});
-      throw err;
-    }
-    await w.close();
-    return;
-  }
-  await writeInWorker(`${OPFS_DIR}/${rel}`, data);
-}
 /** Writes a small file and resolves once it is in browser storage to stay, not at the next mirror: what live sync keeps
  * of who this copy is before a change goes out (ops/live-sync.ts host.keep, the phone app's engine). Rejects when the
  * browser cannot write to OPFS, so live sync stops keeping it instead of trusting a record that was never written. */
@@ -343,6 +327,12 @@ function projectFolder(rel: string): string | null {
   return m ? m[1]! : null;
 }
 
+/** A file as its project names it; one of no project, by its whole path. */
+const fileOf = (abs: string) => {
+  const folder = projectFolder(abs.slice(ROOT.length + 1));
+  return folder ? abs.slice(`${ROOT}/${folder}/`.length) : abs;
+};
+
 export const isProjectFolder = (abs: string) => abs.startsWith(ROOT + '/') && projectFolder(`${abs.slice(ROOT.length + 1)}/-`) === abs.slice(ROOT.length + 1);
 
 /** Project folders whose files are still only in OPFS, each with its load once one has started. Opening the app reads
@@ -440,16 +430,6 @@ export function resumeMirror() {
 
 export const hubSession = (abs: string) => abs === HOME + '/hub.json' || abs === HOME + '/.moga/hub.json';
 
-function sessionKey(text: string | undefined | null) {
-  if (!text) return null;
-  try {
-    const { hub, token, user } = JSON.parse(text);
-    return JSON.stringify([hub, token, user?.id]);
-  } catch {
-    return null;
-  }
-}
-
 /** hub.json is one sign-in, never a collection of independently mergeable fields.
  * A delayed refresh or sign-out belongs only to the session it started with. */
 async function mirrorSession(root: FileSystemDirectoryHandle, abs: string) {
@@ -521,6 +501,7 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
   const told: string[] = [];
   const completed = new Set<string>();
   const mergedHere = new Map<string, Take>();
+  const times: Record<string, Times> = {};
   for (const p of paths) parked.delete(p);
   for (const p of paths) {
     // A recursive deletion may have arrived during an earlier close. Leave
@@ -563,11 +544,14 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
       try {
         let data = fs.readFileSync(f) as Uint8Array;
         const was = agreed(f);
+        const at = mineAt(f);
+        let same = false;
         let combined: Take | undefined;
         // another tab wrote this file since this one last read it: this tab's changes go on top of that tab's
         if (merges(f, data.length) && !ownOnly(f)) {
           const rel = f.slice(ROOT.length + 1);
           const theirs = await readOpfs(root, rel);
+          const other = theirsAt(f) ?? { at: theirs === null || theirs === was ? 0 : await storedAt(root, rel) };
           // A delayed delivery can land under the project lock while OPFS is being read.
           // Never compare the old bytes against its new baseline. A new local edit
           // retains its own place in the next mirror.
@@ -576,10 +560,9 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
             continue;
           }
           if (theirs !== null && theirs !== was) {
-            const folder = projectFolder(rel);
-            const file = folder ? rel.slice(folder.length + 1) : f;
             const mine = new TextDecoder().decode(data);
-            const merged = merge(file, was, mine, theirs);
+            const merged = merge(fileOf(f), was, mine, theirs, { mine: at ?? { at: Date.now() }, theirs: other });
+            same = merged === theirs;
             if (merged !== mine) {
               combined = { expect: mine, data: merged };
               data = new TextEncoder().encode(merged);
@@ -587,13 +570,15 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
           }
         }
         const rel = f.slice(ROOT.length + 1);
-        const stored = await writeWithFrameEviction(
-          root,
-          rel,
-          data.length,
-          () => writeOpfs(root, rel, data),
-          frameUse((abs) => abs !== f && paths.includes(abs)),
-        );
+        const stored =
+          same ||
+          (await writeWithFrameEviction(
+            root,
+            rel,
+            data.length,
+            () => writeOpfs(root, rel, data),
+            frameUse((abs) => abs !== f && paths.includes(abs)),
+          ));
         if (!stored) {
           failures.delete(f);
           parked.delete(f);
@@ -619,13 +604,14 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
         local.stored(f);
         completed.add(f);
         told.push(f);
+        if (at) times[f] = at;
       } catch (err) {
         failed(f, err);
       }
     }
     if (files.every((f) => completed.has(f))) completed.add(p);
   }
-  tell(told);
+  tell(told, times);
   local.mirrored(told);
   if (mergedHere.size) void intoMemory(mergedHere);
   return { wrote: told.length > 0, completed };
@@ -680,8 +666,9 @@ async function readOpfs(root: FileSystemDirectoryHandle, rel: string, strict = f
 }
 
 /** What to put in memory at a path (null: remove it), and only if the file is still this text there (null: not there;
- * undefined: if this tab has not written it since its last mirror). */
-type Take = { expect: string | null | undefined; data: string | Uint8Array | null };
+ * undefined: if this tab has not written it since its last mirror). on: the text storage has, where the data is this
+ * tab's changes on top of it, still to be stored. */
+type Take = { expect: string | null | undefined; data: string | Uint8Array | null; on?: string };
 
 /** Writes into memory what another tab put in storage (or a merge with it), under the file's project's lock so no
  * operation sees half of it, and only where the file is still as this tab had it: a write made meanwhile stays, and the
@@ -696,11 +683,17 @@ async function intoMemory(want: Map<string, Take>) {
   for (const [project, files] of byProject) {
     const run = () => {
       for (const abs of files) {
-        const { expect, data } = want.get(abs)!;
-        if (pendingChange(abs)) continue;
+        const { expect, data, on } = want.get(abs)!;
+        if (on === undefined && pendingChange(abs)) continue;
         if (expect !== undefined && (fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null) !== expect) continue;
         if (data === null) fs.rmSync(abs, { recursive: true, force: true });
-        else put(abs, data);
+        else if (on !== undefined) {
+          const at = mineAt(abs);
+          put(abs, data);
+          remember(abs, new TextEncoder().encode(on));
+          rebased(abs, fileOf(abs), on, data as string, at);
+          continue; // this tab's own part goes at its next mirror
+        } else put(abs, data);
         // already in storage: nothing for this tab's own mirror to write back
         touched.delete(abs);
         remember(abs, data === null ? null : typeof data === 'string' ? new TextEncoder().encode(data) : data);
@@ -714,9 +707,10 @@ async function intoMemory(want: Map<string, Take>) {
 }
 
 // another tab wrote files to storage: taken into memory where this tab has not changed them since it last read them
-hear((paths) => {
+hear(({ paths, times }) => {
   // a tab in memory has no storage to read another tab's writes from
   if (local.memory) return;
+  for (const [abs, t] of Object.entries(times)) heard(abs, t);
   // another tab wrote a new generation of the mirror's own file (storage-loss.ts): this tab looks at storage now, and
   // the page asks before the tab closes until it has
   if (paths.includes(`${ROOT}/${SENTINEL}`)) {
@@ -770,9 +764,14 @@ hear((paths) => {
         continue;
       }
       const mine = fs.existsSync(abs) ? (fs.readFileSync(abs, 'utf8') as string) : null;
-      // changed here since this tab last agreed with storage: left, and merged by this tab's next mirror
-      if (mine !== (was ?? null)) continue;
-      want.set(abs, { expect: mine, data: theirs && new TextDecoder().decode(theirs) });
+      const text = theirs && new TextDecoder().decode(theirs);
+      if (mine === (was ?? null)) want.set(abs, { expect: mine, data: text });
+      // changed here too: this tab's changes go on top of the other's now, while what it said of their times is of this
+      // file. A log, and a file only one of them has, wait for the next mirror
+      else if (mine !== null && text !== null && text !== was && merges(abs, 0) && !abs.endsWith('.jsonl') && !hubSession(abs)) {
+        const at = { mine: mineAt(abs) ?? { at: Date.now() }, theirs: theirsAt(abs) ?? { at: 0 } };
+        want.set(abs, { expect: mine, data: merge(fileOf(abs), was, mine, text, at), on: text });
+      }
     }
     return want;
   }).then((want) => (want.size ? intoMemory(want) : undefined));

@@ -1,0 +1,3 @@
+# A test keeps its frames on a nearly full disk too (engine/src/disk_room.rs), as scripts/tests.ts has it for the others.
+[env]
+MOGA_DISK_FREE_MB = "1"

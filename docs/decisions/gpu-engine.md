@@ -172,6 +172,11 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
   `moga-gpu` names the frame, and `--serve` answers and ends for any frame the device refused, so the next still starts
   an engine on a new device
   (`ops/engine-session.ts`). wgpu does not report a command buffer Metal ended with an error.
+- **A process opens one device at a time** (`OPENING` in `engine/src/gpu.rs`, #2580). The first look for GPUs on an
+  instance makes Vulkan's loader free the drivers that found none, and opening a device makes it walk the drivers of
+  every instance in the process. Loaders before 1.4.345 (Ubuntu 26.04 has 1.4.341) guard the two with different locks,
+  so the walk could read a freed driver and the process ended with SIGSEGV, about 1 in 50 runs of the engine's tests.
+  A device opened without `gpu::device`, as nsh-gpu does the Studio's, is outside this.
 - `moga-gpu --observe --json` says how many submissions each frame took (`work.submissions`).
 
 ## Pictures and video
@@ -379,6 +384,9 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
     clock shim, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
     A page that reads files outside its own folder is not followed there.
+  - **An edit reaches a page that is open** (#2550). A browser kept open shows the files it was opened from, so when a
+    page's files are others than it was opened with, it is closed and the next frame opens it again. The files are looked at again once a
+    frame is drawn: one drawn while they changed is not kept, as nobody can say which files it shows.
   - **A preview takes an export's frame** of the same size (the same frame, waited for), never the other way round:
     a page may draw less in a preview (`moga.mode`).
   - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a preview's late frames (only
@@ -450,6 +458,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Every picture carries its frame.** The viewport is 4 CSS px taller than the element, and 16 cells there hold
     frame + 1. A paint is used only when its marker is the frame asked for. An export fails on a page that passes it
     or never reaches it (30 s), and a preview keeps the frame before.
+    A page that reaches past its element gets no scrollbars: they would be in the picture, and the bottom one lies
+    over the cells (#2416). A box inside the page that scrolls keeps its own.
   - **The fixture** (`engine/fixture/outside`, 1280×720) has a rAF particle loop, an inline tween timeline, a CSS
     animation, timers and text from `performance.now` and `Date`. Two exports of 0–2 s at 30 fps are byte-identical,
     60 of 60, and frames reached by skipping ahead (`--step 7`) are those of a full run. The check is

@@ -263,12 +263,21 @@ localStorage (`moga.kept`, which Chromium's eviction of a site's storage leaves)
 first visit, never on a folder without `moga.json`. Checked in `formal/opfs/StorageLoss.tla` (`StorageLoss.cfg`; the
 code before in `StorageSilent`, `StorageNoStart`, `StorageEvict`, `StorageQuiet`), by `test/web-local-copy.test.ts`
 against a fake OPFS with a quota, and in Chromium with a real quota by `test/web-storage-full.test.ts`. Not covered:
-Safari (by hand), which of two tabs' edits of one value wins when one tab's write was refused and lands later, a tab
+Safari (by hand), a tab
 started afresh on storage emptied under another open tab (its empty start project and project list lose to the other
 tab's files, which it writes over them), a tab with no generation on storage emptied and then started afresh by
 another tab (it cannot tell that start from a first generation written once storage had room, takes it, and never
 writes back the projects only it holds: `StorageTabsFullFresh`), and a dropped media file of a live-synced project whose bytes the cloud does
 not have (changed here and not uploaded yet): its removal reaches the room as any removal does.
+
+**Two tabs that change one value** (_decided 2026-12-24 by Vain_, #2046). The newer edit stays, whichever tab stores its
+own last: a write storage refused lands long after it was made, and used to win over what another tab had changed since.
+Each tab keeps when it made the changes storage does not have yet, value by value once they are more than a second apart,
+and says so with the files it stored (`web/src/edit-times.ts`); one that heard no time takes the stored file's. Replies,
+tags and first translations are put together as before. The older edit is not shown but is not lost: its tab's commit is
+in the version history, where it can be restored. A media file replaced under one name in two tabs is still the one
+stored last. Checked in `formal/opfs/TabEdits.tla` (the code before in `TabEditsLast`, one time per file in
+`TabEditsFile`), by `test/web-edit-times.test.ts`, and in two Chromium tabs by `test/web-tabs.test.ts`.
 
 The engine worker reads what it draws straight from OPFS through its own synchronous handles, opened read-only
 (`createSyncAccessHandle({ mode: 'read-only' })`, so several workers and the kernel's mirror can hold one file), a range

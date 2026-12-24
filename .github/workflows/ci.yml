@@ -12,6 +12,7 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read }
     outputs:
       ci: ${{ steps.paths.outputs.ci }}
       engine: ${{ steps.paths.outputs.engine }}
@@ -27,12 +28,16 @@ jobs:
         with: { node-version: 26, package-manager-cache: false }
       # For a PR, HEAD is the tested merge commit, so its first parent is the base it is tested on. The event's
       # base.sha is the base when the PR was pushed: GitHub makes the merge again when another PR lands while the
-      # run waits, and that older base is then outside the shallow clone. A push may span several commits; if its
-      # old tip is outside the clone (or was force-pushed away), changes.ts selects every check.
+      # run waits, and that older base is then outside the shallow clone. A push is compared with the last green commit
+      # of its branch (scripts/ci-base.ts). Without a base, changes.ts selects every check.
       - id: paths
         env:
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
-        run: node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$BASE" ] || BASE=$(node scripts/ci-base.ts)
+          echo "Compared with ${BASE:-nothing}"
+          node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
   # Only the installations need this cache. Rust builds and CEF can start as soon
   # as the changed paths are known, including on a cold format Wasm cache.
   format-wasm:
@@ -69,7 +74,8 @@ jobs:
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       # ffprobe reads a linked video (the key monkey links a real one), and the encode tests need ffmpeg
-      - run: sh scripts/ci-apt.sh --no-install-recommends ffmpeg
+      - uses: ./.github/actions/apt
+        with: { packages: ffmpeg }
       # the noise monkey and the packs' baked components draw in Chromium: the headless shell, cached as below
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -147,7 +153,8 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.130
       - if: matrix.target == 'native'
-        run: sh scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev pkg-config
+        uses: ./.github/actions/apt
+        with: { packages: libfontconfig1-dev pkg-config }
       - if: matrix.target == 'native'
         run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
@@ -182,7 +189,8 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.130
       - if: matrix.target == 'native'
-        run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config
+        uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
       # The tests read the stage's faces from the packages.
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -190,7 +198,7 @@ jobs:
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       - if: matrix.target == 'native'
-        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --test lone_opacity --test blur_scale --test frame_limits --test displace --manifest-path engine/Cargo.toml
+        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --test lone_opacity --test blur_scale --test frame_limits --test displace --test noise --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
         run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
         env:
@@ -214,7 +222,8 @@ jobs:
         with:
           name: engine-wasm
           path: engine/pkg
-      - run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers ffmpeg
+      - uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
@@ -394,7 +403,8 @@ jobs:
           key: tla-${{ hashFiles('formal/tlc.mjs') }}
       # bake-cache renders a monkey project's frames: Chromium's headless shell and ffmpeg, as the check job
       - if: ${{ matrix.group.name == 'bake-cache' }}
-        run: sh scripts/ci-apt.sh --no-install-recommends ffmpeg
+        uses: ./.github/actions/apt
+        with: { packages: ffmpeg }
       - if: ${{ matrix.group.name == 'bake-cache' }}
         id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -419,7 +429,8 @@ jobs:
       CEF_PATH: ${{ github.workspace }}/.cache/cef
     steps:
       - uses: actions/checkout@v7
-      - run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev ffmpeg
+      - uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
       - uses: actions/cache@v6
         with:
           path: .cache/cef
@@ -460,8 +471,10 @@ jobs:
           workspaces: studio/ext/moga-native
           key: ${{ matrix.part }}
           save-if: ${{ github.event_name == 'push' }}
-      # its font and sound crates need fontconfig and ALSA (Wayland is opened at run time); some stage tests draw, on lavapipe
-      - run: sh scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers
+      # its font and sound crates need fontconfig and ALSA (Wayland is opened at run time); some stage tests draw, on
+      # lavapipe; setup-nsh.ts needs clang and llvm, and would ask Ubuntu's archive for them itself
+      - uses: ./.github/actions/apt
+        with: { packages: libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers clang llvm }
       # moga-native's lockfile names every crate it builds (engine/ adds them too): checked before nsh check, which
       # builds without --locked and writes the missing ones in
       - if: matrix.part == 'check'
@@ -502,6 +515,9 @@ jobs:
         with:
           path: ~/.cache/moga-nsh
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      # what setup-nsh.ts needs, and would ask Ubuntu's archive for itself
+      - uses: ./.github/actions/apt
+        with: { packages: clang llvm }
       - run: node scripts/setup-nsh.ts
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
