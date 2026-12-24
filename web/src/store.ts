@@ -8,7 +8,7 @@ import { mirrorQueue } from './mirror-queue.ts';
 import { Buffer } from 'buffer';
 import fs, { touched, vol, written } from './node/fs.ts';
 import { backCold, backed, backWith, forget, type ByteSource, type ColdSource } from './node/handles.ts';
-import { budgetSoon } from './budget.ts';
+import { budgetSoon, type LetGoFrames } from './budget.ts';
 import { REPO } from '../../ops/project.ts';
 import { language } from './words.ts';
 import { addPrebuilt } from '../../ops/components.ts';
@@ -21,6 +21,8 @@ import { removedFolders, SENTINEL, Sentinel, startAlone, writtenIn, type Why } f
 import { emptiedUnder, type EmptiedDeps } from './storage-emptied.ts';
 import { closeProject, idOf } from '../../ops/projects.ts';
 import { writeWithFrameEviction } from './opfs-baked.ts';
+import { keepFrames } from './site-frames.ts';
+import { heldFrames } from './held-frames.ts';
 import { dirFor, opfs, OPFS_DIR, removeOpfs, storedAt, walk } from './opfs-dir.ts';
 import { writeOpfs } from './opfs-write.ts';
 import { sessionKey } from './session-file.ts';
@@ -482,6 +484,14 @@ async function prepare() {
     }
   };
 }
+const frameUse = (writing: (abs: string) => boolean = () => false) =>
+  heldFrames(
+    ROOT,
+    (abs) => !unloaded.has(abs) && fs.existsSync(abs),
+    (abs) => pendingChange(abs) || writing(abs) || parked.has(abs) || failures.has(abs),
+  );
+const letGoFrames: LetGoFrames = (most, over, recentMs) => alone(async () => keepFrames(await opfs(), most, over, frameUse(), recentMs));
+
 async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
   // what is gone first, a folder before what was in it (it goes whole), then what is written: in the order they were
   // touched, a project's moga.json could go before its folder, and a tab ended between the two left a folder with
@@ -564,18 +574,10 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
           same ||
           (await writeWithFrameEviction(
             root,
-            projectFolder(rel),
             rel,
+            data.length,
             () => writeOpfs(root, rel, data),
-            (path) => {
-              const abs = ROOT + '/' + path;
-              return pendingChange(abs) || (abs !== f && (paths.includes(abs) || parked.has(abs) || failures.has(abs)));
-            },
-            (path) => {
-              const abs = ROOT + '/' + path;
-              forget(abs);
-              if (vol.existsSync(abs)) vol.unlinkSync(abs);
-            },
+            frameUse((abs) => abs !== f && paths.includes(abs)),
           ));
         if (!stored) {
           failures.delete(f);
@@ -588,8 +590,8 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
         if (!touched.has(f) && BAKED.test(f)) await coldNow(root, f, data.length);
         else if (!touched.has(f) && data.length >= IN_STORAGE && MEDIA.test(f) && canBack()) {
           await storedNow(root, f, data.length);
-          // storage grew: past its budget, the media read least lately go back to the cloud (budget.ts)
-          budgetSoon();
+          // storage grew: past its budget, frames go first, then the media read least lately to the cloud (budget.ts)
+          budgetSoon(letGoFrames);
         }
         // a merged file is agreed as this tab had it, until the merge is in memory too (below): a write made here
         // meanwhile then still merges onto storage's
@@ -633,6 +635,7 @@ async function coldNow(root: FileSystemDirectoryHandle, abs: string, size: numbe
   } catch {
     // stays in memory
   }
+  budgetSoon(letGoFrames);
 }
 
 /** A media file the mirror just wrote: read from storage from now on, its bytes let go from memory. */
