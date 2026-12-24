@@ -12,10 +12,10 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":3}};
 export const params = {
-  title: { type: 'string', default: '// INDUSTRIAL-UI', group: 'Text' },
+  title: { type: 'string', default: '// INDUSTRIAL-UI', group: 'Text', translate: true },
   code: { type: 'string', default: 'PV-001', group: 'Text' },
   chapter: { type: 'string', default: '00', group: 'Text' },
-  section: { type: 'string', default: '', group: 'Text' },
+  section: { type: 'string', default: '', group: 'Text', translate: true },
   date: { type: 'string', default: '2026.12.04', group: 'Text' },
   bpm: { type: 'number', default: 115, min: 1, group: 'Clock' },
   meter: { type: 'number', default: 4, min: 1, max: 4, group: 'Clock' },

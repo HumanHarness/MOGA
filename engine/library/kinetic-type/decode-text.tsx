@@ -12,7 +12,7 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":3.6}};
 export const params = {
-  text: { type: 'string', default: 'ACCESS GRANTED', group: 'Text' },
+  text: { type: 'string', default: 'ACCESS GRANTED', group: 'Text', translate: true },
   glyphs: { type: 'string', default: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', group: 'Look' },
   order: { type: 'string', default: 'left', group: 'Look' },
   font: { type: 'string', default: 'mono', group: 'Look' },

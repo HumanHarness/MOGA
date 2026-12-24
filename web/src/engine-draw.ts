@@ -15,7 +15,7 @@ import { colourTable } from '../../ops/media-ids.ts';
 import { ENCODE_DEFAULTS } from '../../ops/encode.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import type { Target } from '../../ops/project.ts';
-import { tsxTarget } from '../../ops/tsx-target.ts';
+import { drawnLang, tsxTarget } from '../../ops/tsx-target.ts';
 import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-fonts.ts';
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
@@ -174,14 +174,14 @@ async function addFonts(e: EngineServer, project: string, chars: Set<number>) {
 }
 
 /** The engine with the TSX composition at `rel` of `project` loaded; its meta. */
-async function loaded(project: string, rel: string): Promise<{ e: EngineServer; meta: Meta }> {
+async function loaded(project: string, rel: string, lang?: string): Promise<{ e: EngineServer; meta: Meta }> {
   const e = await open();
   dir = project;
   unplayable = [];
   pageErrors = [];
   missing.clear();
   work = `${project}|${rel}|${Date.now()}`;
-  const src = sourceFiles(path.join(project, rel));
+  const src = sourceFiles(path.join(project, rel), undefined, lang);
   const chars = sourceChars(src.files);
   await addFonts(e, project, chars);
   // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
@@ -190,7 +190,7 @@ async function loaded(project: string, rel: string): Promise<{ e: EngineServer; 
   for (const req of colourChanges(e, colourTable(project))) await e.ask(req);
   const working = workingChange(e, projectWorking(project));
   if (working) await e.ask(working);
-  const checked = (await e.ask({ op: 'load', entry: src.entry, files: src.files })).answer as {
+  const checked = (await e.ask({ op: 'load', entry: src.entry, files: src.files, ...(lang ? { lang } : {}) })).answer as {
     diagnostics: { severity: string; line: number; column: number; message: string }[];
   };
   const errors = checked.diagnostics.filter((d) => d.severity === 'error');
@@ -228,10 +228,10 @@ export function engineStills(
   project: string,
   rel: string,
   frames: number[],
-  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean },
+  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean; lang?: string },
 ): Promise<Still[]> {
   return oneAtATime(async () => {
-    const { e, meta } = await loaded(project, rel);
+    const { e, meta } = await loaded(project, rel, o.lang);
     fs.mkdirSync(o.outDir, { recursive: true });
     const out: Still[] = [];
     for (const frame of frames) {
@@ -304,7 +304,13 @@ export function engineSound(project: string, rel: string, range: { fromFrame: nu
 }
 
 /** A video of a TSX composition's range, drawn by the engine and encoded by this browser (an MP4 in H.264 or H.265). */
-export function engineVideo(project: string, rel: string, o: VideoItem['options'], signal?: AbortSignal, onFrame?: Progress): Promise<VideoResult> {
+export function engineVideo(
+  project: string,
+  rel: string,
+  o: VideoItem['options'] & { lang?: string },
+  signal?: AbortSignal,
+  onFrame?: Progress,
+): Promise<VideoResult> {
   return oneAtATime(async () => {
     const t0 = performance.now();
     const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
@@ -315,7 +321,7 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
     if (e0.colour && e0.colour !== 'sdr') throw new Error(say('web.export_no_colour'));
     if (path.extname(o.out).toLowerCase() !== '.mp4') throw new Error('the engine writes MP4: name out <name>.mp4');
     if (o.alpha || o.crop) throw new Error('transparency and crops are not drawn by the engine yet');
-    const { e, meta } = await loaded(project, rel);
+    const { e, meta } = await loaded(project, rel, o.lang);
     const range = o.range;
     const size = sized(meta.width, meta.height, o.scale ?? 1);
     if (codec === 'h265' && !(await (await mediabunny()).canEncodeVideo('hevc', size))) throw new Error(say('web.export_no_h265'));
@@ -374,7 +380,8 @@ export class EngineRenderer extends Renderer {
   ): Promise<Still[]> {
     if (o.view) return Promise.reject(new Error(WEB_NO_VIEW));
     const rel = tsxTarget(this.project.dir, target);
-    return rel ? engineStills(this.project.dir, rel, frames, o) : super.stills(target, frames, o);
+    if (!rel) return super.stills(target, frames, o);
+    return Promise.resolve().then(() => engineStills(this.project.dir, rel, frames, { ...o, lang: drawnLang(this.project, target.lang) }));
   }
   override videosE(items: VideoItem[], onFrame?: Progress): (signal?: AbortSignal) => Promise<VideoResult[]> {
     const dir = this.project.dir;
@@ -387,7 +394,9 @@ export class EngineRenderer extends Renderer {
       for (const it of items) {
         const rel = tsxTarget(dir, it.target);
         const step: Progress = (d) => onFrame?.(before + d, total);
-        const [r] = rel ? [await engineVideo(dir, rel, it.options, signal, step)] : await super.videosE([it], step)(signal);
+        const [r] = rel
+          ? [await engineVideo(dir, rel, { ...it.options, lang: drawnLang(this.project, it.target.lang) }, signal, step)]
+          : await super.videosE([it], step)(signal);
         out.push(r!);
         before += it.options.range.toFrame - it.options.range.fromFrame;
       }

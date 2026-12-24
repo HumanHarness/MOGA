@@ -559,12 +559,12 @@ pub struct Painter {
 }
 
 impl format::Lay for Painter {
-    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4] {
-        Painter::laid(self, item, run, None)
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>, lang: Option<&str>) -> [f64; 4] {
+        Painter::laid(self, item, run, lang)
     }
 
-    fn outline(&mut self, item: &Item) -> BezPath {
-        self.text_outline(item, None)
+    fn outline(&mut self, item: &Item, lang: Option<&str>) -> BezPath {
+        self.text_outline(item, lang)
     }
 
     fn measured(&self) -> u64 {
