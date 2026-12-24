@@ -70,7 +70,10 @@ function random(seed: number) {
   return { of: <T>(xs: T[]): T => xs[Math.floor(next() * xs.length)]!, chance: (p: number) => next() < p, up: (n: number) => Math.floor(next() * n) };
 }
 
-/** A film of groups in groups. */
+/** Keys a film's elements and groups share by name. */
+const SHARED = 'const fade = [{ at: 0, value: 0.2 }, { at: 2, value: 0.9 }];\nconst grow = [{ at: 0.5, value: 0.7 }, { at: 3, value: 1.2 }];\n';
+
+/** A film of groups in groups, some with values they share. */
 function randomFilm(seed: number): string {
   const r = random(seed);
   let n = 0;
@@ -82,7 +85,8 @@ function randomFilm(seed: number): string {
   };
   const colour = () => `"#${(0x101010 + r.up(0xefefef)).toString(16).padStart(6, '0')}"`;
   const at = () => `x={${r.up(120) - 60}} y={${r.up(80) - 40}}`;
-  const turn = () => (r.chance(0.25) ? ` rotate={${r.up(90)}}` : '') + (r.chance(0.25) ? ` scale={[{ at: 0, value: 0.6 }, { at: 3, value: 1.1 }]}` : '');
+  const turn = () =>
+    (r.chance(0.25) ? ` rotate={${r.up(90)}}` : '') + (r.chance(0.25) ? ` scale={${r.of(['[{ at: 0, value: 0.6 }, { at: 3, value: 1.1 }]', 'grow'])}}` : '');
   const time = () => (r.chance(0.25) ? ` start={${r.up(2)}} duration={${1 + r.up(2)}}` : '');
   const shape = (ids: Set<string>, copies = false): string => {
     const kind = r.of(['shape', 'shape', 'shape', 'label', 'units', 'repeat']);
@@ -102,7 +106,7 @@ function randomFilm(seed: number): string {
       return `<Repeat id="${named(ids, 'copies')}" count={3} columns={${r.of([1, 3])}} gap={${20 + r.up(12)}} ${at()}>${held}</Repeat>`;
     }
     const id = named(ids, r.of(['plate', 'photo']));
-    const fade = r.chance(0.3) ? ` opacity={${r.of([0.3, 0.6])}}` : '';
+    const fade = r.chance(0.3) ? ` opacity={${r.of([0.3, 0.6, 'fade'])}}` : '';
     return r.chance(0.5)
       ? `<Rect id="${id}" w={${20 + r.up(60)}} h={${20 + r.up(50)}} ${at()} fill=${colour()}${fade}${turn()}${time()} />`
       : `<Ellipse id="${id}" w={(t) => ${20 + r.up(50)} + t * 9} h={${20 + r.up(50)}} ${at()} fill=${colour()}${fade}${turn()}${time()} />`;
@@ -113,9 +117,9 @@ function randomFilm(seed: number): string {
     const held = 1 + (r.chance(0.3) ? 0 : r.up(3));
     const says = [
       r.chance(0.5) && at(),
-      r.chance(0.3) && `opacity={${r.of(['0.5', '(t) => 1 - t / 5'])}}`,
+      r.chance(0.3) && `opacity={${r.of(['0.5', '(t) => 1 - t / 5', 'fade'])}}`,
       r.chance(0.2) && r.of(['rotate={(t) => t * 20}', 'rotate={30}']),
-      r.chance(0.2) && r.of(['scale={0.8}', 'scale={(t) => 0.6 + t / 9}']),
+      r.chance(0.2) && r.of(['scale={0.8}', 'scale={(t) => 0.6 + t / 9}', 'scale={grow}']),
       r.chance(0.2) && `blend=${r.of(['"screen"', '"lighten"', '"multiply"'])}`,
       r.chance(0.2) && 'clip={true} w={70} h={60}',
       held > 1 && r.chance(0.35) && `mask=${r.of(['"alpha"', '"luma"', '"inverse"'])}`,
@@ -128,7 +132,7 @@ function randomFilm(seed: number): string {
   };
   const top = new Set<string>();
   const body = Array.from({ length: 2 }, () => group(2, top)).join('') + shape(top);
-  return `export default (<Composition id="film" width={200} height={140} fps={10} duration={4} background="#445566"><Group id="middle" x={100} y={70}>${body}</Group></Composition>);`;
+  return `${SHARED}export default (<Composition id="film" width={200} height={140} fps={10} duration={4} background="#445566"><Group id="middle" x={100} y={70}>${body}</Group></Composition>);`;
 }
 
 const SEEDS = Array.from({ length: Number(process.env.FOLDER_SEEDS ?? 40) }, (_, i) => Number(process.env.FOLDER_SEED ?? 1) + i);

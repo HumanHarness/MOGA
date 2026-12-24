@@ -6,8 +6,9 @@
 
 import { formatOf, major } from './format-version.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
-import { foldersOnly, type Where } from './tsx-folders.ts';
+import { beyondFolder, foldersOnly, type Where } from './tsx-folders.ts';
 import { joinGroups } from './tsx-join.ts';
+import { inlineShared } from './tsx-shared.ts';
 import { migrateTree } from './tsx-migrate.ts';
 
 /** A file of a project or a package: its path in it, and its tree. */
@@ -82,7 +83,7 @@ export function upgrade(files: TsxFile[], said: unknown, beside: Iterable<string
       const parts = partsOf(path);
       const home = path.slice(folder.length, -'.tsx'.length);
       const names = [...taken].filter((f) => folderOf(f) === parts).map((f) => f.slice(parts.length, -'.tsx'.length));
-      const r = foldersOnly(joinGroups(now), home, names);
+      const r = foldersOnly(joinGroups(ownValues(now)), home, names);
       note(r.notes);
       followed.set(path, { tree: now, where: r.where, fileOf: (name) => placed(name) });
       const placed = (name: string) => `${parts}${name.slice(home.length + 1)}.tsx`;
@@ -97,6 +98,14 @@ export function upgrade(files: TsxFile[], said: unknown, beside: Iterable<string
     out.push({ path, tree: now });
   }
   return { files: out, notes, moved: (path, ids) => moved(followed.get(path), path, ids) };
+}
+
+/** The file with the shared values (`opacity={fade}`) named in a group that did something written out there: what it
+ * holds may go to a file of its own, where the `const` is not, or have its keys measured again. Elsewhere, and in plain
+ * folders, a value stays shared. */
+function ownValues(tree: TsxTree): TsxTree {
+  const walk = (e: TsxEl): TsxEl => (beyondFolder(e).length ? inlineShared(tree, e) : { ...e, children: e.children.map(walk) });
+  return { ...tree, root: tree.root.map(walk) };
 }
 
 /** A file on its way: its tree before its groups became folders, and where each element of it went. */

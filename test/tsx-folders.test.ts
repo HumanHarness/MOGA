@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { foldersOnly, paramLines } from '../core/tsx-folders.ts';
 import { joinGroups } from '../core/tsx-join.ts';
+import { upgrade } from '../core/tsx-upgrade.ts';
 import { printTree, type TsxEl } from '../core/tsx-tree.ts';
 
 const film = (body: string) => `export default (
@@ -168,4 +169,21 @@ test('a shape alone in a group says what the group did, in the same file, and on
   const corner = joined('<Group id="card" rotate={30}><Rect id="plate" w={9} h={9} anchorX={0} rotate={15} /></Group>');
   assert.equal(corner.attrs.rotate, '{30}');
   assert.equal(corner.children[0]!.attrs.rotate, '{15}');
+});
+
+test('keys that elements share are written out where a group did something, and stay shared elsewhere', () => {
+  const fade = 'const fade = [{ at: 0, value: 0 }, { at: 1, value: 1 }];\n';
+  const src =
+    fade +
+    film(
+      '<Rect id="a" w={9} h={9} opacity={fade} /><Group id="folder"><Rect id="b" w={9} h={9} opacity={fade} /></Group>' +
+        '<Group id="card" x={9} start={1}><Image id="c" src="media/a.png" opacity={fade} /></Group>',
+    );
+  const { files } = upgrade([{ path: 'compositions/film.tsx', tree: parseTsx(src) }], '2.0');
+  const at = (p: string) => printTree(files.find((f) => f.path === p)!.tree);
+  assert.match(at('compositions/film.tsx'), /id="a"[^>]*opacity=\{fade\}/);
+  assert.match(at('compositions/film.tsx'), /id="b"[^>]*opacity=\{fade\}/);
+  const made = files.find((f) => f.path !== 'compositions/film.tsx');
+  const c = made ? printTree(made.tree) : at('compositions/film.tsx');
+  assert.match(c, /id="c"[^>]*opacity=\{\[\{ ?at: 0, value: 0 ?\}, \{ ?at: 1, value: 1 ?\}\]\}/);
 });
