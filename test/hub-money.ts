@@ -517,7 +517,7 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
           await look();
         }
         // what nobody was given is on the list of those who run the Hub, with why
-        if (!(await paymentsWaiting(env)).some((w) => w.id === e.pay!.checkout.ext && w.refused.length))
+        if (!(await paymentsWaiting(env)).some((w) => w.id === e.pay!.checkout.ext && w.news.length))
           throw new Broken('outage', `paid, and nothing shows it: ${e.pay!.checkout.ext}`);
       } else {
         const late = news.filter((e) => !e.lost);

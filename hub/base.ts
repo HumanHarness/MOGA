@@ -103,6 +103,9 @@ export type Env = {
   /** the Team seat products (per seat, the price snapshot multiplies it by the seats): organizations (org-life.ts) */
   WAFFO_TEST_PRODUCT_TEAM_MONTHLY?: string;
   WAFFO_TEST_PRODUCT_TEAM_YEARLY?: string;
+  /** the same again: a change of seats moves the order to the product it does not have (billing-pay.ts otherTeam) */
+  WAFFO_TEST_PRODUCT_TEAM_MONTHLY_2?: string;
+  WAFFO_TEST_PRODUCT_TEAM_YEARLY_2?: string;
   /** one-time products for prepaid periods (priced per month; Team per seat): the way to pay with WeChat Pay */
   WAFFO_TEST_PRODUCT_ONETIME_PLUS?: string;
   WAFFO_TEST_PRODUCT_ONETIME_PRO?: string;

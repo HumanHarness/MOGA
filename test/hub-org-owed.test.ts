@@ -695,7 +695,7 @@ test('a cancellation written while the late news is read is not taken back', asy
 test('told late, news of a refund stays as it was recorded, and the checkout says what the organization has', async () => {
   const o = await cutOff('laterefund');
   const refund = await deliver('refund.succeeded', { orderId: 'laterefund_sub', orderMerchantExternalId: o.first }, 'laterefund:refund');
-  assert.deepEqual([refund.status, refund.body.ignored], [200, true]);
+  assert.deepEqual([refund.status, refund.body.outcome], [200, 'look']);
   const kept = () => env.DB.prepare("SELECT * FROM billing_test_events WHERE event_id = 'laterefund:refund'").first();
   const before = [JSON.stringify(await kept()), JSON.stringify(await o.org())];
   assert.equal(await o.again(), 'stale');

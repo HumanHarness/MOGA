@@ -575,6 +575,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/billing-amount.ts`
   - `hub/billing-dodo.ts`
   - `hub/billing-pay.ts`
+  - `hub/billing-receipts.ts`
   - `hub/billing-review.ts`
   - `hub/billing-sold.ts`
   - `hub/billing-webhook.ts`

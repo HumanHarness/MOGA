@@ -206,6 +206,9 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
   // Staff may have given or extended a gift while a checkout was open. It keeps the
   // previous order. Only the checkout opened against that order can take over.
   const same = cur?.orderId === ev.orderId;
+  // the money for its one prepaid period went back (billing-receipts.ts)
+  if (same && cur.pay === 'prepaid' && ev.eventType === 'subscription.canceled')
+    return { ...had, state: orgOnEvent(from, ev.eventType), sub: { ...cur, status: 'canceled', periods: [], periodEnd: ev.eventAt, eventAt: ev.eventAt } };
   const replaces = ev.kind === 'change' && ev.eventType === 'subscription.plan_changed';
   const root = cur?.pay === 'prepaid' ? (cur.prepaidRoot ?? cur.orderId) : null;
   let periods = periodsOf(cur, ev.now);

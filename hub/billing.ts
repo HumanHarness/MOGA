@@ -91,7 +91,7 @@ type ProductsConfig = {
 
 /** Optional products beyond the six personal subscriptions: Team seats by the month or the year (a subscription priced
  * per seat), and one product per plan sold once for a prepaid period (priced per month, per seat for Team). */
-const EXTRA_KEYS = ['team_monthly', 'team_yearly', 'onetime_plus', 'onetime_pro', 'onetime_studio', 'onetime_team'] as const;
+const EXTRA_KEYS = ['team_monthly', 'team_yearly', 'team_monthly_2', 'team_yearly_2', 'onetime_plus', 'onetime_pro', 'onetime_studio', 'onetime_team'] as const;
 export type ExtraKey = (typeof EXTRA_KEYS)[number];
 
 /** Team's price per seat: as personal Pro, $10 a month billed yearly (docs/decisions/hub.md#team-price). */
@@ -148,6 +148,8 @@ function parseProducts(env: Env): ProductsConfig | null {
   const envOf: Record<ExtraKey, string | undefined> = {
     team_monthly: env.WAFFO_TEST_PRODUCT_TEAM_MONTHLY,
     team_yearly: env.WAFFO_TEST_PRODUCT_TEAM_YEARLY,
+    team_monthly_2: env.WAFFO_TEST_PRODUCT_TEAM_MONTHLY_2,
+    team_yearly_2: env.WAFFO_TEST_PRODUCT_TEAM_YEARLY_2,
     onetime_plus: env.WAFFO_TEST_PRODUCT_ONETIME_PLUS,
     onetime_pro: env.WAFFO_TEST_PRODUCT_ONETIME_PRO,
     onetime_studio: env.WAFFO_TEST_PRODUCT_ONETIME_STUDIO,
@@ -313,6 +315,24 @@ export async function waffo<T>(
   return { ok: true, data: resp.data };
 }
 
+/** Cancels a subscription order at Waffo: it renews no more and ends with its paid period, or at once when a charge
+ * failed (Waffo's canceling, then canceled by its webhook). No refund. `over`: Waffo says it has ended already. Waffo
+ * refuses to cancel one twice, so when it refuses, or says nothing of the order, it is asked how the order stands:
+ * asking again is safe, and finds out what a lost webhook would have said. */
+export async function cancelOrder(env: Env, orderId: string): Promise<{ ok: true; over: boolean } | { ok: false; status: number; message: string }> {
+  const cfg = checkoutConfig(env);
+  if (!cfg) return { ok: false, status: 503, message: 'test billing is not set up on this hub' };
+  const r = await waffo<{ status?: string }>(cfg, CANCEL_PATH, { orderId });
+  let status = r.ok ? r.data.status : undefined;
+  if (!status) {
+    const query = 'query($id: String!) { subscriptionOrder(id: $id) { status } }';
+    const q = await waffo<{ subscriptionOrder?: { status?: string } | null }>(cfg, '/v1/graphql', { query, variables: { id: orderId } });
+    status = q.ok ? q.data.subscriptionOrder?.status : undefined;
+  }
+  if (status === 'canceled' || status === 'closed' || status === 'expired') return { ok: true, over: true };
+  return r.ok || status === 'canceling' ? { ok: true, over: false } : r;
+}
+
 /** What one checkout buys (bound server-side to who pays and what for, so a webhook can only ever apply that). */
 export type Purchase = {
   user: string;
@@ -374,8 +394,8 @@ export async function openCheckout(env: Env, cfg: CheckoutConfig, p: Purchase, l
   const expiresAt = r.data.expiresAt ?? null;
   const t = now();
   await env.DB.prepare(
-    `INSERT INTO billing_test_checkouts (external_id, user_id, env, store_id, plan, interval, product_id, currency, session_id, status, created_at, expires_at, updated_at, org_id, seats, kind, months, origin_order_id, seat_base, seat_end)
-     VALUES (?, ?, 'test', ?, ?, ?, ?, 'USD', ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO billing_test_checkouts (external_id, user_id, env, store_id, plan, interval, product_id, currency, session_id, status, created_at, expires_at, updated_at, org_id, seats, kind, months, origin_order_id, seat_base, seat_end, price, change_price)
+     VALUES (?, ?, 'test', ?, ?, ?, ?, 'USD', ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       externalId,
@@ -395,6 +415,8 @@ export async function openCheckout(env: Env, cfg: CheckoutConfig, p: Purchase, l
       p.originOrderId ?? null,
       p.quote?.base ?? null,
       p.quote?.until ?? null,
+      p.org ? (p.amountUsd?.toFixed(2) ?? null) : null,
+      p.org ? (p.changeAmountUsd?.toFixed(2) ?? null) : null,
     )
     .run();
   return json(

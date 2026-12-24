@@ -31,6 +31,17 @@ export function readPayment(data: Record<string, unknown>, price: string): { agr
   return { agrees: charged === total && (full === want || taxAdded), amounts };
 }
 
+const amount = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN);
+/** A refund that returned all a payment collected: the plan it paid for ends at once (MOGA gives a trial, so a refunded
+ * plan is not kept to the period's end). A partial refund changes nothing and is left to MOGA. */
+export function isFullRefund(data: Record<string, unknown>): boolean {
+  const status = text(data.refundStatus);
+  if (status && status !== 'succeeded') return false;
+  const got = amount(data.refundedAmount);
+  const max = amount(data.originalChargedAmount);
+  return Number.isFinite(got) && Number.isFinite(max) && max > 0 && got >= max;
+}
+
 /** Tells MOGA's staff of a payment whose amounts do not agree. An email that cannot be sent is logged and stops nothing:
  * the event is kept, and the runbook's daily check finds it. */
 export async function tellStaff(env: Env, mode: string, p: Amounts & { orderId: string; paymentId: string; userId: string; currency: string | null }) {

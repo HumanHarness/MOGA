@@ -4,11 +4,12 @@
 //                                    for: a person's subscription or prepaid period, or an organization's seats.
 //                                    Never mutates live/production plans. What it refuses is kept (billing-review.ts).
 import { mailStaff } from './billing-amount.ts';
-import { recordEvent, soldNow, type Sold } from './billing-sold.ts';
+import { amountOff, takeReceipt, type Receipt, type Taken } from './billing-receipts.ts';
+import { recordEvent, soldNow, type CheckoutRow, type Sold } from './billing-sold.ts';
 import { profileOf } from './people.ts';
 import { fail, json, now, type Env } from './base.ts';
 import { pendingInvitations } from './workos.ts';
-import { orgAsk, orgEventAsk, prepaidAsk, testSubAsk, type BillingInterval, type PaidPlan, type PayKind, type TestSubEvent } from './space.ts';
+import { orgAsk, orgEventAsk, prepaidAsk, testSubAsk, type PayKind, type TestSubEvent } from './space.ts';
 import { orgStateOf } from './org-life.ts';
 import { normalizePeriodDate, normalizeTimestamp, testAllowedFor, verifyWaffoWebhook, webhookConfig, type ExtraKey, type WebhookConfig } from './billing.ts';
 
@@ -37,33 +38,11 @@ export const EXPECTED_ORDER_STATUS: Record<string, string> = {
 /** Kinds paid once (order.completed) rather than by a subscription's events. */
 const ONCE = new Set<string>(['prepaid', 'upgrade', 'seats']);
 
-type CheckoutRow = {
-  created_at: string;
-  external_id: string;
-  user_id: string;
-  env: string;
-  store_id: string;
-  plan: PaidPlan | 'team';
-  /** monthly or yearly; 'prepaid' for a checkout paid once */
-  interval: BillingInterval | 'prepaid';
-  product_id: string;
-  currency: string;
-  order_id: string | null;
-  status: string;
-  org_id: string | null;
-  seats: number | null;
-  kind: PayKind | null;
-  months: number | null;
-  origin_order_id: string | null;
-  seat_base: number | null;
-  seat_end: string | null;
-};
-
 /** Whether a checkout's product is still the one this Hub's config names for what it bought. */
 function productFits(cfg: WebhookConfig, row: CheckoutRow, kind: PayKind): boolean {
   if (ONCE.has(kind)) return row.product_id === cfg.products.extra[`onetime_${row.plan}` as ExtraKey];
   if (row.interval === 'prepaid') return false;
-  if (row.plan === 'team') return row.product_id === cfg.products.extra[`team_${row.interval}` as ExtraKey];
+  if (row.plan === 'team') return [cfg.products.extra[`team_${row.interval}`], cfg.products.extra[`team_${row.interval}_2`]].includes(row.product_id);
   const mapped = cfg.products.byProductId.get(row.product_id);
   return !!mapped && mapped.plan === row.plan && mapped.interval === row.interval;
 }
@@ -111,15 +90,6 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
   if (headerEvent && headerEvent !== eventType) return fail(400, 'webhook event header mismatch');
   if (!eventType || !eventId || !eventAt || !data || typeof data !== 'object') return fail(400, 'missing required webhook fields');
 
-  // Non-entitlement events (pure payment receipts, scheduled/failed plan changes, one-time, refunds, store events):
-  // acknowledge without mutating subscription entitlements.
-  if (!LIFECYCLE_EVENTS.has(eventType)) {
-    const orderId = typeof data.orderId === 'string' && data.orderId.trim() ? data.orderId.trim() : null;
-    const externalId = typeof data.orderMerchantExternalId === 'string' && data.orderMerchantExternalId.trim() ? data.orderMerchantExternalId.trim() : null;
-    await recordEvent(env, { mode: 'test', storeId: cfg.storeId, eventType, eventId, orderId, externalId, userId: null, eventAt, outcome: 'ignored' });
-    return json({ ok: true, ignored: true }, 200, 'no-store');
-  }
-
   // verified, so whatever it is refused for is kept for a person (billing-review.ts), until a later delivery is taken
   const refused = (reason: string) =>
     recordEvent(env, {
@@ -136,7 +106,9 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
     }).catch((e: unknown) => console.error('billing: a refused event was not kept', eventType, eventId, e));
   let answer: Response;
   try {
-    answer = await takeTestEvent(env, cfg, { lifecycle: eventType, eventId, eventAt, data });
+    answer = await (LIFECYCLE_EVENTS.has(eventType)
+      ? takeTestEvent(env, cfg, { lifecycle: eventType, eventId, eventAt, data })
+      : acknowledge(env, cfg, { eventType, eventId, eventAt, data }));
   } catch (e) {
     await refused('the Hub failed while taking it');
     throw e;
@@ -144,6 +116,45 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
   if (!answer.ok) await refused(((await answer.clone().json()) as { error: string }).error);
   return answer;
 }
+
+/** Every other event moves no subscription by itself: about an organization's order it is billing-receipts.ts's, else it
+ * is recorded and acknowledged. */
+async function acknowledge(env: Env, cfg: WebhookConfig, ev: Omit<Receipt, 'orderId'>): Promise<Response> {
+  const id = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const orderId = id(ev.data.orderId);
+  const externalId = id(ev.data.orderMerchantExternalId);
+  const binding = await env.DB.prepare('SELECT * FROM billing_test_checkouts WHERE external_id = ?1 OR order_id = ?2 ORDER BY external_id = ?1 DESC LIMIT 1')
+    .bind(externalId, orderId)
+    .first<CheckoutRow>();
+  const org = orderId && binding?.org_id ? binding : null;
+  const took: Taken = org ? await takeReceipt(env, org, { ...ev, orderId: orderId! }) : { outcome: 'ignored' };
+  const first = await recordEvent(env, {
+    mode: 'test',
+    storeId: cfg.storeId,
+    eventType: ev.eventType,
+    eventId: ev.eventId,
+    orderId,
+    externalId: org?.external_id ?? externalId,
+    userId: org?.user_id ?? null,
+    eventAt: ev.eventAt,
+    outcome: took.outcome,
+    reason: took.look,
+  });
+  if (org && took.look && first) await tellLook(env, org, orderId!, took.look);
+  return json({ ok: true, ...(took.outcome === 'ignored' ? { ignored: true } : { outcome: took.outcome }) }, 200, 'no-store');
+}
+
+const tellLook = (env: Env, b: CheckoutRow, orderId: string, why: string) =>
+  mailStaff(env, `付款需要人工核对：${orderId}`, [
+    '一笔组织付款需要人工核对。请核对后处理，再标记为已处理。',
+    '',
+    `原因：${why}`,
+    `订单：${orderId}`,
+    `组织：${b.org_id}`,
+    `编号：${b.external_id}`,
+    '',
+    '处理步骤：docs/billing-runbook.md，A payment that waits for a person',
+  ]);
 
 /** Applies one verified lifecycle event to what its checkout bought. */
 async function takeTestEvent(
@@ -392,7 +403,9 @@ async function takeTestEvent(
     if (latest) await sell(latest).run();
     sold = latest;
   }
-  await recordEvent(env, {
+  // a one-time order says what it took itself; a subscription's charges have an event of their own
+  const off = binding.org_id && ONCE.has(kind) ? amountOff([binding], data) : null;
+  const first = await recordEvent(env, {
     mode: 'test',
     storeId: cfg.storeId,
     eventType: lifecycle,
@@ -401,18 +414,10 @@ async function takeTestEvent(
     externalId: binding.external_id,
     userId: binding.user_id,
     eventAt,
-    outcome,
+    outcome: off ? 'look' : outcome,
+    reason: off ?? undefined,
   });
-  if (held)
-    await mailStaff(env, `付款等人处理：${orderId}`, [
-      '一笔组织付款已经收到，但没有自动生效。请核对后退款或手动开通，再标记为已处理。',
-      '',
-      `订单：${orderId}`,
-      `组织：${binding.org_id}`,
-      `编号：${binding.external_id}`,
-      '',
-      '处理步骤：docs/billing-runbook.md，A payment that waits for a person',
-    ]);
+  if (off ? first : held) await tellLook(env, binding, orderId, off ?? 'paid, and nothing it could be given to');
 
   return json({ ok: true, outcome, ...(outcome === 'duplicate' ? { duplicate: true } : {}), ...result }, 200, 'no-store');
 }

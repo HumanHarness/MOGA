@@ -46,8 +46,8 @@ Organizations' payments only (Test Mode for now). The email names the checkout o
 
 1. `retrying: true`: leave it, Waffo may still deliver it.
 2. Open the order in Waffo by its `order` id, and the organization with `moga hub-plan org_…`.
-3. `refused` says why the Hub did not take the news. `Cannot verify occupied seats`: WorkOS was out of reach. `product is not a mapped test product`: the Hub's product variables changed. Put the cause right first.
-4. Empty `refused`: the payment came and nothing could be given for it, such as a second subscription for an organization that has one. Cancel that subscription in Waffo, or it charges again.
+3. `news` says what came and why it waits. `Cannot verify occupied seats`: WorkOS was out of reach. `product is not a mapped test product`: the Hub's product variables changed. Put the cause right first. `charged … quoted …`: see "A payment whose amount is off" above. A refund in part, or of a payment that is not the last: decide whether the plan or the seats should change too. A dispute: see "A chargeback" below, and never refund it.
+4. Empty `news`: the payment came and nothing could be given for it, such as a second subscription for an organization that has one. Cancel that subscription in Waffo, or it charges again. The same when it says the subscription `may still charge`.
 5. Refund the payment in Waffo, or give what was paid for with `moga hub-plan`.
 6. `moga hub-payments <id> "<what was done>"`. The note goes to the audit trail.
 

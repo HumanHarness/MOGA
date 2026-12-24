@@ -45,7 +45,7 @@ test('an organization opens once its subscription is paid, follows its events, a
   const change = lastSession();
   assert.deepEqual(
     [change.originOrderId, change.changeTiming, change.productId, change.priceSnapshot.amount],
-    [order, 'immediate', PRODUCTS.team_monthly, '36.00'],
+    [order, 'immediate', PRODUCTS.team_monthly_2, '36.00'],
   );
   const changed = await deliver('subscription.plan_changed', {
     orderId: order,

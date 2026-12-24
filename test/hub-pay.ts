@@ -25,6 +25,8 @@ export const PRODUCTS = {
   studio_yearly: 'PROD_fxStudioY',
   team_monthly: 'PROD_fxTeamM',
   team_yearly: 'PROD_fxTeamY',
+  team_monthly_2: 'PROD_fxTeamM2',
+  team_yearly_2: 'PROD_fxTeamY2',
   onetime_plus: 'PROD_fxOncePlus',
   onetime_pro: 'PROD_fxOncePro',
   onetime_studio: 'PROD_fxOnceStudio',
@@ -159,13 +161,19 @@ export async function person(id: string) {
 }
 
 let ev = 0;
-/** A signed Waffo webhook delivery. */
-export function deliver(
+/** A signed Waffo webhook delivery. A one-time order says it took what its checkout quoted, unless told otherwise. */
+export async function deliver(
   eventType: string,
   data: Record<string, unknown>,
   id = `evt_${++ev}`,
   timestamp = new Date(Date.now() + (eventType === 'order.completed' ? 0 : ev * 1000)).toISOString(),
 ) {
+  if (eventType === 'order.completed' && !('chargedAmount' in data)) {
+    const quoted = await env.DB.prepare('SELECT price FROM billing_test_checkouts WHERE external_id = ?')
+      .bind(data.orderMerchantExternalId ?? '')
+      .first<{ price: string | null }>();
+    if (quoted?.price) data = { ...data, chargedAmount: quoted.price };
+  }
   const raw = JSON.stringify({
     id,
     eventId: id,

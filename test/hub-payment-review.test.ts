@@ -43,8 +43,8 @@ test('news refused while WorkOS is down is listed until a later delivery is take
   const o = await owner('outage', 'prepaid');
   assert.equal(await noInvitations(() => o.send('order.completed', 'once', o.first, 0)), 503);
   const p = (await waiting(o.first))!;
-  assert.deepEqual([p.org, p.order, p.retrying, p.refused.length], [o.id, 'outage_once', true, 1]);
-  assert.match(p.refused[0]!.why!, /occupied seats/);
+  assert.deepEqual([p.org, p.order, p.retrying, p.news.length], [o.id, 'outage_once', true, 1]);
+  assert.match(p.news[0]!.why!, /occupied seats/);
   assert.equal(await o.send('order.completed', 'once', o.first, 0), 'applied');
   assert.equal(await waiting(o.first), undefined);
   // refused after it was taken, it waits for nobody
