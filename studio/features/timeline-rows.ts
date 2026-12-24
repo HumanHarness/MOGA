@@ -39,6 +39,9 @@ export type Picked = { layer?: string; layers?: string[]; picks?: { layer: strin
 export const pickedClip = (picked: string | undefined, row: string, element: string) =>
   picked === element || (!!picked && !picked.includes('/') && element === `${row}/${picked}`);
 
+/** Whether the panel shows an element's clip. */
+export const shownAsClip = (element: string) => !!untracked(rows)?.rows.some((r) => r.clips.some((c) => pickedClip(element, r.id, c.element)));
+
 /** The clip picked on a track's row (the first of the picked elements it holds), whose keyframe rows the track opens:
  * keyframes belong to the clip, not the track, which holds any element one after another (docs/decisions/timeline.md
  * §7.4). None on a layer's row. */
