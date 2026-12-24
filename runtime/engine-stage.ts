@@ -32,6 +32,8 @@ import { stageRoot } from './stage-root.ts';
 type Pick = { scene: string; layer: string };
 type Msg = {
   type: string;
+  /** a load's resolution, as a share of the composition's (studio/features/preview-quality.ts) */
+  previewScale?: number;
   volume?: number;
   t?: number;
   to?: number;
@@ -489,6 +491,8 @@ async function load(m: Msg) {
   await stop(e, ++transport);
   if (gen !== loadGen) return;
   if (m.package) e.marketPage?.('');
+  await e.ask({ op: 'resolution', scale: m.previewScale ?? 1 });
+  if (gen !== loadGen) return;
   const loading = shown;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'source' });
   const got = await source(e, () => gen === loadGen, m.package ? (phase) => reply({ type: 'loading', seq: m.seq, phase }) : undefined);

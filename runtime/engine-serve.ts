@@ -117,6 +117,10 @@ export async function serveEngine(
   // where a clip or picture of the composition is read from: the stage's own routes (/media/…)
   const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : atRoot(src, root));
   const pagesUrl = atRoot('/api/pages', root);
+  /** The preview's picked resolution, as a share of the composition's: what is drawn to be shown or baked for it is
+   * drawn at that many pixels. A read back asked by an export or a check is the composition's own size. */
+  let scale = 1;
+  const atScale = () => (scale < 1 ? { scale } : {});
   // how the pages keep up while playing: frames drawn with pages, and those shown with every page at its time (at
   // some draw); the time to fetch pages and to hand them to the engine. Read as `mogaPages` in the engine's worker.
   const stats = { frames: 0, onTime: 0, asks: 0, fetchMs: 0, handMs: 0, bytes: 0 };
@@ -256,6 +260,7 @@ export async function serveEngine(
         frames: kept,
         bake: bakeOne,
         preview: opts.pages === 'canvas',
+        scale: () => scale,
         keptOf: async (names) => {
           const res = await fetch(atRoot(`/api/pages-kept?names=${names.join(',')}`, root)).catch(() => null);
           return res?.ok ? (((await res.json()) as { kept?: string[] }).kept ?? []) : [];
@@ -325,7 +330,7 @@ export async function serveEngine(
       if (server && kept && !playingNow && unnamed.length) {
         await kept.tell(unnamed.map((p) => p.src));
         if (lastAt !== at || market) return;
-        const layout = await ask({ op: 'pageBake', at, count: 1 }).catch(() => null);
+        const layout = await ask({ op: 'pageBake', at, count: 1, ...atScale() }).catch(() => null);
         if (lastAt !== at || market) return;
         const named = (layout?.answer as { pages?: PageWanted[] } | null)?.pages;
         if (named)
@@ -432,7 +437,7 @@ export async function serveEngine(
     // A scrub draws on the same canvas as playback. Switching to the original on pause
     // would discard the preview reader and seek through the full-size file on every drag.
     // Pixel and plane readbacks go through exactly() and always use the original.
-    const a = await ask({ op: 'draw', at, preview: !!target && !opts.opfs && !opts.files });
+    const a = await ask({ op: 'draw', at, preview: !!target && !opts.opfs && !opts.files, ...atScale() });
     const answer = a.answer as { wants?: Wanted[]; pages?: PageWanted[] } | null;
     media.want(answer?.wants);
     if (playingNow)
@@ -499,7 +504,9 @@ export async function serveEngine(
     same: async (pages: Record<string, string>) => !Object.keys(pages).some((src) => lacking.has(src)) && kept.same(pages),
   };
   const bake =
-    target && !opts.opfs && !opts.files ? baker(ask, exactly, root, opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v2:' : '', whole) : null;
+    target && !opts.opfs && !opts.files
+      ? baker(ask, exactly, root, opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v2:' : 'preview:', whole, () => scale)
+      : null;
   let restRate: Rate | null = null;
   /** A page shown here has other files now: nothing drawn from the old ones is shown or kept, and the frame on screen
    * is drawn again. */
@@ -579,6 +586,15 @@ export async function serveEngine(
     ask: async (req, bytes) => {
       if (req.op === 'proxy-settings') {
         media.refreshProxy();
+        return { answer: {} };
+      }
+      if (req.op === 'resolution') {
+        const next = typeof req.scale === 'number' && req.scale > 0 && req.scale < 1 ? req.scale : 1;
+        if (next !== scale) {
+          scale = next;
+          bake?.forget();
+          pageBake?.forget();
+        }
         return { answer: {} };
       }
       // a clip's colour interpretation: the driver hands its frames in as their own planes from then on, and what

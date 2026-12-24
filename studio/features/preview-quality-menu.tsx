@@ -1,5 +1,5 @@
 // The preview header's quick choices (studio/features/preview-quality.ts), one button and a panel under it: motion blur
-// and live code layer resolution. They sit by the preview, not in Settings, so a heavy shot can be switched and watched again in
+// and resolution. They sit by the preview, not in Settings, so a heavy shot can be switched and watched again in
 // two presses. The button is filled while any of them is not the default, so a lighter preview never passes for the
 // export.
 import { Scroll, signal, Text, View, windowSize, type JSX } from 'nsh';

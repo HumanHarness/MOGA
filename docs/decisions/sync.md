@@ -389,14 +389,14 @@ A file put in `media/` outside MOGA has no entry until something names it. When 
 
 <a id="moved-files"></a>
 
-**A file moved, replaced or removed meanwhile** (_built 2026-12-23_, #1802). What a change says of a path is about the file that was there when it was made, so it says which: a removal names the bytes it removes (`of`), bytes that replace a file name its id (`id`), and bytes only moved say so (`moved`). The room, and a copy for its changes not sent yet, then take it for that file wherever it is now:
+**A file moved, replaced or removed meanwhile** (_built 2026-12-23_, #1802). What a change says of a path is about the file that was there when it was made, so it says which: a removal names the bytes it removes (`of`) and the ids that named them (`ids`), bytes that replace a file name its id (`id`), and bytes only moved say so (`moved`). The room, and a copy for its changes not sent yet, then take it for that file wherever it is now:
 
 - Two devices move one file: the later move is where it goes, and no second copy is left where the earlier one put it.
 - One replaces a file another moves: the new bytes are at the new place, whichever the room hears of first. Both replacing it, the last one wins, as before.
 - One moves or removes a file, and another file is at that path by now: that one stays.
-- The same bytes brought in again where a file was, under an id of their own, stay when another device's move removes them there.
+- The same bytes brought in again where a file was, under an id of their own, stay when another device's move or deletion removes them there.
 
-A file is brought in under a deleted file's name with that file's id, as a replacement, and the entry then has the new file's size and hash, so it is still found when it is moved on disk. A note or mark keeps the id of the file it is on (`file`, `ops/note-file.ts`) and is read with the path that file has now, so one written while another device moves the file stays on it. A folder or tag is still filed by path: given to a file while another device moves it, it is left at the old path, and is dropped when another file is brought in there. Files still being copied in (`<name>.part-<pid>`) stay on the device that copies them.
+A file is brought in under a deleted file's name with that file's id, as a replacement, and the entry then has the new file's size and hash, so it is still found when it is moved on disk. A note or mark keeps the id of the file it is on (`file`, `ops/note-file.ts`) and is read with the path that file has now, so one written while another device moves the file stays on it. A folder or tag is still filed by path: given to a file while another device moves it, it is left at the old path, and is dropped when another file is brought in there. Files still being copied in (`<name>.part-<pid>`) stay on the device that copies them. `move_media` of a file another device has just deleted, or whose bytes are still on their way, says it is not on this device.
 
 A room from before ignores all of these. Checked in `formal/media-ids/TwoMoves.tla` and `Replaced.tla` (each with a cfg for every rule left out), `test/moved-files.test.ts`, and at random in `test/note-files-monkey.test.ts`.
 
