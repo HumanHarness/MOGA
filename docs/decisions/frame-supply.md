@@ -313,6 +313,8 @@ priority is the class of §2.1, per holding, not one figure per program.
 - **Asked in one step, answered in the next.** A borrowing is one synchronous step that its caller tries again when
   refused, and stays so: the first try asks, the answer waits as credit for the next, and the callers wait for the
   broker's word (`nextTry`) where they slept. Credit nobody comes back for in three seconds goes back.
+- **A caller that cannot come back** (an encoder started in one step, a synchronous ffprobe) takes by the files, as
+  without a broker, and the broker is told what is held. It may go past one that waits; it is half a GiB at most.
 - **The page past the pool** (§2.3's ration) is for a job the broker has told to wait, never for one it has not answered.
 - **Released and taken again in one turn** goes from one holder to the other here, without a round trip.
 - **A broker that is silent for two seconds is left** and the files decide; the process looks again after half a minute.
