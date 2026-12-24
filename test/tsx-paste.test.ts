@@ -77,6 +77,22 @@ test('slip_elements shows a video from further in, and refuses before its start 
   await assert.rejects(run('slip_elements', { elements: ['plate'], by: 1 }), /plays no source/);
 });
 
+test('slip_elements moves a clip through its source at the speed it plays, so the frame `by` in comes first', async () => {
+  const slipped = async (attrs: string, by: number) => {
+    const { run, dir } = project();
+    const file = path.join(dir, 'compositions', 'film.tsx');
+    fs.writeFileSync(file, SOURCE.replace('offset={1}', `offset={1} ${attrs}`));
+    return ((await run('slip_elements', { elements: ['clip'], by })) as { elements: { in: number }[] }).elements[0]!.in;
+  };
+  assert.equal(await slipped('speed={2}', 12), 1.8);
+  assert.equal(await slipped('speed={0.5}', -12), 0.8);
+  // a ramp: what it plays in those frames, 0.5 s at 1 rising to 2
+  assert.equal(await slipped('speed={[{ at: 0, value: 1 }, { at: 0.5, value: 2 }]}', 15), 1.75);
+  // a still frame plays nothing: another frame of its source is shown
+  assert.equal(await slipped('speed={0}', 15), 1.5);
+  await assert.rejects(slipped('time={[{ at: 0, value: 0 }, { at: 1, value: 2 }]}', 15), /remapped/);
+});
+
 test('cut keeps a TSX source version for repeated pastes and refuses a node before deleting it', async () => {
   const { run, root, ctx } = project();
   const before = root();
