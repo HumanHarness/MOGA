@@ -14,7 +14,7 @@ runs:
         echo "hash=$(git ls-files -s engine core/colour-interpretations.json skills/html-page rust-toolchain.toml scripts/engine-wasm.ts | grep -vE 'engine/.*\.(ts|md)$' | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
         echo "bindgen=$(grep -A1 '^name = "wasm-bindgen"$' engine/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')" >> "$GITHUB_OUTPUT"
     - id: cache
-      uses: actions/cache@v6
+      uses: actions/cache/restore@v6
       with:
         path: engine/pkg
         key: engine-pkg-${{ steps.key.outputs.hash }}
@@ -27,3 +27,9 @@ runs:
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: node scripts/engine-wasm.ts
+    # a pull request saves none: each branch's would push the others' out of the 10 GB the repository has
+    - if: steps.cache.outputs.cache-hit != 'true' && github.event_name == 'push'
+      uses: actions/cache/save@v6
+      with:
+        path: engine/pkg
+        key: engine-pkg-${{ steps.key.outputs.hash }}
