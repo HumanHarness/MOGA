@@ -190,7 +190,7 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   );
   ind(
     5,
-    `<Text id="note-text" align="left" text={note} ${CJK} weight={400} size={(t) => ${caption}} lineHeight={1.5} color={ink2} x={(t) => ${noteX}} y={(t) => ${noteTop} + 1.5 * ${label} + size('note-text').h / 2} />`,
+    `<Text id="note-text" align="left" text={note} ${CJK} weight={400} size={(t) => ${caption}} lineHeight={1.5} color={ink2} x={(t) => ${noteX} + size('note-text').w / 2} y={(t) => ${noteTop} + 1.5 * ${label} + size('note-text').h / 2} />`,
   );
   ind(4, `</Group>`);
   ind(
@@ -202,9 +202,9 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   );
   ind(
     4,
-    `<Text id="credits" align="left" text={credits} ${CJK} weight={400} size={(t) => ${label}} lineHeight={1.6} color={ink2} opacity={(t) => ${step(1, 0.4, SNAP)}} x={0} y={(t) => ${credTop} + size('credits').h / 2} />`,
+    `<Text id="credits" align="left" text={credits} ${CJK} weight={400} size={(t) => ${label}} lineHeight={1.6} color={ink2} opacity={(t) => ${step(1, 0.4, SNAP)}} x={(t) => size('credits').w / 2} y={(t) => ${credTop} + size('credits').h / 2} />`,
   );
   ind(3, `</Group>`);
 });
 ind(0, `);`);
-write('wide-title.tsx', L);
+write('wide-title.tsx', L, 3);

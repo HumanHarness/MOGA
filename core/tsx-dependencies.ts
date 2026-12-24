@@ -6,16 +6,24 @@ import type { TsxTree, TsxEl } from './tsx-tree.ts';
 type Endpoint = { layer: string; path: string; attr: string };
 export type Dependency = { from: Endpoint; to: Endpoint; kind: 'draw' | 'layout' | 'prop' | 'link' };
 
+/** An expression's tokens, comments left out; a template string's are those of what it works out. */
+function tokensOf(src: string): string[] {
+  return Array.from(src.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[\w$]+|[^\s]/g), (m) => m[0]).flatMap((t) =>
+    t.startsWith('//') || t.startsWith('/*')
+      ? []
+      : t.startsWith('`')
+        ? Array.from(t.matchAll(/\$\{((?:[^{}]|\{[^{}]*\})*)\}/g), (m) => m[1]!).flatMap((code) => [';', ...tokensOf(code)])
+        : [t],
+  );
+}
+
 // Read the expression tokens, including quoted arguments but excluding comments and string contents.
 export function reads(src: string) {
   if (!src.trim().startsWith('{')) return [];
-  const tokens = Array.from(
-    src.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[\w$]+|[^\s]/g),
-    (m) => m[0],
-  ).filter((t) => !t.startsWith('//') && !t.startsWith('/*'));
+  const tokens = tokensOf(src);
   const literal = (t?: string) => (t && /^(['"])[^\\]*\1$/.test(t) ? t.slice(1, -1) : undefined);
   return tokens.flatMap((call, i) => {
-    if (!['ref', 'prop', 'size', 'positionOf', 'depthOf'].includes(call) || tokens[i - 1] === '.' || tokens[i + 1] !== '(') return [];
+    if (!['ref', 'prop', 'size', 'positionOf', 'depthOf', 'spanOf'].includes(call) || tokens[i - 1] === '.' || tokens[i + 1] !== '(') return [];
     const id = literal(tokens[i + 2]);
     if (!id) return [];
     const attr = call === 'prop' && tokens[i + 3] === ',' ? literal(tokens[i + 4]) : tokens[i + 4] === '.' ? tokens[i + 5] : undefined;

@@ -24,60 +24,6 @@ import { freeId } from './tsx-tree.ts';
 import { earlier } from './tsx-retime.ts';
 import { valueOf } from './tsx-values.ts';
 
-/** The format a project is written in when moga.json says none (tsx-format.md#versions). */
-export const FIRST_FORMAT = '1.0';
-/** The format this MOGA writes. */
-export const FORMAT = '3.0';
-
-/** The format a project's moga.json (or a source package's `engine`) says its files are written in. */
-export const formatOf = (said: unknown): string => (typeof said === 'string' ? said : FIRST_FORMAT);
-
-/** Whether files of this format are moved to today's by this step: those of a major before 2. */
-export const before2 = (format: string): boolean => Number(format.split('.')[0]) < 2;
-
-/** Whether files of this format are moved by the 2.0 → 3.0 step ([`migrateTree3`]): those of a major before 3. */
-export const before3 = (format: string): boolean => Number(format.split('.')[0]) < 3;
-
-/** Whether files of this format are written in today's by [`migrateFrom`]: those of an earlier major. */
-export const behind = (format: string): boolean => format !== FORMAT && before3(format);
-
-/** Whether a project says a format newer than this version writes: it is not moved, nor marked older. */
-export const ahead = (format: string): boolean => format !== FORMAT && !behind(format);
-
-/** A tree written in `format` brought to today's through each step after it, in order, and what could not be carried
- * over. */
-export function migrateFrom(tree: TsxTree, format: string): { tree: TsxTree; notes: string[] } {
-  const notes: string[] = [];
-  if (before2(format)) {
-    const m = migrateTree(tree);
-    tree = m.tree;
-    notes.push(...m.notes);
-  }
-  if (before3(format)) {
-    const m = migrateTree3(tree);
-    tree = m.tree;
-    notes.push(...m.notes);
-  }
-  return { tree, notes };
-}
-
-/** A path of ids (`film/a@time/a`) as it is once its file is migrated: an id that is not there any more (a clock group
- * taken away) left out where what it held is in its place. */
-export function repath(tree: TsxTree, ids: string[]): string[] {
-  const out: string[] = [];
-  let els = tree.root;
-  for (const [k, id] of ids.entries()) {
-    let el = els.find((e) => e.id === id);
-    // a clock group taken away: what it held is under its parent now; a sound it held has a name of its own
-    if (!el && ids[k + 1] !== undefined) continue;
-    el ??= els.find((e) => e.id === `${id}-sound`);
-    if (!el) return ids;
-    out.push(el.id);
-    els = el.children;
-  }
-  return out;
-}
-
 /** The engine's built-in elements (engine/format/src/format.rs `tag_kind`): any other tag is a placed component. */
 const BUILT_IN = new Set(
   'Composition Rect Ellipse Polygon Star Path Morph Camera Null Audio Repeat Units Outline Trim Image Shader Noise Step Video Html Union Intersect Subtract Xor Text Group Layer Row Column Grade Blur Glow Displace Emitter Solver Instances Shadow Draw Output Note Section Marker'.split(
@@ -240,48 +186,4 @@ function unique(els: TsxEl[]): TsxEl[] {
     taken.add(id);
     return { ...e, id, children: unique(e.children) };
   });
-}
-
-// The TSX format's 2.0 → 3.0 step (#2063): a `<Text>` without a `w` of its own stands by the edge its `align` names.
-//
-// In 2.0 such a text (one line or several, as wide as its widest) stood centred on its `x` whatever its `align`, which
-// only laid its lines out within that width. In 3.0 `align="left"` puts its left edge at `x` and `"right"` its right
-// edge, as point text does. So a text without `w` and without `anchorX` whose `align` is not `center`:
-//
-// - written as one line (a literal text with no line break) drops its `align`, which did nothing;
-// - along a `path` keeps it: there `align` says where on the path it stands, and its `x` places nothing;
-// - otherwise keeps it and is anchored at its own middle, `anchorX="50%"`, so its lines are laid out as before and the
-//   whole stands where it stood. A share, not `size("<id>")`: an id says one size in a frame, while a copy of a
-//   `<Repeat>`, a unit of a `<Units>` or a text of the same id in another group each has its own.
-//
-// The picture does not change: test/tsx-migrate3-frames.test.ts draws every case with 2.0's engine as written and
-// with 3.0's once migrated. Pure.
-
-/** A tree in format 2.0 written in 3.0, and what could not be carried over (nothing, so far). */
-export function migrateTree3(tree: TsxTree): {
-  tree: TsxTree;
-  notes: string[];
-} {
-  const walk = (el: TsxEl): TsxEl => {
-    const children = el.children.map(walk);
-    const attrs = el.tag === 'Text' ? standing(el) : el.attrs;
-    return attrs === el.attrs && children.every((c, i) => c === el.children[i]) ? el : { ...el, attrs, children };
-  };
-  return { tree: { ...tree, root: tree.root.map(walk) }, notes: [] };
-}
-
-/** A text's attributes written so it stands where 2.0 stood it. */
-function standing(el: TsxEl): Record<string, string> {
-  const { align, w, anchorX, text, path } = el.attrs;
-  // along a path its align says where on the path it stands, as before
-  if (align === undefined || w !== undefined || anchorX !== undefined || path !== undefined) return el.attrs;
-  const said = valueOf(align);
-  if (said.kind === 'text' && said.text === 'center') return el.attrs;
-  const words = text === undefined ? undefined : valueOf(text);
-  const oneLine = words?.kind === 'text' && !words.text.includes('\n');
-  if (oneLine) {
-    const { align: _, ...rest } = el.attrs;
-    return rest;
-  }
-  return { ...el.attrs, anchorX: '"50%"' };
 }

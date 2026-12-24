@@ -28,35 +28,14 @@ import { definitions } from './tsx-definitions.ts';
 import { parseTsx, tsxLines } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { refused } from '../core/error-code.ts';
-import { behind, formatOf } from '../core/tsx-migrate.ts';
-import { inFormat, movedText } from './format-files.ts';
-
-/** The project's compositions written in TSX, by their path from the project's folder. */
-export function tsxCompositions(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (rel: string) => {
-    let names: fs.Dirent[];
-    try {
-      names = fs.readdirSync(path.join(dir, rel), { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const d of names) {
-      const r = `${rel}/${d.name}`;
-      if (d.isDirectory()) walk(r);
-      else if (d.name.endsWith('.tsx')) out.push(r);
-    }
-  };
-  walk('compositions');
-  return out.sort();
-}
+import { movedView, readFormatFile } from './format-files.ts';
 
 /** A path the project's TSX compositions hold, or why not: no leaving the folder, only compositions/…/*.tsx. */
 function checked(dir: string, rel: string): string {
   const norm = path.posix.normalize(rel.replace(/\\/g, '/').replace(/^\/+/, ''));
   if (!/^compositions\/.+\.tsx$/.test(norm) || norm.split('/').includes('..')) throw new Error(`"${rel}" is not a composition in TSX: compositions/<name>.tsx`);
   const file = path.join(dir, norm);
-  if (!fs.existsSync(file)) throw new Error(`there is no ${norm}`);
+  if (!fs.existsSync(file) && movedView(dir)?.[norm] === undefined) throw new Error(`there is no ${norm}`);
   return norm;
 }
 
@@ -87,25 +66,8 @@ export function readTsx(
   rel: string,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const p = checked(dir, rel);
-  const text = movedForReading(dir, p, fs.readFileSync(path.join(dir, p), 'utf8'));
+  const text = readFormatFile(dir, p);
   return { path: p, tree: definitions(dir, p, parseTsx(text)), text, lines: tsxLines(text), ...readPlaces(dir, p) };
-}
-
-/** A composition's text as it reads in this MOGA's format: a view of a public link in an older one (a project its owner
- * has not opened since) cannot be moved on disk, so what it shows is moved in memory, as the engine draws it
- * (ops/engine-preview.ts sourceFiles). A project that may change is moved on disk before it is read (convert_project),
- * so its text is the file's. */
-function movedForReading(dir: string, rel: string, text: string): string {
-  if (!inFormat(rel)) return text;
-  let format: unknown;
-  let view: unknown;
-  try {
-    ({ format, view } = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { format?: unknown; view?: unknown });
-  } catch {
-    return text;
-  }
-  const from = formatOf(format);
-  return behind(from) && view ? movedText(text, from).text : text;
 }
 
 /** The layer of this id anywhere in the tree, and a way to put a changed one in its place. */

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { declarations, type Definitions } from '../core/tsx-inputs.ts';
 import type { TsxTree, TsxEl } from '../core/tsx-tree.ts';
+import { movedView } from './format-files.ts';
 import { parseTsx, tsxLines } from './tsx-parse.ts';
 
 export function definitions(dir: string, rel: string, tree: TsxTree) {
@@ -16,9 +17,10 @@ export function definitions(dir: string, rel: string, tree: TsxTree) {
     if (!file.endsWith('.tsx') || file.startsWith('..') || path.isAbsolute(file)) continue;
     try {
       const target = path.join(dir, file);
-      if (fs.realpathSync && path.relative(fs.realpathSync(dir), fs.realpathSync(target)).startsWith('..')) throw Error(file);
+      const view = movedView(dir)?.[file];
+      if (view === undefined && fs.realpathSync && path.relative(fs.realpathSync(dir), fs.realpathSync(target)).startsWith('..')) throw Error(file);
       if (file === rel) throw Error(file + ' → ' + file);
-      const source = fs.readFileSync(target, 'utf8');
+      const source = view ?? fs.readFileSync(target, 'utf8');
       const def = parseTsx(source);
       for (const t of def.tops) {
         const nested = /^import\s+\w+\s+from\s+["'](\.[^"']+)["']/.exec(t.src);

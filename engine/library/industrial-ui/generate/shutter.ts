@@ -195,4 +195,4 @@ for (const panelLabel of [false, true]) {
 }
 ind(1, `</Group>`);
 ind(0, `);`);
-write('shutter-wipe.tsx', L);
+write('shutter-wipe.tsx', L, 1.2);

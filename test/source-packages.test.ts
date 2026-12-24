@@ -13,7 +13,7 @@ import { importSource, packSource, sourceRecords, sourceStatus } from '../ops/so
 import { PACKS, sourcePackage } from '../scripts/official-package.ts';
 import { previewTiming } from '../ops/tsx-components.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { FORMAT } from '../core/tsx-migrate.ts';
+import { FORMAT } from '../core/format-version.ts';
 import { tmpProject } from './helpers.ts';
 
 test('a definition defaults missing or invalid clock fields independently', () => {
@@ -39,9 +39,17 @@ test('a folder of components in the engine format packs as a source package', ()
   assert.deepEqual(manifest.components, ['arrow-note', 'chapter-card', 'hub-spokes', 'marker-text', 'step-flow']);
   const read = readAny(bytes);
   assert.equal(read.manifest.hash, manifest.hash);
+  // each component's file, and with it the parts it places, in the folder named after it
+  const files = Object.keys(read.files);
   assert.deepEqual(
-    Object.keys(read.files).sort(),
+    files.filter((f) => !f.includes('/')).sort(),
     manifest.components.map((c) => `${c}.tsx`),
+  );
+  const parts = files.filter((f) => f.includes('/'));
+  assert.ok(parts.includes('chapter-card/stage.tsx'));
+  assert.deepEqual(
+    parts.filter((f) => !manifest.components.includes(f.split('/')[0]!)),
+    [],
   );
   // the name is what a composition imports, so it has a scope
   assert.throws(() => packSource(CALLOUTS, { ...meta, name: 'callouts' }), /@scope\/name/);
@@ -108,7 +116,7 @@ test('an official pack with a port ships as a source package of the port, its ge
   assert.ok(fs.existsSync(path.join(project, 'packages/@moga/industrial-ui/fonts.css')));
 });
 
-test('a source package written in format 1.0 comes in written in 2.0: a clock group in it gives its time to what it held', async () => {
+test('a source package written in format 1.0 comes in written in the format of today: a clock group in it gives its time to what it held', async () => {
   await import('../ops/tsx-parse.ts');
   const old = `export default (
   <Composition id="blink" width={100} height={100} duration={2}>

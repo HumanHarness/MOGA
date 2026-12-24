@@ -21,8 +21,9 @@ import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
 import { parseTsx, TsxError } from './tsx-format-reader.ts';
 import { tsxImports } from './tsx-imports.ts';
-import { behind, FORMAT, formatOf } from '../core/tsx-migrate.ts';
-import { inFormat, movedText } from './format-files.ts';
+import { behind, FORMAT } from '../core/format-version.ts';
+import { inFormat } from '../core/project-format.ts';
+import { formatFiles, movedTexts } from './format-files.ts';
 
 export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
 
@@ -40,27 +41,9 @@ export function sourceFiles(
   let root = at ? path.resolve(at.root) : path.dirname(path.resolve(file));
   while (!at && !fs.existsSync(path.join(root, 'moga.json')) && path.dirname(root) !== root) root = path.dirname(root);
   const config = path.join(root, 'moga.json');
-  const raw = (f: string) => (at ? at.read(path.relative(root, f).split(path.sep).join('/')) : fs.readFileSync(f, 'utf8'));
-  // a view of a public link in an older format cannot be moved on disk (its owner has not opened it since): it is drawn
-  // as it reads once moved, each of its files moved in memory as convert_project would write it
-  // (ops/registry/convert-project.ts migrateFormat, ops/format-files.ts)
-  let from: string | undefined;
-  if (at || fs.existsSync(config)) {
-    const text = raw(config);
-    const json = parsedConfig(text);
-    const said = json && formatOf(json.format);
-    // only a view of a public link: a project that may change is moved on disk when it is opened (convert_project)
-    if (json?.view && said && behind(said)) {
-      from = said;
-      files[key(config)] = JSON.stringify({ ...json, format: FORMAT }, null, 2) + '\n';
-    } else files[key(config)] = text;
-  }
-  const read = (f: string) => {
-    const text = raw(f);
-    const rel = path.relative(root, f).split(path.sep).join('/');
-    // one that does not parse is left as written, as convert_project leaves it
-    return from === undefined || !inFormat(rel) ? text : movedText(text, from).text;
-  };
+  const relOf = (f: string) => path.relative(root, f).split(path.sep).join('/');
+  const read = (f: string) => (at ? at.read(relOf(f)) : fs.readFileSync(f, 'utf8'));
+  if (at || fs.existsSync(config)) files[key(config)] = read(config);
   const words = lang && path.join(root, 'locales', `${lang}.json`);
   if (words && (at || fs.existsSync(words)))
     try {
@@ -85,6 +68,13 @@ export function sourceFiles(
     for (const im of tsxImports(root, { rel: path.relative(root, f), tree })) walk(im.abs);
   };
   walk(file);
+  // a view of a public link in an earlier format is drawn as it reads once moved (ops/format-files.ts)
+  const json = parsedConfig(files[key(config)]);
+  if (json?.view && behind(json.format)) {
+    const own = Object.fromEntries(Object.entries(files).flatMap(([f, text]) => (inFormat(relOf(f)) && f.endsWith('.tsx') ? [[relOf(f), text]] : [])));
+    for (const [rel, text] of Object.entries(movedTexts(own, json.format, at ? [] : formatFiles(root)))) files[key(path.join(root, rel))] = text;
+    files[key(config)] = JSON.stringify({ ...json, format: FORMAT }, null, 2) + '\n';
+  }
   return { entry: key(file), files };
 }
 
@@ -338,7 +328,8 @@ export function packSheets(dir?: string): string[] {
 }
 
 /** moga.json as an object, or undefined when it does not parse (the engine says why). */
-function parsedConfig(text: string): { format?: unknown; view?: unknown } | undefined {
+function parsedConfig(text: string | undefined): { format?: unknown; view?: unknown } | undefined {
+  if (text === undefined) return undefined;
   try {
     const v = JSON.parse(text) as unknown;
     return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as { format?: unknown; view?: unknown }) : undefined;

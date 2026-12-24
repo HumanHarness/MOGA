@@ -1,5 +1,5 @@
 // #1619. Cross-file undo and redo are one step, even across a crash or an answer lost in transit.
-import { FORMAT } from '../core/tsx-migrate.ts';
+import { FORMAT } from '../core/format-version.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';

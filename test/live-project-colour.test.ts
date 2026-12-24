@@ -18,7 +18,7 @@ virtualClock();
 const FIXTURE = path.resolve(import.meta.dirname, '../engine/fixture/ocio/mini-v1');
 const COPY = 'media/colour/mini-v1';
 const FILES = ['config.ocio', 'luts/film-look.cube', 'luts/film-curve.spi1d'];
-const start = { 'moga.json': { name: 'Test', format: '2.0' }, 'compositions/main.json': { meta: { duration: 1 }, elements: [] } };
+const start = { 'moga.json': { name: 'Test', format: '3.0' }, 'compositions/main.json': { meta: { duration: 1 }, elements: [] } };
 const run = (dir: string, name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, createContext(dir));
 
 /** Every file under `rel` in a copy, relative to it. */

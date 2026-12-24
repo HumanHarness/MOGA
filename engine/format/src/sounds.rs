@@ -7,7 +7,7 @@
 //! On the way down each group's own time is applied as it is drawn: nothing outside [start, start + duration), its
 //! children's clock moved by `start` and `offset`, and run at its `speed` or along its `time`. A sound plays from its
 //! `start` on its parent's clock, `offset` seconds into its file, until its file ends or a group (or the composition)
-//! ends; cut at the front, it is heard from further in. Its volume is read on its parent's clock: a still one is its
+//! ends; cut at the front, it is heard from further in. Its volume is read on its own clock: a still one is its
 //! `volume`, a keyed or worked-out one its curve sampled [`GAIN_RATE`] times a second and joined by straight lines.
 //!
 //! A sound whose file does not run at the film's pace (its own `speed`, keyed or not, or `time`, or a group's around
@@ -56,8 +56,8 @@ pub struct Sound {
     /// its own effects, in the order they run, before its volume and fades
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
-    /// the film second at 0 on its parent's clock, which its volume's keys are written on, when that is not the
-    /// film's 0 (a parent at another speed gives it `map` instead): what an operation writing those keys from film
+    /// the film second at 0 on its own clock, which its volume's keys are written on, when that is not the film's 0
+    /// (a parent at another speed gives it `map` instead): what an operation writing those keys from film
     /// seconds (duck_music) takes away
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clock: Option<f64>,
@@ -277,7 +277,7 @@ fn sound(n: &Node, clock: &Clock) -> Option<Sound> {
         pitch: None,
         effects: vec![],
         clock: match clock.time {
-            Time::Shift(zero) if zero != 0.0 => Some(zero),
+            Time::Shift(_) if begin != 0.0 => Some(begin),
             _ => None,
         },
         tail: 0.0,
@@ -569,14 +569,14 @@ mod tests {
                 map: vec![],
                 pitch: None,
                 effects: vec![],
-                clock: None,
+                clock: Some(2.0),
                 tail: 0.0,
             }]
         );
         let json = serde_json::to_value(&t).unwrap();
         assert_eq!(
             json["sounds"][0],
-            serde_json::json!({ "id": "song", "src": "song.mp3", "at": 2.0, "in": 1.5, "dur": 8.0, "volume": 0.5, "fadeIn": 1.0, "fadeOut": 2.0 })
+            serde_json::json!({ "id": "song", "src": "song.mp3", "at": 2.0, "in": 1.5, "dur": 8.0, "volume": 0.5, "fadeIn": 1.0, "fadeOut": 2.0, "clock": 2.0 })
         );
     }
 
@@ -631,7 +631,7 @@ mod tests {
     }
 
     #[test]
-    fn a_keyed_volume_is_its_curve_on_the_parents_clock() {
+    fn a_keyed_volume_is_its_curve_on_its_own_clock() {
         let t = track_of(
             r#"<Group id="g" start={1}><Audio id="a" src="a.wav" volume={[{ at: 0, value: 0 }, { at: 2, value: 1 }]} /></Group>"#,
         );
@@ -643,7 +643,7 @@ mod tests {
         assert_eq!(s.clock, Some(1.0));
         assert_eq!(
             track_of(r#"<Audio id="a" src="a.wav" start={1} />"#).sounds[0].clock,
-            None
+            Some(1.0)
         );
     }
 

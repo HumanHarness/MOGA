@@ -51,7 +51,7 @@ const langArgs = (lang: string | undefined): string[] => (lang ? ['--lang', lang
 function drawnSource(dir: string, rel: string, lang?: string): { file: string; done: () => void } {
   const file = path.join(dir, rel);
   const { entry, files } = sourceFiles(file, undefined, lang);
-  const differs = Object.entries(files).some(([f, text]) => fs.readFileSync(f, 'utf8') !== text);
+  const differs = Object.entries(files).some(([f, text]) => !fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== text);
   if (!differs) return { file, done: () => {} };
   const keys = Object.keys(files).map((f) => path.resolve(f));
   let top = path.dirname(keys[0]!);

@@ -1,7 +1,7 @@
 // #1566. Replay with COLLAB_SEED=7, stress with COLLAB_SEEDS=50 COLLAB_STEPS=60.
 // Each batch starts after the previous one was acknowledged. When authors race on the
 // same field we use the order of accepted messages, never the resulting value, as input.
-import { FORMAT } from '../core/tsx-migrate.ts';
+import { FORMAT } from '../core/format-version.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

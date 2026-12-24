@@ -1,6 +1,6 @@
 // Real registry and live sync on one organisation member's copy. Tests can hold both
 // directions of its socket independently. Only project changes enter the queues.
-import { FORMAT } from '../core/tsx-migrate.ts';
+import { FORMAT } from '../core/format-version.ts';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -48,9 +48,22 @@ export function memoryMedia(): MediaMover & { sent: string[]; slow?: Promise<voi
 }
 
 /** device: the copy says which device it is, as the app's copies do, so it is told when its values are overwritten.
- * media: its files' bytes go to and come from this cloud (memoryMedia). */
-export function member(t: TestContext, room: Room, name: string, initial = false, o: { device?: boolean; media?: MediaMover } = {}) {
-  const dir = project(initial ? { 'moga.json': { name: 'Test', format: FORMAT, lang: 'zh' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
+ * media: its files' bytes go to and come from this cloud (memoryMedia). initial: it holds the project the room is made
+ * from, the one here or these files. */
+export function member(
+  t: TestContext,
+  room: Room,
+  name: string,
+  initial: boolean | Record<string, unknown> = false,
+  o: { device?: boolean; media?: MediaMover } = {},
+) {
+  const dir = project(
+    typeof initial === 'object'
+      ? initial
+      : initial
+        ? { 'moga.json': { name: 'Test', format: FORMAT, lang: 'zh' }, [file]: source }
+        : { 'moga.json': { name: 'Empty' } },
+  );
   const ctx = createContext(dir);
   const p = ctx.project;
   const token = 'person:' + name;

@@ -223,9 +223,9 @@ export class MetaCore {
     // A conversion can reach the room before the next private save, or a save before
     // the room. Check both in this same turn. Force only overrides the base check.
     const copy = a.support ?? {};
-    if (room && !a.snap.public && !(copy.projectFiles && copy.projectSources)) {
+    if (room && !a.snap.public) {
       if (requiresUpgrade((await room.view()).files, copy)) return { meta: had, error: 'upgrade' };
-      if (had.latest) {
+      if (had.latest && !(copy.projectFiles && copy.projectSources && copy.reads)) {
         const last = await env.BLOBS.get(`snapshots/${had.latest}.json`);
         if (!last || requiresUpgrade(JSON.parse(new TextDecoder().decode(await last.arrayBuffer())).files, copy)) return { meta: had, error: 'upgrade' };
       }

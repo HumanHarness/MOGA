@@ -4,6 +4,7 @@
 // original. Where a copy came from is in its `export const meta` (ops/tsx-meta.ts). ops/exchange.ts sends a TSX
 // composition here (TSX_EXCHANGE, which the operation registry gives it).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { tsxImports as imports } from './tsx-imports.ts';
@@ -14,9 +15,10 @@ import { idOf } from './projects.ts';
 import type { Project } from './project.ts';
 import { metaOf, withMeta } from './tsx-meta.ts';
 import { parseTsx } from './tsx-parse.ts';
+import { hasParts, partsFolder, tsxFiles } from './tsx-files.ts';
 import { writeFileAtomic } from './write-atomic.ts';
-import { behind, formatOf, FORMAT, migrateFrom } from '../core/tsx-migrate.ts';
-import { inFormat, movedText } from './format-files.ts';
+import { behind, FORMAT } from '../core/format-version.ts';
+import { upgrade } from '../core/tsx-upgrade.ts';
 import type { ImportResult, TsxExchange } from './exchange.ts';
 
 const fileOf = (name: string) => `compositions/${name}.tsx`;
@@ -61,26 +63,6 @@ function closure(dir: string, name: string) {
 /** A project file another file imports, with the folder it sits in when that is a component's (components/<tag>/). */
 const unitOf = (rel: string) => (/^components\/[^/]+\//.test(rel) ? rel.split('/').slice(0, 2).join('/') : rel);
 
-/** A file or folder of a project (a component, components/<tag>/) as it comes into another: each file under it from
- * the unit, with forward slashes, and its bytes, those the format describes moved from format `from` to today's
- * (ops/format-files.ts). */
-function unitFiles(dir: string, unit: string, from: string): Map<string, Buffer> {
-  const at = path.join(dir, unit);
-  const subs = fs.statSync(at).isDirectory()
-    ? (fs.readdirSync(at, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(at, f)).isFile()).sort()
-    : [''];
-  return new Map(
-    subs.map((sub) => {
-      const bytes = fs.readFileSync(path.join(at, sub));
-      const rel = [unit, ...sub.split(path.sep)].filter(Boolean).join('/');
-      if (!behind(from) || !inFormat(rel)) return [sub.split(path.sep).join('/'), bytes];
-      const text = bytes.toString('utf8');
-      const moved = movedText(text, from).text;
-      return [sub.split(path.sep).join('/'), moved === text ? bytes : Buffer.from(moved)];
-    }),
-  );
-}
-
 function same(a: string, b: string): boolean {
   const sa = fs.statSync(a, { throwIfNoEntry: false }),
     sb = fs.statSync(b, { throwIfNoEntry: false });
@@ -92,15 +74,39 @@ function same(a: string, b: string): boolean {
   return la.join('\0') === lb.join('\0') && la.every((f) => same(path.join(a, f), path.join(b, f)));
 }
 
-/** The tree with its root named `name`, its imports of compositions renamed (`names`: old file → new), what it
- * imports from outside the project pointing at the same files from `to`, and its meta's `from` set. */
-function retarget(srcDir: string, r: Read, toDir: string, name: string, names: Map<string, string>, from: Origin | undefined): TsxTree {
+/** Those of `files` that are parts of the composition at `rel` (ops/tsx-files.ts). */
+const partsIn = (files: string[], rel: string) => files.filter((f) => f.startsWith(`${partsFolder(rel)}/`) && f.endsWith('.tsx'));
+
+/** A composition going to `now` in the project at `to`, with its parts going with it: each file's path there and its
+ * text. */
+function carried(srcDir: string, r: Read, parts: Read[], toDir: string, now: string, names: Map<string, string>, from: Origin | undefined): [string, string][] {
+  const there = new Map(names);
+  for (const f of parts) there.set(f.rel, partsFolder(now) + f.rel.slice(partsFolder(r.rel).length));
+  return [
+    [now, printTree(retarget(srcDir, r, toDir, now, there, from))],
+    ...parts.map((f): [string, string] => [there.get(f.rel)!, printTree(retarget(srcDir, f, toDir, there.get(f.rel)!, there, undefined))]),
+  ];
+}
+
+const write = (dir: string, files: [string, string][]) => {
+  for (const [rel, text] of files) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    writeFileAtomic(path.join(dir, rel), text);
+  }
+};
+
+/** The tree of a file going to `now`: a composition's root named after it, its imports of compositions and parts where
+ * they are there (`names`: old file → new), what it imports from outside the project pointing at the same files from
+ * `toDir`, and its meta's `from` set. */
+function retarget(srcDir: string, r: Read, toDir: string, now: string, names: Map<string, string>, from: Origin | undefined): TsxTree {
+  const name = nameOf(now);
+  const folder = path.posix.dirname(now);
   const ims = new Map(imports(srcDir, r).map((im) => [im.top.id, im]));
   const tops = r.tree.tops.map((top) => {
     const im = ims.get(top.id);
     if (!im || im.spec.startsWith('@')) return top;
     const target = im.inside ? (names.get(im.rel) ?? im.rel) : null;
-    let spec = target ? posix(path.relative('compositions', target)) : posix(path.relative(path.join(toDir, 'compositions'), im.abs));
+    let spec = target ? path.posix.relative(folder, target) : posix(path.relative(path.join(toDir, folder), im.abs));
     if (!spec.startsWith('.')) spec = `./${spec}`;
     return spec === im.spec
       ? top
@@ -111,7 +117,34 @@ function retarget(srcDir: string, r: Read, toDir: string, name: string, names: M
         };
   });
   const root = r.tree.root.map((e) => (e.tag === 'Composition' ? { ...e, id: name } : e));
-  return withMeta({ ...r.tree, tops, root }, { from });
+  const tree = { ...r.tree, tops, root };
+  return root.some((e) => e.tag === 'Composition') ? withMeta(tree, { from }) : tree;
+}
+
+/** What a composition of an earlier format brings, in today's: the compositions, and the components' files in a folder of
+ * their own (`tmp`) laid out as in the project. */
+function inToday(dir: string, comps: Read[], files: string[], said: unknown) {
+  const parts = files.filter((f) => f.endsWith('.tsx') && fs.existsSync(path.join(dir, f))).map((f) => read(dir, f));
+  const folders = new Set(['components', ...[...comps, ...parts].map((f) => path.posix.dirname(f.rel))]);
+  const beside = [...folders]
+    .filter((d) => fs.existsSync(path.join(dir, d)))
+    .flatMap((d) => (fs.readdirSync(path.join(dir, d), { recursive: true }) as string[]).map((f) => `${d}/${f.split(path.sep).join('/')}`))
+    .filter((f) => f.endsWith('.tsx'));
+  const now = upgrade(
+    [...comps, ...parts].map((f) => ({ path: f.rel, tree: f.tree })),
+    said,
+    beside,
+  );
+  const own = now.files.map((f): Read => ({ rel: f.path, tree: f.tree }));
+  const isComp = (f: Read) => path.posix.dirname(f.rel) === 'compositions';
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-today-'));
+  const units = new Set(files.map(unitOf));
+  for (const u of units) if (fs.existsSync(path.join(dir, u))) fs.cpSync(path.join(dir, u), path.join(tmp, u), { recursive: true });
+  for (const f of own.filter((f) => !isComp(f))) {
+    fs.mkdirSync(path.dirname(path.join(tmp, f.rel)), { recursive: true });
+    fs.writeFileSync(path.join(tmp, f.rel), printTree(f.tree));
+  }
+  return { comps: own.filter(isComp), files: [...new Set([...files, ...own.filter((f) => !isComp(f)).map((f) => f.rel)])], tmp, notes: now.notes };
 }
 
 /** import_item of a TSX composition: copied from the project (or unpacked bundle) at `src` into `dst`. */
@@ -137,11 +170,12 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
     warnings: [],
   };
   const { comps: written, files, outside, media } = closure(src.dir, name);
-  // a project or bundle of a format before today's comes in written in today's (core/tsx-migrate.ts)
+  // a project or bundle of a format before today's comes in written in today's (core/tsx-upgrade.ts)
   const said = (JSON.parse(fs.readFileSync(path.join(src.dir, 'moga.json'), 'utf8')) as { format?: unknown }).format;
-  const from = formatOf(said);
-  const comps = behind(from) ? written.map((r) => ({ ...r, tree: migrateFrom(r.tree, from).tree })) : written;
-  const taken = (n: string) => dst.list('compositions').includes(n) || fs.existsSync(path.join(dst.dir, fileOf(n)));
+  const today = behind(said) ? inToday(src.dir, written, files, said) : { comps: written, files, tmp: undefined, notes: [] };
+  const comps = today.comps;
+  result.warnings.push(...today.notes);
+  const taken = (n: string) => dst.list('compositions').includes(n) || fs.existsSync(path.join(dst.dir, fileOf(n))) || hasParts(dst.dir, fileOf(n));
   const free = (n: string) => {
     if (!taken(n)) return n;
     for (let k = 2; ; k++) if (!taken(`${n}-${k}`)) return `${n}-${k}`;
@@ -149,42 +183,34 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
   // each imported composition keeps its name, or shares one here that is the same; the composition itself is a copy
   const names = new Map<string, string>();
   const writes: [string, string][] = [];
+  const parts = new Set<string>();
   for (const r of comps) {
     const own = nameOf(r.rel);
     const isRoot = r.rel === fileOf(name);
-    const here = path.join(dst.dir, r.rel);
-    if (!isRoot && fs.existsSync(here)) {
-      const theirs = withMeta(parseTsx(fs.readFileSync(here, 'utf8')), {
-        from: undefined,
-      });
-      if (printTree(theirs) === printTree(retarget(src.dir, r, dst.dir, own, names, undefined))) continue;
-    }
+    const its = partsIn(today.files, r.rel).map((f) => read(today.tmp ?? src.dir, f));
+    for (const f of its) parts.add(f.rel);
+    const here = (f: string) => {
+      const file = path.join(dst.dir, f);
+      return fs.existsSync(file) ? printTree(withMeta(parseTsx(fs.readFileSync(file, 'utf8')), { from: undefined })) : undefined;
+    };
+    if (!isRoot && carried(src.dir, r, its, dst.dir, r.rel, names, undefined).every(([f, text]) => here(f) === text)) continue;
     const to = free(isRoot ? o.as || own : own);
     if (to !== own) names.set(r.rel, fileOf(to));
-    writes.push([fileOf(to), printTree(retarget(src.dir, r, dst.dir, to, names, origin(own)))]);
+    writes.push(...carried(src.dir, r, its, dst.dir, fileOf(to), names, origin(own)));
     if (isRoot) result.name = to;
   }
-  for (const unit of new Set(files.map(unitOf))) {
-    const b = path.join(dst.dir, unit);
-    if (!fs.existsSync(path.join(src.dir, unit))) {
-      result.warnings.push(`${unit} 在原工程里找不到`);
-      continue;
-    }
-    // a component comes in written in today's format too, and is compared here as it would come in
-    const got = unitFiles(src.dir, unit, from);
-    if (!fs.existsSync(b)) {
-      for (const [sub, bytes] of got) {
-        const f = sub ? path.join(b, sub) : b;
-        fs.mkdirSync(path.dirname(f), { recursive: true });
-        fs.writeFileSync(f, bytes);
-      }
+  for (const unit of new Set(today.files.filter((f) => !parts.has(f)).map(unitOf))) {
+    const now = path.join(today.tmp ?? src.dir, unit);
+    const a = fs.existsSync(now) ? now : path.join(src.dir, unit),
+      b = path.join(dst.dir, unit);
+    if (!fs.existsSync(a)) result.warnings.push(`${unit} 在原工程里找不到`);
+    else if (!fs.existsSync(b)) {
+      fs.mkdirSync(path.dirname(b), { recursive: true });
+      fs.cpSync(a, b, { recursive: true });
       result.components.push(unit);
-    } else {
-      const here = unitFiles(dst.dir, unit, FORMAT);
-      const differs = here.size !== got.size || [...got].some(([sub, bytes]) => !here.get(sub)?.equals(bytes));
-      if (differs) result.warnings.push(`${unit} 这个工程里已有一个不同的版本，保留了这里的：画面可能和原来不一样`);
-    }
+    } else if (!same(a, b)) result.warnings.push(`${unit} 这个工程里已有一个不同的版本，保留了这里的：画面可能和原来不一样`);
   }
+  if (today.tmp) fs.rmSync(today.tmp, { recursive: true, force: true });
   for (const f of outside) if (!fs.existsSync(f)) result.warnings.push(`它引用的 ${f} 不在这台电脑上`);
   for (const m of media) {
     const a = path.join(src.dir, m),
@@ -201,24 +227,24 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
       fs.copyFileSync(a, b);
     }
   }
-  fs.mkdirSync(path.join(dst.dir, 'compositions'), { recursive: true });
-  for (const [rel, text] of writes) writeFileAtomic(path.join(dst.dir, rel), text);
+  write(dst.dir, writes);
   return result;
 }
 
 /** export_item of a TSX composition: the composition and what it imports, laid out as a small project in `out`. */
 export function tsxExportBundle(p: Project, name: string, out: string, copy: boolean) {
-  const { comps, files, outside, media } = closure(p.dir, name);
+  const { comps, files: all, outside, media } = closure(p.dir, name);
   const from: Origin = {
     project: idOf(p.dir),
     projectName: p.name,
     name,
     version: head(p)?.id,
   };
+  const parts = comps.flatMap((r) => partsIn(all, r.rel));
+  const files = all.filter((f) => !parts.includes(f));
   for (const r of comps) {
-    const f = path.join(out, r.rel);
-    fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.writeFileSync(f, printTree(retarget(p.dir, r, out, nameOf(r.rel), new Map(), metaOf(r.tree).from)));
+    const its = partsIn(parts, r.rel).map((f) => read(p.dir, f));
+    write(out, carried(p.dir, r, its, out, r.rel, new Map(), metaOf(r.tree).from));
   }
   const missing = media.filter((m) => !fs.statSync(path.join(p.dir, m), { throwIfNoEntry: false })?.isFile());
   if (copy) {
@@ -228,12 +254,14 @@ export function tsxExportBundle(p: Project, name: string, out: string, copy: boo
     }
     for (const f of new Set(files.map(unitOf))) if (fs.existsSync(path.join(p.dir, f))) fs.cpSync(path.join(p.dir, f), path.join(out, f), { recursive: true });
   }
-  const write = (f: string, v: unknown) => fs.writeFileSync(path.join(out, f), JSON.stringify(v, null, 2) + '\n');
-  write('moga.json', { name: p.name, lang: p.sourceLang, format: FORMAT });
-  write('moga-bundle.json', { kind: 'compositions', name, from });
+  const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n';
+  write(out, [
+    ['moga.json', json({ name: p.name, lang: p.sourceLang, format: FORMAT })],
+    ['moga-bundle.json', json({ kind: 'compositions', name, from })],
+  ]);
   return {
     bundle: out,
-    files: comps.length + (copy ? media.length - missing.length + files.length : 0),
+    files: comps.length + parts.length + (copy ? media.length - missing.length + files.length : 0),
     components: files.map(unitOf),
     media: media.filter((m) => !missing.includes(m)),
     languages: [],
@@ -262,13 +290,15 @@ export function tsxPushBack(here: Project, origin: Project, name: string): { pro
   if (!from) throw new Error(`"${name}" was not copied from another project: there is no original to change`);
   // compositions it imports that are copies of the original project's go back to their names there
   const names = new Map<string, string>();
-  for (const im of imports(here.dir, r)) {
-    if (!im.inside || !im.rel.startsWith('compositions/') || !fs.existsSync(im.abs)) continue;
+  const parts = partsIn(tsxFiles(here.dir), r.rel).map((f) => read(here.dir, f));
+  for (const im of [r, ...parts].flatMap((f) => imports(here.dir, f))) {
+    if (!im.inside || !im.rel.startsWith('compositions/') || parts.some((f) => f.rel === im.rel) || !fs.existsSync(im.abs)) continue;
     const f = metaOf(read(here.dir, im.rel).tree).from;
     names.set(im.rel, f?.project === from.project ? fileOf(f.name) : im.rel);
   }
-  const tree = retarget(here.dir, r, origin.dir, from.name, names, undefined);
-  writeFileAtomic(path.join(origin.dir, fileOf(from.name)), printTree(tree));
+  const to = fileOf(from.name);
+  fs.rmSync(path.join(origin.dir, partsFolder(to)), { recursive: true, force: true });
+  write(origin.dir, carried(here.dir, r, parts, origin.dir, to, names, undefined));
   return { project: from.project, name: from.name };
 }
 

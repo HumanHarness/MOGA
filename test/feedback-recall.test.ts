@@ -1,5 +1,5 @@
 // A piece of feedback remembers what was on screen, even on a device without the original history.
-import { FORMAT } from '../core/tsx-migrate.ts';
+import { FORMAT } from '../core/format-version.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

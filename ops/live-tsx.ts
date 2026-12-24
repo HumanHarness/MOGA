@@ -44,6 +44,12 @@ export class TsxFiles {
    * they did (formal/tsx/Tsx.tla, hmoves) */
   private moves = new Map<string, Moved[][]>();
 
+  /** n of the edits held in a file have no place once it parses: what they were made to is gone, or in another file */
+  private readonly lost: (f: string, n: number) => void;
+  constructor(lost: (f: string, n: number) => void = () => {}) {
+    this.lost = lost;
+  }
+
   /** Resolves once TSX files can be read as trees (the web version loads its parser when a project's sync starts). */
   ready(): Promise<void> {
     return tsxReady();
@@ -144,7 +150,9 @@ export class TsxFiles {
       }
       // an element added meanwhile under an id the tree took meanwhile goes in beside it (`add`), not over it
       const files = { [f]: structuredClone(last) };
-      applyAll(files, diff(f, was[f], now[f]));
+      const edits = diff(f, was[f], now[f]);
+      const landed = applyAll(files, edits).length;
+      if (landed < edits.length) this.lost(f, edits.length - landed);
       value = files[f];
     }
     this.from.delete(f);

@@ -23048,17 +23048,21 @@ export default (<Composition id="f" width={{100}} height={{100}} fps={{30}} dura
             ("industrial-ui/shutter-wipe.tsx", "ShutterWipe"),
             ("industrial-ui/terminal-card.tsx", "TerminalCard"),
         ] {
-            let src = std::fs::read_to_string(format!(
-                "{}/../library/{file}",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap();
+            let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library");
+            let component = library.join(file);
+            let src = std::fs::read_to_string(&component).unwrap();
             let main = format!(
                 "import {tag} from \"./c.tsx\";\nexport default (\n  <Composition id=\"m\" width={{640}} height={{360}} fps={{30}} duration={{2}}>\n    <{tag} id=\"a\" label=\"Revenue\" />\n  </Composition>\n);\n"
             );
             let files: HashMap<&str, &str> =
                 HashMap::from([("c.tsx", src.as_str()), ("main.tsx", main.as_str())]);
-            let out = compile_files("main.tsx", &|p: &str| files.get(p).map(|s| s.to_string()));
+            // the files it is made of are in the folder beside it
+            let out = compile_files("main.tsx", &|p: &str| {
+                files
+                    .get(p)
+                    .map(|s| s.to_string())
+                    .or_else(|| std::fs::read_to_string(component.with_file_name(p)).ok())
+            });
             let errors: Vec<_> = out
                 .diagnostics
                 .iter()

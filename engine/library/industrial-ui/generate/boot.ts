@@ -105,4 +105,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(3, `))}`);
 });
 ind(0, `);`);
-write('boot-readout.tsx', L);
+write('boot-readout.tsx', L, 4.5);

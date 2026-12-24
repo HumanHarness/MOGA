@@ -30,14 +30,24 @@ async function revertConversion(ctx: Context) {
   await registry.run('restore', { commit: h.find((c) => c.op === 'convert_project')!.id, before: true }, ctx);
 }
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { FORMAT } from '../core/tsx-migrate.ts';
+import { FORMAT } from '../core/format-version.ts';
 import { sourceFiles } from '../ops/engine-preview.ts';
 import { readTsx } from '../ops/tsx-nodes.ts';
+import { tsxFiles } from '../ops/tsx-files.ts';
 import { copyInto } from '../ops/exchange.ts';
 import { runOn } from '../hub/engine/run.ts';
 import { applyAll, formatFile, parseFile, type Files } from '../core/sync-patch.ts';
 
-const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? fs.readdirSync(path.join(dir, sub)).sort() : []);
+/** The files in a folder (a folder left empty is nothing to the history). */
+const ls = (dir: string, sub: string) => {
+  const at = path.join(dir, sub);
+  return fs.existsSync(at)
+    ? fs
+        .readdirSync(at)
+        .filter((f) => fs.statSync(path.join(at, f)).isFile())
+        .sort()
+    : [];
+};
 
 test('conversion reuses one native definition and isolates a project DOM component in an Html layer', async () => {
   const dir = tmpProject('components');
@@ -222,6 +232,9 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
     ls(dir, 'compositions'),
     json.map((f) => f.replace(/\.json$/, '.tsx')),
   );
+  // the files its groups went into
+  const parts = r.converted.flatMap((c) => c.files.filter((f) => f.split('/').length > 2));
+  assert.ok(parts.length && parts.every((f) => fs.existsSync(path.join(dir, f))));
   assert.deepEqual(ls(dir, 'archive/json/compositions'), json);
   const text = fs.readFileSync(path.join(dir, 'compositions/showcase.tsx'), 'utf8');
   assert.match(text, /from "@moga\/launch\/[\w-]+\.tsx"/);
@@ -365,7 +378,49 @@ test("a TSX project of format 1.0 is written in today's once: its clock groups g
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, undefined);
 });
 
-test('a TSX project of format 2.0 is written in 3.0 once: a text without a width stands where 2.0 stood it', async () => {
+const errorsIn = (all: { severity: string; message: string }[]) => all.filter((d) => d.severity === 'error').map((d) => d.message);
+
+test('a TSX project of format 2.0 keeps its groups as folders: what they did goes to layers and files, and its notes follow', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'two', format: '2.0' }));
+  const film = `export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={4}>
+    <Group id="badge" x={40} opacity={0.5}>
+      <Rect id="plate" w={10} h={10} fill="#fff" />
+      <Rect id="mark" w={4} h={4} fill="#f00" />
+    </Group>
+    <Group id="stage" x={40}>
+      <Group id="in" y={5}>
+        <Rect id="late" start={1} duration={1} w={10} h={10} fill="#fff" />
+        <Rect id="soon" w={10} h={10} fill="#fff" />
+      </Group>
+    </Group>
+  </Composition>
+);
+`;
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
+  const ctx = createContext(dir);
+  for (const element of ['badge', 'stage', 'stage/in/late']) await registry.run('add_note', { composition: 'film', t: 1.5, element, text: element }, ctx);
+  const r = (await registry.run('convert_project', {}, ctx)) as Converted;
+  assert.deepEqual(r.notes, []);
+  assert.deepEqual(r.migrated?.files.at(-1), 'compositions/film.tsx');
+  const [badge, stage] = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children;
+  assert.equal(badge!.tag, 'Layer');
+  // the picture compiles, and nothing is left on a group
+  assert.deepEqual(errorsIn((await compileTsx(dir, 'compositions/film.tsx')).diagnostics), []);
+  type Said = { text: string; targets: { element?: string; kind?: string }[]; placed?: { gone?: unknown } };
+  const notes = (await registry.run('list_notes', { composition: 'film' }, ctx)) as Said[];
+  const on = (text: string) => notes.find((n) => n.text === text)!;
+  assert.deepEqual(on('badge').targets, [{ element: 'film/badge', kind: 'Layer' }]);
+  assert.deepEqual(on('stage').targets, [{ element: 'film/stage', kind: stage!.tag }]);
+  assert.match(on('stage/in/late').targets[0]!.element!, /^film\/stage\/(.+\/)?late$/);
+  await revertConversion(ctx);
+  assert.deepEqual(ls(dir, 'compositions'), ['film.tsx']);
+  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
+});
+
+test("a TSX project of format 2.0 is written in today's once: a text without a width stands where it stood", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
   fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'two', format: '2.0' }));
@@ -382,7 +437,7 @@ test('a TSX project of format 2.0 is written in 3.0 once: a text without a width
   const r = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.deepEqual(r.migrated, {
     from: '2.0',
-    to: '3.0',
+    to: FORMAT,
     files: ['compositions/film.tsx'],
   });
   const [one, two, boxed] = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children;
@@ -392,7 +447,7 @@ test('a TSX project of format 2.0 is written in 3.0 once: a text without a width
   assert.equal(((await registry.run('convert_project', {}, ctx)) as Converted).migrated, undefined);
 });
 
-/** A project of format 2.0 with texts the move to 3.0 changes, in a folder of its own. */
+/** A project of format 2.0 with texts the move to today's changes, in a folder of its own. */
 function twoPointOh(format = '2.0', more: Record<string, unknown> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
@@ -415,7 +470,7 @@ const cli = (dir: string, ...args: string[]) =>
     env: { PATH: process.env.PATH!, HOME: process.env.HOME!, MOGA_HOME: process.env.MOGA_HOME!, TMPDIR: process.env.TMPDIR ?? '' },
   });
 
-test('a command on a 2.0 project moves it to 3.0 first, so it draws what the Studio would', async () => {
+test("a command on a 2.0 project moves it to today's first, so it draws what the Studio would", async () => {
   const opened = twoPointOh();
   await registry.run('convert_project', {}, createContext(opened));
   const dir = twoPointOh();
@@ -433,7 +488,7 @@ test('a project a newer MOGA wrote is neither moved nor marked older, and says w
   assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
 });
 
-test('a read-only copy of a 2.0 project is read and drawn as 3.0 in memory, and nothing on disk changes', async () => {
+test("a read-only copy of a 2.0 project is read and drawn as today's in memory, and nothing on disk changes", async () => {
   const opened = twoPointOh();
   await registry.run('convert_project', {}, createContext(opened));
   const moved = fs.readFileSync(path.join(opened, 'compositions', 'film.tsx'), 'utf8');
@@ -463,8 +518,42 @@ test('a read-only copy of a 2.0 project is read and drawn as 3.0 in memory, and 
   // a command runs instead of being refused
   const ran = await cli(dir, 'lint', '--input', JSON.stringify({ composition: 'film' }));
   assert.equal(JSON.parse(ran.stdout).errors, 0);
-  assert.match(ran.stderr, /read as 3\.0 in memory/);
+  assert.match(ran.stderr, /read as 4\.0 in memory/);
   assert.deepEqual([fs.readFileSync(film, 'utf8'), fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')], before);
+});
+
+test('a view of a project whose groups become files reads and draws those files, though they are not on disk', async () => {
+  const film = `export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={1}>
+    <Group id="card" x={40} opacity={0.5}>
+      <Text id="label" text={"Two\\nlines"} align="right" />
+      <Rect id="plate" start={0.5} w={(t) => size("label").w} h={10} fill="#fff" />
+    </Group>
+  </Composition>
+);
+`;
+  const made = (more: Record<string, unknown> = {}) => {
+    const dir = twoPointOh('2.0', more);
+    fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
+    return dir;
+  };
+  const opened = made();
+  await registry.run('convert_project', {}, createContext(opened));
+  const files = tsxFiles(opened);
+  assert.ok(files.length > 1, 'the group is in a file of its own');
+  const view = made({ view: viewOf('two') });
+  const drawn = sourceFiles(path.join(view, 'compositions', 'film.tsx')).files;
+  assert.deepEqual(tsxFiles(view), files);
+  for (const f of files) {
+    const text = fs.readFileSync(path.join(opened, f), 'utf8');
+    assert.equal(readTsx(view, f).text, text);
+    assert.equal(drawn[path.join(view, f)], text);
+  }
+  const { tree } = readTsx(view, 'compositions/film.tsx');
+  assert.equal(tree.importErrors, undefined);
+  assert.deepEqual(Object.keys(tree.definitions ?? {}), Object.keys(readTsx(opened, 'compositions/film.tsx').tree.definitions ?? {}));
+  assert.deepEqual(ls(view, 'compositions'), ['film.tsx']);
+  assert.ok(!fs.existsSync(path.join(view, 'compositions', 'film')));
 });
 
 /** A project of `format` whose composition places a component of its own (components/label.tsx) that the move to
@@ -511,7 +600,7 @@ const COMPONENTS: [string, string, (moved: string) => void][] = [
   return <Text id="t" text="Left" x={10} y={10} align="left" />;
 }
 `,
-    // a one-line text without a width drops the align that did nothing in 2.0
+    // a one-line text without a width drops the align that did nothing before 4.0
     (moved) => assert.match(moved, /<Text id="t" text="Left" x=\{10\} y=\{10\} \/>/),
   ],
 ];
@@ -564,7 +653,7 @@ test("a project's own components move with it to today's format: when it is open
   }
 });
 
-test("an agent on a cloud project of format 2.0 edits it by 3.0's rules only once it is moved, reads it as 3.0, and a newer one is refused", async (t) => {
+test("an agent on a cloud project of format 2.0 edits it by today's rules only once it is moved, reads it as today's, and a newer one is refused", async (t) => {
   const old = process.env.MOGA_ENGINE_ROOT;
   process.env.MOGA_ENGINE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-calls-'));
   t.after(() => {
@@ -576,11 +665,11 @@ test("an agent on a cloud project of format 2.0 edits it by 3.0's rules only onc
     'moga.json': { name: 'two', format: '2.0' },
     [film]: parseFile(film, fs.readFileSync(path.join(twoPointOh(), film), 'utf8')),
   };
-  // a read is of the project as 3.0 reads it, and sends nothing
+  // a read is of the project as today's reads it, and sends nothing
   const read = await runOn(files, 'read_tsx', { path: film });
   assert.deepEqual(read.changes, []);
   assert.doesNotMatch((read.result as { text: string }).text, /align="left"/);
-  // an edit sends the move with it, so its left alignment, written by 3.0's rules, is kept
+  // an edit sends the move with it, so its left alignment, written by today's rules, is kept
   const card = `export default (
   <Composition id="card" width={320} height={180} fps={30} duration={1}>
     <Text id="t" text="Left" x={10} y={10} align="left" />
@@ -598,8 +687,8 @@ test("an agent on a cloud project of format 2.0 edits it by 3.0's rules only onc
     fs.writeFileSync(path.join(dir, rel), formatFile(rel, v));
   }
   await registry.run('convert_project', {}, createContext(dir));
-  const t3 = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'card.tsx'), 'utf8')).root[0]!.children[0]!;
-  assert.equal(t3.attrs.align, '"left"');
+  const t4 = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'card.tsx'), 'utf8')).root[0]!.children[0]!;
+  assert.equal(t4.attrs.align, '"left"');
   // a project a newer MOGA wrote is neither read nor edited by these rules
   const newer = { ...files, 'moga.json': { name: 'two', format: '9.0' } };
   await assert.rejects(runOn(newer, 'read_tsx', { path: film }), /format 9\.0, newer than this MOGA/);

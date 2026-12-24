@@ -1,12 +1,12 @@
-// The 2.0 → 3.0 step draws the same pictures (core/tsx-migrate.ts migrateTree3, docs/decisions/tsx-format.md#versions):
-// each case of the step's space, drawn by the engine of format 2.0 as written and by today's engine once migrated,
-// gives the same pixels. The display lists are not compared: a migrated text carries the anchor 3.0 reads, so its
+// The 3.0 → 4.0 step draws the same pictures (core/tsx-point-text.ts, docs/decisions/tsx-format.md#versions):
+// each case of the step's space, drawn by the engine of format 3.0 as written and by today's engine once moved,
+// gives the same pixels. The display lists are not compared: a moved text carries the anchor 4.0 reads, so its
 // items say the same place another way. Needs both engines built, so it is run by hand:
-//   git worktree add /tmp/moga-2.0 <the commit before format 3.0>
-//   (cd /tmp/moga-2.0/engine && cargo build --release --bin moga-gpu)
+//   git worktree add /tmp/moga-3.0 <the commit before format 4.0>
+//   (cd /tmp/moga-3.0/engine && cargo build --release --bin moga-gpu)
 //   (cd engine && cargo build --release --bin moga-gpu)
-//   MOGA_2=/tmp/moga-2.0 node --test test/tsx-migrate3-frames.test.ts
-// MOGA_GPU_2 names another build of 2.0's moga-gpu, MOGA_GPU another of today's.
+//   MOGA_3=/tmp/moga-3.0 node --test test/tsx-point-text-frames.test.ts
+// MOGA_GPU_3 names another build of 3.0's moga-gpu, MOGA_GPU another of today's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -16,13 +16,13 @@ import path from 'node:path';
 import { PNG } from 'pngjs';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { printTree } from '../core/tsx-tree.ts';
-import { migrateTree3 } from '../core/tsx-migrate.ts';
+import { pointText } from '../core/tsx-point-text.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 
 const now = engineBinary();
-const old = process.env.MOGA_2 ?? '';
-const then = process.env.MOGA_GPU_2 ?? path.join(old, 'engine/target/release/moga-gpu');
-const skip = !fs.existsSync(now) ? `no ${now}` : !old || !fs.existsSync(then) ? 'MOGA_2 names no checkout of format 2.0 with its engine built' : false;
+const old = process.env.MOGA_3 ?? '';
+const then = process.env.MOGA_GPU_3 ?? path.join(old, 'engine/target/release/moga-gpu');
+const skip = !fs.existsSync(now) ? `no ${now}` : !old || !fs.existsSync(then) ? 'MOGA_3 names no checkout of format 3.0 with its engine built' : false;
 
 const comp = (body: string) =>
   `export default (\n  <Composition id="c" width={480} height={270} fps={10} duration={1} background="#000">\n${body}\n  </Composition>\n);\n`;
@@ -102,21 +102,21 @@ function random(count: number, seed: number): Record<string, string> {
   return out;
 }
 
-test('every case of the 2.0 → 3.0 step draws the same picture in both formats', { skip }, () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-migrate3-'));
+test('every case of the 3.0 → 4.0 step draws the same picture in both formats', { skip }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-point-text-'));
   const differ: string[] = [];
   try {
     for (const [name, body] of Object.entries({ ...CASES, ...random(Number(process.env.COUNT ?? 60), Number(process.env.SEED ?? 1)) })) {
       const src = comp(`    ${body}`);
       const a = path.join(dir, `${name}.tsx`);
-      const b = path.join(dir, `${name}-3.tsx`);
+      const b = path.join(dir, `${name}-4.tsx`);
       fs.writeFileSync(a, src);
       // the same text whoever moves it, and nothing left to move: two devices that open one project agree
-      const moved = printTree(migrateTree3(parseTsx(src)).tree);
-      assert.equal(printTree(migrateTree3(parseTsx(moved)).tree), moved, name);
+      const moved = printTree(pointText(parseTsx(src)));
+      assert.equal(printTree(pointText(parseTsx(moved))), moved, name);
       fs.writeFileSync(b, moved);
       const x = drawn(then, a, path.join(dir, name));
-      const y = drawn(now, b, path.join(dir, `${name}-3`));
+      const y = drawn(now, b, path.join(dir, `${name}-4`));
       let worst = 0;
       for (let i = 0; i < x.length; i++) worst = Math.max(worst, Math.abs(x[i]! - y[i]!));
       if (worst > 1) differ.push(`${name}: off by ${worst}: ${body}`);

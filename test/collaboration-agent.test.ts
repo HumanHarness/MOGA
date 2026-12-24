@@ -1,6 +1,6 @@
 // #1627. The real desktop tool process and a second stdio client on the same live copy.
 // The Studio watcher handles local requests. Only RoomCore and the Studio window are in memory.
-import { FORMAT } from '../core/tsx-migrate.ts';
+import { FORMAT } from '../core/format-version.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

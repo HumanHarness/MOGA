@@ -477,6 +477,7 @@ test/studio-log.test.ts
 test/switch-sweep.test.ts
 test/sync-collections.test.ts
 test/sync-coverage.test.ts
+test/sync-formats.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
 test/tab-range.test.ts
@@ -532,6 +533,7 @@ test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
+test/tsx-folders.test.ts
 test/tsx-freeze.test.ts
 test/tsx-history.test.ts
 test/tsx-inputs-choices.test.ts
@@ -542,7 +544,6 @@ test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
 test/tsx-matte.test.ts
 test/tsx-migrate.test.ts
-test/tsx-migrate3-sync.test.ts
 test/tsx-move-base.test.ts
 test/tsx-move-origin.test.ts
 test/tsx-nest.test.ts
