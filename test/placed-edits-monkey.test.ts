@@ -3,8 +3,9 @@
 // undone, in any order, only that element of the composition's file changes, and never what it is made from: the video,
 // the page, the component's file, the source composition. An edit of the source leaves every placement as written.
 // SEED=7 replays one seed; STEPS=200 for a longer run.
-import { after, test } from 'node:test';
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +17,11 @@ import { REPO } from './helpers.ts';
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-placed-'));
 process.env.MOGA_HOME = path.join(home, 'home');
 after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+// Git keeps no .mp4: the fixture's clip, a picture with a sound of its own, is made here
+const CLIP = path.join(home, 'clip.mp4');
+const MAKE = '-v error -f lavfi -i testsrc=size=320x180:rate=30:duration=6 -f lavfi -i sine=duration=6 -pix_fmt yuv420p -threads 1';
+before(() => execFileSync('ffmpeg', [...MAKE.split(' '), CLIP]));
 
 const FILE = 'compositions/kinds.tsx';
 const SOURCE = 'compositions/intro.tsx';
@@ -41,6 +47,7 @@ for (const seed of process.env.SEED ? [Number(process.env.SEED)] : [1, 2, 3])
   test(`edits of what is placed never reach what it is made from (seed ${seed})`, async () => {
     const dir = fs.mkdtempSync(path.join(home, 'project-'));
     fs.cpSync(path.join(REPO, 'engine/fixture/projects/kinds'), dir, { recursive: true });
+    fs.copyFileSync(CLIP, path.join(dir, 'media/clip.mp4'));
     const ctx = createContext(dir);
     after(() => ctx.renderer.close());
     const run = (name: string, input: Record<string, unknown>) => registry.run(name, input, ctx);

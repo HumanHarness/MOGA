@@ -2,7 +2,9 @@
 // studio.md#only-compositions-open), on the web target: its tab says whether the picture is the element's or the whole
 // composition's, a sound shows its waveform, and a composition placed here opens as it is placed, its source by a button
 // of its own. Then the same in any order, by seed. Pictures land in out/studio-nsh/tsx-kinds-*.png.
-// Against `moga serve --project engine/fixture/projects/kinds` (a copy) on its default port:
+// Against `moga serve --project <a copy of engine/fixture/projects/kinds>` on its default port, its clip made first (Git
+// keeps no .mp4): ffmpeg -f lavfi -i testsrc=size=320x180:rate=30:duration=6 -f lavfi -i sine=duration=6
+// -pix_fmt yuv420p <the copy>/media/clip.mp4
 // nsh test --target web test/tsx-kinds.test.tsx
 import { expect, open, test } from 'nsh/test';
 
