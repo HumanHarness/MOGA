@@ -155,6 +155,8 @@ impl Playback {
         } else {
             clock + Duration::from_secs_f64(-ahead)
         });
+        // a draw before that was placed by the clock as it was
+        self.drawn = Some((clock, t));
     }
 
     /// When on the host's clock the film reaches `t` playing at its present pace, once a draw has started the play.
