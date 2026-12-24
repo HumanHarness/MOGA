@@ -232,6 +232,9 @@ pub enum Request {
     Load {
         entry: String,
         files: HashMap<String, String>,
+        /// the language its words are drawn in, whose `locales/<lang>.json` is among `files`; none as written
+        #[serde(default)]
+        lang: Option<String>,
         #[serde(default)]
         tune: bool,
     },
@@ -642,8 +645,14 @@ impl Session {
                 json!({})
             }
             Request::Faces { css } => json!(crate::fonts::faces_in(&css)),
-            Request::Load { entry, files, tune } => {
-                let mut out = format::compile_files(&entry, &|p| files.get(p).cloned());
+            Request::Load {
+                entry,
+                files,
+                lang,
+                tune,
+            } => {
+                let mut out =
+                    format::compile_in(&entry, lang.as_deref(), &|p| files.get(p).cloned());
                 self.comp = out.comp.take();
                 self.tuned = (!tune).then(Vec::new);
                 let editable = std::mem::take(&mut out.editable);

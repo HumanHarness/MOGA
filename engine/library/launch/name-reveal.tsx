@@ -11,8 +11,8 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":3.5}};
 export const params = {
-  name: { type: 'string', default: 'LUMEN', group: 'Text' },
-  tagline: { type: 'string', default: 'Light for every screen', group: 'Text' },
+  name: { type: 'string', default: 'LUMEN', group: 'Text', translate: true },
+  tagline: { type: 'string', default: 'Light for every screen', group: 'Text', translate: true },
   spin: { type: 'number', default: 8, min: 2, max: 30, group: 'Look' },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },

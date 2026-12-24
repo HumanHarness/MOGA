@@ -48,7 +48,7 @@ const shapeBeat = `// <shape-beat> (examples/components/components/shape-beat), 
 // prettier-ignore
 export const meta = {"preview":{"duration":4}};
 export const params = {
-  caption: { type: 'string', default: 'Any shape your agent can write', group: 'Text' },
+  caption: { type: 'string', default: 'Any shape your agent can write', group: 'Text', translate: true },
   beat: { type: 'number', default: 0.55, min: 0.1, group: 'Timing' },
   delay: { type: 'number', default: 0.3, min: 0, group: 'Timing' },
 };
