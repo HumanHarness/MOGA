@@ -452,6 +452,7 @@ export class Renderer extends JobRunner {
         Effect.gen({ self: this }, function* () {
           const crop = frameCrop(c.meta.width, c.meta.height, o.scale ?? 1, o.crop);
           const ff = yield* this.encoderR(partial, c.meta.fps, fast, o.encode, {
+            size: { w: Math.round(c.meta.width * (o.scale ?? 1)), h: Math.round(c.meta.height * (o.scale ?? 1)) },
             alpha: o.alpha,
             crop,
             workers: Math.min(o.workers ?? 3, Math.ceil(total / 10)),

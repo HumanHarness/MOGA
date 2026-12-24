@@ -1082,6 +1082,7 @@ until the dip is laid along its time map.
     - **H.264 with no GPU encoder is OpenH264's**, chosen by asking the ffmpeg which encoders it has, so a system
       ffmpeg with x264 still uses that. OpenH264 has no constant quality: its quantizer is held instead, at
       `1.2 × CRF − 4.5`, fitted to x264's VMAF on four 1080p clips, for 1.1 to 1.6 times the bytes (0.3 to 0.7 on a
-      noisy one). It refuses pictures over 4096×2304. H.265 needs a GPU encoder and says so.
+      noisy one). It takes no picture over 4096×2304 (9,437,184 pixels in
+      whole 16×16 blocks, any shape), so such an export stops first and says to use ProRes or a smaller size. H.265 needs a GPU encoder and says so.
     - **Next**, in order: an AppImage on GitHub Releases behind the Studio's own updater (0008-studio-updates.md); then a
       signed apt repository (.deb from CI, updates left to apt, the in-app updater off); then Flathub.

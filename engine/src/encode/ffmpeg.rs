@@ -61,14 +61,28 @@ fn encoder(codec: Codec, hw: &Hardware) -> &'static str {
 }
 
 const OPENH264: &str = "libopenh264";
+/// The largest picture OpenH264 takes, in pixels of whole 16×16 blocks: 4096×2304, in any shape.
+const OPENH264_PIXELS: u64 = 4096 * 2304;
 
-/// The software encoder for `codec` among those this ffmpeg was built with (`ffmpeg -encoders`). The Linux app's has no
-/// GPL part (scripts/linux-ffmpeg.sh), so OpenH264 stands in for libx264 there, and nothing for libx265.
-fn software(codec: Codec, encoders: &str) -> Result<&'static str, String> {
+/// The software encoder for `codec` at `size` among those this ffmpeg was built with (`ffmpeg -encoders`). The Linux
+/// app's has no GPL part (scripts/linux-ffmpeg.sh), so OpenH264 stands in for libx264 there, and nothing for libx265.
+/// ops/ffmpeg.ts checkSoftware says the same of a render's frames.
+fn software(codec: Codec, size: (u32, u32), encoders: &str) -> Result<&'static str, String> {
     let has = |name: &str| encoders.split_whitespace().any(|w| w == name);
     match codec {
         Codec::ProRes => Ok("prores_ks"),
-        Codec::H264 if !has("libx264") && has(OPENH264) => Ok(OPENH264),
+        Codec::H264 if !has("libx264") && has(OPENH264) => {
+            let (w, h) = size;
+            if u64::from(w.next_multiple_of(16)) * u64::from(h.next_multiple_of(16))
+                > OPENH264_PIXELS
+            {
+                return Err(format!(
+                    "H.264 larger than 4096×2304 is written by the GPU here, and this one has no encoder for {w}×{h}: \
+                     export ProRes or a smaller size"
+                ));
+            }
+            Ok(OPENH264)
+        }
         Codec::H264 => Ok("libx264"),
         Codec::Hevc if has("libx265") => Ok("libx265"),
         Codec::Hevc => Err(
@@ -78,7 +92,20 @@ fn software(codec: Codec, encoders: &str) -> Result<&'static str, String> {
     }
 }
 
-/// The encoders ffmpeg lists, asked once a process.
+/// What `ffmpeg -encoders` printed, or why it failed.
+fn listed(out: &std::process::Output) -> Result<String, String> {
+    if !out.status.success() {
+        let said = String::from_utf8_lossy(&out.stderr);
+        return Err(format!(
+            "ffmpeg could not list its encoders ({}): {}",
+            out.status,
+            said.trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The encoders ffmpeg lists, asked once a process; a failure is asked again.
 fn encoders() -> Result<&'static str, String> {
     static LIST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     if let Some(list) = LIST.get() {
@@ -89,7 +116,8 @@ fn encoders() -> Result<&'static str, String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("ffmpeg: {e}"))?;
-    Ok(LIST.get_or_init(|| String::from_utf8_lossy(&out.stdout).into_owned()))
+    let list = listed(&out)?;
+    Ok(LIST.get_or_init(|| list))
 }
 
 /// NVENC's constant quality (`-cq`, 0 to 51) for a CRF: the one whose VMAF equals libx264's (H.264) or libx265's (HEVC)
@@ -129,8 +157,9 @@ pub fn openh264_qp_for_crf(crf: f32) -> f32 {
 }
 
 #[cfg(target_os = "linux")]
-/// Whether ffmpeg encodes `codec` (in `layout`) on `hw`: two frames of a small clip, tried once a process.
-fn works(hw: &Hardware, codec: Codec, layout: Layout) -> bool {
+/// Whether ffmpeg encodes `codec` (in `layout`) at `size` on `hw`: two frames, tried once a process. Each GPU has its
+/// own largest and smallest picture for each codec.
+fn works(hw: &Hardware, codec: Codec, layout: Layout, size: (u32, u32)) -> bool {
     use std::collections::HashMap;
     use std::sync::Mutex;
     static TRIED: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
@@ -143,7 +172,7 @@ fn works(hw: &Hardware, codec: Codec, layout: Layout) -> bool {
             "-f",
             "lavfi",
             "-i",
-            "color=c=gray:s=256x256:r=30",
+            &format!("color=c=gray:s={}x{}:r=30", size.0, size.1),
             "-frames:v",
             "2",
             "-pix_fmt",
@@ -211,8 +240,13 @@ impl Ffmpeg {
         }
         let hw = found
             .iter()
-            .find(|hw| works(hw, s.codec, layout))
-            .ok_or_else(|| format!("ffmpeg could not encode {:?} on {found:?}", s.codec))?;
+            .find(|hw| works(hw, s.codec, layout, (s.width, s.height)))
+            .ok_or_else(|| {
+                format!(
+                    "ffmpeg could not encode {:?} at {}×{} on {found:?}",
+                    s.codec, s.width, s.height
+                )
+            })?;
         Self::with(device, queue, s, usage, Some(hw.clone()))
     }
 
@@ -229,7 +263,7 @@ impl Ffmpeg {
         let g = ((s.fps * s.keyframe).round() as u32).max(1).to_string();
         let lib = match &hardware {
             Some(hw) => encoder(s.codec, hw),
-            None => software(s.codec, encoders()?)?,
+            None => software(s.codec, (w, h), encoders()?)?,
         };
         let mut args: Vec<String> = ["-y", "-v", "error"].map(String::from).to_vec();
         if let Some(Hardware::Vaapi(node)) = &hardware {
@@ -528,11 +562,42 @@ mod tests {
         use super::software;
         let full =
             " V....D libx264  x\n V....D libx264rgb  x\n V....D libopenh264  x\n V....D libx265  x";
-        assert_eq!(software(Codec::H264, full), Ok("libx264"));
-        assert_eq!(software(Codec::Hevc, full), Ok("libx265"));
+        let hd = (1920, 1080);
+        let huge = (7680, 4320);
+        assert_eq!(software(Codec::H264, huge, full), Ok("libx264"));
+        assert_eq!(software(Codec::Hevc, hd, full), Ok("libx265"));
         let app = " V....D libopenh264  x\n V....D hevc_nvenc  x";
-        assert_eq!(software(Codec::H264, app), Ok("libopenh264"));
-        assert!(software(Codec::Hevc, app).unwrap_err().contains("H.264"));
+        for fits in [hd, (4096, 2304), (2160, 4096)] {
+            assert_eq!(software(Codec::H264, fits, app), Ok("libopenh264"));
+        }
+        // the second is a block over in height alone
+        for over in [huge, (4096, 2306)] {
+            let e = software(Codec::H264, over, app).unwrap_err();
+            assert!(e.contains("ProRes") && e.contains("GPU"), "{e}");
+        }
+        assert!(
+            software(Codec::Hevc, hd, app)
+                .unwrap_err()
+                .contains("H.264")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_ffmpeg_that_cannot_list_its_encoders_says_why() {
+        let run = |script: &str| {
+            let out = std::process::Command::new("sh")
+                .args(["-c", script])
+                .output()
+                .unwrap();
+            super::listed(&out)
+        };
+        let e = run("echo 'libva.so.2: cannot open' >&2; exit 127").unwrap_err();
+        assert!(e.contains("libva.so.2: cannot open"), "{e}");
+        assert_eq!(
+            run("echo ' V....D libx264  x'").unwrap().trim(),
+            "V....D libx264  x"
+        );
     }
 
     #[test]
@@ -544,7 +609,7 @@ mod tests {
         let here = super::encoders().unwrap();
         for codec in codecs
             .into_iter()
-            .filter(|c| super::software(*c, here).is_ok())
+            .filter(|c| super::software(*c, (256, 256), here).is_ok())
         {
             let (soft, want) = export(codec, Prefer::Ffmpeg, &dir.join("soft.mp4"));
             assert!(soft.ends_with("(software)"), "{soft}");

@@ -174,15 +174,34 @@ export function ffmpegStatus(): { ok: boolean; detail: string; install: string }
   return { ok: true, detail: v.stdout.split('\n')[0].replace(/ Copyright.*/, ''), install };
 }
 
-let encoders: Set<string> | undefined;
+const encoders = new Map<string, Set<string>>();
 /** The software H.264 encoder this ffmpeg was built with: libx264, or OpenH264 in one with no GPL part, as the Linux
  * app's is (scripts/linux-ffmpeg.sh). */
 export function softwareH264(): 'libx264' | 'libopenh264' {
-  if (!encoders) {
-    const r = spawnSync(ffmpeg(), ['-v', 'error', '-encoders'], { windowsHide: true, encoding: 'utf8' });
-    encoders = new Set((r.stdout ?? '').split(/\s+/));
-  }
-  return !encoders.has('libx264') && encoders.has('libopenh264') ? 'libopenh264' : 'libx264';
+  const has = listEncoders();
+  return !has.has('libx264') && has.has('libopenh264') ? 'libopenh264' : 'libx264';
+}
+/** The encoders `cmd` was built with, asked once; one that cannot say fails with its own words and is asked again. */
+export function listEncoders(cmd = ffmpeg()): Set<string> {
+  const known = encoders.get(cmd);
+  if (known) return known;
+  const r = spawnSync(cmd, ['-v', 'error', '-encoders'], { windowsHide: true, encoding: 'utf8' });
+  if (r.error || r.status !== 0)
+    throw new FfmpegError(cmd, `could not list its encoders: ${r.error?.message ?? (r.stderr.trim() || `exit ${r.status ?? r.signal}`)}`);
+  const list = new Set(r.stdout.split(/\s+/));
+  encoders.set(cmd, list);
+  return list;
+}
+
+/** The largest picture OpenH264 takes, in pixels of whole 16×16 blocks: 4096×2304, in any shape. */
+const OPENH264_PIXELS = 4096 * 2304;
+/** Refuses a codec and size that no software encoder in `has` writes, before a frame is drawn for it. The engine says
+ * the same of its own exports (engine/src/encode/ffmpeg.rs software). */
+export function checkSoftware(codec: string, w: number, h: number, has = listEncoders()): void {
+  if (codec === 'h265' && !has.has('libx265')) throw new Error('H.265 is written by the GPU here, and not for this film: export H.264 or ProRes');
+  const blocks = (n: number) => Math.ceil(n / 16) * 16;
+  if (codec === 'h264' && !has.has('libx264') && has.has('libopenh264') && blocks(w) * blocks(h) > OPENH264_PIXELS)
+    throw new Error(`H.264 larger than 4096×2304 is written by the GPU here, and not for this film (${w}×${h}): export ProRes or a smaller size`);
 }
 
 // ---- running ffmpeg or ffprobe in the background (proxies, the stills of video layers, decoded sound): a run that
