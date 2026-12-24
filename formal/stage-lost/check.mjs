@@ -1,9 +1,8 @@
 // Model-checks formal/stage-lost/StageLost.tla (a web stage page whose graphics device is lost: runtime/engine-serve.ts,
 // runtime/engine-stage.ts) with TLC, once per config, and compares each result with EXPECT; formal/tlc.mjs runs it.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the device goes at any moment, edits come at any moment: the stage ends up right

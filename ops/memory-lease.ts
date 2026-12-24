@@ -6,7 +6,18 @@ import { tryFor, type Need } from './memory-ledger.ts';
 import { askForRoom, needOf, nextTry, takePages, waiting } from './memory-pool.ts';
 import { RenderError } from './render-jobs.ts';
 export { NOW_RESERVE_GIB } from './memory.ts';
-export { CLASSES, holdMemory, holdMemorySoon, keepForLater, nextTry, poolState, unanswered, whenAnswered, type MemoryClass } from './memory-pool.ts';
+export {
+  CLASSES,
+  holdMemory,
+  holdMemorySoon,
+  keepForLater,
+  memoryInUse,
+  nextTry,
+  poolState,
+  unanswered,
+  whenAnswered,
+  type MemoryClass,
+} from './memory-pool.ts';
 
 // Retry outside acquireRelease. No permit or child survives a failed attempt,
 // and interruption can end the wait between attempts. Allow five seconds.
