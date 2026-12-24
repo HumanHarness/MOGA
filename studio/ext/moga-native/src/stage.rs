@@ -1240,7 +1240,7 @@ impl Stage {
                         && self.here.is_none()
                         && !self.stamp.is_empty()
                         && self.page_plan.eligible(&jobs);
-                    pages.want(&self.origin, wanted, film, false, false, persistent);
+                    pages.want(&self.origin, wanted, film, false, persistent);
                 }
             }
         }
@@ -1687,12 +1687,12 @@ fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::o
     from..end.min(from + 256)
 }
 
-/// How many layouts one draw may find without a page while it looks for the next to ask for: more than the one frame
-/// the playhead moves, so a page inside a longer scene is still found ahead of time.
+/// How many film frames one draw may lay out to find a page to ask for: more than the one frame the playhead moves, so
+/// a page inside a longer scene is still found ahead of time. With one found, a single layout looks for the others.
 // sched: exempt a count of layouts, not a resource held here
-const BARE_LAYOUTS: usize = 4;
+const LAYOUTS: usize = 4;
 
-/// Asks for the pages of the next film frame that lacks them, laid out as it will be drawn.
+/// Asks for each page at the next film frame that lacks it, laid out as it will be drawn.
 fn ask_ahead(
     pages: &mut crate::pages::Pages,
     session: &mut Session,
@@ -1705,22 +1705,20 @@ fn ask_ahead(
     if !pages.available() {
         return;
     }
-    for _ in 0..BARE_LAYOUTS {
-        let Some(f) = pages.upcoming(plan, ends, persistent, &kept) else {
-            return;
+    let mut next = pages.upcoming(plan, ends, persistent, &kept);
+    for n in 0..LAYOUTS {
+        let Some(f) = next.layout.filter(|_| n == 0 || next.asks.is_empty()) else {
+            break;
         };
-        let Ok(mut next) = session.frame_at(At { frame: f, rate }) else {
-            return;
+        let Ok(mut drawn) = session.frame_at(At { frame: f, rate }) else {
+            break;
         };
-        lay_out(&mut next, view, placed);
-        let jobs = session.painter.layout_only(&next).outside;
-        if !jobs.is_empty() {
-            let persistent = persistent && plan.eligible(&jobs);
-            pages.want(origin, Handed::preview(&jobs), f, true, false, persistent);
-            return;
-        }
-        pages.bare(f);
+        lay_out(&mut drawn, view, placed);
+        let jobs = session.painter.layout_only(&drawn).outside;
+        pages.laid(f, Handed::preview(&jobs));
+        next = pages.upcoming(plan, ends, persistent, &kept);
     }
+    pages.want_ahead(origin, next.asks, |wanted| persistent && plan.holds(wanted));
 }
 
 fn image_frame(t: f64, fps: f64, frames: Option<i64>) -> i64 {
@@ -2238,12 +2236,11 @@ impl GpuRenderer for Stage {
                 session.painter.draws_with(gpu);
                 session.painter.set_stamp(&self.stamp);
                 let (prims, _) = session.painter.paint(&drawn);
-                let complete = prims.outside.is_empty()
-                    || self.pages.as_mut().is_some_and(|pages| {
-                        let wanted = Handed::preview(&prims.outside);
-                        pages.install(&mut session.handed.borrow_mut(), film, &wanted, false)
-                            && persistent
-                    });
+                let installed = self.pages.as_mut().is_some_and(|pages| {
+                    let wanted = Handed::preview(&prims.outside);
+                    pages.install(&mut session.handed.borrow_mut(), film, &wanted, false)
+                });
+                let complete = prims.outside.is_empty() || (installed && persistent);
                 let whole = key.is_some() && painted_whole(&session.painter, &prims) && complete;
                 let key = key.unwrap_or_default();
                 // what it costs decides whether it is worth a file
@@ -2286,7 +2283,6 @@ impl GpuRenderer for Stage {
                         &self.origin,
                         Handed::preview(&prims.outside),
                         film,
-                        false,
                         false,
                         persistent && self.page_plan.eligible(&prims.outside),
                     );
@@ -2450,7 +2446,7 @@ impl GpuRenderer for Stage {
                             if pages.install(&mut idle, f, &wanted, true) {
                                 page_fill = Some((f, idle));
                             } else {
-                                pages.want(&self.origin, wanted, f, false, true, true);
+                                pages.want(&self.origin, wanted, f, true, true);
                             }
                         }
                     }

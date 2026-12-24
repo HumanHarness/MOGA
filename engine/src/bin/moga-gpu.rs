@@ -1486,6 +1486,9 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         bake: bool,
         #[serde(default)]
         sequence: Option<bool>,
+        /// answered once a page has given all it was asked ([`OutsideRenderer::pump`] `apart`)
+        #[serde(default)]
+        apart: bool,
         decimals: Option<Vec<Vec<String>>>,
     }
     struct Page {
@@ -1586,9 +1589,8 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             // a picture that landed since the last ask is told of here, once: it is sent back below with those of the pump
             page.moved = matches!(cef.frame(&page_request(w), &target), Ok(Got::Behind));
         }
-        cef.pump(std::time::Duration::from_secs_f64(
-            ask.budget.max(0.0) / 1000.0,
-        ));
+        let budget = std::time::Duration::from_secs_f64(ask.budget.max(0.0) / 1000.0);
+        cef.pump(budget, ask.apart);
         let (mut metas, mut errors, mut bytes) = (vec![], vec![], vec![]);
         let mut copy = std::time::Duration::ZERO;
         for w in &ask.pages {

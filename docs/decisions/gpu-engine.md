@@ -415,15 +415,18 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     back; playing reads the frames from their files (`outsideKept`) instead of asking CEF.
     `outside_cef.rs` checks a bake keeps each frame.
   - **The native preview asks ahead** (studio/ext/moga-native/src/pages.rs). Playing, it asks the page server for
-    the first film frame within 256 of the playhead that has neither its pages nor a kept picture, one ask at a
-    time, and holds the whole answers in the memory ledger as the clips' read-ahead, at most an eighth of the
-    budget. Under pressure the farthest go first and the next frame's stays. A seek, an edit or another project drops
-    them all. An answer that lacks a page is asked for again at once, as a page loads and draws only while it is
-    asked. A frame is drawn without a page that is late, and is then not kept. A page that names no version (it
-    reads the network or the clock) is asked for one frame ahead. A page whose folder is still being hashed at the
-    load (a large video beside it) is drawn and not kept; the hash is asked for again until it comes, and frames are
-    kept from then on, each only under the files the page server read. At rest, a frame gone from memory is looked for
-    on disk before its pages are drawn again.
+    each page at the first film frame within 256 of the playhead that has neither its picture nor a kept picture of
+    the whole, one ask at a time, and holds the answers in the memory ledger as the clips' read-ahead, at most an
+    eighth of the budget. Each page goes ahead on its own: one slower than the film stays at the frame due next, and
+    the others go on past it (asked for whole film frames, one slow page kept every other at the playhead). The page
+    server answers once one of them is done, so that one goes on to its next. Placements of one page go together, as
+    they share a browser. Under pressure the farthest go first and the next frame's stays. A seek, an edit or another
+    project drops them all. A page that lacks a picture is asked for again at once, as a page loads and draws only
+    while it is asked. A frame is drawn without a page that is late, and is then not kept. A page that names no
+    version (it reads the network or the clock) is asked for one frame ahead. A page whose folder is still being
+    hashed at the load (a large video beside it) is drawn and not kept; the hash is asked for again until it comes,
+    and frames are kept from then on, each only under the files the page server read. At rest, a frame gone from
+    memory is looked for on disk before its pages are drawn again.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
   - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
     `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly

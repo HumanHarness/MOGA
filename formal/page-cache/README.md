@@ -34,6 +34,11 @@ and `RetryBrowser` attempts to initialize CEF twice in one process.
   interruption, resumption and close. `WrongEpoch` accepts an old reply and
   `OnePage` accepts partial evidence. The model checks admission and cleanup.
   It abstracts transport, actual pixels, memory sizes and rendering time.
+- `Apart` plays two pages in every film frame, one of which seldom gives its
+  frame in time. The quick one is there at its own frame, through a film frame
+  in which the page server gives nothing. `Together` asks both for the first
+  frame that lacks either, so the slow page holds the quick one at the
+  playhead. How long an answer takes is counted in answers, not in time.
 - `LateHash` follows a page whose folder is still being hashed as its
   composition loads, with its files changing at any moment. A frame is kept
   only under the files it was drawn from, and is kept once the hash has come
@@ -42,4 +47,5 @@ and `RetryBrowser` attempts to initialize CEF twice in one process.
   asks for the hash again. How long the hash takes is outside this model.
 
 The seeded test in `studio/ext/moga-native/src/pages.rs` plays, stops, seeks
-and edits against a page server that answers whole, late, in part or never.
+and edits against a page server that answers whole, late, in part or never, two pages
+each on their own.

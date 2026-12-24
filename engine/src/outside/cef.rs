@@ -1534,18 +1534,21 @@ impl OutsideRenderer for Cef {
         result
     }
 
-    fn pump(&mut self, budget: Duration) {
+    fn pump(&mut self, budget: Duration, apart: bool) {
         // one pass of CEF's work may wait on the display (about a refresh, under a window's event loop): pages are
         // pumped together, not each in turn
         let start = Instant::now();
-        let keys: Vec<_> = self.pages.keys().cloned().collect();
+        let mut keys: Vec<_> = self.pages.keys().map(|key| (key.clone(), false)).collect();
         loop {
             do_message_loop_work();
-            let mut waiting = false;
-            for key in &keys {
-                waiting |= self.step(key);
+            let (mut waiting, mut done) = (false, false);
+            for (key, waited) in &mut keys {
+                let waits = self.step(key);
+                done |= *waited && !waits;
+                *waited = waits;
+                waiting |= waits;
             }
-            if !waiting || start.elapsed() >= budget {
+            if !waiting || (apart && done) || start.elapsed() >= budget {
                 return;
             }
         }

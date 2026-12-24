@@ -449,11 +449,11 @@ impl OutsideRenderer for Cached {
         Ok(got)
     }
 
-    fn pump(&mut self, budget: Duration) {
+    fn pump(&mut self, budget: Duration, apart: bool) {
         if std::mem::take(&mut self.asked)
             && let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner)
         {
-            inner.pump(budget);
+            inner.pump(budget, apart);
         }
     }
 
@@ -753,7 +753,7 @@ mod tests {
             }
             if preview {
                 let before = cache.counts().get();
-                cache.pump(Duration::ZERO);
+                cache.pump(Duration::ZERO, false);
                 for (target, request, _) in &batch {
                     assert_eq!(cache.frame(request, target), Ok(Got::Fresh));
                 }
@@ -829,7 +829,7 @@ mod tests {
                 c.end_frame();
                 seen.push(read_back(&target));
             }
-            c.pump(Duration::ZERO);
+            c.pump(Duration::ZERO, false);
             assert_eq!(c.reloads(), 0);
             let counts = c.counts().get();
             assert_eq!(starts.get(), usize::from(counts.drawn > 0));
@@ -880,7 +880,7 @@ mod tests {
                 missed = true;
                 assert_eq!(result, Err("no browser".into()));
             }
-            failed.pump(Duration::ZERO);
+            failed.pump(Duration::ZERO, false);
             failed.end_frame();
             assert_eq!(attempts.get(), usize::from(missed));
         }

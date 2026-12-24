@@ -259,8 +259,10 @@ pub trait OutsideRenderer {
 
     /// Lets the pages a preview asked for draw, together, for up to `budget`: until each has given its frame or the
     /// time is spent. A preview asks each page with no budget of its own, pumps, then asks again for what it got.
-    fn pump(&mut self, budget: Duration) {
-        let _ = budget;
+    /// `apart`: only until one page has given all it was asked, for a host that asks each page for a frame of its own
+    /// and sends it on to its next at once, not waiting for a slower one.
+    fn pump(&mut self, budget: Duration, apart: bool) {
+        let _ = (budget, apart);
     }
 
     /// A frame's pages have all been asked for: a renderer may let go of pages not asked for in a while.
