@@ -72,3 +72,16 @@ test('a new conversation is about the composition on show, a TSX one too', async
   await app.press('id:answer-last');
   await app.waitFor('text:about teaser', { timeout: 3000 });
 });
+
+test('the @ list stays while the conversation typed into comes', async () => {
+  const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+  await app.press('id:load');
+  await app.type('id:composer', 'see @ct');
+  // the list's own rows, asked last, are there before the conversation is
+  for (let i = 0; i < 4 && !app.shows('id:suggestions'); i++) await app.press('id:answer-last');
+  await app.waitFor('id:suggestions', { timeout: 3000 });
+  for (let i = 0; i < 8 && !app.shows('text:shown a'); i++) await app.press('id:answer-first');
+  await app.waitFor('text:shown a', { timeout: 3000 });
+  await app.wait(500);
+  expect(app.shows('id:suggestions')).toBe(true);
+});
