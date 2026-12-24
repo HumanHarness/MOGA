@@ -159,6 +159,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/memory-classes.ts`
   - `ops/broker.ts`
   - `ops/broker/book.ts`
+  - `ops/broker/client.ts`
   - `ops/broker/messages.ts`
   - `ops/broker/process.ts`
   - `ops/memory-ledger.ts`
