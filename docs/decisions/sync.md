@@ -179,14 +179,16 @@ The first time a project goes to the cloud, its device saves it (a cloud save: i
 Each layer has its own model (`formal/sync`, `access`, `media`, `delete`, `presence`, `opfs`, `held`, `keys`); `formal/system/System.tla` (`pnpm verify:system`) checks where they meet, with a desktop that makes the project and a browser that opens it, edits online and offline, a media upload, the plan going up and down, the sweep and a delete:
 
 - never more devices edit than the plan allows (`WithinPlan`), however drops, rejoins and downgrades interleave;
-- nothing a reader sends lands, its change sent before it heard it was demoted included (`ReaderNoEffect`);
+- nothing a reader sends lands, its change sent before it heard it was demoted included (`ReaderNoEffect`), and that change stays on its device (`NoLostEdit`);
 - the room never names media R2 lacks, whatever a lapse, the sweep, a demotion or a delete did meanwhile (`NoDangling`);
 - a deleted project leaves an empty room nobody is in and nothing held (`DeletedEmpty`);
 - the first upload never loses the project (`ProjectKept`), and no edit is taken off a disk before the room had it (`NoLostEdit`);
 - a first upload never lands over a project the room has meanwhile (`SeedFirst`);
 - copies with nothing to send have the room's documents (`Agree`).
 
-A config per guard shows each fails without it (upload first, the sweep's guard on reservations, the room's filter of readers, its recheck of the plan, its fence after a delete, a seed from the copy, the copy's `base`, the room's refusal of a late seed). Two copies whose hellos both found the room empty, within the moment before the first one's seed lands, would both seed it, the second's whole files over the first's later edits (`DoubleSeed.cfg`). So a copy's first upload says so (`seed`), and the room takes it only while it is still empty; otherwise it answers with its project (`state`, `refused`) and fences the upload's number, and the copy takes that project with what changed here on top, as a join does (`SeedFirst`).
+A config per guard shows each fails without it (upload first, the sweep's guard on reservations, the room's filter of readers, its answer that a reader's change was not applied, its recheck of the plan, its fence after a delete, a seed from the copy, the copy's `base`, the room's refusal of a late seed). Two copies whose hellos both found the room empty, within the moment before the first one's seed lands, would both seed it, the second's whole files over the first's later edits (`DoubleSeed.cfg`). So a copy's first upload says so (`seed`), and the room takes it only while it is still empty; otherwise it answers with its project (`state`, `refused`) and fences the upload's number, and the copy takes that project with what changed here on top, as a join does (`SeedFirst`).
+
+_Changed 2026-12-24_ (#2631). A room answered a reader's change as applied with nothing in it. A copy made a reader with its first upload on the way (one sign-in seen from two networks) so left the room at revision 1 with no files: that copy removed its whole project, and the next one, its own upload refused by a room that was no longer at revision 0, did too (`ReaderEmptied.cfg`; the cloud save and the history kept it). Now the room says `ignored`, as for a change it fenced; whether a room has a project is judged by its files, not its revision, so a room left empty that way takes the next first upload; and a reader that found the room empty asks for the whole project when another copy fills it, instead of taking it as a change under its own older save (`test/live-read.test.ts`).
 
 <a id="offline"></a>
 
