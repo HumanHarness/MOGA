@@ -91,6 +91,9 @@ const BROKER = {
   AloneTakesAll: 'NoOverLend violated',
   // a dead client's holding returned by nobody: a job a person asked for waits for good
   NoHangup: 'temporal',
+  // what a client held when it said hello is returned and never said back (client.ts as first written): the book
+  // stays too high for as long as the process lives
+  KeptOnBook: 'BookExact violated',
 };
 
 const WINDOWS = {

@@ -317,6 +317,9 @@ priority is the class of §2.1, per holding, not one figure per program.
   without a broker, and the broker is told what is held. It may go past one that waits; it is half a GiB at most.
 - **The page past the pool** (§2.3's ration) is for a job the broker has told to wait, never for one it has not answered.
 - **Released and taken again in one turn** goes from one holder to the other here, without a round trip.
+- **What goes back is told from two sums, not from the holding** (`BookExact`; `ops/broker/booked.ts`): the client keeps
+  what the broker has on its book for it, and gives back what that is past what it holds. A holding does not know: one
+  taken by the files, or lent by a broker since gone, is on the next broker's book because the `hello` said it.
 - **A broker that is silent for two seconds is left** and the files decide; the process looks again after half a minute.
 - **Still open while both ways are in use:** room lent and not yet written in its client's file is unseen by a process
   that decides by the files in that same moment. It is the time of one message, and ends with the last such process.

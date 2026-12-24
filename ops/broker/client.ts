@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { Socket } from 'node:net';
 import { home } from '../home.ts';
 import type { MemoryClass } from '../memory-classes.ts';
+import { Booked } from './booked.ts';
 import { SPEAKS, type FromBroker, type FromClient, type Held } from './messages.ts';
 
 /** How often a process without a broker looks for one. */
@@ -37,8 +38,7 @@ export class Client {
   private ids = 0;
   private asks = new Map<string, Ask>();
   private credit: Credit[] = [];
-  /** given back in this turn: what is taken again in the same one never left */
-  private loose: { class: MemoryClass; mib: number }[] = [];
+  private booked = new Booked();
   private waiters = new Set<() => void>();
   private listeners = new Set<() => void>();
   private sweep: NodeJS.Timeout | undefined;
@@ -63,11 +63,10 @@ export class Client {
    * an ask for it stands, and how long the broker has said to wait is answered, in ms; 0 while it has not answered. */
   take(cls: MemoryClass, mib: number, least = mib): { mib: number; unclaim: () => void } | number {
     const at = performance.now();
-    const again = this.loose.find((l) => l.mib >= least);
-    if (again) {
-      const got = Math.min(again.mib, mib);
-      if (!(again.mib -= got)) this.loose.splice(this.loose.indexOf(again), 1);
-      if (again.class !== cls) this.say({ op: 'moved', from: again.class, to: cls, mib: got });
+    // given back in this turn, and taken again in it: it never left
+    const over = this.booked.over(this.holds());
+    if (over >= least) {
+      const got = Math.min(over, mib);
       return { mib: got, unclaim: this.hooks.claim(got) };
     }
     const own = this.credit.find((c) => c.class === cls && c.mib >= least && c.mib <= mib);
@@ -87,27 +86,13 @@ export class Client {
     return ask.waits ? Math.max(1, at - ask.since) : 0;
   }
 
-  /** Returned by its holder. */
-  back(cls: MemoryClass, mib: number): void {
-    if (!this.welcome || mib <= 0) return;
-    this.loose.push({ class: cls, mib });
-    if (this.loose.length === 1)
-      queueMicrotask(() => {
-        for (const l of this.loose.splice(0)) this.say({ op: 'back', class: l.class, mib: l.mib });
-      });
-  }
-
-  moved(from: MemoryClass, to: MemoryClass, mib: number): void {
-    if (this.welcome && mib > 0) this.say({ op: 'moved', from, to, mib });
-  }
-
-  /** Says what is held, once for all that changes in one turn. */
+  /** Says what is held and gives back what is not, once for all that changes in one turn. */
   changed(): void {
     if (!this.welcome || this.saying) return;
     this.saying = true;
     queueMicrotask(() => {
       this.saying = false;
-      this.say({ op: 'holds', holds: this.holds() });
+      if (this.welcome) for (const m of this.booked.settle(this.holds())) this.say(m);
     });
   }
 
@@ -172,6 +157,8 @@ export class Client {
     const mine = () => this.socket === socket;
     socket.on('connect', () => {
       if (!mine()) return;
+      const holds = this.holds();
+      this.booked = new Booked(holds);
       this.say({
         op: 'hello',
         speaks: SPEAKS,
@@ -180,7 +167,7 @@ export class Client {
         role: 'node',
         least: 0,
         most: Number.MAX_SAFE_INTEGER,
-        holds: this.holds(),
+        holds,
       });
     });
     socket.on('data', (d: string) => {
@@ -196,13 +183,15 @@ export class Client {
     switch (m.op) {
       case 'welcome':
         this.welcome = true;
-        // what was taken by the files since it said hello
+        // what was taken by the files, or given back, since it said hello
         this.changed();
         break;
       case 'lent': {
+        this.booked.lent(m.class, m.mib);
+        this.changed();
         const [key, ask] = [...this.asks].find(([, a]) => a.id === m.id) ?? [];
-        // given up meanwhile
-        if (!key || !ask) return this.say({ op: 'back', class: m.class, mib: m.mib });
+        // given up meanwhile: nobody holds it
+        if (!key || !ask) return;
         this.asks.delete(key);
         this.credit.push({ class: ask.class, mib: m.mib, until: performance.now() + KEPT_MS, unclaim: this.hooks.claim(m.mib) });
         this.sweeps();
@@ -225,7 +214,6 @@ export class Client {
     this.socket = undefined;
     this.welcome = false;
     this.asks.clear();
-    this.loose = [];
     for (const c of this.credit.splice(0)) c.unclaim();
     clearInterval(this.sweep);
     this.sweep = undefined;
@@ -244,7 +232,7 @@ export class Client {
       for (const c of this.credit.filter((x) => x.until <= at)) {
         this.credit.splice(this.credit.indexOf(c), 1);
         c.unclaim();
-        this.say({ op: 'back', class: c.class, mib: c.mib });
+        this.changed();
       }
       if (this.asks.size || this.credit.length) return;
       clearInterval(this.sweep);
