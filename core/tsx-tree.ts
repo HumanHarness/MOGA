@@ -19,7 +19,11 @@ export type TsxEl = {
   tail?: string[];
 };
 /** A statement other than the default export (an import, `export const params`, `export const meta`), by key. */
-export type TsxTop = { id: string; src: string; lead?: string[] };
+/** A top-level statement. `shared`, set by the reader (engine/format `parse::shared_form`), is the shared value a
+ * `const` declares: its name, its value's place in `src` (UTF-16, [start, end)) and canonical source, or why an
+ * attribute naming it is refused. */
+export type TsxTop = { id: string; src: string; lead?: string[]; shared?: TsxShared };
+export type TsxShared = { name: string; at?: [number, number]; value?: string; why?: string };
 /** Which lines of a file write one element of its tree (from 1, both ends written on): its path of ids from the root,
  * its tag, UTF-8 byte span [start, end), and each attribute's lines by name, `id` too (ops/tsx-parse.ts tsxLines; the Studio's code panel). */
 export type TsxLines = {
@@ -70,6 +74,20 @@ export type TsxTree = {
   /** comment lines after the last statement */
   end?: string[];
 };
+
+/** A tree as sync compares and sends it: what the file says, without what the reader works out from it (`TsxTop.shared`,
+ * a shared value's place and canonical text). A copy that does not work it out (an older MOGA) would drop it on every
+ * edit and another add it back, and editing a const would send its place and value besides its text. */
+export function synced(tree: TsxTree): TsxTree {
+  if (!tree.tops.some((t) => t.shared)) return tree;
+  return {
+    ...tree,
+    tops: tree.tops.map((t) => {
+      const { shared, ...rest } = t;
+      return shared ? rest : t;
+    }),
+  };
+}
 
 export const isTree = (v: unknown): v is TsxTree => typeof v === 'object' && v !== null && (v as { $tsx?: unknown }).$tsx === 1;
 /** Which files are read as trees (ops/sync-kinds.ts names them for live sync). */
