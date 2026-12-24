@@ -198,7 +198,8 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
 
 - **A click** lands on the topmost thing drawn under the pointer that a person can see there: a shape by its outline,
   a shape with no fill by its stroke, text and pictures by their box; what a mask draws, what is hidden or left out by
-  solo, and what is fully transparent are not under it. A thing drawn below 25% opacity there (a grain, a grading veil
+  solo, what is locked (itself, or by a locked group or track holding it) and what is fully transparent are not under
+  it. A thing drawn below 25% opacity there (a grain, a grading veil
   over the whole frame) is a veil: the click passes it for what is clearer beneath, and lands on it only when nothing
   else is there.
 - **Groups**: the click picks the outermost element holding what it landed on (a group whole). While something inside

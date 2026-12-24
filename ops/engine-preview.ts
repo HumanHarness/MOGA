@@ -2,7 +2,7 @@
 // engine"): a composition converted to the engine's source, as an engine export converts it (ops/engine-render.ts), with
 // every file it imports, by path, as the Wasm engine's `loadFiles` reads them.
 import { planTrackMove, planTrackTrim, planSlip } from '../core/tsx-clip-edit.ts';
-import { fpsOf, isTrackTree } from '../core/tsx-tracks.ts';
+import { fpsOf, isTrackTree, switchOf } from '../core/tsx-tracks.ts';
 import { timeEdit, SAME, windowOf } from '../core/tsx-time.ts';
 import { valueOf, sourceOf, keyAt } from '../core/tsx-values.ts';
 import { mapSource, type Mapping } from '../core/mapping-input.ts';
@@ -93,7 +93,8 @@ export function enginePreview(dir: string, composition: string, compiled: Compil
 /** A TSX composition of the project (`compositions/<name>.tsx`) as the engine's source: the file as written, and each
  * file it imports, with no conversion. Values tuned and not yet written are set in the file's tree and printed
  * (core/tsx-tree.ts), so any attribute can be tuned, not only the placing numbers the page sets in place. Each element
- * is pickable, under the composition's id. `lang` in the answer: the language to compile it in, when the project has (at
+ * is pickable, under the composition's id; `locked` names those that are locked, or stand in a locked group or on a
+ * locked track, which a click on the frame passes (core/pick-under.ts). `lang` in the answer: the language to compile it in, when the project has (at
  * the version read) translations into it. `parse` reads the file into its tree (ops/tsx-parse.ts, which live sync
  * owns). */
 export function tsxPreview(
@@ -105,7 +106,7 @@ export function tsxPreview(
   own: Tokens = {},
   theme = 'light',
   lang?: string,
-): EngineFiles & { pickable?: Record<string, string>; lang?: string } {
+): EngineFiles & { pickable?: Record<string, string>; locked?: string[]; lang?: string } {
   const file = path.resolve(dir, rel);
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || (!read && !fs.existsSync(file)))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
@@ -170,14 +171,22 @@ export function tsxPreview(
   if (tune || changed) got.files[got.entry] = printTree(tree);
   const root = tree.root[0];
   const pickable: Record<string, string> = {};
-  const walk = (els: TsxEl[]) => {
+  const locked: string[] = [];
+  const walk = (els: TsxEl[], held: boolean) => {
     for (const e of els) {
+      const lock = held || switchOf(e, 'locked') === true;
       if (e !== root) pickable[e.id] = root!.id;
-      walk(e.children);
+      if (lock) locked.push(e.id);
+      walk(e.children, lock);
     }
   };
-  if (root) walk([root]);
-  return { ...got, pickable, ...(lang && Object.keys(got.files).some((f) => f.endsWith(`locales/${lang}.json`)) ? { lang } : {}) };
+  if (root) walk([root], false);
+  return {
+    ...got,
+    pickable,
+    ...(locked.length ? { locked } : {}),
+    ...(lang && Object.keys(got.files).some((f) => f.endsWith(`locales/${lang}.json`)) ? { lang } : {}),
+  };
 }
 
 /** One step of a layer's graph shown alone (the Studio's 只看这一步, core/node-edits.ts `lookAt`): the layer at that
