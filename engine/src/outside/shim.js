@@ -15,6 +15,7 @@
     ready = false;
   let shown = 0,
     waiting = 0,
+    asks = 0,
     state = null,
     dirty = false;
   Math.random = () => {
@@ -226,7 +227,8 @@
       shown = frame + 1;
       return;
     }
-    const mine = ++waiting,
+    // a number no other wait had: the timer below outlives its frame, and is not to call a later one late
+    const mine = (waiting = ++asks),
       at = frame;
     shown = 0;
     if (state && state.limit > 0)
