@@ -464,7 +464,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pnpm
       - uses: ./.github/actions/apt
-        with: { packages: mesa-vulkan-drivers nasm meson ninja-build cmake pkg-config clang libfreetype-dev libharfbuzz-dev libfontconfig1-dev zlib1g-dev }
+        with:
+          { packages: mesa-vulkan-drivers ffmpeg nasm meson ninja-build cmake pkg-config clang libfreetype-dev libharfbuzz-dev libfontconfig1-dev zlib1g-dev }
       - id: ffmpeg
         uses: actions/cache/restore@v6
         with:
@@ -491,6 +492,7 @@ jobs:
           export PKG_CONFIG_PATH="$MOGA_FFMPEG_DIR/libs/lib/pkgconfig"
           cargo test --lib --features libav-static --manifest-path engine/Cargo.toml -- media::libav media::proxy encode::ffmpeg
       - run: node scripts/tests.ts render test/proxy-formats.test.ts
+        env: { MOGA_FIXTURE_FFMPEG: /usr/bin/ffmpeg }
   # moga-native, the Studio's own Rust: its types as NSH checks them, and its native stage's tests. Each is on a runner
   # of its own beside ui-perf, which they held up by six minutes when the three ran one after another.
   studio-native:

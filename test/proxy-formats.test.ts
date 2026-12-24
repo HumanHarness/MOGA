@@ -9,6 +9,9 @@ import { proxyProbe } from '../ops/references.ts';
 import { proxyArgs, proxyVariant, writeVariant, readVariant, type Encoder } from '../ops/proxy-variants.ts';
 import type { ProxySpec } from '../ops/proxy-work.ts';
 
+/** What makes the clips: another ffmpeg where the one tested has no x264 or x265 (the Linux app's, in CI). */
+const fixtures = process.env.MOGA_FIXTURE_FFMPEG ?? 'ffmpeg';
+
 async function make(dir: string, src: string, spec: ProxySpec, encoder: Encoder) {
   const v = proxyVariant(dir, src, spec);
   const signal = new AbortController().signal;
@@ -32,7 +35,7 @@ async function make(dir: string, src: string, spec: ProxySpec, encoder: Encoder)
 test('all three local formats retain upright variable-rate frames through the final picture from a nonzero start', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-formats-'));
   const base = path.join(dir, 'base.mp4');
-  execFileSync('ffmpeg', [
+  execFileSync(fixtures, [
     '-v',
     'error',
     '-f',
@@ -50,7 +53,7 @@ test('all three local formats retain upright variable-rate frames through the fi
     base,
   ]);
   const src = 'turned.mp4';
-  execFileSync('ffmpeg', ['-v', 'error', '-itsoffset', '2', '-display_rotation', '90', '-i', base, '-c', 'copy', path.join(dir, src)]);
+  execFileSync(fixtures, ['-v', 'error', '-itsoffset', '2', '-display_rotation', '90', '-i', base, '-c', 'copy', path.join(dir, src)]);
   const meta = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=start_time', '-of', 'json', path.join(dir, src)]).toString());
   assert.equal(Number(meta.streams[0].start_time), 2);
   assert.deepEqual(await make(dir, src, { size: 540, format: 'h264' }, softwareH264()), [540, 960]);
@@ -61,7 +64,7 @@ test('all three local formats retain upright variable-rate frames through the fi
 test('an anamorphic portrait stays within the portrait box without upscaling', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-size-'));
   const src = 'small.mp4';
-  execFileSync('ffmpeg', [
+  execFileSync(fixtures, [
     '-v',
     'error',
     '-f',
@@ -85,7 +88,7 @@ test('an H.264 proxy of a full-range clip keeps its range and its code values', 
   const src = 'full.mp4';
   const lossless = ['-c:v', 'libx265', '-x265-params', 'lossless=1:log-level=0'];
   const code1000 = ['-vf', "format=yuv422p10le,geq=lum='1000':cb='512':cr='512'", '-color_range', 'pc'];
-  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=gray:s=640x360:r=25:d=0.2', ...code1000, ...lossless, path.join(dir, src)]);
+  execFileSync(fixtures, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=gray:s=640x360:r=25:d=0.2', ...code1000, ...lossless, path.join(dir, src)]);
   const v = proxyVariant(dir, src, { size: 540, format: 'h264' });
   const source = await proxyProbe(v.source, v.sourceProbe, new AbortController().signal, true);
   assert.equal(source.fullRange, true);

@@ -24,7 +24,7 @@ const packages = {
   cef: drawing,
   'studio-native': 'libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers clang llvm',
   'ui-perf': 'clang llvm',
-  'linux-ffmpeg': 'mesa-vulkan-drivers nasm meson ninja-build cmake pkg-config clang libfreetype-dev libharfbuzz-dev libfontconfig1-dev zlib1g-dev',
+  'linux-ffmpeg': 'mesa-vulkan-drivers ffmpeg nasm meson ninja-build cmake pkg-config clang libfreetype-dev libharfbuzz-dev libfontconfig1-dev zlib1g-dev',
 };
 
 test('CI checks out the cached installer before using it, preserving native and bake-cache guards', () => {
