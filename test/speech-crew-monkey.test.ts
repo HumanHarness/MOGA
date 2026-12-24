@@ -83,7 +83,10 @@ test('every segment is answered with its own words or fails with a reason, whate
       assert.ok(here().length <= Math.max(crew.size, working), `seed ${seed} step ${step}: only one still reading stays past the number asked for`);
     }
     // the readers left go on: all that was asked settles
-    for (let i = 0; !over && i < 200; i++) for (const r of here()) r.loaded ? r.on_ !== undefined && r.answer() : r.load();
+    for (let i = 0; !over && i < 200; i++)
+      for (const r of here())
+        if (!r.loaded) r.load();
+        else if (r.on_ !== undefined) r.answer();
     await new Promise((r) => setImmediate(r));
     assert.equal(settled.size, asked, `seed ${seed}: each settled`);
     if (over) assert.equal(here().length, 0, `seed ${seed}: none stays after the end`);
