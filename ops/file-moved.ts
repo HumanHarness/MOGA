@@ -1,0 +1,29 @@
+// What names a project file by its path follows it when it moves (move_media, or moved on disk and found again by its
+// id, ops/media-ids.ts pathOf): the library folder it is filed in and its tags, and the marks and notes on it.
+// Everything else names it by its id.
+import fs from 'node:fs';
+import path from 'node:path';
+import { jsonText } from '../core/json-tables.ts';
+import type { Example } from '../core/library.ts';
+import { onMoved } from './media-ids.ts';
+import { renamed } from './organize.ts';
+
+export function followFile(dir: string, from: string, to: string) {
+  const names = new Map((['media', 'reference'] as const).map((kind) => [`${kind}:${from}`, `${kind}:${to}`]));
+  for (const kind of ['media', 'reference'] as const) renamed({ dir }, { kind, name: from }, { kind, name: to });
+  const examples = path.join(dir, 'library/examples');
+  for (const n of fs.existsSync(examples) ? fs.readdirSync(examples) : []) {
+    if (!n.endsWith('.json')) continue;
+    const text = fs.readFileSync(path.join(examples, n), 'utf8');
+    if (!text.includes(JSON.stringify(from).slice(1, -1))) continue;
+    const e = JSON.parse(text) as Example;
+    const now: Example = {
+      ...e,
+      ...(e.reference === from ? { reference: to } : {}),
+      ...(e.on && names.has(e.on) ? { on: names.get(e.on) } : {}),
+      ...(e.mentions ? { mentions: e.mentions.map((m) => names.get(m) ?? m) } : {}),
+    };
+    if (JSON.stringify(now) !== JSON.stringify(e)) fs.writeFileSync(path.join(examples, n), jsonText(`library/examples/${n}`, now));
+  }
+}
+onMoved.follow = followFile;

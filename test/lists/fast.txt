@@ -257,7 +257,9 @@ test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
 test/let-go.test.ts
+test/library-monkey.test.ts
 test/library-sort.test.ts
+test/library-sync.test.ts
 test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
@@ -326,10 +328,12 @@ test/monkey-ways.test.ts
 test/monkey.test.ts
 test/motion-components.test.ts
 test/motion-path-release.test.ts
+test/moved-files.test.ts
 test/near.test.ts
 test/node-edits.test.ts
 test/node-look.test.ts
 test/node-places.test.ts
+test/note-files-monkey.test.ts
 test/note-frame-files.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
@@ -424,6 +428,7 @@ test/room-share.test.ts
 test/room-upgrade.test.ts
 test/rpc-child.test.ts
 test/said-clusters.test.ts
+test/same-path.test.ts
 test/sample-package.test.ts
 test/sampler.test.ts
 test/scale-lock.test.ts
@@ -473,6 +478,7 @@ test/tags.test.ts
 test/take-recording.test.ts
 test/test-lists.test.ts
 test/test-temp.test.ts
+test/text-animation-two-copies.test.ts
 test/text-animator.test.ts
 test/text-effects-monkey.test.ts
 test/time-view.test.ts
