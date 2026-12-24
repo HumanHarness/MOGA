@@ -1,6 +1,7 @@
 // Two small questions about files on disk, asked by the media and storage operations. Part of the operation registry (DP6).
 import fs from 'node:fs';
 import path from 'node:path';
+import { awaited } from '../media-ids.ts';
 
 /** Whether two files hold the same bytes (read a megabyte at a time). */
 export function sameBytes(a: string, b: string) {
@@ -25,3 +26,14 @@ export const sizeOf = (f: string): number => {
   const st = fs.statSync(f);
   return st.isDirectory() ? fs.readdirSync(f).reduce((n, x) => n + sizeOf(path.join(f, x)), 0) : st.size;
 };
+
+/** Whether this very file (a path on this computer, or bytes) is at rel in the project already. Throws when another is,
+ * or when the project has another there that is still on its way here from another copy. */
+export function isThere(dir: string, rel: string, from: string | Buffer): boolean {
+  const f = path.join(dir, rel);
+  const here = fs.existsSync(f);
+  if (here && (typeof from === 'string' ? sameBytes(f, from) : fs.readFileSync(f).equals(from))) return true;
+  if (here) throw new Error(`${rel} exists already (replace=true to replace it)`);
+  if (awaited(dir, rel, from)) throw new Error(`${rel} exists already, still on its way here (replace=true to replace it)`);
+  return false;
+}

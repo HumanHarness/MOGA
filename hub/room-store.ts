@@ -18,6 +18,7 @@ export type Seen = {
   /** Written with exclusive admission. Legacy receipts could have come from another sender. */
   exclusive?: true;
   skipped?: number[];
+  nowhere?: string[];
   who: string;
   at: number;
   forgot?: true;
