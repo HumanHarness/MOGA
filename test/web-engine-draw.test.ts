@@ -209,6 +209,30 @@ test(
       seen['sound, worst off'] = +Math.max(...steady).toFixed(3);
       assert.ok(Math.max(...steady) < 0.08, `the sound's level against the mix asked for: ${off.map((v) => v.toFixed(2)).join(' ')}`);
 
+      // H.265 (issue #2523): the same film where this browser has an encoder for it, tagged as players expect; a refusal
+      // in words before a frame is drawn where it has none (Chromium over SwiftShader)
+      const has265 = await page.evaluate(
+        async () =>
+          (await VideoEncoder.isConfigSupported({ codec: 'hvc1.1.6.L93.B0', width: 640, height: 360, bitrate: 1_000_000 }).catch(() => null))?.supported ===
+          true,
+      );
+      const h265 = await op(page, 'render', { composition: 'film', quality: 'final', encode: { codec: 'h265' }, out: 'out/film-265.mp4' });
+      if (has265) {
+        assert.ok(h265.ok, JSON.stringify(h265).slice(0, 600));
+        const mp4 = path.join(tmp, 'web-265.mp4');
+        fs.writeFileSync(mp4, await stored(page, 'out/film-265.mp4'));
+        assert.ok(fs.readFileSync(mp4).includes('hvc1'), 'tagged hvc1, which QuickTime plays');
+        const frames265 = frameList(mp4, 640, 360).map((f, i) => psnr(f, b[i]!));
+        assert.equal(frames265.length, 60);
+        seen['h265 worst'] = Math.min(...frames265);
+        assert.ok(Math.min(...frames265) >= 34, `the H.265 film's frames: ${frames265.join(', ')} dB`);
+      } else {
+        assert.equal(h265.ok, false);
+        assert.match(h265.error, /H\.265/);
+        assert.doesNotMatch(h265.error, /web\.export/, 'the refusal is words, not a key');
+      }
+      seen['h265 encoded'] = Number(has265);
+
       // half the size: the same film made smaller (the desktop shrinks its film with ffmpeg)
       const half = await op(page, 'render', { composition: 'film', quality: 'final', scale: 0.5, out: 'out/half.mp4' });
       assert.ok(half.ok, JSON.stringify(half).slice(0, 600));

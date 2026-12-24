@@ -55,7 +55,7 @@ import { closePanels, onPanelChanged, panelsHear } from '../ops/panel/host.ts';
 import { Unconfirmed } from '../core/unconfirmed.ts';
 import type { OutsideTrouble } from '../core/history.ts';
 import { errorCode } from '../core/error-code.ts';
-import { halfCopy } from '../ops/rel.ts';
+import { tellsStudio } from '../ops/told-files.ts';
 
 export { listen };
 
@@ -405,13 +405,6 @@ export function createHandler(
             pending.clear();
           }, 60);
         };
-        // a clip or picture replaced under the same name from outside MOGA is told too: the Studio draws again what
-        // uses it (media-state.ts mediaHeard), with the stamp of the files it names, so frames kept of the old one
-        // go. A copy still being made (halfCopy, `.partial`) or a hidden file is not.
-        const mediaFile = (f: string) =>
-          f.startsWith('media/') && !f.endsWith('.partial') && f.split('/').every((part) => !part.startsWith('.') && !halfCopy(part));
-        // a project component's code is drawn too (components/<tag>/component.js)
-        const relevant = (f: string) => f.endsWith('.json') || f.startsWith('components/') || (f.startsWith('compositions/') && isTsxPath(f)) || mediaFile(f);
         // what was written, by an operation here or in another process or without MOGA, once it has settled and the
         // history has it (ops/project-watch.ts); a composition that does not parse is told too: its tab says why, and
         // the preview keeps the frame it has
@@ -421,7 +414,7 @@ export function createHandler(
         trouble(watch.trouble());
         const unfollow = watch.on({
           taken: ({ files, broken }) => {
-            for (const f of [...files, ...broken.filter(isTsxPath)]) if (relevant(f)) changed(f);
+            for (const f of [...files, ...broken.filter(isTsxPath)]) if (tellsStudio(f)) changed(f);
           },
           trouble,
           notice: (f) => {
@@ -444,7 +437,7 @@ export function createHandler(
         // The room knows every file it wrote, even if the system drops the entire watch batch.
         // Queue documents alongside native events so a burst still delivers each path once.
         const onRemote = (dir: string, files: string[]) => {
-          if (path.resolve(dir) === mine) for (const file of files) if (relevant(file)) changed(path.normalize(file));
+          if (path.resolve(dir) === mine) for (const file of files) if (tellsStudio(file)) changed(path.normalize(file));
         };
         remoteWrites.add(onRemote);
         const onDownload = (download: Download) => {
