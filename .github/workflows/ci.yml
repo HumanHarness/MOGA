@@ -9,6 +9,9 @@ on:
 concurrency:
   group: moga-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# A pull request restores its base branch's caches and saves none. GitHub keeps 10 GB for the repository and deletes what
+# was read longest ago: a pull request's own copy of the big ones, which only it can read, pushed out the deploy's.
+cache-mode: ${{ github.event_name == 'pull_request' && 'read' || 'write' }}
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -44,6 +47,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-latest
+    cache-mode: write # the other jobs of the run restore what it saves, 4 MB
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -347,6 +351,8 @@ jobs:
             ~/.cargo/registry
             engine/target
           key: format-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'engine/format/rust-toolchain.toml') }}
+          # a pull request with a new Cargo.lock starts from its base's build; a push does not, or the cache would only grow
+          restore-keys: ${{ github.event_name == 'pull_request' && format('format-{0}-', runner.os) || '' }}
       - run: pnpm test:format
   # Sync only needs Node, Java and the pinned TLC jar. Start before the
   # package install and format Wasm cache that other models need.
@@ -442,6 +448,7 @@ jobs:
             ~/.cargo/registry
             engine/target
           key: cef-target-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('cef-target-{0}-', runner.os) || '' }}
       # Compile the binaries and integration test together so Cargo resolves the
       # dev dependencies once and can reuse the release objects for the test run.
       - run: cargo build --release --features cef --bins --test outside_cef --manifest-path engine/Cargo.toml
@@ -538,6 +545,7 @@ jobs:
             ~/.cargo/registry
             engine/target
           key: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('engine-wasm-{0}-', runner.os) || '' }}
       - run: node scripts/engine-wasm.ts
       - run: pnpm web:build
       - run: pnpm ui:budget

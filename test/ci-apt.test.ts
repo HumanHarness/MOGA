@@ -11,7 +11,9 @@ import { parse } from 'yaml';
 
 const root = path.resolve(import.meta.dirname, '..');
 type Step = { run?: string; uses?: string; if?: string; with?: Record<string, string>; env?: Record<string, string> };
-const workflow: { jobs: Record<string, { steps: Step[] }> } = parse(fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8'));
+const workflow: { 'cache-mode': string; jobs: Record<string, { 'cache-mode'?: string; steps: Step[] }> } = parse(
+  fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8'),
+);
 const action: { runs: { steps: Step[] } } = parse(fs.readFileSync(path.join(root, '.github/actions/apt/action.yml'), 'utf8'));
 const APT = './.github/actions/apt';
 const drawing = 'mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config';
@@ -44,6 +46,15 @@ test('CI checks out the cached installer before using it, preserving native and 
       name === 'formal' ? "${{ matrix.group.name == 'bake-cache' }}" : ['engine-build', 'engine-test'].includes(name) ? "matrix.target == 'native'" : undefined,
     );
   }
+});
+
+test('a pull request saves no cache but the format Wasm that the rest of its run restores', () => {
+  assert.equal(workflow['cache-mode'], "${{ github.event_name == 'pull_request' && 'read' || 'write' }}");
+  const own = Object.entries(workflow.jobs).filter(([, job]) => job['cache-mode']);
+  assert.deepEqual(
+    own.map(([name, job]) => [name, job['cache-mode']]),
+    [['format-wasm', 'write']],
+  );
 });
 
 test('a job that sets up NSH has its tools from the cache, so setup-nsh.ts asks no archive', () => {
