@@ -1,10 +1,10 @@
 // Model-checks formal/shared-serve with TLC, once per config, and compares each result with what the config is expected
 // to give (formal/tlc.mjs runs it). docs/decisions/shared-serve.md is the design; test/shared-serve-monkey.test.ts walks
-// the same actions at random. Nothing of the design is built: the models stand for it, and name the code that does the
-// same work today.
+// the same actions at random. The models stand for what is not built yet, and name the code that does the same work today.
 // - Serve.tla: one shared `moga serve` that every agent's `moga mcp` forwards to: started by two at once, dying with
-//   calls in it, started again. Today mcp/server.ts runs each call in the agent's own process and cli/moga.ts starts a
-//   serve that no other can find.
+//   calls in it, started again. Today mcp/server.ts runs each call in the agent's own process.
+// - Leave.tla: that serve found by its file, started when none lives, and leaving when nobody uses it
+//   (ops/shared-serve.ts, server/shared-serve.ts, cli/serve.ts).
 // - Watch.tla: a project file written without MOGA, and what the serve makes of it. Today server/http.ts (/api/events),
 //   ops/live-stamps.ts and ops/history.ts (around, settle) each look their own way.
 // TLC takes what the machine gives it; to hold it down, JAVA_TOOL_OPTIONS="-Xmx1g -XX:ActiveProcessorCount=2".
@@ -17,7 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const SERVE = {
   // the design
   Serve: 'pass',
-  // a serve started without the lock (cli/moga.ts today: a second one only fails on the port, or takes another)
+  // a serve started without the lock (Leave.tla is how the lock is taken and given up)
   TwoServes: 'OneServe violated',
   // a call sent again after a loss and made again: the history does not know it was made
   SentAgain: 'AppliedOnce violated',
@@ -55,4 +55,16 @@ const WATCH = {
   EveryWrite: 'Kept violated',
 };
 
-check(here, 'Serve', SERVE, [{ module: 'Watch', expect: WATCH }]);
+const LEAVE = {
+  // the design, as built (step 3)
+  Leave: 'pass',
+  // a serve that finds itself unused and only then stops taking requests: one that came in between is dropped
+  LeaveTwoSteps: 'NoneDropped violated',
+  // the lock given up before the file is gone: a second serve starts beside the one that is leaving
+  LockFirst: 'OneServe violated',
+};
+
+check(here, 'Serve', SERVE, [
+  { module: 'Watch', expect: WATCH },
+  { module: 'Leave', expect: LEAVE },
+]);

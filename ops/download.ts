@@ -89,6 +89,8 @@ const emit = (d: Live, o: DownloadOptions) => {
   downloadEvents.emit('download', v);
 };
 
+export const downloadsRunning = () => live.size;
+
 /** Downloads in progress, then the last ones that ended; with project, only that project's. */
 export function listDownloads(project?: string): Download[] {
   const all = [...[...live.values()].map(pub), ...ended];

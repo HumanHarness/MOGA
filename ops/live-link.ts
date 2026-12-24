@@ -73,3 +73,13 @@ export function move(from: Link, to: Link): Link {
 
 /** What the Studio shows of the link. */
 export const stateOf = (l: Link): SyncState => (l.s === 'idle' || l.s === 'uploading' || l.s === 'sending' ? 'live' : l.s === 'catching' ? 'connecting' : l.s);
+
+/** What the room's whole project (state) says of the change on its way: in it (inState; the room `forgot` this copy: taken
+ * as landed, never sent over later ones), still to be answered (onWay), or neither: measured again from disk (retry). */
+export function fateOf(l: Link, m: { refused?: unknown; forgot?: boolean; last?: number }) {
+  const flight = l.s === 'connecting' ? l.unsure : flightOf(l);
+  const forgot = !!flight && !m.refused && m.forgot === true;
+  const inState = forgot || (!!flight && !m.refused && typeof m.last === 'number' && m.last >= flight.seq);
+  const onWay = !!flight && !inState && !m.refused && typeof m.last === 'number' && (l.s === 'sending' || l.s === 'uploading');
+  return { flight, forgot, inState, onWay, retry: !inState && !onWay ? flight : undefined };
+}
