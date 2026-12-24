@@ -60,7 +60,7 @@ next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is w
 
 On Windows, Media Foundation's DXGI device manager decodes into D3D11 NV12 textures. Each frame is split there, by a
 compute shader, into a Y′ texture (R8) and a CbCr one (R8G8). Each plane is shared through an NT handle and opened once
-by the renderer's device, Vulkan (Windows' default; `VK_KHR_external_memory_win32`) or D3D12 (`OpenSharedHandle`), then
+by the renderer's device, Vulkan (exports; `VK_KHR_external_memory_win32`) or D3D12 (the preview; `OpenSharedHandle`), then
 turned into RGB by the same pass (`windows_surface`). The planes are shared as plain textures because Vulkan's import of
 a whole NV12 texture makes a two-plane image in the driver's own layout: on an RTX 3090 a 640×360 frame came out in
 shifted blocks with a green bottom third, a 4K frame came out blank, and multi-clip playback lost the device (#1403).
