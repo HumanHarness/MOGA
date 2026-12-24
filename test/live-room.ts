@@ -33,6 +33,7 @@ export async function settle() {
 export async function ticking<T>(p: Promise<T>): Promise<T> {
   let done = false;
   const out = p.finally(() => (done = true));
+  out.catch(() => {}); // the caller hears of it below, once the clock has stopped moving
   while (!done) await tick();
   return out;
 }
