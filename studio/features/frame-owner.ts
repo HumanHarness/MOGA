@@ -1,9 +1,16 @@
 // The frame's gestures in each window (frame-gesture.ts, #1801): one arbiter per project window, so a tab switched in
 // one window ends only what its own frame holds. An ender runs in the window that took the frame.
-import { here, perScope } from '../scope';
+import { probe } from '../perf';
+import { here, perScope, scopes } from '../scope';
 import { frameGestures, type Ender, type Ending } from './frame-gesture';
 
 export const frameOwner = perScope(() => frameGestures());
+probe('gesture', () =>
+  scopes().flatMap((w) => {
+    const now = frameOwner(w).now();
+    return now === 'idle' ? [] : [now];
+  }),
+);
 
 /** An ender bound to the window taking the frame now. */
 export function inThisWindow(end: Ender): Ender {

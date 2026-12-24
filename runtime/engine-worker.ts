@@ -6,6 +6,7 @@
 //   page → { id, ask, bytes? }                                   ← { id, answer, bytes? } (bytes transferred)
 //   page → { moga: 'play', from, follow, playId? }               ← { moga: 'time', frame, boxes?, playId? }…, { moga: 'ended', frame, playId? }
 //                                                                ← { moga: 'unplayable', src, error } (whenever a clip cannot be decoded)
+//                                                                ← { moga: 'lost', error } (the graphics device is gone)
 //   page → { moga: 'pause' }                                     ← { moga: 'paused', frame }
 //   page → { moga: 'pages-drawn', id, drawn, errors }            ← { moga: 'draw-pages', id, pages, budget, shim? }
 //     (`<Html>` pages drawn on the page's thread with HTML-in-Canvas, runtime/engine-pages.ts; the bitmaps transferred)

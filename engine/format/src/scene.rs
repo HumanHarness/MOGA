@@ -363,6 +363,10 @@ pub enum Item {
         time: f64,
         #[serde(default)]
         uniforms: Vec<(String, Vec<f64>)>,
+        /// drawn in half floats, not 8 bits: a field read as a map (`<Noise>`), which 1/255 steps would comb; a
+        /// `<Shader>` of one's own keeps 8 bits, as films made with it were drawn
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fine: bool,
     },
     /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
     /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`

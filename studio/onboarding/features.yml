@@ -68,6 +68,16 @@ features:
     zh: { title: '看一轮改动', what: '在片子上对比一轮回答前后的改动，撤回消息，或把一条消息引用到输入框。' }
     controls: [turn-open-*, turn-frames-film, turn-frames-close, withdraw-*, quote-*]
     keywords: [对比, diff, 撤回]
+  - id: chat-parts
+    panel: chat
+    en:
+      {
+        title: 'What goes with a message',
+        what: 'See what the agent reads for each part of a quoted moment, and take out an element, the circled region or keyframes before sending.',
+      }
+    zh: { title: '看清并删减引用', what: '引用一刻后，看 Agent 会读到的每一部分原文；发出前可以去掉某个元素、框选区域或关键帧。' }
+    controls: [quote-also, quote-keys-*]
+    keywords: [引用, chip, 原文]
   - id: chat-external-agent
     panel: chat
     en:

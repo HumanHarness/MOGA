@@ -43,6 +43,7 @@ export type Attachment = ProjectSupport & {
   proc?: string;
   /** Older Workers truncated longer ids to 64 characters. */
   fullProc?: true;
+  /** its hello named no process at all (sameSender) */ unnamed?: boolean;
   keys?: boolean;
   /** reads birth stamps (BORN); a copy from before gets none */ born?: boolean;
   view?: Viewer;
@@ -125,7 +126,10 @@ export class RoomAccess {
 // The same proc can reconnect before its old socket closes. A different
 // process could mistake the first one's applied (by, seq) for its own.
 // Check before joining, taking a seat or fencing the current process.
+// A hello that names no process is from a client whose copy id lives only in its process (0.3.0, a web tab of then), so
+// the same id is the same process: its link dropped where the room did not hear it, and it is back (#2642).
 export function sameSender(a: Attachment, b: Attachment) {
+  if (a.unnamed && b.unnamed) return true;
   return !!a.proc && a.proc === b.proc && (a.proc.length < 64 || (a.proc.length === 64 && a.fullProc && b.fullProc));
 }
 

@@ -18,6 +18,10 @@
 //   pnpm web:build && node scripts/ui-fuzz.ts [--browser chromium|ipad] [--seed 1] [--steps 300] [--every 25]
 //     [--project sample] [--dist web/dist] [--replay out/ui-fuzz/…/repro.json] [--tail 12] [--without action,…]
 //     [--keep-going: note every failure and go on, for a long exploring run]
+// --hands walks presses, drags, wheels and keys with something else happening while they are held
+// (scripts/ui-perf/hands-model.ts, #1804) on a small project of two TSX compositions (hands-project.ts), and holds every
+// step to scripts/ui-perf/hands-check.ts: nothing left held, no more changes than the step has reasons for, and at every
+// checkpoint, undone to the bottom the project is what it started as, and redone to the top what the hands left.
 // --nodes walks the TSX panels instead (scripts/ui-perf/nodes-model.ts; docs/decisions/nodes.md §9 and TB15) on a copy
 // of examples/tobs with a 200-node layer (scripts/ui-perf/nodes-project.ts), and at every checkpoint also holds the graph
 // view's DOM elements and event listeners to a bound proportional to the boxes it shows (`graphDomPerBox`, …), and each
@@ -25,6 +29,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ACTIONS, nextStep, rng, type Action, type Step } from './ui-perf/model.ts';
+import { HAND_ACTIONS, layOut } from './ui-perf/hands-model.ts';
+import { hands } from './ui-perf/hands-check.ts';
+import { handsProject } from './ui-perf/hands-project.ts';
 import { NODE_ACTIONS, graphCost, type GraphCost } from './ui-perf/nodes-model.ts';
 import { nodesProject } from './ui-perf/nodes-project.ts';
 import { machine } from './ui-perf/machine.ts';
@@ -86,12 +93,14 @@ export async function fuzz(opts: {
   served?: boolean;
   /** walk the TSX panels (nodes-model.ts) and hold the graph view to its bounds */
   nodes?: boolean;
+  /** walk the hands' model (hands-model.ts) and hold every step to hands-check.ts */
+  hands?: boolean;
   log?: (s: string) => void;
 }): Promise<{ steps: StepCost[]; checkpoints: Checkpoint[]; failure: Failure | null; failures: Failure[]; shot?: Buffer }> {
   const L = (opts.limits ??
     (opts.served ? { ...CONFIG.fuzz[opts.engine], ...(CONFIG.fuzz as Record<string, object>)[`${opts.engine}-desktop`] } : CONFIG.fuzz[opts.engine])) as Limits;
   const log = opts.log ?? (() => {});
-  const actions: Action[] = opts.nodes ? NODE_ACTIONS : ACTIONS;
+  const actions: Action[] = opts.nodes ? NODE_ACTIONS : opts.hands ? HAND_ACTIONS : ACTIONS;
   const ACTION = Object.fromEntries(actions.map((a) => [a.name, a]));
   const N = opts.nodes ? (CONFIG as unknown as { nodes: Record<string, NodeLimits> }).nodes[opts.engine]! : null;
   const browser = await launch(opts.engine);
@@ -114,8 +123,10 @@ export async function fuzz(opts: {
     host.strictTimes ? fail(step, check, detail) : console.log(`  slow (not failed: ${host.why}): ${check} at step ${step}: ${detail}`);
   try {
     await page.waitForTimeout(2000);
+    if (opts.hands) await layOut(page);
     const read = await watchPerf(s);
     const gaps = await frameGaps(page);
+    const hand = opts.hands ? await hands(s) : null;
     s.takeOps();
 
     const checkpoint = async (step: number) => {
@@ -124,6 +135,9 @@ export async function fuzz(opts: {
       // the pick let go, nothing playing, the pointer away: then the page is left alone
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
+      const back = await hand?.thereAndBack();
+      if (back) fail(step, back.check, back.detail);
+      if (failure) return;
       await page.mouse.move(2, 2);
       await page.waitForTimeout(1500);
       // what is still coming in (the project opening, a still answered late on a slow runner) is not idle work, nor is
@@ -244,6 +258,8 @@ export async function fuzz(opts: {
       done.push(cost);
       if (s.crashed()) fail(i, 'crash', `the tab crashed during ${step.action}`);
       if (s.errors.length) fail(i, 'page-error', s.errors.splice(0).join(' | '));
+      const left = s.crashed() ? null : await hand?.after(step);
+      if (left) fail(i, left.check, left.detail);
       const budget = N?.actionMs[step.action];
       if (budget != null && ranMs > budget) slow(i, 'step-time', `${step.action} ${JSON.stringify(step.params)} took ${ranMs} ms (at most ${budget})`);
       if (cost.worstGapMs > L.stepGapMs) slow(i, 'frozen', `${step.action} ${JSON.stringify(step.params)} held a frame back ${cost.worstGapMs} ms`);
@@ -276,7 +292,8 @@ if (import.meta.main) {
   const seed = kept?.seed ?? Number(arg('--seed', String(Date.now() % 100000)));
   const nodes = process.argv.includes('--nodes') || (kept as { nodes?: boolean } | null)?.nodes === true;
   // a fresh copy each run: the 200-node layer is written, not kept in the repository
-  const project = nodes ? nodesProject() : (kept?.project ?? arg('--project', 'sample'));
+  const byHand = process.argv.includes('--hands') || (kept as { hands?: boolean } | null)?.hands === true;
+  const project = nodes ? nodesProject() : byHand ? handsProject() : (kept?.project ?? arg('--project', 'sample'));
   const every = Number(arg('--every', String(kept?.every ?? 25)));
   const count = Number(arg('--steps', '300'));
   const tail = Number(arg('--tail', '12'));
@@ -285,7 +302,11 @@ if (import.meta.main) {
   const browserName = kept?.engine ?? engine;
   // the desktop app's way: MOGA in a process of its own (`moga serve` on a copy of the project), its Studio
   const desktop = process.argv.includes('--desktop') || kept?.desktop === true;
-  const outDir = path.join(REPO, 'out/ui-fuzz', `${browserName}${desktop ? '-desktop' : ''}${nodes ? '-nodes' : ''}-${seed}${replay ? '-replay' : ''}`);
+  const outDir = path.join(
+    REPO,
+    'out/ui-fuzz',
+    `${browserName}${desktop ? '-desktop' : ''}${nodes ? '-nodes' : byHand ? '-hands' : ''}-${seed}${replay ? '-replay' : ''}`,
+  );
   const { base, close: stop } = desktop
     ? await serveDesktop(project)
     : await serve(path.resolve(REPO, arg('--dist', 'web/dist'))).then(({ base, server }) => ({ base, close: () => server.close() }));
@@ -294,7 +315,21 @@ if (import.meta.main) {
   let code = 0;
   try {
     const t0 = Date.now();
-    const run = await fuzz({ engine: browserName, base, project, seed, count, every, steps: kept?.steps, without, keepGoing, served: desktop, nodes, log });
+    const run = await fuzz({
+      engine: browserName,
+      base,
+      project,
+      seed,
+      count,
+      every,
+      steps: kept?.steps,
+      without,
+      keepGoing,
+      served: desktop,
+      nodes,
+      hands: byHand,
+      log,
+    });
     fs.mkdirSync(outDir, { recursive: true });
     const steps: Step[] = run.steps.map(({ action, params }) => ({ action, params }));
     fs.writeFileSync(
@@ -320,7 +355,7 @@ if (import.meta.main) {
       const f = run.failure;
       fs.writeFileSync(
         path.join(outDir, 'repro.json'),
-        JSON.stringify({ engine: browserName, project, seed, every, desktop, nodes, failure: f, steps }, null, 2),
+        JSON.stringify({ engine: browserName, project, seed, every, desktop, nodes, hands: byHand, failure: f, steps }, null, 2),
       );
       if (run.shot) fs.writeFileSync(path.join(outDir, 'failure.png'), run.shot);
       console.log(`\nFAIL ${f.check} at step ${f.step}: ${f.detail}`);
@@ -328,11 +363,22 @@ if (import.meta.main) {
       // the last steps alone, from a fresh Studio: most failures need only the few steps before them
       if (!kept && f.step > tail) {
         const last = steps.slice(Math.max(0, f.step - tail), f.step);
-        const again = await fuzz({ engine: browserName, base, project, seed, count: last.length, every: 1e9, steps: last, served: desktop, nodes });
+        const again = await fuzz({
+          engine: browserName,
+          base,
+          project,
+          seed,
+          count: last.length,
+          every: 1e9,
+          steps: last,
+          served: desktop,
+          nodes,
+          hands: byHand,
+        });
         if (again.failure?.check === f.check) {
           fs.writeFileSync(
             path.join(outDir, 'repro.min.json'),
-            JSON.stringify({ engine: browserName, project, seed, every: 1e9, desktop, nodes, failure: again.failure, steps: last }, null, 2),
+            JSON.stringify({ engine: browserName, project, seed, every: 1e9, desktop, nodes, hands: byHand, failure: again.failure, steps: last }, null, 2),
           );
           console.log(`  the last ${last.length} steps alone fail the same way: ${path.relative(REPO, path.join(outDir, 'repro.min.json'))}`);
         } else console.log(`  the last ${last.length} steps alone do not fail: the whole run is the repro`);

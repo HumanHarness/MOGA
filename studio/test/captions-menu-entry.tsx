@@ -1,9 +1,11 @@
 // A test-only entry: a cut track's and a clip's menu over rows read already. F5 ends the recording's transcription, F6
-// fails it, F7 puts captions on the timeline (captions.test.tsx).
+// fails it, F7 puts captions on the timeline, F8 lets a subtitle file go on clip a (1.5 s), F9 lets it go past the last
+// clip heard (5 s) (captions.test.tsx).
 import { keymap, mount, Text, View } from 'nsh';
 import { setLocale } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
-import { clipCaptions, trackCaptions } from '../features/captions';
+import { clipCaptions, heardAt, placeSubtitles, trackCaptions, trackSubtitles } from '../features/captions';
+import { exportSuccess } from '../features/export-delivery';
 import { rows } from '../features/timeline-rows';
 import { heardTranscription } from '../features/transcribe';
 import { notice, openTab, selection } from '../store';
@@ -38,6 +40,8 @@ keymap.bind(
     f5: () => heardTranscription({ ...job, status: 'done' }),
     f6: () => heardTranscription({ ...job, status: 'failed', error: 'no sound in it' }),
     f7: () => put([captions, main, pictures]),
+    f8: () => void placeSubtitles(['media/talk.srt'], 1.5, heardAt('main', 1.5)),
+    f9: () => void placeSubtitles(['media/talk.ass'], 5, heardAt('main', 5)),
   },
   { when: 'always' },
 );
@@ -57,7 +61,11 @@ mount(() => {
       <RightMenu items={() => [{ label: 'a', icon: 'layers' }, ...clipCaptions(main.clips[0]!)]}>
         <Text testID="clip">a</Text>
       </RightMenu>
+      <RightMenu items={() => [{ label: 'captions', icon: 'layers' }, ...trackSubtitles(captions)]}>
+        <Text testID="captions">captions</Text>
+      </RightMenu>
       <Text testID="notice">{notice()?.text ?? ''}</Text>
+      <Text testID="saved">{exportSuccess()?.path ?? ''}</Text>
       <AskFirst />
     </View>
   );
