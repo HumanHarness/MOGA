@@ -113,8 +113,9 @@ pub(super) const WRITE_AGAIN: Duration = Duration::from_millis(30);
 /// The names [`Disk`] remembers as on disk at most (about 3 MB of them): far more frames than a bake budget holds.
 const WRITTEN_MOST: usize = 1 << 16;
 
-/// The file a frame kept under `key` is written to, for the project's files as `stamp` names them, at the texture's
-/// size and format.
+/// The file a preview's frame kept under `key` is written to, for the project's files as `stamp` names them, at the
+/// texture's size and format. It says the frame is a preview's: an export that reads kept frames one day must find only
+/// its own (docs/decisions/frame-supply.md#quality).
 pub fn name(
     key: u128,
     stamp: &str,
@@ -123,7 +124,7 @@ pub fn name(
     format: wgpu::TextureFormat,
 ) -> String {
     let mut h = xxhash_rust::xxh3::Xxh3Default::new();
-    h.update(b"moga-frame-disk-1\0");
+    h.update(b"moga-frame-disk-2\0preview\0");
     h.update(env!("CARGO_PKG_VERSION").as_bytes());
     h.update(&[0]);
     h.update(&key.to_le_bytes());
