@@ -52,7 +52,7 @@ import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { watchProject } from '../ops/project-watch.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { keepAlive } from './stream.ts';
-import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedLetGo, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { followExtensions } from '../ops/extensions.ts';
 import { closePanels, onPanelChanged, panelsHear } from '../ops/panel/host.ts';
@@ -241,7 +241,9 @@ export function createHandler(
           const chunks: Buffer[] = [];
           for await (const c of req) chunks.push(c as Buffer);
           const saved = putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
-          return void res.writeHead(saved ? 204 : 507, { 'cache-control': 'no-store' }).end();
+          const gone = bakedLetGo(project.dir);
+          const headers = { 'cache-control': 'no-store', ...(kind === 'engine' && gone !== undefined && { 'x-moga-let-go': Math.floor(gone) }) };
+          return void res.writeHead(saved ? 204 : 507, headers).end();
         }
         const f = bakedFramePath(project.dir, name, kind);
         return await sendBaked(res, f, req.method === 'HEAD');
