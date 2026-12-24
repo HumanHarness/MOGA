@@ -16,6 +16,7 @@ import { packSource, type SourceMeta } from './source-packages.ts';
 import { createContext, type Context } from './context.ts';
 import { initProject } from './projects.ts';
 import { coverOf } from './item-covers.ts';
+import { inlineShared } from '../core/tsx-shared.ts';
 
 type PickLayer = { composition: string; element: string };
 type Options = PickLayer & Partial<SourceMeta> & { to?: string; preview?: boolean; expected?: string };
@@ -81,7 +82,8 @@ function selection(tree: TsxTree, id: string) {
     }
     return [n];
   };
-  const nodes = root.children.flatMap((n) => keep(n, 0, format.duration));
+  // the package keeps no statements of the file but its imports: a shared value a layer names is written out in it
+  const nodes = root.children.flatMap((n) => keep(n, 0, format.duration)).map((n) => inlineShared(tree, n));
   if (duration <= 0 || start < 0) throw new Error('The layer has no visible time span');
   const ids = new Set<string>();
   walk(nodes, (n) => ids.add(n.id));

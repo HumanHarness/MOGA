@@ -21,7 +21,7 @@
 //! (none: they film), set again on each composition loaded or tuned, its number `n` said with every `answer` and
 //! `time` (`viewpoint`) so the Studio takes no box measured from another, and told with `viewpoint` `{ n }` once a frame
 //! is drawn from it. Events: `loaded`
-//! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
+//! `{ width, height, fps, rate, duration, pickable, locked, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, plays, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
 //! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, `unplayable` `{ src, message, html, failed }` for an `<Html>` page the page server could not draw (or the page server itself, `src` empty: crate::pages), and `ended` `{ plays }`.
@@ -188,6 +188,9 @@ struct Source {
     dir: Option<String>,
     /// each element the Studio can pick, by id, with the group it is in (ops/engine-preview.ts `pickable`)
     pickable: Option<JsonValue>,
+    /// the elements a click on the frame passes, locked themselves or by what holds them; absent when none is
+    #[serde(default)]
+    locked: Vec<String>,
     /// the project's working colour space, BT.709's linear RGB to its own (docs/decisions/colour.md#project-colour);
     /// absent or null on the built-in path
     #[serde(default)]
@@ -204,6 +207,7 @@ struct Compiled {
     faces: Vec<moga_gpu::fonts::Face>,
     dir: String,
     pickable: JsonValue,
+    locked: Vec<String>,
     sounds: Vec<moga_gpu::mix::Sound>,
     /// what is done to their mix as a whole (docs/decisions/media.md#loudness)
     master: moga_gpu::sounds::Master,
@@ -730,6 +734,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             faces,
             dir,
             pickable: got.pickable.unwrap_or_else(|| json!({})),
+            locked: got.locked,
             sounds,
             master,
             working,
@@ -923,6 +928,7 @@ pub struct Stage {
     opened: Option<String>,
     /// what the source drawn lets the Studio pick, answered again when the same source loads again
     pickable: JsonValue,
+    locked: Vec<String>,
     /// the play's clock on the view's (`GpuFrame::time`), and whether its clips were cued since the last load or play
     playback: Playback,
     /// Map Instant to the view clock once. Sampling elapsed and Instant
@@ -1230,6 +1236,7 @@ impl Stage {
                 }
                 Fetched::Compiled(hash, mut compiled) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
+                    let locked = std::mem::take(&mut compiled.locked);
                     let sounds = std::mem::take(&mut compiled.sounds);
                     let master = std::mem::take(&mut compiled.master);
                     match compiled.open(self.real_time) {
@@ -1273,6 +1280,7 @@ impl Stage {
                             }
                             self.see();
                             self.pickable = pickable;
+                            self.locked = locked;
                             self.playback.cue_again();
                             self.last = None;
                             self.edited();
@@ -1395,6 +1403,7 @@ impl Stage {
                 "rate": { "num": loaded.rate.num, "den": loaded.rate.den },
                 "duration": c.duration,
                 "pickable": self.pickable,
+                "locked": self.locked,
                 "tracks": loaded.tracks,
             }),
         ));

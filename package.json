@@ -97,6 +97,9 @@
     "verify:note-frames": "node formal/note-frames/check.mjs",
     "verify:notifications": "node formal/notifications/check.mjs",
     "verify:stage-asks": "node formal/stage-asks/check.mjs",
+    "verify:stage-lost": "node formal/stage-lost/check.mjs",
+    "verify:site-frames": "node formal/site-frames/check.mjs",
+    "verify:speech-crew": "node formal/speech-crew/check.mjs",
     "verify:open-element": "node formal/open-element/check.mjs",
     "verify:ledger": "node formal/ledger/check.mjs",
     "studio:release": "node scripts/studio-release.ts",
@@ -155,6 +158,7 @@
     "three": "0.187.0",
     "thumbhash": "0.1.1",
     "unpdf": "3.1.0",
+    "utif2": "^4.1.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
@@ -162,6 +166,7 @@
     "@ai-sdk/openai": "4.0.134",
     "@material/material-color-utilities": "0.4.0",
     "@noble/ciphers": "2.5.0",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "@types/node": "^26.6.12",
     "@types/path-browserify": "^1.0.3",
     "@types/pngjs": "^6.0.5",

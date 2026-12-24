@@ -11,7 +11,7 @@ import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
 import { jsonText } from './json-tables.ts';
 import { branchHash } from './branch-file.ts';
-import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
+import { freeId, isTree, isTsxPath, printTree, synced, type TsxTree } from './tsx-tree.ts';
 import type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
 export type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
 import type { RoomPresence } from './sync-presence.ts';
@@ -765,7 +765,7 @@ export function jsonDocument(path: string): boolean {
 export function parseFile(path: string, text: string): unknown {
   if (isTsxPath(path) && tsxParser) {
     try {
-      return tsxParser(text);
+      return synced(tsxParser(text));
     } catch {
       return text;
     }

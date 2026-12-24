@@ -23,6 +23,8 @@ export type At = { frame: number; rate: Rate };
 export type PlayEvent =
   | { moga: 'time'; playId?: number; frame: number; boxes?: unknown; decodedSamples?: number; decodeLate?: number }
   | { moga: 'ended'; playId?: number; frame: number }
+  /** The browser took the graphics device away: this engine draws nothing more, and another has to be opened. */
+  | { moga: 'lost'; error: string }
   /** `missing`: an `<Html>` page drawn, but without these files, which the project does not have */
   | { moga: 'unplayable'; src: string; error: string; html?: boolean; failed?: boolean; missing?: string[] };
 /** The composition loaded, as `meta` answers it. */
@@ -36,7 +38,10 @@ export type Meta = {
 
 type Wasm = {
   default(input?: { module_or_path: ArrayBuffer }): Promise<unknown>;
-  createEngine(target?: OffscreenCanvas | HTMLCanvasElement): Promise<{
+  createEngine(
+    target?: OffscreenCanvas | HTMLCanvasElement,
+    lost?: (why: string) => void,
+  ): Promise<{
     handle(request: string, bytes?: Uint8Array): Promise<{ json: string; bytes?: Uint8Array }>;
     resetPages?(preview: boolean): void;
     handPage(key: string, frame: number, bitmap: ImageBitmap): void;
@@ -86,7 +91,17 @@ export async function serveEngine(
   if (!('gpu' in navigator)) throw new Error('this browser has no WebGPU');
   const pkg = (await import('/engine/pkg/moga_gpu.js' as string)) as Wasm;
   await pkg.default(opts.wasm ? { module_or_path: opts.wasm } : undefined);
-  const engine = await pkg.createEngine(target);
+  // An ask the device was lost under may never be answered (the Wasm stops where the GPU refuses it), so each is raced
+  // with the loss.
+  let gone: Error | null = null;
+  let lose!: (e: Error) => void;
+  const lost = new Promise<never>((_, reject) => (lose = reject));
+  lost.catch(() => {});
+  const engine = await pkg.createEngine(target, (why) => {
+    gone = new Error(`the browser's graphics device was lost${why ? ` (${why})` : ''}`);
+    lose(gone);
+    emit({ moga: 'lost', error: gone.message });
+  });
   const root = opts.root ?? new URL('/', typeof document === 'undefined' ? location.href : document.baseURI).href;
   /** Where a clip or picture of the composition is read from: the project's own routes (media/…). */
   const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), root).href);
@@ -95,9 +110,10 @@ export async function serveEngine(
   let pageEpoch = 0;
   const ask = (req: Ask, bytes?: Uint8Array, current?: () => boolean): Promise<Answered> => {
     const run = queue.then(async () => {
+      if (gone) throw gone;
       if (current && !current()) return { answer: { miss: 'superseded' } };
       if (req.op === 'load' || req.op === 'tune' || req.op === 'shown') engine.resetPages?.(!!target && opts.pages === 'canvas' && !req.market);
-      const a = await engine.handle(JSON.stringify(req), bytes);
+      const a = await Promise.race([engine.handle(JSON.stringify(req), bytes), lost]);
       return {
         answer: JSON.parse(a.json),
         ...(a.bytes ? { bytes: a.bytes } : {}),

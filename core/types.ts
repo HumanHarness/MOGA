@@ -763,3 +763,10 @@ export type HubPlan = {
   checkout?: true;
   test_checkout?: true;
 };
+
+/** One element of a quoted moment: its stretch in the composition, the part of the quoted stretch it is in, on the
+ * composition's clock and on its own, and what the agent reads of it. */
+export type PromptElement = Pick<WhereElement, 'id' | 'type' | 'start' | 'end' | 'inRange' | 'own'> & { text: string };
+/** What the agent reads for one quoted moment, by part: when and where it is, its region, each element (the picked ones,
+ * else those on screen then) and the ones past the first few by name, and its keyframes, one line per element and value. */
+export type PromptParts = { time: string; region?: string; elements: PromptElement[]; more: string[]; keys: string[] };

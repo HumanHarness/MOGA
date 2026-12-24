@@ -12,6 +12,8 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import { sourceOf, valueOf } from '../core/tsx-values.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
+import { random } from './monkey/project.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SOURCE = fs.readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8');
@@ -145,5 +147,47 @@ test('set_tsx_attr and set_tsx_attrs refuse an attribute the tag does not take, 
     assert.match(fs.readFileSync(path.join(dir, rel), 'utf8'), /<Text id="words"[^>]*unitMask=\{true\}/);
   } finally {
     await ctx.renderer.close();
+  }
+});
+
+test('findElement: every name finds what a walk of the tree finds, an edited tree is looked up afresh, and looking up every element walks the tree once', () => {
+  const next = random(1834);
+  let reads = 0;
+  const grow = (depth: number): TsxEl[] =>
+    Array.from({ length: depth ? 1 + Math.floor(next() * 4) : 0 }, () => {
+      const children = grow(depth - 1);
+      return {
+        id: 'abcdef'[Math.floor(next() * 6)]! + (next() < 0.7 ? Math.floor(next() * 90) : ''),
+        tag: 'Group',
+        attrs: {},
+        get children() {
+          reads++;
+          return children;
+        },
+      };
+    });
+  for (let run = 0; run < 40; run++) {
+    const tree = { $tsx: 1, form: 'value', tops: [], root: [{ id: 'film', tag: 'Composition', attrs: {}, children: grow(4) }] } satisfies TsxTree;
+    const all: { el: TsxEl; path: string[] }[] = [];
+    const walk = (els: TsxEl[], up: string[]) => {
+      for (const el of els) {
+        all.push({ el, path: [...up, el.id] });
+        walk(el.children, [...up, el.id]);
+      }
+    };
+    walk(tree.root, []);
+    reads = 0;
+    for (const { el, path } of all)
+      for (const name of [el.id, path.join('/'), path.slice(1).join('/')]) {
+        const full = all.filter((e) => e.path.join('/') === name);
+        const want = !name.includes('/') ? all.filter((e) => e.el.id === name) : full.length ? full : all.filter((e) => e.path.slice(1).join('/') === name);
+        const got = findElement(tree, name);
+        if (want.length === 1) assert.equal('el' in got && got.el, want[0]!.el, name);
+        else assert.ok('why' in got, name);
+      }
+    assert.ok(reads <= all.length, `${all.length} elements, ${reads} reads`);
+    const edited = { ...tree, root: [{ ...tree.root[0]!, children: [...tree.root[0]!.children, { id: 'new', tag: 'Rect', attrs: {}, children: [] }] }] };
+    assert.ok('el' in findElement(edited, 'new'));
+    assert.ok('why' in findElement(tree, 'new'));
   }
 });

@@ -31,3 +31,9 @@ export async function* walk(d: FileSystemDirectoryHandle, prefix = ''): AsyncGen
     else yield [`${prefix}${name}`, await (h as FileSystemFileHandle).getFile(), h as FileSystemFileHandle];
   }
 }
+
+/** When browser storage took the file it has, for a tab that did not say when it changed it. */
+export async function storedAt(root: FileSystemDirectoryHandle, rel: string): Promise<number> {
+  const { dir, name } = await dirFor(root, rel, false);
+  return (await (await dir.getFileHandle(name)).getFile()).lastModified;
+}

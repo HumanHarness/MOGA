@@ -586,6 +586,19 @@ could not be read to say. Enter opens a caption in its composition at that momen
 that second. A subtitle file's line has no tab of its own: placed on a timeline (`add_captions`) its lines are found
 again as that composition's captions.
 
+**The index is kept in the web version too (#2437).** Search's inverted index (`ops/search-index.ts`, SQLite FTS5 with
+trigram tokens) runs the same queries everywhere: node:sqlite in memory on the desktop, SQLite's WebAssembly build
+(`@sqlite.org/sqlite-wasm`, 909 KB, loaded on the first search) in the web version, its databases in browser storage
+through the opfs-sahpool VFS (no cross-origin isolation needed). The tab no longer goes through every line on each
+search, and after a reload the index is there: what each key was indexed with is kept beside it, so only lines whose
+words changed are worked out again. That VFS holds its files open, so the tabs of one browser take turns: a tab that
+wants the index says so and takes a lock, and the tab that has it lets it go after its own search
+(`web/src/search-db.ts`; `formal/search-index` checks that no two tabs have the files at once, that no tab writes from an index another has changed since, and that a search ends unless its own tab is frozen). With the engine in the page, where that VFS cannot run, the index is in memory for the visit. The index is only a cache: a file that fails (storage full, damaged) is removed and that project's searches read an index in memory until the next visit builds it again, and the pool keeps the indexes of the 16 scopes (8 projects) used last, so a deleted or long-unopened project's index does not stay.
+In Chromium on 4 cores, 120,000 lines: building the index 9.9 s (pinyin forms most of it, as on the desktop), loading
+SQLite 0.1 to 0.3 s, the first search after a reload 0.3 to 0.45 s (12,000 lines: 0.07 s) where it was a whole build before, a
+search after that 60 to 125 ms, of which the query is about 2 ms and the rest telling which of the 120,000 lines changed;
+a changed source of 200 lines 0.19 s. That comparison is what still keeps a search over 50 ms at 120,000 lines.
+
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
 cores in native sherpa-onnx, ahead of Whisper small on all three and of Whisper turbo on Chinese at a tenth of its cost (#1860). Nothing
@@ -700,9 +713,19 @@ through the clips' maps as a transcript's words do and follow the cut; without, 
 composition's clock. Lines on screen at once get a track each. A `<Text>` has no runs, so italic, bold and underline are
 taken out, and an ASS or SSA file's look (styles and override tags: fonts, colours, outlines, positions, moves,
 karaoke) is not read: its animation is per-line commands, not keyframes, and half a conversion would look wrong. The
-answer's `left_out` says each of these, so a file is never said to have come in whole. `export_captions` writes a
+answer's `left_out` says each of these, so a file is never said to have come in whole. A subtitle file beside a video
+or sound (same folder and name, as a player looks for one: `talk.srt` or `talk.zh.vtt` beside `talk.mp4`) is what that
+file says when it has no transcript (`ops/transcripts.ts` `besideCues`; an empty file, or one that does not read, counts as
+none, so the recording is transcribed as usual): `transcribe` answers its lines at once
+(`by: subtitles`) and transcribes only with `replace`, `transcript` reads them with their times (a line is one entry,
+as the file gives no finer times), the library marks the file as written down (one pass over
+`media/`, each file looked up once in its folder's table of subtitle names, as it runs on every listing), and `add_captions` without `subtitles`
+captions it from those lines, as written, following the cut. `export_captions` writes a
 captions track (or group) back out as `.srt` or `.vtt` to upload beside the film; a round trip gives the same texts and
-frames.
+frames. In the Studio a subtitle file carried from the library, or from the computer, and let go on the timeline is
+placed this way: let go on a clip that is heard, its lines follow that clip's cut (`elements`); elsewhere they start
+where it was let go (`at`); the notice says when the file's own look was left behind. A captions track's menu has
+导出字幕文件 with SRT and WebVTT, delivered as any export is (saved in `out/` on the desktop, downloaded on the web).
 
 Each caption keeps its own look, and `apply_look` gives one caption's look to more of them in one write and one undo
 step, as a slide transition is set on one slide and applied to the rest: the texts named, its track (its group in a
@@ -715,7 +738,7 @@ many texts it reaches; the font for the whole project asks first, with how many 
 Why: a caption element that read the transcript as it drew would follow the cut by itself, but one line could not be
 corrected, moved or styled, and an agent could not see its words in the file.
 
-Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`, `studio/test/apply-look.test.tsx`,
+Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`, `studio/test/subtitle-drop.test.tsx`, `studio/test/apply-look.test.tsx`,
 `engine/format/src/captions.rs` (its tests).
 
 <a id="loudness"></a>

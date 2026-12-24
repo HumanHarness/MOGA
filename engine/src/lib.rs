@@ -163,6 +163,8 @@ pub struct ShaderJob {
     pub shader: Arc<shader::Prepared>,
     pub size: [u32; 2],
     pub block: Vec<u8>,
+    /// drawn in half floats (`Item::Shader::fine`), not 8 bits
+    pub fine: bool,
 }
 
 /// A layer drawn through a `<Shader in={ref(..)}>`: its shader, read once, and what its block is made from (the
@@ -1424,6 +1426,7 @@ impl Painter {
                     resolution,
                     time,
                     uniforms,
+                    fine,
                 } => {
                     tally.items += 1;
                     if place.opacity <= 0.0 || *w <= 0.0 || *h <= 0.0 {
@@ -1464,6 +1467,7 @@ impl Painter {
                         ),
                         shader,
                         size,
+                        fine: *fine,
                     });
                     out.ops.push(Op::Picture(PicturePrim {
                         log: None,

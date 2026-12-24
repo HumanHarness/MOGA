@@ -197,6 +197,19 @@ kept pages looks for one every quarter second and closes them, and the window le
 encoder of a Chromium export ask before their number is settled, for at most 1.5 seconds, or a full cache would leave
 the export one page. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
 speech process). The Node entry reports budget reservations. Resident memory can differ.
+
+<a id="memory-queue"></a>
+**Who gets what comes free.** The `.want` file also says how much each caller waits for, how pressing it is and since
+when, and that is one queue for the device's processes. A borrowing leaves room for all that is before it: what is more
+pressing, and what is as pressing and waits longer. Before there was a queue, each took what it found as it looked, so
+a render's first page (1 GiB) waited out its five seconds and failed while short ffmpeg runs came and went beside it,
+though their memory came free many times. Only a caller that goes on trying has a place (`retryForMemory`, ffmpeg's
+wait), from its first refusal until it stops: one that was refused and left would hold the others up for nothing. So
+would one larger than the whole pool, which nobody waits for, and one whose process died, whose file goes with the next
+read of the account. A job that holds memory and needs more may stand behind one that waits for that very memory; the
+places past the pool keep it going. The grants of the engines and of the preview's window do not go by the queue: the window leaves its
+landing room, as above. `formal/device-memory/Waiting.tla`.
+
 FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the parent claims
 512 MiB for FFmpeg or 102 MiB for ffprobe through holdMemory before starting the child.
 
