@@ -1,16 +1,16 @@
 // Bind page reservations from the shared memory pool to render lifetimes.
-import { Effect, Schedule, type Scope } from 'effect';
+import { Effect, type Scope } from 'effect';
 import { coded, errorCode } from '../core/error-code.ts';
 import { COST, type PageKind } from './memory.ts';
 import { wantMemory } from './memory-ledger.ts';
-import { askForRoom, takePages } from './memory-pool.ts';
+import { askForRoom, nextTry, takePages } from './memory-pool.ts';
 import { RenderError } from './render-jobs.ts';
 export { NOW_RESERVE_GIB } from './memory.ts';
-export { CLASSES, holdMemory, keepForLater, poolState, type MemoryClass } from './memory-pool.ts';
+export { CLASSES, holdMemory, holdMemorySoon, keepForLater, nextTry, poolState, unanswered, whenAnswered, type MemoryClass } from './memory-pool.ts';
 
 // Retry outside acquireRelease. No permit or child survives a failed attempt,
 // and interruption can end the wait between attempts. Allow five seconds.
-const pageRetry = { schedule: Schedule.spaced(100), times: 50, while: (e: RenderError) => e.code === 'media/memory' };
+const pageRetry = { times: 50, while: (e: RenderError) => e.code === 'media/memory' };
 
 /** Tries `take` again while there is no memory for it. The device's other processes are told meanwhile, so what they
  * keep only for later goes. */
@@ -19,8 +19,10 @@ export const retryForMemory = <A, R>(take: Effect.Effect<A, RenderError, R>): Ef
     let enough: (() => void) | undefined;
     return take.pipe(
       Effect.tapError((e) =>
-        Effect.sync(() => {
-          if (e.code === 'media/memory') enough ??= wantMemory();
+        Effect.promise(async (signal) => {
+          if (e.code !== 'media/memory') return;
+          enough ??= wantMemory();
+          await nextTry(100, signal).catch(() => {});
         }),
       ),
       Effect.retry(pageRetry),

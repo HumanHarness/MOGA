@@ -70,9 +70,9 @@ export class Book {
     return this.open;
   }
 
-  /** Whether an ask waits for room that others hold. */
+  /** Whether an ask waits for room that others keep for later. One of that class itself takes nothing from them. */
   short(): boolean {
-    return this.open && this.waiting.length > 0;
+    return this.open && this.waiting.some((w) => rank(w.class) < rank('later'));
   }
 
   /** Connected processes, but for those `parent` started. */
@@ -204,7 +204,7 @@ export class Book {
       const mib = Math.min(ask.mib, free);
       this.waiting.shift();
       this.clients.get(ask.link)!.lent[ask.class] += mib;
-      this.send(ask.link, { op: 'lent', id: ask.id, mib, term: this.rules.term });
+      this.send(ask.link, { op: 'lent', id: ask.id, class: ask.class, mib, term: this.rules.term });
     }
   }
 

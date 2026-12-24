@@ -19,7 +19,7 @@ import type { SoundEffect } from '../core/sound-effect.ts';
 import { log, logError } from '../core/log.ts';
 import { denoiseBinary, denoiseModel, denoiseOf, denoisedPath, onDenoiseWanted, type Denoise } from './denoise.ts';
 import { addedToClip } from './footage-cache.ts';
-import { holdMemory, type MemoryClass } from './memory-lease.ts';
+import { holdMemory, nextTry, type MemoryClass } from './memory-lease.ts';
 import { holdPlace } from './proxy-jobs.ts';
 import { conformSound, type Conformed } from './sound-conform.ts';
 
@@ -104,7 +104,7 @@ async function lent(job: Job, args: string[], signal?: AbortSignal): Promise<boo
       });
       if (release) break;
       signal?.throwIfAborted();
-      await new Promise((r) => setTimeout(r, RETRY_MS));
+      await nextTry(RETRY_MS, signal);
     }
     await new Promise<void>((resolve, reject) => {
       // sched: asked via memory

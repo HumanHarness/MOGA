@@ -60,6 +60,18 @@ function withdraw(file: string) {
   }
 }
 
+/** Says in the files that `mib` is held, for the processes that know no broker; answers how to take it back. Unlike
+ * claimMiB it asks nobody: the broker has lent it. */
+export function claimLent(mib: number): () => void {
+  let file: string;
+  try {
+    file = publish(mib);
+  } catch {
+    return () => {};
+  }
+  return () => withdraw(file);
+}
+
 /** How often one admission reads the account again because it moved while it was read. Another process borrowing or
  * giving back is ordinary traffic, not a full account. */
 const RESCANS = 8;
@@ -371,8 +383,11 @@ function reservation(mib: number, file?: string) {
 
 const mine = { mib: 0, cores: 0, what: 'node' };
 let written = '';
+/** Told each time what this process holds has changed (ops/memory-pool.ts tells the broker). */
+export const holding = { changed: () => {} };
 let exiting = false;
 function say(): void {
+  holding.changed();
   const mib = mine.mib + reserved;
   const covered = [...active].map((f) => path.basename(f));
   const text = mib > 0 || mine.cores > 0 ? JSON.stringify({ ...mine, mib, covered, cores: mine.cores || undefined }) : '';

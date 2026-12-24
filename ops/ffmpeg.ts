@@ -2,7 +2,7 @@
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { holdsPlace, reservePlace, wantMemory } from './memory-ledger.ts';
-import { holdMemory } from './memory-pool.ts';
+import { holdMemory, nextTry, unanswered } from './memory-pool.ts';
 import { runBeside, type Ran } from './run-beside.ts';
 import {
   spawn,
@@ -40,7 +40,7 @@ export const FFMPEG_GIB = FFMPEG_MIB / 1024;
 const placeOf = (cmd: string) => (/ffprobe(\.exe)?$/i.test(cmd) ? 'ffprobe' : 'ffmpeg');
 /** The job's own place, room in the pool, or the device's one place past it (ops/memory-ledger.ts PLACES): a machine
  * whose pool is smaller than one ffmpeg, or short of free memory, still encodes and reads, one at a time. */
-function tryReserve(cmd: string, background = false): (() => void) | undefined {
+function tryReserve(cmd: string, background = false, waits = true): (() => void) | undefined {
   const job = covered.getStore();
   if (job?.active && !job.busy) {
     job.busy = true;
@@ -52,11 +52,14 @@ function tryReserve(cmd: string, background = false): (() => void) | undefined {
   const place = placeOf(cmd);
   const cost = place === 'ffprobe' ? PROBE_MIB : FFMPEG_MIB;
   // refused both, the caller asks the other processes for as long as it waits (reserveSoon, reserveNow)
-  return holdMemory(cost / 1024, { ask: false }) ?? reservePlace(background ? 'background' : place, cost);
+  const held = holdMemory(cost / 1024, { ask: false, now: !waits });
+  // the next try finds the broker's answer
+  if (held || unanswered()) return held;
+  return reservePlace(background ? 'background' : place, cost);
 }
 const refused = (cmd: string) => new FfmpegMemoryError(cmd, 'Not enough memory to start media work. Try again after another job finishes.');
 function reserve(cmd: string) {
-  const release = tryReserve(cmd);
+  const release = tryReserve(cmd, false, false);
   if (!release) throw refused(cmd);
   return release;
 }
@@ -69,7 +72,7 @@ async function reserveSoon(cmd: string, ms: number, signal?: AbortSignal, backgr
   const enough = wantMemory();
   try {
     for (;;) {
-      await sleep(Math.min(askAgain(), Math.max(1, until - Date.now())), undefined, { signal }).catch(() => signal?.throwIfAborted());
+      await nextTry(Math.min(askAgain(), Math.max(1, until - Date.now())), signal);
       const release = tryReserve(cmd, background);
       if (release) return release;
       if (Date.now() >= until) throw refused(cmd);
@@ -85,7 +88,7 @@ function reserveNow(cmd: string) {
   let enough: (() => void) | undefined;
   try {
     for (;;) {
-      const release = tryReserve(cmd);
+      const release = tryReserve(cmd, false, false);
       if (release) return release;
       if (holdsPlace(placeOf(cmd)) || Date.now() >= until) throw refused(cmd);
       enough ??= wantMemory();

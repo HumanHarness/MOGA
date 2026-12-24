@@ -281,9 +281,10 @@ priority is the class of §2.1, per holding, not one figure per program.
    or from a connection since closed and made again to the same broker, is dropped, and the broker counts for a
    client that says `hello` what the `hello` says, not what it had lent on the old connection. A broker that finds
    a higher term in the lock file leaves.
-4. **With no broker, a small allowance** (`AloneTakesAll`): a process that cannot reach one keeps what it was lent,
-   takes no more than a small fixed amount beyond its least (the figure of #2102's first text), says so in its
-   file, and goes on trying to connect or start one. It never waits on the broker to draw a frame a person is
+4. **With no broker, never all there is** (`AloneTakesAll`): a process that cannot reach one keeps what it was lent
+   and goes on trying to connect. What it takes meanwhile it takes by the files (§2.3), which bound it as they do
+   today; a fixed small allowance, as first written, would make a lone `moga` command slower than before the broker.
+   Nobody starts a serve only for memory. It never waits on the broker to draw a frame a person is
    looking at: the `now` reserve of §2.3 is each process's own and is asked of nobody.
 5. **A closed connection whose process is gone returns what it held at once** (`NoHangup`), and the system says
    "gone" by §2.3's table. **One whose process still lives is counted by its file** until it says `hello` again: a
@@ -293,7 +294,7 @@ priority is the class of §2.1, per holding, not one figure per program.
    measures (`holds`) and lends against the larger of said and measured; it is not the backstop, the process is.
 
 **As built, first part** (#2102): the book (`ops/broker/book.ts`), its messages (`ops/broker/messages.ts`), the thread
-(`ops/broker/process.ts`) and its start in the serve (`ops/broker.ts`). No client asks it yet. Settled as it was written:
+(`ops/broker/process.ts`) and its start in the serve (`ops/broker.ts`). Settled as it was written:
 
 - **Order.** Who waits is served by class, then by who asked first, and nobody goes past one that waits: smaller asks
   would go on taking the room a larger one waits for.
@@ -306,6 +307,17 @@ priority is the class of §2.1, per holding, not one figure per program.
   the `UI_GIB` every budget keeps for it.
 - **While an ask waits** the broker leaves a `.want` file, so a process that knows only the files gives back what it
   keeps for later.
+
+**As built, second part** (#2102): MOGA's Node processes ask it (`ops/broker/client.ts`, behind `ops/memory-pool.ts`).
+
+- **Asked in one step, answered in the next.** A borrowing is one synchronous step that its caller tries again when
+  refused, and stays so: the first try asks, the answer waits as credit for the next, and the callers wait for the
+  broker's word (`nextTry`) where they slept. Credit nobody comes back for in three seconds goes back.
+- **The page past the pool** (§2.3's ration) is for a job the broker has told to wait, never for one it has not answered.
+- **Released and taken again in one turn** goes from one holder to the other here, without a round trip.
+- **A broker that is silent for two seconds is left** and the files decide; the process looks again after half a minute.
+- **Still open while both ways are in use:** room lent and not yet written in its client's file is unseen by a process
+  that decides by the files in that same moment. It is the time of one message, and ends with the last such process.
 
 **Leaving.** The broker leaves with its serve and has no idle time of its own. A client's connection to it keeps the
 serve from leaving, as a session does ([shared-serve.md](./shared-serve.md#life)), except that of a process the serve
@@ -336,7 +348,7 @@ version lacks the broker; they stay as what rule 2 reads.
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | an entry per process in `<home>/memory/`, with the claim      | **stays**: the record for rule 2 and for old versions; no longer how room is decided                  |
 | say, read, hold; the claim that cannot be changed             | **replaced** by `ask` and `lent` for processes that reach a broker; stays for rule 4 and old versions |
-| the emergency page, counted                                   | **stays** as rule 4's allowance and §2.3's ration                                                     |
+| the emergency page, counted                                   | **stays** as §2.3's ration                                                                            |
 | one counting rule for Node and Rust (`mib − later`, `UI_GIB`) | **stays**, now applied in one place                                                                   |
 | dropping a dead process's entry by its number                 | **stays** for files; for clients, replaced by rule 5                                                  |
 | `media/memory` refusals with a reason                         | **stays** (FR18.7); the reason now comes with `refused`                                               |
