@@ -13,13 +13,14 @@ import { parseSync, Visitor } from 'oxc-parser';
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 /** The programs, by the file each is in dist/: the CLI, the converter (ops/engine-render.ts converter()), the process a
- * transcription runs in (ops/speech-job.ts speechProgram()) and the one an extension's panel runs in (ops/panel/guest.ts
- * guestProgram()). */
+ * transcription runs in (ops/speech-job.ts speechProgram()), the one an extension's panel runs in (ops/panel/guest.ts
+ * guestProgram()) and the serve's thread that keeps the device's memory account (ops/broker.ts brokerProgram()). */
 export const PROGRAMS = {
   moga: 'cli/moga.ts',
   convert: 'engine/convert.ts',
   transcribe: 'ops/speech/process.ts',
   'panel-guest': 'ops/panel/process.ts',
+  broker: 'ops/broker/process.ts',
 };
 
 /** Who carries the programs, and what of their packages comes inside. */

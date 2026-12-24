@@ -92,9 +92,9 @@ export function frameScanner(budget = frameReadBudget()) {
       if (!count) return false;
       if (!release) {
         // The web store uses bakedFramePath too, without the desktop's memory ledger.
-        const { holdMemory } = await import('./memory-lease.ts');
+        const { holdMemorySoon } = await import('./memory-lease.ts');
         if (stopped()) return false;
-        release = holdMemory(MIB / GIB, { class: 'upkeep' });
+        release = await holdMemorySoon(MIB / GIB, { class: 'upkeep' });
         if (!release) return false;
       }
       buffer ??= Buffer.allocUnsafe(chunk);
