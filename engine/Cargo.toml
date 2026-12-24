@@ -24,6 +24,9 @@ cef = ["dep:cef"]
 # and Ubuntu: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev) and clang. Without it the ffmpeg process.
 # On Linux NVDEC's frames stay on the GPU (src/linux_surface.rs): Vulkan through ash, CUDA's driver through libloading.
 libav = ["dep:ffmpeg-sys-next", "dep:ash", "dep:libloading"]
+# the same with FFmpeg linked in, as the Linux app carries it: PKG_CONFIG_PATH names the static libraries
+# scripts/linux-ffmpeg.sh builds
+libav-static = ["libav", "ffmpeg-sys-next/static"]
 
 [dependencies]
 moga-format = { path = "format" }

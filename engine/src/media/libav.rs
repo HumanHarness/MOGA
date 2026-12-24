@@ -1165,7 +1165,7 @@ mod tests {
             ])
             .args([
                 "-c:v",
-                "libx264",
+                "h264", // whichever encoder this ffmpeg has
                 "-g",
                 "30",
                 "-pix_fmt",

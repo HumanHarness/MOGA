@@ -113,6 +113,17 @@ const CEF = [
   /^scripts\/changes\.ts$/,
 ];
 export const reachesCef = (files: string[] | null) => files === null || files.some((f) => CEF.some((r) => r.test(f)));
+// The FFmpeg the Linux app carries (scripts/linux-ffmpeg.sh): its build, and what must work with the encoders it has.
+const LINUX_FFMPEG = [
+  /^scripts\/linux-ffmpeg\.sh$/,
+  /^engine\/src\/(?:encode\/ffmpeg|media\/(?:libav|proxy))\.rs$/,
+  /^engine\/(?:Cargo\.toml|Cargo\.lock)$/,
+  /^ops\/(?:encode|ffmpeg|openh264|proxy|proxy-variants)\.ts$/,
+  /^test\/proxy-formats\.test\.ts$/,
+  /^\.github\/workflows\/ci\.yml$/,
+  /^scripts\/changes\.ts$/,
+];
+export const reachesLinuxFfmpeg = (files: string[] | null) => files === null || files.some((f) => LINUX_FFMPEG.some((r) => r.test(f)));
 // The formal models (formal/<name>, `pnpm verify:<name>`) a change reaches: its own folder, TLC's runner, a file of the
 // code it names (formal/<name>'s files mention the code they stand for, as ops/live-copy.ts), or a changed file that
 // names the model (formal/<name>). A model tied to no code either way runs when the Studio may have changed
@@ -216,6 +227,6 @@ if (import.meta.main) {
   if (files === null) console.error('Cannot compare revisions; running all CI checks.');
   const models = reachesFormal(files);
   console.log(
-    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(formalGroups(models.filter((model) => model !== 'sync')))}`,
+    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nlinux-ffmpeg=${reachesLinuxFfmpeg(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(formalGroups(models.filter((model) => model !== 'sync')))}`,
   );
 }

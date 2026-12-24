@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from './slow-test.ts';
+import { softwareH264 } from '../ops/ffmpeg.ts';
 import { proxyProbe } from '../ops/references.ts';
 import { proxyArgs, proxyVariant, writeVariant, readVariant, type Encoder } from '../ops/proxy-variants.ts';
 import type { ProxySpec } from '../ops/proxy-work.ts';
@@ -52,7 +53,7 @@ test('all three local formats retain upright variable-rate frames through the fi
   execFileSync('ffmpeg', ['-v', 'error', '-itsoffset', '2', '-display_rotation', '90', '-i', base, '-c', 'copy', path.join(dir, src)]);
   const meta = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=start_time', '-of', 'json', path.join(dir, src)]).toString());
   assert.equal(Number(meta.streams[0].start_time), 2);
-  assert.deepEqual(await make(dir, src, { size: 540, format: 'h264' }, 'libx264'), [540, 960]);
+  assert.deepEqual(await make(dir, src, { size: 540, format: 'h264' }, softwareH264()), [540, 960]);
   assert.deepEqual(await make(dir, src, { size: 720, format: 'prores' }, 'prores_ks'), [720, 1280]);
   assert.deepEqual(await make(dir, src, { size: 1080, format: 'dnxhr' }, 'dnxhd'), [1080, 1920]);
 });
@@ -73,7 +74,7 @@ test('an anamorphic portrait stays within the portrait box without upscaling', a
     'libx264',
     path.join(dir, src),
   ]);
-  assert.deepEqual(await make(dir, src, { size: 720, format: 'h264' }, 'libx264'), [480, 800]);
+  assert.deepEqual(await make(dir, src, { size: 720, format: 'h264' }, softwareH264()), [480, 800]);
 });
 
 // A camera Log clip is read from its code values as recorded (engine/src/yuv.rs `Planes::codes`), whatever range
@@ -89,7 +90,7 @@ test('an H.264 proxy of a full-range clip keeps its range and its code values', 
   const source = await proxyProbe(v.source, v.sourceProbe, new AbortController().signal, true);
   assert.equal(source.fullRange, true);
   const to = path.join(dir, 'proxy.mp4');
-  execFileSync('ffmpeg', proxyArgs(v.source, to, source.timeBase, 'libx264', 540, source.fullRange));
+  execFileSync('ffmpeg', proxyArgs(v.source, to, source.timeBase, softwareH264(), 540, source.fullRange));
   const range = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=color_range', '-of', 'csv=p=0', to]).toString().trim();
   assert.equal(range, 'pc');
   // the proxy's Y′ as stored, not converted on the way out

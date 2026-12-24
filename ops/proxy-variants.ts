@@ -6,15 +6,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { addedToClip, claimProxy, proxyInUse, usedClip } from './footage-cache.ts';
+import { openh264Args } from './openh264.ts';
 import type { ProxyFormat, ProxySize, ProxySpec } from './proxy-work.ts';
 import { referenceFile } from './references.ts';
 
-export type Encoder = 'h264_videotoolbox' | 'h264_nvenc' | 'h264_vaapi' | 'libx264' | 'prores_ks' | 'dnxhd';
+export type Encoder = 'h264_videotoolbox' | 'h264_nvenc' | 'h264_vaapi' | 'libx264' | 'libopenh264' | 'prores_ks' | 'dnxhd';
 const quality: Record<Encoder, string[]> = {
   h264_videotoolbox: ['-b:v', '5M'],
   h264_nvenc: ['-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', '0', '-forced-idr', '1'],
   h264_vaapi: ['-qp', '23'],
   libx264: ['-preset', 'veryfast', '-crf', '23'],
+  libopenh264: openh264Args(23),
   prores_ks: ['-profile:v', '0'],
   dnxhd: ['-profile:v', 'dnxhr_lb'],
 };

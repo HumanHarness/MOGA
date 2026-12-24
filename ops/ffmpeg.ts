@@ -174,6 +174,17 @@ export function ffmpegStatus(): { ok: boolean; detail: string; install: string }
   return { ok: true, detail: v.stdout.split('\n')[0].replace(/ Copyright.*/, ''), install };
 }
 
+let encoders: Set<string> | undefined;
+/** The software H.264 encoder this ffmpeg was built with: libx264, or OpenH264 in one with no GPL part, as the Linux
+ * app's is (scripts/linux-ffmpeg.sh). */
+export function softwareH264(): 'libx264' | 'libopenh264' {
+  if (!encoders) {
+    const r = spawnSync(ffmpeg(), ['-v', 'error', '-encoders'], { windowsHide: true, encoding: 'utf8' });
+    encoders = new Set((r.stdout ?? '').split(/\s+/));
+  }
+  return !encoders.has('libx264') && encoders.has('libopenh264') ? 'libopenh264' : 'libx264';
+}
+
 // ---- running ffmpeg or ffprobe in the background (proxies, the stills of video layers, decoded sound): a run that
 // stops making progress is ended instead of holding its queue for ever, a stopped one is killed, and none outlives MOGA.
 /** How long a run may go without a sign of progress (ffmpeg's progress lines, ffprobe's output) before it is ended. */

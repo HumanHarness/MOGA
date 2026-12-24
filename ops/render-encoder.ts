@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { Effect, type Scope } from 'effect';
 import { errorCode } from '../core/error-code.ts';
-import { ffmpeg, FFMPEG_GIB, holdFfmpeg, startFfmpeg, type FfmpegJob } from './ffmpeg.ts';
+import { ffmpeg, FFMPEG_GIB, holdFfmpeg, softwareH264, startFfmpeg, type FfmpegJob } from './ffmpeg.ts';
 import { imagePipeArgs, type Crop, type Encode } from './encode.ts';
 import { holdPages, retryForMemory, roomForPages } from './memory-lease.ts';
 import { RenderError } from './render-jobs.ts';
@@ -23,11 +23,11 @@ export function encoderR(
   e?: Encode,
   o: { alpha?: boolean; crop?: Crop; workers?: number } = {},
 ): Effect.Effect<Encoder, RenderError, Scope.Scope> {
-  const args = imagePipeArgs(out, fps, fast, e, o);
   const take = Effect.acquireRelease(
     Effect.try({
       try: () => {
         fs.mkdirSync(path.dirname(out), { recursive: true });
+        const args = imagePipeArgs(out, fps, fast, e, { ...o, h264: softwareH264() });
         // Synchronous pair acquisition. A busy page returns the encoder
         // reservation before the interruptible retry.
         const media = holdFfmpeg('ffmpeg');

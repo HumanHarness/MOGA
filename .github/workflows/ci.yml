@@ -20,6 +20,7 @@ jobs:
       formal: ${{ steps.paths.outputs.formal }}
       sync: ${{ steps.paths.outputs.sync }}
       cef: ${{ steps.paths.outputs.cef }}
+      linux-ffmpeg: ${{ steps.paths.outputs.linux-ffmpeg }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -446,6 +447,44 @@ jobs:
       # dev dependencies once and can reuse the release objects for the test run.
       - run: cargo build --release --features cef --bins --test outside_cef --manifest-path engine/Cargo.toml
       - run: cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
+  # The FFmpeg the Linux app carries (scripts/linux-ffmpeg.sh, issue #1257): built from its pinned sources, or restored
+  # when the script is as it was, linked into the engine, then decoded, exported and proxied with, since it has no x264.
+  linux-ffmpeg:
+    needs: [changes, format-wasm]
+    if: ${{ !cancelled() && needs.changes.outputs.linux-ffmpeg == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MOGA_FFMPEG_DIR: ${{ github.workspace }}/.cache/linux-ffmpeg
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - uses: ./.github/actions/format-wasm
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/apt
+        with: { packages: nasm meson ninja-build cmake pkg-config clang libfreetype-dev libharfbuzz-dev libfontconfig1-dev zlib1g-dev }
+      - uses: actions/cache@v6
+        with:
+          path: .cache/linux-ffmpeg
+          key: linux-ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/linux-ffmpeg.sh') }}
+      - run: scripts/linux-ffmpeg.sh
+      - name: No GPL part in it
+        run: |
+          "$MOGA_FFMPEG_DIR/bin/ffmpeg" -L | grep "GNU Lesser General Public"
+          ! "$MOGA_FFMPEG_DIR/bin/ffmpeg" -v error -buildconf | grep -E "enable-(gpl|nonfree|libx26[45])"
+          echo "$MOGA_FFMPEG_DIR/bin" >> "$GITHUB_PATH"
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+          save-if: ${{ github.event_name == 'push' }}
+      - name: Decode and export with it
+        run: |
+          export PKG_CONFIG_PATH="$MOGA_FFMPEG_DIR/libs/lib/pkgconfig"
+          cargo test --lib --features libav-static --manifest-path engine/Cargo.toml -- media::libav media::proxy encode::ffmpeg
+      - run: node scripts/tests.ts render test/proxy-formats.test.ts
   # moga-native, the Studio's own Rust: its types as NSH checks them, and its native stage's tests. Each is on a runner
   # of its own beside ui-perf, which they held up by six minutes when the three ran one after another.
   studio-native:
