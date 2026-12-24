@@ -25,6 +25,8 @@ export type ElementHit = {
   /** Its JSON Patch path in the composition (what edit_elements takes); in a composition written in TSX, the ids from
    * the composition down (`/teaser/intro/sub`). */
   path: string;
+  /** The file it is written in, when that is a component the composition places. */
+  file?: string;
   /** The nested composition it is in, when it is in one. */
   in?: string;
   /** When it shows, in seconds on the composition's clock. */

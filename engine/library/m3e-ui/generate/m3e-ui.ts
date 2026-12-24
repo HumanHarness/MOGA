@@ -10,9 +10,8 @@
 // `focused`, `typed` …) are keyframeable here as there, and below 0 they run on the layer's own clock, so the layer
 // plays a short demo of itself where it is placed. `zoom` scales the whole layer (1 is the stage's dp size; 2 suits a
 // 1080p film).
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
 import path from 'node:path';
+import { writeComponents } from '../../write.ts';
 import { ICONS } from '../../../../packages/m3e/m3e-button/icons.ts';
 import { SIZES } from '../../../../packages/m3e/m3e-button/m3e.ts';
 import { shapePoints } from '../../../../examples/components/components/shape-beat/shapes.ts';
@@ -572,9 +571,4 @@ const files: Record<string, string> = {
   shape: shape.replace('// prettier-ignore', IMPORT + '// prettier-ignore'),
   'text-field': textField.replace('// prettier-ignore', IMPORT + '// prettier-ignore'),
 };
-for (const [name, src] of Object.entries(files)) {
-  const file = path.join(OUT, `${name}.tsx`);
-  fs.writeFileSync(file, src);
-  // laid out as every file of the repository is
-  execFileSync('npx', ['oxfmt', file], { stdio: 'inherit' });
-}
+writeComponents(Object.entries(files).map(([name, src]) => ({ file: path.join(OUT, `${name}.tsx`), src })));

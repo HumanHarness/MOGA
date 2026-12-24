@@ -11,7 +11,8 @@ import { effectLayerAt } from '../studio/features/tsx-pick.ts';
 import { EFFECT_PRESETS, presetFits } from '../core/effect-presets.ts';
 import { tsxBoxesAt } from '../ops/tsx-compile.ts';
 import { tsxParams } from '../studio/features/tsx-keys.ts';
-import { graphPath, placeTsxNodes, readTsx, tsxCompositions, writeTsxNodes } from '../ops/tsx-nodes.ts';
+import { graphPath, placeTsxNodes, readTsx, writeTsxNodes } from '../ops/tsx-nodes.ts';
+import { tsxCompositions, tsxFiles } from '../ops/tsx-files.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
@@ -27,6 +28,11 @@ test('the TSX compositions are listed by their path, and only those', () => {
   const dir = project();
   fs.copyFileSync(path.join(dir, 'compositions/layers.tsx'), path.join(dir, 'compositions/shots/two.tsx'));
   assert.deepEqual(tsxCompositions(dir), ['compositions/layers.tsx', 'compositions/shots/two.tsx']);
+  // a file in the folder named after a composition is a part of it (core/tsx-folders.ts)
+  fs.mkdirSync(path.join(dir, 'compositions/layers'));
+  fs.writeFileSync(path.join(dir, 'compositions/layers/intro.tsx'), 'export default () => <Group id="root" />;\n');
+  assert.deepEqual(tsxCompositions(dir), ['compositions/layers.tsx', 'compositions/shots/two.tsx']);
+  assert.deepEqual(tsxFiles(dir), ['compositions/layers.tsx', 'compositions/layers/intro.tsx', 'compositions/shots/two.tsx']);
   assert.deepEqual(tsxCompositions(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-empty-'))), []);
 });
 

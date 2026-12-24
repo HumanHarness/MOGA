@@ -58,17 +58,19 @@ These attributes belong to the composition engine and add no requirements for we
 ## Fills, rounded clips and anchor points in MOGA TSX
 
 ```tsx
-<Group id="frame" x={40} y={40} w={300} h={240} clip radius={48}>
+<Layer id="frame" x={40} y={40} w={300} h={240} clip radius={48}>
   <Path id="ring" d="M0 0H240V240H0Z M60 60H180V180H60Z" fill="#fff" fillRule="evenodd" />
   <Rect id="bar" x={180} y={60} w={120} h={12} anchorX={0} anchorY={0} rotate={45} fill="#f00" />
-</Group>
+  <Draw id="draw" in={[ref('ring'), ref('bar')]} />
+  <Output id="out" in={ref('draw')} />
+</Layer>
 ```
 
 - A shape or path operation defaults to `fillRule="nonzero"`. The two contours above run in the same direction, so the default fills both. Use `fillRule="evenodd"` to leave the inner square empty. The rule applies only to the fill.
-- On a `Group` with `w`, `h` and `clip`, key `radius` in local pixels to round the clip as on a `Row` or `Column`. The radius stops at half the shorter side. Without `clip`, a group's radius has no effect.
-- `x` and `y` place the anchor point. Rotation and scale act around it. Set or key `anchorX` and `anchorY` in local pixels from the top left of the box (the bounds for a path, the local origin for a group). The bar above turns around its top left. Each omitted axis keeps its usual position, the midpoint for a box or the original coordinate origin for a path or group.
+- On a `Layer` or a placed component with `w`, `h` and `clip`, key `radius` in local pixels to round the clip as on a `Row` or `Column`. The radius stops at half the shorter side. Without `clip`, it has no effect.
+- `x` and `y` place the anchor point. Rotation and scale act around it. Set or key `anchorX` and `anchorY` in local pixels from the top left of the box (the bounds for a path, the local origin for a layer or a placed component). The bar above turns around its top left. Each omitted axis keeps its usual position, the midpoint for a box or the original coordinate origin for a path, a layer or a placed component.
 - A `Row` or `Column` also supports `originX` and `originY` as fractions of its laid-out width and height (default 0.5). These keep the untransformed box centred at `x`, `y` and move only the pivot. Choose either pixel anchors or proportional origins for the whole element. Mixing the two, even on different axes, is a compile error.
-- If a component declares `radius`, `anchorX` or `anchorY` as an input, that name still sets its input. Wrap the component in a `Group` to set the same attribute on the group.
+- If a component declares `radius`, `anchorX` or `anchorY` as an input, that name still sets its input. Place it in a file of its own to set the same attribute on that file's instance.
 
 ## Shape strokes in a MOGA TSX composition
 
@@ -399,9 +401,9 @@ Without shadcn, `npx -y https://hub.trymoga.app/cli.tgz add moga/motion/title-ca
 
 ## 8. Camera framing in MOGA TSX
 
-A flat or perspective `<Camera>` centres its view in the nearest enclosing `<Group>` with positive `w` and `h`.
-An intervening group without both dimensions inherits that frame. If no group supplies a frame, the camera uses
-the composition. A 400 × 300 group at (100, 100) puts the centre at (200, 150) locally, or (300, 250) in the
+A flat or perspective `<Camera>` centres its view in the nearest placed component around it with positive `w` and `h`.
+An intervening one without both dimensions inherits that frame. If none supplies a frame, the camera uses
+the composition. In a 400 × 300 component at (100, 100) the centre is at (200, 150) locally, or (300, 250) in the
 composition. `clip` only cuts off what lies outside the box.
 
 Between positive `zoom` keys the camera multiplies by equal ratios for equal steps of eased progress.

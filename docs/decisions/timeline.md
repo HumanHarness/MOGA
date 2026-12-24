@@ -1101,7 +1101,7 @@ as [§6](#held) and written once.
   solo, lock and mute. Each switch shows mixed values and acts on the applicable members when pressed.
 - **TSX contract.** A `<Group>` can hold layers and other layer groups. Its own fields are `id`, `label` and the
   switches `off`, `solo`, `locked` and `muted`. It contributes no time, transform, effect or place in the stack.
-  See [layers and nodes](tsx-expressions.md#layers-and-nodes) for the pending migration of visual uses.
+  See [layers and nodes](tsx-expressions.md#layers-and-nodes) for what older visual uses became.
 - **JSON documents.** A composition records `layer_groups: [{ id, name, label? }]` and each member records
   `layer_group: <id>`. Membership is flat in this representation. I9 requires adjacent members.
 - **Operations.** `group_elements { elements, name? }` makes the selected layers adjacent above the topmost

@@ -26,7 +26,16 @@ async function revertConversion(ctx: Context) {
 }
 import { parseTsx } from '../ops/tsx-parse.ts';
 
-const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? fs.readdirSync(path.join(dir, sub)).sort() : []);
+/** The files in a folder (a folder left empty is nothing to the history). */
+const ls = (dir: string, sub: string) => {
+  const at = path.join(dir, sub);
+  return fs.existsSync(at)
+    ? fs
+        .readdirSync(at)
+        .filter((f) => fs.statSync(path.join(at, f)).isFile())
+        .sort()
+    : [];
+};
 
 test('conversion reuses one native definition and isolates a project DOM component in an Html layer', async () => {
   const dir = tmpProject('components');
@@ -211,6 +220,9 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
     ls(dir, 'compositions'),
     json.map((f) => f.replace(/\.json$/, '.tsx')),
   );
+  // the files its groups went into
+  const parts = r.converted.flatMap((c) => c.files.filter((f) => f.split('/').length > 2));
+  assert.ok(parts.length && parts.every((f) => fs.existsSync(path.join(dir, f))));
   assert.deepEqual(ls(dir, 'archive/json/compositions'), json);
   const text = fs.readFileSync(path.join(dir, 'compositions/showcase.tsx'), 'utf8');
   assert.match(text, /from "@moga\/launch\/[\w-]+\.tsx"/);
@@ -315,7 +327,7 @@ test('a project a program opens is converted before its first operation; a test 
   assert.match(JSON.stringify(log), /convert_project/);
 });
 
-test('a TSX project of format 1.0 is written in 2.0 once: its clock groups gone, its notes on what they held, going back to before it from history puts it back', async () => {
+test('a TSX project of format 1.0 is written in the format of today once: its clock groups gone, its notes on what they held, going back to before it from history puts it back', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
   fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'old' }));
@@ -331,11 +343,11 @@ test('a TSX project of format 1.0 is written in 2.0 once: its clock groups gone,
   const ctx = createContext(dir);
   await registry.run('add_note', { composition: 'film', t: 1.5, element: 'dot@time/dot', text: 'too small' }, ctx);
   const r = (await registry.run('convert_project', {}, ctx)) as Converted;
-  assert.deepEqual(r.migrated, { from: '1.0', to: '2.0', files: ['compositions/film.tsx'] });
+  assert.deepEqual(r.migrated, { from: '1.0', to: '3.0', files: ['compositions/film.tsx'] });
   const dot = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children[0]!;
   // its keys counted from the clock group's start, which is its own now
   assert.deepEqual([dot.id, dot.attrs.start, dot.attrs.duration, dot.attrs.w], ['dot', '{1}', '{2}', '{[{at: 1, value: 10}, {at: 2, value: 40}]}']);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, '2.0');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, '3.0');
   const [note] = (await registry.run('list_notes', { composition: 'film' }, ctx)) as { targets: { element?: string }[] }[];
   assert.equal(note!.targets[0]!.element, 'film/dot');
   // once
@@ -345,11 +357,52 @@ test('a TSX project of format 1.0 is written in 2.0 once: its clock groups gone,
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, undefined);
 });
 
+const errorsIn = (all: { severity: string; message: string }[]) => all.filter((d) => d.severity === 'error').map((d) => d.message);
+
+test('a TSX project of format 2.0 keeps its groups as folders: what they did goes to layers and files, and its notes follow', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'two', format: '2.0' }));
+  const film = `export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={4}>
+    <Group id="badge" x={40} opacity={0.5}>
+      <Rect id="plate" w={10} h={10} fill="#fff" />
+    </Group>
+    <Group id="stage" x={40}>
+      <Group id="in" y={5}>
+        <Rect id="late" start={1} duration={1} w={10} h={10} fill="#fff" />
+        <Rect id="soon" w={10} h={10} fill="#fff" />
+      </Group>
+    </Group>
+  </Composition>
+);
+`;
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
+  const ctx = createContext(dir);
+  for (const element of ['badge', 'stage', 'stage/in/late']) await registry.run('add_note', { composition: 'film', t: 1.5, element, text: element }, ctx);
+  const r = (await registry.run('convert_project', {}, ctx)) as Converted;
+  assert.deepEqual(r.notes, []);
+  assert.deepEqual(r.migrated?.files.at(-1), 'compositions/film.tsx');
+  const [badge, stage] = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children;
+  assert.equal(badge!.tag, 'Layer');
+  // the picture compiles, and nothing is left on a group
+  assert.deepEqual(errorsIn((await compileTsx(dir, 'compositions/film.tsx')).diagnostics), []);
+  type Said = { text: string; targets: { element?: string; kind?: string }[]; placed?: { gone?: unknown } };
+  const notes = (await registry.run('list_notes', { composition: 'film' }, ctx)) as Said[];
+  const on = (text: string) => notes.find((n) => n.text === text)!;
+  assert.deepEqual(on('badge').targets, [{ element: 'film/badge', kind: 'Layer' }]);
+  assert.deepEqual(on('stage').targets, [{ element: 'film/stage', kind: stage!.tag }]);
+  assert.match(on('stage/in/late').targets[0]!.element!, /^film\/stage\/(.+\/)?late$/);
+  await revertConversion(ctx);
+  assert.deepEqual(ls(dir, 'compositions'), ['film.tsx']);
+  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
+});
+
 test('a project whose files are not read yet is not taken for one with nothing in JSON', async () => {
   // the web version reads only a project's moga.json until an operation needs the rest; the start screen's operations
   // come before that, and what they decided held for the whole visit (issue #2413)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-unread-'));
-  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'unread', format: '2.0', compositionFiles: true }));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'unread', format: '3.0', compositionFiles: true }));
   let unread = true;
   const ctx: Context = { ...createContext(dir, { opened: true }), unread: () => unread };
   await registry.run('list_projects', {}, ctx);

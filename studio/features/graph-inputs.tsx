@@ -199,7 +199,7 @@ export function InstanceGraph(props: { el: TsxEl; def: Definition; back: () => v
           />
           <If when={!editing() && field()}>
             <Text class={label}>{(node().attrs[field()] ?? '').slice(0, 32)}</Text>
-            <If when={props.def.file.startsWith('components/')}>
+            <If when={/^(components|compositions)\//.test(props.def.file)}>
               <Button
                 size="sm"
                 variant="tonal"

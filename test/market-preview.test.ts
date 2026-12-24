@@ -303,7 +303,7 @@ test('only Marketplace placements get timed text, even after opening the same pa
   for (const tag of manifest.components) {
     const read = (dir: string) => fs.readFileSync(path.join(dir, 'compositions', tag + '.tsx'), 'utf8');
     const original = read(opened.dir);
-    assert.ok(original.includes('<Sample id="item" />'));
+    assert.ok(original.includes('<Sample id="item" x={960} y={540} />'));
     for (const theme of ['light', 'dark']) {
       const result = await marketSource(name, 'component:' + tag, theme);
       assert.ok(!('skipped' in result.source));

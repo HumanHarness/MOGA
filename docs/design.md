@@ -220,7 +220,10 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/quiet.ts`
   - `core/duck.ts`
   - `core/tsx-retime.ts`
+  - `core/tsx-folders.ts`
+  - `core/tsx-join.ts`
   - `core/tsx-migrate.ts`
+  - `core/tsx-upgrade.ts`
   - `core/tsx-speed.ts`
   - `core/tsx-freeze.ts`
   - `core/tsx-world.ts`

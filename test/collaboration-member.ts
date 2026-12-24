@@ -49,7 +49,7 @@ export function memoryMedia(): MediaMover & { sent: string[]; slow?: Promise<voi
 /** device: the copy says which device it is, as the app's copies do, so it is told when its values are overwritten.
  * media: its files' bytes go to and come from this cloud (memoryMedia). */
 export function member(t: TestContext, room: Room, name: string, initial = false, o: { device?: boolean; media?: MediaMover } = {}) {
-  const dir = project(initial ? { 'moga.json': { name: 'Test', format: '2.0', lang: 'zh' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
+  const dir = project(initial ? { 'moga.json': { name: 'Test', format: '3.0', lang: 'zh' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
   const ctx = createContext(dir);
   const p = ctx.project;
   const token = 'person:' + name;

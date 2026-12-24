@@ -11,6 +11,7 @@
 // runs on the element's clock; keyed 0 → 1 it covers and 1 → 2 it uncovers.
 // prettier-ignore
 export const meta = {"preview":{"duration":2.4}};
+
 export const params = {
   size: { type: 'number', default: 120, min: 40, max: 360, group: 'Look' },
   fromX: { type: 'number', default: 0.5, min: 0, max: 1, group: 'Look' },
@@ -25,8 +26,6 @@ export default () => (
   <Group id="frame">
     <Rect
       id="back"
-      w={1920}
-      h={1080}
       fill={
         palette === 'tertiary'
           ? '{md.sys.color.tertiary}'
@@ -38,6 +37,7 @@ export default () => (
                 ? '{md.sys.color.surface-container-highest}'
                 : '{md.sys.color.primary}'
       }
+      h={1080}
       opacity={(t) => {
         const L = duration > 0 ? duration : 1.2;
         const hd = clamp(hold, 0, L * 0.6);
@@ -46,15 +46,16 @@ export default () => (
         const reveal = progress >= 0 ? clamp(progress - 1, 0, 1) : clamp((t - half - hd) / half, 0, 1);
         return cover >= 1 && reveal <= 0 ? 1 : 0;
       }}
+      w={1920}
     />
     <Repeat
       id="tiles"
-      count={max(2, round(1920 / clamp(size, 40, 360))) * max(2, round(1080 / clamp(size, 40, 360)))}
       columns={max(2, round(1920 / clamp(size, 40, 360)))}
+      count={max(2, round(1920 / clamp(size, 40, 360))) * max(2, round(1080 / clamp(size, 40, 360)))}
       gap={1920 / max(2, round(1920 / clamp(size, 40, 360)))}
       gapY={1080 / max(2, round(1080 / clamp(size, 40, 360)))}
     >
-      <Group
+      <Layer
         id="tile"
         scale={(t, i) => {
           const px = clamp(size, 40, 360);
@@ -77,26 +78,6 @@ export default () => (
       >
         <Rect
           id="second"
-          w={1920 / max(2, round(1920 / clamp(size, 40, 360)))}
-          h={1080 / max(2, round(1080 / clamp(size, 40, 360)))}
-          radius={(t, i) => {
-            const px = clamp(size, 40, 360);
-            const cols = max(2, round(1920 / px));
-            const rows = max(2, round(1080 / px));
-            const L = duration > 0 ? duration : 1.2;
-            const hd = clamp(hold, 0, L * 0.6);
-            const half = (L - hd) / 2;
-            const cover = progress >= 0 ? clamp(progress, 0, 1) : clamp(t / half, 0, 1);
-            const reveal = progress >= 0 ? clamp(progress - 1, 0, 1) : clamp((t - half - hd) / half, 0, 1);
-            const c = i - floor(i / cols) * cols;
-            const r = floor(i / cols);
-            const cx = clamp(fromX, 0, 1) * (cols - 1);
-            const cy = clamp(fromY, 0, 1) * (rows - 1);
-            const far = max(max(hypot(cx, cy), hypot(cols - 1 - cx, cy)), max(hypot(cx, rows - 1 - cy), hypot(cols - 1 - cx, rows - 1 - cy)));
-            const d = (order === 'random' ? hash(c, r * 131 + cols) : far > 0 ? hypot(c - cx, r - cy) / far : 0) * 0.55;
-            const s = reveal > 0 ? 1 - ease('inOutQuart', clamp((reveal - d) / 0.45, 0, 1), 1) : ease('inOutQuart', clamp((cover - d) / 0.45, 0, 1), 1);
-            return mix(0.5, 0, s * s) * min(1920 / cols, 1080 / rows);
-          }}
           fill={
             palette === 'tertiary'
               ? '{md.sys.color.tertiary-container}'
@@ -108,10 +89,6 @@ export default () => (
                     ? '{md.sys.color.surface-container}'
                     : '{md.sys.color.primary-container}'
           }
-        />
-        <Rect
-          id="main"
-          w={1920 / max(2, round(1920 / clamp(size, 40, 360)))}
           h={1080 / max(2, round(1080 / clamp(size, 40, 360)))}
           radius={(t, i) => {
             const px = clamp(size, 40, 360);
@@ -131,6 +108,10 @@ export default () => (
             const s = reveal > 0 ? 1 - ease('inOutQuart', clamp((reveal - d) / 0.45, 0, 1), 1) : ease('inOutQuart', clamp((cover - d) / 0.45, 0, 1), 1);
             return mix(0.5, 0, s * s) * min(1920 / cols, 1080 / rows);
           }}
+          w={1920 / max(2, round(1920 / clamp(size, 40, 360)))}
+        />
+        <Rect
+          id="main"
           fill={
             palette === 'tertiary'
               ? '{md.sys.color.tertiary}'
@@ -142,6 +123,7 @@ export default () => (
                     ? '{md.sys.color.surface-container-highest}'
                     : '{md.sys.color.primary}'
           }
+          h={1080 / max(2, round(1080 / clamp(size, 40, 360)))}
           opacity={(t, i) => {
             const px = clamp(size, 40, 360);
             const cols = max(2, round(1920 / px));
@@ -160,8 +142,29 @@ export default () => (
             const s = reveal > 0 ? 1 - ease('inOutQuart', clamp((reveal - d) / 0.45, 0, 1), 1) : ease('inOutQuart', clamp((cover - d) / 0.45, 0, 1), 1);
             return mix(0.55, 1, clamp(s / 0.8, 0, 1));
           }}
+          radius={(t, i) => {
+            const px = clamp(size, 40, 360);
+            const cols = max(2, round(1920 / px));
+            const rows = max(2, round(1080 / px));
+            const L = duration > 0 ? duration : 1.2;
+            const hd = clamp(hold, 0, L * 0.6);
+            const half = (L - hd) / 2;
+            const cover = progress >= 0 ? clamp(progress, 0, 1) : clamp(t / half, 0, 1);
+            const reveal = progress >= 0 ? clamp(progress - 1, 0, 1) : clamp((t - half - hd) / half, 0, 1);
+            const c = i - floor(i / cols) * cols;
+            const r = floor(i / cols);
+            const cx = clamp(fromX, 0, 1) * (cols - 1);
+            const cy = clamp(fromY, 0, 1) * (rows - 1);
+            const far = max(max(hypot(cx, cy), hypot(cols - 1 - cx, cy)), max(hypot(cx, rows - 1 - cy), hypot(cols - 1 - cx, rows - 1 - cy)));
+            const d = (order === 'random' ? hash(c, r * 131 + cols) : far > 0 ? hypot(c - cx, r - cy) / far : 0) * 0.55;
+            const s = reveal > 0 ? 1 - ease('inOutQuart', clamp((reveal - d) / 0.45, 0, 1), 1) : ease('inOutQuart', clamp((cover - d) / 0.45, 0, 1), 1);
+            return mix(0.5, 0, s * s) * min(1920 / cols, 1080 / rows);
+          }}
+          w={1920 / max(2, round(1920 / clamp(size, 40, 360)))}
         />
-      </Group>
+        <Draw id="draw" in={[ref('second'), ref('main')]} />
+        <Output id="out" in={ref('draw')} />
+      </Layer>
     </Repeat>
   </Group>
 );

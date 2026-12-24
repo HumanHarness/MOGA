@@ -112,7 +112,7 @@ function whereOfTsx(w: TsxWhere, composition: string, at: WhereAt): Where {
   const full = els.slice(0, WHERE_MAX).map((e): WhereElement => ({
     id: e.name,
     type: e.tag,
-    pointer: `${w.file}#L${e.from}${e.to > e.from ? `-${e.to}` : ''}`,
+    pointer: `${(e.in ?? w).file}#L${e.from}${e.to > e.from ? `-${e.to}` : ''}`,
     nesting: [],
     start: e.start,
     end: e.end,

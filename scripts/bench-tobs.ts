@@ -41,7 +41,7 @@ function mixedEdit(id: string, open: string, text: string, changes: Change[]) {
             edited.attrs[attr] = source;
           }
         }
-        if (!isDeepStrictEqual(actual.tree, expected.tree)) return `Unrequested change in ${name}`;
+        if (!isDeepStrictEqual([actual.tree, actual.files], [expected.tree, expected.files])) return `Unrequested change in ${name}`;
       }
       return true;
     },
@@ -71,7 +71,7 @@ export const mixedTasks = [
       ['cta', 'h', 108],
       ['cta', 'y', 632],
       ['logo', 'size', 148],
-      ['url', 'y', 622],
+      ['url', 'y', 82],
     ],
   ),
 ];
@@ -83,7 +83,7 @@ export const queryTask = {
   reads,
   turns: [{ text: '不要修改工程。只返回一个 JSON 数组，依次给出开场 headline 的 unitY 和片尾 logo 的 letterSpacing 各自第一个关键帧的数值。' }],
   done(result: Reads, base: Reads, reply?: string): true | string {
-    if (reads.some((name) => !isDeepStrictEqual(result[name]!.tree, base[name]!.tree))) return 'Unexpected edit';
+    if (reads.some((name) => !isDeepStrictEqual([result[name]!.tree, result[name]!.files], [base[name]!.tree, base[name]!.files]))) return 'Unexpected edit';
     const first = (id: string, attr: string) => {
       const keys = base['teaser-slash']!.all.find((p) => p.id === id)?.attrs[attr];
       if (!isKeys(keys)) throw new Error(`Missing animation on ${id}.${attr}`);

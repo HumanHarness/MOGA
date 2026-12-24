@@ -232,10 +232,12 @@ a stack of layers, as in After Effects; what changes a layer is written inside i
 - **A layer group is a timeline folder.** A `<Group>` folds rows and can contain other layer groups. Its member
   layers keep their stacking order and time. Its [bar](timeline.md#group-layer) runs from the earliest start to the latest end.
   Transforms, effects, clipping and time belong to the layers or a nested composition.
-  The engine still accepts visual and timed uses of `<Group>`. Converting these uses must preserve rendered frames,
-  including nested camera bounds, before the compiler can reject them
-  ([timeline](https://github.com/HumanHarness/MOGA/issues/1815), [migration](https://github.com/HumanHarness/MOGA/issues/1847),
-  [camera regression cases](https://github.com/HumanHarness/MOGA/issues/2016)).
+  A project written before format 3.0 is moved once (`core/tsx-folders.ts`,
+  [#1847](https://github.com/HumanHarness/MOGA/issues/1847)), drawing the same frames, nested camera bounds included
+  ([#2016](https://github.com/HumanHarness/MOGA/issues/2016)). What a group placed, faded, blended, clipped or timed
+  becomes, in this order: attributes of its one child, where they mean the same there; a `<Layer>`, when it holds only
+  shapes and text; else a [part](tsx-format.md#language) of the file and one instance of it. A group's mask becomes a
+  matte.
 - **The eye is `show={false}`**: computed, not put in the picture.
 - **Mattes.** A layer's own vector mask (`mask`) is applied before its effects; its track matte (`matte={ref("logo")}`,
   any other layer of the same composition) after its effects and transform, in the composition's space, as in After

@@ -14,22 +14,28 @@ import { folderFiles, type PackageRecord } from './packages.ts';
 import type { Project } from './project.ts';
 
 // the format version source packages are written in today (moga.json "format")
-import { before2, formatOf, FORMAT, migrateTree } from '../core/tsx-migrate.ts';
+import { behind, FORMAT, upgrade, type TsxFile } from '../core/tsx-upgrade.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
 import { jsonText, sortedKeys } from '../core/json-tables.ts';
 
-/** A component file written in today's format; one that does not parse is left for the engine's check to name. */
-function migrated(bytes: Uint8Array): Uint8Array {
+/** A package's files with its components in today's format; one that does not parse is left for the engine's check to
+ * name. */
+export function upgradedFiles(files: Record<string, Uint8Array>, said: unknown): Record<string, Uint8Array> {
+  if (!behind(said)) return files;
   const reader = tsxReader();
-  let tree;
-  try {
-    tree = reader.tree(new TextDecoder().decode(bytes));
-  } catch {
-    return bytes;
+  const read: TsxFile[] = [];
+  for (const [path, bytes] of Object.entries(files)) {
+    if (!path.endsWith('.tsx')) continue;
+    try {
+      read.push({ path, tree: reader.tree(new TextDecoder().decode(bytes)) });
+    } catch {}
   }
-  const m = migrateTree(tree);
-  return JSON.stringify(m.tree) === JSON.stringify(tree) ? bytes : new TextEncoder().encode(printTree(m.tree));
+  const was = new Map(read.map((f) => [f.path, JSON.stringify(f.tree)]));
+  const out = { ...files };
+  for (const f of upgrade(read, said, Object.keys(files)).files)
+    if (was.get(f.path) !== JSON.stringify(f.tree)) out[f.path] = new TextEncoder().encode(printTree(f.tree));
+  return out;
 }
 
 /** Where a source package lives in a project: packages/@scope/name/. */
@@ -151,10 +157,8 @@ export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boole
   // write beside, then swap, so a failure leaves the folder as it was
   const next = `${dir}.importing-${process.pid}`;
   fs.rmSync(next, { recursive: true, force: true });
-  // written in a format before today's: its components come in written in today's (core/tsx-migrate.ts)
-  const behind = m.engine !== FORMAT && before2(formatOf(m.engine));
-  for (const [rel, written] of Object.entries(files)) {
-    const b = behind && rel.endsWith('.tsx') ? migrated(written) : written;
+  // written in a format before today's: its components come in written in today's (core/tsx-upgrade.ts)
+  for (const [rel, b] of Object.entries(upgradedFiles(files, m.engine))) {
     const f = path.join(next, ...rel.split('/'));
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, b);
