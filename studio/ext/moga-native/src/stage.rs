@@ -53,7 +53,7 @@ use moga_gpu::frame_cache::disk::{DiskSlot, Store};
 use moga_gpu::frame_cache::{FrameCache, Place, Target, content_key, painted_whole};
 use moga_gpu::gpu::{Making, Renderer};
 use moga_gpu::outside::handed::{Handed, HandedRenderer};
-use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
+use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_on};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step, tune_in_place};
 use moga_gpu::time::Rate;
 
@@ -1012,6 +1012,9 @@ pub struct Stage {
     /// afresh each draw makes even equal predictions disagree.
     view_epoch: Option<Instant>,
     last_target: Option<Instant>,
+    /// how long a picture stays before the next can come, as the predictions of this play are apart: the least seen, as
+    /// one that is late or missing sets two further apart (zero until two have come)
+    refresh: Duration,
     plays: u64,
     // Props can stay unchanged across a restart even though now() stopped at the end.
     requested_playing: bool,
@@ -1651,6 +1654,16 @@ impl Stage {
             // the speaker and the picture the same time even on that wake.
             shown_at = shown_at.max(self.last_target.unwrap_or(shown_at));
         }
+        if self.playback.started().is_none() {
+            self.refresh = Duration::ZERO;
+        } else if let (Some(last), Some(_)) = (self.last_target, prediction) {
+            let apart = shown_at.saturating_duration_since(last);
+            // the same refresh predicted twice says nothing of the next
+            if apart >= SHORTEST_REFRESH {
+                let known = Some(self.refresh).filter(|r| !r.is_zero());
+                self.refresh = known.map_or(apart, |r| r.min(apart));
+            }
+        }
         self.last_target = Some(shown_at);
         let clock = shown_at.saturating_duration_since(epoch);
         (shown_at, clock)
@@ -1683,6 +1696,7 @@ impl Stage {
             _ => None,
         };
         let playing = self.playback.playing();
+        let exact_from = exact;
         let now = self.playback.now(clock, duration, exact);
         if !playing {
             return now.t;
@@ -1694,9 +1708,15 @@ impl Stage {
             events.push(("ended", json!({ "plays": self.plays })));
             return duration;
         }
-        // the frame that holds t, drawn at its start as an export draws it
+        // the frame that holds the middle of the refresh, drawn at its start as an export draws it
         let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
-        let frame = frame_start(now.t, fps);
+        let frame = frame_on(now.t, fps, self.refresh);
+        // exact playing shows every frame: never past the one after the last
+        if let Some((last, _)) = exact_from
+            && !now.wrapped
+        {
+            return frame.clamp(last as f64 / fps, (last + 1) as f64 / fps);
+        }
         // The card can correct across a frame edge between two close predictions.
         // Keep the last picture until the corrected clock catches up. Sound follows
         // the unrounded time above. A seek, restart or replacement clears last.
@@ -1709,6 +1729,10 @@ impl Stage {
         frame
     }
 }
+
+/// Two predictions closer than this are of one refresh: no display is as fast as 1000 Hz.
+// sched: exempt a time that tells predictions apart, not a resource held here
+const SHORTEST_REFRESH: Duration = Duration::from_millis(1);
 
 // Keep a narrow viewport covered even if the person scrolls away from the playhead.
 fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::ops::Range<i64> {
@@ -3339,6 +3363,95 @@ mod tests {
             stage.set_prop("t", Some(&json!(1.)));
             assert!(!stage.starting);
             assert_eq!(stage.now(start + ms(180), &mut events), 1.);
+        }
+    }
+
+    /// The film frames shown at `refreshes` predicted refreshes `period` apart, each off by up to `off` either way.
+    fn frames_shown(
+        (fps, period, off): (u32, Duration, Duration),
+        tracks: bool,
+        refreshes: u32,
+        random: &mut impl FnMut(u64) -> u64,
+    ) -> Vec<i64> {
+        let mut stage = Stage::default();
+        let mut session = Session::new(false);
+        session.comp = format::compile(&format!(
+            r#"export default (<Composition id="c" width={{40}} height={{40}} fps={{{fps}}} duration={{80}}></Composition>);"#
+        ))
+        .comp;
+        stage.shown = Some(Loaded {
+            config: false,
+            session,
+            rate: RateIn { num: fps, den: 1 },
+            tracks,
+        });
+        stage.set_prop("playing", Some(&json!(true)));
+        let origin = Instant::now();
+        let start = origin + Duration::from_millis(50);
+        let mut events = vec![];
+        (0..refreshes)
+            .map(|n| {
+                let early = Duration::from_micros(random(2 * off.as_micros() as u64 + 1));
+                let shown = start + period * n + early - off;
+                let (_, clock) = stage.display_time(origin, Duration::ZERO, Some(shown), origin);
+                let film = image_frame(stage.now(clock, &mut events), fps as f64, None);
+                stage.last = Some((film, Sizes::whole((40, 40)), None, None));
+                film
+            })
+            .collect()
+    }
+
+    fn random_from(mut state: u64) -> impl FnMut(u64) -> u64 {
+        move |below| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 33) % below
+        }
+    }
+
+    /// A film whose rate divides the display's, its frames starting exactly as refreshes do: predictions off by an
+    /// eighth of a refresh show none of them early or late.
+    #[test]
+    fn a_prediction_a_little_off_shows_no_frame_early_or_late() {
+        for seed in 0..200 {
+            let mut random = random_from(seed);
+            let (fps, each) = [(30, 2), (60, 1), (24, 5), (30, 4), (60, 2)][random(5) as usize];
+            let period = Duration::from_secs(1) / (fps * each);
+            let off = period / 8;
+            let tracks = random(2) == 0;
+            let shown = frames_shown((fps, period, off), tracks, 600, &mut random);
+            // the first prediction is where the film starts, off as it may be
+            for (n, film) in shown.iter().enumerate().skip(1) {
+                assert_eq!(
+                    *film,
+                    n as i64 / each as i64,
+                    "seed {seed}: {fps} fps, {each} refreshes each, real time {tracks}, refresh {n}"
+                );
+            }
+        }
+    }
+
+    /// Any film on any display: no frame goes back, and none is passed over on a display as fast as the film.
+    #[test]
+    fn random_displays_show_every_frame_in_order() {
+        for seed in 0..200 {
+            let mut random = random_from(seed);
+            let fps = [12, 24, 25, 30, 50, 60][random(6) as usize];
+            let hz = [30.0, 50.0, 59.94, 60.0, 75.0, 119.88, 144.0, 240.0][random(8) as usize];
+            let period = Duration::from_secs_f64(1.0 / hz);
+            // two predictions are never further apart than a film frame lasts, where the display is the faster
+            let room = (1.0 / fps as f64 - 1.0 / hz).max(0.0) / 2.0;
+            let off = Duration::from_secs_f64(room.min(0.25 / hz) * 0.9);
+            let tracks = random(2) == 0;
+            let shown = frames_shown((fps, period, off), tracks, 400, &mut random);
+            assert_eq!(shown[0], 0, "seed {seed}");
+            for two in shown.windows(2) {
+                let on = two[1] - two[0];
+                assert!(on >= 0, "seed {seed}: back from {two:?}");
+                assert!(
+                    on <= 1 || hz < fps as f64,
+                    "seed {seed}: {fps} at {hz}: {two:?}"
+                );
+            }
         }
     }
 

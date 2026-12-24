@@ -1159,6 +1159,14 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
        starting winding, the fragment shader works out exact coverage. No MSAA or triangulation, independent of scale,
        and it draws skrifa glyph outlines too. The engine already draws paths and glyphs with exact coverage and no
        MSAA; benchmark against today's Draw before changing anything. Decided by: frame time on path- and text-heavy frames, and PSNR against today's coverage (must not drop).
+       First step done (#2068): a path over at least 32 rows is cut into bands of 16 rows of frame px (`bands` in
+       gpu.rs). Each band is an instance of its own, which reads only the segments that can cross its rows and is drawn
+       only between their leftmost and rightmost x there. Exact: a row's coverage sums only segments that cross it; left
+       of them all it is nothing, and right of them all it is the closed outline's winding, also nothing. A path is cut
+       whenever that lowers pixels run times segments read; no segment count is assumed, as a thin strand of a few dozen
+       segments turned across hundreds of rows gains about tenfold too. Binning across x as well (per-tile segments plus
+       the winding carried in from the left, as Vello and Pathfinder do) would also drop the segments left of a pixel
+       within its span; not needed yet.
     6. **Two kinds of blend modes** (Ruffle; about 1 week and 2 days). Those the fixed pipeline can do stay in the
        current pass; the rest break the batch and read a copy of the backdrop. Offscreen layers sized by content
        bounds plus the filter's reach, not the full screen (blurred layers already composite only their area grown by

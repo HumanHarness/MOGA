@@ -38,6 +38,11 @@ export function serveBaked(f: string, res: Res, head = false) {
       res.end(Buffer.from(b));
     },
     (e: Error) => {
+      // another tab let the frame go to make room (site-frames.ts): not kept any more, so baked again
+      if (e.name === 'NotFoundError') {
+        res.writeHead(404, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+        return res.end('not baked');
+      }
       res.writeHead(500, { 'content-type': 'text/plain' });
       res.end(e.message);
     },
