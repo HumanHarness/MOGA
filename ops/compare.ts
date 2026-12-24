@@ -2,7 +2,7 @@
 // Both are reduced to small grey frames; each frame is measured as how much "ink" (anything off the ground) it
 // shows, where that ink sits, and how sharp it is. Comparing those curves says, in numbers, whether a move starts
 // late, lands slowly, travels the wrong way or stays too soft, which is what a person sees but cannot measure.
-import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
+import { ffmpegBeside, ffmpeg } from './ffmpeg.ts';
 
 /** One frame, measured. ink: share of the frame off the ground; cx, cy: where that ink sits (0–1); edge: sharpness. */
 export type FrameStats = { ink: number; cx: number; cy: number; edge: number };
@@ -20,41 +20,37 @@ function cropFilter(region?: Region) {
 }
 
 /** Grey frames of a video stretch, resampled to fps. */
-export function videoFrames(file: string, start: number, frames: number, fps: number, region?: Region): Uint8Array[] {
-  const r = ffmpegSync(
-    ffmpeg(),
-    [
-      '-v',
-      'error',
-      '-ss',
-      String(start),
-      '-i',
-      file,
-      '-vf',
-      `fps=${fps},${cropFilter(region)}scale=${W}:${H},format=gray`,
-      '-frames:v',
-      String(frames),
-      '-f',
-      'rawvideo',
-      '-',
-    ],
-    { maxBuffer: 1 << 28 },
-  );
-  if (r.status) throw new Error('ffmpeg: ' + r.stderr.toString().trim());
+export async function videoFrames(file: string, start: number, frames: number, fps: number, region?: Region): Promise<Uint8Array[]> {
+  const r = await ffmpegBeside(ffmpeg(), [
+    '-v',
+    'error',
+    '-ss',
+    String(start),
+    '-i',
+    file,
+    '-vf',
+    `fps=${fps},${cropFilter(region)}scale=${W}:${H},format=gray`,
+    '-frames:v',
+    String(frames),
+    '-f',
+    'rawvideo',
+    '-',
+  ]);
+  if (r.status !== 0) throw new Error('ffmpeg: ' + (r.stderr.trim() || r.error?.message || `ended by ${r.signal}`));
   const out: Uint8Array[] = [];
   for (let i = 0; i + W * H <= r.stdout.length; i += W * H) out.push(new Uint8Array(r.stdout.subarray(i, i + W * H)));
   return out;
 }
 
 /** Grey frames of still images (one per file). */
-export function imageFrames(files: string[], region?: Region): Uint8Array[] {
-  return files.map((f) => {
-    const r = ffmpegSync(ffmpeg(), ['-v', 'error', '-i', f, '-vf', `${cropFilter(region)}scale=${W}:${H},format=gray`, '-f', 'rawvideo', '-'], {
-      maxBuffer: 1 << 24,
-    });
-    if (r.status) throw new Error('ffmpeg: ' + r.stderr.toString().trim());
-    return new Uint8Array(r.stdout);
-  });
+export async function imageFrames(files: string[], region?: Region): Promise<Uint8Array[]> {
+  const out: Uint8Array[] = [];
+  for (const f of files) {
+    const r = await ffmpegBeside(ffmpeg(), ['-v', 'error', '-i', f, '-vf', `${cropFilter(region)}scale=${W}:${H},format=gray`, '-f', 'rawvideo', '-']);
+    if (r.status !== 0) throw new Error('ffmpeg: ' + (r.stderr.trim() || r.error?.message || `ended by ${r.signal}`));
+    out.push(new Uint8Array(r.stdout));
+  }
+  return out;
 }
 
 /** The ground is the most common grey; ink is everything well away from it. */

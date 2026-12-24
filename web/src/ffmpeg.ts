@@ -52,6 +52,10 @@ export function holdFfmpegSoon(cmd: string): Promise<never> {
 export function startFfmpeg<T>(cmd: string, _start: () => T): never {
   throw refused(cmd);
 }
+export async function ffmpegBeside(cmd: string, args: string[], _options?: unknown) {
+  const r = ffmpegSync(cmd, args);
+  return { ...r, stdout: Buffer.from(r.stdout), stderr: String(r.stderr) };
+}
 export function ffmpegSync(cmd: string, args: string[], _options?: unknown) {
   // Like the child_process shim, answer from facts read ahead by the tab.
   if (cmd === 'ffprobe') return ffprobe(args);

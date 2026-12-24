@@ -3,6 +3,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { holdsPlace, reservePlace, wantMemory } from './memory-ledger.ts';
 import { holdMemory } from './memory-pool.ts';
+import { runBeside, type Ran } from './run-beside.ts';
 import {
   spawn,
   spawnSync,
@@ -147,6 +148,17 @@ export function ffmpegSync(cmd: string, args: string[], options?: SpawnSyncOptio
   }
 }
 
+/** Runs ffmpeg or ffprobe to its end beside this thread, once there is memory for it (at most `waitMs`), and answers how
+ * it ended and all it said. runFfmpeg is for a run that can be stopped or can stall. */
+export async function ffmpegBeside(cmd: string, args: string[], o: { waitMs?: number } = {}): Promise<Ran> {
+  const release = tryReserve(cmd) ?? (await reserveSoon(cmd, o.waitMs ?? STALL_MS));
+  try {
+    return await runBeside(cmd, args);
+  } finally {
+    release();
+  }
+}
+
 /** The command that installs ffmpeg (with ffprobe) on each system. */
 export const FFMPEG_INSTALL: Record<'darwin' | 'linux' | 'win32', string> = {
   darwin: 'brew install ffmpeg',
@@ -164,13 +176,20 @@ export function ffmpeg(): string {
 }
 
 /** Whether ffmpeg and ffprobe are on the PATH, with ffmpeg's version, and the command that installs them here. */
-export function ffmpegStatus(): { ok: boolean; detail: string; install: string } {
+export async function ffmpegStatus(): Promise<{ ok: boolean; detail: string; install: string }> {
   const install = FFMPEG_INSTALL[process.platform as keyof typeof FFMPEG_INSTALL] ?? FFMPEG_INSTALL.linux;
-  const v = spawnSync('ffmpeg', ['-version'], { windowsHide: true, encoding: 'utf8' });
+  const v = await runBeside('ffmpeg', ['-version']);
   if (v.error) return { ok: false, detail: 'ffmpeg is not on the PATH', install };
-  if (spawnSync('ffprobe', ['-version'], { windowsHide: true, stdio: 'ignore' }).error) return { ok: false, detail: 'ffprobe is not on the PATH', install };
+  if ((await runBeside('ffprobe', ['-version'])).error) return { ok: false, detail: 'ffprobe is not on the PATH', install };
   found = true;
-  return { ok: true, detail: v.stdout.split('\n')[0].replace(/ Copyright.*/, ''), install };
+  return {
+    ok: true,
+    detail: v.stdout
+      .toString()
+      .split('\n')[0]
+      .replace(/ Copyright.*/, ''),
+    install,
+  };
 }
 
 // ---- running ffmpeg or ffprobe in the background (proxies, the stills of video layers, decoded sound): a run that

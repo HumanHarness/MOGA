@@ -71,10 +71,16 @@ export function writtenTune(tune: Tune | null | undefined): Tune | null | undefi
 }
 
 /** A composition's engine source, or why the engine cannot draw it exactly (the preview then keeps the DOM stage). */
-export function enginePreview(dir: string, composition: string, compiled: Compiled, theme?: string, tune?: Tune | null, files?: string): EngineFiles {
+export async function enginePreview(
+  dir: string,
+  composition: string,
+  compiled: Compiled,
+  theme?: string,
+  tune?: Tune | null,
+  files?: string,
+): Promise<EngineFiles> {
   const target: Target = { composition };
-  const made = engineSource({ dir, target, compiled, theme, tune: writtenTune(tune), files });
-  return 'skipped' in made ? made : sourceFiles(made.file);
+  return engineSource({ dir, target, compiled, theme, tune: writtenTune(tune), files }, (file) => sourceFiles(file));
 }
 
 /** A TSX composition of the project (`compositions/<name>.tsx`) as the engine's source: the file as written, and each

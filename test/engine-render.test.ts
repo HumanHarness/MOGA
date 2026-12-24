@@ -455,10 +455,10 @@ console.log(JSON.stringify({ diagnostics }));
     fs.chmodSync(bin, 0o755);
     process.env.MOGA_GPU = bin;
     const preview = () => enginePreview(dir, 'f', createContext(dir).project.compiled({ composition: 'f' }));
-    assert.deepEqual(preview(), { skipped: 'moga-gpu --check: No font draws "hi"' });
+    assert.deepEqual(await preview(), { skipped: 'moga-gpu --check: No font draws "hi"' });
     fs.mkdirSync(path.join(dir, 'fonts'));
     fs.writeFileSync(path.join(dir, 'fonts', 'fonts.css'), '');
-    const made = preview();
+    const made = await preview();
     assert.ok(!('skipped' in made), JSON.stringify(made));
   },
 );

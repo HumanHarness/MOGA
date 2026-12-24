@@ -7,10 +7,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import type { Sound } from '../core/types.ts';
 import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/sound-track.ts';
-import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
+import { ffmpegBeside, ffmpeg } from './ffmpeg.ts';
+import { runBeside } from './run-beside.ts';
 import { engineBinary } from './engine-render.ts';
 import { CHANNELS, RATE } from './sound-conform.ts';
 import { soundSamples } from './denoise-job.ts';
@@ -32,15 +32,15 @@ export function gainExpr(g: [number, number][], off = 0): string {
 
 /** Whether a file has a sound stream (a video's own sound may have none), read with ffprobe and kept until it changes. */
 const heard = new Map<string, boolean>();
-export function hasSound(f: string): boolean {
+export async function hasSound(f: string): Promise<boolean> {
   const st = fs.statSync(f);
   const key = `${f}|${st.size}|${st.mtimeMs}`;
   let v = heard.get(key);
   if (v === undefined) {
-    const r = ffmpegSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', f], { encoding: 'utf8' });
+    const r = await ffmpegBeside('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', f]);
     // it never answered (no ffprobe, or it was killed): asked again next time
     if (r.error || r.status === null) return false;
-    v = !r.status && r.stdout.trim().length > 0;
+    v = !r.status && r.stdout.toString().trim().length > 0;
     heard.set(key, v);
   }
   return v;
@@ -63,15 +63,15 @@ export async function mixSounds(
   const args = audioArgs(audio.codec, audio.kbps);
   if (!fs.existsSync(engineBinary())) {
     noEffects(sounds);
-    const g = ffmpegGraph(dir, sounds, from, len, m, 1);
+    const g = await ffmpegGraph(dir, sounds, from, len, m, 1);
     if (!g) return undefined;
-    mux(video, g.inputs, ['-filter_complex', g.graph, '-map', '0:v', '-map', '[mix]'], args);
-    return { loudness: measureWithFfmpeg(video), limited: 0 };
+    await mux(video, g.inputs, ['-filter_complex', g.graph, '-map', '0:v', '-map', '[mix]'], args);
+    return { loudness: await measureWithFfmpeg(video), limited: 0 };
   }
   const mix = await engineMix(dir, sounds, from, len, m, 'f32');
   if (!mix) return;
   try {
-    mux(video, ['-f', 'f32le', '-ar', String(RATE), '-ac', String(CHANNELS), '-i', mix.file], ['-map', '0:v', '-map', '1:a', ...endAt(len)], args);
+    await mux(video, ['-f', 'f32le', '-ar', String(RATE), '-ac', String(CHANNELS), '-i', mix.file], ['-map', '0:v', '-map', '1:a', ...endAt(len)], args);
     return mix.mixed;
   } finally {
     mix.dispose();
@@ -102,21 +102,21 @@ export async function writeSoundFile(
 ): Promise<{ mixed?: Mixed } | undefined> {
   const lossy = !LOSSLESS_SOUND.includes(file.format);
   const m = lossy ? lowered(master, file.kbps ?? SOUND_DEFAULTS.kbps[file.format as keyof typeof SOUND_DEFAULTS.kbps]) : master;
-  const write = (input: string[], maps: string[]) => {
-    const p = ffmpegSync(ffmpeg(), ['-v', 'error', '-y', ...input, ...maps, ...soundFileArgs(file), '-f', MUXER[file.format], out]);
-    if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+  const write = async (input: string[], maps: string[]) => {
+    const p = await ffmpegBeside(ffmpeg(), ['-v', 'error', '-y', ...input, ...maps, ...soundFileArgs(file), '-f', MUXER[file.format], out]);
+    if (p.status) throw new Error('ffmpeg: ' + p.stderr.trim());
   };
   if (!fs.existsSync(engineBinary())) {
     noEffects(sounds);
-    const g = ffmpegGraph(dir, sounds, from, len, m, 0);
+    const g = await ffmpegGraph(dir, sounds, from, len, m, 0);
     if (!g) return undefined;
-    write(g.inputs, ['-filter_complex', g.graph, '-map', '[mix]']);
-    return { mixed: { loudness: measureWithFfmpeg(out), limited: 0 } };
+    await write(g.inputs, ['-filter_complex', g.graph, '-map', '[mix]']);
+    return { mixed: { loudness: await measureWithFfmpeg(out), limited: 0 } };
   }
   const mix = await engineMix(dir, sounds, from, len, m, 'wav');
   if (!mix) return;
   try {
-    write(['-i', mix.file], ['-map', '0:a']);
+    await write(['-i', mix.file], ['-map', '0:a']);
     return { mixed: mix.mixed };
   } finally {
     mix.dispose();
@@ -158,9 +158,9 @@ async function engineMix(
     const spec = path.join(work, 'mix.json');
     const file = path.join(work, `mix.${as}`);
     fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, master }));
-    const r = spawnSync(engineBinary(), ['--mix', spec, file], { encoding: 'utf8' });
+    const r = await runBeside(engineBinary(), ['--mix', spec, file]);
     if (r.status) throw new Error(`moga-gpu --mix: ${(r.stderr || r.error?.message || '').trim()}`);
-    const said = JSON.parse(r.stdout) as { frames: number } & Partial<Mixed>;
+    const said = JSON.parse(r.stdout.toString()) as { frames: number } & Partial<Mixed>;
     if (!said.frames) {
       dispose();
       return;
@@ -175,23 +175,28 @@ async function engineMix(
 /** A film's mix (mixFilm's WAVE) encoded as AAC at `kbps` beside the picture an encoder wrote without it, in place and
  * cut at the film's end (`len` seconds): for a bitrate the encoder's own AAC does not take (Media Foundation's stops at
  * 192 kbps). */
-export function muxFilmSound(video: string, wav: string, kbps: number, len: number) {
-  mux(video, ['-i', wav], ['-map', '0:v', '-map', '1:a', ...endAt(len)], audioArgs('aac', kbps));
+export async function muxFilmSound(video: string, wav: string, kbps: number, len: number): Promise<void> {
+  await mux(video, ['-i', wav], ['-map', '0:v', '-map', '1:a', ...endAt(len)], audioArgs('aac', kbps));
 }
 
 /** Ends the sound at `len` seconds, to the sample. */
 const endAt = (len: number) => ['-af', `atrim=end_sample=${Math.round(len * RATE)}`];
 
 /** How many packets of picture a file holds, counted from the packets themselves. */
-function picturePackets(file: string): number {
-  const r = ffmpegSync(
-    'ffprobe',
-    ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file],
-    {
-      encoding: 'utf8',
-    },
-  );
-  const n = Number.parseInt(r.stdout ?? '', 10);
+async function picturePackets(file: string): Promise<number> {
+  const r = await ffmpegBeside('ffprobe', [
+    '-v',
+    'error',
+    '-count_packets',
+    '-select_streams',
+    'v:0',
+    '-show_entries',
+    'stream=nb_read_packets',
+    '-of',
+    'csv=p=0',
+    file,
+  ]);
+  const n = Number.parseInt(r.stdout.toString(), 10);
   if (r.status || !(n > 0)) throw new Error(`ffprobe could not count the frames of ${path.basename(file)}: ${(r.stderr || r.error?.message || '').trim()}`);
   return n;
 }
@@ -199,13 +204,13 @@ function picturePackets(file: string): number {
 /** The video with the sound `input` gives (mapped by `maps`, which ends it with the picture) encoded beside its picture
  * with `args`, in place. Never with -shortest: when the sound's end reaches ffmpeg's muxer before the last pictures, it
  * drops them and still exits 0 (#2392). The picture is counted, so a file missing any is refused, not delivered. */
-function mux(video: string, input: string[], maps: string[], args: string[]) {
+async function mux(video: string, input: string[], maps: string[], args: string[]): Promise<void> {
   const ext = path.extname(video) || '.mp4';
   const tmp = video.slice(0, video.length - path.extname(video).length) + '.sound' + ext;
   try {
-    const p = ffmpegSync(ffmpeg(), ['-v', 'error', '-y', '-i', video, ...input, ...maps, '-c:v', 'copy', ...args, tmp]);
-    if (p.status !== 0) throw new Error('ffmpeg: ' + (p.stderr?.toString().trim() || p.error?.message || `stopped by ${p.signal}`));
-    const [want, got] = [picturePackets(video), picturePackets(tmp)];
+    const p = await ffmpegBeside(ffmpeg(), ['-v', 'error', '-y', '-i', video, ...input, ...maps, '-c:v', 'copy', ...args, tmp]);
+    if (p.status !== 0) throw new Error('ffmpeg: ' + (p.stderr.trim() || p.error?.message || `stopped by ${p.signal}`));
+    const [want, got] = [await picturePackets(video), await picturePackets(tmp)];
     if (got !== want) throw new Error(`ffmpeg wrote ${got} of the film's ${want} frames beside its sound`);
     fs.renameSync(tmp, video);
   } finally {
@@ -218,18 +223,18 @@ function mux(video: string, input: string[], maps: string[], args: string[]) {
  * once per decoded frame (1,024 samples), not at every sample as the engine's does; its master's limiter is ffmpeg's
  * alimiter, which holds the sample peak rather than the true peak, so its loudness is ffmpeg's ebur128 filter's
  * reading of the sound written. */
-function ffmpegGraph(dir: string, sounds: Sound[], from: number, len: number, master: SoundMaster, first: number) {
+async function ffmpegGraph(dir: string, sounds: Sound[], from: number, len: number, master: SoundMaster, first: number) {
   const inputs: string[] = [];
   const chains: string[] = [];
-  sounds.forEach((s, i) => {
+  for (const [i, s] of sounds.entries()) {
     const f = path.resolve(dir, s.src.replace(/^\//, ''));
     if (!fs.existsSync(f)) throw new Error(`sound ${s.src} not found`);
     const at = (s.at ?? 0) - from;
     const skip = (s.in ?? 0) + Math.max(0, -at);
     const dur = Math.max(0, (s.dur ?? Infinity) - Math.max(0, -at));
-    if (!(dur > 0) || at >= len) return;
+    if (!(dur > 0) || at >= len) continue;
     // a video with no sound of its own adds nothing
-    if (s.video && !hasSound(f)) return;
+    if (s.video && !(await hasSound(f))) continue;
     inputs.push('-i', f);
     const k = inputs.length / 2 - 1;
     const f2: string[] = [`atrim=start=${skip.toFixed(3)}${Number.isFinite(dur) ? ':duration=' + dur.toFixed(3) : ''}`, 'asetpts=PTS-STARTPTS'];
@@ -240,7 +245,7 @@ function ffmpegGraph(dir: string, sounds: Sound[], from: number, len: number, ma
       `adelay=${Math.round(Math.max(0, at) * 1000)}:all=1`,
     );
     chains.push(`[${k + first}:a]${f2.join(',')}[a${i}]`);
-  });
+  }
   if (!chains.length) return undefined;
   const labels = chains.map((c) => c.slice(c.lastIndexOf('[')));
   // amix stamps its first frame with a broken time when a delayed input starts it (ffmpeg 6.1), and the muxer then
@@ -262,10 +267,8 @@ function masterChain(m: SoundMaster): string {
 }
 
 /** A file's sound as ffmpeg's ebur128 filter measures it (BS.1770, its true peak 4× oversampled). */
-export function measureWithFfmpeg(file: string): Loudness {
-  const r = ffmpegSync(ffmpeg(), ['-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-af', 'ebur128=peak=true', '-f', 'null', '-'], {
-    encoding: 'utf8',
-  });
+export async function measureWithFfmpeg(file: string): Promise<Loudness> {
+  const r = await ffmpegBeside(ffmpeg(), ['-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-af', 'ebur128=peak=true', '-f', 'null', '-']);
   if (r.status) throw new Error('ffmpeg: ' + r.stderr.trim());
   const summary = r.stderr.slice(r.stderr.lastIndexOf('Summary:'));
   const read = (label: string) => {

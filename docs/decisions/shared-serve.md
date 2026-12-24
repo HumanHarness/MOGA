@@ -1,6 +1,6 @@
 # Shared serve: one `moga serve` for every local agent
 
-Status: **being built** (#2410): steps 1 to 5 and 6a of [§12](#steps) are, each said there as built; the rest is proposed. The direction was agreed by a person on 2026-12-22: local agents on a device share one `moga serve`,
+Status: **being built** (#2410): steps 1 to 7 of [§12](#steps) are, each said there as built, but for the turn per session of step 6. The direction was agreed by a person on 2026-12-22: local agents on a device share one `moga serve`,
 `moga mcp` stays the command an agent starts and only forwards, and the shared `moga serve` notices a project file
 changed without MOGA. What is still a person's to choose is in [§10](#decisions).
 
@@ -39,9 +39,11 @@ reproduced**):
 - **S2 (P1)** With no Studio connected and the project not in a room, a file changed without MOGA is seen by
   nobody until the next operation; with a Studio connected off a Mac, a notice the system drops is a change the
   preview never draws. Closed by step 1 ([§12](#steps)).
-- **S3 (P2)** Any local process of any user can drive a running `moga serve` (no token).
+- **S3 (P2)** Any local process of any user can drive a running `moga serve` (no token). Closed by the key
+  ([§12](#steps)).
 - **S4 (P2)** `spawnSync` in `ops/engine-render.ts` holds the server's one thread for the length of a conversion or
-  a check; with several agents in one process that is every agent's and the Studio's wait.
+  a check; with several agents in one process that is every agent's and the Studio's wait. Closed by step 6
+  ([§12](#steps)).
 - **S5 (P2)** A serve of another version is used as found (the app adopts whatever answers on the port).
 - **S6 (P3)** `sync.md` said both that the app watches the project folder and that live sync does not; the second
   is what the code does. Corrected with this document.
@@ -50,8 +52,7 @@ reproduced**):
 
 The need is `design/axioms.json`'s ("agents do most of the work, people steer and approve"), and the constraints
 are C1–C4 with [frame-supply.md](./frame-supply.md)'s RC2 (any process may die without a word) and RC3 (nobody
-installs or looks after a process). The proposal adds to three existing requirements; the JSON is not changed until
-this is agreed.
+installs or looks after a process). These add to three requirements that were there, and are in the JSON since step 7.
 
 |          | Requirement                                                                             | Design parameter                                                                                 |
 | -------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -61,8 +62,8 @@ this is agreed.
 | FR6.6.3  | Lose no change that was answered, and make none twice, when the shared process is lost. | DP6.6.3 **Calls by id**: committed before answered, known to the history ([§4](#loss)).          |
 | FR6.6.4  | Let only this person's programs in, and work with a program of another version.         | DP6.6.4 **The door**: a channel only the user can open, and a hello ([§5](#door)).               |
 | FR6.6.5  | Keep one actor's long work from delaying another's, or a person's hand.                 | DP6.6.5 **Work beside**: nothing long on the serving thread; a turn per session ([§8](#beside)). |
-| FR1.11   | Know every change to a project's files, whoever made it and by what.                    | DP1.11 **The watch**: one look per open project that everything else is given ([§7](#watch)).    |
-| FR1.11.1 | Take a file only when it is complete.                                                   | DP1.11.1 **Settled**, and shown only if it parses.                                               |
+| FR1.11   | Know every change to a project, whoever made it and by what.                            | DP1.11 **The watch**: one look per open project that everything else is given ([§7](#watch)).    |
+| FR1.11.1 | Take a change only when it is complete.                                                 | DP1.11.1 **Settled**, and shown only if it parses.                                               |
 | FR1.11.2 | Show, keep, record and send the same content.                                           | DP1.11.2 **One reading**: read once, recorded first, then handed on.                             |
 | FR1.11.3 | Name who changed it only when that is known.                                            | DP1.11.3 **Named or outside**: an author is one MOGA saw write.                                  |
 | FR1.11.4 | Never replace a change unseen.                                                          | DP1.11.4 **Compare before replace**: an operation writes only over what it read.                 |
@@ -81,9 +82,9 @@ Design matrix (X: the requirement needs that parameter):
 | FR17.1  |    X    |         |         |         |   X    |         |   X    |
 
 Lower-triangular in this order: **decoupled**. Finding and the door first, then sessions and calls; the watch needs
-sessions only to name an author; the sync needs the watch and a serve that is there. Today it is **coupled** in
-two places: who changed a file is decided by which process calls next (FR1.11.3 hangs on DP6's transport), and
-seeing a change hangs on a Studio being connected or a room being joined (FR1.11 on DP17 and on the Studio).
+sessions only to name an author; the sync needs the watch and a serve that is there. Before, it was **coupled** in
+two places: who changed a file was decided by which process called next (FR1.11.3 hung on DP6's transport), and
+seeing a change hung on a Studio being connected or a room being joined (FR1.11 on DP17 and on the Studio).
 
 ## 3. Starting, finding, leaving
 
@@ -485,8 +486,7 @@ change recorded with its author or as outside, and the two told when one went ov
 One process now serves every agent and the Studio, so one agent's long call is everybody's unless it is kept
 beside:
 
-- **Nothing long on the serving thread.** No synchronous process call (S4: `ops/engine-render.ts:109`, `:118`
-  today), no large file read or parsed in place. `test/server-unblocked.test.ts` (#2021) counts the turns the
+- **Nothing long on the serving thread.** No synchronous process call (S4), no large file read or parsed in place. `test/server-unblocked.test.ts` (#2021) counts the turns the
   thread took while a project opened; it is widened to count them while each kind of operation runs, and a turn
   that waits longer than a frame is a failure.
 - **Heavy work is a job** in a process or a worker of its own, as renders, ffmpeg, the engine and speech already
@@ -671,19 +671,19 @@ them in it: that is `PutBack` and the watch's tests.
 
 ### 11.3 From requirement to check
 
-| Requirement                    | Rule                                         | Model                                                           | Monkey                                                                     | Gap                                                                                                                                                |
-| ------------------------------ | -------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FR6.6.1 there once             | `OneServe`, `NoneDropped`, `Served`          | `Serve`, `Leave`; `TwoServes`, `LockFirst`, `LeaveTwoSteps`     | guard `oneLock`; `race`                                                    | the time it waits before it leaves, and the handover: `test/shared-serve.test.ts` and, from a seed, `test/serve-leave-monkey.test.ts`, in no model |
-| FR6.6.2 its own place          | `OwnProject`, `RightProject`                 | `Serve`; `OneProject`, `ByCurrent`                              | guards `perSession`, `carried`                                             | the shared renderer's count of users: no model                                                                                                     |
-| FR6.6.3 not lost, not twice    | `AppliedOnce`, `Truthful`, `Done`            | `Serve`; `SentAgain`, `AnswerFirst`                             | guards `byId`, `commitFirst`; `crash`, `cut`                               | an operation cut off between its writes (rule 6): `PutBack`, and `test/forward-monkey.test.ts` on real processes                                   |
-| FR6.6.4 the door, versions     | —                                            | —                                                               | —                                                                          | **nothing checks it**; versions are in the broker's monkey only as a pattern                                                                       |
-| FR6.6.5 work beside            | —                                            | —                                                               | —                                                                          | **no model**; `test/server-unblocked.test.ts` widened is the check, a measurement                                                                  |
-| FR1.11 every change known      | `Caught`                                     | `Watch`; `NotifyOnly`, `NoStartLook`, `DropBroken`, `StaleLock` | guards `poll`, `startLook`, `keepBroken`, `lockBound`; `Caught` at the end | many files at once, a removal, a rename: **no model**; the lock's ten seconds are one look                                                         |
-| FR1.11.1 only when complete    | `NeverHalf`, `Sound`                         | `Watch`; `TakeHalf`, `ShowBroken`                               | guards `settled`, `parses`                                                 | settled is one bit; settling times are measurements                                                                                                |
-| FR1.11.2 the same content      | `Recorded`                                   | `Watch`; `SeparateReads`                                        | guard `oneSource`                                                          | the frames' part (names by content) is [frame-supply.md](./frame-supply.md)'s `CacheSound`                                                         |
-| FR1.11.3 named when known      | `Honest`                                     | `Watch`; `NextCallerClaims`                                     | guard `noGuess`; `name`                                                    | —                                                                                                                                                  |
-| FR1.11.4 never replaced unseen | `NoSilentOverwrite`; `Kept` **not** promised | `Watch`; `BlindWrite`; `EveryWrite`                             | guard `compare`                                                            | the instant between comparing and renaming: cannot be closed, [§7.6](#bounds)                                                                      |
-| FR17.1 in the room             | —                                            | `formal/sync` (unchanged)                                       | `send` gives the room what was recorded                                    | a room joined by a serve an agent started: nothing new to model, a product test when built                                                         |
+| Requirement                    | Rule                                         | Model                                                           | Monkey                                                                     | Gap                                                                                                                                                 |
+| ------------------------------ | -------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FR6.6.1 there once             | `OneServe`, `NoneDropped`, `Served`          | `Serve`, `Leave`; `TwoServes`, `LockFirst`, `LeaveTwoSteps`     | guard `oneLock`; `race`                                                    | the time it waits before it leaves, and the handover: `test/shared-serve.test.ts` and, from a seed, `test/serve-leave-monkey.test.ts`, in no model  |
+| FR6.6.2 its own place          | `OwnProject`, `RightProject`                 | `Serve`; `OneProject`, `ByCurrent`                              | guards `perSession`, `carried`                                             | the shared renderer's count of users: no model                                                                                                      |
+| FR6.6.3 not lost, not twice    | `AppliedOnce`, `Truthful`, `Done`            | `Serve`; `SentAgain`, `AnswerFirst`                             | guards `byId`, `commitFirst`; `crash`, `cut`                               | an operation cut off between its writes (rule 6): `PutBack`, and `test/forward-monkey.test.ts` on real processes                                    |
+| FR6.6.4 the door, versions     | —                                            | —                                                               | —                                                                          | `test/serve-key.test.ts` makes up requests from a seed; a key has no order of steps to model; versions are in the broker's monkey only as a pattern |
+| FR6.6.5 work beside            | —                                            | —                                                               | —                                                                          | **no model**; `test/server-unblocked.test.ts` runs each kind of operation and finds a program waited for                                            |
+| FR1.11 every change known      | `Caught`                                     | `Watch`; `NotifyOnly`, `NoStartLook`, `DropBroken`, `StaleLock` | guards `poll`, `startLook`, `keepBroken`, `lockBound`; `Caught` at the end | many files at once, a removal, a rename: **no model**; the lock's ten seconds are one look                                                          |
+| FR1.11.1 only when complete    | `NeverHalf`, `Sound`                         | `Watch`; `TakeHalf`, `ShowBroken`                               | guards `settled`, `parses`                                                 | settled is one bit; settling times are measurements                                                                                                 |
+| FR1.11.2 the same content      | `Recorded`                                   | `Watch`; `SeparateReads`                                        | guard `oneSource`                                                          | the frames' part (names by content) is [frame-supply.md](./frame-supply.md)'s `CacheSound`                                                          |
+| FR1.11.3 named when known      | `Honest`                                     | `Watch`; `NextCallerClaims`                                     | guard `noGuess`; `name`                                                    | —                                                                                                                                                   |
+| FR1.11.4 never replaced unseen | `NoSilentOverwrite`; `Kept` **not** promised | `Watch`; `BlindWrite`; `EveryWrite`                             | guard `compare`                                                            | the instant between comparing and renaming: cannot be closed, [§7.6](#bounds)                                                                       |
+| FR17.1 in the room             | —                                            | `formal/sync` (unchanged)                                       | `send` gives the room what was recorded                                    | a room joined by a serve an agent started: nothing new to model, a product test when built                                                          |
 
 ## 12. Getting there
 
@@ -790,8 +790,29 @@ In a room, a change sent before it is named reaches the other copies as made out
   rule about web pages (`ops/local-guard.ts`) stays as it was: a composition's page can read the address it runs
   at, and still reaches only what draws it.
 
-After a serve was killed in the
-middle of a change, the next change waits up to ten seconds for the project's lock to count as left (`ops/history-lock.ts`).
+After a serve was killed in the middle of a change, the next change waits up to ten seconds for the project's lock to
+count as left (`ops/history-lock.ts`).
+
+**Steps 6 and 7 as built** (2026-12-24, #2410), but for the turn per session:
+
+- **No operation waits on the serving thread for a program** (`ops/run-beside.ts`, `ffmpegBeside` in `ops/ffmpeg.ts`):
+  the sound of an export or of `export_sound` (mix, encode, counting its pictures), its loudness, the check of a file
+  that was rendered, the conversion of a JSON composition for the preview with its check, goldens, a comparison, a frame
+  of a reference, a search for media, a linked codebase's listing, a project on its way to the Trash and the first
+  download of Chromium. Two that convert into one folder go one after the other, and each reads what it made before the
+  next; a project on its way to the Trash is opened by nobody.
+- `test/server-unblocked.test.ts` runs each of these kinds and fails when a program was started with a call that waits.
+  It does not time them: a turn longer than a frame depends on the machine. A large file read or parsed in place is
+  not found by it.
+- **Left on the thread, short and rare**: whether ffmpeg is there (once in a process), a key from the system's keychain
+  (once for each, `agent/secrets.ts`), macOS's free memory (at most once a second, `ops/memory.ts`), and the listing of
+  a codebase an old chat message mentions that was not listed since the serve started.
+- **The turn per session is not built.** Renders are not in a queue today: each starts at once and shares the cores and
+  the memory. A render waiting for its turn would draw the files as they are when it starts, and `render` promises the
+  composition as it was when it was called, so its sources have to be kept first. The queue is the resources plan's
+  ([resources.md](./resources.md#plan), `ops/proxy-jobs.ts`), which the broker takes over.
+- **The record**: FR6.6, FR1.11 and FR17.1 with their children are in `design/axioms.json`, and [sync.md](./sync.md)
+  says what a session on a project does to its room.
 
 Steps 1 and 2 need no shared serve and are worth having by themselves: they are what "the server notices a direct
 edit" asks, for the serve there is today. Steps 3–5 are the sharing. A `moga mcp` of a version before step 5 goes

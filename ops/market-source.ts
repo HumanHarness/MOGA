@@ -52,5 +52,5 @@ export async function marketSource(
       deviceHtml: pkg.kind === 'source' && pkg.name === '@moga/product-ui' && what === 'device-3d' ? marketDevice(dir) : undefined,
       fonts: pkg.kind === 'source' ? marketFonts(dir, pkg.name) : undefined,
     };
-  return { source: enginePreview(dir, composition, p.compiled({ composition }), theme), dir };
+  return { source: await enginePreview(dir, composition, p.compiled({ composition }), theme), dir };
 }

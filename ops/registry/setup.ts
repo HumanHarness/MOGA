@@ -43,7 +43,7 @@ export function nodeCheck(): Check {
 export async function checks(): Promise<Check[]> {
   const node = nodeCheck();
   const chrome = await chromiumStatus();
-  const ff = ffmpegStatus();
+  const ff = await ffmpegStatus();
   return [
     node,
     {

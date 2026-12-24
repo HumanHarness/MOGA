@@ -6,13 +6,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import type { Loudness, SoundMaster } from '../core/sound-track.ts';
 import { engineBinary } from './engine-render.ts';
 import { hasSound } from './sound-mix.ts';
 import { RATE, conformSound } from './sound-conform.ts';
 import { soundSamples } from './denoise-job.ts';
+import { runBeside } from './run-beside.ts';
 import { compileTsx } from './tsx-compile.ts';
 
 /** A composition's sound track as compiled: its sounds placed, each as long as it is heard, and its master. */
@@ -23,7 +23,7 @@ export async function trackOf(dir: string, rel: string): Promise<{ sounds: Place
   const sounds = await heardFor(c.sounds ?? [], async (x) => {
     const file = path.resolve(dir, x.src.replace(/^\//, ''));
     if (!fs.existsSync(file)) throw new Error(`sound ${x.src} not found`);
-    if (x.video && !hasSound(file)) return 0;
+    if (x.video && !(await hasSound(file))) return 0;
     return (await conformSound(dir, file)).frames / RATE;
   });
   return { sounds, master: c.master ?? {}, duration: c.duration };
@@ -47,9 +47,9 @@ async function engineMix(
   try {
     const spec = path.join(work, 'mix.json');
     fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, ...ask }));
-    const r = spawnSync(engineBinary(), ['--mix', spec, path.join(work, 'mix.f32')], { encoding: 'utf8' });
+    const r = await runBeside(engineBinary(), ['--mix', spec, path.join(work, 'mix.f32')]);
     if (r.status) throw new Error(`moga-gpu --mix: ${(r.stderr || r.error?.message || '').trim()}`);
-    return JSON.parse(r.stdout) as Record<string, unknown>;
+    return JSON.parse(r.stdout.toString()) as Record<string, unknown>;
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
