@@ -46,9 +46,11 @@ test("an agent's edit over MCP waits for a write under way in another process: i
   const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
   const { REPO } = await import('./helpers.ts');
   const dir = tmpProject();
-  const file = path.join(dir, 'compositions', 'teaser.json');
+  const ctx = createContext(dir, { opened: true });
+  // in TSX, as the serve that has a chat's project open leaves it
+  await registry.run('info', {}, ctx);
+  const file = path.join(dir, 'compositions', 'teaser.tsx');
   const whole = fs.readFileSync(file, 'utf8');
-  const ctx = createContext(dir);
   const chat = ctx.chats.create('api', 'teaser');
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(

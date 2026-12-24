@@ -1,19 +1,17 @@
 import { changedRules } from '../ops/tsx-rules.ts';
 // MOGA MCP server: the core operations, with load_tools and run for the rest (MOGA_MCP_TOOLS=all lists one tool per operation),
 // same names, same JSON Schemas, plus use_project. Renders come back as images so a model can look at the frame it changed.
-// One server can work on any of the person's projects: it starts on the one it was given (--project, or the folder it
-// runs in), else the one opened last, and use_project (or open_project / new_project) moves it to another. So an
-// agent set up once, anywhere, can pick a project, make one, and import into it.
-import { keepSynced } from '../ops/cloud-sync.ts';
+// One server is one agent's connection (door.ts, http.ts), and can work on any of the person's projects: use_project (or
+// open_project / new_project) moves it to another, and no other connection with it. So an agent set up once, anywhere, can
+// pick a project, make one, and import into it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { ANY_PROJECT, registry, OPS } from '../ops/registry.ts';
 import { renamedArgs } from '../ops/registry/renamed-args.ts';
 import { createContext, type Context } from '../ops/context.ts';
-import { findProject, REPO } from '../ops/project.ts';
+import { REPO } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
 import { AGENT_OPS, CORE, LOAD, OUTSIDE_OPS, RUN, catalog, notForAgents, batchSchema, cameraDiscovery } from '../agent/toolset.ts';
@@ -22,9 +20,11 @@ import { checkedInput } from '../ops/registry/coerce.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
 import { compositionNames } from '../ops/tsx-list.ts';
+import { AGAIN, type Again } from './channel.ts';
 import { compactEdit } from './compact.ts';
 import { unreadCount } from '../ops/inbox.ts';
-import { brokenNow, checkpointLocked, commitsAfter, exclusive, head } from '../ops/history.ts';
+import { wasMade } from '../ops/history-note.ts';
+import { brokenNow, checkpointLocked, commits, commitsAfter, exclusive, head } from '../ops/history.ts';
 import type { Doc } from '../core/types.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
@@ -56,10 +56,6 @@ export function annotations(o: Operation) {
   return { readOnlyHint: readOnly, destructiveHint: !!o.destructive, idempotentHint: readOnly || !!o.idempotent, openWorldHint: !!o.openWorld };
 }
 
-/** Every tool at once (MOGA_MCP_TOOLS=all), for a client that wants them listed up front or a directory that grades
- * them; otherwise the core ones, with load_tools and run for the rest, as MOGA's own agent gets them. */
-const ALL_TOOLS = process.env.MOGA_MCP_TOOLS === 'all';
-
 /** MCP progress notifications for a call that asked for them (a progress token), at most a few a second. */
 function progressOf(
   token: string | number | undefined,
@@ -84,32 +80,48 @@ function progressOf(
   };
 }
 
-export function createMcpServer(start: Context | null, options: { by?: Context['by']; lintAtEnd?: boolean; fixedProject?: boolean } = {}) {
-  const { by, lintAtEnd, fixedProject } = options;
-  const all = !!by || ALL_TOOLS;
-  let ctx = start;
+type Options = {
+  by?: Context['by'];
+  lintAtEnd?: boolean;
+  /** Every tool at once (MOGA_MCP_TOOLS=all), for a client that wants them listed up front or a directory that grades
+   * them; otherwise the core ones, with load_tools and run for the rest, as MOGA's own agent gets them. */
+  allTools?: boolean;
+  /** The connection's name, the same when it comes back after a loss. */
+  session?: string;
+  /** It stays on the project it starts on. */
+  fixedProject?: boolean;
+  /** A project by its folder, as the serve has it open: its renderer and conversations are everybody's on it. */
+  contextOf?: (dir: string) => Context;
+  /** Told when the connection works on another project. */
+  moved?: (dir: string) => void;
+};
+
+export function createMcpServer(start: Context | null, options: Options = {}) {
+  const { by, lintAtEnd, allTools, fixedProject, contextOf = (dir) => createContext(dir, { opened: true }), moved } = options;
+  const all = !!by || !!allTools;
+  const mine = (c: Context): Context => ({ ...c, ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) });
+  const first = start && mine(start);
+  let current = first;
   // this connection: its commits form one batch to review, named after the program that connected
-  const session = 's' + Math.random().toString(36).slice(2, 10);
+  const session = options.session ?? 's' + Math.random().toString(36).slice(2, 10);
   /** Versions that do not parse this connection was told of, by content. */
   const toldBroken = new Set<string>();
-  const use = async (dir: string) => {
-    if (ctx && path.resolve(dir) === ctx.project.dir) return ctx;
-    // a project an outside agent opens is converted to TSX; a chat's own tool server leaves that to moga serve
-    const next: Context = { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) };
-    await ctx?.renderer.close();
-    ctx = next;
-    return ctx;
+  const use = (dir: string) => {
+    if (current && path.resolve(dir) === current.project.dir) return current;
+    current = mine(contextOf(dir));
+    moved?.(current.project.dir);
+    return current;
   };
   const server = new Server(
     { name: 'moga', version: '0.1.0' },
-    { capabilities: { tools: {} }, ...(by ? {} : { instructions: start ? overview(start) : guide() }) },
+    { capabilities: { tools: {} }, ...(by ? {} : { instructions: first ? overview(first) : guide() }) },
   );
   // an agent gets the operations pinned for agents (agent/tools.json); one connected from outside also picks its project
   // and follows its jobs, while one answering in a MOGA conversation (by) works on that conversation's project
-  const exposed = (name: string) => AGENT_OPS.has(name) || (!by && (ALL_TOOLS ? OUTSIDE_OPS : EDITOR_OUTSIDE).has(name));
+  const exposed = (name: string) => AGENT_OPS.has(name) || (!by && (allTools ? OUTSIDE_OPS : EDITOR_OUTSIDE).has(name));
   const offered = registry.operations.filter((o) => !(fixedProject && SWITCHES.has(o.name)) && exposed(o.name));
   const tool = (o: Operation) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) });
-  const mode = by && start ? modeOf(start.chats.get(by.chat).mode) : undefined;
+  const mode = by && first ? modeOf(first.chats.get(by.chat).mode) : undefined;
   const camera = offered.filter((o) => MODE_CAMERA.includes(o.name)).map((o) => o.name);
   const allowed = (name: string) => {
     if (mode && !MODE_TOOLS.includes(name) && !camera.includes(name))
@@ -166,7 +178,12 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const { name, arguments: args } = req.params;
-    if (name === LOAD) return call(name, args ?? {}, undefined, extra, false);
+    // sent again after a loss: it is for the project it was for then, wherever this connection is by now
+    const again = req.params._meta?.[AGAIN] as Again | undefined;
+    const elsewhere = again && again.project !== (current?.project.dir ?? null);
+    const id = `${session}:${extra.requestId}`;
+    const at: Place = { ctx: elsewhere ? (again.project ? mine(contextOf(again.project)) : null) : current, id, again: !!again };
+    if (name === LOAD) return call(name, args ?? {}, undefined, extra, false, at);
     const via = name === RUN;
     const batch = via && args && 'calls' in args;
     let steps;
@@ -178,7 +195,8 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     if (batch) {
       const content: Content[] = [];
       for (const [k, { name: step, input }] of steps.entries()) {
-        const one = await call(step, input, k === 0 ? req.params._meta?.progressToken : undefined, extra, true);
+        at.id = `${id}/${k}`;
+        const one = await call(step, input, k === 0 ? req.params._meta?.progressToken : undefined, extra, true, at);
         const [first, ...more] = one.content;
         const head = `${k + 1}/${steps.length} ${step}: `;
         content.push(first.type === 'text' ? { type: 'text', text: head + first.text } : first, ...more);
@@ -196,7 +214,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       }
       return { content };
     }
-    return call(steps[0]!.name, steps[0]!.input, req.params._meta?.progressToken, extra, via);
+    return call(steps[0]!.name, steps[0]!.input, req.params._meta?.progressToken, extra, via, at);
   });
   /** Who is connected here, as the history and the notes know it. */
   const caller = () => {
@@ -217,7 +235,9 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     token: string | number | undefined,
     extra: Parameters<typeof progressOf>[1] & { signal: AbortSignal },
     via: boolean,
+    at: Place,
   ): Promise<{ isError?: boolean; content: Content[] }> => {
+    const { ctx } = at;
     try {
       if (name === LOAD) {
         const names = args.names;
@@ -257,7 +277,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
           : named.length === 1
             ? projects.projectById(named[0].id)
             : projects.projectById(p);
-        const c = await use(entry.dir);
+        const c = (at.ctx = use(entry.dir));
         projects.openProject(entry.dir);
         // the project as JSON, then what an agent reads before working on it (as the instructions give the first one)
         return {
@@ -268,6 +288,10 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
         };
       }
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
+      if (at.again) {
+        const done = madeBefore(ctx, name, at.id);
+        if (done) return done;
+      }
       // the project operations read no project of their own
       // an edit answers with what changed (compactEdit): the composition as it was before it
       const edits = !!OPS[name]?.mutates && !!ctx;
@@ -286,6 +310,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       const called: Context = {
         ...(ctx ?? ({} as Context)),
         ...caller(),
+        call: at.id,
         signal: extra.signal,
         ...progressOf(token, extra),
       };
@@ -305,7 +330,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
         if (n) (result as Record<string, unknown>).inbox = n;
         Object.assign(result, broken(ctx));
       }
-      if (SWITCHES.has(name)) await use((result as { dir: string }).dir);
+      if (SWITCHES.has(name)) at.ctx = use((result as { dir: string }).dir);
       // compact: an agent reads every answer again on each later step of its turn
       const content: Content[] = [{ type: 'text', text: JSON.stringify(result) }];
       if (OPS[name] && OPS[name].image && ctx) {
@@ -329,7 +354,28 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       return { isError: true, content: [{ type: 'text', text: `${(e as Error).message} [${(e as LoggedError).ref ?? logError(`op.${name}`, e)}]${schema}` }] };
     }
   };
-  return { server, current: () => ctx };
+  return { server, current: () => current };
+}
+
+/** Where one call works: on `ctx`'s project, which use_project changes for the steps after it. `id`: the call, by its
+ * connection and its request; `again`: another serve may have made it already. */
+type Place = { ctx: Context | null; id: string; again: boolean };
+
+/** What a call sent again after its serve was lost is answered with when it is not to be made now: its change, when the
+ * history has it (formal/shared-serve/Serve.tla SentAgain); or, of what no history tells, that it is not known. */
+function madeBefore(ctx: Context | null, name: string, id: string): { isError?: boolean; content: Content[] } | undefined {
+  const op = OPS[name];
+  const text = (t: string): Content[] => [{ type: 'text', text: t }];
+  if (op?.mutates && ctx) {
+    const made = commits(ctx.project)
+      .filter((c) => c.call === id)
+      .map((c) => c.id);
+    return made.length || wasMade(ctx.project.dir, id)
+      ? { content: text(JSON.stringify(compactEdit({ note: 'made; MOGA restarted before it answered' }, undefined, undefined, made))) }
+      : undefined;
+  }
+  if (op?.writes && !op.idempotent)
+    return { isError: true, content: text(`MOGA restarted while ${name} ran, and what it had done is not known: look before you call it again`) };
 }
 
 /** Check every step against the same permissions as a direct call before even the first
@@ -459,25 +505,4 @@ export function overview(ctx: Context): string {
   const picks = pickLists(ctx.project).replace(/\n<color-roles[\s\S]*<\/color-roles>/, '');
   if (picks) parts.push(picks);
   return parts.join('\n\n');
-}
-
-/** The project a server starts on: the one named, the one it runs in, else the one opened last (or none yet). */
-function startDir(projectDir?: string): string | null {
-  if (projectDir) return projectDir;
-  return findProject() ?? projects.listProjects().find((p) => !p.missing)?.dir ?? null;
-}
-
-export async function serveStdio(projectDir?: string, by?: Context['by'], lintAtEnd = false) {
-  const dir = startDir(projectDir);
-  const start: Context | null = dir ? { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) } : null;
-  const { server, current } = createMcpServer(start, { by, lintAtEnd });
-  await server.connect(new StdioServerTransport());
-  // an outside agent's MOGA keeps its project synced (auto sync); a chat's own tool server leaves that to moga serve
-  if (!by) keepSynced(() => [current()?.project.dir].filter((d): d is string => !!d));
-  const bye = async () => {
-    await current()?.renderer.close();
-    process.exit(0);
-  };
-  process.stdin.on('close', bye);
-  process.on('SIGTERM', bye);
 }

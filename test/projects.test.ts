@@ -669,7 +669,7 @@ test('close: true deletes a project open elsewhere: its turn stops, its live upd
     const events = await fetch(`${base}/p/${p.id}/api/events`);
     const reader = events.body!.getReader();
     assert.match(new TextDecoder().decode((await reader.read()).value), /retry/);
-    assert.deepEqual(served.ids(), [p.id]);
+    assert.deepEqual(served.dirs(), [p.dir]);
     // and the AI answering in it, stopped the way the stop button stops it
     let stopped = 0;
     const turn = startWorking(p.dir, () => {
@@ -686,7 +686,7 @@ test('close: true deletes a project open elsewhere: its turn stops, its live upd
     assert.equal(stopped, 1);
     assert.equal(workingIn(p.dir), false);
     // its handler is dropped and its live updates ended (the folder watch closed)
-    assert.deepEqual(served.ids(), []);
+    assert.deepEqual(served.dirs(), []);
     assert.equal((await reader.read()).done, true);
     assert.ok(!fs.existsSync(p.dir));
     assert.ok(!(await run('list_projects', {})).some((x: any) => x.id === p.id));

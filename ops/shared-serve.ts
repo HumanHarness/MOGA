@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { parseServe, sameServe, serves, type ServeInfo } from '../core/serve-info.ts';
+import { parseServe, sameServe, serves, speaks, type ServeInfo } from '../core/serve-info.ts';
 import { home } from './home.ts';
 import { holdFile } from './process-lock.ts';
 import { writeFileAtomic } from './write-atomic.ts';
@@ -21,7 +21,12 @@ const logFile = () => file('serve.log');
 /** How long a serve that lives is waited for before the caller is told that it does not answer. */
 const ANSWER_MS = 60_000;
 
-export type Held = { publish(info: ServeInfo): void; release(): void };
+export type Held = {
+  publish(info: ServeInfo): void;
+  /** whether a program that looks for it still can find it: not once the home was removed */
+  found(): boolean;
+  release(): void;
+};
 
 /** Takes the home's serve for this process, or answers null when another process has it. */
 export function takeServe(): Held | null {
@@ -29,6 +34,7 @@ export function takeServe(): Held | null {
   return (
     free && {
       publish: (info) => writeFileAtomic(infoFile(), JSON.stringify(info, null, 2) + '\n', { mode: 0o600 }),
+      found: () => fs.existsSync(infoFile()),
       release: () => {
         fs.rmSync(infoFile(), { force: true });
         free();
@@ -76,12 +82,14 @@ async function answering(): Promise<ServeInfo | null> {
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The serve of this home, for a program of `version`, or null when none lives. An older one is asked to hand over and
- * waited for, through the jobs it still has (`waiting` hears how many). */
-export async function findServe(version: string, waiting: (jobs: number) => void = () => {}): Promise<ServeInfo | null> {
+ * waited for, through the jobs it still has (`waiting` hears how many). A program that uses nothing of the serve's but its
+ * protocol says no version: any that speaks it will do. */
+export async function findServe(version: string | null, waiting: (jobs: number) => void = () => {}): Promise<ServeInfo | null> {
   let heard = Date.now();
   for (;;) {
     const there = await answering();
-    if (there && serves(there, version)) return there;
+    if (there && (version ? serves(there, version) : speaks(there.protocols))) return there;
+    if (there && !version) throw new Error(`MOGA ${there.version} is running here and does not speak this one's protocol: update the older of the two`);
     if (there) {
       heard = Date.now();
       const r = await askServe('POST', `${there.url}/api/serve/handover`, { version }).catch(() => null);
@@ -159,7 +167,8 @@ function lastWords(since: number): string {
 }
 
 /** The home's serve, started when there is none, with `args` for `moga serve`. `ours`: it was started here. */
-export async function wantServe(version: string, args: string[], waiting?: (jobs: number) => void): Promise<ServeInfo & { ours: boolean }> {
+export async function wantServe(version: string | null, args: string[], waiting?: (jobs: number) => void): Promise<ServeInfo & { ours: boolean }> {
+  let killed = false;
   for (;;) {
     const there = await findServe(version, waiting);
     if (there) return { ...there, ours: false };
@@ -172,7 +181,11 @@ export async function wantServe(version: string, args: string[], waiting?: (jobs
       if (Date.now() - since > ANSWER_MS) throw new Error(lastWords(since) || 'MOGA did not answer within a minute');
       await pause(50);
     }
-    // it ended: another program's took the lock first, or it could not start
-    if (!(await answering()) && noneLives()) throw new Error(lastWords(since) || 'MOGA ended as it started');
+    // it ended: another program's took the lock first, or it could not start, which it says. One that says nothing was
+    // killed, as any serve can be, and the next is started; twice in a row is no accident
+    if ((await answering()) || !noneLives()) continue;
+    const why = lastWords(since);
+    if (why || killed) throw new Error(why || 'MOGA was ended as it started');
+    killed = true;
   }
 }

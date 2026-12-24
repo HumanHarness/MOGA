@@ -1,6 +1,6 @@
 // The npm package: `npx -y moga-studio mcp` runs the MCP server, `npx -y moga-studio <operation>` the CLI, with no clone.
-// Node strips no types inside node_modules, so the CLI (and the MCP server it starts) is bundled into one JavaScript
-// file, dist/moga.js; its dependencies stay npm dependencies. Beside it go the files MOGA reads from its own folder at
+// Node strips no types inside node_modules, so the CLI (and the MCP server it starts) is bundled into JavaScript
+// files in dist/ (cli-programs.ts); its dependencies stay npm dependencies. Beside it go the files MOGA reads from its own folder at
 // run time (REPO in ops/project.ts): the stage page and its TypeScript (the stage server strips types itself), tokens,
 // styles, skills and the Studio packaged for the browser (studio-web/), which `moga serve` opens. The converter
 // (engine/convert.ts, a program MOGA runs to turn a JSON composition into TSX) is bundled too, as dist/convert.js, with
@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
+import { beside, PROGRAMS } from './cli-programs.ts';
 import { buildEngineWasm } from './engine-wasm.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -92,55 +93,24 @@ async function buildPackage() {
   fs.rmSync(OUT, { recursive: true, force: true });
   run('pnpm', ['studio:web']); // the Studio `moga serve` opens in a browser, built from this checkout (needs NSH)
   buildEngineWasm();
-  const r = await build({
-    entryPoints: [path.join(ROOT, 'cli/moga.ts')],
-    outfile: path.join(OUT, 'dist/moga.js'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node26',
-    packages: 'external',
-    metafile: true,
-    logLevel: 'warning',
-  });
-  // the converter, a program of its own MOGA runs (ops/engine-render.ts converter())
-  const c = await build({
-    entryPoints: [path.join(ROOT, 'engine/convert.ts')],
-    outfile: path.join(OUT, 'dist/convert.js'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node26',
-    packages: 'external',
-    metafile: true,
-    logLevel: 'warning',
-  });
-  // the process a transcription runs in (ops/speech-job.ts speechProgram())
-  const s = await build({
-    entryPoints: [path.join(ROOT, 'ops/speech/process.ts')],
-    outfile: path.join(OUT, 'dist/transcribe.js'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node26',
-    packages: 'external',
-    metafile: true,
-    logLevel: 'warning',
-  });
-  // the process an extension's panel runs in (ops/panel/guest.ts guestProgram())
-  const g = await build({
-    entryPoints: [path.join(ROOT, 'ops/panel/process.ts')],
-    outfile: path.join(OUT, 'dist/panel-guest.js'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node26',
-    packages: 'external',
-    metafile: true,
-    logLevel: 'warning',
-  });
+  const built = await Promise.all(
+    PROGRAMS.map(([entry, out]) =>
+      build({
+        entryPoints: [path.join(ROOT, entry)],
+        outfile: path.join(OUT, 'dist', out),
+        plugins: [beside],
+        bundle: true,
+        platform: 'node',
+        format: 'esm',
+        target: 'node26',
+        packages: 'external',
+        metafile: true,
+        logLevel: 'warning',
+      }),
+    ),
+  );
   const imports = new Set(
-    [r, c, s, g].flatMap((b) => Object.values(b.metafile.outputs).flatMap((o) => o.imports.filter((i) => i.external).map((i) => i.path))),
+    built.flatMap((b) => Object.values(b.metafile.outputs).flatMap((o) => o.imports.filter((i) => i.external && !i.path.startsWith('./')).map((i) => i.path))),
   );
   for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(OUT, f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'docs/npm/README.md'), path.join(OUT, 'README.md'));

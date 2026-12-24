@@ -72,11 +72,11 @@ test('programs that want a serve at once share one, which outlives them and is r
 
 test('a program whose serve cannot start is told why, in one line', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-serve-'));
-  // the folder a new project goes in is a file
-  fs.writeFileSync(path.join(home, 'projects'), '');
+  // the list of projects cannot be read
+  fs.mkdirSync(path.join(home, 'projects.json'));
   const failed = await run(process.execPath, [CLI, 'serve', '--background'], { cwd: os.tmpdir(), env: { ...process.env, MOGA_HOME: home } }).catch((e) => e);
   assert.equal(failed.code, 1);
-  assert.match(failed.stderr, /^.*projects.*\n$/);
+  assert.match(failed.stderr, /^EISDIR.*\n$/);
   fs.rmSync(home, { recursive: true });
 });
 
@@ -85,11 +85,19 @@ async function serve(leaves: boolean, idle: number) {
   const at = { sessions: 0, jobs: 0, unsent: 0 };
   let why = '';
   let closed = false;
-  const info: ServeInfo = { pid: process.pid, started: new Date().toISOString(), url: 'http://127.0.0.1:1', version: '1.2.0', protocols: [1], from: '/' };
+  const info: ServeInfo = {
+    pid: process.pid,
+    started: new Date().toISOString(),
+    url: 'http://127.0.0.1:1',
+    channel: '',
+    version: '1.2.0',
+    protocols: [1],
+    from: '/',
+  };
   const shared = sharedServe({
     info: () => info,
     leaves,
-    uses: { sessions: () => at.sessions, jobs: () => at.jobs, unsent: () => at.unsent },
+    uses: { sessions: () => at.sessions, calls: () => 0, jobs: () => at.jobs, unsent: () => at.unsent },
     handingOver: () => (closed = true),
     pace: { idle, look: 5, gone: 30, beat: 20 },
   });
@@ -184,7 +192,7 @@ test('it hands over to a newer MOGA only, after the calls and jobs it has', asyn
 });
 
 test('a program uses a serve no older than itself that speaks its protocol', () => {
-  const info = (version: string, protocols = [1]) => ({ pid: 1, started: '', url: 'http://127.0.0.1:1', version, protocols, from: '/' });
+  const info = (version: string, protocols = [1]) => ({ pid: 1, started: '', url: 'http://127.0.0.1:1', channel: '', version, protocols, from: '/' });
   assert.ok(serves(info('0.10.0'), '0.9.9'));
   assert.ok(!serves(info('0.9.9'), '0.10.0'));
   assert.ok(!serves(info('1.0.0', [2]), '0.9.0'));

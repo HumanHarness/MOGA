@@ -11,6 +11,8 @@ export type ServeInfo = {
   started: string;
   /** where it listens: http://127.0.0.1:<port> */
   url: string;
+  /** where a `moga mcp` connects: a socket file, on Windows a named pipe (mcp/channel.ts) */
+  channel: string;
   version: string;
   protocols: number[];
   /** the MOGA it runs from, so a person with several copies can tell which one answers */
@@ -30,6 +32,7 @@ export function parseServe(text: string): ServeInfo | null {
     Number.isInteger(v?.pid) &&
     typeof v!.started === 'string' &&
     typeof v!.version === 'string' &&
+    typeof v!.channel === 'string' &&
     typeof v!.from === 'string' &&
     Array.isArray(v!.protocols) &&
     /^http:\/\/127\.0\.0\.1:\d+$/.test(v!.url ?? '');
@@ -49,4 +52,6 @@ export function atLeast(a: string, b: string): boolean {
 }
 
 /** Whether a program of `version` may use this serve: it speaks a protocol the program does, and is no older. */
-export const serves = (s: ServeInfo, version: string) => atLeast(s.version, version) && s.protocols.some((p) => SERVE_PROTOCOLS.includes(p));
+export const serves = (s: ServeInfo, version: string) => atLeast(s.version, version) && speaks(s.protocols);
+/** Whether this MOGA speaks one of `protocols`. */
+export const speaks = (protocols: number[]) => protocols.some((p) => SERVE_PROTOCOLS.includes(p));

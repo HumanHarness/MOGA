@@ -2699,7 +2699,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     mutates: true,
     keepsHistory: true,
     run: (ctx) => {
-      const c = history.undo(ctx.project, commitOf(ctx, 'undo', {}).author);
+      const c = history.undo(ctx.project, commitOf(ctx, 'undo', {}).author, ctx.call);
       return { id: c.id, message: c.message, undoes: c.undoes };
     },
   }),
@@ -2711,7 +2711,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     keepsHistory: true,
     positional: ['commit'],
     run: (ctx, i) => {
-      const r = revertCommit(ctx.project, i.commit, commitOf(ctx, 'revert', {}).author);
+      const r = revertCommit(ctx.project, i.commit, commitOf(ctx, 'revert', {}).author, ctx.call);
       return { id: r.commit?.id ?? null, message: r.commit?.message ?? 'nothing to take back: it is already undone', reverts: i.commit, files: r.files };
     },
   }),
@@ -2721,7 +2721,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     mutates: true,
     keepsHistory: true,
     run: (ctx) => {
-      const c = history.redo(ctx.project, commitOf(ctx, 'redo', {}).author);
+      const c = history.redo(ctx.project, commitOf(ctx, 'redo', {}).author, ctx.call);
       return { id: c.id, message: c.message, redoes: c.redoes };
     },
   }),
@@ -2797,6 +2797,7 @@ function commitOf(ctx: Context, op: string, i: In) {
       ...(ctx.session ? { session: ctx.session } : {}),
     },
     op,
+    ...(ctx.call ? { call: ctx.call } : {}),
     message: i.message || (op === 'restore' ? back() : op === 'restore_whole' ? '恢复到内容完整的版本' : [op, what].filter(Boolean).join(' ')),
     ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
     ...(Array.isArray(i.basis) && i.basis.length ? { basis: [...new Set(i.basis as string[])] } : {}),

@@ -72,11 +72,11 @@ async function walk(t: TestContext, seed: number, seen: Set<string>) {
   const listening = () => open.page.length + open.call.length + at.sessions;
   const inUse = () => Object.entries({ ...at, app: open.app.length, page: open.page.length, call: open.call.length }).flatMap(([k, n]) => (n ? [k] : []));
 
-  const info: ServeInfo = { pid: 1, started: '', url: 'http://127.0.0.1:1', version: '1.2.0', protocols: [1], from: '/' };
+  const info: ServeInfo = { pid: 1, started: '', url: 'http://127.0.0.1:1', channel: '', version: '1.2.0', protocols: [1], from: '/' };
   const shared = sharedServe({
     info: () => info,
     leaves,
-    uses: { sessions: () => at.sessions, jobs: () => at.jobs, unsent: () => at.unsent },
+    uses: { sessions: () => at.sessions, calls: () => 0, jobs: () => at.jobs, unsent: () => at.unsent },
     handingOver: () => (closedToJobs = true),
     pace: PACE,
   });

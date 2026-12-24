@@ -25,6 +25,13 @@ process.env.MOGA_KEY_STORE ??= 'file';
 process.env.MOGA_FILE_MANAGER ??= 'off';
 
 const clean = () => {
+  // the serve a `moga mcp` of the test started goes on without it (ops/shared-serve.ts)
+  try {
+    const { pid } = JSON.parse(fs.readFileSync(path.join(process.env.MOGA_HOME!, 'serve', 'serve.json'), 'utf8')) as { pid: number };
+    if (pid !== process.pid) process.kill(pid, 'SIGKILL');
+  } catch {
+    // none runs
+  }
   try {
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
   } catch (e) {

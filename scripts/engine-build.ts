@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { cefLib, cefRuntime } from '../ops/cef.ts';
+import { beside, PROGRAMS } from './cli-programs.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 /** The parts the app carries, slices of one .tar.gz in order (an empty file is a part not used); engine.ts imports each by name. */
@@ -53,7 +54,7 @@ const flag = (k: string) => {
 const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
-/** What the engine's CLI keeps as installed packages; everything else is bundled into dist/moga.js. */
+/** What the engine's CLI keeps as installed packages; everything else is bundled into dist/. */
 // three and mediabunny the stage server also serves as files, to the preview's engine worker (ops/stage-server.ts)
 // pngjs: also in the bundle; the PNG worker thread loads it from where it is installed (ops/png-work.ts)
 // onnxruntime-web: its Node build loads its WASM runtime from beside itself (ops/speech/runtime.ts)
@@ -70,17 +71,9 @@ const KEEP = [
   'onnxruntime-web',
 ];
 
-/** The CLI bundled with its packages but KEEP, for Node to load as one file; the converter (engine/convert.ts) and the
- * process a transcription runs in (ops/speech/process.ts) and an extension's panel (ops/panel/process.ts) the same way beside it, as
- * dist/convert.js, dist/transcribe.js and dist/panel-guest.js. */
-async function bundleCli(outfile: string) {
-  for (const [entry, out] of [
-    ['cli/moga.ts', outfile],
-    ['engine/convert.ts', path.join(path.dirname(outfile), 'convert.js')],
-    ['ops/speech/process.ts', path.join(path.dirname(outfile), 'transcribe.js')],
-    ['ops/panel/process.ts', path.join(path.dirname(outfile), 'panel-guest.js')],
-  ])
-    await bundle(path.join(ROOT, entry), out);
+/** MOGA's programs (cli-programs.ts) in `dist`, each bundled with its packages but KEEP, for Node to load as one file. */
+async function bundleCli(dist: string) {
+  for (const [entry, out] of PROGRAMS) await bundle(path.join(ROOT, entry), path.join(dist, out));
 }
 
 async function bundle(entry: string, outfile: string) {
@@ -88,6 +81,7 @@ async function bundle(entry: string, outfile: string) {
   await build({
     entryPoints: [entry],
     outfile,
+    plugins: [beside],
     bundle: true,
     platform: 'node',
     format: 'esm',
@@ -140,7 +134,7 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   if (o.npm !== false || !fs.existsSync(path.join(ROOT, 'out', 'npm'))) run('pnpm', ['npm:package']);
   const moga = path.join(out, 'moga');
   fs.cpSync(path.join(ROOT, 'out', 'npm'), moga, { recursive: true });
-  await bundleCli(path.join(moga, 'dist', 'moga.js'));
+  await bundleCli(path.join(moga, 'dist'));
   const pkg = JSON.parse(fs.readFileSync(path.join(moga, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
   pkg.dependencies = Object.fromEntries(Object.entries(pkg.dependencies).filter(([n]) => KEEP.some((k) => n === k || n.startsWith(k))));
   fs.writeFileSync(path.join(moga, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');

@@ -19,7 +19,7 @@ import { participants, readFiles, reportHere, type Report } from '../presence.ts
 import { TOUR_SCHEMA, type Tour } from '../../core/tour-rpc.ts';
 import { checkTour, TOUR_OPERATIONS } from './tour.ts';
 
-import { hasPresenceHost, who } from '../presence-agent.ts';
+import { who } from '../presence-agent.ts';
 import { agentPresence } from '../presence-view.ts';
 import { coded, refused } from '../../core/error-code.ts';
 
@@ -85,10 +85,10 @@ export const PRESENCE_OPERATIONS: Operation[] = [
     name: 'presence',
     fr: 'FR1',
     description:
-      'See who else is working on this project. Agents get anonymous participants with kind, state and where (composition, elements and playhead). Scope studio includes participants visible to the open Studio during live sync. Scope local-agents sees only agent reports on this computer. An empty result never grants a lock. Use history with composition for edits and search kind note for feedback.',
+      'See who else is working on this project. Agents get anonymous participants with kind, state and where (composition, elements and playhead). Scope studio: on this computer, and on others during live sync. An empty result never grants a lock. Use history with composition for edits and search kind note for feedback.',
     input: { type: 'object', properties: {} },
     run: (ctx) => {
-      if (ctx.by || ctx.surface === 'mcp') return agentPresence(ctx.project.dir, who(ctx)!.id, hasPresenceHost());
+      if (ctx.by || ctx.surface === 'mcp') return agentPresence(ctx.project.dir, who(ctx)!.id);
       // what agents in other processes said, read now: a process with no Studio open watches no files
       readFiles(ctx.project.dir);
       return participants(ctx.project.dir);

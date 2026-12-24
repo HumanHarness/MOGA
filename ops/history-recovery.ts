@@ -14,7 +14,7 @@ type Target = { file: string; before: string | null; after: string | null };
 type Pending = { base: string; token: string; targets: Target[] };
 type Head = () => Commit | null;
 const digest = (value: string | Buffer) => crypto.createHash('sha256').update(value).digest('hex');
-const journal = (dir: string) => path.join(process.env.MOGA_HOME || path.join(os.homedir(), '.moga'), 'undo', digest(fs.realpathSync(dir)) + '.json');
+export const journal = (dir: string) => path.join(process.env.MOGA_HOME || path.join(os.homedir(), '.moga'), 'undo', digest(fs.realpathSync(dir)) + '.json');
 const temp = (abs: string, token: string, index: number) => path.join(path.dirname(abs), '.' + token + '-' + index + '.moga-tmp');
 const actual = (abs: string) => (fs.existsSync(abs) ? digest(fs.readFileSync(abs)) : null);
 
