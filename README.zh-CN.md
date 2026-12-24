@@ -123,38 +123,33 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 
 ## 横向对比
 
-现在大多数视频工具都能让 Agent 接进来，差别在接进来之后：Agent 能不能看到自己做出的画面，你说过一次的意见能不能一直被检查。按各家的文档、更新日志和公告整理，核对日期 2026-12-24。
+和常用的剪辑、特效软件一项一项比。按各家的文档、更新日志和公告整理，核对日期 2026-12-24。
 
-| 工具                        | 官方 Agent 接入 | Agent 能看到渲染出的帧 | 工程是可 diff 的文本 | 意见变成每次都跑的检查 |
-| --------------------------- | :-------------: | :--------------------: | :------------------: | :--------------------: |
-| MOGA                        |        ✓        |           ✓            |          ✓           |           ✓            |
-| Caddis 1.1.3                |        ✓        |           ✓            |          –           |           –            |
-| DaVinci Resolve Studio 21.2 |        ✓        |           ✓            |          –           |           –            |
-| After Effects 27.0          |        ◐        |           ◐            |          ◐           |           –            |
-| Premiere 27.0               |        ◐        |           ◐            |          –           |           –            |
-| 剪映 / CapCut               |        ✓        |           –            |          ◐           |           –            |
-| ChatCut                     |        ✓        |           ◐            |          –           |           –            |
-| OpusClip                    |        ✓        |           –            |          ◐           |           –            |
-| Descript                    |        ✓        |           –            |          –           |           –            |
+|                                  | After Effects 27.0                                                                                                                                           | 达芬奇 21.2                                                                                                                                                                      | 剪映 / CapCut                                                                                                                       | MOGA                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 打开浏览器就能用，不用安装       | –                                                                                                                                                            | –                                                                                                                                                                                | ◐ 仅海外 CapCut                                                                                                                     | ✓ [app.trymoga.app](https://app.trymoga.app) |
+| 在 Claude、ChatGPT 里直接用      | – [计划 2027 年](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools)                                                                  | ◐ [Studio 版](https://www.cined.com/davinci-resolve-21-1-released-ai-assistant-integration-via-mcp-individual-hdr-trims-and-python-scripting-moves-to-studio/)，接本机的 AI 助手 | ◐ [剪映的 MCP server](https://jianying.com/jianying-pc-mcp.md)、[CapCut 的 Codex 插件](https://www.capcut.com/tools/capcut-x-codex) | ✓ 加一个连接器                               |
+| Agent 能改工程里的每一样         | ◐ 要写脚本                                                                                                                                                   | ◐ 仅 Studio 版                                                                                                                                                                   | ◐ 把任务交给它自己的助手做                                                                                                          | ✓ 每个操作都能调用                           |
+| Agent 能看到自己做出的画面       | ◐ [自带的助手](https://www.cined.com/adobe-after-effects-ai-assistant-enters-public-beta-whole-project-scope-expression-rigs-and-project-cleanup/)每次看单帧 | ✓ [21.2 起](https://www.newsshooter.com/2026/11/04/blackmagic-design-davinci-resolve-21-2/)，Studio 版                                                                           | –                                                                                                                                   | ✓ 任意一帧，或一次看多帧                     |
+| 用节点图做特效                   | – 一层层叠图层                                                                                                                                               | ✓ Fusion                                                                                                                                                                         | –                                                                                                                                   | ✓ Agent 也能写                               |
+| 外观、动作、文字内容都能打关键帧 | ✓                                                                                                                                                            | ✓                                                                                                                                                                                | ◐ 部分属性                                                                                                                          | ✓                                            |
+| 预览实时渲染                     | ◐ 缓存后才流畅                                                                                                                                               | ✓                                                                                                                                                                                | ✓                                                                                                                                   | ✓ GPU 绘制                                   |
+| 工程是可 diff 的文本             | ◐ 可存 [XML 副本](https://helpx.adobe.com/after-effects/desktop/work-with-projects/after-effects-projects/projects.html)，默认是二进制                       | –                                                                                                                                                                                | ◐ JSON 草稿，[剪映已加密](https://voyager.so/blog/capcut-mcp)                                                                       | ✓ TSX 文件                                   |
+| 意见说一次，之后每条视频都检查   | –                                                                                                                                                            | –                                                                                                                                                                                | –                                                                                                                                   | ✓ `TASTE.md`                                 |
 
-✓ 有 · ◐ 部分或有条件 · – 不提供，或公开资料里没找到
+再和为 Agent 做的、或专做一件事的工具比：
 
-<details>
-<summary>每个标记的依据</summary>
+|                                | Caddis 1.1.3                                         | ChatCut                                                                       | OpusClip                                                                   | Descript                                           | MOGA                   |
+| ------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------- |
+| 擅长                           | 节点图，180 多个节点                                 | 对话剪辑                                                                      | 长视频切短片                                                               | 改文字稿剪口播                                     | 记得住你品味的动效视频 |
+| 官方 Agent 接入                | ✓ [MCP](https://docs.caddis.app/editor/agent-access) | ✓ [MCP](https://chatcut.io/docs/external-agents-and-mcp)                      | ✓ [MCP](https://www.opus.pro/mcp)                                          | ✓ [MCP](https://help.descript.com/api-and-mcp/mcp) | ✓ CLI 和 MCP           |
+| Agent 能看到自己做出的画面     | ✓                                                    | ◐ [自带的 Agent](https://chatcut.io/blog/best-video-editing-mcp-servers) 能看 | – [官方写明看不到](https://www.opus.pro/blog/opusclip-mcp-tools-reference) | –                                                  | ✓                      |
+| 工程是可 diff 的文本           | –                                                    | –                                                                             | ◐ 单个片段的剪辑是 JSON                                                    | –                                                  | ✓                      |
+| 意见说一次，之后每条视频都检查 | –                                                    | –                                                                             | –                                                                          | –                                                  | ✓                      |
 
-- **MOGA**：Agent 通过 CLI 和 MCP server 能调用每个操作。`look` 把画面作为图片返回，合成是 TSX 文件，你接受的意见会写成 `TASTE.md` 里的规则，由 `moga lint` 和 `moga ci` 检查。
-- **Caddis**：[本地 MCP server](https://docs.caddis.app/editor/agent-access) 默认关闭，打开后能改当前工程，并渲染任意一帧给 Agent 看。文档没有说明工程文件的格式。
-- **DaVinci Resolve**：[21.1 起](https://www.cined.com/davinci-resolve-21-1-released-ai-assistant-integration-via-mcp-individual-hdr-trims-and-python-scripting-moves-to-studio/)可以接入 AI 助手，仅限付费的 Studio 版；[21.2 起](https://www.newsshooter.com/2026/11/04/blackmagic-design-davinci-resolve-21-2/) AI 助手能导出画面帧。
-- **After Effects**：内置的 AI Assistant（Adobe 仍标为 beta）[需要时会截取单帧](https://www.cined.com/adobe-after-effects-ai-assistant-enters-public-beta-whole-project-scope-expression-rigs-and-project-cleanup/)。外部 Agent 的接入[计划 2027 年初私测](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools)。工程能另存一份 [XML 副本](https://helpx.adobe.com/after-effects/desktop/work-with-projects/after-effects-projects/projects.html)（`.aepx`），主格式是二进制。
-- **Premiere**：内置的 AI Assistant 还是 beta，外部 Agent 的接入[同样计划 2027 年初私测](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools)。在那之前，[社区的 MCP server](https://github.com/Yavinesh2025/mcp-premiere-pro) 能把画面交给 Agent 看。
-- **剪映 / CapCut**：剪映有[官方本地 MCP server](https://jianying.com/jianying-pc-mcp.md)，CapCut 有[给 Codex 用的插件](https://www.capcut.com/tools/capcut-x-codex)。草稿是 JSON，但[剪映 6.0 起加密](https://voyager.so/blog/capcut-mcp)。
-- **ChatCut**：桌面版自带[本地 MCP server](https://chatcut.io/docs/external-agents-and-mcp)。它[自己的 Agent 能读画面帧](https://chatcut.io/blog/best-video-editing-mcp-servers)，文档没有说外部 Agent 能不能看到。
-- **OpusClip**：[官方 MCP server](https://www.opus.pro/mcp) 能以 JSON 读写一个片段的剪辑。OpusClip 写明 [Agent 看不到画面](https://www.opus.pro/blog/opusclip-mcp-tools-reference)。
-- **Descript**：[官方 MCP server](https://help.descript.com/api-and-mcp/mcp) 把剪辑交给它自己的 Agent（Underlord）做。搜索结果带[缩略图](https://feedback.descript.com/changelog)，但文档没有提到怎样看剪辑后的画面。
+✓ 支持 · ◐ 部分支持或有条件 · – 不支持，或公开资料里没找到
 
-</details>
-
-也有别家更强的地方：Caddis 有 180 多个节点；达芬奇和 Premiere 是完整的剪辑软件，多轨、调色、混音都有；OpusClip 擅长把长视频切成短片；Descript 能用文字稿剪口播。发现哪个标记写错或过时了，欢迎[开 issue](https://github.com/HumanHarness/MOGA/issues/new)。
+达芬奇还是完整的剪辑软件，多轨、调色、混音都有。发现哪格写错或过时了，欢迎[开 issue](https://github.com/HumanHarness/MOGA/issues/new)。
 
 ## Studio
 
