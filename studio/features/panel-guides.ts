@@ -7,7 +7,8 @@
 // guide only (`enter`/`leave`): never saved, never in the project's history. What a demo changes that the person did
 // not ask for (a search typed, a zoom, the playhead, what is picked) is put back as each task ends.
 import { t as tr } from 'nsh/i18n';
-import { composition, duration, frameRate, playhead, selection, sessionsOpen, timeline, type Selection } from '../store';
+import { composition, duration, playhead, selection, sessionsOpen, timeline, type Selection } from '../store';
+import { frameRate } from './frame-rate';
 import { spots } from '../ui/spot';
 import { registerGuide, type Guide } from './guides';
 import { hideDemoRows, libraryView, setView, showDemoRows } from './assets';

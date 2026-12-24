@@ -9,7 +9,8 @@
 import { View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
-import { frameRate, playhead, playing } from '../store';
+import { playhead, playing } from '../store';
+import { frameRate } from './frame-rate';
 import { here } from '../scope';
 import { rows } from './timeline-rows';
 import { meterOf, trackLevel } from './timeline-wave-math';

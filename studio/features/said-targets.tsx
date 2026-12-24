@@ -8,7 +8,7 @@ import { idOfPath, type Target } from '../../core/feedback-targets.ts';
 import type { TargetNow } from '../../core/feedback-place.ts';
 import { Chip } from '../ui/chip';
 import { KIND_LABEL } from '../ui/labels';
-import { frameRate } from '../store';
+import { frameRate } from './frame-rate';
 import { pickLayer, seek } from './feedback';
 import { keyPicked } from './key-picked';
 import { keyId } from './key-pick';

@@ -8,7 +8,8 @@ import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks
 import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
 import type { LoadStep, LoadTrace } from './stage-trace';
 export type { LoadStep, LoadTrace } from './stage-trace';
-import { activeTab, asset, composition, duration, frameRate, lang, mode, playhead, playing, reference, tell, tellError, timeline } from '../store';
+import { activeTab, asset, composition, duration, lang, mode, playhead, playing, reference, tell, tellError, timeline } from '../store';
+import { frameRate } from './frame-rate';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
 import { noteStageFormat } from './preview-format';

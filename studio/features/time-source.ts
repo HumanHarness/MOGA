@@ -1,7 +1,8 @@
 // What the play bar and the drags and swipes around a frame move: the preview's playhead (`previewTime`), or a clock of
 // its own, as a Marketplace item playing before it is imported has (market-player.tsx). Kept apart so the same bar and
 // the same gestures (preview-time.tsx dragTime, preview-wheel.ts) move either.
-import { duration, frameRate, playhead, playing } from '../store';
+import { duration, playhead, playing } from '../store';
+import { frameRate } from './frame-rate';
 
 export type TimeSource = {
   /** Where it is, in seconds. */

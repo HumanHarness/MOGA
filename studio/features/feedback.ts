@@ -16,7 +16,6 @@ import {
   composition,
   duration,
   extras,
-  frameRate,
   mediaFile,
   mention,
   noteComposition,
@@ -34,6 +33,7 @@ import {
   type Rating,
   type Selection,
 } from '../store';
+import { frameRate } from './frame-rate';
 import { addNote } from '../notes';
 import { directElements, layerFocus, layerSpan, openGroup } from './layer-focus';
 import { isSound } from './tab-look';

@@ -3,7 +3,8 @@
 // frame as a scrub does, until it reaches 0, K, play or any seek stops it. A second J while going back does nothing
 // more (one speed).
 import { signal, untracked } from 'nsh';
-import { frameRate, playhead, playing } from '../store';
+import { playhead, playing } from '../store';
+import { frameRate } from './frame-rate';
 
 /** True while J plays backward. */
 export const goingBack = signal(false);
