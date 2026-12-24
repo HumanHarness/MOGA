@@ -133,6 +133,8 @@ type Msg = {
   theme?: string;
   version?: string;
   branch?: string;
+  /** the language to draw a composition's words in; none: as written */
+  lang?: string;
   picks?: Pick[];
   x?: number;
   y?: number;
@@ -175,6 +177,7 @@ function sourceUrl(m: Msg): string {
     ...what,
     ...(m.version !== undefined ? { version: m.version } : {}),
     ...(m.branch !== undefined ? { branch: m.branch } : {}),
+    ...(m.lang && !m.package && !m.reference ? { lang: m.lang } : {}),
     ...(m.tune ? { tune: JSON.stringify(m.tune) } : {}),
   });
   return `${base()}/api/engine-source?${q}`;

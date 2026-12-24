@@ -471,6 +471,28 @@
       "controls": ["element-list", "element-list-toggle", "element-open-*", "element-seek-start-*", "element-diff-only", "effect-add-*", "layer-effect-add-*"]
     },
     {
+      "id": "preview-several",
+      "panel": "preview",
+      "en": {
+        "title": "Several picked at once",
+        "what": "With several layers or captions picked, see every value they share, Mixed where they differ, and set a size, a colour, a switch or a word on all of them in one step."
+      },
+      "zh": {
+        "title": "同时选中多个",
+        "what": "选中多个图层或字幕时，看到它们共同的每个值，不同的显示“混合”；改一次尺寸、颜色、开关或文字，就套用到全部。"
+      },
+      "controls": [
+        "tsx-layers-clear",
+        "tsx-layers-chip-*",
+        "tsx-layers-*-field",
+        "tsx-layers-*-color",
+        "tsx-layers-*-switch",
+        "tsx-layers-*-choice",
+        "tsx-layers-*-text"
+      ],
+      "keywords": ["多选", "混合", "mixed", "批量"]
+    },
+    {
       "id": "preview-quality",
       "panel": "preview",
       "en": {
@@ -1059,7 +1081,8 @@
       "panel": null,
       "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
       "kind": "NumberField",
-      "file": "studio/features/param-rows.tsx"
+      "file": "studio/features/param-rows.tsx",
+      "features": ["preview-several"]
     },
     {
       "id": "*-font",
@@ -12120,11 +12143,59 @@
       "file": "studio/features/tsx-layers-header.tsx"
     },
     {
+      "id": "tsx-layers-*-choice",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Picker",
+      "label": {
+        "en": "Mixed",
+        "zh": "混合"
+      },
+      "file": "studio/features/tsx-layers-fixed.tsx",
+      "features": ["preview-several"]
+    },
+    {
+      "id": "tsx-layers-*-color",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "ColorValue",
+      "file": "studio/features/tsx-layers-fixed.tsx",
+      "features": ["preview-several"]
+    },
+    {
+      "id": "tsx-layers-*-mixed",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/tsx-layers-fixed.tsx"
+    },
+    {
+      "id": "tsx-layers-*-switch",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Switch",
+      "file": "studio/features/tsx-layers-fixed.tsx",
+      "features": ["preview-several"]
+    },
+    {
+      "id": "tsx-layers-*-text",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "TextField",
+      "label": {
+        "en": "Mixed",
+        "zh": "混合"
+      },
+      "file": "studio/features/tsx-layers-fixed.tsx",
+      "features": ["preview-several"]
+    },
+    {
       "id": "tsx-layers-chip-*",
       "panel": null,
       "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Chip",
-      "file": "studio/features/tsx-layers-header.tsx"
+      "file": "studio/features/tsx-layers-header.tsx",
+      "features": ["preview-several"]
     },
     {
       "id": "tsx-layers-clear",
@@ -12135,7 +12206,8 @@
         "en": "Pick none",
         "zh": "取消选择"
       },
-      "file": "studio/features/tsx-layers-header.tsx"
+      "file": "studio/features/tsx-layers-header.tsx",
+      "features": ["preview-several"]
     },
     {
       "id": "tsx-layers-n",
@@ -12154,8 +12226,8 @@
       "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
-        "en": "They share no transform written as a number.",
-        "zh": "它们没有共同的、写成数字的变换值。"
+        "en": "They share no value written plainly (a number, a colour, a switch or a word).",
+        "zh": "它们没有共同的、直接写出的值（数字、颜色、开关或文字）。"
       },
       "file": "studio/features/tsx-layers-header.tsx"
     },
@@ -16309,7 +16381,7 @@
       "id": "timeline-clip-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-clip-*-*",
@@ -16321,13 +16393,13 @@
       "id": "timeline-clip-body-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-clip-head-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-clip-keys-*",
@@ -16339,7 +16411,7 @@
       "id": "timeline-clip-muted-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-col-*",
@@ -16726,7 +16798,7 @@
       "id": "timeline-row-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-ruler",
@@ -16784,7 +16856,7 @@
         "en": "Slip %{by} s",
         "zh": "滑动 %{by} 秒"
       },
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-snap",

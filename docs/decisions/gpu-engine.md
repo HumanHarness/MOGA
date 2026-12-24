@@ -458,6 +458,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Every picture carries its frame.** The viewport is 4 CSS px taller than the element, and 16 cells there hold
     frame + 1. A paint is used only when its marker is the frame asked for. An export fails on a page that passes it
     or never reaches it (30 s), and a preview keeps the frame before.
+    A page that reaches past its element gets no scrollbars: they would be in the picture, and the bottom one lies
+    over the cells (#2416). A box inside the page that scrolls keeps its own.
   - **The fixture** (`engine/fixture/outside`, 1280×720) has a rAF particle loop, an inline tween timeline, a CSS
     animation, timers and text from `performance.now` and `Date`. Two exports of 0–2 s at 30 fps are byte-identical,
     60 of 60, and frames reached by skipping ahead (`--step 7`) are those of a full run. The check is

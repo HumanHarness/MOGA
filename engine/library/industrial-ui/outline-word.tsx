@@ -5,7 +5,7 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":2}};
 export const params = {
-  word: { type: 'string', default: 'BOOT', group: 'Text' },
+  word: { type: 'string', default: 'BOOT', group: 'Text', translate: true },
   size: { type: 'number', default: 360, min: 40, max: 1200, group: 'Look' },
   strength: { type: 'number', default: 0.16, min: 0.02, max: 1, group: 'Look' },
   stroke: { type: 'number', default: 2.5, min: 0.5, max: 12, group: 'Look' },

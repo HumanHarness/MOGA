@@ -6,7 +6,10 @@ import type { Asset, Components, Doc, Layer, PropSchema } from './types.ts';
 import { migrate } from './migrate.ts';
 
 export type Messages = Record<string, string>;
-export type Where = { layer?: string; asset?: string; prop: string };
+/** file: the TSX file the words are in, when not the composition's own (a component's). */
+export type Where = { layer?: string; asset?: string; prop: string; file?: string };
+/** The translation of `source` in `messages`; none when it has none, or an empty one. Words can be `constructor`. */
+export const saidIn = (messages: Messages, source: string): string | undefined => (Object.hasOwn(messages, source) && messages[source]) || undefined;
 type Visit = (s: string, where: Where) => string;
 
 // "icon:label" and "icon|headline|supporting" items: the icon name stays, the words translate.
@@ -84,10 +87,39 @@ export function collectText(doc: Doc, components: Components): Map<string, Where
 export function translate(doc: Doc, components: Components, messages: Messages): { doc: Doc; missing: Map<string, Where[]> } {
   const missing = new Map<string, Where[]>();
   const out = mapText(doc, components, (s, w) => {
-    const t = messages[s];
-    if (typeof t === 'string' && t !== '') return t;
+    const t = saidIn(messages, s);
+    if (t) return t;
     missing.set(s, [...(missing.get(s) || []), w]);
     return s;
   });
   return { doc: out, missing };
+}
+
+const flat = (s: string) => s.replace(/\s*\n\s*/g, ' ').trim();
+/** Translations of words a converted project writes otherwise than its JSON did: `said` answers the one for words as
+ * the TSX has them. A line break the converter turned into a space, an "icon:label" and a "a|b|c" kept whole, and a list
+ * written as JSON (`["home:Home"]`) are the JSON's strings again; anything else has none. */
+export function carried(messages: Messages): (words: string) => { translation: string; of: string[] } | undefined {
+  const known = new Map(Object.entries(messages).flatMap(([k, v]) => (v ? [[flat(k), { k, v }] as const] : [])));
+  return (words) => {
+    const of: string[] = [];
+    const missing: string[] = [];
+    const f = (s: string) => {
+      const hit = known.get(flat(s));
+      if (!hit) missing.push(s);
+      else of.push(hit.k);
+      return hit?.v ?? s;
+    };
+    const whole = known.get(flat(words));
+    if (whole) return { translation: whole.v, of: [whole.k] };
+    let list: unknown;
+    if (words.trim().startsWith('['))
+      try {
+        list = JSON.parse(words);
+      } catch {
+        // words that only start with a bracket
+      }
+    const translation = Array.isArray(list) ? JSON.stringify(mapValue(list, { type: 'string' }, f)) : mapWords(words, f);
+    return of.length && !missing.length ? { translation, of } : undefined;
+  };
 }

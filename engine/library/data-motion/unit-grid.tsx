@@ -16,7 +16,7 @@ export const params = {
   columns: { type: 'number', default: 10, min: 1, group: 'Look' },
   shape: { type: 'string', default: 'square', group: 'Look' },
   suffix: { type: 'string', default: '%', group: 'Text' },
-  label: { type: 'string', default: 'of renders finish under a minute', group: 'Text' },
+  label: { type: 'string', default: 'of renders finish under a minute', group: 'Text', translate: true },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },
   exit: { type: 'number', default: 1, min: 0, max: 1, group: 'Timing' },

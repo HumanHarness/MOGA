@@ -9,9 +9,9 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":5}};
 export const params = {
-  title: { type: 'string', default: 'Make it move', group: 'Text' },
-  subtitle: { type: 'string', default: '', group: 'Text' },
-  kicker: { type: 'string', default: '', group: 'Text' },
+  title: { type: 'string', default: 'Make it move', group: 'Text', translate: true },
+  subtitle: { type: 'string', default: '', group: 'Text', translate: true },
+  kicker: { type: 'string', default: '', group: 'Text', translate: true },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },
   exit: { type: 'number', default: 1, min: 0, max: 1, group: 'Timing' },

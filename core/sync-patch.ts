@@ -47,7 +47,7 @@ export type Change =
   /** Removes the value at path (an empty path removes the file); empty: only when it is an array with nothing left in
    * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). of: the
    * bytes of the file it removes; another file there by now stays (core/sync-beside.ts). */
-  | { file: string; path: Seg[]; del: true; empty?: true; born?: number; merge?: Merge; onto?: Onto; of?: string }
+  | { file: string; path: Seg[]; del: true; empty?: true; born?: number; merge?: Merge; onto?: Onto; of?: string; ids?: string[] }
   /** Puts the items of the id-keyed array at path in this order (`@<prop>` names a prop-keyed array's items of that
    * prop); items not named keep their order after them. */
   | { file: string; path: Seg[]; order: string[] };
