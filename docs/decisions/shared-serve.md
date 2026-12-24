@@ -762,7 +762,7 @@ In a room, a change sent before it is named reaches the other copies as made out
 **Steps 4 and 5 as built** (2026-12-24, #2575): agents work in the one serve.
 
 - **The forwarder** (`mcp/forward.ts`): `cli/moga.ts` loads it alone for `moga mcp`, in the packages too
-  (`scripts/cli-programs.ts`), and `test/agent-surface.test.ts` fails when it reaches more than finding the serve needs.
+  (`scripts/bundle.ts` splits what is imported when used), and `test/agent-surface.test.ts` fails when it reaches more than finding the serve needs.
   It keeps each request until its answer came. A serve that was killed as it started, saying nothing, is started once
   more; after that, or after a minute, what waits is answered with the reason.
 - **The door** (`mcp/door.ts`, `mcp/channel.ts`): a socket in `<home>/serve`, a folder only the user can open; on Windows
