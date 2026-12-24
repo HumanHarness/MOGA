@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { tsxPreview } from '../ops/engine-preview.ts';
+import { previewTimeline, tsxPreview } from '../ops/engine-preview.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { tunedSource, type Editable } from '../runtime/engine-tune.ts';
 
@@ -127,6 +127,26 @@ test('legacy previews derive from the original document and leave its source tim
   assert.equal(tokens.brand.red.$value, '#123456');
   assert.equal(doc.elements[0]!.props!.in, 1);
   assert.equal(doc.elements[1]!.start, 2);
+});
+
+test('a held move drawn over a document that has an earlier move of it already moves it only the rest of the way (#2457)', () => {
+  // held 80 frames from where it started at 30; the stage then loads the first move, which put it at 60
+  const at = (start: number) => ({ meta: { fps: 30, duration: 10 }, elements: [{ id: 'a', start: start + 'f', end: start + 30 + 'f' }] });
+  const held = { $timeline: { edit: 'move', elements: ['a'], by: 80, from: 30 } };
+  assert.equal(previewDocument(at(30), {}, held).doc.elements![0]!.start, '110f');
+  assert.equal(previewDocument(at(60), {}, held).doc.elements![0]!.start, '110f');
+  const tree = (start: number) =>
+    parseTsx(`export default (
+  <Composition id="film" timeline="tracks" width={640} height={360} fps={30} duration={10}>
+    <Track id="v1">
+      <Rect id="a" w={10} h={10} start={${start / 30}} duration={1} />
+    </Track>
+  </Composition>
+);
+`);
+  const startOf = (t: ReturnType<typeof parseTsx>) => t.root[0]!.children[0]!.children[0]!.attrs.start;
+  assert.equal(startOf(previewTimeline(tree(30), held.$timeline)), startOf(previewTimeline(tree(60), held.$timeline)));
+  assert.equal(startOf(previewTimeline(tree(60), held.$timeline)), startOf(previewTimeline(tree(30), { ...held.$timeline, from: undefined })));
 });
 
 test('WebGPU edits only the named keys locally and sends copies and crossings to the tree editor', () => {

@@ -10,7 +10,7 @@ import { playhead, timelineComposition } from '../store';
 import { TRIM } from '../ui/cursors';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
-import { cancelEdge, dropEdge, holdEdge, type EdgeDrag } from './held-timing';
+import { cancelEdge, dropEdge, edgeDraft, holdEdge, type EdgeDrag } from './held-timing';
 import { edgePreview } from './timeline-edge-follow';
 import { rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
@@ -25,8 +25,12 @@ const GRIP = 6;
 
 /** A clip's edge, dragged to trim it. */
 export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => number; half?: Half }) {
-  const c = props.clip;
+  /** The clip as the rows have it now: the grip is kept while they read it again (#2457). */
+  const c = () => props.clip;
+  const edgeNow = () => (props.edge === 'head' ? c().start : c().end);
   let x0 = 0;
+  /** Where the edge was when pressed: the pointer is read from there, whatever the rows say since. */
+  let from = 0;
   let drag: EdgeDrag | null = null;
   let moments: number[] = [];
   const preview = edgePreview();
@@ -45,30 +49,36 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
       const r = rows();
       if (!r) return;
       x0 = inContent(e).pageX;
+      // taken again before the rows have its last trim: from where that one is drawn, as the person sees it
+      const shown = edgeDraft();
+      from = shown?.element === c().element && shown.edge === props.edge ? shown.at : edgeNow();
       drag = {
         composition: timelineComposition(),
-        element: c.element,
+        element: c().element,
         edge: props.edge,
-        at: props.edge === 'head' ? c.start : c.end,
+        at: edgeNow(),
         fps: r.fps,
         version: r.version,
       };
       preview.begin(drag, press.terminate);
       // snap to the original playhead even when it follows the edge
-      moments = panelMoments({ playhead: playhead(), skipClip: c.element });
+      moments = panelMoments({ playhead: playhead(), skipClip: c().element });
     },
     move: (e: GestureResponderEvent) => {
       if (!drag) return;
-      const raw = drag.at + (inContent(e).pageX - x0) * props.per();
+      // the rows read again under the hand: the trim is written from where they have the edge now, against their version
+      const r = rows();
+      if (r && r.version !== drag.version) Object.assign(drag, { at: edgeNow(), version: r.version });
+      const raw = from + (inContent(e).pageX - x0) * props.per();
       // caught by a moment near it, else on whole frames; never shorter than one
       const near = snapNear(raw, moments, SNAP_PX * props.per());
       snapLine.set(near);
       const snapped = Math.round((near ?? raw) * drag.fps) / drag.fps;
-      const to = props.edge === 'head' ? Math.max(0, Math.min(c.end - f(), snapped)) : Math.max(c.start + f(), snapped);
+      const to = props.edge === 'head' ? Math.max(0, Math.min(c().end - f(), snapped)) : Math.max(c().start + f(), snapped);
       // in a track composition, the lower half, Ctrl/⌘ held (or the upper half with it), the Ripple trim tool or the
       // magnetic main track ripples: what comes after moves with the edge
       const lower = props.half ? halfOf(props.half, togglesOne(e.modifiers)) === 'in' : togglesOne(e.modifiers);
-      drag.ripple = rows()?.layout === 'tracks' && (lower || toolNow() === 'ripple' || magneticOn(trackOfElement(c.element)));
+      drag.ripple = rows()?.layout === 'tracks' && (lower || toolNow() === 'ripple' || magneticOn(trackOfElement(c().element)));
       holdEdge(drag, to);
     },
     release: () => {
@@ -87,7 +97,7 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
       onResponderMove={press.move}
       onResponderRelease={press.release}
       onResponderTerminate={press.terminate}
-      testID={`timeline-${props.edge}${props.half === 'in' ? '-in' : ''}-${c.element}`}
+      testID={`timeline-${props.edge}${props.half === 'in' ? '-in' : ''}-${c().element}`}
     />
   );
 }
