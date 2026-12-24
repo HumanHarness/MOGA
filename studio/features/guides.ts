@@ -4,23 +4,9 @@
 // so every change on screen is what the click really does; then it is the person's turn, and the guide watches for the
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
-import {
-  active,
-  chat,
-  composition,
-  draftQuotes,
-  draftRefs,
-  engines,
-  examples,
-  info,
-  openTab,
-  playhead,
-  selection,
-  tabs,
-  timeline,
-  type Selection,
-} from '../store';
+import { active, chat, composition, draftQuotes, draftRefs, engines, examples, info, playhead, selection, tabs, timeline, type Selection } from '../store';
 import { isShown, onRail, open, panels, restoreLayout, snapshotLayout, type LayoutSnapshot } from '../panels';
+import { openComposition } from './open-composition';
 import { settingsOpen } from './settings-open';
 import { showChat } from './hub-view';
 import { spots } from '../ui/spot';
@@ -129,7 +115,7 @@ export const remember = () => {
 /** Puts the film the guide began on in the preview, in its tab, for a beat or a turn that needs it (`film`). */
 export const showFilm = () => {
   const f = kept().film;
-  if (f && composition() !== f) openTab({ kind: 'composition', name: f });
+  if (f && composition() !== f) openComposition(f);
 };
 /** Puts on screen what a beat or a turn needs (`Needs`), before each one, so it holds however the person came to it
  * (back, skip, the stepper, Settings opened by hand in their turn). */

@@ -2784,8 +2784,7 @@ function commitOf(ctx: Context, op: string, i: In) {
   const what = i.name ?? i.composition ?? i.asset ?? i.template ?? '';
   // a restore says which version it went back to, in the words that version was recorded with
   const back = () => {
-    const c = history.get(ctx.project, i.commit);
-    const said = c.snapshot ?? c.message;
+    const { message, snapshot: said = message } = history.get(ctx.project, i.commit);
     return i.before ? `回到「${said}」之前` : `恢复到「${said}」`;
   };
   return {

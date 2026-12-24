@@ -43,6 +43,7 @@ export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 import { layerName } from './labels';
+import { openComposition } from './open-composition';
 import { carryNodePick, pickedNode } from './node-pick';
 import { pickedNodes } from './graph-select';
 
@@ -118,7 +119,7 @@ export function opensLayer(_scene: string, layer: string) {
 export function openLayer(scene: string, layer: string) {
   if (!opensLayer(scene, layer)) return;
   const track = timeline()?.tracks.find((x) => x.parts.some((p) => p.layer === layer));
-  if (track?.composition) return openTab({ kind: 'composition', name: track.composition });
+  if (track?.composition) return openComposition(track.composition);
   const c = composition();
   if (c) {
     const t = playhead(),
@@ -722,9 +723,8 @@ export function toggleFocus() {
 /** The selection toolbar's words, given the focus by Enter once something is picked. */
 export const setSayInput = (r: ReturnType<typeof sayInput>['now']) => (sayInput().now = r);
 export function focusSay() {
-  const input = sayInput().now;
-  if (!selection() || !input) return false;
-  input.focus();
+  if (!selection() || !sayInput().now) return false;
+  sayInput().now!.focus();
   return true;
 }
 /** Comment on what was just picked: the toolbar shows for the pick a turn later, then its words take the focus. */

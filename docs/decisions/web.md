@@ -458,8 +458,9 @@ them with Mediabunny into an MP4 tagged as the desktop tags its films. `engine/w
 `moga-gpu --encode`: the planes match the desktop's at 74–79 dB (`layers.tsx`, SwiftShader); the two films at CRF 18
 are 50.5–54 dB apart, each about as far from the true frames (web 56.7, x264 55.0 median), since only the encoders
 differ. Chromium on Linux encodes with OpenH264, which has no quantizer mode and spends well under the bitrate asked;
-a GPU's encoder (Chrome on Windows and macOS) is still to be measured. Not yet: the film's sound (row 9), HEVC,
-ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
+a GPU's encoder (Chrome on Windows and macOS) is still to be measured. H.265 is written the same way where the browser
+has an encoder for the film's size; where it has none, the export says so before it draws a frame. Not yet: the film's
+sound (row 9), ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
 
 Row 9, first part: `engine/src/mix.rs` is the one mixer (trim, fades, volume or keyframed gain, placement, summed
 without normalising, 48 kHz stereo floats, evaluated at every sample); the host decodes each sound and hands its
