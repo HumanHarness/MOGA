@@ -8,6 +8,7 @@ import { lanes } from '../core/tsx-tracks.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import { transcriptPath } from '../core/transcript.ts';
 import { idOf } from '../ops/media-ids.ts';
+import { transcribedPaths } from '../ops/transcripts.ts';
 import { project } from './tsx-cut-project.ts';
 
 const WORDS = ['One', 'two.', 'Um', 'three', 'four.', 'Five', 'six.'];
@@ -151,4 +152,23 @@ test('a file that is not subtitles is refused, and the composition stays as it w
   await assert.rejects(p.run('add_captions', { subtitles: 'media/talk.mp4' }), /not a subtitle file/);
   await assert.rejects(p.run('add_captions', { subtitles: 'media/talk.srt', at: 1, from: 'voice' }), /give one or the other/);
   assert.equal(p.read(), before);
+});
+
+test('a recording with a subtitle file beside it is captioned and read from that file, never transcribed', async () => {
+  const p = subtitled('talk.srt', SRT);
+  // the library counts it as written down
+  assert.ok(transcribedPaths(p.dir).has('media/talk.mp4'));
+  // what is said, with times, without a transcription job
+  const said = await p.run('transcribe', { media: 'media/talk.mp4' });
+  assert.equal(said.by, 'subtitles');
+  assert.equal(said.file, 'media/talk.srt');
+  const read = await p.run('transcript', { media: 'media/talk.mp4' });
+  assert.deepEqual(read.words, [
+    ['One "two"', 0.5, 1.5],
+    ['Three\nfour', 3, 4],
+  ]);
+  // the captions follow the recording's cut, each line as the file writes it
+  await p.run('cut', { clip: 'talk', ranges: [{ from: 2.5, to: 4.5 }] });
+  await p.run('add_captions', { from: 'voice' });
+  assert.deepEqual(p.lines(), [['One "two"', 0.5, 1.5]]);
 });
