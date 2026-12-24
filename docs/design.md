@@ -79,6 +79,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/feedback-carry.ts`
   - `ops/composition-note-addresses.ts`
   - `ops/note-on.ts`
+  - `ops/note-file.ts`
   - `ops/references.ts`
   - `ops/media-read.ts`
   - `ops/camera-metadata.ts`
@@ -105,6 +106,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/documents.ts`
   - `core/library.ts`
   - `ops/organize.ts`
+  - `ops/file-moved.ts`
   - `ops/tags.ts`
   - `ops/item-tags.ts`
   - `ops/media-ids.ts`
@@ -147,6 +149,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/projects.ts`
   - `core/project-info.ts`
   - `ops/home.ts`
+  - `ops/process-lock.ts`
+  - `ops/shared-serve.ts`
+  - `core/serve-info.ts`
   - `ops/memory.ts`
   - `ops/memory-pool.ts`
   - `ops/memory-ledger.ts`
@@ -186,6 +191,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sync-patch.ts`
   - `core/json-tables.ts`
   - `core/sync-ask.ts`
+  - `core/sync-index.ts`
+  - `core/sync-beside.ts`
+  - `core/sync-presence.ts`
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
   - `core/tsx-tree.ts`
@@ -640,9 +648,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-stamps.ts`
   - `ops/history-names.ts`
   - `ops/project-watch.ts`
+  - `ops/told-files.ts`
   - `ops/live-options.ts`
   - `ops/live-over.ts`
   - `ops/live-undo.ts`
+  - `ops/live-beside.ts`
   - `ops/live-keep.ts`
   - `ops/live-keep-error.ts`
   - `ops/live-turn.ts`

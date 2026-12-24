@@ -58,11 +58,11 @@ TLC explores every ordering within each configuration's bounds. The models below
 
 ### Concurrent contributions and reversals
 
-| Situation                                                                                  | TLA+ scope                                                                                       | Implementation check                                                    |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| Two writers create the first replies or translations, or change tags.                      | `sync/Collections` keeps independent additions and checks delivery of the room's resolved patch. | `sync-collections`, `collaboration-races`                               |
-| A peer edits a field after a reversal leaves the writer, including a change away and back. | `sync/Reversal` checks guarded and explicit patches together, with bounded history.              | `live-undo-delivery`, `collaboration-races`, `collaboration-schedule`   |
-| A member leaves while another is editing.                                                  | `access/Membership` starts at the Hub's decision. It excludes messages already in flight.        | `hub-orgs` checks active and idle copies, rejoining and missed notices. |
+| Situation                                                                                         | TLA+ scope                                                                                       | Implementation check                                                        |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| Two writers create the first replies, translations, library folders or media ids, or change tags. | `sync/Collections` keeps independent additions and checks delivery of the room's resolved patch. | `sync-collections`, `library-sync`, `library-monkey`, `collaboration-races` |
+| A peer edits a field after a reversal leaves the writer, including a change away and back.        | `sync/Reversal` checks guarded and explicit patches together, with bounded history.              | `live-undo-delivery`, `collaboration-races`, `collaboration-schedule`       |
+| A member leaves while another is editing.                                                         | `access/Membership` starts at the Hub's decision. It excludes messages already in flight.        | `hub-orgs` checks active and idle copies, rejoining and missed notices.     |
 
 Auto sync compares private saves. Live sync sends edits to a room. A passing delivery check alone says nothing about whether the Hub can promote an old private save. Check both paths. Branch contents, chat request delivery and cancellation, upload progress, encryption, sign-in and upstream membership events need separate implementation checks. No single model composes all of these events.
 
