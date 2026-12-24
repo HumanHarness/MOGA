@@ -514,7 +514,7 @@ function realm(k: Kit) {
       const row = g.getImageData(0, 2, k.CELLS, 1).data;
       for (let bit = 0; bit < 16; bit++) {
         const i = (bit * 4 + 2) * 4;
-        if (row[i + 3]! < 250 || row[i]! > 127 !== !!((m.frame + 1) & (1 << (15 - bit)))) return false;
+        if (row[i + 3]! < 250 || row[i + 1]! > 127 !== !!((m.frame + 1) & (1 << (15 - bit)))) return false;
       }
       return true;
     };

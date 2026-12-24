@@ -1170,6 +1170,7 @@ fn unexact_check(
             "moga-gpu: html: pages loaded again to go back in time: {}",
             o.reloads()
         );
+        eprintln!("moga-gpu: html: browsers opened: {}", o.opened());
     }
     if differ.is_empty() {
         eprintln!(
@@ -1527,10 +1528,16 @@ fn pages(
         /// it, and kept by `--page-cache`; nothing is sent back, and the preview's own pages are left as they are
         #[serde(default)]
         bake: bool,
+        #[serde(default)]
+        sequence: Option<bool>,
+        /// each page is asked for a frame of its own, and whether it is due now ([`OutsideRenderer::pump`] `due`)
+        due: Option<Vec<bool>>,
+        decimals: Option<Vec<Vec<String>>>,
     }
     struct Page {
         pixels: Pixels,
-        sent: bool,
+        /// a picture came into `pixels` in this ask
+        moved: bool,
     }
     use moga_gpu::outside::cef::Cef;
     let base = project.to_owned();
@@ -1551,7 +1558,7 @@ fn pages(
     let mut held: std::collections::HashMap<String, Page> = Default::default();
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
     while let Some((json, _)) = take(&mut input)? {
-        let ask: Ask = serde_json::from_slice(&json).map_err(|e| format!("pages: {e}"))?;
+        let mut ask: Ask = serde_json::from_slice(&json).map_err(|e| format!("pages: {e}"))?;
         if ask.bake {
             let (mut baked, mut errors) = (vec![], vec![]);
             let skipped = || counts.as_ref().map_or(0, |c| c.get().skipped);
@@ -1593,6 +1600,25 @@ fn pages(
             )?;
             continue;
         }
+        if let Some(persistent) = ask.sequence {
+            if let Some(numbers) = ask.decimals {
+                if numbers.len() != ask.pages.len()
+                    || ask
+                        .pages
+                        .iter_mut()
+                        .zip(numbers)
+                        .any(|(p, n)| p.restore_decimals(&n).is_err())
+                {
+                    put(
+                        &mut out,
+                        &serde_json::json!({"error":"invalid page clock"}),
+                        &[],
+                    )?;
+                    continue;
+                }
+            }
+            cef.preview_cache(persistent);
+        }
         held.retain(|k, _| ask.pages.iter().any(|w| &w.key == k));
         for w in &ask.pages {
             let size = (w.width.max(1), w.height.max(1));
@@ -1601,36 +1627,41 @@ fn pages(
                     w.key.clone(),
                     Page {
                         pixels: Pixels::new(size.0, size.1),
-                        sent: false,
+                        moved: false,
                     },
                 );
             }
         }
 
         for w in &ask.pages {
-            let target = Target::Pixels(held[&w.key].pixels.clone());
-            let _ = cef.frame(&page_request(w), &target);
+            let page = held.get_mut(&w.key).unwrap();
+            let target = Target::Pixels(page.pixels.clone());
+            // a picture that landed since the last ask is told of here, once: it is sent back below with those of the pump
+            page.moved = matches!(cef.frame(&page_request(w), &target), Ok(Got::Behind));
         }
-        cef.pump(std::time::Duration::from_secs_f64(
-            ask.budget.max(0.0) / 1000.0,
-        ));
+        let budget = std::time::Duration::from_secs_f64(ask.budget.max(0.0) / 1000.0);
+        let due = ask.due.map(|due| {
+            (ask.pages.iter().zip(due))
+                .filter_map(|(w, due)| due.then(|| page_request(w)))
+                .collect::<Vec<_>>()
+        });
+        cef.pump(budget, due.as_deref());
         let (mut metas, mut errors, mut bytes) = (vec![], vec![], vec![]);
         let mut copy = std::time::Duration::ZERO;
         for w in &ask.pages {
             let page = held.get_mut(&w.key).unwrap();
-            let got = cef.frame(&page_request(w), &Target::Pixels(page.pixels.clone()));
+            let target = Target::Pixels(page.pixels.clone());
+            let got = cef.frame(&page_request(w), &target);
             let changed = match &got {
                 Ok(Got::Fresh | Got::Behind) => true,
-                Ok(Got::Stale) => false,
+                Ok(Got::Stale) => page.moved,
                 Err(e) => {
                     errors.push(serde_json::json!({ "key": w.key, "error": e }));
                     false
                 }
             };
-            if !changed && page.sent {
-                continue;
-            }
-            if !changed && got.is_err() {
+            // nothing new, or nothing at all yet: a picture never drawn is empty, and would show over the page's last one
+            if !changed {
                 continue;
             }
             let began = std::time::Instant::now();
@@ -1640,18 +1671,18 @@ fn pages(
             metas.push(serde_json::json!({
                 "key": w.key,
                 "frame": if got == Ok(Got::Fresh) { w.frame } else { -1 },
+                "version": cef.page_name(&target).filter(|_| got == Ok(Got::Fresh)),
                 "width": page.pixels.size().0,
                 "height": page.pixels.size().1,
                 "offset": offset,
                 "len": bytes.len() - offset,
                 "live": cef.live(&w.src),
             }));
-            page.sent = true;
         }
         cef.end_frame();
         put(
             &mut out,
-            &serde_json::json!({ "pages": metas, "errors": errors, "copy_ms": copy.as_secs_f64() * 1000.0 }),
+            &serde_json::json!({ "pages": metas, "errors": errors, "counts": counts.as_ref().map(|c|c.get()), "browsers": cef.opened(), "copy_ms": copy.as_secs_f64() * 1000.0 }),
             &bytes,
         )?;
     }
@@ -1693,16 +1724,5 @@ fn pages(
     any(target_os = "macos", target_os = "linux", windows)
 ))]
 fn page_request(w: &moga_gpu::outside::handed::Wanted) -> moga_gpu::outside::Request<'_> {
-    moga_gpu::outside::Request {
-        src: &w.src,
-        t: w.t,
-        fps: w.fps,
-        css: w.css,
-        scale: w.scale,
-        params: &w.params,
-        duration: w.duration,
-        mode: moga_gpu::outside::Mode::Preview {
-            budget: std::time::Duration::ZERO,
-        },
-    }
+    w.preview_request()
 }

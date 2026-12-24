@@ -551,7 +551,7 @@ jobs:
       - name: Test native stage playback, cleanup and memory given back
         if: matrix.part == 'stage'
         run: |
-          cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib stage:: -- --test-threads=1
+          cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib -- stage:: pages:: --test-threads=1
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
     needs: [changes, format-wasm]
