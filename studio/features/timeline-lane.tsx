@@ -33,7 +33,7 @@ import {
 import { clipWords, iconOfClip, iconOfRow, isFolder, labelOfClip, lookOfRow } from './timeline-looks';
 import { toggleOpen } from './timeline-keys';
 import { laneBoxGesture } from './timeline-lane-box';
-import { pickedClip, rows } from './timeline-rows';
+import { clipPlays, pickedClip, rows } from './timeline-rows';
 import './timeline-follow';
 import { ClipKeyChip } from './timeline-clip-keys';
 import { laneHeight } from './timeline-track-height';
@@ -62,9 +62,6 @@ import { scrollPx } from './timeline-view';
 
 /** How much of a clip its icon and name keep when it starts left of the stretch shown (px). */
 const LABEL_KEEP = 64;
-
-/** The kinds of clip that play a source, so Alt-drag slips them. */
-const SOURCES = new Set(['video', 'audio', 'composition']);
 
 type TrackAt = (from: string, dy: number) => Pick<MoveTo, 'track' | 'dy' | 'newTrack' | 'line'>;
 
@@ -204,7 +201,7 @@ function Clip(props: {
     moving = false;
     // Alt on a clip that plays a source slips it: it stays, its source moves under it
     slip =
-      r && !props.locked && (e.modifiers?.alt || toolNow() === 'slip') && SOURCES.has(c().type)
+      r && !props.locked && (e.modifiers?.alt || toolNow() === 'slip') && clipPlays(c()) !== null
         ? { composition: timelineComposition(), element: c().element, fps: r.fps, version: r.version }
         : null;
     if (slip || tooled) {
