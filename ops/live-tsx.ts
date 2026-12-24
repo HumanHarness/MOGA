@@ -25,6 +25,7 @@ import {
   type Files,
   type Moved,
 } from '../core/sync-patch.ts';
+import { byMeaning } from '../core/sync-names.ts';
 import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { unsound, type HeldWhy } from '../core/unsound.ts';
 import { writeFileAtomic } from './write-atomic.ts';
@@ -99,15 +100,15 @@ export class TsxFiles {
    * on disk (local). An element that change added which is under another id with the room's change (next) than in base
    * (it went in beside another under a free id, core/sync-patch.ts `add`, or back) has its new id in both first, so
    * what was changed in it since goes to it, not to the other (formal/tsx/Tsx.tla, Move); a file held meanwhile keeps
-   * the move for when it parses again. */
-  measure(base: Files, local: Files, here: Set<string>, next: Files, sent: Change[]): Change[] {
-    const moves = movedAdds(base, next, sent);
+   * the move for when it parses again. went: that change as it is in next. */
+  measure(base: Files, local: Files, here: Set<string>, next: Files, sent: Change[], went: Change[]): Change[] {
+    const moves = movedAdds(base, next, sent, went);
     if (moves.length) {
       relabel(local, moves, base);
       relabel(base, moves);
       this.moved(moves);
     }
-    return diffFiles(base, local, here);
+    return byMeaning(base, local, diffFiles(base, local, here));
   }
 
   /** What sync takes a file on disk to be. v: the file read (a tree, or its text when it does not parse); room: the
