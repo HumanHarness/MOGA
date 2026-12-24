@@ -31,6 +31,24 @@ export function reads(src: string) {
   });
 }
 
+type Asked = { attr: string; reads: { id: string; call: string; attr: string }[] };
+/** What each element's attributes name, read from their source once: an edit leaves the elements it does not change the
+ * same objects (core/tree-share.ts), and reading every expression of the film again was most of this (#1834). */
+const asked = new WeakMap<TsxEl, Asked[]>();
+function askedBy(node: TsxEl): Asked[] {
+  let v = asked.get(node);
+  if (!v) {
+    v = Object.entries(node.attrs).flatMap(([attr, src]) => {
+      const parent = attr === 'parent' ? layerRef(src) : undefined;
+      const direct = parent ? [parent] : ['matte', 'to'].includes(attr) ? refsOf(src) : undefined;
+      const found = direct ? direct.map((id) => ({ id, call: 'link', attr })) : reads(src);
+      return found.length ? [{ attr, reads: found }] : [];
+    });
+    asked.set(node, v);
+  }
+  return v;
+}
+
 export function dependencies(tree: TsxTree) {
   type Place = { layer: string; path: string; local?: string };
   const index = new Map<string, Place[]>();
@@ -50,11 +68,9 @@ export function dependencies(tree: TsxTree) {
   const wires = new Map<string, Dependency>();
   const diagnostics = new Set<string>();
   for (const [node, to] of all)
-    for (const [attr, src] of Object.entries(node.attrs)) {
-      const parent = attr === 'parent' ? layerRef(src) : undefined;
-      const direct = parent ? [parent] : ['matte', 'to'].includes(attr) ? refsOf(src) : undefined;
+    for (const { attr, reads } of askedBy(node)) {
       const draw = ['in', 'of', 'map'].includes(attr);
-      for (const r of direct ? direct.map((id) => ({ id, call: 'link', attr })) : reads(src)) {
+      for (const r of reads) {
         const candidates = index.get(r.id) ?? [];
         const local = candidates.filter((x) => x.local && x.local === to.local);
         const found = local.length ? local : candidates.filter((x) => !x.local);
