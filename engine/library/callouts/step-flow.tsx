@@ -12,8 +12,8 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":4}};
 export const params = {
-  items: { type: 'list', default: ['Write', 'Render', 'Share'], group: 'Text' },
-  details: { type: 'list', default: ['a sentence', 'in the cloud', 'one link'], group: 'Text' },
+  items: { type: 'list', default: ['Write', 'Render', 'Share'], group: 'Text', translate: true },
+  details: { type: 'list', default: ['a sentence', 'in the cloud', 'one link'], group: 'Text', translate: true },
   room: { type: 'number', default: 1, min: 0, max: 1, group: 'Text' },
   every: { type: 'number', default: 0.8, min: 0.3, group: 'Timing' },
   active: { type: 'number', default: -1, group: 'Look' },

@@ -1,0 +1,33 @@
+# Ubuntu packages, installed from the Actions cache (#2597). The Ubuntu archive is asked only for a new runner image or
+# package list: one slow download from it used up a job's time limit. The image's version is in the key, so a job
+# installs onto the same system its packages were chosen for. Only pushes save, as with rust-cache: a pull request
+# reads its base branch's.
+name: apt
+description: Install Ubuntu packages, cached
+inputs:
+  packages:
+    description: The packages, separated by spaces
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        SCRIPT: ${{ hashFiles('scripts/ci-apt.sh') }}
+      run: echo "key=apt-$ImageOS-$ImageVersion-$RUNNER_ARCH-${SCRIPT:0:12}-${PACKAGES// /+}" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.cache/moga-apt
+        key: ${{ steps.key.outputs.key }}
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: CI_APT_DEBS=~/.cache/moga-apt sh scripts/ci-apt.sh --no-install-recommends $PACKAGES
+    - if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.cache/moga-apt
+        key: ${{ steps.key.outputs.key }}

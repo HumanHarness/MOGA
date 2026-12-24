@@ -571,6 +571,31 @@ for (const before of ['a head trim of it', 'a move of another clip'] as const)
     loadSent();
   });
 
+test('a head trimmed by its lower half (ripple) goes from the edge held straight to the rows that have it, never drawn cut at both ends (#2459)', async () => {
+  const { edgeDraft } = await load('held-timing');
+  await open(1);
+  const edge = { composition: 'main', element: 'card', edge: 'head', at: 1, fps: 30, version: 'v1', ripple: true } as const;
+  // drawn as the lane does: the held head over the rows' clip
+  const drawn = watch(() => {
+    const c = rows()!.rows[0]!.clips[0]!;
+    const d = edgeDraft();
+    return `${d?.element === 'card' && d.edge === 'head' ? d.at : c.start}-${c.end}`;
+  });
+  holdEdge(edge, 1.5);
+  paintNow();
+  const done = dropEdge(edge);
+  await answer('trim_elements', { version: 'v2' });
+  // a ripple trim of the head keeps the start where it was and brings the end in
+  const trimmed = { ...rowsAt(1), version: 'v2', rows: [{ id: 'card', layer: {}, clips: [{ element: 'card', start: 1, end: 1.5 }] }] };
+  loadSent();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', trimmed);
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(1));
+  await done;
+  paintNow();
+  loadSent();
+  assert.deepEqual(drawn, ['1-2', '1.5-2', '1-1.5']);
+});
+
 test('a third move of a clip whose second was refused names neither as its own (#2457)', async () => {
   await open(1);
   holdMove(drag, { by: 2, track: null, dy: 0 });

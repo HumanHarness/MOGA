@@ -4,8 +4,9 @@
 //   frame (WebKit draws that filter on the CPU: about 5 times a frame's cost in the sample's heaviest stretch); off.
 //   Fast unless picked otherwise on a Mac and in WebKit on the web (Safari, an iPad), where the stage shares the UI's
 //   thread, so they play lighter; elsewhere full.
-// - Resolution: lower resolutions reduce the pixels a live code layer is asked to draw, independently of its on-screen
-//   size. Export stays full.
+// - Resolution: the share of the composition's own pixels the preview is drawn at and kept at, scaled up to the view
+//   (docs/decisions/frame-supply.md#quality). A view that shows fewer pixels than that already draws no more. Full draws
+//   every pixel of the view. Export stays full.
 import { platform, signal, Storage } from 'nsh';
 import { PREVIEW_SCALES } from '../../core/bake-scale.ts';
 import { scoped, scopedComputed } from '../scope';

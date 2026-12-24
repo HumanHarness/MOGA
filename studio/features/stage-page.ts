@@ -10,13 +10,19 @@ import type { PreviewFrame } from '../../runtime/protocol.ts';
 import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
 import { here, perScope, scoped, scopedComputed } from '../scope';
-import { activeTab, asset, composition, previewRevision, reference, tell, tsxOpen } from '../store';
+import { activeTab, asset, composition, info, previewRevision, reference, tell, tsxOpen } from '../store';
 import { enginePreview, supportsNativePreview } from './preview-quality';
 import { handsDoc } from './stage-asks';
 import { base, inAppStage, WEB } from '../api';
 
 /** The file of the composition in TSX in front (studio/features/tsx-open.ts), which the preview loads; null otherwise. */
 export const tsxShown = scopedComputed(() => (activeTab()?.kind === 'tsx' ? (tsxOpen()?.path ?? null) : null));
+/** The file of the composition shown by name (a layer's tab, a tab opened by name) when it is one in TSX. */
+export const namedTsx = scopedComputed(() => {
+  const name = composition();
+  const item = name ? info()?.compositions.find((c) => c.name === name) : undefined;
+  return item && 'format' in item && item.format === 'tsx' ? `compositions/${name}.tsx` : null;
+});
 /** What the preview loads again on: the project's revision, and the TSX file's own, which goes up once it is written. */
 export const loadRevision = scopedComputed(() => {
   const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
@@ -53,7 +59,15 @@ export const stageLoads = perScope(() => {
 
 /** What a load names, past a reference: the composition, the asset, or the composition in TSX in front. */
 export const loadWhat = (): Record<string, string> | null =>
-  composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : tsxShown() ? { tsx: tsxShown()! } : null;
+  namedTsx()
+    ? { tsx: namedTsx()! }
+    : composition()
+      ? { composition: composition()! }
+      : asset()
+        ? { asset: asset()! }
+        : tsxShown()
+          ? { tsx: tsxShown()! }
+          : null;
 
 /** The composition whose engine page refused it, and why: it is shown on the DOM stage until another opens. */
 export const engineRefused = scoped<{ composition: string; reason: string } | null>(null);
@@ -70,7 +84,7 @@ export const stagePage = scopedComputed(() =>
   nativeStageShown() ||
   // a TSX tab, from the moment it is in front: its page starts while the file is still read, rather than the DOM
   // stage's starting first only to be left for this one once the tree is in
-  (activeTab()?.kind === 'tsx' && (WEB || !handsDoc())) ||
+  ((activeTab()?.kind === 'tsx' || !!namedTsx()) && (WEB || !handsDoc())) ||
   (enginePreview() && !handsDoc() && !!composition() && !reference() && !asset() && engineRefused()?.composition !== composition())
     ? 'engine-stage'
     : 'stage',

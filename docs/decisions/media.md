@@ -659,10 +659,24 @@ so after it begins. The whole pipeline (VAD, segments, margins) costs about a po
 alone: en 11.8 % against 10.5 % WER, zh 12.7 % against 11.7 % CER, ja 8.8 % against 7.7 % (NFKC, punctuation removed,
 numbers as written, so not comparable with #1860's figures). The sentences were first brought to one peak level: 29 of
 the 40 English recordings peak under −30 dBFS, the VAD scores them 0, and as recorded 75.9 % of the English was wrong
-(#2444). `scripts/bench-speech.ts` measures speed on a machine, the desktop's operation or the web version in a
-Playwright browser. The Mac mini and the Dell G15 are yet to be measured with it (both were busy with other work when
-tried) and the MacBook Air was not available. Playwright's own Firefox 162 and WebKit 27.2
-have no WebGPU adapter, so the web version does not start in them: Safari and Firefox are measured in their releases.
+before quiet speech was raised (#2444, below). `scripts/bench-speech.ts` measures speed on a machine, the desktop's
+operation or the web version in a Playwright browser. On a 506.8 s reading the desktop took 0.062 of real time on the
+Mac mini (M2 Pro) and 0.033 on the Dell G15 (i7-11800H), and Chromium, with the model cached, 0.20 and 0.15: the tab is
+not cross-origin isolated, so the runtime has one thread. The MacBook Air was not measured. Playwright's own Firefox 162
+and WebKit 27.2 have no WebGPU adapter, so the web version does not start in them: Safari and Firefox are measured in
+their releases.
+
+<a id="speech-level"></a>
+**Quiet speech is raised before it is heard (#2444).** Silero VAD scores by level as well as by shape: speech peaking
+near −45 dBFS (a lavalier set low, gain turned down) scored 0 throughout and was written down as silence. Both passes
+read the sound through `leveled` (`ops/speech/level.ts`): a gain that brings the loudest peak within 2 s either side up
+to −18 dBFS, never lowers anything, raises by at most 30 dB, and moves smoothly from one 32 ms block to the next, so
+nothing moves in time and a recording made at a working level is read as it is. It is a function of the samples read
+in order, so both passes, and a run resumed, hear the same sound (`RUN_VERSION` 2: runs kept before are read again).
+On the 40 FLEURS sentences as recorded, English went from 75.8 % WER with 29 sentences empty to 12.6 % with none, and
+Japanese from 25.8 % CER with 7 empty to 9.6 % with none; Chinese, recorded at −25 to −5 dBFS, stayed at 12.8 %. Pink
+noise and hum alone at −40 to −60 dBFS still give no segment. A target of −26 dBFS heard the Japanese at 11.8 % and one
+of −12 dBFS changed the Chinese.
 
 <a id="captions"></a>
 **Captions are made from a cut, as ordinary texts.** `add_captions` takes the sounds a composition plays (the compiled

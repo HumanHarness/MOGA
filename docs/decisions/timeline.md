@@ -167,8 +167,10 @@ Hono client (`requestOperation`). Every one takes `composition` and `base` (the 
 
 The rows, and so `base`, are read again only after a write came back, so an edit made right after another one of the same
 window (an element dragged twice on the canvas, a drag then a split) still starts from the version before the first. The
-Studio's drags, nudges, splits, deletes and keyframe edits, and undo and redo, go one after the other
-(`writeOnRows` and `stepHistory` in `studio/features/own-writes.ts`), and each write answers the `version` it made. The
+Studio's drags, nudges, splits, deletes (a sound's effect taken away too) and keyframe edits, and undo and redo, go one
+after the other (`writeOnRows` and `stepHistory` in `studio/features/own-writes.ts`, checked by `formal/own-writes` and
+`test/own-writes-monkey.test.ts`), and each write answers the `version` it made. A window closing waits for those still in
+line and says when one was not saved; an undo with nothing to undo lost nothing. The
 rest (a track's switches, a group, a gap closed, a parameter set, the camera) is sent at once. `transform_elements`,
 and `split_element` and `delete_elements` in a layer composition, take the window's earlier ones of that line as `own`:
 they compare only the stretches of history between those commits (`othersSince` in `ops/history.ts`), so what another
@@ -276,7 +278,9 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   changed elsewhere leave it. A drag begun since is cleared only by its own end; put back or given up with Escape, it
   leaves the first move as it was let go. The keyframes of a moved clip go with it in the same batch, by as far as its
   row went, and their values are read after, so its rows do not wait for them (those of keyframes themselves let go
-  do). The window knows which clips it moved, and what they hold: one with no duration written ends at the film's end
+  do). A trimmed edge ends the same way, in the batch whose rows have the trim (with ripple, together with the values),
+  not when the stage has loaded it: drawn over rows that have it, a head's ripple trim showed cut at both ends for a
+  moment ([#2459](https://github.com/HumanHarness/MOGA/issues/2459)). The window knows which clips it moved, and what they hold: one with no duration written ends at the film's end
   wherever it starts, so its row alone looks trimmed. A move on tracks that inserts, overwrites or ripples also moves,
   trims or cuts other clips, which their rows do not tell apart: from its letting go until it landed, rows are shown
   together with the values, the clip staying where it was let go, for two seconds at most. After that, or

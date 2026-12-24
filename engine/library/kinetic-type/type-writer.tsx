@@ -11,7 +11,7 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":4.2}};
 export const params = {
-  text: { type: 'string', default: 'trymoga.app', group: 'Text' },
+  text: { type: 'string', default: 'trymoga.app', group: 'Text', translate: true },
   keys: { type: 'list', default: [], group: 'Timing' },
   look: { type: 'string', default: 'plain', group: 'Look' },
   cps: { type: 'number', default: 14, min: 4, max: 40, group: 'Timing' },
