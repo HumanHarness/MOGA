@@ -8,6 +8,7 @@ import { PreviewHistory } from './preview-history';
 import { composition, lint, reference, shownComposition } from '../store';
 import { ReadOnlyChip } from './read-only';
 import { SourceButton } from './source-button';
+import { aloneId } from './alone';
 import { layerFocus } from './layer-focus';
 import { PanelHeader } from '../ui/panel';
 import { PREVIEW } from '../panels';
@@ -38,7 +39,7 @@ export function Toolbar(props: { still: () => boolean }) {
   const frame = () => !!(composition() || tsxShown()) && !still();
   const picking = () => frame() && !comparing();
   const source = () => !!(composition() || tsxShown() || layerFocus()) && !comparing();
-  const canExport = () => !!shownComposition() && !reference() && !still() && !layerFocus();
+  const canExport = () => !!shownComposition() && !reference() && !still() && !layerFocus() && !aloneId();
   return (
     <PanelHeader
       icon="video"

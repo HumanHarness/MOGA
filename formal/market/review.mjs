@@ -14,7 +14,7 @@ import { drawerScript } from '../../test/page-drawer.ts';
 function fragment(file, start, end, prefix = '', suffix = '') {
   const text = readFileSync(new URL('../../' + file, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const a = text.indexOf(start);
-  const b = text.indexOf(end, a);
+  const b = end ? text.indexOf(end, a) : text.length;
   assert.ok(a >= 0 && b > a, file);
   return stripTypeScriptTypes(prefix + text.slice(a, b) + suffix);
 }
@@ -469,6 +469,7 @@ test('desktop and phone documents keep untagged frames', async () => {
 });
 
 const stage = 'runtime/engine-stage.ts';
+const faces = 'runtime/stage-faces.ts';
 test('source files follow a relative icon import inside a package', () => {
   const files = new Map([
     ['moga.json', '{}'],
@@ -493,7 +494,7 @@ test('Saira bytes reach the engine, absent package fonts never fetch from a proj
     sourceDir: () => root,
   });
   assert.deepEqual(Object.keys(fonts.files), ['saira.woff2']);
-  const add = runInNewContext(fragment(stage, 'const sheetsAdded', "/** The stage's faces") + 'addSheet', { atob });
+  const add = runInNewContext(fragment(faces, 'const sheetsAdded', "/** The stage's faces").replace('export async', 'async') + 'addSheet', { atob });
   const calls = [];
   await add(
     {
@@ -534,16 +535,19 @@ test('Home and an open project forward the same package query under their own ba
 test('built stage registers Latin once, then only the additional subset for a second source', async () => {
   const helpers = await import('../../runtime/stage-fonts.ts');
   const requests = [];
-  const add = runInNewContext(fragment(stage, 'const sheetsAdded', '/** What is loaded:').replaceAll('import.meta.url', 'document.baseURI') + 'addFonts', {
-    ...helpers,
-    URL,
-    document: { baseURI: 'https://example.test/runtime/engine-stage.html' },
-    served: () => false,
-    fetch: async (url) => {
-      requests.push(new URL(url).pathname);
-      return new Response(String(url).endsWith('/stage.html') ? '<link rel="stylesheet" crossorigin href="/assets/stage.css">' : 'bytes');
+  const add = runInNewContext(
+    fragment(faces, 'const sheetsAdded').replaceAll('export async', 'async').replaceAll('import.meta.url', 'document.baseURI') + 'addFonts',
+    {
+      ...helpers,
+      URL,
+      document: { baseURI: 'https://example.test/runtime/engine-stage.html' },
+      served: () => false,
+      fetch: async (url) => {
+        requests.push(new URL(url).pathname);
+        return new Response(String(url).endsWith('/stage.html') ? '<link rel="stylesheet" crossorigin href="/assets/stage.css">' : 'bytes');
+      },
     },
-  });
+  );
   const added = [];
   const engine = {
     ask: async (m) => {
@@ -661,7 +665,7 @@ test('the package load brackets its first engine draw so Back can release withou
   const painting = Promise.withResolvers();
   const done = Promise.withResolvers();
   const load = runInNewContext(
-    fragment(stage, 'async function stop(', 'const comparison =') + fragment(stage, 'async function load(', 'async function handle(') + 'load',
+    fragment(stage, 'async function stop(', 'const comparison =') + fragment(stage, 'const soundTrack', 'async function handle(') + 'load',
     {
       ...transportState(),
       comparison: { load() {} },

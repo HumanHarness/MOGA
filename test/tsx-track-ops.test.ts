@@ -78,7 +78,7 @@ function project() {
     await assert.rejects(run(name, i), why);
     assert.equal(read(), before, `${name} was refused, yet the file changed`);
   };
-  return { run, where, order, el, kept, refused, read, ctx };
+  return { run, where, order, el, kept, refused, read, ctx, file };
 }
 
 test('a ripple delete closes the gap on the tracks that sync, and leaves titles alone', async () => {
@@ -605,6 +605,44 @@ test('no operation changes what is on a locked track (I7)', async () => {
   await p.run('set_track', { tracks: ['music'], muted: true });
   await p.run('set_track', { tracks: ['music'], locked: false });
   await p.run('set_param', { element: 'm', name: 'volume', value: 0.5 });
+});
+
+test('a value shared with a clip on a locked track is not changed through a clip on another (I7)', async () => {
+  const p = project();
+  const fade = 'const fade = [{ at: 0, value: 0 }, { at: 2, value: 1 }];\n';
+  fs.writeFileSync(
+    p.file,
+    fade +
+      SOURCE.replace('<Video id="a" src="media/a.mp4"', '<Video id="a" opacity={fade} src="media/a.mp4"').replace(
+        '<Audio id="m"',
+        '<Audio id="m" volume={fade}',
+      ),
+  );
+  const before = p.read();
+  await p.refused('set_param', { element: 'a', name: 'opacity', value: 0.5, t: 1 }, /track 3 \(`music`\) is locked/);
+  assert.equal(p.read(), before);
+  await p.run('set_track', { tracks: ['music'], locked: false });
+  await p.run('set_param', { element: 'a', name: 'opacity', value: 0.5, t: 1 });
+});
+
+test('a locked clip is not moved, trimmed, slipped, split, deleted, nested, overwritten or rippled, on a track that is not (#1844)', async () => {
+  const p = project();
+  fs.writeFileSync(p.file, SOURCE.replace('<Video id="b"', '<Video id="b" locked={true}'));
+  const before = p.read();
+  const locked = { code: 'element/locked', args: { id: 'b' } };
+  await assert.rejects(p.run('move_elements', { elements: ['main/b'], by: 15 }), locked);
+  await assert.rejects(p.run('trim_elements', { elements: ['main/b'], edge: 'tail', by: '-5f' }), locked);
+  await assert.rejects(p.run('slip_elements', { elements: ['main/b'], by: 5 }), locked);
+  await assert.rejects(p.run('split_element', { element: 'main/b', at: 6 }), locked);
+  await assert.rejects(p.run('delete_elements', { elements: ['main/b'] }), locked);
+  await assert.rejects(p.run('nest_elements', { elements: ['main/b'], name: 'inner' }), locked);
+  // another clip's edit that would change it
+  await assert.rejects(p.run('move_elements', { elements: ['t1'], by: 0, track: 'main', overwrite: true }), locked);
+  await assert.rejects(p.run('trim_elements', { elements: ['main/a'], edge: 'tail', by: '-15f', ripple: true }), locked);
+  await assert.rejects(p.run('delete_track', { track: 'main' }), locked);
+  assert.equal(p.read(), before);
+  // what does not touch it goes on
+  await p.run('trim_elements', { elements: ['main/c'], edge: 'tail', by: '-15f' });
 });
 
 test("the timeline's rows are the tracks, top first, each with its clips by the path the operations take", async () => {

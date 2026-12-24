@@ -53,7 +53,7 @@ test('comparing branches and versions and opening searched layers, at random', {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-parity-'));
   t.after(() => fs.rmSync(project, { recursive: true, force: true }));
   fs.mkdirSync(path.join(project, 'compositions'));
-  fs.writeFileSync(path.join(project, 'moga.json'), JSON.stringify({ name: 'Parity', lang: 'en', format: '2.0', compositionFiles: true }));
+  fs.writeFileSync(path.join(project, 'moga.json'), JSON.stringify({ name: 'Parity', lang: 'en', format: '3.0', compositionFiles: true }));
   fs.writeFileSync(path.join(project, 'compositions/main.tsx'), film('main', FILL.main, 'Salmon words'));
   fs.writeFileSync(path.join(project, 'compositions/other.tsx'), film('other', FILL.other, 'Meadow words'));
   fs.writeFileSync(path.join(project, 'compositions/old.json'), JSON.stringify(inJson));

@@ -30,6 +30,9 @@
       "migrations_dir": "migrations",
     },
   ],
+  // MOGA's own email to its staff (billing-amount.ts), sent free to an address verified in Cloudflare Email Routing: STAFF_EMAIL,
+  // a Worker secret
+  "send_email": [{ "name": "MAIL", "allowed_sender_addresses": ["billing@trymoga.app"] }],
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "moga-hub-uat" }],
   // Per-Worker Durable Objects, completely isolated from production moga-hub
   "durable_objects": {

@@ -43,6 +43,18 @@ export const contracts = {
     model: 'formal/cache-strip/CacheStrip',
     monkey: 'timeline-cache',
   },
+  'disk caches': {
+    keep: 'Media, compositions, history and exports, and any cached file used in the last five minutes.',
+    overwrite: 'One process sweeps or empties at a time. A file is looked at again just before it goes.',
+    retry: 'Empty again: what already went is not there, and nothing else is touched.',
+    offline: "The caches are this computer's. Nothing waits for the room or the Hub.",
+    permission: 'The person asks in Settings and confirms. Agents are not offered it.',
+    undo: 'No history entry. What went is made again when it is needed.',
+    recovery: 'Open the project again. A preview or an export draws what is missing.',
+    journey: 'disk-caches',
+    model: 'formal/frame-supply/DiskTotal',
+    monkey: 'cache-sweep',
+  },
   document: {
     ...room,
     keep: 'Independent files, keys and distinct item ids.',
@@ -242,6 +254,7 @@ export const contracts = {
 type Access = Partial<Record<Surface, string>>;
 export const reviewed = {
   cache: { person: 'cached_frames' },
+  'disk caches': { person: 'caches empty_caches' },
   document: {
     person: [
       'link_codebase put_token import_tokens put_tool_panel remove_tool_panel accept_rule rename mark_example',

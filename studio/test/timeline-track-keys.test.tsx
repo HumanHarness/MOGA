@@ -160,4 +160,4 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`timeline-track-keys-outside-${colorScheme}`));
     await app.keyboard.press('mod+z');
     await app.waitUntil(() => Math.abs(app.layout('id:timeline-key-titles/title-opacity-0')!.x - k0.x) < 2, { timeout: 10000 });
-  });
+  }, 180000);

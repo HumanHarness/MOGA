@@ -5,7 +5,7 @@
 - `duck_music <composition> --voice <ids>`: where the voice speaks (its transcript's segments, or its level with `source: "level"` or no transcript), the music's volume gets a dip: `by` dB (−12), `attack` 0.15 s before speech, `hold` 0.3 s after, `release` 0.4 s back up; short pauses stay down.
 - `music`: the sounds to duck (default every other `<Audio>`). The dip multiplies the volume the music had (keys or a still level).
 - Again with other values starts from `duckedFrom` (the volume before), so the result is the same each time; `off` puts it back.
-- Keys land on the music's own clock (inside a `<Group start>`, shifted by it). Music at another speed is refused.
+- Keys land on the music's own clock (second 0 is its `start`). Music at another speed is refused.
 
 ## How to get to it (user POV)
 

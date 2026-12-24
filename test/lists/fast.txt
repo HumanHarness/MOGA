@@ -10,6 +10,7 @@ test/agent-tools.test.ts
 test/analytics.test.ts
 test/app-net.test.ts
 test/apply-look.test.ts
+test/attached-picture.test.ts
 test/ax-issue.test.ts
 test/axis-handles.test.ts
 test/backgrounds.test.ts
@@ -17,6 +18,7 @@ test/bake-compression.test.ts
 test/bake-expression.test.ts
 test/bake-key.test.ts
 test/baked-http.test.ts
+test/bench-devices.test.ts
 test/bench-gpu.test.ts
 test/bench-playback.test.ts
 test/bench-tobs.test.ts
@@ -326,6 +328,7 @@ test/memo.test.ts
 test/memory-borrow.test.ts
 test/memory-lease.test.ts
 test/memory-ledger.test.ts
+test/memory-queue-monkey.test.ts
 test/memory.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts
@@ -418,6 +421,7 @@ test/proxy-variants.test.ts
 test/publish-pick.test.ts
 test/publish-rpc.test.ts
 test/quiet-menu.test.ts
+test/quote-parts.test.ts
 test/rate.test.ts
 test/recent-groups.test.ts
 test/reconnect-give-up.test.ts
@@ -444,6 +448,7 @@ test/sampler.test.ts
 test/scale-lock.test.ts
 test/scene-ci.test.ts
 test/sched-lint.test.ts
+test/search-index-monkey.test.ts
 test/search-said.test.ts
 test/search-words.test.ts
 test/secrets.test.ts
@@ -481,6 +486,7 @@ test/studio-log.test.ts
 test/switch-sweep.test.ts
 test/sync-collections.test.ts
 test/sync-coverage.test.ts
+test/sync-formats.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
 test/tab-behind.test.ts
@@ -521,6 +527,7 @@ test/track-clip-keys.test.ts
 test/trail.test.ts
 test/transcribe-ops.test.ts
 test/transitions.test.ts
+test/tree-share.test.ts
 test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
@@ -537,6 +544,7 @@ test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
+test/tsx-folders.test.ts
 test/tsx-freeze.test.ts
 test/tsx-history.test.ts
 test/tsx-inputs-choices.test.ts
@@ -580,6 +588,7 @@ test/tune-values.test.ts
 test/turn-lock.test.ts
 test/turn-stretches.test.ts
 test/uat-deploy.test.ts
+test/ui-hands-model.test.ts
 test/ui-nodes-model.test.ts
 test/ui-perf-machine.test.ts
 test/ui-perf-opened.test.ts

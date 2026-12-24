@@ -1,9 +1,8 @@
 // Model-checks formal/provider-setup/Setup.tla with TLC, once per config, and compares each result with what the config
 // is expected to give (EXPECT below); formal/tlc.mjs runs it. studio/features/provider-setup.ts is the code it models.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the design: the form says what the service named as missing, only for the last ask of the service picked now, and

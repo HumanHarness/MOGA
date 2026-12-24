@@ -110,7 +110,9 @@ Track compositions:
 - `I7` No operation changes an element on a `locked` track.
 
 Layer compositions: `I8` no element has `track`, and the composition has no `tracks`. `I9` the members of a layer group
-are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element.
+are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element; a track
+composition's clip locked itself keeps it too, written in TSX as in JSON ([#1844](https://github.com/HumanHarness/MOGA/issues/1844);
+`test/tsx-tracks-monkey.test.ts` and `test/tsx-ops-monkey.test.ts` check it after every step).
 
 ## 4. Actions
 
@@ -295,7 +297,9 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   when a read fails, the rows show without them: the moved clip's keyframes go with it, and those of every other clip
   not read are taken away, with their picks, until they are. What is read is what the panel shows: the open rows' values
   and those with a curve under the lanes, whatever is picked. A value set on one meanwhile is written only once the move
-  landed and its keyframes' times have been read, never at a time worked out from where they were. Modelled in
+  landed and its keyframes' times have been read, never at a time worked out from where they were, though they still
+  show until rows that have it are shown with their values: in a keyframe row and in the values panel alike, and a
+  value set again meanwhile is written after it, so the file keeps the later one ([#2434](https://github.com/HumanHarness/MOGA/issues/2434)). Modelled in
   `formal/timeline-held/MoveHandover.tla`.
 - **Conflict.** The server compares the operation's `Reads` ([§5](#operations)) at `base` with now. If another device or
   an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.
@@ -1104,7 +1108,7 @@ as [§6](#held) and written once.
   solo, lock and mute. Each switch shows mixed values and acts on the applicable members when pressed.
 - **TSX contract.** A `<Group>` can hold layers and other layer groups. Its own fields are `id`, `label` and the
   switches `off`, `solo`, `locked` and `muted`. It contributes no time, transform, effect or place in the stack.
-  See [layers and nodes](tsx-expressions.md#layers-and-nodes) for the pending migration of visual uses.
+  See [layers and nodes](tsx-expressions.md#layers-and-nodes) for what older visual uses became.
 - **JSON documents.** A composition records `layer_groups: [{ id, name, label? }]` and each member records
   `layer_group: <id>`. Membership is flat in this representation. I9 requires adjacent members.
 - **Operations.** `group_elements { elements, name? }` makes the selected layers adjacent above the topmost

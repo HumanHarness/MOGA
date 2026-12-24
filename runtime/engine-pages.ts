@@ -34,7 +34,8 @@ export type PageWanted = {
 export type PagesDrawn = {
   /** `folder`: the hash of the page's folder when the page was read, where the drawer can ask for it */
   /** `missing`: files the page names that the project does not have, which it was drawn without */
-  drawn: { key: string; frame: number; bitmap: ImageBitmap; folder?: string | null; missing?: string[] }[];
+  /** `live`: what the page does that its clock does not reach: it may draw this frame otherwise the next time */
+  drawn: { key: string; frame: number; bitmap: ImageBitmap; folder?: string | null; missing?: string[]; live?: string }[];
   errors: { key: string; error: string }[];
 };
 
@@ -174,7 +175,7 @@ function captureDocument(html: string, shim: string, nonce: string) {
           g.globalAlpha = Number(getComputedStyle(surface).opacity);
           g.drawImage(surface,0,0,surface.width,surface.height*(innerHeight-${MARKER})/innerHeight,0,0,width,height);
           const bitmap = target.transferToImageBitmap();
-          try { port.postMessage({generation,frame,width,height,bitmap},[bitmap]); }
+          try { port.postMessage({generation,frame,width,height,bitmap,live:clock.live()},[bitmap]); }
           catch (error) { bitmap.close(); throw error; }
         } catch { fail('page capture failed'); }
       };
@@ -280,7 +281,9 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     shown: boolean;
     failed?: string;
     folder?: string | null;
+    files?: ReturnType<typeof pageFiles>;
     missing: Set<string>;
+    live?: string;
     release: () => void;
   };
   const pages = new Map<string, Page>();
@@ -363,6 +366,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       const [, , width, height, frame] = JSON.parse(job.key) as [number, unknown, number, number, number];
       const b: unknown = data?.bitmap;
       const said = typeof device === 'string' || (data?.width === width && data?.height === height);
+      if (typeof data?.live === 'string') p.live ??= data.live.slice(0, 200);
       if (b instanceof ImageBitmap && said && data.frame === frame && b.width === width && b.height === height) return job.end(b);
       if (b instanceof ImageBitmap) b.close();
       job.end(
@@ -384,7 +388,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       // hash asked after could name the page read before them
       const folder = await o.folder?.(w.src).catch(() => undefined);
       if (signal.aborted) throw new Error(letGo);
-      const files = pageFiles({ read: local, three: o.three ?? '', sheets: o.sheets, own: own(), signal, web: o.web });
+      const files = pageFiles({ page: at, read: local, three: o.three ?? '', sheets: o.sheets, own: own(), signal, web: o.web });
       const page = await files.file(at);
       if (!page) throw new Error(`${w.src}: 404`);
       return { html: await page.blob.text(), from: page.url, files, folder };
@@ -397,7 +401,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       }
       const r = await reading;
       p.folder = r.folder;
-      files = r.files;
+      files = p.files = r.files;
       if (controller.signal.aborted) throw new Error(letGo);
       if (r.html.startsWith(captureHeader)) {
         if (!transfersPages()) throw new Error(unsupported);
@@ -545,8 +549,9 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
 
   /** The files the page was drawn without. */
   const without = (key: string) => {
-    const missing = pages.get(key)?.missing;
-    return missing?.size ? { missing: [...missing] } : {};
+    const p = pages.get(key);
+    const live = p?.live ?? p?.files?.live();
+    return { ...(p?.missing.size ? { missing: [...p.missing] } : {}), ...(live ? { live } : {}) };
   };
 
   /** Draws each page whose frame is owed, within `budget` ms each; pages no longer wanted are let go. */

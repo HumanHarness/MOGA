@@ -172,6 +172,20 @@
       "keywords": ["对比", "diff", "撤回"]
     },
     {
+      "id": "chat-parts",
+      "panel": "chat",
+      "en": {
+        "title": "What goes with a message",
+        "what": "See what the agent reads for each part of a quoted moment, and take out an element, the circled region or keyframes before sending."
+      },
+      "zh": {
+        "title": "看清并删减引用",
+        "what": "引用一刻后，看 Agent 会读到的每一部分原文；发出前可以去掉某个元素、框选区域或关键帧。"
+      },
+      "controls": ["quote-also", "quote-keys-*"],
+      "keywords": ["引用", "chip", "原文"]
+    },
+    {
       "id": "chat-external-agent",
       "panel": "chat",
       "en": {
@@ -822,7 +836,7 @@
         "title": "设置",
         "what": "语言、默认 Agent、系统通知、界面缩放，重新看新手引导。"
       },
-      "controls": ["settings-lang", "settings-engine", "settings-notify", "settings-zoom", "settings-guide"]
+      "controls": ["settings-lang", "settings-engine", "settings-notify", "settings-zoom", "settings-guide", "settings-caches-all", "settings-caches-project"]
     },
     {
       "id": "shortcuts",
@@ -10439,6 +10453,37 @@
       "file": "studio/features/orchestration.tsx"
     },
     {
+      "id": "settings-caches-all",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Empty all",
+        "zh": "清空全部"
+      },
+      "file": "studio/features/settings-caches.tsx",
+      "features": ["settings"]
+    },
+    {
+      "id": "settings-caches-held",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/settings-caches.tsx"
+    },
+    {
+      "id": "settings-caches-project",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Empty this project (%{bytes})",
+        "zh": "清空这个工程（%{bytes}）"
+      },
+      "file": "studio/features/settings-caches.tsx",
+      "features": ["settings"]
+    },
+    {
       "id": "settings-camera",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -10606,6 +10651,13 @@
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
+      "file": "studio/features/settings.tsx"
+    },
+    {
+      "id": "settings-memory-use",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Text",
       "file": "studio/features/settings.tsx"
     },
     {
@@ -11150,6 +11202,13 @@
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
       "kind": "Text",
+      "file": "studio/features/splash.tsx"
+    },
+    {
+      "id": "splash-zoom",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
+      "kind": "Canvas",
       "file": "studio/features/splash.tsx"
     },
     {
@@ -12771,6 +12830,12 @@
       "file": "studio/features/preview-zoom.tsx"
     },
     {
+      "id": "*-cover",
+      "panel": "chat",
+      "kind": "View",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
       "id": "chat-drop-cover",
       "panel": "chat",
       "kind": "View",
@@ -13200,6 +13265,82 @@
       "panel": "chat",
       "kind": "Press",
       "file": "studio/features/chat.tsx"
+    },
+    {
+      "id": "part-all",
+      "panel": "chat",
+      "kind": "Press",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "part-say",
+      "panel": "chat",
+      "kind": "Text",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "part-words",
+      "panel": "chat",
+      "kind": "Scroll",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "pick-parts",
+      "panel": "chat",
+      "kind": "View",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "quote-also",
+      "panel": "chat",
+      "kind": "PartChip",
+      "label": {
+        "en": "Also read by the agent",
+        "zh": "Agent 还会看到"
+      },
+      "file": "studio/features/quote-group.tsx",
+      "features": ["chat-parts"]
+    },
+    {
+      "id": "quote-element-*",
+      "panel": "chat",
+      "kind": "PartChip",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "quote-group",
+      "panel": "chat",
+      "kind": "View",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "quote-keys-*",
+      "panel": "chat",
+      "kind": "PartChip",
+      "label": {
+        "en": "%{value} · %{count} keyframes",
+        "zh": "%{value} · %{count} 个关键帧"
+      },
+      "file": "studio/features/quote-group.tsx",
+      "features": ["chat-parts"]
+    },
+    {
+      "id": "quote-more",
+      "panel": "chat",
+      "kind": "PartChip",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "quote-region",
+      "panel": "chat",
+      "kind": "PartChip",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "quote-time",
+      "panel": "chat",
+      "kind": "PartChip",
+      "file": "studio/features/quote-group.tsx"
     },
     {
       "id": "starter-market-list",

@@ -38,9 +38,9 @@ fn draw(gpu: &mut Renderer, view: Option<&str>, items: Value) -> Vec<u8> {
             .unwrap()
             .program()
     });
-    gpu.set_view(program.as_ref());
     let mut painter = Painter::new(false);
     painter.working = Working::from_bt709(inverse(AP1_TO_BT709)).unwrap();
+    painter.view = program.map(std::sync::Arc::new);
     let frame: Frame =
         serde_json::from_value(json!({"width":W,"height":16,"ground":"#203040","items":items}))
             .unwrap();
@@ -115,15 +115,15 @@ fn the_video_path_hands_the_encoder_the_views_codes_and_it_writes_them_as_they_a
         .view_processor("ACEScg", "sRGB", "Film")
         .unwrap()
         .program();
-    gpu.set_view(Some(&program));
-    assert!(gpu.delivers_codes());
     let mut painter = Painter::new(false);
     painter.working = Working::from_bt709(inverse(AP1_TO_BT709)).unwrap();
+    painter.view = Some(std::sync::Arc::new(program));
     let frame: Frame =
         serde_json::from_value(json!({"width":W,"height":16,"ground":"#808080","items":[]}))
             .unwrap();
     let (prims, _) = painter.paint(&frame);
     let codes = gpu.draw_working(&prims);
+    assert!(gpu.delivers_codes());
     assert_eq!(codes.format(), wgpu::TextureFormat::Rgba16Float);
     let encoded = Convert::new(&gpu.device, Output::Srgb, &gpu.working, Layout::Nv12, true);
     let plain = Convert::new(&gpu.device, Output::Srgb, &gpu.working, Layout::Nv12, false);
@@ -139,8 +139,82 @@ fn the_video_path_hands_the_encoder_the_views_codes_and_it_writes_them_as_they_a
     );
     // without the flag the encoder would put the codes through the output transform a second time
     assert!(y(&plain).iter().all(|&v| (f64::from(v) - code).abs() > 3.0));
-    gpu.set_view(None);
+    // the next frame painted without one leaves through the output transform again
+    painter.view = None;
+    gpu.draw_working(&painter.paint(&frame).0);
     assert!(!gpu.delivers_codes());
+}
+
+/// The protocol's `view` op on the config `colourConfig` handed in: frames leave through it, an unknown view is
+/// refused, and a config without the view lets it go.
+#[test]
+fn the_protocol_finds_the_view_in_the_config_it_was_handed() {
+    use protocol::{Request, Session, Step};
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixture/ocio/mini-v1");
+    let bundle = Bundle::read(&dir.join("config.ocio")).unwrap();
+    let (paths, mut lengths, mut bytes) = (Vec::<String>::new(), vec![], vec![]);
+    let paths: Vec<String> = bundle
+        .files
+        .iter()
+        .map(|(p, b)| {
+            lengths.push(b.len() as u32);
+            bytes.extend_from_slice(b);
+            p.clone()
+        })
+        .chain(paths)
+        .collect();
+    let mut s = Session::new(false);
+    let ask = |s: &mut Session, req: Value, bytes: Option<&[u8]>| {
+        let req: Request = serde_json::from_value(req).unwrap();
+        match s.answer(req, bytes) {
+            Ok(Step::Done(v)) => Ok(v),
+            Ok(_) => panic!("not answered"),
+            Err(e) => Err(e),
+        }
+    };
+    assert!(
+        ask(
+            &mut s,
+            json!({"op":"view","display":"sRGB","view":"Film"}),
+            None
+        )
+        .is_err(),
+        "no config yet"
+    );
+    assert!(s.painter.view.is_none());
+    ask(
+        &mut s,
+        json!({"op":"colourConfig","config":bundle.config,"working":"ACEScg","paths":paths,"lengths":lengths}),
+        Some(&bytes),
+    )
+    .unwrap();
+    ask(
+        &mut s,
+        json!({"op":"view","display":"sRGB","view":"Film"}),
+        None,
+    )
+    .unwrap();
+    let want = config()
+        .view_processor("ACEScg", "sRGB", "Film")
+        .unwrap()
+        .program();
+    assert_eq!(s.painter.view.as_deref().map(|p| p.key()), Some(want.key()));
+    assert!(
+        ask(
+            &mut s,
+            json!({"op":"view","display":"sRGB","view":"Nope"}),
+            None
+        )
+        .is_err()
+    );
+    assert!(s.painter.view.is_none());
+    ask(
+        &mut s,
+        json!({"op":"view","display":null,"view":null}),
+        None,
+    )
+    .unwrap();
+    assert!(s.painter.view.is_none());
 }
 
 #[test]

@@ -30,6 +30,7 @@ import { checkBranchSnapshot, checkedPath, materializeBranches, publish } from '
 import { mogaAgent } from './user-agent.ts';
 import { Effect } from 'effect';
 import { hubTime, inParallel, openTuning, spaceFull, Transient, withRetry } from './cloud-parallel.ts';
+import { FORMAT } from '../core/format-version.ts';
 import { byBytes, sealable, written, type Cached, type ManifestFile } from './cloud-files.ts';
 import { coded } from '../core/error-code.ts';
 export { byBytes, inParallel, openTuning, sealable };
@@ -445,7 +446,7 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
   for (let again = 0; ; again++) {
     const r = await raw(`/v1/projects/${project}/snapshots`, {
       method: 'POST',
-      body: JSON.stringify({ manifest, projectFiles: true, projectSources: true, base: o.base ?? null, ...(o.force ? { force: true } : {}) }),
+      body: JSON.stringify({ manifest, projectFiles: true, projectSources: true, reads: FORMAT, base: o.base ?? null, ...(o.force ? { force: true } : {}) }),
       headers: { 'content-type': 'application/json' },
     });
     if (r.status === 201)

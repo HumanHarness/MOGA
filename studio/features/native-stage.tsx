@@ -33,6 +33,8 @@ type Loaded = {
   rate: Rate;
   duration: number;
   pickable: Record<string, string>;
+  /** What is locked: a click or a region on the frame passes it. */
+  locked: string[];
   tracks: boolean;
   /** The media files it names, as compiled; null when they cannot all be told. */
   media: string[] | null;
@@ -146,6 +148,8 @@ type Msg = {
   picked?: string[];
   layer?: string;
   hidden?: string[];
+  /** a "solo" message's elements heard alone (none: the whole film's sound) */
+  heard?: string[];
   max?: number;
   wants?: { id: string; attr: string }[];
   /** a load's or a `tune` message's values tuned and not yet written */
@@ -317,7 +321,7 @@ export function EngineView(props: {
       solo = Array.isArray(m.layers) ? m.layers : m.layer ? [m.layer] : [];
       hidden = Array.isArray(m.hidden) ? m.hidden : [];
       // the renderer draws the frame again once it has answered
-      await ask({ op: 'shown', solo, hidden });
+      await ask({ op: 'shown', solo, hidden, heard: Array.isArray(m.heard) ? m.heard : [] });
       return;
     }
     if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
@@ -329,6 +333,7 @@ export function EngineView(props: {
         (ids) => boxesAt(now, ids),
         owners(),
         m.picked ?? [],
+        meta.locked,
       );
       return say({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
     }
@@ -341,7 +346,7 @@ export function EngineView(props: {
       const r = m.region;
       const path = Array.isArray(m.path) ? m.path : null;
       // the whole box, outside the frame too: a region drawn on the canvas around it picks what lies there
-      const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ box }) => picks(box, r, path));
+      const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ element, box }) => !meta?.locked.includes(element) && picks(box, r, path));
       if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
         // a stretch: every frame of it
         const seen = new Set<string>();

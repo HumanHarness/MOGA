@@ -20,14 +20,14 @@ uses and `ops/references.ts` (framesOf) gives the stage, so every backend shows 
 `moga-media` (and `engine/media-check.ts` for the fixtures) holds a backend to ffmpeg's stills frame by frame, forward
 and shuffled.
 
-| platform   | decoder                                    | state                                                                                                                                   |
-| ---------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                                        |
-| Windows    | Media Foundation (`windows.rs`)            | exact; ProRes and DNx in process (`craft.rs`), HEVC to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF) |
-| Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); built with the `libav` feature, else the ffmpeg process                    |
-| others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact; ProRes and DNx in process (`craft.rs`)                                                                                           |
-| Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                  |
-| the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                              |
+| platform   | decoder                                    | state                                                                                                                                    |
+| ---------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                                         |
+| Windows    | Media Foundation (`windows.rs`)            | exact; ProRes and DNx in process (`craft.rs`), HEVC to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF)  |
+| Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); the app carries its own (`libav-static`); a source build links the system's |
+| others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact; ProRes and DNx in process (`craft.rs`)                                                                                            |
+| Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                   |
+| the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                               |
 
 <a id="ffmpeg-fallback"></a>
 On a desktop Mac ffmpeg takes over a clip AVFoundation cannot read, and one it fails on after `isDecodable` said yes, as
@@ -586,6 +586,40 @@ could not be read to say. Enter opens a caption in its composition at that momen
 that second. A subtitle file's line has no tab of its own: placed on a timeline (`add_captions`) its lines are found
 again as that composition's captions.
 
+**The index is kept in the web version too (#2437).** Search's inverted index (`ops/search-index.ts`, SQLite FTS5 with
+trigram tokens) runs the same queries everywhere: node:sqlite in memory on the desktop, SQLite's WebAssembly build
+(`@sqlite.org/sqlite-wasm`, 909 KB, loaded on the first search) in the web version, its databases in browser storage
+through the opfs-sahpool VFS (no cross-origin isolation needed). The tab no longer goes through every line on each
+search, and after a reload the index is there: what each key was indexed with is kept beside it, so only lines whose
+words changed are worked out again. That VFS holds its files open, so the tabs of one browser take turns: a tab that
+wants the index says so and takes a lock, and the tab that has it lets it go after its own search
+(`web/src/search-db.ts`; `formal/search-index` checks that no two tabs have the files at once, that no tab writes from an index another has changed since, and that a search ends unless its own tab is frozen). With the engine in the page, where that VFS cannot run, the index is in memory for the visit. The index is only a cache: a file that fails (storage full, damaged) is removed and that project's searches read an index in memory until the next visit builds it again, and the pool keeps the indexes of the 16 scopes (8 projects) used last, so a deleted or long-unopened project's index does not stay.
+In Chromium on 4 cores, 120,000 lines: building the index 9.9 s (pinyin forms most of it, as on the desktop), loading
+SQLite 0.1 to 0.3 s, the first search after a reload 0.3 to 0.45 s (12,000 lines: 0.07 s) where it was a whole build before.
+
+**A search costs what it finds, not what the project holds (#2588).** At 120,000 lines a search after the first one
+still went through every line three times: telling which had changed, reading back each line the words found a row at
+a time, and scoring and writing out every hit before keeping a page of them. Each of the three is gone:
+
+- What is said comes as one source a file (a transcript, a subtitle file, a composition's captions track), stamped by a
+  hash of its lines (`ops/search-said.ts`). The index keeps each source's stamp and rows (`ops/search-index.ts` `Source`)
+  and passes over a source whose stamp it has, unread; one whose stamp changed is taken again whole, and one gone has its
+  rows removed. The stamp is of the lines and not of the file's time, because the web version writes its files into
+  memory again on every visit: stamped by time, each reload took the whole index again (42 s at 120,000 lines).
+- A match is read back as one text of row numbers, and each row's key is known to the tab already.
+- A word of one or two letters or digits is found by a second FTS5 table of the pairs side by side (`pair`, contentless,
+  no positions), where it read every body by LIKE before. Pinyin initials (jt) are often that short.
+- Only the page shown is written out, and each line's fields as scored (normalized, their pinyin) stay with the line:
+  with 120,000 lines the pinyin cache was too small to hold them, so a word with a Latin alternative (镜头, shot) worked
+  out the pinyin of every line it found again on each search.
+
+Measured in Chromium on 4 cores through the whole `search` operation in the web build, with 30 subtitle files of 4,000
+lines (before, then after): a word in one line 150 to 225 ms, then 15 to 35 ms; a word in none 160 to 185 ms, then 19 to
+34 ms; a word in a third of the lines 230 to 730 ms, then 61 to 100 ms; the first search after a reload 2.4 s, then 1.8 s;
+the index alone for a word in a tenth of the lines 53 to 80 ms, then 9 to 15 ms; one file of 4,000 lines changed 5.7 s,
+then 2.4 s. Building the index whole takes as long as before (13 s). What a search for a very common word still costs
+is scoring each line it finds, to order them.
+
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
 cores in native sherpa-onnx, ahead of Whisper small on all three and of Whisper turbo on Chinese at a tenth of its cost (#1860). Nothing
@@ -998,7 +1032,7 @@ until the dip is laid along its time map.
    `libav` feature, linking the system's libavcodec): a demuxer and decoder kept open a clip, a seek a jump to the key
    frame before (open 134 → 17 ms, a shuffled seek's median 123 → 71 ms in the cloud container, software), and one
    hardware device for the process shared by every clip, CUDA where NVIDIA's driver is loaded and VA-API elsewhere
-   (`MOGA_HWDEC=cuda|vaapi|off`), six regular sessions and up to three for preview cuts. Frames are copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
+   (`MOGA_HWDEC=cuda|vaapi|off`), six regular sessions and up to three for preview cuts. Frames are copied back as NV12, or P010 for 10 bits (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
    into the GPU yet): VA-API on Intel and AMD, NVDEC on NVIDIA, for 8-bit H.264 and HEVC (Main 10 where the GPU has
    it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264 (`encode/ffmpeg.rs`, still one ffmpeg process an export, which costs
    nothing measurable): on the G15 a film of cuts exports at 129 fps with NVENC against 121 with libx264, on about one
@@ -1071,12 +1105,18 @@ until the dip is laid along its time map.
     and write 10-bit HDR (BT.2020 PQ or HLG, in HEVC or ProRes), with footage converted from its own tags. It changes
     how films look, so preview and export switch together on the wgpu line.
 11. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
-12. **Linux packages, once Linux is stable** (the owner's call, 2026-12-13): a person installs MOGA and configures
-    nothing. The app carries its own FFmpeg decode libraries, built in CI under the LGPL with VA-API and NVDEC (the
-    `libav` feature then links those, not the system's; the -dev packages and clang are for building only). NVIDIA
-    decodes through the driver's own libcuda and libnvcuvid, loaded at run time; Intel and AMD through VA-API, which
-    their Mesa drivers bring. With no device, an old driver or a failure, software. A driver updated but not yet
-    loaded (NVML "version mismatch") says to restart and decodes in software meanwhile. Channels, in order: an
-    AppImage on GitHub Releases behind the Studio's own updater (0008-studio-updates.md); then a signed apt
-    repository (.deb from CI, updates left to apt, the in-app updater off); then Flathub. Before any of them, export
-    must not ship GPL x264: NVENC or VA-API encode, or x264 kept out of the package.
+12. **Linux packages** (#1257; the owner's call, 2026-12-13): a person installs MOGA and configures nothing.
+    - **Done: the app carries its own FFmpeg.** `scripts/linux-ffmpeg.sh` builds FFmpeg and what it links from pinned
+      sources under the LGPL, with NVDEC, NVENC and VA-API and no x264 or x265 (CI job `linux-ffmpeg`). `moga-gpu` and
+      the Studio link its decoders (`libav-static`), and `bin/ffmpeg` is the same build. NVIDIA's libcuda and libnvcuvid
+      are opened at run time and need driver 470 or later; Intel and AMD go through the VA-API driver of the system's
+      Mesa or intel-media-driver, looked for where Debian, Fedora and Arch put it. With no device, an old driver or a
+      failure, software. A driver updated but not yet loaded (NVML "version mismatch") says to restart and decodes in
+      software meanwhile.
+    - **H.264 with no GPU encoder is OpenH264's**, chosen by asking the ffmpeg which encoders it has, so a system
+      ffmpeg with x264 still uses that. OpenH264 has no constant quality: its quantizer is held instead, at
+      `1.2 × CRF − 4.5`, fitted to x264's VMAF on four 1080p clips, for 1.1 to 1.6 times the bytes (0.3 to 0.7 on a
+      noisy one). It takes no picture over 4096×2304 (9,437,184 pixels in
+      whole 16×16 blocks, any shape), so such an export stops first and says to use a smaller size. H.265 needs a GPU encoder and says so.
+    - **Next**, in order: an AppImage on GitHub Releases behind the Studio's own updater (0008-studio-updates.md); then a
+      signed apt repository (.deb from CI, updates left to apt, the in-app updater off); then Flathub.

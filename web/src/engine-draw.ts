@@ -199,13 +199,14 @@ async function addFonts(e: EngineServer, project: string, chars: Set<number>) {
   }
 }
 
-/** What is drawn: the TSX file at `rel` of the project in `project`, or `files` converted from a target that is none
- * (`rel` then says what it is in an error); in `lang`, a language of the project, or as it is written. */
-export type Drawn = { project: string; rel: string; lang?: string; files?: ReturnType<typeof sourceFiles> };
+/** What is drawn: the TSX file at `rel` of `sources` (the folder of the project in `project`, or an earlier version's
+ * files) with the project's media, or `files` converted from a target that is none (`rel` then says what it is in an
+ * error); in `lang`, a language of the project, or as it is written. */
+export type Drawn = { project: string; rel: string; lang?: string; sources?: string; files?: ReturnType<typeof sourceFiles> };
 /** A target as the engine draws it: its TSX file, or its document converted (ops/json-as-tsx.ts). */
-export async function drawnOf(project: Project, tg: Target, theme?: Theme): Promise<Drawn> {
+export async function drawnOf(project: Project, tg: Target, theme?: Theme, sources?: string): Promise<Drawn> {
   const rel = tsxTarget(project.dir, tg);
-  if (rel) return { project: project.dir, rel, lang: drawnLang(project, tg.lang) };
+  if (rel) return { project: project.dir, rel, lang: drawnLang(project, tg.lang), sources };
   return { project: project.dir, rel: tg.asset ? `asset ${tg.asset}` : `compositions/${tg.composition}.json`, files: await targetAsTsx(project, tg, theme) };
 }
 
@@ -213,14 +214,14 @@ export async function drawnOf(project: Project, tg: Target, theme?: Theme): Prom
 type Leaves = { colour?: FilmColour; view?: DisplayView };
 
 /** The engine with a composition loaded, its frames leaving as `leaves` says; its meta. */
-async function loaded({ project, rel, lang, files: made }: Drawn, leaves: Leaves = {}): Promise<{ e: EngineServer; meta: Meta }> {
+async function loaded({ project, rel, lang, sources = project, files: made }: Drawn, leaves: Leaves = {}): Promise<{ e: EngineServer; meta: Meta }> {
   const e = await open();
   dir = project;
   unplayable = [];
   pageErrors = [];
   missing.clear();
   work = `${project}|${rel}|${Date.now()}`;
-  const src = made ?? sourceFiles(path.join(project, rel), undefined, lang);
+  const src = made ?? sourceFiles(path.join(sources, rel), undefined, lang);
   const chars = sourceChars(src.files);
   await addFonts(e, project, chars);
   // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
@@ -229,8 +230,8 @@ async function loaded({ project, rel, lang, files: made }: Drawn, leaves: Leaves
   for (const req of colourChanges(e, colourTable(project))) await e.ask(req);
   const working = workingChange(e, projectWorking(project));
   if (working) await e.ask(working);
-  const view = leaves.view && { display: leaves.view.display, view: leaves.view.view };
-  await e.ask({ op: 'deliver', colour: leaves.colour ?? 'sdr', ...(view && { view }) });
+  await e.ask({ op: 'deliver', colour: leaves.colour ?? 'sdr' });
+  await e.ask({ op: 'view', display: leaves.view?.display ?? null, view: leaves.view?.view ?? null });
   const checked = (await e.ask({ op: 'load', entry: src.entry, files: src.files, ...(lang ? { lang } : {}) })).answer as {
     diagnostics: { severity: string; line: number; column: number; message: string }[];
   };
@@ -424,9 +425,9 @@ export class EngineRenderer extends Renderer {
   override async stills(
     target: Target,
     frames: number[],
-    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: DisplayView },
+    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: DisplayView; sources?: string },
   ): Promise<Still[]> {
-    return engineStills(await drawnOf(this.project, target, o.theme), frames, o);
+    return engineStills(await drawnOf(this.project, target, o.theme, o.sources), frames, o);
   }
   override async film(it: VideoItem, signal?: AbortSignal, onFrame?: Progress): Promise<Film> {
     return engineVideo(await drawnOf(this.project, it.target, it.options.theme), it.options, signal, onFrame);

@@ -55,7 +55,8 @@ export async function openEngine(
     drawer = null;
     device = html;
   };
-  const folder = (src: string) => (/^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, document.baseURI, true));
+  const folder = (src: string) =>
+    /^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, engineOpts.root ?? new URL('/', document.baseURI).href, true);
   const sheets = mogaSheets(new URL('./stage.html', document.baseURI).href);
   const own = () => ({ folder, three: threeFiles(document.baseURI), sheets });
   const drawPages: DrawPages = async (pages, budget, shim, signal) => {

@@ -10,6 +10,7 @@ import { Chip } from '../ui/chip';
 import { scoped, scopedComputed, scopeEffect } from '../scope';
 import { activeTab, composition, tell, timeline, versions } from '../store';
 import { layerFocus } from './layer-focus';
+import { keyOf } from './tab-views';
 
 /** hidden and soloTracks are tracks (H and F act on a pick's tracks); solo is one element; unhidden and unsoloed are
  * elements shown again one by one from the element list though their track is still hidden or alone. */
@@ -19,7 +20,7 @@ const NONE: Look = { hidden: [], soloTracks: [], solo: null, unhidden: [], unsol
 const looks = scoped<Record<string, Look>>({});
 const tabKey = () => {
   const t = activeTab();
-  return t ? `${t.kind}:${t.name}` : '';
+  return t ? keyOf(t) : '';
 };
 const look = () => looks()[tabKey()] ?? NONE;
 /** The last step taken back from the tab column or the tool row (a tab's look before it, and what it was), until it is

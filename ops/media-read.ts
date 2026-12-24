@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { count, emptyCounts, SAMPLE_FRAMES, SAMPLE_WIDTH, type CodeCounts } from '../core/log-hint.ts';
 import { footageFps } from '../core/rate.ts';
-import { ffmpegSync, ffmpeg, runFfmpeg, runFfmpegBytes, streamFfmpeg } from './ffmpeg.ts';
+import { FfmpegError, FfmpegMemoryError, ffmpegSync, ffmpeg, runFfmpeg, runFfmpegBytes, streamFfmpeg } from './ffmpeg.ts';
 
 /** Whether files can be read here at all: false on a desktop without ffmpeg (a file that fails then is not known to be
  * unreadable, and is read again once ffmpeg is installed). */
@@ -88,30 +88,42 @@ export function probeMedia(file: string): MediaProbe {
   return facts;
 }
 
+/** What readAhead read of the file, for a caller with many: undefined when it could not be read, now or at all. It never
+ * holds up this thread, as probeMedia does for each file that is not read yet. */
+export function knownMedia(file: string): MediaProbe | undefined {
+  const facts = kept(file);
+  return facts instanceof Error ? undefined : facts;
+}
+
 /** Files being read, so two that ask for one share its run; and how many are read at once. */
-const reading = new Map<string, Promise<void>>();
+const reading = new Map<string, Promise<boolean>>();
 const AT_ONCE = 4;
 
-/** Reads what these files hold without holding up this thread, so probeMedia answers for them at once. One that cannot
- * be read is left for probeMedia to say why. */
+/** Reads what these files hold without holding up this thread, so probeMedia answers for them at once. One that is not
+ * read is left for probeMedia to say why. With no memory for one there is none for the next: the round ends there, or
+ * each file would wait as long again (#2408). */
 export async function readAhead(files: string[]): Promise<void> {
   const left = files.filter((f) => !kept(f));
   const next = async () => {
-    for (let f = left.shift(); f !== undefined; f = left.shift()) await readOne(f);
+    for (let f = left.shift(); f !== undefined; f = left.shift()) if (!(await readOne(f))) left.length = 0;
   };
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, left.length) }, next));
 }
 
-function readOne(file: string): Promise<void> {
+/** Whether there was memory to read it with. */
+function readOne(file: string): Promise<boolean> {
   const stamp = stampOf(file);
-  if (!stamp || kept(file, stamp)) return Promise.resolve();
+  if (!stamp || kept(file, stamp)) return Promise.resolve(true);
   const key = `${path.resolve(file)}\n${stamp}`;
   let run = reading.get(key);
   if (!run) {
     run = runFfmpeg('ffprobe', PROBE(file), { waitMs: 5000 })
-      .then((out) => void keep(file, stamp, factsOf(file, out)))
-      // not kept: ffprobe may be missing now and installed later, and probeMedia says what went wrong
-      .catch(() => {})
+      .then((out) => Boolean(keep(file, stamp, factsOf(file, out))))
+      .catch((e) => {
+        // ffprobe's own word on the file is kept. Anything else is not: it may be missing now and installed later
+        if (e instanceof FfmpegError && e.exit !== undefined) keep(file, stamp, unreadable(file, e.message));
+        return !(e instanceof FfmpegMemoryError);
+      })
       .finally(() => reading.delete(key));
     reading.set(key, run);
   }

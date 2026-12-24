@@ -1,5 +1,6 @@
 # The web Studio check (a real browser): `pnpm test:web`, on GitHub CI. One file per line, kept sorted.
 test/page-capture.test.ts
+test/page-chance.test.ts
 test/page-late-monkey.test.ts
 test/page-self-draw.test.ts
 test/web-bake-cold.test.ts
@@ -11,6 +12,8 @@ test/web-no-webgpu.test.ts
 test/web-opfs-media.test.ts
 test/web-preview-sound.test.ts
 test/web-render-busy.test.ts
+test/web-search-db.test.ts
+test/web-search-index.test.ts
 test/web-storage-full.test.ts
 test/web-tabs.test.ts
 test/web-tsx-parse.test.ts

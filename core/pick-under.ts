@@ -74,9 +74,11 @@ export function stacked(under: Under[]): string[] {
 
 /** The stage's answer kept to what the Studio can pick on this composition's frame: what is inside a nested
  * composition is left out (the element placing it stands for it), then ids it cannot pick (`pickable`, as solo and
- * hide show it); a thing none of whose holders it can pick is left out. */
-export function pickableUnder(under: Under[], pickable: (id: string) => boolean): Under[] {
-  return under.map((u) => ({ ids: u.ids.slice(u.nested ?? 0).filter(pickable), alpha: u.alpha })).filter((u) => u.ids.length > 0);
+ * hide show it); a thing none of whose holders it can pick is left out. So is what a locked element drew (`locked`):
+ * a click passes it for what is beneath, as in Figma, rather than picking the group that holds it. */
+export function pickableUnder(under: Under[], pickable: (id: string) => boolean, locked: readonly string[] = []): Under[] {
+  const free = locked.length ? under.filter((u) => !u.ids.slice(u.nested ?? 0).some((id) => locked.includes(id))) : under;
+  return free.map((u) => ({ ids: u.ids.slice(u.nested ?? 0).filter(pickable), alpha: u.alpha })).filter((u) => u.ids.length > 0);
 }
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -87,15 +89,17 @@ export type PickAnswer = { scene: string; layers: { layer: string; box: Box }[];
 
 /** The `pick` answer of a stage that draws with the engine (studio/features/native-stage.tsx, runtime/engine-stage.ts):
  * `hit` is the engine's answer for the point, `boxes` asks where elements are drawn and what holds them, `owners` names
- * each element the Studio can pick with its group, `picked` what the Studio has picked now. */
+ * each element the Studio can pick with its group, `picked` what the Studio has picked now, `locked` what is locked
+ * (ops/engine-preview.ts `tsxPreview`). */
 export async function pickAnswer(
   hit: Under[],
   pickable: (id: string) => boolean,
   boxes: (ids: string[]) => Promise<{ id: string; box: Box; within?: string[] }[]>,
   owners: Record<string, string>,
   picked: string[],
+  locked: readonly string[] = [],
 ): Promise<PickAnswer> {
-  const under = pickableUnder(hit, pickable);
+  const under = pickableUnder(hit, pickable, locked);
   const ids = stacked(under);
   const got = await boxes([...new Set([...ids, ...picked])]);
   const layers = ids.flatMap((id) => {

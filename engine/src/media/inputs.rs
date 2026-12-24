@@ -47,6 +47,11 @@ impl Inputs {
         self.config.is_some()
     }
 
+    /// The config read now, and its working space.
+    pub(crate) fn config(&self) -> Option<(&Arc<Config>, &str)> {
+        self.config.as_ref().map(|(c, w)| (c, w.as_str()))
+    }
+
     /// Reads moga.json's `colour` again when the file changed since, and the config it names: true when what the
     /// engine reads through changed. A config that does not load is said once and read as none: the files that name
     /// its spaces are drawn by their tags, and `project_colour` tells the person why (ops/project-colour.ts). The web
@@ -162,17 +167,6 @@ impl Inputs {
         };
         self.targets.insert(space.to_owned(), got.clone());
         got
-    }
-
-    /// The config's conversion from the working space through a display's view (docs/decisions/colour.md#views).
-    pub(crate) fn view(&self, display: &str, view: &str) -> Result<Program, String> {
-        let (c, working) = self
-            .config
-            .as_ref()
-            .ok_or("the project has no colour configuration, so it has no displays or views")?;
-        c.view_processor(working, display, view)
-            .map(|p| p.program())
-            .map_err(|e| e.message)
     }
 
     /// The input a [`InputRef::program`] names, while the config that made it is the one read.

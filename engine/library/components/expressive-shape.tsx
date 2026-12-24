@@ -9,6 +9,7 @@
 // draws in a box `size` wide (the stage's element box).
 // prettier-ignore
 export const meta = {"preview":{"duration":4}};
+
 export const params = {
   step: { type: 'number', default: -1, min: -1, group: 'Shape' },
   turn: { type: 'number', default: 90, group: 'Shape' },
@@ -18,7 +19,7 @@ export const params = {
 };
 
 export default () => (
-  <Group id="expressive-shape" scale={(t) => (size / 100) * (grow >= 0 ? grow : max(0, ease('{md.sys.motion.spring.expressive.spatial.fast}', t - 0.867)))}>
+  <Layer id="expressive-shape" scale={(t) => (size / 100) * (grow >= 0 ? grow : max(0, ease('{md.sys.motion.spring.expressive.spatial.fast}', t - 0.867)))}>
     <Morph
       id="shape"
       fill={color}
@@ -34,5 +35,7 @@ export default () => (
         d="M0.0 -50.0L2.6 -49.6L5.1 -48.1L7.3 -46.2L9.4 -44.3L11.4 -42.6L13.3 -41.0L15.2 -39.5L17.2 -38.7L19.6 -38.4L22.1 -38.2L24.7 -38.0L27.5 -37.8L30.4 -37.6L33.2 -36.9L35.4 -35.4L36.9 -33.2L37.6 -30.5L37.8 -27.5L38.0 -24.7L38.2 -22.1L38.4 -19.6L38.7 -17.2L39.5 -15.2L40.9 -13.3L42.6 -11.4L44.3 -9.5L46.2 -7.3L48.1 -5.1L49.5 -2.6L50.0 -0.0L49.6 2.6L48.1 5.0L46.2 7.3L44.4 9.4L42.6 11.4L41.0 13.3L39.5 15.1L38.7 17.2L38.4 19.5L38.2 22.0L38.0 24.6L37.8 27.4L37.6 30.4L36.9 33.2L35.4 35.3L33.2 36.9L30.5 37.6L27.5 37.8L24.7 38.0L22.1 38.2L19.6 38.4L17.3 38.7L15.2 39.5L13.3 40.9L11.4 42.6L9.5 44.3L7.3 46.2L5.1 48.1L2.6 49.5L0.0 50.0L-2.6 49.6L-5.0 48.1L-7.3 46.2L-9.4 44.4L-11.4 42.6L-13.3 41.0L-15.2 39.5L-17.2 38.7L-19.5 38.4L-22.1 38.2L-24.7 38.0L-27.5 37.8L-30.4 37.6L-33.2 36.9L-35.4 35.4L-36.9 33.2L-37.6 30.4L-37.8 27.5L-38.0 24.7L-38.2 22.0L-38.4 19.5L-38.7 17.2L-39.5 15.1L-41.0 13.3L-42.6 11.4L-44.4 9.4L-46.2 7.3L-48.1 5.0L-49.6 2.6L-50.0 -0.0L-49.5 -2.6L-48.1 -5.1L-46.2 -7.4L-44.3 -9.5L-42.6 -11.5L-40.9 -13.3L-39.5 -15.2L-38.7 -17.3L-38.4 -19.6L-38.2 -22.1L-38.0 -24.7L-37.8 -27.5L-37.6 -30.5L-36.9 -33.2L-35.3 -35.4L-33.2 -36.9L-30.4 -37.6L-27.4 -37.8L-24.6 -38.0L-22.0 -38.2L-19.5 -38.4L-17.2 -38.7L-15.1 -39.5L-13.3 -41.0L-11.4 -42.6L-9.4 -44.4L-7.3 -46.2L-5.0 -48.1L-2.6 -49.6Z"
       />
     </Morph>
-  </Group>
+    <Draw id="draw" in={[ref('shape')]} />
+    <Output id="out" in={ref('draw')} />
+  </Layer>
 );

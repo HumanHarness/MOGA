@@ -1,10 +1,9 @@
 // Model-checks formal/presence/Presence.tla (who is on a project, ops/presence.ts) and Remote.tla (who is on it on the
 // other devices of its live sync, ops/presence-live.ts) with TLC, once per config, and
 // compares each result with what the config is expected to give (EXPECT below); formal/tlc.mjs runs it.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the code: a live process beats more often than the server finds it silent, a call says when it answered, calls may

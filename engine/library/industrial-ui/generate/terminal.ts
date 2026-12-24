@@ -91,4 +91,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   );
 });
 ind(0, `);`);
-write('terminal-card.tsx', L);
+write('terminal-card.tsx', L, 4);

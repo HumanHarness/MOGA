@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(import.meta.dirname, '..');
 const HERE = path.join(REPO, 'examples/showcase');
 
 type Clip = { file: string; mixkit: number; from: number; dur: number };

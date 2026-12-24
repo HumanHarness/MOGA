@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import type { Sort, Order } from '../core/library.ts';
-import { probeMedia, readAhead, UnreadableMedia } from './media-read.ts';
+import { knownMedia, readAhead } from './media-read.ts';
 import { transcribedPaths } from './transcripts.ts';
 export { SORT_INPUT, SORTS, type Sort, type Order } from '../core/library.ts';
 
@@ -65,24 +65,6 @@ function timesOf(f: string): { created: number; modified: number } {
   };
 }
 
-const heard = new Map<string, { mtime: number; duration?: number }>();
-/** How long a sound is (s), read once and kept until the file changes. */
-function soundLength(f: string): number | undefined {
-  const mtime = fs.statSync(f).mtimeMs;
-  const hit = heard.get(f);
-  if (hit?.mtime === mtime) return hit.duration;
-  let duration: number | undefined;
-  try {
-    duration = probeMedia(f).duration;
-  } catch (e) {
-    // no memory, or no ffprobe, for now: asked again next time
-    if (!(e instanceof UnreadableMedia)) return undefined;
-    // unreadable: no length
-  }
-  heard.set(f, { mtime, duration });
-  return duration;
-}
-
 const words = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: 'base',
@@ -99,7 +81,7 @@ export async function sortRows<T extends Sortable>(rows: T[], dir: string, sort:
     if (!f) continue;
     Object.assign(r, timesOf(f));
     if (sound(r)) {
-      const d = soundLength(f);
+      const d = knownMedia(f)?.duration;
       if (d !== undefined) r.duration = d;
     }
   }

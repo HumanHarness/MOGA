@@ -1,5 +1,6 @@
 // Reads and writes who holds an issue, as docs/ax/issue-workflow.md defines it: the thread named in the first
-// `Claimed by thread:` comment after the last release, takeover or reopen holds it, until it releases or goes quiet.
+// `Claimed by thread:` comment after the last release or reopen holds it, until it releases, or goes quiet and another
+// thread takes it over by naming it.
 // Only `gh api` (REST), so it runs wherever gh is signed in.
 //   node scripts/ax-issue.ts status <n>
 //   node scripts/ax-issue.ts claim <n> --thread "<title>" [--session <url>]
@@ -24,7 +25,7 @@ export interface Claim {
   lastActivity: string | null;
   /** a release named the next thread: only it may claim until `until` */
   reserved: { thread: string; until: string } | null;
-  /** claims that came after the holder's and are void */
+  /** claims and takeovers that lost to the holder's and are void */
   void: string[];
 }
 
@@ -64,6 +65,17 @@ export function readClaim(events: Event[]): Claim {
     const taken = by(line, 'Taken over');
     const released = by(line, 'Released');
     if (taken) {
+      // A takeover replaces the holder it names, not whoever holds the issue by now: of two threads that both found the
+      // same stale claim, the first one's takeover changes the holder, so the second one's names the wrong thread.
+      const from = field(e.body, 'From');
+      if (c.holder && same(c.holder, taken)) {
+        c.lastActivity = e.at;
+        continue;
+      }
+      if (!c.holder || !from || !same(from, c.holder)) {
+        c.void.push(taken);
+        continue;
+      }
       c = {
         holder: taken,
         since: e.at,
@@ -195,6 +207,20 @@ function state(n: number) {
   };
 }
 
+/** Posts a claim or a takeover, then reads the issue again: only the comment that landed first makes its thread the holder. */
+function hold(n: number, thread: string, what: 'claim' | 'takeover', lines: (string | false | undefined)[]): Issue {
+  comment(n, lines);
+  const after = state(n);
+  const { holder } = after.claim;
+  if (!holder || !same(holder, thread)) {
+    const now = holder ? `held by thread "${holder}"` : 'no longer held by anyone';
+    comment(n, [`Released by thread: ${thread}`, `Why: lost the ${what} race; the issue is ${now}`]);
+    fail(`lost the race: #${n} is ${now}; ${holder ? 'pick other work' : 'run `status`, then `claim`'}`);
+  }
+  setStatus(n, after.labels, 'status:claimed');
+  return after.issue;
+}
+
 function fail(message: string, code = 1): never {
   console.error(message);
   process.exit(code);
@@ -297,14 +323,8 @@ function main() {
       }
       if (s.claim.reserved && Date.now() < Date.parse(s.claim.reserved.until) && !same(s.claim.reserved.thread, needThread()))
         fail(`#${n} was handed to thread "${s.claim.reserved.thread}" until ${s.claim.reserved.until}`);
-      comment(n, [`Claimed by thread: ${thread}`, values.session && `Session: ${values.session}`]);
-      const after = state(n);
-      if (!after.claim.holder || !same(after.claim.holder, thread!)) {
-        comment(n, [`Released by thread: ${thread}`, `Why: lost the claim race to thread: ${after.claim.holder}`]);
-        fail(`lost the race: #${n} is held by thread "${after.claim.holder}"; pick other work`);
-      }
-      setStatus(n, after.labels, 'status:claimed');
-      console.log(`claimed #${n}: ${after.issue.title}`);
+      const held = hold(n, thread!, 'claim', [`Claimed by thread: ${thread}`, values.session && `Session: ${values.session}`]);
+      console.log(`claimed #${n}: ${held.title}`);
       return;
     }
     case 'update': {
@@ -341,8 +361,8 @@ function main() {
       if (s.issue.state !== 'open') fail(`#${n} is closed`);
       if (!s.claim.holder) fail(`#${n} is not claimed: use claim`);
       if (!s.stale) fail(`#${n}'s claim by "${s.claim.holder}" is live (last activity ${s.claim.lastActivity})`);
-      comment(n, [`Taken over by thread: ${needThread()}`, `From: ${s.claim.holder}`, `Quiet since: ${s.claim.lastActivity}`]);
-      setStatus(n, s.labels, 'status:claimed');
+      const held = hold(n, needThread(), 'takeover', [`Taken over by thread: ${thread}`, `From: ${s.claim.holder}`, `Quiet since: ${s.claim.lastActivity}`]);
+      console.log(`took over #${n}: ${held.title}`);
       return;
     }
     case 'close': {

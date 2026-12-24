@@ -11,6 +11,12 @@ import type { TsxEl } from '../core/tsx-tree.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 
 /** The elements of a converted composition with this id, in the order written (attributes as their sources). */
+/** A converted composition with the files its groups went into, one after another. */
+const FILE = '\n// ---- a file\n';
+const converted = (out: string, name: string) =>
+  [`${name}.tsx`, ...(fs.existsSync(path.join(out, name)) ? fs.readdirSync(path.join(out, name)).map((f) => `${name}/${f}`) : [])]
+    .map((f) => fs.readFileSync(path.join(out, f), 'utf8'))
+    .join(FILE);
 const elements = (tsx: string, id: string): TsxEl[] => {
   const out: TsxEl[] = [];
   const walk = (els: TsxEl[]) => {
@@ -19,7 +25,7 @@ const elements = (tsx: string, id: string): TsxEl[] => {
       walk(e.children);
     }
   };
-  walk(parseTsx(tsx).root);
+  for (const file of tsx.split(FILE)) walk(parseTsx(file).root);
   return out;
 };
 const element = (tsx: string, id: string): TsxEl => {
@@ -63,7 +69,7 @@ test("a scene's own background is drawn, and a transition between scenes is draw
     const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     return {
-      tsx: fs.readFileSync(path.join(out, 'f.tsx'), 'utf8'),
+      tsx: converted(out, 'f'),
       missing: (JSON.parse(fs.readFileSync(path.join(out, 'convert.json'), 'utf8')) as { missing: { why: string }[] }).missing,
     };
   };
@@ -74,7 +80,7 @@ test("a scene's own background is drawn, and a transition between scenes is draw
   const faded = run(film({ transition: { type: 'fade', dur: 0.5 } }));
   assert.deepEqual(faded.missing, []);
   // printed as live sync prints it (attributes by name, a long tag over lines), its shapes a layer (engine/explicit.ts)
-  assert.match(faded.tsx, /<Group\s+id="b-look"[^>]*\sopacity=\{\[/);
+  assert.match(faded.tsx, /<FBFrame\s+id="b-frame"[^>]*\sopacity=\{\[/);
   assert.match(faded.tsx, /<Layer id="b-world"[ >]/);
 });
 
@@ -96,7 +102,7 @@ test('a value tuned in the Studio is converted in place of the element’s own, 
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tuned-'));
     const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out, ...more], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
-    return fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+    return converted(out, 'f');
   };
   assert.notEqual(element(tsx(), 'hi').attrs.x, '{20}');
   assert.equal(element(tsx('--tune', JSON.stringify({ hi: { x: 20 } })), 'hi').attrs.x, '{20}');
@@ -119,7 +125,7 @@ test('a box with a shadow is drawn with the stage’s two soft boxes under it', 
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-shadowed-'));
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  const tsx = converted(out, 'f');
   const tag = (id: string) => {
     const m = tsx.match(new RegExp(`<(\\w+) id="${id}"([^>]*?)/?>`));
     assert.ok(m, `no element ${id}`);
@@ -135,11 +141,9 @@ test('a box with a shadow is drawn with the stage’s two soft boxes under it', 
   has('shadow1', 'y={30}', 'h={20}', 'fill="rgba(15, 17, 21, 0.5926)"', 'blur={40}');
   has('shadow2', 'y={8}', 'w={36}', 'h={56}', 'fill="rgba(15, 17, 21, 0.3426)"', 'blur={12}');
   has('box', 'w={60}', 'h={80}', 'radius={10}', 'fill="#fff"');
-  const order = ['shadow1', 'shadow2', 'box'].map((id) => tsx.indexOf(`id="${id}"`));
-  assert.deepEqual(
-    [...order].sort((a, b) => a - b),
-    order,
-  );
+  const before = (a: string, b: string) => assert.ok(tsx.indexOf(`id="${a}"`) < tsx.indexOf(`id="${b}"`), `${a} is under ${b}`);
+  before('shadow1', 'shadow2');
+  before('shadow', 'box');
 });
 
 test('a text that needs an escape is written in braces, since a JSX string reads none; a line break shows as a space', async () => {
@@ -160,7 +164,7 @@ test('a text that needs an escape is written in braces, since a JSX string reads
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-escaped-'));
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  const tsx = converted(out, 'f');
   assert.ok(tsx.includes('text={"a \\"b\\""}'), tsx);
   assert.ok(tsx.includes('text="a  b"'), tsx);
 });
@@ -183,7 +187,7 @@ test('an outlined M3 shape is drawn inside its box, smaller by half its stroke o
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-inset-out-'));
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  const tsx = converted(out, 'f');
   const morph = tsx.split('\n').find((l) => l.includes('<Morph id="shape"'));
   assert.ok(morph, tsx);
   // (220 − 20) / 100, and a stroke that is 20 px once scaled
@@ -199,7 +203,7 @@ test("only a pack's own component is drawn by the engine's port of it; someone's
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-official-out-'));
     const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
-    return fs.readFileSync(path.join(out, 'showcase.tsx'), 'utf8');
+    return converted(out, 'showcase');
   };
   // the pack's example: its files, so its port
   assert.match(convert(), /engine\/library\/callouts\/arrow-note\.tsx/);
@@ -238,7 +242,7 @@ test('a night ground keeps its fine dot grid: a shader with a tile of a 480th of
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-night-out-'));
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  const tsx = converted(out, 'f');
   assert.equal(element(tsx, 'grid').attrs.uS, '{4}');
   assert.doesNotMatch(r.stdout + r.stderr, /dot grid/);
 });
@@ -262,7 +266,7 @@ test('a scene filmed in depth keeps its ground still and under what it films; a 
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-deep-out-'));
     const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
-    return { tsx: fs.readFileSync(path.join(out, 'f.tsx'), 'utf8'), report: fs.readFileSync(path.join(out, 'convert.json'), 'utf8') };
+    return { tsx: converted(out, 'f'), report: fs.readFileSync(path.join(out, 'convert.json'), 'utf8') };
   };
   const deep = convert({ x: 100, y: 50, lens: 1000 });
   const ground = deep.tsx.indexOf('id="s-ground"');
@@ -297,7 +301,7 @@ test('a pill headline’s words keep the component’s own font stack and its li
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-pill-out-'));
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  const tsx = converted(out, 'f');
   const word = element(tsx, 'w0');
   assert.equal(word.attrs.font, `"Inter, 'SF Pro Display', -apple-system, 'PingFang SC', 'Noto Sans CJK SC', sans-serif"`);
   assert.equal(word.attrs.lineHeight, '{1}');
@@ -340,7 +344,7 @@ test("a pill headline's dots take the schema's defaults and show in a transparen
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-pill-dot-out-'));
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const dots = elements(fs.readFileSync(path.join(out, 'f.tsx'), 'utf8'), 'd0').filter((e) => e.tag === 'Rect');
+  const dots = elements(converted(out, 'f'), 'd0').filter((e) => e.tag === 'Rect');
   assert.equal(dots.length, 2);
   // 0.3 × the font size across, its ring (12% black over white, as CSS paints it) a stroke inside that
   const { w, h, radius, fill, stroke, strokeWidth, opacity } = dots[0]!.attrs;
@@ -371,7 +375,7 @@ test("a page whose box grows is laid out at each frame's size, its w and h keyed
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-size-out-'));
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const page = element(fs.readFileSync(path.join(out, 'showcase.tsx'), 'utf8'), 'arrow-el');
+  const page = element(converted(out, 'showcase'), 'arrow-el');
   assert.equal(page.attrs.src, '"components/arrow-note/index.html"', 'an <Html> of the component page');
   // keyed from the size it starts at to the size it grows to, not held at the first
   assert.match(page.attrs.w!, /^\{\[\{at: 0, value: 960\}.*value: 1920\}/);
@@ -387,7 +391,7 @@ test("a project's own component is a page the engine draws live, its props as pa
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-out-'));
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const tsx = fs.readFileSync(path.join(out, 'showcase.tsx'), 'utf8');
+  const tsx = converted(out, 'showcase');
   const page = element(tsx, 'arrow-el');
   assert.equal(page.attrs.src, '"components/arrow-note/index.html"', 'an <Html> of the component page');
   assert.equal(page.attrs.frames, undefined);
@@ -520,9 +524,10 @@ test('a placed composition element is drawn by the engine where the stage places
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'convert.json'), 'utf8')).missing, []);
-  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
-  assert.match(element(tsx, 'moved-place').attrs.x!, /^\{\[\{at: 0, value: 100\}/);
-  const turned = element(tsx, 'turned-place').attrs;
+  const tsx = converted(out, 'f');
+  // the groups that place it have handed their place to its layer (core/tsx-join.ts)
+  assert.match(element(tsx, 'moved').attrs.x!, /^\{\[\{ ?at: 0, value: -100 ?\}/);
+  const turned = element(tsx, 'turned').attrs;
   assert.deepEqual([turned.rotate, turned.scale], ['{90}', '{2}']);
   if (!fs.existsSync(gpu)) return;
   // frame 30 (1 s): the moved frame's centre at 200, its red dot at 240

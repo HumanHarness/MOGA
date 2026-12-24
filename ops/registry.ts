@@ -16,7 +16,7 @@ import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
-import { saidHits } from './search-said.ts';
+import { saidSources } from './search-said.ts';
 import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -37,7 +37,7 @@ import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { FONT_OPERATIONS } from './registry/fonts.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
-import { FILE_OPERATIONS, takeUpload, tsxRows } from './registry/files.ts';
+import { FILE_OPERATIONS, takeSent, tsxRows } from './registry/files.ts';
 import { MISSING_OPERATIONS } from './registry/missing.ts';
 import { missingMedia, missingRow } from './media-missing.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
@@ -104,7 +104,8 @@ import { libraryHits, rank, refOf, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
-import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
+import { encodeArgs } from './encode.ts';
+import { ffmpegSync, ffmpeg, softwareH264 } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
@@ -281,7 +282,6 @@ async function searchRows(ctx: Context, i: In) {
         words: [...ds.words, ...logWords(ctx.project.dir, m.path)],
       };
     }),
-    ...(want('said') && terms.length ? saidHits(ctx.project.dir, tsxNames(ctx.project)) : []),
     // every piece of feedback: comments and findings as well as marks
     ...lib.examples({ all: true }).map((e) => ({
       kind: 'example',
@@ -323,16 +323,21 @@ async function searchRows(ctx: Context, i: In) {
   const fieldsOf = (h: Hit) => (h.kind === 'said' ? [h.title] : [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)]);
   const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
   const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
-  const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);
+  // what is said: through the index, which passes over each file that did not change; only the lines found come back
+  const said = want('said') && terms.length ? saidSources(ctx.project.dir, tsxNames(ctx.project)) : undefined;
+  const { found, score, share, more } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf, said);
   const inComposition = (h: Hit) =>
     !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
   return [
     ...out,
-    ...all
+    ...[...all, ...more]
       .filter((h) => found(h) && inComposition(h))
       .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict))
-      // in brief: a title and one line, so a page of hits stays small; lookup has the rest
-      .map((full) => {
+      .map((full) => ({ full, score: score(full), share: share(full) }))
+      .sort((a, b) => b.share - a.share || b.score - a.score)
+      .slice(0, i.limit ?? 20)
+      // in brief, only the page shown (a common word is said in thousands of lines): a title and a line; lookup has the rest
+      .map(({ full, score }) => {
         const { words: _, ...h } = full;
         return {
           ...h,
@@ -340,13 +345,9 @@ async function searchRows(ctx: Context, i: In) {
           ref: refOf(h),
           title: refs.brief(h.title, 80),
           ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}),
-          score: score(full),
-          share: share(full),
+          score,
         };
-      })
-      .sort((a, b) => b.share - a.share || b.score - a.score)
-      .map(({ share: _share, ...h }) => h)
-      .slice(0, i.limit ?? 20),
+      }),
   ];
 }
 
@@ -501,10 +502,7 @@ function keepClip(ctx: Context, e: Example) {
         referenceFile(ctx.project.dir, e.reference!),
         '-vf',
         `scale=-2:${clipHeight(ctx)}`,
-        '-c:v',
-        'libx264',
-        '-preset',
-        'veryfast',
+        ...encodeArgs(30, false, { crf: 23 }, false, softwareH264()),
         '-pix_fmt',
         'yuv420p',
         '-an',
@@ -1261,10 +1259,10 @@ export const OPERATIONS: Operation[] = tsxRouted([
     description:
       'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk). folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
     mutates: true,
-    run: filingImports(async (ctx, i) => {
-      if (!i.data && !i.upload && !i.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
-      const sent = i.upload ? takeUpload(i.upload, i.name) : undefined;
-      if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
+    run: filingImports(async (ctx, given) => {
+      if (!given.data && !given.upload && !given.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
+      if (given.path && !path.isAbsolute(given.path)) throw new Error('path must be absolute');
+      const { i, sent } = await takeSent(ctx.project.dir, given);
       // a folder of code is a codebase, linked where it is; any other (a model and its textures) is copied whole under media/
       if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory())
         return isCodebase(i.path) ? codebaseOf(await registry.run('link_codebase', { path: i.path }, ctx)) : importFolder(ctx.project.dir, i.path, i.replace);
@@ -2108,7 +2106,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         theme: i.theme,
         outDir: path.join(ctx.outDir, 'tmp', i.composition + langSuffix(i)),
       });
-      const out = await contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`));
+      const out = await contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`), 4, ctx.signal);
       return { file: rel(ctx, out) };
     },
   },

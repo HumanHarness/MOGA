@@ -59,3 +59,16 @@ export function configChange(
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return { req: { op: 'colourConfig', config: b.config, working: b.working, paths: b.paths, lengths: b.lengths }, bytes };
 }
+
+/** What each engine was last told of the display view, as JSON. */
+const viewTold = new WeakMap<object, string>();
+
+/** The `view` request that brings `engine` to the preview's display view (ops/colour-views.ts previewView: this
+ * computer's monitor view, or null for MOGA's own output), or null when it has it already. Sent after the colour
+ * configuration it names a display and view of. */
+export function viewChange(engine: object, v: { display: string; view: string } | null): { op: 'view'; display: string | null; view: string | null } | null {
+  const key = JSON.stringify(v);
+  if ((viewTold.get(engine) ?? 'null') === key) return null;
+  viewTold.set(engine, key);
+  return { op: 'view', display: v?.display ?? null, view: v?.view ?? null };
+}

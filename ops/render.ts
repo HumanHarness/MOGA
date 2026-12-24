@@ -25,8 +25,8 @@ export { contactSheet, lookSheet, type Still } from './sheet.ts';
 import { mixSounds } from './sound-mix.ts';
 import { soundReport, type SoundReport } from '../core/sound-track.ts';
 import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, stripFrames, type Crop, type Encode } from './encode.ts';
-import { checkGrading, launchChromium, letGo } from './chromium.ts';
-import { holdPages, holdPagesSoon, keepForLater, leasePages, retryForMemory } from './memory-lease.ts';
+import { checkGrading, JSON_NOT_DRAWN, jsonDrawn, launchChromium, letGo } from './chromium.ts';
+import { firstPageGiB, holdPages, holdPagesSoon, keepForLater, leasePages, retryForMemory } from './memory-lease.ts';
 import { memoryWanted } from './memory-ledger.ts';
 import { COST } from './memory.ts';
 import { drained, JobRunner, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
@@ -44,9 +44,11 @@ export type StillOptions = {
   outDir: string;
   scale?: number;
   width?: number;
-  componentPage?: string;
   transparent?: boolean;
   view?: EngineView;
+  /** Where a TSX composition's own files are read, when not the project's folder: an earlier version of them
+   * (branch-store.ts versionFolder). Its media stays the project's. */
+  sources?: string;
 };
 export type StagePage = Page & { errors: string[] };
 export type VideoResult = {
@@ -156,6 +158,7 @@ export class Renderer extends JobRunner {
   // the stage server the pages load from (a renderer given a base URL uses that one)
   private serving: Promise<string> | null = null;
   stage(): Promise<string> {
+    if (!jsonDrawn()) return Promise.reject(new Error(JSON_NOT_DRAWN));
     this.serving ??= (async () => {
       if (!this.baseUrl) {
         this.server = await listen(createStageHandler(this.project));
@@ -302,10 +305,9 @@ export class Renderer extends JobRunner {
   // ---------------------------------------------------------------- resources (Effect)
   // A stage page, closed when the scope ends. scale < 1 renders the same layout at fewer pixels.
   pageR(target: Target, theme?: Theme, scale = 1, preview?: StagePreview, prepaid = false): Effect.Effect<StagePage, RenderError, Scope.Scope> {
-    const hold = prepaid ? undefined : async () => holdPages('page', 1);
-    return retryForMemory(
+    return retryForMemory(firstPageGiB('page'), (turn) =>
       Effect.acquireRelease(
-        attempt('open stage page', () => this.openPage(target, theme, scale, preview, hold)),
+        attempt('open stage page', () => this.openPage(target, theme, scale, preview, prepaid ? undefined : async () => turn(() => holdPages('page', 1)))),
         (p) => Effect.promise(() => this.release(p)),
       ),
     );
@@ -322,7 +324,7 @@ export class Renderer extends JobRunner {
   ): Effect.Effect<(n: number, quality: number) => Promise<Buffer>, RenderError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       const grab = yield* Effect.acquireRelease(
-        Effect.promise(async () => {
+        attempt('open the render browser', async () => {
           const base = await this.stage();
           const c = this.project.compiled(target);
           const q = stageQuery(target, theme, preview);
@@ -454,6 +456,7 @@ export class Renderer extends JobRunner {
         Effect.gen({ self: this }, function* () {
           const crop = frameCrop(c.meta.width, c.meta.height, o.scale ?? 1, o.crop);
           const ff = yield* this.encoderR(partial, c.meta.fps, fast, o.encode, {
+            size: { w: Math.round(c.meta.width * (o.scale ?? 1)), h: Math.round(c.meta.height * (o.scale ?? 1)) },
             alpha: o.alpha,
             crop,
             workers: Math.min(o.workers ?? 3, Math.ceil(total / 10)),
@@ -583,7 +586,7 @@ export class Renderer extends JobRunner {
         const frames = stripFrames(o.range, o.strip);
         const files = yield* this.stillsE(target, frames, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
         out.strip = yield* Effect.tryPromise({
-          try: () => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(frames.length, 6)),
+          try: (signal) => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(frames.length, 6), signal),
           catch: (e) => new RenderError({ message: String(e) }),
         });
       }

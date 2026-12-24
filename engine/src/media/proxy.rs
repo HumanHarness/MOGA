@@ -152,7 +152,7 @@ fn ready(root: &Path, key: &str, size: u32, format: &str) -> Option<Proxy> {
             (format, data.encoder.as_str()),
             (
                 "h264",
-                "libx264" | "h264_nvenc" | "h264_vaapi" | "h264_videotoolbox"
+                "libx264" | "libopenh264" | "h264_nvenc" | "h264_vaapi" | "h264_videotoolbox"
             ) | ("prores", "prores_ks")
                 | ("dnxhr", "dnxhd")
         )
@@ -350,7 +350,7 @@ mod tests {
         drop(preview);
         assert_eq!(sample(Pace::Asked), 1);
         assert_eq!(sample(Pace::Every), 1);
-        publish(540, "h264", "libx264", 110, true);
+        publish(540, "h264", "libopenh264", 110, true);
         publish(1080, "prores", "prores_ks", 120, true);
         publish(720, "dnxhr", "dnxhd", 130, false);
         let choose = |mode: &str, size: u32, format: &str| {

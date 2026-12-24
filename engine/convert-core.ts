@@ -78,8 +78,8 @@ export type ConvertOptions = {
   theme?: string;
   /** values the Studio tuned and has not written, drawn in place of the element's own at every time */
   tune?: Record<string, Record<string, unknown>>;
-  /** Temporary standalone pages load the stage sheets over HTTP, or the web build's bundled stylesheets. */
-  pageStyles?: 'stage' | string[];
+  /** The stylesheets a page links instead of the checkout's own: the web build's bundled ones. */
+  pageStyles?: string[];
   /** groups of shapes written as they were before explicit layers (test/explicit-frames.test.ts) */
   groups?: boolean;
   /** where the clips and pictures it names are, when not in `dir`: an older version written out apart from its
@@ -683,7 +683,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
             };
     }
     const repo = path.join(here, '..');
-    const rel = (f: string) => (o.pageStyles === 'stage' ? '/' + f : path.relative(into, path.join(repo, f)));
+    const rel = (f: string) => path.relative(into, path.join(repo, f));
     const faces = [
       'roboto/400',
       'roboto/500',
@@ -700,7 +700,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       'jetbrains-mono/400',
       'jetbrains-mono/500',
     ];
-    const styles = Array.isArray(o.pageStyles) ? o.pageStyles : [...faces.map((f) => rel(`node_modules/@fontsource/${f}.css`)), rel('runtime/m3e.css')];
+    const styles = o.pageStyles ?? [...faces.map((f) => rel(`node_modules/@fontsource/${f}.css`)), rel('runtime/m3e.css')];
     const config = { tag, props, theme, tokens: c.tokens, project: path.relative(into, path.resolve(dir)) + '/' };
     const page = `<!doctype html>
 <!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts -->
