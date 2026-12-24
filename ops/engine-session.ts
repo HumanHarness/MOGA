@@ -173,16 +173,16 @@ export const keptEngines = (): number => kept.size;
 const fail = (what: string, a: Answer) => (a.json.error ? Effect.fail(new Error(`${what}: ${a.json.error}`)) : Effect.succeed(a));
 
 /** `rel` loaded into `e`, unless it is already and nothing it imports changed. */
-const load = (e: Engine, dir: string, rel: string) =>
+const load = (e: Engine, dir: string, rel: string, lang?: string) =>
   Effect.gen(function* () {
     // the project's working space (ops/project-colour.ts), before any frame is drawn: a change draws every frame anew
     const working = workingChange(e, projectWorking(dir));
     if (working) yield* fail('working', yield* e.ask(working));
-    const src = sourceFiles(path.join(dir, rel));
-    const key = JSON.stringify([src.entry, Object.entries(src.files).sort(([a], [b]) => a.localeCompare(b))]);
+    const src = sourceFiles(path.join(dir, rel), undefined, lang);
+    const key = JSON.stringify([src.entry, lang ?? '', Object.entries(src.files).sort(([a], [b]) => a.localeCompare(b))]);
     if (e.loaded?.key === key) return e.loaded;
     e.loaded = null;
-    const checked = yield* fail(`load ${rel}`, yield* e.ask({ op: 'load', entry: src.entry, files: src.files }));
+    const checked = yield* fail(`load ${rel}`, yield* e.ask({ op: 'load', entry: src.entry, files: src.files, ...(lang ? { lang } : {}) }));
     if (checked.json.memoryProtocol !== 1) {
       e.close();
       return yield* Effect.fail(new Error(ENGINE_MEMORY_UPGRADE));
@@ -205,7 +205,7 @@ export const sessionStills = (
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: string; outDir: string; width?: number; transparent?: boolean },
+  o: { theme?: string; outDir: string; width?: number; transparent?: boolean; lang?: string },
   drawPage?: (page: PageWanted) => Effect.Effect<Buffer, Error, Scope.Scope>,
 ): Effect.Effect<SessionStill[] | null, Error> =>
   Effect.suspend(() => {
@@ -216,7 +216,7 @@ export const sessionStills = (
         const e = yield* engineOf(path.resolve(dir));
         return yield* e.permit.withPermit(
           Effect.gen(function* () {
-            const loaded = yield* load(e, dir, rel);
+            const loaded = yield* load(e, dir, rel, o.lang);
             if (loaded.pages && !drawPage) return null;
             fs.mkdirSync(o.outDir, { recursive: true });
             const out: SessionStill[] = [];

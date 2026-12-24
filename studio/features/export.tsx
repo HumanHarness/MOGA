@@ -149,8 +149,7 @@ export const pickedLayer = () => {
 
 /** Every composition open in a tab, a TSX one (its file's tab) by its name. */
 export const openComps = () => [...new Set(tabs().flatMap((t) => tabComposition(t) ?? []))];
-/** Written in TSX: the render takes it whole, opaque and as written, so no layer alone, clear ground or other language
- * (ops/registry/render.ts). */
+/** Written in TSX: the render takes it whole and opaque, so no layer alone or clear ground (ops/registry/render.ts). */
 export const isTsx = (name: string) => info()?.compositions.find((c) => c.name === name)?.format === 'tsx';
 /** Whether any composition the dialog exports is written in TSX. */
 const written = () => targets().some(isTsx);
@@ -314,7 +313,8 @@ async function enqueue(folder?: string) {
       for (const l of ls) {
         // one pin per video, taken now (a render releases its pin when it ends): what is edited from here on does not
         // reach these videos. A TSX composition has none: the render reads its files (ops/registry/render.ts)
-        const pin = listen || w.run(() => isTsx(name)) ? name : (await rpc('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
+        const files = listen || w.run(() => isTsx(name));
+        const pin = files ? name : (await rpc('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
         const file = `${stem}${split && l ? '-' + l : ''}.${ext}`;
         const out = folder ? exportPath(folder, file) : `out/${file}`;
         added.push({
@@ -336,6 +336,8 @@ async function enqueue(folder?: string) {
           at: clock(),
           input: {
             composition: pin,
+            // a pin is in its language already
+            ...(files && l ? { lang: l } : {}),
             theme: chosenTheme,
             ...where,
             ...(alpha ? { transparent: true } : {}),
@@ -547,7 +549,7 @@ async function exportImage() {
 export function ExportDialog() {
   const label = 'text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground';
   const note = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
-  const others = () => (written() ? [] : (info()?.langs ?? []).slice(1));
+  const others = () => (info()?.langs ?? []).slice(1);
   // several at once, one video each; the last one picked stays
   const toggleLang = (l: string) => langs.update((a) => (a.includes(l) ? (a.length > 1 ? a.filter((x) => x !== l) : a) : [...a, l]));
   const many = () => targets().length > 1;

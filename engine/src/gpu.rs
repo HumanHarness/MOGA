@@ -354,6 +354,9 @@ impl Pass {
     }
 }
 
+/// Multiply as shaders.wgsl `blend_mode` reads it, after the modes of `LayerBlend::backdrop_code`.
+const MULTIPLY_CODE: f32 = 15.0;
+
 /// A frame Media Foundation shared, and its planes opened on the renderer's device (`windows_surface`).
 #[cfg(windows)]
 type Opened = (
@@ -619,7 +622,8 @@ impl Kit {
             bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1)],
             immediate_size: 0,
         });
-        // premultiplied: multiply drops the term for where the backdrop is transparent, exact over an opaque one
+        // premultiplied: multiply drops the term for where the backdrop is transparent, exact over an opaque one; over
+        // any other it is drawn as the modes that read the backdrop are (MULTIPLY_CODE)
         let modes = |op: wgpu::BlendComponent| {
             Some(wgpu::BlendState {
                 color: op,
@@ -1828,7 +1832,12 @@ impl Renderer {
                         }
                     }
                     let parent = open.last().map_or(root, |p| p.target);
-                    let kind = if shows && let Some(code) = o.mode.backdrop_code() {
+                    // the fixed-function multiply is right only over an opaque picture: under a layer inside another, or a
+                    // frame with no ground, there may be nothing, and it leaves the layer black there (#2568)
+                    let opaque = parent == root && prims.ground[3] >= 1.0;
+                    let multiply = o.mode == crate::scene::LayerBlend::Multiply && !opaque;
+                    let code = multiply.then_some(MULTIPLY_CODE).or(o.mode.backdrop_code());
+                    let kind = if shows && let Some(code) = code {
                         // The parent cannot be sampled while it is attached. Save only the affected
                         // pixels in its own blending space. Filter and blur scratch is free again.
                         let backdrop = targets.len();

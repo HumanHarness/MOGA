@@ -80,10 +80,19 @@ export const tsxWritten = (ok: boolean) => edited(ok);
 
 /** What the person was told, and what runs as the views made so far are taken away. */
 export const told: string[] = [];
+/** The keys bound now (keymap.bind), by name. */
+export const keys = new Map<string, () => void>();
+export const pressKey = (key: string) => keys.get(key)?.();
 export const unmounts: (() => void)[] = [];
 
 export const stubs: Record<string, Record<string, unknown>> = {
-  nsh: { signal, batch, untracked, cleanup: (f: () => void) => void unmounts.push(f) },
+  nsh: {
+    signal,
+    batch,
+    untracked,
+    cleanup: (f: () => void) => void unmounts.push(f),
+    keymap: { bind: (key: string, run: () => void) => (keys.set(key, run), () => void (keys.get(key) === run && keys.delete(key))) },
+  },
   'nsh/i18n': { t: (k: string) => k },
   scope: { here: () => win, retainForSave: () => () => {}, bind: <F>(f: F) => f, perScope, scoped: signal, scopedComputed: computed },
   api: {
