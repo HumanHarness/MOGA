@@ -43,6 +43,7 @@ export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 import { layerName } from './labels';
+import { openComposition } from './open-composition';
 import { carryNodePick, pickedNode } from './node-pick';
 import { pickedNodes } from './graph-select';
 
@@ -118,7 +119,7 @@ export function opensLayer(_scene: string, layer: string) {
 export function openLayer(scene: string, layer: string) {
   if (!opensLayer(scene, layer)) return;
   const track = timeline()?.tracks.find((x) => x.parts.some((p) => p.layer === layer));
-  if (track?.composition) return openTab({ kind: 'composition', name: track.composition });
+  if (track?.composition) return openComposition(track.composition);
   const c = composition();
   if (c) {
     const t = playhead(),
