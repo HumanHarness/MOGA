@@ -67,10 +67,14 @@ function shownElements(s: Picked, all = rows()?.rows ?? []): string[] {
 const followers: ((before: TimelineRows | null, after: TimelineRows | null) => void)[] = [];
 export const onRows = (f: (before: TimelineRows | null, after: TimelineRows | null) => void) => void followers.push(f);
 
+/** A move on its way: `ready` once the rows shown have it (`shown`) or it is over, whichever is first. */
+type Moving = { ids: readonly string[]; values: boolean; over: Promise<void>; shown: () => boolean; ready: Promise<void>; seen: () => void };
 const reads = perScope(() => ({
   order: latestRead(),
   picked: null as Picked,
-  moved: new Set<{ ids: readonly string[]; values: boolean; over: Promise<void>; shown: () => boolean }>(),
+  moved: new Set<Moving>(),
+  /** The last write of each value, by `composition/element:name`, that the next one goes after (inTurn). */
+  turns: new Map<string, Promise<unknown>>(),
   /** Since when rows have waited for the values with them. */
   waiting: undefined as number | undefined,
 }));
@@ -90,10 +94,14 @@ export const landWithRows = (land: () => void, w = here(), values = true) => rea
 export function movesClips(ids: readonly string[], values: boolean, w = here(), shown = () => false): () => void {
   const { moved } = reads(w);
   let end = () => {};
-  const move = { ids, values, over: new Promise<void>((done) => (end = done)), shown };
+  let seen = () => {};
+  const over = new Promise<void>((done) => (end = done));
+  const ready = new Promise<void>((done) => (seen = done));
+  const move: Moving = { ids, values, over, shown, ready, seen };
   moved.add(move);
   return () => {
     moved.delete(move);
+    seen();
     end();
   };
 }
@@ -105,12 +113,44 @@ const unshown = (w: ReturnType<typeof here>) => [...reads(w).moved].filter((m) =
 /** Whether values shown now may be from before a move that changes other clips (unshown). */
 export const valuesMoving = (w = here()) => unshown(w).length > 0;
 
+/** A write of the value `key` (`composition/element:name`): what it is worked out from (`wait`), then `send`, which
+ * sends it at once. It is sent after the last one of that value here was: one that waited for a move never goes after one
+ * set since, which would leave the older value in the file (#2434). With none waiting and nothing to wait for, it is sent
+ * in the same turn as it is set. */
+export function inTurn<V, T>(key: string, wait: () => V | Promise<V>, send: (v: V) => Promise<T>, w = here()): Promise<T> {
+  const { turns } = reads(w);
+  let sent = () => {};
+  const out = new Promise<void>((done) => (sent = done));
+  const go = (v: V) => {
+    const answer = send(v);
+    sent();
+    return answer;
+  };
+  const run = () => {
+    const v = wait();
+    return v instanceof Promise ? v.then(go) : go(v);
+  };
+  const last = turns.get(key);
+  const next = last ? last.then(run) : run();
+  // sent, or given up before it was
+  const tail = Promise.race([
+    out,
+    next.then(
+      () => {},
+      () => {},
+    ),
+  ]);
+  turns.set(key, tail);
+  void tail.then(() => turns.get(key) === tail && turns.delete(key));
+  return next;
+}
+
 /** An element's values as they are now, for a write at a time worked out from them: those shown, else read once no move
  * that changes other clips is on its way, which could still change them. None once the window left the project: another's
  * element may have the same name. */
 export async function valuesNow(composition: string, element: string, w = here()): Promise<ElementParams | undefined> {
   const inProject = stillInProject(w);
-  await Promise.all(unshown(w).map((m) => m.over));
+  await Promise.all(unshown(w).map((m) => m.ready));
   if (!inProject()) return undefined;
   const p = w.run(() => untracked(keyParams))[element] ?? ((await rpc('element_params', { composition, element }, w)) as ElementParams);
   return inProject() ? p : undefined;
@@ -208,6 +248,8 @@ async function readRows(name: string, current: () => boolean, newest: () => bool
         if (kept.length < picked.size) keyPicked.set(new Set(kept));
         own.order.land();
         own.waiting = undefined;
+        // what waited for a move these rows have goes on, before anything set after them (unshown)
+        for (const m of moved) if (m.values && untracked(m.shown)) m.seen();
       });
       return true;
     });

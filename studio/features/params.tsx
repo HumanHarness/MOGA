@@ -30,7 +30,7 @@ import { soundKinds } from './sound-menu';
 
 import type { Params, Param, Stop } from '../param-data';
 import { errorWords } from './error-words';
-import { valuesMoving, valuesNow } from './timeline-rows';
+import { inTurn, valuesMoving, valuesNow } from './timeline-rows';
 export type { Param, Params, ParamType, Stop } from '../param-data';
 
 /** The element in front, at the document's version: what the sync is aimed at (params-sync.ts). */
@@ -395,20 +395,23 @@ function change(
   if (v !== undefined) draft.set({ ...draft(), [name]: v });
   if (f.tsx) return changeTsx(f.tsx, input, name, v);
   const at = { composition: f.composition, element: f.layer };
-  return moment(input, at, start, w)
-    .then((input) =>
-      // gone with the move, or the window left the project: nothing to write it on
-      input
-        ? rpc('set_param', { ...at, ...input }, w)
-            .then(() =>
-              w.run(() => {
-                paramWrites.update((n) => n + 1);
-                return settled();
-              }),
-            )
-            .then(() => true)
-        : false,
-    )
+  // after a write of the same value from a keyframe row that waited for a move (held-key.ts)
+  const sent = inTurn(
+    `${at.composition}/${at.element}:${input.name ?? name}`,
+    () => moment(input, at, start, w),
+    // gone with the move, or the window left the project: nothing to write it on
+    async (input) => (input ? rpc('set_param', { ...at, ...input }, w).then(() => true) : false),
+    w,
+  );
+  return sent
+    .then(async (written) => {
+      if (written)
+        await w.run(() => {
+          paramWrites.update((n) => n + 1);
+          return settled();
+        });
+      return written;
+    })
     .then((written) =>
       w.run(() => {
         undraftIf(name, v);

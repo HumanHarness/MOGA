@@ -431,6 +431,46 @@ test("a value set on a clip while another's move that trims it is on its way is 
   loadSent();
 });
 
+test('a value set while a move is on its way and set again once rows that have the move are shown ends as the second (#2434)', async () => {
+  await open(1, 0, 1);
+  // a ripple move of another clip, let go: its rows have it once they put the card a second later
+  const landed = movesClips(['title'], true, undefined, () => rows()?.rows[0]?.clips[0]?.start === 2);
+  const type = (v: number) => {
+    const a = keyAdapter('main', 'card', 'x', () => 3);
+    hand.hold(a as never, v);
+    return hand.commit(a.key);
+  };
+  const first = type(9);
+  await turn();
+  // rows that have the move come before its write is answered
+  const read = refresh();
+  await answer('timeline_rows', rowsAt(2));
+  await answer('element_params', paramsAt(2));
+  await read;
+  await turn();
+  const second = type(7);
+  await turn();
+  landed();
+  await turn();
+  const sets = calls.filter((c) => c.name === 'set_param');
+  // both at the moment shown, from where the move put the card, the one set last written last
+  assert.deepEqual(
+    sets.map((c) => [c.input.value, c.input.t]),
+    [
+      [9, 1],
+      [7, 1],
+    ],
+  );
+  for (const c of sets) c.answer({});
+  await turn();
+  loadSent();
+  await turn();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(2));
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(2, 1, 7));
+  await Promise.all([first, second]);
+  loadSent();
+});
+
 test('an amount dragged onto several layers is not added again once the file has it', async () => {
   let s: Shared = { attr: 'x', values: ['a', 'b'].map((layer) => ({ layer, n: 100 })), same: true };
   holdLayers(() => s, 20);

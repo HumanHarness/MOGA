@@ -57,6 +57,7 @@ const EXPECT = process.env.ONLY
       RowsOnly: 'temporal violated',
       // a value set on a clip the move changes, from the keyframes shown before it landed: at the wrong time (#2434)
       TypeShown: 'TypedRight violated',
+      TypeAlone: 'LastKept violated',
     };
 
 const HANDOVER = [
@@ -73,6 +74,7 @@ const HANDOVER = [
   'LateKept',
   'RowsOnly',
   'TypeShown',
+  'TypeAlone',
 ];
 /** The model of a config, where it is not TimelineHeld. */
 const MODEL = {
