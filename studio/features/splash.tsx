@@ -14,8 +14,6 @@ const BURST = (shapes as Record<string, number[]>)['soft-burst']!;
 /** The tile and the mark on it, as the app icon has them (logo/README.md): the mark is 63.9 % of the tile. */
 const TILE = 112;
 const MARK = 0.639;
-/** At least this long on screen, so the indicator plays once through a shape or two; then the zoom. */
-const MIN = 1300;
 const ZOOM = 750;
 /** How the launch ends: the tile glides onto the start screen's, or the window zooms through it. Kept on this device
  * (Settings → 外观 → 启动动画). */
@@ -65,7 +63,6 @@ export function Splash() {
   const z = signal(0);
   /** How far through the zoom, in time: the mark fades into the hole over its first part. */
   const zt = signal(0);
-  const shown = signal(false);
   const word = createMotion({ initial: { opacity: 0, translateY: 10 } });
   /** The tile on its way to the start screen's, and the ground fading off the start screen. */
   const tile = createMotion();
@@ -80,13 +77,13 @@ export function Splash() {
     timers.forEach(clearTimeout);
     phase.set('done');
   });
-  timers.push(setTimeout(() => shown.set(true), MIN));
   effect(() => {
-    if (phase() !== 'loading' || !loaded() || !shown()) return;
-    // the indicator morphs back to the soft-burst, then the zoom
+    if (phase() !== 'loading' || !loaded()) return;
+    // at once, however short the launch was: nobody waits for it to have been seen. The indicator morphs back to the
+    // soft-burst, then the zoom
     phase.set('settling');
-    // the wordmark goes while the mark settles, so the zoom starts from the tile alone
-    void word.play({ keyframes: { opacity: [1, 0] }, duration: 300, easing: 'easeOut' });
+    // the wordmark goes while the mark settles, from however far it had come in, so the zoom starts from the tile alone
+    void word.play({ keyframes: { opacity: [{ offset: 1, value: 0 }] }, duration: 300, easing: 'easeOut' });
     const target = untracked(() => (launchStyle() === 'glide' && launching() ? homeLogo() : null));
     timers.push(setTimeout(() => void (target && tileRef ? glide(tileRef, target) : phase.set('zoom')), 500));
   });

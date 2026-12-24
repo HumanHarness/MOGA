@@ -26,3 +26,26 @@ test('a glide hands over to the start screen the moment it lands', async () => {
   expect(Date.now() - start).toBeLessThan(800);
   expect(app.viewStyle('id:launch-logo')?.opacity ?? 1).toBe(1);
 }, 60000);
+
+// Nobody waits for the launch to have been seen: with the project there at once, only the mark's settling and the zoom
+// are left (0.5 and 0.75 s), which opening the app on the test's clock runs through. Held for longer, it still shows.
+test('a launch whose project loads at once ends without a wait', async () => {
+  const ok = (result: unknown) => ({ body: { ok: true, result } });
+  const film = { composition: 'film', duration: 10, fps: 30, width: 1920, height: 1080, compositions: [], tracks: [], notes: [], examples: [] };
+  const app = await open('../App.tsx', {
+    platform: 'windows',
+    width: 1440,
+    height: 900,
+    clock: {},
+    storage: { 'moga.ask-analytics': 'off', 'moga.launcher': 'off', 'moga.setup': 'done' },
+    network: {
+      'POST */api/ops/beta': ok({ unlocked: true }),
+      'POST */api/ops/info': ok({ id: 'a', dir: '/a', name: 'A', compositions: [{ name: 'film', title: 'Film', duration: 10 }], assets: [], langs: [] }),
+      'POST */api/ops/timeline': ok(film),
+      'POST */api/ops/browse': ok({ folder: '', folders: [], items: [], counts: {} }),
+      'POST */api/ops/list_*': ok([]),
+    },
+  });
+  await app.waitFor('id:tab-composition-film');
+  expect(app.shows('id:splash')).toBe(false);
+});
