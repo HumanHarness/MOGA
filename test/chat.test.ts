@@ -629,7 +629,10 @@ test('prompt_preview gives each quote and mention of an unsent message the words
   for (const part of [...shown.quotes, ...shown.refs]) assert.ok(prompt.includes(part), part.slice(0, 80));
   // with no conversation yet: the composition the message is about
   const fresh = await run('prompt_preview', { composition: 'teaser', refs });
-  assert.deepEqual(fresh, { quotes: [], refs: shown.refs });
+  const { also, ...said } = fresh;
+  assert.deepEqual(said, { quotes: [], refs: shown.refs, parts: [] });
+  // what goes along by itself is in the prompt as well, in the same words
+  assert.ok(also && prompt.includes(also), 'the open composition');
 });
 
 test('while a turn runs, list_projects and working_projects mark its project; once it ends, no longer', async () => {

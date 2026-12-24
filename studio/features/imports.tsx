@@ -50,9 +50,9 @@ export function refOfImport(x: Imported): Ref | null {
 
 /** Where files added in a message or a note are filed in the library: a folder named in the interface's language,
  * made the first time it is needed; from then on an ordinary folder. */
-export const toFeedback = (): ImportTo => ({ folder: tr('library.feedback_folder') });
+export const toFeedback = (): ImportTo => ({ folder: tr('library.feedback_folder'), attached: true });
 /** Where an import is filed in the library (import_file folder); none: at the top, as the library's own imports. */
-export type ImportTo = { folder?: string };
+export type ImportTo = { folder?: string; /** goes with a message or a note: a picture is kept smaller (ops/attached-picture.ts) */ attached?: true };
 
 /** Where a job's thing comes from: a file's bytes, a file copied from where it is, MOGA Hub, another project, or the
  * web a project was opened from (its media, which come after it: fetch_media). */

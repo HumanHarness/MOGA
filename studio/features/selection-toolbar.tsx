@@ -41,6 +41,8 @@ import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor, sizing
 import { mentionEditor } from './say-mentions';
 import { importPaste, toFeedback } from './imports';
 import { PickRows } from './nearby';
+import { PickParts } from './quote-group';
+import { dropKeys, dropRegion, saidMoment } from './said-moment';
 import { drawnOf, peek } from './peek';
 import { CropToggle } from './crop-trim';
 import { keyPicked } from './key-picked';
@@ -238,6 +240,8 @@ export function SelectionToolbar() {
             </View>
             {/* where it is and how to look at it (stretch, hide, focus, quote, close); the words, send and the thumbs */}
             <View class="gap-(--space-2)" style={PASS}>
+              {/* the region circled and the keyframes picked, which no card shows: each can be taken out (quote-group.tsx) */}
+              <PickParts quote={saidMoment()} onRegion={dropRegion} onKeys={dropKeys} />
               <View class="flex-row items-center gap-(--space-2)" style={PASS}>
                 {/* when it is about: its start, and an end once one is added (time-chips.tsx) */}
                 <View class="min-w-0 flex-1 flex-row">

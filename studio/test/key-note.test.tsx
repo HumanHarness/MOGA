@@ -48,7 +48,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.drag('id:timeline-key-intro-scale-0', { x: 0, y: 0 });
       await app.waitFor('id:pick-toolbar', { timeout: 5000 });
       await app.press('id:pick-quote');
-      await app.waitUntil(() => app.texts().some((x) => x.startsWith('intro · scale')), { timeout: 5000 });
+      await app.waitUntil(() => app.shows('id:quote-keys-0'), { timeout: 5000 });
       await app.wait(300);
       await app.screenshot(out(`key-quote-${colorScheme}`));
     } finally {
