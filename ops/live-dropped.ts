@@ -118,6 +118,11 @@ export class Dropped {
     this.keep(aside ?? short(mine, applied), rev);
   }
 
+  /** The elements this copy's own changes (a reversal aside) remove, as they are in these files. */
+  removing(files: Files, changes: Change[], undo: LiveUndo): Removal[] {
+    return removing(files, undo.ordinary(changes));
+  }
+
   /** This copy's removals (was) of elements another copy put somewhere else since revision rev (escaped): they remove
    * nothing, and the element is back here with this write, so they are counted and their files kept aside. */
   escaped(was: Removal[], changes: Change[], files: Files, since: number, rev: number): void {
@@ -126,9 +131,9 @@ export class Dropped {
 
   /** The room took this copy's change on its way (landed, where its overlay has it): an element it removes that is
    * still in the room's project (files) was moved too long ago for the room to follow (relocate), so it is back here. */
-  stayed(landed: Change[], files: Files, rev: number): void {
+  stayed(landed: Change[], files: Files, rev: number, undo: LiveUndo): void {
     this.back(
-      removing(files, landed).map((r) => r.change),
+      this.removing(files, landed, undo).map((r) => r.change),
       rev,
     );
   }
