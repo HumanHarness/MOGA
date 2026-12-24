@@ -700,7 +700,14 @@ through the clips' maps as a transcript's words do and follow the cut; without, 
 composition's clock. Lines on screen at once get a track each. A `<Text>` has no runs, so italic, bold and underline are
 taken out, and an ASS or SSA file's look (styles and override tags: fonts, colours, outlines, positions, moves,
 karaoke) is not read: its animation is per-line commands, not keyframes, and half a conversion would look wrong. The
-answer's `left_out` says each of these, so a file is never said to have come in whole. `export_captions` writes a
+answer's `left_out` says each of these, so a file is never said to have come in whole. A subtitle file beside a video
+or sound (same folder and name, as a player looks for one: `talk.srt` or `talk.zh.vtt` beside `talk.mp4`) is what that
+file says when it has no transcript (`ops/transcripts.ts` `besideCues`; an empty file, or one that does not read, counts as
+none, so the recording is transcribed as usual): `transcribe` answers its lines at once
+(`by: subtitles`) and transcribes only with `replace`, `transcript` reads them with their times (a line is one entry,
+as the file gives no finer times), the library marks the file as written down (one pass over
+`media/`, each file looked up once in its folder's table of subtitle names, as it runs on every listing), and `add_captions` without `subtitles`
+captions it from those lines, as written, following the cut. `export_captions` writes a
 captions track (or group) back out as `.srt` or `.vtt` to upload beside the film; a round trip gives the same texts and
 frames. In the Studio a subtitle file carried from the library, or from the computer, and let go on the timeline is
 placed this way: let go on a clip that is heard, its lines follow that clip's cut (`elements`); elsewhere they start
