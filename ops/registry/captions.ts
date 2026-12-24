@@ -9,7 +9,7 @@ import type { PlacedSound } from '../../core/sound-track.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { refused } from '../../core/error-code.ts';
 import { editTree } from '../../core/tsx-edits.ts';
-import { addTrack, freeClipId, inOrder, isTrackTree, laneOf, lanes, switchOf, unlocked } from '../../core/tsx-tracks.ts';
+import { addTrack, freeClipId, inOrder, isTrackTree, laneOf, lanes, OWN, switchOf, unlocked } from '../../core/tsx-tracks.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { TranscriptWord } from '../../core/transcript.ts';
 import { idOf } from '../media-ids.ts';
@@ -25,8 +25,6 @@ import { textSource } from '../../core/tsx-values.ts';
 import { checked } from './tsx-ops.ts';
 import { fpsOf } from './tsx-timeline.ts';
 
-/** What a caption of a sound is not: its words and its time. The rest is how it looks, kept when captions are made again. */
-const ITS_OWN = new Set(['text', 'start', 'duration']);
 const round = (n: number) => +n.toFixed(4);
 
 /** Every id under an element, its own too. */
@@ -209,7 +207,7 @@ export const CAPTION_OPERATIONS: Operation[] = [
             else if (f.el.tag !== 'Group' || switchOf(f.el, 'locked')) throw new Error(`\`${refill}\` is not an unlocked group of captions`);
             at = f.path.join('/');
             const old = f.el.children.filter((e) => e.tag === 'Text');
-            if (old[0]) style = Object.fromEntries(Object.entries(old[0].attrs).filter(([a]) => !ITS_OWN.has(a)));
+            if (old[0]) style = Object.fromEntries(Object.entries(old[0].attrs).filter(([a]) => !OWN.has(a)));
             if (old.length) tree = ok(editTree(tree, { edit: 'delete', elements: old.map((e) => `${at}/${e.id}`) }));
           } else {
             const id = freeClipId(tree, 'captions');

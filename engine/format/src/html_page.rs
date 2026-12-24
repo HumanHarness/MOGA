@@ -30,6 +30,8 @@ pub struct PageParam {
     pub max: Option<f64>,
     pub group: Option<String>,
     pub label: Option<String>,
+    /// words a person reads, translated through the project's `locales/`
+    pub translate: bool,
 }
 
 /// How bad a page issue is, as the checker's severities.
@@ -190,7 +192,8 @@ pub fn page_params(html: &str) -> PageParams {
         };
         let takes: &[&str] = match ty {
             ParamType::Number => &["type", "default", "min", "max", "group", "label"],
-            _ => &["type", "default", "group", "label"],
+            ParamType::Color => &["type", "default", "group", "label"],
+            ParamType::String => &["type", "default", "group", "label", "translate"],
         };
         let extra: Vec<&str> = p
             .keys()
@@ -226,6 +229,18 @@ pub fn page_params(html: &str) -> PageParams {
         };
         let group = text(&mut out, "group");
         let label = text(&mut out, "label");
+        let translate = match p.get("translate") {
+            Some(serde_json::Value::Bool(b)) => *b,
+            None => false,
+            Some(_) => {
+                bad(
+                    &mut out,
+                    format!("parameter \"{name}\"'s translate is not true or false"),
+                    "Write \"translate\": true.",
+                );
+                false
+            }
+        } && ty == ParamType::String;
         let (default, min, max) = match ty {
             ParamType::Number => {
                 let range = |k: &str| p.get(k).map(|v| v.as_f64());
@@ -298,6 +313,7 @@ pub fn page_params(html: &str) -> PageParams {
                 max,
                 group,
                 label,
+                translate,
             },
         );
     }

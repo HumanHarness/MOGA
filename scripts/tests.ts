@@ -67,6 +67,9 @@ if (import.meta.main) {
   const group = process.env.MOGA_FAST_GROUP;
   const selected = files.length ? files : list === 'fast' && group ? fastGroup(group) : undefined;
   await holdBadPorts();
-  const r = spawnSync(process.execPath, testArgs(list as List, selected), { cwd: REPO, stdio: 'inherit' });
+  const r = spawnSync(process.execPath, testArgs(list as List, selected), {
+    cwd: REPO,
+    stdio: 'inherit',
+  });
   process.exit(r.status ?? 1);
 }

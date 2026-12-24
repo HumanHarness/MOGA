@@ -743,8 +743,10 @@ In a room, a change sent before it is named reaches the other copies as made out
 - **Started**: `moga serve --background` finds the serve or starts one in a session of its own (on Windows with a hidden
   console of its own), waits until it answers, prints the address and ends. The app runs that through `moga-native`
   (`Outside`), because on Windows all that NSH's `process.spawn` starts is in a job that ends with the app.
-  The serve gets no output of its starter's to hold, or whoever reads the app's would wait for the serve to end; it
-  writes `<home>/serve/serve.log` itself once it has the lock, so those that lost it leave the log alone.
+  It is started with half of V8's default young generation, which it would otherwise keep nearly empty after each burst
+  of work (`SERVE_NODE`, #2526). The serve gets no output of its starter's to hold, or whoever reads the app's would
+  wait for the serve to end; it writes `<home>/serve/serve.log` itself once it has the lock, so those that lost it leave
+  the log alone.
 - **A `moga serve` typed in a terminal** is the home's serve if there is none, runs in that terminal and stays until it is
   stopped: a person is using it. With one running, it opens its project there, prints the address, and ends.
 - **The app** says it is there by a stream it holds open (`GET /api/serve/app`), not by a message when it quits: the
@@ -831,7 +833,8 @@ second place in a room, and its direct edits are seen by the watch like any outs
   does not answer for thirty seconds counts as nothing to wait for: its work goes on without the app anyway.
 - **Exports**: the app gives its videos to the serve one after another, so the ones waiting need the app. A window's
   exports keep its state after it closes (`retainForWork`, `studio/scope.ts`); before, those still waiting were lost
-  with it, whichever window it was.
+  with it, whichever window it was. The list of videos is the app's, not a window's (`studio/features/export.tsx`): a
+  window opened again on the project shows those still being made, with their progress and stop button, and those done.
 - **The tray** (`studio/features/tray.tsx`): the videos left and how far the one being made is, open, stop exporting,
   quit. Quitting there asks first while videos are left. Opening comes back on the project of the window closed last.
   Launching MOGA again on Windows or Linux does the same (`singleInstance`), which is the way back on a desktop that

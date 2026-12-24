@@ -274,6 +274,8 @@ export const TEXT_PLACEMENT = [
   'motionBlurOff',
   'blur',
   'parent',
+  'matte',
+  'matteMode',
   'off',
   'solo',
   'muted',

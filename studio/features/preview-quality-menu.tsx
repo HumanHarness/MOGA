@@ -11,7 +11,8 @@ import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
 import { proxySettings, restoreProxies } from './proxy';
 import { ProxyControls, proxyStatus } from './proxy-controls';
-import { MOTION_LEVELS, type Resolution, previewMotion, previewResolution, RESOLUTIONS, setPreviewMotion, setPreviewResolution } from './preview-quality';
+import { type Resolution, previewResolution, RESOLUTIONS, setPreviewMotion, setPreviewResolution } from './preview-quality';
+import { motionLevels, shownMotion } from './stage-page';
 
 import { composition } from '../store';
 import { previewFormat } from './preview-format';
@@ -34,14 +35,14 @@ export function PreviewMotion() {
           accessibilityLabel={tr('settings.motion')}
           tooltip={<Hint off={open()}>{tr('settings.motion')}</Hint>}
         >
-          <Text class="text-(length:--type-label-medium) text-foreground">{tr(`preview.motion.${previewMotion()}`)}</Text>
+          <Text class="text-(length:--type-label-medium) text-foreground">{tr(`preview.motion.${shownMotion()}`)}</Text>
           <Icon name="chevron-down" size={16} tone="muted-foreground" />
         </View>
       }
     >
       <Segmented
-        value={previewMotion()}
-        items={MOTION_LEVELS.map((value) => ({ value, label: tr(`preview.motion.${value}`) }))}
+        value={shownMotion()}
+        items={motionLevels().map((value) => ({ value, label: tr(`preview.motion.${value}`) }))}
         onChange={(v) => {
           setPreviewMotion(v);
           open.set(false);
@@ -117,7 +118,7 @@ function Section(props: { title: string; body: string; children: JSX.Element }) 
 export function PreviewQuality(props: { compact?: boolean }) {
   const open = signal(false);
   const resolution = () => (previewResolution() === 'full' ? tr('preview.resolution_short.full') : '1/' + 2 ** RESOLUTIONS.indexOf(previewResolution()));
-  const changed = () => previewMotion() !== 'full' || previewResolution() !== 'full' || (proxySettings()?.mode ?? 'auto') !== 'auto';
+  const changed = () => shownMotion() !== 'full' || previewResolution() !== 'full' || (proxySettings()?.mode ?? 'auto') !== 'auto';
   const hint = () => [tr('preview.quality'), proxyStatus()].filter(Boolean).join(' · ');
   return (
     <Popover
@@ -160,11 +161,11 @@ export function PreviewQuality(props: { compact?: boolean }) {
         <If when={proxySettings()}>
           <ProxyControls />
         </If>
-        <Section title={tr('settings.motion')} body={tr(`preview.motion_item.${previewMotion()}`)}>
+        <Section title={tr('settings.motion')} body={tr(`preview.motion_item.${shownMotion()}`)}>
           <Segmented
-            value={previewMotion()}
+            value={shownMotion()}
             onChange={setPreviewMotion}
-            items={MOTION_LEVELS.map((value) => ({ value, label: tr(`preview.motion.${value}`) }))}
+            items={motionLevels().map((value) => ({ value, label: tr(`preview.motion.${value}`) }))}
             testID="preview-motion"
           />
         </Section>

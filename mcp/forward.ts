@@ -99,7 +99,7 @@ export function forward(flags: Record<string, string | true>): void {
   const come = async () => {
     const end = Date.now() + BACK_MS;
     for (;;) {
-      const info = await wantServe(null, flags.desktop ? ['--desktop'] : []);
+      const info = await wantServe(null);
       leaving = null;
       const at = await connect(info.channel);
       if (at && !at.socket.destroyed) {

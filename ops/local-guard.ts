@@ -42,6 +42,10 @@ export type Caller =
   /** refused before anything runs */
   | 'refused';
 
+/** What a request asks for, read the same way wherever it is asked. Its address begins with a slash (`guarded` refuses
+ * others) and is all path: resolved against a base, `//name/…` would be another host, and `//` alone would throw. */
+export const urlOf = (req: Pick<IncomingMessage, 'url'>) => new URL('http://x' + (req.url || '/'));
+
 /** The path a request names, past the serve's key and a served project's /p/<id> (server/http.ts withProjects). */
 const ownPath = (url: string | undefined) =>
   (url || '/')
@@ -86,6 +90,9 @@ export function admit(req: IncomingMessage): { ok: true; headers: Record<string,
 /** A handler that answers only the callers `admit` lets in, and the preflights for them. */
 export function guarded(handler: RequestListener): RequestListener {
   return (req: IncomingMessage, res: ServerResponse) => {
+    // a whole address (what a proxy is asked), or `*`: nothing here has one
+    if (!req.url?.startsWith('/'))
+      return void res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: false, error: 'Ask for a path' }));
     const a = admit(req);
     if (!a.ok) {
       res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: false, error: a.why }));
