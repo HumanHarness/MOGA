@@ -153,6 +153,8 @@ weigh most there, and a full cache beside them would pass the memory the machine
 least grant (128 MiB) asks the same way. A process that waits reads the account while the window is giving grants back,
 so a reading can catch it moving: such a reading is made again, and one that never settles counts as still short. It once
 counted as nothing held, which ended the wait early and left a whole export with fewer pages.
+Work that asks nobody for room (kept only in case, or with a place of its own) reads what is granted before it claims:
+the window makes room for any claim it sees, and one that looked in that moment gave up frames to a background job.
 
 Memory goes back in one order: the budget goes down, the frames and layers go, and the marker goes at least one read
 later. The GPU frees a texture only once it has finished with it. The window gives it that time, one or two reads of
@@ -208,7 +210,9 @@ wait), from its first refusal until it stops: one that was refused and left woul
 would one larger than the whole pool, which nobody waits for, and one whose process died, whose file goes with the next
 read of the account. A job that holds memory and needs more may stand behind one that waits for that very memory; the
 places past the pool keep it going. The grants of the engines and of the preview's window do not go by the queue: the window leaves its
-landing room, as above. `formal/device-memory/Waiting.tla`.
+landing room, as above. `formal/device-memory/Waiting.tla`. This is the queue of a device without a broker: while one
+runs it serves its clients in the same order from its own book, and does not read this queue, so a process that knows
+only the files has no place before the broker's clients.
 
 FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the parent claims
 512 MiB for FFmpeg or 102 MiB for ffprobe through holdMemory before starting the child.

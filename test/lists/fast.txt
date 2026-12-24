@@ -28,7 +28,11 @@ test/billing-rpc.test.ts
 test/blur-steps.test.ts
 test/branch-sync.test.ts
 test/branches.test.ts
+test/broker-book.test.ts
+test/broker-client.test.ts
+test/broker-engine.test.ts
 test/broker-monkey.test.ts
+test/broker.test.ts
 test/bundle.test.ts
 test/bundles.test.ts
 test/cache-store.test.ts
@@ -248,6 +252,7 @@ test/inertia.test.ts
 test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/isolate.test.ts
+test/keep-same.test.ts
 test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
@@ -376,6 +381,7 @@ test/perf-lint.test.ts
 test/performance-keys.test.ts
 test/pick-under.test.ts
 test/place-link.test.ts
+test/placed-edits-monkey.test.ts
 test/playbar.test.ts
 test/plays.test.ts
 test/pointing-words.test.ts

@@ -2,7 +2,8 @@
 // shows everything again: hidden, alone, both; only in the tab it was pressed in; undo puts it back; the play row's
 // controls never move. At a desktop's and an iPad's size, light and dark. nsh test --target web
 // test/visibility.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 import { pickOnFrame, quiet, SEEDED } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -53,29 +54,28 @@ async function showAll(app: App) {
   await app.waitUntil(() => !chip(app), { timeout: 3000 });
 }
 async function openTab(app: App, name: string) {
-  if (!app.shows(`id:tab-composition-${name}`)) {
+  if (!app.shows(`id:tab-tsx-compositions/${name}.tsx`)) {
     await app.keyboard.press('mod+k');
     await app.waitFor('id:palette', { timeout: 3000 });
     await app.type('id:palette-input', name);
     await app.waitFor(`id:palette-row-composition:${name}`, { timeout: 5000 });
     await app.press(`id:palette-row-composition:${name}`);
-  } else await app.press(`id:tab-handle-composition-${name}`);
-  await app.waitFor(`id:tab-composition-${name}`, { timeout: 5000 });
-  await app.waitFor('id:stage-ready', { timeout: 20000 });
+  } else await app.press(`id:tab-handle-tsx-compositions/${name}.tsx`);
+  await app.waitFor(`id:tab-tsx-compositions/${name}.tsx`, { timeout: 5000 });
+  await app.staged({ timeout: 20000 });
   await app.wait(300);
 }
 
 for (const [size, box] of Object.entries(SIZES))
-  for (const colorScheme of ['light', 'dark'] as const)
+  for (const colorScheme of THEMES)
     test(`hidden and alone are said and shown again (${size}, ${colorScheme})`, async () => {
       const app = await open('../App.tsx', {
         locale: 'zh-CN',
         ...box,
         colorScheme,
-        network: 'live',
-        storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': SIMPLE },
+        storage: { 'moga.settings': ZH, 'moga.layout.v2': SIMPLE },
       });
-      await app.waitFor('id:stage-ready', { timeout: 20000 });
+      await app.staged({ timeout: 20000 });
       await quiet(app);
       expect(chip(app)).toBe(false);
       expect(oneLine(app, size)).toBe(true);

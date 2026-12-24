@@ -72,7 +72,8 @@ setInterval(() => {
   }
   const text = JSON.stringify({ pid: process.pid, mib: total(), later: total(), what: 'window', at: Date.now(), covered: mine.map((c) => path.basename(c.file)) });
   fs.writeFileSync(path.join(dir, process.pid + '.part'), text);
-  fs.renameSync(path.join(dir, process.pid + '.part'), path.join(dir, process.pid + '.json'));
+  // Windows refuses while another process reads it: said again at the next look, as the engine does
+  try { fs.renameSync(path.join(dir, process.pid + '.part'), path.join(dir, process.pid + '.json')); } catch {}
 }, 100);
 `;
 
@@ -195,6 +196,24 @@ test('one more reader of a transcription asks nothing of the preview while it wa
     await wait(100);
     assert.deepEqual(names('.want'), []);
   }
+  assert.equal(granted(), 8192);
+});
+
+test('work that asks for nothing takes nothing of a preview that looks while the account is read', async (t) => {
+  const { granted } = await preview(t, 8192);
+  const list = fs.readdirSync as (dir: fs.PathLike) => string[];
+  let looks = 0;
+  t.mock.method(fs, 'readdirSync', (at: fs.PathLike) => {
+    // a claim of this process is out: the preview looks twice before the account is read
+    if (String(at) === ledger() && list(at).some((n) => n.startsWith(`${process.pid}.`) && n.endsWith('.claim'))) {
+      looks++;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+    return list(at);
+  });
+  assert.equal(holdMemory(1.1, { class: 'later', ask: false }), undefined);
+  assert.equal(holdMemory(1.1, { class: 'upkeep' }), undefined);
+  assert.equal(looks, 0);
   assert.equal(granted(), 8192);
 });
 

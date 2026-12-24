@@ -243,12 +243,13 @@ opens no project. It keeps memory first; cores, decoder places and the disk swee
 at a time") move to it later, each as its own step, and nothing in the protocol below is about memory alone.
 
 **One at a time.** A broker holds a lock the system itself releases when the process ends (an exclusive lock on
-`<home>/broker.lock`; on Windows the first instance of a named pipe does the same), and only the holder listens: a
+`<home>/serve/broker.lock`), and only the holder listens: a
 socket in the MOGA home, a named pipe on Windows. A process that cannot connect finds or starts the serve, and the
 broker comes with it; of two started at once, one takes the lock and the other leaves at once (`TwoBrokers`). If the
 thread ends while the serve lives, the serve lets the lock go and starts the thread again: to a client that is a
 broker that died, and the next has a higher term. Each broker has a **term**, one more than the
-last, kept in the lock file and written under the lock; every message carries it.
+last, kept in `broker.json` beside the lock, with where the broker listens, and written under the lock; `welcome` and
+`lent` carry it.
 
 **Who may speak.** Only the same user: the socket sits in the MOGA home with the home's rights, the pipe's rights
 name the user alone. Nothing leaves the device, and nothing in a message is a path or a command.
@@ -258,8 +259,8 @@ name the user alone. Nothing leaves the device, and nothing in a message is a pa
 | Message     | From   | Carries                                                                                                                                                 | Answer                                                                                     |
 | ----------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `hello`     | client | the versions it speaks (lowest, highest), pid, when it started, its role, **the least it can run on, the most it will use, what it holds now by class** | the version chosen, the term, the budget; or `refused` with the versions the broker speaks |
-| `ask`       | client | class, MiB, an id                                                                                                                                       | `lent` (MiB, id, term), or `wait`, or `refused` with a reason (FR18.7)                     |
-| `give back` | broker | MiB, the class it is wanted for                                                                                                                         | `gave` (MiB) once it is freed                                                              |
+| `ask`       | client | class, MiB, the least it takes, an id                                                                                                                   | `lent` (MiB, id, term), or `wait`, or `refused` with a reason (FR18.7)                     |
+| `give back` | broker | MiB, the class it is wanted for                                                                                                                         | `back` (MiB) once it is freed                                                              |
 | `back`      | client | MiB, class: returned unasked                                                                                                                            | none                                                                                       |
 | `holds`     | client | what it holds by class and what it measures of itself, on a change and at least every few seconds                                                       | none                                                                                       |
 | `bye`       | either | nothing: leaving in order                                                                                                                               | none                                                                                       |
@@ -269,8 +270,9 @@ priority is the class of §2.1, per holding, not one figure per program.
 
 **Rules**, each a switch of the model:
 
-1. **Asked back is lent again only once given** (`LendBeforeGiven`). `give back` takes nothing off the book; `gave`
-   does. A client that does not answer within the time a draw may take is treated as rule 5 treats the lost.
+1. **Asked back is lent again only once given** (`LendBeforeGiven`). `give back` takes nothing off the book; `back`
+   does. A client that does not answer within the time a draw may take stays counted in full; others are asked as
+   well, and it once more.
 2. **A new broker lends nothing until it has heard** (`LendUnheard`): it reads `<home>/memory/` for who exists,
    waits for each of them to say `hello` with what it holds, and for those that do not within a short time counts
    what their file says while it is fresh (§2.3's table decides "gone"). Clients **say what they hold, they do not
@@ -279,9 +281,10 @@ priority is the class of §2.1, per holding, not one figure per program.
    or from a connection since closed and made again to the same broker, is dropped, and the broker counts for a
    client that says `hello` what the `hello` says, not what it had lent on the old connection. A broker that finds
    a higher term in the lock file leaves.
-4. **With no broker, a small allowance** (`AloneTakesAll`): a process that cannot reach one keeps what it was lent,
-   takes no more than a small fixed amount beyond its least (the figure of #2102's first text), says so in its
-   file, and goes on trying to connect or start one. It never waits on the broker to draw a frame a person is
+4. **With no broker, never all there is** (`AloneTakesAll`): a process that cannot reach one keeps what it was lent
+   and goes on trying to connect. What it takes meanwhile it takes by the files (§2.3), which bound it as they do
+   today; a fixed small allowance, as first written, would make a lone `moga` command slower than before the broker.
+   Nobody starts a serve only for memory. It never waits on the broker to draw a frame a person is
    looking at: the `now` reserve of §2.3 is each process's own and is asked of nobody.
 5. **A closed connection whose process is gone returns what it held at once** (`NoHangup`), and the system says
    "gone" by §2.3's table. **One whose process still lives is counted by its file** until it says `hello` again: a
@@ -289,6 +292,50 @@ priority is the class of §2.1, per holding, not one figure per program.
    `counted`).
 6. **Each process still measures itself and listens to the system** (§2.4, F9). The broker is told what a client
    measures (`holds`) and lends against the larger of said and measured; it is not the backstop, the process is.
+
+**As built, first part** (#2102): the book (`ops/broker/book.ts`), its messages (`ops/broker/messages.ts`), the thread
+(`ops/broker/process.ts`) and its start in the serve (`ops/broker.ts`). Settled as it was written:
+
+- **Order.** Who waits is served by class, then by who asked first, and nobody goes past one that waits: smaller asks
+  would go on taking the room a larger one waits for.
+- **The least.** An ask may say it takes less: a render that draws with fewer pages. It gets what there is once nobody
+  gives back more, so it neither waits for another job to end nor starts small beside frames that go in a moment.
+- **`moved`** says that a holding is of another class now: a page kept for the next still, taken into use again.
+- **`drop`** takes back an ask that still waits (a job cancelled). Its `lent`, if already on its way, comes back as `back`.
+- **An ask larger than the whole budget** is answered `never`, not `wait`.
+- **Counting.** The largest of what was lent, what the client says and what it measures. The Studio's window counts past
+  the `UI_GIB` every budget keeps for it.
+- **While an ask waits** the broker leaves a `.want` file, so a process that knows only the files gives back what it
+  keeps for later.
+
+**As built, second part** (#2102): MOGA's Node processes ask it (`ops/broker/client.ts`, behind `ops/memory-pool.ts`).
+
+- **Asked in one step, answered in the next.** A borrowing is one synchronous step that its caller tries again when
+  refused, and stays so: the first try asks, the answer waits as credit for the next, and the callers wait for the
+  broker's word (`nextTry`) where they slept. Credit nobody comes back for in three seconds goes back.
+- **A caller that cannot come back** (an encoder started in one step, a synchronous ffprobe) takes by the files, as
+  without a broker, and the broker is told what is held. It may go past one that waits; it is half a GiB at most.
+- **The page past the pool** (§2.3's ration) is for a job the broker has told to wait, never for one it has not answered.
+- **Released and taken again in one turn** goes from one holder to the other here, without a round trip.
+- **What goes back is told from two sums, not from the holding** (`BookExact`; `ops/broker/booked.ts`): the client keeps
+  what the broker has on its book for it, and gives back what that is past what it holds. A holding does not know: one
+  taken by the files, or lent by a broker since gone, is on the next broker's book because the `hello` said it.
+- **A broker that is silent for two seconds is left** and the files decide; the process looks again after half a minute.
+- **Still open while both ways are in use:** room lent and not yet written in its client's file is unseen by a process
+  that decides by the files in that same moment. It is the time of one message, and ends with the last such process.
+
+**As built, third part** (#2102): the Studio's window and the render engine ask it (`engine/src/memory/device/broker.rs`),
+from the thread that keeps their account.
+
+- **What is asked for.** The window's first GiB as `now`, room for what plays next as `ahead`, a cache's growth as
+  `later`; an engine's as `asked`. One ask stands at a time, and the answer wakes the account.
+- **What is granted and not used** counts as `later`: it is the first to go back.
+- **What is asked back** lowers the budget at once; the grant goes once the GPU has let go of what it covered, and only then
+  is it `back`. For ten seconds after, the cache does not ask for more, so frames are not drawn again between a job's steps.
+- **The room a window leaves while somebody waits** (`LANDING`) stays for processes that know only the files. The broker
+  writes its `.want` file only while there is one.
+- **The first `UI_GIB` of the window** is never asked back: the budget keeps it for the window already.
+- **On Windows** the pipe is read and written at once (overlapped), since a plain handle does one at a time.
 
 **Leaving.** The broker leaves with its serve and has no idle time of its own. A client's connection to it keeps the
 serve from leaving, as a session does ([shared-serve.md](./shared-serve.md#life)), except that of a process the serve
@@ -319,7 +366,7 @@ version lacks the broker; they stay as what rule 2 reads.
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | an entry per process in `<home>/memory/`, with the claim      | **stays**: the record for rule 2 and for old versions; no longer how room is decided                  |
 | say, read, hold; the claim that cannot be changed             | **replaced** by `ask` and `lent` for processes that reach a broker; stays for rule 4 and old versions |
-| the emergency page, counted                                   | **stays** as rule 4's allowance and §2.3's ration                                                     |
+| the emergency page, counted                                   | **stays** as §2.3's ration                                                                            |
 | one counting rule for Node and Rust (`mib − later`, `UI_GIB`) | **stays**, now applied in one place                                                                   |
 | dropping a dead process's entry by its number                 | **stays** for files; for clients, replaced by rule 5                                                  |
 | `media/memory` refusals with a reason                         | **stays** (FR18.7); the reason now comes with `refused`                                               |

@@ -1,31 +1,31 @@
 // A clip dragged up on the web target, in a layer composition: the kicker dragged two rows up takes the subtitle's row,
 // drawn over it (move_elements with row), its time unchanged, written once when let go; one undo puts it back
 // (docs/decisions/timeline.md#move). Pictures land in out/studio-nsh/timeline-move-row-*.png.
-// Against a running `moga serve` on its default port with the demo seeded (node scripts/studio-seed.ts), whose `intro`
+// Against a running `moga serve` on its default port with the demo seeded (node scripts/studio-seed.ts), whose `type`
 // it opens: nsh test --target web test/timeline-move-row.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 /** A lane's height (timeline-panel.tsx). */
 const LANE = 32;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a layer dragged into another row (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.staged({ timeout: 30000 });
     await app.keyboard.press('mod+k');
-    await app.type('id:palette-input', 'intro');
-    await app.waitFor('id:palette-row-composition:intro', { timeout: 5000 });
-    await app.press('id:palette-row-composition:intro');
-    await app.waitFor('id:tab-composition-intro', { timeout: 5000 });
+    await app.type('id:palette-input', 'type');
+    await app.waitFor('id:palette-row-composition:type', { timeout: 5000 });
+    await app.press('id:palette-row-composition:type');
+    await app.waitFor('id:tab-tsx-compositions/type.tsx', { timeout: 5000 });
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-clip-kicker', { timeout: 10000 });
     await app.wait(600);

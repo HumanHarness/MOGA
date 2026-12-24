@@ -1,35 +1,33 @@
 // A track composition's track headers on the web target (docs/decisions/timeline.md §7.12, prototype E1): each shows
-// its number, its name (pressed twice, renamed in place: set_track name) and five switches; a switch pressed is written
+// its number, its name (renamed in place from its menu: set_track name) and five switches; a switch pressed is written
 // at once (set_track) and one undo puts it back. Pictures land in out/studio-nsh/timeline-track-head-*.png.
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks), whose `cut` it opens: nsh test --target web test/timeline-track-head.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a track's header: number, name and switches (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
       storage: {
-        'moga.ask-analytics': 'off',
         'moga.settings': ZH,
-        'moga.launcher': 'off',
         'moga.timeline.columns': JSON.stringify({ off: true, solo: true, locked: true, muted: true, sync: true, depth: true, blur: true, parent: true }),
       },
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.staged({ timeout: 30000 });
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', 'cut');
     await app.waitFor('id:palette-row-composition:cut', { timeout: 5000 });
     await app.press('id:palette-row-composition:cut');
     await app.waitFor('id:tab-tsx-compositions/cut.tsx', { timeout: 5000 });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.staged({ timeout: 20000 });
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-track-number-v1', { timeout: 10000 });
     // no type icon on a track: it holds anything
@@ -38,8 +36,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     const label = (id: string) => app.accessibility(`id:${id}`)?.label;
     // track 1 named in place, in any words: the name goes beside its id, which stays (docs/decisions/tsx-format.md#ids)
-    await app.press('id:timeline-name-v1');
-    await app.press('id:timeline-name-v1');
+    await app.choose('id:timeline-head-row-v1', '重命名');
     await app.waitFor('id:timeline-rename-v1', { timeout: 3000 });
     await app.clear('id:timeline-rename-v1');
     await app.type('id:timeline-rename-v1', '主片 A');

@@ -2,7 +2,8 @@
 // shows a bar where it goes in and the chip under the pointer, and lands there (tab-drag.test.tsx holds the drags).
 // Real drags on the web target; it cannot hold a drag, so tab-drag-shot.tsx's keys hold one for the pictures.
 // nsh test --target web test/tab-order.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -16,33 +17,24 @@ const mid = (app: App, sel: string) => {
   return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 };
 const order = (app: App, ids: string[]) => [...ids].sort((a, b) => box(app, `id:${a}`).y - box(app, `id:${b}`).y);
-const A = 'tab-composition-teaser';
-const B = 'tab-asset-ctaButton';
-const C = 'tab-composition-teaser-slash';
+const A = 'tab-tsx-compositions/cut.tsx';
+const B = 'tab-tsx-compositions/street.tsx';
+const C = 'tab-tsx-compositions/teaser-slash.tsx';
 
-async function openFromPalette(app: App, q: string, row: string) {
-  await app.keyboard.press('mod+k');
-  await app.type('id:palette-input', q);
-  await app.press(`id:palette-row-${row}`);
-}
-
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a tab dragged down the column moves there (${colorScheme})`, async () => {
     const app = await open('./tab-drag-shot.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.staged({ timeout: 30000 });
     // in a headless browser the page's first click only wakes it: spend it on the conversation's switch
     await app.drag('id:rail-chat', { x: 0, y: 0 });
-    await openFromPalette(app, 'ctaButton', 'asset:ctaButton');
-    await app.waitFor(`id:${B}`, { timeout: 10000 });
-    await openFromPalette(app, 'teaser-slash', 'composition:teaser-slash');
-    await app.waitFor(`id:${C}`, { timeout: 10000 });
+    await app.film('street');
+    await app.film('teaser-slash');
     await app.wait(1500);
     expect(order(app, [A, B, C])).toEqual([A, B, C]);
     await app.screenshot(out(`tab-order-before-${colorScheme}`));
@@ -61,8 +53,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(order(app, [A, B, C])).toEqual([C, A, B]);
     // put back for the pictures
     const back = box(app, `id:${B}`);
-    const c0 = mid(app, 'id:tab-handle-composition-teaser-slash');
-    await app.drag('id:tab-handle-composition-teaser-slash', { x: 0, y: back.y + back.height - 8 - c0.y });
+    const c0 = mid(app, 'id:tab-handle-tsx-compositions/teaser-slash.tsx');
+    await app.drag('id:tab-handle-tsx-compositions/teaser-slash.tsx', { x: 0, y: back.y + back.height - 8 - c0.y });
     await app.wait(500);
     expect(order(app, [A, B, C])).toEqual([A, B, C]);
 
@@ -75,8 +67,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(200);
     // let go there: it goes in first
     const first = box(app, `id:${A}`);
-    const from = mid(app, `id:tab-handle-composition-teaser-slash`);
-    await app.drag('id:tab-handle-composition-teaser-slash', { x: 0, y: first.y + 8 - from.y });
+    const from = mid(app, `id:tab-handle-tsx-compositions/teaser-slash.tsx`);
+    await app.drag('id:tab-handle-tsx-compositions/teaser-slash.tsx', { x: 0, y: first.y + 8 - from.y });
     await app.wait(500);
     expect(order(app, [A, B, C])).toEqual([C, A, B]);
     await app.screenshot(out(`tab-order-after-${colorScheme}`));

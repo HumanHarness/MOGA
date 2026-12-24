@@ -2,7 +2,8 @@
 // is sent on its own or deleted, and two buttons send the batch: to agents outside MOGA (the inbox, with none waiting)
 // and, with the chat on the rail, to the built-in agent, into the composer as quotes.
 // nsh test --target web test/hand-feedback.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 import { quiet } from './place';
 
 import { openWords } from './words';
@@ -11,9 +12,8 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const RUN = Date.now().toString(36);
 
 const storage = (chat: boolean) => ({
-  'moga.ask-analytics': 'off',
   'moga.settings': ZH,
-  'moga.launcher': 'off',
+
   ...(chat ? {} : { 'moga.rail-hidden': JSON.stringify(['chat']) }),
   'moga.toolbar-at': JSON.stringify({ x: 4000, b: 4000 }),
 });
@@ -39,10 +39,10 @@ async function handLeft(app: App) {
   await app.waitFor('label:批注记录', { timeout: 5000 });
 }
 
-for (const colorScheme of ['light', 'dark'] as const) {
+for (const colorScheme of THEMES) {
   test(`notes wait in a batch: one sent alone, one deleted, the rest to the inbox (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', locale: 'zh-CN', storage: storage(false) });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, locale: 'zh-CN', storage: storage(false) });
+    await app.staged({ timeout: 20000 });
     await quiet(app);
     await handLeft(app);
     // nothing kept: the list of what was sent, by its icon
@@ -76,8 +76,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }, 90000);
 
   test(`with the chat on the rail the batch goes into the composer (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', locale: 'zh-CN', storage: storage(true) });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, locale: 'zh-CN', storage: storage(true) });
+    await app.staged({ timeout: 20000 });
     await quiet(app);
     await handLeft(app);
     // a note is kept, never quoted as it is written

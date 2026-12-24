@@ -3,7 +3,8 @@
 // of the rail's order go into 更多, a list beside the rail. Its list shows their panels; one dragged along the rail
 // refolds at once. A switch dragged sideways still takes its panel out. Pictures land in out/studio-nsh/rail-more-*.png.
 // nsh test --target web test/rail-scroll.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
@@ -17,11 +18,10 @@ const openShort = (height: number, colorScheme: 'light' | 'dark' = 'light') =>
     width: 1180,
     height,
     colorScheme,
-    network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.settings': ZH },
   });
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a short window keeps Settings in view and folds the last switches into 更多 (${colorScheme})`, async () => {
     const app = await openShort(620, colorScheme);
     await app.waitFor('id:panel-chat', { timeout: 20000 });
