@@ -1,0 +1,29 @@
+# Node, pnpm and the project's packages, from pnpm's cached store. Only pushes save the store, as with ./.github/actions/apt:
+# GitHub keeps 10 GB of caches for the repository and deletes what was read longest ago, and setup-node's own cache would
+# save 600 MB for each pull request with another lockfile, which only that pull request can read (#2645).
+name: pnpm
+description: Set up Node and pnpm and install the project's packages
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+    - uses: actions/setup-node@v7
+      with: { node-version: 26, package-manager-cache: false }
+    - uses: ./.github/actions/format-wasm
+    - id: store
+      shell: bash
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+        # most packages are the same under another lockfile. A push starts empty, or the store would only grow
+        restore-keys: ${{ github.event_name != 'push' && format('pnpm-{0}-', runner.os) || '' }}
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+    - if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}

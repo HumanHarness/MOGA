@@ -203,6 +203,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/effect-presets.ts`
   - `core/presets.ts`
   - `core/tsx-attr.ts`
+  - `core/tsx-shared.ts`
   - `core/tsx-edits.ts`
   - `core/tsx-values.ts`
   - `core/camera-focus.ts`

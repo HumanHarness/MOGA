@@ -1,6 +1,6 @@
 // A copy past its plan's device limit (hub/room.ts lets it join as a reader): it sends nothing, notes included, keeps
 // what changed here until the room lets it edit again, and says why (status read). Against a socket in memory.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +9,7 @@ import { adopt, LiveSync, readOnlyWhy, type Socket } from '../ops/live-sync.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { schedules } from './collaboration-seeds.ts';
-import { memoryRoom, project, tick, write, virtualClock, wait } from './live-room.ts';
+import { memoryRoom, project, snapshot, tick, write, virtualClock, wait } from './live-room.ts';
 import { READ_ONLY_MOVED, type FromRoom, type ToRoom } from '../core/sync-patch.ts';
 
 virtualClock();
@@ -135,4 +135,96 @@ schedules('the organization or device can make one copy read-only while an edit 
     assert.equal(room.saved.rev, initial + 1);
     assert.deepEqual(room.saved.files[file], change);
   }
+});
+
+/** A copy of a project in a room; viewAt: the room makes it a reader just before it takes this copy's message of that
+ * kind, already on its way (a plan gone down, or its sign-in taken over from another network). */
+function copyIn(t: TestContext, room: ReturnType<typeof memoryRoom>, files: Record<string, unknown>, viewAt?: 'change' | 'hello') {
+  let socket!: Socket;
+  let armed = viewAt;
+  const sync = new LiveSync(project(files), 'room-0001', {
+    token: () => 'good',
+    gather: 0,
+    connect: () => {
+      socket = room.connect('good');
+      const send = socket.send.bind(socket);
+      socket.send = (text) => {
+        if ((JSON.parse(text) as ToRoom).t === armed) {
+          armed = undefined;
+          room.read(socket, 1);
+        }
+        send(text);
+      };
+      return socket;
+    },
+  });
+  t.after(() => (sync.stop(), fs.rmSync(sync.dir, { recursive: true, force: true })));
+  return {
+    sync,
+    read: (f: string) => JSON.parse(fs.readFileSync(path.join(sync.dir, f), 'utf8')),
+    arm: () => (armed = 'change'),
+    edits: () => room.read(socket, null),
+  };
+}
+const saved = (title: string) => ({ 'moga.json': { name: 'P' }, 'compositions/main.json': { meta: { title }, scenes: [] } });
+const titleIn = (c: { read(f: string): { meta?: { title: string } } }) => c.read('compositions/main.json').meta?.title;
+
+test('a copy made a reader with its first upload on the way keeps the project, and so does the copy that joins next', async (t) => {
+  const room = memoryRoom();
+  const a = copyIn(t, room, saved('Same'), 'change');
+  const b = copyIn(t, room, saved('Same'));
+  a.sync.start();
+  b.sync.start();
+  await settle();
+  assert.deepEqual(Object.keys(room.saved.files).sort(), ['compositions/main.json', 'moga.json']);
+  for (const c of [a, b]) assert.equal(titleIn(c), 'Same');
+  a.edits();
+  write(a.sync, 'compositions/main.json', { meta: { title: 'Edited again' }, scenes: [] });
+  await settle();
+  assert.equal(titleIn(b), 'Edited again');
+  assert.deepEqual(snapshot(a.sync.dir), snapshot(b.sync.dir));
+});
+
+test('a copy made a reader with an edit on the way keeps it, and sends it once it edits again', async (t) => {
+  const room = memoryRoom();
+  const [a, b] = [copyIn(t, room, saved('Before')), copyIn(t, room, saved('Before'))];
+  a.sync.start();
+  b.sync.start();
+  await settle();
+  a.arm();
+  write(a.sync, 'compositions/main.json', { meta: { title: 'On its way' }, scenes: [] });
+  await settle();
+  assert.equal(titleIn(b), 'Before', "nothing of a reader's lands");
+  assert.equal(titleIn(a), 'On its way');
+  a.edits();
+  await settle();
+  assert.equal(titleIn(b), 'On its way');
+});
+
+test('a reader that found the room empty takes the newer project another copy fills it with, and does not undo it later', async (t) => {
+  const room = memoryRoom();
+  const a = copyIn(t, room, saved('Older save'), 'hello');
+  a.sync.start();
+  await settle();
+  assert.equal(room.saved.rev, 0);
+  const b = copyIn(t, room, saved('Newer save'));
+  b.sync.start();
+  await settle();
+  assert.equal(titleIn(a), 'Newer save');
+  a.edits();
+  await settle();
+  assert.equal(titleIn(b), 'Newer save');
+});
+
+test('a room left with no files takes the project of the next copy that has it', async (t) => {
+  const room = memoryRoom();
+  const who = { id: 'u1', admin: false };
+  await room.core.receive('gone', who, { t: 'hello', copy: 'gone' });
+  await room.core.receive('gone', who, { t: 'change', seq: 1, changes: [] });
+  assert.equal(room.saved.rev, 1);
+  const a = copyIn(t, room, saved('Kept'));
+  a.sync.start();
+  await settle();
+  assert.equal(titleIn(a), 'Kept');
+  assert.ok(room.saved.files['moga.json']);
 });

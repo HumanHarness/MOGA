@@ -169,15 +169,20 @@ async function startServe(dir: string): Promise<{ url: string; started: boolean 
   return { url: up[2]!, started: up[1] === 'started' };
 }
 
+/** The serve's file could not be read when last looked at: said once, not at every look. */
+let unread = false;
 /** The serve that runs in this person's MOGA home, by the file it wrote and its own answer; `usable`: no older than the
  * app. Null when none answers. */
 async function running(): Promise<{ url: string; usable: boolean } | null> {
   let info: ServeInfo | null;
   try {
     info = parseServe(await readFile(join(homedir(), '.moga', 'serve', 'serve.json'), 'utf8'));
+    unread = false;
   } catch (e) {
     // no file: no serve runs here
-    if ((e as { code?: string }).code !== 'ENOENT') note('error', 'studio.engine.unread', { msg: (e as Error).message });
+    const was = unread;
+    unread = (e as { code?: string }).code !== 'ENOENT';
+    if (unread && !was) note('error', 'studio.engine.unread', { msg: (e as Error).message });
     return null;
   }
   if (!info) return null;
@@ -206,12 +211,7 @@ async function stay(url: string) {
   staying = '';
   note('warn', 'studio.engine.lost', { data: { url } });
   await new Promise((r) => setTimeout(r, 500));
-  if (await ensureEngine()) return;
-  // the app could start none itself (a build from source): one that comes up beside it is used
-  while (engineState() !== 'running') {
-    await new Promise((r) => setTimeout(r, 2000));
-    await lookAgain();
-  }
+  await ensureEngine();
 }
 
 /** The app works on the serve at `url` from now on. */
@@ -222,11 +222,24 @@ function use(url: string): true {
   return true;
 }
 
-/** Looks once more for a serve someone started beside the app, where the app could start none itself. */
-export async function lookAgain(): Promise<void> {
-  if (WEB || SERVED || platform.os === 'web' || inApp() || engineState() === 'running' || starting) return;
+/** The serve to use, if one runs: one at an address set by hand in Settings (another MOGA's) while it answers, else the
+ * one of this computer (`there`). `up`: the app is on it. */
+async function find(): Promise<{ up: boolean; there: { url: string; usable: boolean } | null }> {
   const there = await running();
-  if (there?.usable) use(there.url);
+  const byHand = await Storage.getItem('moga.server').catch(() => null);
+  if (byHand && byHand !== there?.url && (await answers())) return { up: true, there };
+  return { up: !!there?.usable && use(there.url), there };
+}
+
+let looking = false;
+/** Where the app could start no serve itself (a build from source carries none, or its own failed): one that someone
+ * starts beside it is used, whenever it comes and on whatever port. */
+async function lookOut() {
+  if (looking) return;
+  looking = true;
+  do await new Promise((r) => setTimeout(r, 2000));
+  while (engineState() !== 'running' && (starting || !(await find()).up));
+  looking = false;
 }
 
 /** On a phone MOGA starts in the app's web view (../in-app.ts): the lock shows it starting until the page says so. */
@@ -273,11 +286,8 @@ async function start(): Promise<boolean> {
   if (WEB) return true;
   // a browser's Studio is the page of the MOGA that serves it
   if (SERVED || platform.os === 'web') return answers();
-  const there = await running();
-  // an address set by hand (Settings) that is another MOGA's is used while it answers
-  const byHand = await Storage.getItem('moga.server').catch(() => null);
-  if (byHand && byHand !== there?.url && (await answers())) return true;
-  if (there?.usable) return use(there.url);
+  const { up, there } = await find();
+  if (up) return true;
   try {
     // the lock says MOGA is starting from now: reading the parts takes a moment
     engineSince.set(Date.now());
@@ -287,6 +297,7 @@ async function start(): Promise<boolean> {
     const total = Number(await (await fetch(sizeUrl)).text()) || 0;
     if (!total) {
       engineState.set('idle');
+      void lookOut();
       return false;
     }
     const dir = await unpack(total);
@@ -302,6 +313,7 @@ async function start(): Promise<boolean> {
     engineProblem.set((e as Error).message);
     engineState.set('failed');
     note('error', 'studio.engine.failed', { msg: (e as Error).message });
+    void lookOut();
     return false;
   }
 }

@@ -87,7 +87,7 @@
 //! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
 //! `--media-backend ffmpeg|avfoundation`.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::scene::{Frame, Item};
@@ -95,6 +95,8 @@ use moga_gpu::{FaceInfo, Painter, encode, format};
 
 /// What `--page-cache` may hold unless `--page-cache-budget` says: as ops/disk-budget.ts PAGE_FRAME_BUDGET.
 const PAGE_BUDGET: u64 = 1 << 30;
+/// How often an encode says how far it is (`MOGA_PROGRESS`).
+const PROGRESS: Duration = Duration::from_millis(250);
 
 /// A face as engine/fonts.ts lists it: its file, its @font-face family and unicode-range.
 #[derive(serde::Deserialize)]
@@ -1035,6 +1037,8 @@ impl Export {
         let lead = (s.fps * 0.5).round().max(1.0) as usize;
         let t1 = Instant::now();
         let mut first = None;
+        // asked for by ops/engine-run.ts: how far it is, on stderr, at most every PROGRESS
+        let mut said = std::env::var_os("MOGA_PROGRESS").map(|_| Instant::now());
         // per frame, milliseconds: painting (with the wait for its clips' frames), then drawing
         let mut times = Vec::with_capacity(count);
         for (i, &(n, frame)) in frames.iter().enumerate() {
@@ -1052,6 +1056,10 @@ impl Export {
             encoder
                 .frame(&gpu.device, &gpu.queue, &working, n - base)
                 .map_err(|e| lost_at(n, e))?;
+            if let Some(at) = said.as_mut().filter(|at| at.elapsed() >= PROGRESS) {
+                eprintln!("moga-gpu: encoded {}", i + 1);
+                *at = Instant::now();
+            }
         }
         let last = frames.last().map_or(0, |f| f.0);
         encoder

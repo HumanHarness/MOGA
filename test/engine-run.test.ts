@@ -49,6 +49,18 @@ for (const [what, body, code] of [
     assert.ok(r.ms >= HELD_MS - 100, `${r.ms} ms`);
   });
 
+test('how far an encode is goes to the caller as it is said, and is not part of what it wrote', async () => {
+  const seen: number[] = [];
+  let left = 0;
+  const body = `err('moga-gpu: note\\nmoga-gpu: enc'); setTimeout(() => { err('oded 7\\n'); setTimeout(() => { err('moga-gpu: encoded 12\\nmoga-gpu: lost\\n'); process.exitCode = 1; }, 300); }, 300);`;
+  const r = await runEngine(process.execPath, engine(body), process.env, undefined, (done) => {
+    seen.push(done);
+    left ||= Date.now();
+  });
+  assert.deepEqual([seen, r.err], [[7, 12], 'moga-gpu: note\nmoga-gpu: lost\n']);
+  assert.ok(Date.now() - left >= 200, 'said only at the end');
+});
+
 test('a failure says what it wrote', async () => {
   const r = await run(`err('moga-gpu: no such film\\n'); process.exitCode = 1;`);
   assert.deepEqual([r.code, r.err], [1, 'moga-gpu: no such film\n']);

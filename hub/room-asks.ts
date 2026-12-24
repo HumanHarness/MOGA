@@ -38,7 +38,12 @@ export type Waiting = Ask & {
 
 /** What the room knows of the copy that sent a message: its device and process (its hello's), and whether a copy (by
  * its name) only views now (undefined: not joined). */
-export type Peer = { device?: string | null; proc?: string; reads?: (copy: string) => boolean | undefined };
+export type Peer = {
+  device?: string | null;
+  proc?: string;
+  reads?: (copy: string) => boolean | undefined;
+  /** this socket only views (room-seat.ts) */ reader?: boolean;
+};
 
 /** The holder's device has been away for the lease's time. */
 const gone = (t: Taken) => t.away !== undefined && Date.now() - t.away > LEASE_MS;
