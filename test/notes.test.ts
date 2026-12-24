@@ -6,10 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { patchJson } from './patch-json.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const placed = async (id: string) => (await run('timeline', { composition: 'teaser' })).notes.find((n: any) => n.id === id);
 

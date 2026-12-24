@@ -6,9 +6,9 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { hitNamed, ownId, type ElementHit } from '../core/element-search.ts';
 import { matcher } from '../ops/element-search.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (input: Record<string, unknown>) => registry.run('search', { kind: 'element', ...input }, ctx) as Promise<any[]>;
 
 test('a token finds every element that takes it, with its path, the group it is in and when it shows', async () => {
@@ -109,7 +109,7 @@ test('an element of a TSX composition that places another names it; one that pla
 test('an element of a component the composition places is found by the id it had before it was moved there', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const dir = tmpProject();
+  const dir = jsonProject();
   fs.mkdirSync(path.join(dir, 'compositions/film'), { recursive: true });
   fs.writeFileSync(
     path.join(dir, 'compositions/film.tsx'),

@@ -8,7 +8,7 @@ import { bakeFrameKeyer } from '../core/bake-key.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { registry } from '../ops/registry.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 const keysOf = (dir: string, composition: string) => {
   const ctx = createContext(dir);
@@ -55,7 +55,7 @@ test('an inline composition anchor only invalidates the frames it moves, includi
 });
 
 test('a picture replaced under the same name renders again where it shows, and nowhere else', () => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   const keys = keysOf(dir, 'promo');
   const before = keys();
   fs.writeFileSync(path.join(dir, 'media/unused.webp'), 'not in the film');
@@ -66,7 +66,7 @@ test('a picture replaced under the same name renders again where it shows, and n
 });
 
 test("a file a code element's page loads from the project, replaced under the same name, renders that element again", async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const ctx = createContext(dir);
   fs.mkdirSync(path.join(dir, 'media/lib'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'media/lib/paint.js'), 'window.PAINT = "#f00"');
@@ -84,7 +84,7 @@ test("a file a code element's page loads from the project, replaced under the sa
 });
 
 test("a picture a kept site's piece shows, replaced under the same name, renders the piece again", async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const ctx = createContext(dir);
   fs.mkdirSync(path.join(dir, 'sites/demo/html'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'sites/demo/img'), { recursive: true });
@@ -112,7 +112,7 @@ test("a picture a kept site's piece shows, replaced under the same name, renders
 });
 
 test('keys kept with one compiled snapshot are checked against its file stamps', () => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   const ctx = createContext(dir);
   const c = ctx.project.compiled({ composition: 'promo' });
   const frames = Array.from({ length: c.frames }, (_, n) => n);
@@ -127,7 +127,7 @@ test('keys kept with one compiled snapshot are checked against its file stamps',
 });
 
 test("a component's schema default renders again; a comment in its code does not", () => {
-  const dir = tmpProject('tobs');
+  const dir = jsonProject('tobs');
   const keys = keysOf(dir, 'teaser-slash');
   const before = keys();
   // the search field the film shows (m3e-button is in the project's assets, not on screen)
@@ -145,7 +145,7 @@ test("a component's schema default renders again; a comment in its code does not
 });
 
 test('an edited nested composition renders again where it shows, and nowhere else, at any depth', () => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   const file = (name: string) => path.join(dir, 'compositions', `${name}.json`);
   // el-ch4 for the first two seconds, then el-outro, which nests el-frame-long
   const film = {
@@ -175,7 +175,7 @@ test('an edited nested composition renders again where it shows, and nowhere els
 });
 
 test("a composition's colour label and icon, and its sounds, render nothing again: the film's, a nested one's, an inline group's", async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const ctx = createContext(dir);
   const run = (name: string, input: Record<string, unknown>) => registry.run(name, input, ctx);
   const meta = { width: 64, height: 48, fps: 4, duration: 2 };
@@ -209,7 +209,7 @@ test("a composition's colour label and icon, and its sounds, render nothing agai
 });
 
 test('a nested composition counts only on the frames it can be seen on (its keyframed opacity above 0)', () => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   const keys = keysOf(dir, 'moga-promo');
   const before = keys();
   // el-ch4 stands in the film's depth space all film long, unseen (opacity 0) until its stretch
@@ -291,7 +291,7 @@ test('an element that moves only along its path of stops keys each frame by wher
 });
 
 test('a video named by its path elsewhere on disk renders again when it is linked or let go: only a linked one is drawn', async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const outside = fs.mkdtempSync(path.join(path.dirname(dir), 'moga-linked-'));
   const video = path.join(outside, 'take.mp4');
   fs.writeFileSync(video, 'video bytes');

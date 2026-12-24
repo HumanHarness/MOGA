@@ -8,12 +8,12 @@ import path from 'node:path';
 import { MG } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { fitNested } from '../core/fit.ts';
 import { patchJson } from './patch-json.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 after(() => ctx.renderer.close());
 

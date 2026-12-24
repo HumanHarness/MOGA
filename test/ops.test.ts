@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { MG } from '../ops/project.ts';
 import { geometry, OPERATIONS, registry, validator } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { patchJson } from './patch-json.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 // results are checked by value here, so they are typed loosely
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
@@ -296,7 +296,7 @@ test('geometry: a box in the frame as center, corners, the ninth it sits in and 
 });
 
 test('edit_elements: props, times, presets, keyframes and order of several elements in one change', async () => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   const r = (await registry.run(
     'edit_elements',
     {
@@ -334,7 +334,7 @@ test('edit_elements: props, times, presets, keyframes and order of several eleme
 });
 
 test('every keyframe segment takes its own curve: a bezier [x1, y1, x2, y2] spans the time to its stop, linear too', async () => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   const out = [0.42, 0, 1, 1] as [number, number, number, number];
   const r = (await registry.run(
     'edit_elements',
@@ -445,7 +445,7 @@ test('edit_elements script computes and assigns many elements in one edit', asyn
 });
 
 test('edit_elements scripts place local anchors in the parent and read the resting box edges', async () => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   const composition = 'pivot-script';
   const elements = [
     { id: 'part', type: 'composition', elements: [{ id: 'box', type: 'shape', props: { x: 100, y: 60, w: 40, h: 20 } }] },

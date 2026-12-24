@@ -8,10 +8,10 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { patchJson } from './patch-json.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 // results are checked by value here, so they are typed loosely
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const probe = (f: string) => {

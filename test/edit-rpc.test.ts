@@ -6,13 +6,13 @@ import assert from 'node:assert/strict';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import type { Doc } from '../core/types.ts';
 
 test('crop, delete, precompose, rename, write back and read through HTTP and Hono', async () => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
-  const ctx = createContext(tmpProject());
-  const other = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
+  const other = createContext(jsonProject());
   const mine = (await registry.run('open_project', { dir: ctx.project.dir }, ctx)) as { id: string };
   const e = (await registry.run('open_project', { dir: other.project.dir }, ctx)) as { id: string };
   const srv = await listen(

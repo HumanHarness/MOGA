@@ -7,13 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { MG } from '../ops/project.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { bakeFrameKeyer } from '../core/bake-key.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const source = createContext(tmpProject());
+const source = createContext(jsonProject());
 const src = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, source);
 const opened: { renderer: { close(): Promise<void> | void } }[] = [source];
 after(() => Promise.all(opened.map((c) => c.renderer.close())));

@@ -11,6 +11,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { jsonProject } from '../test/helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const arg = (name: string, d: number) => {
@@ -84,9 +85,8 @@ function png(i: number, w = 160, h = 90): Buffer {
 const pad = (i: number) => String(i).padStart(4, '0');
 
 // the project: the Tobs example and N pictures
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-many-'));
+const dir = jsonProject();
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-many-home-'));
-fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) && !s.includes(`${path.sep}golden`) });
 fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
 for (let i = 1; i <= N; i++) fs.writeFileSync(path.join(dir, 'media', `p${pad(i)}.png`), png(i));
 

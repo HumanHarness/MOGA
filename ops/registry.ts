@@ -2637,7 +2637,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       required: ['commit', 'path'],
       properties: {
         commit: { type: 'string', description: 'A commit id from history' },
-        path: { type: 'string', description: 'The file in the project, e.g. compositions/teaser.json or TASTE.md' },
+        path: { type: 'string', description: 'The file in the project, e.g. compositions/teaser.tsx or TASTE.md' },
       },
     },
     positional: ['commit', 'path'],

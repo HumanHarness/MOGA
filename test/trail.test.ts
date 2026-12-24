@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const agent = { ...ctx, surface: 'mcp' as const, by: { chat: 'c1', message: 'm1' } };
 const run = (name: string, input: Record<string, unknown>, c = ctx): Promise<any> => registry.run(name, input, c);
 const logo = { composition: 'teaser', layer: 'logo' };

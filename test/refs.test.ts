@@ -7,10 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const agent = { ...createContext(ctx.project.dir), surface: 'mcp' as const };
 const run = (name: string, input: Record<string, unknown>, c = ctx): Promise<any> => registry.run(name, input, c);
 after(() => {
@@ -117,7 +117,7 @@ test("a project's own code rule is a ref too", async () => {
 });
 
 test('lookup opens a TSX composition found by search without sending the keyframes', async (t) => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const local = createContext(dir);
   t.after(async () => {
     await local.renderer.close();

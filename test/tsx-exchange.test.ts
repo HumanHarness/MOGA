@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { checkGrain, grain, picture, shaderFiles } from './shader-files.ts';
 import { grainPreview, grainPng } from './shader-preview.ts';
 import { tsxMediaNamed } from '../ops/media-used.ts';
@@ -34,7 +34,7 @@ export default (
 `;
 
 function project(files: Record<string, string>) {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const ctx = createContext(dir);
   opened.push(ctx);
   for (const [f, text] of Object.entries(files)) {
@@ -209,7 +209,7 @@ test('a renamed nested composition keeps its package shader and only its own pic
     'media/unused.png': 'unused',
   });
   const dir = a.project.dir;
-  const out = tmpProject();
+  const out = jsonProject();
   assert.deepEqual(tsxExportBundle(a.project, 'film', out, true).missing, [picture]);
   const bytes = grainPng(74);
   fs.writeFileSync(path.join(dir, picture), bytes);

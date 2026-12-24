@@ -2,13 +2,13 @@
 // for a resumed Claude Code or Codex session as for an api transcript, in the form the first message asked for.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 let run: (name: string, input: Record<string, unknown>) => Promise<any>;
 before(async () => {
   const { registry } = await import('../ops/registry.ts');
   const { createContext } = await import('../ops/context.ts');
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   run = (name, input) => registry.run(name, input, ctx);
 });
 
@@ -64,7 +64,7 @@ test('with the index by message, a conversation keeps the form its first message
   POINT_STYLE.index = 'auto';
   const { createContext } = await import('../ops/context.ts');
   const { registry } = await import('../ops/registry.ts');
-  const tsx = createContext(tmpProject());
+  const tsx = createContext(jsonProject());
   await registry.run('convert_project', {}, tsx);
   const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, tsx);
   try {

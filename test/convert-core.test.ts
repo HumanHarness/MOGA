@@ -48,7 +48,7 @@ test('the converter bundles for the browser and writes what the CLI writes', asy
 
     // a film with nested compositions, and one with code elements (written as pages, issue #1358)
     for (const [dir, composition] of [
-      [path.join(REPO, 'examples/sample'), 'moga-promo'],
+      [jsonProject('sample'), 'moga-promo'],
       [jsonProject('code'), 'code'],
     ] as const) {
       const cli = path.join(tmp, composition);
