@@ -24,6 +24,12 @@
 //! efficiency cores and leaves it there when other programs keep them full, however idle the performance cores are. On
 //! BEAR-PC nearly every frame of a 4K ProRes HQ clip then played with an older picture (289 of 293). So lowered work is
 //! also kept to the performance cores where they are at least half of the cores (`moga_cpu`'s `cores`): none came late.
+//!
+//! Below only while nothing waits on it (#2606). Windows gives a core to a lowered thread only when no thread at normal
+//! priority wants it: with other programs filling every core, one gets next to no time (a few milliseconds every few
+//! seconds, by the system's rescue of starved threads). The drawing, or an export, that waits on its frame would wait
+//! as long. So a clip opens, and a frame the playhead waits on is decoded, at the drawing thread's priority
+//! ([`raised`]), and what is read ahead below it.
 
 /// Threads a software decoder splits a frame over: enough to keep up with one clip, leaving the rest to the other
 /// clips and the encoder (libav's `thread_count`, the software places' floor).
@@ -47,11 +53,9 @@ pub fn run<R: Send>(decode: impl FnOnce() -> R + Send) -> R {
     .install(decode)
 }
 
-pub use moga_cpu::lower;
-#[cfg(windows)]
-pub use moga_cpu::raised;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub use moga_cpu::spawn;
+pub use moga_cpu::{lower, raised};
 
 #[cfg(test)]
 mod tests {

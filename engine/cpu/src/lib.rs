@@ -47,8 +47,9 @@ pub fn lower() {
     }
 }
 
-/// Runs `work` with the calling thread back at the drawing thread's priority, then as it was: for a call that binds the
-/// thread to one core, which a lowered thread may never get from another program (#2606). Only Windows' decoder does.
+/// Runs `work` with the calling thread back at the drawing thread's priority, then as it was (#2606): for work the
+/// drawing waits on, and for a call that binds the thread to one core, as Windows' H.264 decoder does. Only on Windows,
+/// where a lowered thread may never get a core that other programs keep busy; elsewhere it gets its lower share.
 pub fn raised<R>(work: impl FnOnce() -> R) -> R {
     #[cfg(windows)]
     let _back = {
