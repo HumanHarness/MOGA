@@ -37,7 +37,7 @@ async function two(t: TestContext) {
   const { id } = await add(a, 'logo.glb', 'the logo', '反馈');
   await calm(room, [a, b]);
   await until([a, b], () => fs.existsSync(path.join(b.dir, 'media/logo.glb')));
-  return { room, a, b, id };
+  return { room, media, a, b, id };
 }
 /** The files under media/, and each id's. */
 const files = (m: Member) => {
@@ -241,4 +241,74 @@ test('a folder still being copied in stays on the device that copies it', async 
   await add(a, 'next.glb', 'next');
   await calm(room, [a, b]);
   assert.deepEqual(files(b), ['logo.glb', 'next.glb']);
+});
+
+test('a file deleted on one device while another moves it and brings the same bytes in there again stays there', async (t) => {
+  const { room, a, b, id } = await two(t);
+  a.hold(true);
+  b.hold(true);
+  fs.rmSync(path.join(a.dir, 'media/logo.glb'));
+  a.sync.noteWrite(path.join(a.dir, 'media/logo.glb'));
+  await until([a], () => a.up.length > 0);
+  await move(b, id, 'media/from-b/logo.glb');
+  const again = await add(b, 'logo.glb', 'the logo');
+  b.hold(false);
+  await until([a, b], () => at(b, again.id) === 'media/logo.glb' && !b.sync.status().pending);
+  await settle();
+  a.hold(false);
+  await calm(room, [a, b]);
+  for (const m of [a, b]) {
+    assert.deepEqual([at(m, id), at(m, again.id)], ['media/from-b/logo.glb', 'media/logo.glb'], m.name);
+    assert.deepEqual(files(m), ['from-b/logo.glb', 'logo.glb'], m.name);
+  }
+});
+
+test('files of one name brought in on three devices at once leave every id its file and its entry', async (t) => {
+  const { room, media, a, b, id } = await two(t);
+  const c = member(t, room, 'C', false, { media });
+  await calm(room, [a, b, c]);
+  fs.rmSync(path.join(a.dir, 'media/logo.glb'));
+  a.sync.noteWrite(path.join(a.dir, 'media/logo.glb'));
+  await calm(room, [a, b, c]);
+  for (const m of [a, b, c]) m.hold(true);
+  for (const m of [a, b, c]) {
+    await add(m, 'logo.glb', `another logo, of ${m.name}`);
+    await add(m, `${m.name}.glb`, `only of ${m.name}`);
+  }
+  await move(b, id, 'media/from-b/logo.glb');
+  for (const m of [b, a, c]) m.hold(false);
+  await calm(room, [a, b, c]);
+  for (const m of [a, b, c]) {
+    const table = mediaTable(m.dir);
+    assert.ok(table[id], m.name);
+    // found by its bytes where its entry names a place no device put it (sync.md#moved-files)
+    for (const x of Object.keys(table)) assert.ok(fs.existsSync(path.join(m.dir, pathOf(m.dir, x)!)), `${m.name}: ${x}`);
+    for (const x of ['A', 'B', 'C'])
+      assert.ok(
+        files(m).some((f) => fs.readFileSync(path.join(m.dir, 'media', f), 'utf8') === `another logo, of ${x}`),
+        `${m.name}: ${x}'s`,
+      );
+    for (const name of ['A', 'B', 'C']) assert.ok(files(m).includes(`${name}.glb`), `${m.name}: ${name}.glb`);
+  }
+});
+
+test('a file that came from another device and was moved here is not brought back by a restart', async (t) => {
+  const { room, a, b, id } = await two(t);
+  b.hold(true);
+  await move(b, id, 'media/from-b/logo.glb');
+  await until([b], () => b.up.length > 0);
+  // the room has the move, and this copy quits before it hears so
+  for (const send of b.up.splice(0)) send();
+  await until([a], () => at(a, id) === 'media/from-b/logo.glb');
+  b.restart();
+  b.hold(false);
+  await calm(room, [a, b]);
+  for (const m of [a, b]) assert.deepEqual(files(m), ['from-b/logo.glb'], m.name);
+});
+
+test('moving a file another device has just deleted says so, and leaves no folder', async (t) => {
+  const { a, id } = await two(t);
+  fs.rmSync(path.join(a.dir, 'media/logo.glb'));
+  await assert.rejects(move(a, id, 'media/new/logo.glb'), /is not on this device: it was deleted/);
+  assert.equal(fs.existsSync(path.join(a.dir, 'media/new')), false);
 });

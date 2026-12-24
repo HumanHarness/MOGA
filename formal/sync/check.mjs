@@ -137,6 +137,7 @@ const LONG_AWAY = {
   LongAwayForgot: 'NoReplay violated', // Before: a forgotten copy heard 0 applied and sent a landed change again.
   LongAwayGuess: 'NoReplay violated', // Sending it again when the room's value is the agreed one: a write set it back.
   LongAwayLost: 'NoReplay violated', // Before: after a lost forgot answer the room kept 0 applied, and said so again.
+  LongAwayGone: 'NoSilentLoss violated', // Before: a change on its way to what was deleted meanwhile was gone unsaid.
   LongAwayWitness: 'NoAside violated', // Reachability: the room forgot the copy and it kept its change aside.
 };
 

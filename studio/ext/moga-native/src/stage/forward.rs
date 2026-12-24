@@ -24,7 +24,7 @@ fn film() -> Stage {
 fn select(stage: &mut Stage, clock: Duration) -> i64 {
     let time = stage.now(clock, &mut vec![]);
     let frame = image_frame(time, 24., None);
-    stage.last = Some((frame, (64, 64), None, None));
+    stage.last = Some((frame, Sizes::whole((64, 64)), None, None));
     frame
 }
 

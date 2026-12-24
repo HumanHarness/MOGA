@@ -50,11 +50,10 @@ use std::time::{Duration, Instant};
 use moga_gpu::changed::{Fingerprint, Frames, files_named};
 use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::disk::{DiskSlot, Store};
-use moga_gpu::frame_cache::{FrameCache, Place, content_key, painted_whole};
+use moga_gpu::frame_cache::{FrameCache, Place, Target, content_key, painted_whole};
 use moga_gpu::gpu::{Making, Renderer};
 use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step, tune_in_place};
-use moga_gpu::scene::Item;
 use moga_gpu::time::Rate;
 
 use crate::sound::Speaker;
@@ -71,12 +70,41 @@ struct Placed {
     width: f64,
 }
 
-/// Where a frame is drawn, as the frame cache finds it ([`FrameCache::show_place`]): the film frame, the view's size
-/// where the Studio puts the frame in it, and the viewpoint it is drawn from (its number, 0: the cameras'). What the
-/// composition is, the cache's edits count.
-fn place_of(film: i64, view: (u32, u32), placed: Option<Placed>, seen: u64) -> Place {
+/// The view's pixels, and those its frames are drawn at: fewer when the preview is set to a lower resolution.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Sizes {
+    view: (u32, u32),
+    drawn: (u32, u32),
+}
+
+impl Sizes {
+    /// Every pixel of the view drawn.
+    #[cfg(test)]
+    fn whole(view: (u32, u32)) -> Self {
+        Sizes { view, drawn: view }
+    }
+
+    /// The picked resolution is a share of the composition's own pixels (`scale`). A view that shows it smaller than
+    /// that already draws no more pixels than were picked. Full draws every pixel of the view, zoomed in too.
+    fn of(film: (f64, f64), view: (u32, u32), placed: Option<Placed>, scale: Option<f64>) -> Self {
+        let shown = placing(film, (f64::from(view.0), f64::from(view.1)), placed)[0];
+        let share = scale.map_or(1.0, |scale| scale / shown);
+        let drawn = if share < 1.0 {
+            let part = |n: u32| ((f64::from(n) * share).ceil() as u32).clamp(1, n.max(1));
+            (part(view.0), part(view.1))
+        } else {
+            view
+        };
+        Sizes { view, drawn }
+    }
+}
+
+/// Where a frame is drawn, as the frame cache finds it ([`FrameCache::show_place`]): the film frame, the view's size,
+/// the pixels drawn, where the Studio puts the frame in it, and the viewpoint it is drawn from (its number, 0: the
+/// cameras'). What the composition is, the cache's edits count.
+fn place_of(film: i64, sizes: Sizes, placed: Option<Placed>, seen: u64) -> Place {
     let mut h = DefaultHasher::new();
-    (film, view, seen).hash(&mut h);
+    (film, sizes, seen).hash(&mut h);
     placed
         .map(|p| [p.x, p.y, p.width].map(f64::to_bits))
         .hash(&mut h);
@@ -132,9 +160,9 @@ fn placing(film: (f64, f64), view: (f64, f64), placed: Option<Placed>) -> [f64; 
     }
 }
 
-/// The film frame last drawn while playing, at the view's size and place, with what it drew: None when it came from
+/// The film frame last drawn while playing, at the view's sizes and place, with what it drew: None when it came from
 /// the frame cache, which shows it again by its place.
-type Last = (i64, (u32, u32), Option<Placed>, Option<moga_gpu::Prims>);
+type Last = (i64, Sizes, Option<Placed>, Option<moga_gpu::Prims>);
 
 /// What `/api/engine-source` answers (server/http.ts).
 #[derive(serde::Deserialize)]
@@ -442,32 +470,15 @@ fn stamp(origin: &str, named: Option<&[String]>) -> String {
 /// preview stops filling until it rests again.
 const FILL_TRIES: u32 = 30;
 
-/// `drawn` laid out in a view of `view` pixels: the composition where the Studio's canvas puts it (`placed`), or fitted
-/// and centred.
-fn lay_out(drawn: &mut moga_gpu::scene::Frame, view: (u32, u32), placed: Option<Placed>) {
-    let (w, h) = (view.0 as f64, view.1 as f64);
-    let matrix = placing((drawn.width, drawn.height), (w, h), placed);
-    drawn.items.insert(
-        0,
-        Item::Push {
-            streak: None,
-            blur: 0.0,
-            matrix,
-            opacity: 1.0,
-            clip: None,
-            corners: None,
-            grade: None,
-            filter: None,
-            blend: Default::default(),
-            blend_space: None,
-            mask: None,
-            warp: None,
-            displace: None,
-        },
-    );
-    drawn.items.push(Item::Pop);
-    drawn.width = w;
-    drawn.height = h;
+/// `drawn` laid out in a view: the composition where the Studio's canvas puts it (`placed`), or fitted and centred, at
+/// the pixels the view's frames are drawn at.
+fn lay_out(drawn: &mut moga_gpu::scene::Frame, sizes: Sizes, placed: Option<Placed>) {
+    let (w, h) = (f64::from(sizes.view.0), f64::from(sizes.view.1));
+    let (width, height) = (f64::from(sizes.drawn.0), f64::from(sizes.drawn.1));
+    let [a, _, _, d, x, y] = placing((drawn.width, drawn.height), (w, h), placed);
+    let (across, down) = (width / w, height / h);
+    let matrix = [a * across, 0.0, 0.0, d * down, x * across, y * down];
+    drawn.lay_in(matrix, (width, height));
 }
 
 /// The frames the frame cache keeps on disk, through the project's server: `out/baked/engine/`, within the preview's
@@ -920,6 +931,9 @@ pub struct Stage {
     last: Option<Last>,
     /// where the whole frame is in the view (`view`), or None to fit it whole
     placed: Option<Placed>,
+    /// the resolution the preview is drawn at, as a share of the composition's (`resolution`), or None for
+    /// every pixel of the view
+    scale: Option<f64>,
     /// the ids whose boxes each frame drawn while playing answers (`follow`)
     follow: Vec<String>,
     /// the Studio's choice of real time (`realTime`), or None for the composition's own
@@ -1112,7 +1126,8 @@ impl Stage {
         }) else {
             return;
         };
-        lay_out(&mut frame, view, self.placed);
+        let sizes = Sizes::of((frame.width, frame.height), view, self.placed, self.scale);
+        lay_out(&mut frame, sizes, self.placed);
         session.painter.set_stamp(&self.stamp);
         // each time: the view, a tune or what is hidden may have changed the pages since
         let jobs = session.painter.layout_only(&frame).outside;
@@ -1701,6 +1716,12 @@ impl GpuRenderer for Stage {
                 self.placed = value.and_then(|v| serde_json::from_value::<Placed>(v.clone()).ok());
                 self.last = None;
             }
+            "resolution" => {
+                self.scale = value
+                    .and_then(JsonValue::as_f64)
+                    .filter(|s| *s > 0.0 && *s < 1.0);
+                self.last = None;
+            }
             "cacheView" => {
                 self.cache_view = value.and_then(|v| serde_json::from_value(v.clone()).ok());
             }
@@ -1899,6 +1920,15 @@ impl GpuRenderer for Stage {
             return;
         };
         let Loaded { session, rate, .. } = shown;
+        let film_size = (session.comp.as_ref()).map_or((0.0, 0.0), |c| (c.width, c.height));
+        let sizes = Sizes::of(film_size, (width, height), self.placed, self.scale);
+        // from here on, the pixels drawn and kept: what is shown is scaled up to the view's
+        let (width, height) = sizes.drawn;
+        let view = frame.target().clone();
+        let target = Target {
+            view: &view,
+            size: sizes.drawn,
+        };
         // <Html> pages: drawn by the page server and handed in (crate::pages), into the session the renderer draws
         // them from
         let handed = std::rc::Rc::as_ptr(&session.handed) as usize;
@@ -1927,24 +1957,23 @@ impl GpuRenderer for Stage {
             if !self.starting
                 && let Some((f, size, placed, prims)) = &self.last
                 && *f == film
-                && *size == (width, height)
+                && *size == sizes
                 && *placed == self.placed
                 && (frame.keep()
-                    || match prims {
-                        Some(prims) => {
-                            gpu.draw(prims, frame.target());
+                    || match (prims, shelf.frames.as_mut()) {
+                        (Some(prims), Some(cache)) => {
+                            cache.draw_again(gpu, prims, target);
                             if let Some(why) = gpu.refused_frame() {
                                 log::error!("moga-stage: {why}");
                             }
                             true
                         }
-                        None => shelf.frames.as_mut().is_some_and(|cache| {
-                            cache.show_place(
-                                gpu,
-                                place_of(film, (width, height), self.placed, self.seen_n),
-                                frame.target(),
-                            )
-                        }),
+                        (None, Some(cache)) => cache.show_place(
+                            gpu,
+                            place_of(film, sizes, self.placed, self.seen_n),
+                            target,
+                        ),
+                        (_, None) => false,
                     })
             {
                 for (name, data) in events {
@@ -1989,7 +2018,7 @@ impl GpuRenderer for Stage {
             self.disk
                 .attach(cache, || baked_store(&self.origin), &self.stamp);
         }
-        let place = place_of(film, (width, height), self.placed, self.seen_n);
+        let place = place_of(film, sizes, self.placed, self.seen_n);
         if let Some(waker) = self.waker.clone() {
             let paused = (!self.playback.playing()).then(|| cache.place_key(place));
             cache.pause_reads(paused, move || waker.wake());
@@ -2004,7 +2033,7 @@ impl GpuRenderer for Stage {
         cache.give_way();
         cache.tend(gpu);
         let redraw = Instant::now();
-        let prims = if cache.show_place(gpu, place, frame.target()) {
+        let prims = if cache.show_place(gpu, place, target) {
             None
         } else {
             let mut drawn = match session.frame_at(at) {
@@ -2021,14 +2050,14 @@ impl GpuRenderer for Stage {
                     return;
                 }
             };
-            lay_out(&mut drawn, (width, height), self.placed);
+            lay_out(&mut drawn, sizes, self.placed);
             // playing, a frame is kept by its place alone: hashing a heavy frame can take longer than drawing it
             let key = if self.playback.playing() {
                 Some(cache.place_key(place))
             } else {
                 content_key(&drawn, &self.stamp, &session.painter.working)
             };
-            if key.is_some_and(|key| cache.show(gpu, key, Some(place), frame.target())) {
+            if key.is_some_and(|key| cache.show(gpu, key, Some(place), target)) {
                 None
             } else {
                 session.painter.draws_with(gpu);
@@ -2044,7 +2073,7 @@ impl GpuRenderer for Stage {
                 if self.playback.playing() && whole {
                     cache.time_redraw(redraw);
                 }
-                cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
+                cache.draw(gpu, key, Some(place), &prims, whole, target);
                 if let Some(why) = gpu.refused_frame() {
                     // too much for one of the GPU's tables, or refused by the device: nothing was kept, and the stage says why; it is
                     // not a frame that found no room, so the fill does not wait for memory
@@ -2106,7 +2135,7 @@ impl GpuRenderer for Stage {
             for f in self.paused_read.window(paused, film, fps, ends) {
                 cache.want(
                     gpu,
-                    place_of(f, (width, height), self.placed, self.seen_n),
+                    place_of(f, sizes, self.placed, self.seen_n),
                     (width, height, format),
                 );
             }
@@ -2122,14 +2151,14 @@ impl GpuRenderer for Stage {
                 self.heavy.played(was, fps, cost > 1.0 / fps);
             }
             self.costing = Some((begun, begun.elapsed().as_secs_f64(), prims.is_none(), film));
-            let (view, placed, seen) = ((width, height), self.placed, self.seen_n);
+            let (placed, seen) = (self.placed, self.seen_n);
             let ahead = (film + 1..=film + (fps * PREROLL).ceil() as i64)
                 .take_while(|&f| f < ends)
                 .map(|f| {
                     shelf
                         .frames
                         .as_ref()
-                        .is_some_and(|c| c.holds_place(place_of(f, view, placed, seen)))
+                        .is_some_and(|c| c.holds_place(place_of(f, sizes, placed, seen)))
                 });
             self.playback.aim_pace(self.costs.aim(ahead, fps));
         } else {
@@ -2182,8 +2211,7 @@ impl GpuRenderer for Stage {
             let size = (width, height, frame.target().texture().format());
             let placed = self.placed;
             let seen = self.seen_n;
-            let held =
-                |c: &FrameCache, f: i64| c.holds_place(place_of(f, (width, height), placed, seen));
+            let held = |c: &FrameCache, f: i64| c.holds_place(place_of(f, sizes, placed, seen));
             let rested = *self.rested.get_or_insert(begun);
             // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back;
             // and once no clip is moving to another file, which wakes the draw through the same arrivals as a fill's
@@ -2201,7 +2229,7 @@ impl GpuRenderer for Stage {
                     frame: f,
                     rate: *rate,
                 }) {
-                    lay_out(&mut drawn, (width, height), placed);
+                    lay_out(&mut drawn, sizes, placed);
                     session.painter.draws_with(gpu);
                     session.painter.set_stamp(&self.stamp);
                     let (prims, _) = session.painter.paint(&drawn);
@@ -2209,13 +2237,7 @@ impl GpuRenderer for Stage {
                     // a frame with <Html> pages is never kept (above), so none is filled: drawing one would ask its
                     // pages of the renderer, in place of the frame shown's
                     let kept = prims.outside.is_empty()
-                        && cache.fill(
-                            gpu,
-                            place_of(f, (width, height), placed, seen),
-                            &prims,
-                            whole,
-                            size,
-                        );
+                        && cache.fill(gpu, place_of(f, sizes, placed, seen), &prims, whole, size);
                     if !prims.outside.is_empty() {
                         self.fill_failures = FILL_TRIES;
                     } else if kept {
@@ -2259,7 +2281,7 @@ impl GpuRenderer for Stage {
             let mut memory = Vec::new();
             let mut names = Vec::new();
             for f in window {
-                let p = place_of(f, (width, height), self.placed, self.seen_n);
+                let p = place_of(f, sizes, self.placed, self.seen_n);
                 if !self.stamp.is_empty() && cache.holds_place(p) {
                     memory.push(f);
                 }
@@ -2294,7 +2316,7 @@ impl GpuRenderer for Stage {
         self.last = self
             .playback
             .playing()
-            .then_some((film, (width, height), self.placed, prims));
+            .then_some((film, sizes, self.placed, prims));
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
         }
@@ -2957,7 +2979,7 @@ mod tests {
             stage.set_prop("playing", Some(&json!(true)));
             let at = Duration::from_micros;
             stage.now(at(0), &mut events);
-            stage.last = Some((56, (40, 40), None, None));
+            stage.last = Some((56, Sizes::whole((40, 40)), None, None));
             assert_eq!(stage.now(at(1910255), &mut events), 57. / 30.);
             // A repeated or earlier prediction cannot stop a play.
             assert_eq!(stage.now(at(1903306), &mut events), 57. / 30.);
@@ -3124,6 +3146,35 @@ mod tests {
         );
     }
 
+    /// The picked resolution is a share of the composition's pixels, not of the view's.
+    #[test]
+    fn a_view_draws_no_more_pixels_than_the_picked_resolution() {
+        let film = (3840.0, 2160.0);
+        let drawn = |view, placed, scale| Sizes::of(film, view, placed, scale).drawn;
+        let view = (1920, 1080);
+        assert_eq!(drawn(view, None, None), view);
+        // the view already shows half of the composition's pixels
+        assert_eq!(drawn(view, None, Some(0.5)), view);
+        assert_eq!(drawn(view, None, Some(0.25)), (960, 540));
+        // zoomed in four times, the view shows a quarter of the film at twice its pixels
+        let zoomed = Some(Placed {
+            x: 0.0,
+            y: 0.0,
+            width: 4.0,
+        });
+        assert_eq!(drawn(view, zoomed, None), view);
+        assert_eq!(drawn(view, zoomed, Some(0.5)), (480, 270));
+        // laid out smaller, the film is where the view shows it
+        let mut frame: moga_gpu::scene::Frame =
+            serde_json::from_value(json!({ "width": 3840, "height": 2160, "items": [] })).unwrap();
+        lay_out(&mut frame, Sizes::of(film, view, None, Some(0.25)), None);
+        assert_eq!((frame.width, frame.height), (960.0, 540.0));
+        let Some(moga_gpu::scene::Item::Push { matrix, .. }) = frame.items.first() else {
+            panic!("laid out")
+        };
+        assert_eq!(*matrix, [0.25, 0.0, 0.0, 0.25, 0.0, 0.0]);
+    }
+
     /// A track composition (its videos on tracks, nested too) plays in real time, any other exact.
     #[test]
     fn a_composition_with_videos_on_tracks_plays_in_real_time() {
@@ -3254,6 +3305,9 @@ mod unload;
 
 #[cfg(test)]
 mod give_back;
+
+#[cfg(test)]
+mod resolution;
 
 #[cfg(test)]
 mod forward;

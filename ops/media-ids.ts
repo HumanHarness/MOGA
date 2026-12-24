@@ -317,6 +317,15 @@ export function moved(dir: string, id: string, to: string) {
   save(dir, { ...t, [id]: { ...t[id], path: rel(dir, to) } });
 }
 
+/** Moves the file of an id from its path to another in the project. Another device may have deleted it a moment ago, or
+ * its bytes are still on their way from one: then nothing is here to move, and that is what the person is told. */
+export function moveMedia(dir: string, id: string, from: string, to: string) {
+  if (!fs.existsSync(abs(dir, from))) throw coded('media/missing', { name: id }, `${from} is not on this device: it was deleted, or is still on its way here`);
+  fs.mkdirSync(path.dirname(abs(dir, to)), { recursive: true });
+  fs.renameSync(abs(dir, from), abs(dir, to));
+  moved(dir, id, to);
+}
+
 /** Points an id at another file (relink_media: a missing file replaced, or downloaded again): its path, size and
  * fingerprint are that file's, and what a person said about it stays. */
 export function repoint(dir: string, id: string, to: string) {

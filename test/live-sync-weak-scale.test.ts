@@ -7,9 +7,13 @@
 // WEAK_MINUTES keeps adding rounds (each ending calm and checked) until that many minutes passed: 1440 is 24 hours of
 // real time. A failure prints the WEAK_SEED=… line that replays it.
 import { test } from 'node:test';
+import { virtualClock } from './live-room.ts';
 import { weakSession } from './live-weak-session.ts';
 
-const first = Number(process.env.WEAK_SEED ?? 1);
+// WEAK_CLOCK=1: the network's waits take no real time, so an hour of storm runs in minutes and a seed replays
+if (process.env.WEAK_CLOCK) virtualClock();
+
+const first = Number(process.env.WEAK_SEED || (process.env.WEAK_FROM ?? 1));
 const count = process.env.WEAK_SEED ? 1 : Number(process.env.WEAK_SEEDS ?? 1);
 const sizes = process.env.WEAK_SCALE ? process.env.WEAK_SCALE.split(',').map(Number) : process.env.WEAK_COPIES ? [Number(process.env.WEAK_COPIES)] : [20, 50];
 const steps = Number(process.env.WEAK_STEPS ?? 80);
