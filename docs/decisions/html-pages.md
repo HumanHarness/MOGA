@@ -19,7 +19,7 @@ plain web (a JSON block, CSS custom properties, one global object). No library a
 The outside renderer takes the page to frame `t` before each picture. A shim runs before the page's own scripts:
 
 - `requestAnimationFrame`, `setTimeout`/`setInterval`, `performance.now` and `Date` follow the engine's frame;
-- `Math.random` is seeded (the same sequence every run);
+- `Math.random`, `crypto.getRandomValues` and `crypto.randomUUID` are seeded (the same sequence every run);
 - every animation in `document.getAnimations()` (CSS animations and transitions, Web Animations) is paused and set to
   `t`;
 - `<video>` and `<audio>` elements seek to `t` _(not built yet)_;

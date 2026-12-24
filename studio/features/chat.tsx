@@ -12,6 +12,7 @@ import { Icon } from '../ui/icon';
 import { base, stillInProject, fileUrl, rpc, outUrl, working } from '../api';
 import {
   chat,
+  shownComposition,
   error,
   focusRef,
   info,
@@ -60,6 +61,7 @@ import { phone } from './phone-mode';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, FADING_EDGES, Messages, type Pane } from './chat-list';
 import { PromptPeek } from './prompt-peek';
+import { AlsoChip, DraftMoments } from './quote-group';
 import { codeHits, codebases, mentionRows, mentionOptions, rank, tabTitle, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
@@ -179,9 +181,11 @@ function Composer() {
   const busy = computed(() => !!chat() && working(chat()!) && !chat()?.orchestrator);
   // everything that goes along, each a chip in the text
   const drafts = computed<Draft[]>(() => [...draftQuotes().map((q) => ({ quote: q })), ...draftRefs().map((r) => ({ ref: r }))]);
+  // a moment picked is a group of chips above the words (quote-group.tsx); the rest are chips in them, where they were put
+  const inWords = computed(() => drafts().filter((d) => !('quote' in d && d.quote.kind === 'moment')));
   const look = (d: Draft) => lookOf(d, untracked(examples), shownNotes());
   effect(() => {
-    const ds = drafts();
+    const ds = inWords();
     untracked(() => syncChips(ed, ds, look));
   });
   // words handed over from elsewhere (store.ts prefill) go in at the end, with the caret after them
@@ -217,7 +221,7 @@ function Composer() {
   const key = computed(typedKey);
   const put = (doc: RichNodeJSON | string) => {
     ed.setContent(doc);
-    untracked(() => syncChips(ed, drafts(), look));
+    untracked(() => syncChips(ed, inWords(), look));
     ed.run({ command: 'setTextSelection', pos: chipsIn(ed.getJSON()).end });
     changed();
   };
@@ -479,7 +483,9 @@ function Composer() {
     await (busy() ? sendDuring(t || `/${s}`, s || undefined, queue) : send(t || (s ? `/${s}` : ''), s || undefined));
     sayLimit();
   };
-  const hasChips = () => !!(focusRef() || skill());
+  // the composition a message carries as it is now: the open tab's while it goes along, else the conversation's own, else
+  // the one a new conversation starts on; none, and it carries the project
+  const alsoOn = () => (withTab() && focusRef()?.kind === 'composition' && focusRef()!.id) || (chat() ? chat()!.composition : shownComposition()) || undefined;
   // @ or / from the buttons: the sign goes in at the caret (after a space), which opens its list as typing it would
   const insert = (sign: string) => {
     ed.focus();
@@ -547,7 +553,8 @@ function Composer() {
         testID="composer-box"
       >
         <Previews drafts={drafts()} />
-        <View class={`flex-row flex-wrap gap-(--space-2) ${hasChips() ? 'px-(--space-2) pt-(--space-2)' : ''}`} testID="draft-chips">
+        <DraftMoments chat={chat()?.id} />
+        <View class="flex-row flex-wrap gap-(--space-2) px-(--space-2) pt-(--space-2)" testID="draft-chips">
           <If when={focusRef()}>
             <PromptPeek mention={focusRef()!} chat={chat()?.id} composition={focusRef()!.kind === 'composition' ? focusRef()!.id : undefined} off={!withTab()}>
               <Chip
@@ -563,6 +570,7 @@ function Composer() {
               />
             </PromptPeek>
           </If>
+          <AlsoChip composition={alsoOn()} quotes={draftQuotes()} refs={draftRefs()} />
           {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
         </View>
         <View

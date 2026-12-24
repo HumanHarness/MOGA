@@ -130,7 +130,19 @@ for (const seed of process.env.SEED ? [Number(process.env.SEED)] : [2380, 2105, 
     const used = new Map<string, number>();
     const places = ['baked/engine', 'baked/pages', 'cache/frames', 'covers', 'strips'];
     const scale = (n: number) => n / UNIT;
-    const sweep = () => sweepCaches({ now: () => now, total: () => scale(total), volume: async () => ({ size, free: floor + scale(free() - floor) }) });
+    // a sweep is at work from when it asks about the volume, under the lock, until it answers
+    let atWork = 0;
+    const sweep = async () => {
+      let mine = 0;
+      const volume = async () => {
+        mine = 1;
+        assert.equal(++atWork, 1, 'two sweeps at once');
+        return { size, free: floor + scale(free() - floor) };
+      };
+      const swept = await sweepCaches({ now: () => now, total: () => scale(total), volume });
+      atWork -= mine;
+      return swept;
+    };
     let serial = 0;
     for (let i = 0; i < Number(process.env.STEPS ?? 300); i++) {
       const what = rand();
@@ -156,7 +168,8 @@ for (const seed of process.env.SEED ? [Number(process.env.SEED)] : [2380, 2105, 
         file(pick(projects), `baked/engine/${++serial}.rgba.z.${gone}.part`, 1, now);
       } else {
         const both = await Promise.all([sweep(), sweep()]);
-        assert.equal(both.filter(Boolean).length, 1, `step ${i}: ${both.filter(Boolean).length} sweeps at once`);
+        // the second finds the first at work, or comes after it is done and sweeps too
+        assert.ok(both.some(Boolean), `step ${i}: neither swept`);
         for (const f of files) {
           if (fs.existsSync(f)) continue;
           assert.ok(now - used.get(f)! >= IN_USE_MS, `step ${i}: a file in use went`);

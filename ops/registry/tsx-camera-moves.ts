@@ -283,7 +283,7 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
     },
     fr: 'FR1',
     description:
-      "Move a camera as After Effects' camera tools do, in one change: orbit {x, y} turns it by degrees (x right, y up) about a point and keeps looking at it as it did, the point `about` [x, y, z] (default: on its view axis, `lens` ahead, the plane drawn at life size), or its target when it has one; pan {x, y} moves it right and down by px as the frame shows them (its own axes, rolled), its target with it; dolly moves it forward along where it looks by px (back when below 0), short of its target. Its eye is worked out through the layers it follows and written in its own space (x, y, z, or position when written so); rotateX and rotateY change for a one-node orbit. A value with keyframes gets one at `at`, one without changes where it rests. A position or target with keyframes or an expression is refused. Answers its new eye, turn and target. A camera that follows a layer moves its offset. follow instead makes its eye follow a layer through a spring, worked out every frame (never baked): a layer id or { on, bounce, duration, offset }; null stops, losing nothing. focus instead changes only where it is sharp: a layer id follows it, null goes back to a distance with nothing lost, a number sets the distance.",
+      "Move a camera as After Effects' camera tools do, in one change: orbit {x, y} turns where it looks by degrees (x right, y up) about a point and keeps looking at it as it did: the point `about` [x, y, z] (default: on its view axis, `lens` ahead, the plane drawn at life size), or its target when it has one. Its eye swings the other way: to move the camera itself to the right and higher, give x and y below 0; pan {x, y} moves it right and down by px as the frame shows them (its own axes, rolled), its target with it; dolly moves it forward along where it looks by px (back when below 0), short of its target. Its eye is worked out through the layers it follows and written in its own space (x, y, z, or position when written so); rotateX and rotateY change for a one-node orbit. A value with keyframes gets one at `at`, one without changes where it rests. A position or target with keyframes or an expression is refused. Answers its new eye, turn and target. A camera that follows a layer moves its offset. follow instead makes its eye follow a layer through a spring, worked out every frame (never baked): a layer id or { on, bounce, duration, offset }; null stops, losing nothing. focus instead changes only where it is sharp: a layer id follows it, null goes back to a distance with nothing lost, a number sets the distance.",
     mutates: true,
     input: {
       type: 'object',
@@ -294,7 +294,7 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
           type: 'object',
           required: ['x', 'y'],
           properties: { x: { type: 'number' }, y: { type: 'number' } },
-          description: 'Degrees: x turns right, y up',
+          description: 'Degrees its view turns: x right (the eye swings left), y up (the eye goes down)',
         },
         about: {
           type: 'array',

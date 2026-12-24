@@ -2,6 +2,7 @@
 // `takes` declares its ports (core/presets.ts). Listed with what each takes and whether it is sound, saved from a layer
 // of a composition, and applied to a layer of a composition: one write of that file, its graph.json following, as
 // every write of a layer's nodes (ops/tsx-nodes.ts `writeLayer`).
+import { inlineShared } from '../core/tsx-shared.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
@@ -79,7 +80,8 @@ export function savePreset(
   const { tree, path: p } = readTsx(dir, rel);
   const found = layerOf(tree, layerId);
   if (!found) throw new Error(`${p} has no <Layer> "${layerId}"`);
-  const made = presetFromLayer(found.layer, name, how);
+  // a shared value the layer names goes into the preset written out: the preset carries no const of the file's
+  const made = presetFromLayer(inlineShared(tree, found.layer), name, how);
   if (!made.ok) throw refused(made);
   const out = presetPath(name);
   if (fs.existsSync(path.join(dir, out)) && !how.replace) throw new Error(`${out} is there already: save it under another name, or replace it`);
