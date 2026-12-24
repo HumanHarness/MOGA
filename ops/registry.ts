@@ -17,7 +17,7 @@ import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../cor
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
 import { saidHits } from './search-said.ts';
-import { takeIn, idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
+import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1229,9 +1229,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       if (fs.existsSync(f)) throw new Error(`${to} exists already`);
       // a document that still names it by its path names it by its id first (reading it writes that)
       for (const kind of ['compositions', 'assets'] as const) for (const n of ctx.project.list(kind)) ctx.project.get(kind as 'assets', n);
-      fs.mkdirSync(path.dirname(f), { recursive: true });
-      fs.renameSync(path.join(dir, from), f);
-      moved(dir, id, to);
+      moveMedia(dir, id, from, to);
       followFile(dir, from, to);
       return { id, src: `media:${id}`, from, to };
     },
