@@ -135,7 +135,9 @@ for later, so a process refused room says that it waits: it writes `<pid>.want`,
 engines. The room stays 10 seconds after the last request, so work that comes in a row does not empty and fill the
 cache each time. A pool of 2 GiB or less (a 4 GB machine) leaves its quarter at all times: the places past the pool
 weigh most there, and a full cache beside them would pass the memory the machine has. An engine that has less than its
-least grant (128 MiB) asks the same way.
+least grant (128 MiB) asks the same way. A process that waits reads the account while the window is giving grants back,
+so a reading can catch it moving: such a reading is made again, and one that never settles counts as still short. It once
+counted as nothing held, which ended the wait early and left a whole export with fewer pages.
 
 Memory goes back in one order: the budget goes down, the frames and layers go, and the marker goes at least one read
 later. The GPU frees a texture only once it has finished with it. The window gives it that time, one or two reads of
