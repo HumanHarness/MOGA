@@ -1,0 +1,17 @@
+export default () => (
+  <Group id="root">
+    <Html
+      id="lap"
+      h={1000}
+      param:device={`laptop`}
+      param:finish={`silver`}
+      param:scroll={[{at: 0, value: 0}, {at: 2.8, value: 0}, {at: 2.816667, value: 7.3443}, {at: 2.833333, value: 25.86}, {at: 2.85, value: 51.19}, {at: 2.866667, value: 80.03}, {at: 2.883333, value: 109.94}, {at: 2.9, value: 139.2}, {at: 2.916667, value: 166.69}, {at: 2.933333, value: 191.67}, {at: 2.95, value: 213.8}, {at: 2.966667, value: 232.95}, {at: 2.983333, value: 249.17}, {at: 3, value: 262.64}, {at: 3.016667, value: 273.59}, {at: 3.033333, value: 282.32}, {at: 3.05, value: 289.13}, {at: 3.066667, value: 294.29}, {at: 3.083333, value: 298.1}, {at: 3.1, value: 300.8}, {at: 3.116667, value: 302.61}, {at: 3.133333, value: 303.73}, {at: 3.15, value: 304.33}, {at: 3.166667, value: 304.54}, {at: 3.183333, value: 304.48}, {at: 3.2, value: 304.23}, {at: 3.216667, value: 303.86}, {at: 3.233333, value: 303.43}, {at: 3.25, value: 302.98}, {at: 3.266667, value: 302.53}, {at: 3.283333, value: 302.11}, {at: 3.3, value: 301.72}, {at: 3.316667, value: 301.38}, {at: 3.333333, value: 301.08}, {at: 3.35, value: 300.82}, {at: 3.366667, value: 300.61}, {at: 3.383333, value: 300.43}, {at: 3.4, value: 300.29}, {at: 3.416667, value: 300.18}, {at: 3.433333, value: 300.1}, {at: 3.45, value: 300.04}, {at: 3.466667, value: 300}, {at: 3.483333, value: 299.97}, {at: 3.5, value: 299.95}, {at: 3.516667, value: 299.94}, {at: 3.533333, value: 299.93}, {at: 3.55, value: 299.93}, {at: 3.566667, value: 299.93}, {at: 3.583333, value: 299.94}, {at: 3.65, value: 299.97}, {at: 3.666667, value: 299.97}, {at: 3.7, value: 299.98}, {at: 3.716667, value: 299.99}, {at: 3.733333, value: 299.99}, {at: 3.766667, value: 300}, {at: 3.816667, value: 300}, {at: 3.9, value: 300}, {at: 4.183333, value: 300}, {at: 4.966667, value: 300}, {at: 5.983333, value: 300}]}
+      param:src={`/media/web-dashboard.png`}
+      param:turn={[{at: 0, value: -26}, {at: 0.8, value: -26}, {at: 0.816667, value: -24.97}, {at: 0.833333, value: -22.38}, {at: 0.85, value: -18.83}, {at: 0.866667, value: -14.8}, {at: 0.883333, value: -10.61}, {at: 0.9, value: -6.5113}, {at: 0.916667, value: -2.664}, {at: 0.933333, value: 0.8344}, {at: 0.95, value: 3.9324}, {at: 0.966667, value: 6.613}, {at: 0.983333, value: 8.8839}, {at: 1, value: 10.77}, {at: 1.016667, value: 12.3}, {at: 1.033333, value: 13.53}, {at: 1.05, value: 14.48}, {at: 1.066667, value: 15.2}, {at: 1.083333, value: 15.73}, {at: 1.1, value: 16.11}, {at: 1.116667, value: 16.37}, {at: 1.133333, value: 16.52}, {at: 1.15, value: 16.61}, {at: 1.166667, value: 16.64}, {at: 1.183333, value: 16.63}, {at: 1.2, value: 16.59}, {at: 1.216667, value: 16.54}, {at: 1.233333, value: 16.48}, {at: 1.266667, value: 16.35}, {at: 1.283333, value: 16.3}, {at: 1.3, value: 16.24}, {at: 1.316667, value: 16.19}, {at: 1.333333, value: 16.15}, {at: 1.35, value: 16.11}, {at: 1.366667, value: 16.08}, {at: 1.383333, value: 16.06}, {at: 1.4, value: 16.04}, {at: 1.416667, value: 16.03}, {at: 1.433333, value: 16.01}, {at: 1.45, value: 16.01}, {at: 1.466667, value: 16}, {at: 1.483333, value: 16}, {at: 1.5, value: 15.99}, {at: 1.533333, value: 15.99}, {at: 1.566667, value: 15.99}, {at: 1.7, value: 16}, {at: 1.8, value: 16}, {at: 2.65, value: 16}, {at: 2.666667, value: 16}, {at: 2.866667, value: 16}, {at: 5.983333, value: 16}]}
+      src="pages/device-3d/index.html"
+      w={1720}
+      x={960}
+      y={540}
+    />
+  </Group>
+);

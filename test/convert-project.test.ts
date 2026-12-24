@@ -422,3 +422,17 @@ test('a project whose files are not read yet is not taken for one with nothing i
   assert.deepEqual(ls(dir, 'compositions'), ['card.tsx']);
   assert.deepEqual(ls(dir, 'archive/json/compositions'), ['card.json']);
 });
+
+test("a film's 3D device keeps its own page, with its screenshot, turn, scroll, size and finish, not the library's demo", async () => {
+  const dir = jsonProject('product-ui');
+  const { pages } = (await registry.run('convert_project', {}, createContext(dir))) as Converted;
+  assert.deepEqual(pages, ['pages/device-3d/']);
+  const text = fs.readFileSync(path.join(dir, 'compositions/showcase/lap.tsx'), 'utf8');
+  assert.doesNotMatch(text, /Device3d/);
+  assert.match(text, /src="pages\/device-3d\/index\.html"/);
+  assert.match(text, /param:src=\{`\/media\/web-dashboard\.png`\}/);
+  assert.match(text, /param:device=\{`laptop`\}/);
+  assert.match(text, /param:finish=\{`silver`\}/);
+  for (const moving of ['turn', 'scroll']) assert.match(text, new RegExp(`param:${moving}=\\{\\[\\{at: 0,`));
+  assert.match(text, /w=\{1720\}/);
+});
