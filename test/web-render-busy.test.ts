@@ -121,3 +121,62 @@ test('the agent makes a draft of a stretch, and measures a composition against i
     await chrome.close();
   }
 });
+
+test('with the tab in the background, a still says to bring it to the front and a render says what it waits for', { timeout: 120_000 }, async (t) => {
+  const chrome = await launchChromium();
+  t.after(() => chrome.close());
+  const page = await chrome.newPage();
+  const started = () => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  const op = (name: string, input: object) =>
+    page.evaluate(
+      async ([name, input]) =>
+        (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json(),
+      [name, input] as const,
+    );
+  await page.goto(base);
+  await started();
+  // a page whose frame is never done, as none is painted in a tab behind
+  const tsx = (name: string, inside: string) =>
+    `export default <Composition id="${name}" width={64} height={36} fps={30} duration={1} background="#000000">${inside}</Composition>;`;
+  for (const [name, inside] of [
+    ['paged', '<Html id="h" src="pages/never.html" x={32} y={18} w={64} h={36} />'],
+    ['plain', '<Rect id="r" w={9} h={9} fill="#ffffff" />'],
+  ] as const) {
+    const r = await op('put_composition', { name, tsx: tsx(name, inside) });
+    assert.ok(r.ok, r.error);
+  }
+  await page.waitForTimeout(1500);
+  await page.evaluate(async () => {
+    let d = await navigator.storage.getDirectory();
+    for (const p of ['moga', 'project', 'pages']) d = await d.getDirectoryHandle(p, { create: true });
+    const w = await (await d.getFileHandle('never.html', { create: true })).createWritable();
+    await w.write('<!doctype html><body><script>moga.onFrame(() => new Promise(() => {}))</script>');
+    await w.close();
+  });
+  await page.reload();
+  await started();
+  const show = (hidden: boolean) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  await show(true);
+  const still = await op('still', { composition: 'paged', t: ['0f'] });
+  assert.equal(still.ok, false);
+  if (/HTML layer, which this browser cannot draw/.test(still.error)) return t.skip('this browser draws no page');
+  assert.match(still.error, /background/);
+  // it let go of the engine: work without a page is drawn, the tab still behind
+  const plain = await op('still', { composition: 'plain', t: ['0f'] });
+  assert.ok(plain.ok, plain.error);
+  // a job waits, saying why, and can be stopped there
+  const job = await op('render', { composition: 'paged', quality: 'draft', background: true });
+  assert.ok(job.ok, job.error);
+  const id = job.result.id ?? job.result.job;
+  await page.waitForTimeout(4000);
+  const now = await op('jobs', { job: id });
+  assert.deepEqual([now.result.status, now.result.reason], ['running', 'background'], JSON.stringify(now));
+  assert.match(now.result.note, /to the front/);
+  // and a still asked for behind it is told the same
+  assert.match((await op('still', { composition: 'plain', t: ['0f'] })).error ?? '', /background/);
+  assert.equal((await op('cancel', { job: id })).result.status, 'cancelled');
+});

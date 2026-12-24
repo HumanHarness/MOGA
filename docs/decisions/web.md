@@ -383,7 +383,8 @@ not run browsers to draw pages for web users, because it costs too much to run.
   goes is how often the browser paints the page. Chromium paints a frame that other content covers whole once a second,
   so each page keeps one pixel on top of the Studio, too faint to see. A tab in the background is not painted at all:
   an export with such a layer pauses there and goes on when the person comes back, and the time a page has to show its
-  frame is counted only while the tab is shown.
+  frame is counted only while the tab is shown. The export's job says `reason: "background"` meanwhile. What nobody
+  follows as a job, such as a still an agent looks at, fails after 15 seconds and says to bring the tab to the front.
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.

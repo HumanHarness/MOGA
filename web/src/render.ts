@@ -132,7 +132,7 @@ export class Renderer extends EventEmitter {
       let before = 0;
       const out: VideoResult[] = [];
       for (const it of items) {
-        const { bytes, result } = await this.film(it, signal, (done) => onFrame?.(before + done, total));
+        const { bytes, result } = await this.film(it, signal, onFrame && ((done, _, stage, why) => onFrame(before + done, total, stage, why)));
         const file = result.out;
         write(() => {
           fs.mkdirSync(path.dirname(file), { recursive: true });

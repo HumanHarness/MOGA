@@ -27,6 +27,7 @@ import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEve
 import { transfersPages, drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
 import { baseOf } from './site-base.ts';
 import { hasPage, page } from './page-link.ts';
+import { tabBehind } from './tab-behind.ts';
 import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts';
 import { ceilingAt, heardFor, soundReport, type PlacedSound, type SoundMaster } from '../../core/sound-track.ts';
 import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
@@ -72,11 +73,13 @@ function heard(e: PlayEvent) {
   if (e.missing) for (const file of e.missing) missing.add(file);
   else unplayable.push(e);
 }
+/** Whether the tab is in the background, looked at while its pages are waited for. */
+const behind = tabBehind(() => (hasPage() ? page().call<boolean>('pages.hidden') : document.hidden));
 /** The page's pages, drawn for this work: by the page around this worker, or here when MOGA runs in the page itself. */
 const drawPages: DrawPages = async (pages, budget, shim) => {
-  const r = hasPage()
-    ? await page().call<PagesDrawn>('pages.draw', [work, pages, budget, shim, baseOf(dir)])
-    : await drawPagesHere(work, pages, budget, shim, baseOf(dir));
+  const r = await behind.during(
+    hasPage() ? page().call<PagesDrawn>('pages.draw', [work, pages, budget, shim, baseOf(dir)]) : drawPagesHere(work, pages, budget, shim, baseOf(dir)),
+  );
   if (r.errors.some((e) => e.error === 'page capture unsupported')) {
     for (const d of r.drawn) d.bitmap.close();
     throw new Error(CANNOT_DRAW_PAGES);
@@ -117,12 +120,31 @@ function open(): Promise<EngineServer> {
   return engine;
 }
 
-/** One work at a time: the engine holds one composition. */
+/** One work at a time: the engine holds one composition. `waits`: a job that waits for a tab in the background; other
+ * work fails with the reason, also while it is behind such a job. */
 let queue: Promise<unknown> = Promise.resolve();
-function oneAtATime<A>(run: () => Promise<A>): Promise<A> {
-  const next = queue.then(run, run).finally(pagesDone);
+function oneAtATime<A>(run: () => Promise<A>, waits = false): Promise<A> {
+  let at: 'queued' | 'now' | 'over' = 'queued';
+  const why = () => new Error(say('web.tab_behind'));
+  const go = async () => {
+    if (at === 'over') throw why();
+    at = 'now';
+    try {
+      return await run();
+    } finally {
+      at = 'over';
+      pagesDone();
+    }
+  };
+  const next = queue.then(go, go);
   queue = next.catch(() => {});
-  return next;
+  if (waits) return next;
+  return behind.orEnd(next, () => {
+    // its pages let go, so the frame it waits for ends and the next work has its turn
+    if (at === 'now') pagesDone();
+    at = 'over';
+    return why();
+  });
 }
 
 const facesAdded = new Set<string>();
@@ -318,12 +340,27 @@ export function engineSound(what: Drawn, range: { fromFrame: number; toFrame: nu
     const m = kbps === undefined || master?.truePeak === undefined ? master : { ...master, truePeak: ceilingAt(master.truePeak, kbps) };
     const mix = await mixSound(e.ask, sounds, async (src) => decoded.get(src) ?? null, range.fromFrame / fps, (range.toFrame - range.fromFrame) / fps, m);
     return { fps, mix };
-  });
+  }, true);
 }
 
-/** A video of a TSX composition's range, drawn by the engine and encoded by this browser (an MP4 in H.264 or H.265). */
-export function engineVideo(what: Drawn, o: VideoItem['options'], signal?: AbortSignal, onFrame?: Progress): Promise<Film> {
-  return oneAtATime(async () => {
+/** A video of a TSX composition's range, drawn by the engine and encoded by this browser (an MP4 in H.264 or H.265).
+ * With `onFrame` somebody follows it: it waits for a tab in the background, and says so. */
+export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?: AbortSignal, onFrame?: Progress): Promise<Film> {
+  let drawn = 0;
+  const total = o.range.toFrame - o.range.fromFrame;
+  let mine = false;
+  const stop = behind.listen(() => onFrame?.(drawn, total, undefined, 'background'));
+  // stopped while it waits for a page: the page is let go, as no frame comes from it
+  const stopped = () => mine && pagesDone();
+  signal?.addEventListener('abort', stopped, { once: true });
+  try {
+    return await oneAtATime(film, !!onFrame);
+  } finally {
+    stop();
+    signal?.removeEventListener('abort', stopped);
+  }
+  async function film(): Promise<Film> {
+    mine = true;
     const t0 = performance.now();
     const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
     const e0 = o.encode ?? {};
@@ -360,6 +397,7 @@ export function engineVideo(what: Drawn, o: VideoItem['options'], signal?: Abort
       signal,
       onProgress: (n, total) => {
         drewAll(what.rel);
+        drawn = n;
         onFrame?.(n, total);
       },
     });
@@ -378,7 +416,7 @@ export function engineVideo(what: Drawn, o: VideoItem['options'], signal?: Abort
       ...(film.sound && { sound: soundReport(film.sound) }),
     };
     return { bytes: Buffer.from(film.bytes), result };
-  });
+  }
 }
 
 /** The tab's renderer: stills and videos drawn by the engine. */

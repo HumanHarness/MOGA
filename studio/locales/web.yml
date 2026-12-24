@@ -261,3 +261,13 @@ web.export_sound_silent:
   de: 'In diesem Teil der Komposition ist kein Ton.'
   fr: 'Rien ne sonne dans cette partie de la composition.'
   pt: 'Nada soa nesta parte da composição.'
+web.tab_behind:
+  en: 'The MOGA tab is in the background, where the browser does not paint HTML layers. Bring the tab to the front and ask again.'
+  zh: 'MOGA 标签页在后台，浏览器这时不绘制 HTML 图层。请把标签页切到前台，再试一次。'
+  zh-Hant: 'MOGA 分頁在背景，瀏覽器這時不繪製 HTML 圖層。請把分頁切到前景，再試一次。'
+  ja: 'MOGA のタブがバックグラウンドにあるため、ブラウザは HTML レイヤーを描画しません。タブを前面に出して、もう一度お試しください。'
+  ko: 'MOGA 탭이 백그라운드에 있어 브라우저가 HTML 레이어를 그리지 않습니다. 탭을 앞으로 가져온 뒤 다시 시도하세요.'
+  es: 'La pestaña de MOGA está en segundo plano y ahí el navegador no dibuja las capas HTML. Ponla en primer plano e inténtalo de nuevo.'
+  de: 'Der MOGA-Tab ist im Hintergrund, dort zeichnet der Browser keine HTML-Ebenen. Hol den Tab nach vorn und versuche es erneut.'
+  fr: 'L’onglet MOGA est en arrière-plan, où le navigateur ne dessine pas les calques HTML. Mettez-le au premier plan et réessayez.'
+  pt: 'A aba do MOGA está em segundo plano, onde o navegador não desenha as camadas HTML. Traga a aba para a frente e tente de novo.'

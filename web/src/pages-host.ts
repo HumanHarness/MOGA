@@ -46,6 +46,8 @@ export function pagesDoneHere(work: string): void {
 export const pagesHandlers = {
   /** Whether this browser draws pages itself (HTML-in-Canvas): a feature test. */
   'pages.can': (): boolean => drawsPages() || transfersPages(),
+  /** Whether this tab is in the background, where nothing is painted (tab-behind.ts). */
+  'pages.hidden': (): boolean => document.hidden,
   async 'pages.draw'(work: string, pages: PageWanted[], budget: number, shim: string, base = ''): Promise<PagesDrawn> {
     const r = await drawPagesHere(work, pages, budget, shim, base);
     return moving(
