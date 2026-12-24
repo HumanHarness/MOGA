@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Effect } from 'effect';
 import { startBroker } from '../ops/broker.ts';
 import { Client } from '../ops/broker/client.ts';
@@ -128,8 +129,8 @@ test('what one broker was told of and the next lent goes back whichever way it w
 
 const child = `
 import fs from 'node:fs';
-import { holdMemory, nextTry, unanswered } from ${JSON.stringify(path.resolve('ops/memory-lease.ts'))};
-import { seeded } from ${JSON.stringify(path.resolve('test/monkey/broker.ts'))};
+import { holdMemory, nextTry, unanswered } from ${JSON.stringify(pathToFileURL(path.resolve('ops/memory-lease.ts')).href)};
+import { seeded } from ${JSON.stringify(pathToFileURL(path.resolve('test/monkey/broker.ts')).href)};
 const [log, seed] = process.argv.slice(-2);
 const random = seeded(Number(seed));
 const until = Date.now() + 5000;
