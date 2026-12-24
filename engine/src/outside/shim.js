@@ -273,6 +273,11 @@
       }
       root.appendChild(row);
       document.documentElement.appendChild(host);
+      // a page that reaches past its own edge gets no scrollbars: they would be in the picture, and the one along the
+      // bottom lies over the marker (#2416)
+      const bare = new CSSStyleSheet();
+      bare.replaceSync('html{scrollbar-width:none!important}');
+      document.adoptedStyleSheets.push(bare);
     }
     for (let i = 0; i < 16; i++) cells[i].style.background = (v >> (15 - i)) & 1 ? '#fff' : '#000';
   };
