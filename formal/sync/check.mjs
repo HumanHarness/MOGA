@@ -179,6 +179,7 @@ const models = [
       UpgradeSockets: 'Safe violated',
       UpgradeLog: 'Safe violated',
       UpgradeLegacy: 'Safe violated',
+      UpgradeStranded: 'Served violated', // Before (#2642): a 0.3.0 copy behind the room was refused, with no version to update to.
       UpgradeSeat: 'Free violated',
       UpgradeOverwrite: 'Safe violated',
     },
@@ -216,7 +217,16 @@ const models = [
   },
   { module: 'Fence', expect: { Fence: 'pass', FenceClock: 'Safe violated', FenceMemory: 'Review violated' } },
   { module: 'Wake', expect: { Wake: 'pass', WakeBefore: 'Own violated', WakeReplay: 'Own violated', WakeDrop: 'Kept violated' } },
-  { module: 'Busy', expect: { Busy: 'pass', BusyEnglish: 'Actionable violated', BusyStorm: 'Manual violated' } },
+  {
+    module: 'Busy',
+    expect: {
+      Busy: 'pass',
+      BusyEnglish: 'Actionable violated',
+      BusyStorm: 'Calm violated',
+      BusyManual: 'temporal violated', // Before (#2642): only the person's press asked the room again.
+      BusyUnnamed: 'Itself violated', // Before (#2642): 0.3.0's own dead socket turned it away.
+    },
+  },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },
   { module: 'Collections', expect: COLLECTIONS },
