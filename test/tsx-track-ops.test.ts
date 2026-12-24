@@ -607,6 +607,24 @@ test('no operation changes what is on a locked track (I7)', async () => {
   await p.run('set_param', { element: 'm', name: 'volume', value: 0.5 });
 });
 
+test('a value shared with a clip on a locked track is not changed through a clip on another (I7)', async () => {
+  const p = project();
+  const fade = 'const fade = [{ at: 0, value: 0 }, { at: 2, value: 1 }];\n';
+  fs.writeFileSync(
+    p.file,
+    fade +
+      SOURCE.replace('<Video id="a" src="media/a.mp4"', '<Video id="a" opacity={fade} src="media/a.mp4"').replace(
+        '<Audio id="m"',
+        '<Audio id="m" volume={fade}',
+      ),
+  );
+  const before = p.read();
+  await p.refused('set_param', { element: 'a', name: 'opacity', value: 0.5, t: 1 }, /track 3 \(`music`\) is locked/);
+  assert.equal(p.read(), before);
+  await p.run('set_track', { tracks: ['music'], locked: false });
+  await p.run('set_param', { element: 'a', name: 'opacity', value: 0.5, t: 1 });
+});
+
 test('a locked clip is not moved, trimmed, slipped, split, deleted, nested, overwritten or rippled, on a track that is not (#1844)', async () => {
   const p = project();
   fs.writeFileSync(p.file, SOURCE.replace('<Video id="b"', '<Video id="b" locked={true}'));
