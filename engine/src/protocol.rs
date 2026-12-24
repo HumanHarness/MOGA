@@ -177,7 +177,8 @@ pub fn frame_key(
         h.update(&[0]);
     }
     for (src, folder) in pages {
-        h.update(b"page\0");
+        h.update(crate::outside::FRAME_VERSION.as_bytes());
+        h.update(&[0]);
         h.update(src.as_bytes());
         h.update(&[0]);
         h.update(&folder.to_le_bytes());

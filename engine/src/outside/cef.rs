@@ -170,15 +170,19 @@ wrap_app! {
                 line.append_switch(Some(&s.into()));
             }
             // Linux and Windows paint in software (on_paint), the same pixels each run; Linux with no display either,
-            // on Chromium's headless platform. WebGL (three.js) then runs on SwiftShader, which Chromium no longer falls
-            // back to by itself: without enable-unsafe-swiftshader a page has no WebGL context and draws blank (#1547).
-            // "Unsafe" is about untrusted sites reaching a software GPU; these are the project's own pages.
+            // on Chromium's headless platform. Where there is no GPU, WebGL (three.js) runs on SwiftShader, which
+            // Chromium no longer falls back to by itself: without enable-unsafe-swiftshader a page has no WebGL context
+            // and draws blank (#1547). "Unsafe" is about untrusted sites reaching a software GPU; these are the
+            // project's own pages.
             #[cfg(not(target_os = "macos"))]
-            for s in ["disable-gpu", "disable-gpu-compositing", "enable-unsafe-swiftshader"] {
+            for s in ["disable-gpu-compositing", "enable-unsafe-swiftshader"] {
                 line.append_switch(Some(&s.into()));
             }
+            // Windows leaves the GPU to WebGL: a heavy three.js page took 408 ms a frame on SwiftShader and 32 ms on
+            // BEAR-PC's RTX 3090 (#2527). The page around it is still painted in software, pixel for pixel as before.
             #[cfg(target_os = "linux")]
             {
+                line.append_switch(Some(&"disable-gpu".into()));
                 line.append_switch(Some(&"no-zygote".into()));
                 line.append_switch_with_value(Some(&"ozone-platform".into()), Some(&"headless".into()));
             }

@@ -322,7 +322,7 @@ fn a_page_sized_by_moga_height_fills_its_element_exactly() {
 #[test]
 #[ignore = "needs CEF"]
 fn a_page_that_draws_with_webgl_is_drawn_with_its_picture() {
-    // CEF paints in software on Linux and Windows (--disable-gpu): WebGL there is SwiftShader's (#1547)
+    // WebGL is SwiftShader's on Linux, and on Windows where there is no GPU (#1547)
     let out = scratch("webgl");
     let frames = export_of("webgl.tsx", &out, 1);
     let frame = pixels(&frames[0].1);

@@ -91,7 +91,8 @@ pub fn page_state(request: &Request) -> serde_json::Value {
 }
 
 /// Bumped when what a kept page frame holds changes meaning, so older frames are never read as newer ones.
-const FRAME_VERSION: &str = "moga-page-frame-1";
+/// 2: Windows draws WebGL on the GPU, which rounds differently than SwiftShader did (#2527).
+pub(crate) const FRAME_VERSION: &str = "moga-page-frame-2";
 
 /// Whether a page's frames may be kept: not a page on the web (an http(s) src), whose content can change without
 /// MOGA knowing.
