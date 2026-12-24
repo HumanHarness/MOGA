@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { judgeExport, judgePlay, report, studioPlays, type Row } from '../scripts/bench-devices.ts';
+import { judgeExport, judgePlay, report, results, studioPlays, type Row } from '../scripts/bench-devices.ts';
 
 const exported = { code: 0, frames: 600, seconds: 20, sound: true, psnr: 45, swapMiB: 0 };
 const played = { frames: 1200, videoFresh: 600, videoBehind: 0, videoWaiting: 0, clipFreshShare: 1, pagesFresh: 0, pagesStale: 0, unpresented: 0, swapMiB: 0 };
@@ -45,4 +48,26 @@ test('a computer passes on three clean runs, one bad run fails it, and what was 
   assert.match(report(good.slice(1)), /too few runs/);
   assert.match(report([...good, row({ missed: ['no sound'] })]), /failed: no sound/);
   assert.match(report(good), /Not tested on any computer: .*preview cut-1080/);
+});
+
+test('a run is written down once for a computer and build: its first result stands, and a stopped set goes on after it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-devices-'));
+  try {
+    const file = path.join(dir, 'results.jsonl');
+    const failed = row({ set: 's', missed: ['swap'] });
+    results(file, failed.machine).add(failed);
+    const again = results(file, failed.machine);
+    assert.ok(again.has('export', 'cut-1080', 's', 'cold 1'));
+    again.add(row({ set: 's' }));
+    assert.equal(fs.readFileSync(file, 'utf8').trim().split('\n').length, 1);
+    assert.match(report([JSON.parse(fs.readFileSync(file, 'utf8')) as Row]), /failed: swap/);
+    for (const [set, run] of [
+      ['s', 'warm 1'],
+      ['other', 'cold 1'],
+    ] as const)
+      assert.ok(!again.has('export', 'cut-1080', set, run));
+    assert.ok(!results(file, { ...failed.machine, build: 'c' }).has('export', 'cut-1080', 's', 'cold 1'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -13,6 +13,9 @@
   "find_additional_modules": true,
   "rules": [{ "type": "ESModule", "globs": ["engine/dist/engine.mjs"], "fallthrough": false }],
   "d1_databases": [{ "binding": "DB", "database_name": "moga-hub", "database_id": "a5731dc9-7f89-473d-8128-cfefaea18faf", "migrations_dir": "migrations" }],
+  // MOGA's own email to its staff (billing-amount.ts), sent free to an address verified in Cloudflare Email Routing: STAFF_EMAIL,
+  // a Worker secret
+  "send_email": [{ "name": "MAIL", "allowed_sender_addresses": ["billing@trymoga.app"] }],
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "moga-hub" }],
   // each request counted by surface (usage.ts): web app, desktop, command line, agents (scripts/infra-cost.ts --surfaces)
   "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "moga_hub_usage" }],

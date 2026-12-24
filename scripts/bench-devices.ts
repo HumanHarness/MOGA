@@ -2,12 +2,15 @@
 // JSON line a measurement, judged by limits fixed here before any was taken. docs/verification/device-requirements.md
 // says how to run it and what a result may be called.
 //   node scripts/bench-devices.ts make --out <dir>                  the projects; once, then copied to every computer
+//   node scripts/bench-devices.ts run --projects <dir> --out <folder> --play <moga-play> --media <moga-media> --reference <dir> [--minutes 60]
+//                                                                    every export and preview, then the table; stopped at any
+//                                                                    time (Ctrl-C), it goes on where it was when run again
 //   node scripts/bench-devices.ts export --projects <dir> --out <results.jsonl> [--runs 3] [--only cut-1080] [--moga "<command>"]
 //   node scripts/bench-devices.ts preview --projects <dir> --out <results.jsonl> --play <moga-play> [--media <moga-media>] [--runs 3]
 //   node scripts/bench-devices.ts studio --log <Studio log> --project cut-1080 --out <results.jsonl>
 //   node scripts/bench-devices.ts watch --pid <the Studio's> --project cut-1080 --out <results.jsonl> [--seconds 60]
 //   node scripts/bench-devices.ts report <results.jsonl>…           the evidence table, in Markdown
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -152,20 +155,47 @@ function treeMiB(root: number): number {
   return rows.filter(([pid]) => mine.has(pid)).reduce((sum, r) => sum + r[2], 0) / 1024;
 }
 
+/** Ends a command and all it started. */
+function end(child: ChildProcess) {
+  if (!child.pid) return;
+  if (process.platform === 'win32') said('taskkill', ['/pid', `${child.pid}`, '/T', '/F']);
+  else
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+    } catch {
+      // it has just ended
+    }
+}
+
+/** Asked to give the computer back (Ctrl-C, SIGTERM): the measurement under way is ended and never written down. */
+class Stopped extends Error {}
+const stop = { asked: false, running: undefined as ChildProcess | undefined };
+function stopNow() {
+  stop.asked = true;
+  if (stop.running) end(stop.running);
+}
+
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Runs a command to its end, with the most memory it held and how much the system's swap grew meanwhile. */
 async function watched(cmd: string, args: string[], env: Record<string, string> = {}) {
+  if (stop.asked) throw new Stopped();
   const swap = swapUsed();
   const began = performance.now();
-  const child = spawn(cmd, args, { cwd: REPO, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  // a group of its own, so that all of it can be ended; Windows ends a tree by its root
+  const child = spawn(cmd, args, { cwd: REPO, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+  stop.running = child;
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (b) => (stdout += b));
   child.stderr.on('data', (b) => (stderr = (stderr + b).slice(-4000)));
   let peak = 0;
   const timer = setInterval(() => (peak = Math.max(peak, treeMiB(child.pid!))), 250);
-  const code = await new Promise<number | null>((done, failed) => child.on('error', failed).on('close', done)).finally(() => clearInterval(timer));
+  const code = await new Promise<number | null>((done, failed) => child.on('error', failed).on('close', done)).finally(() => {
+    clearInterval(timer);
+    stop.running = undefined;
+  });
+  if (stop.asked) throw new Stopped();
   return { code, stdout, stderr, seconds: (performance.now() - began) / 1000, peakMiB: Math.round(peak), swapMiB: Math.round(swapUsed() - swap) };
 }
 
@@ -311,6 +341,33 @@ function make(out: string) {
 
 // ---------- the measurements
 
+type Common = {
+  projects: string;
+  only?: string[];
+  runs: number;
+  /** Whether the results have this run already, of this computer, build and set of projects. */
+  has: (what: Row['what'], project: string, set: string, run: string) => boolean;
+  add: (row: Row) => void;
+};
+
+const computer = (m: Machine) => [m.model, m.cpu, m.ramGiB, m.build].join('|');
+/** The results so far of the computer `m`, in the file they are added to. A run is written down once: its first result
+ * stands, so a bad one cannot be run again until it passes. */
+export function results(file: string, m: Machine) {
+  const id = (r: { what: string; project: string; set?: unknown; run: string }) => [r.what, r.project, r.set, r.run].join('|');
+  const read = fs.existsSync(file) ? lines(fs.readFileSync(file, 'utf8')).map((l) => JSON.parse(l) as Row) : [];
+  const done = new Set(read.filter((r) => computer(r.machine) === computer(m)).map(id));
+  return {
+    has: (what: Row['what'], project: string, set: string, run: string) => done.has(id({ what, project, set, run })),
+    add(row: Row) {
+      if (done.has(id(row))) return;
+      done.add(id(row));
+      fs.appendFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...row })}\n`);
+      console.log(`${row.what} ${row.project} ${row.run}: ${row.missed.length ? row.missed.join('; ') : 'passed'}`);
+    },
+  };
+}
+
 const SAMPLED = [0, 7, 149, 299, 300, 450, 599];
 
 /** The worst PSNR of the frames compared, of an export against the reference one. */
@@ -364,10 +421,12 @@ function film(video: string) {
 }
 
 /** Exports each project cold (a fresh copy, an empty MOGA home), then warm, each `runs` times. */
-async function exports(o: { projects: string; only?: string[]; runs: number; moga: string[]; reference?: string; keep?: string; add: (row: Row) => void }) {
+async function exports(o: Common & { moga: string[]; reference?: string; keep?: string }) {
   for (const p of chosen(o.projects, o.only)) {
     const set = fingerprint(p.dir);
     for (let run = 0; run < o.runs; run++) {
+      // a pair stopped after its cold export is run again whole, as the warm one needs it, and keeps the first cold result
+      if (o.has('export', p.name, set, `warm ${run + 1}`)) continue;
       const work = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-devices-'));
       const project = path.join(work, 'project');
       fs.cpSync(p.dir, project, { recursive: true });
@@ -376,6 +435,8 @@ async function exports(o: { projects: string; only?: string[]; runs: number; mog
           const out = path.join(project, 'out', `${state}.mp4`);
           const [cmd, ...before] = o.moga;
           const r = await watched(cmd!, [...before, 'render', 'film', '--project', project, '--out', out, '--json'], { MOGA_HOME: path.join(work, 'home') });
+          // the build's fault, not the computer's: no result
+          if (/this moga-gpu has no such renderer/.test(r.stderr)) throw new Error('this moga-gpu is built without CEF: build it with --features cef');
           const written = fs.existsSync(out) ? film(out) : { sound: false };
           const reference = o.reference && path.join(o.reference, `${p.name}.mp4`);
           const psnr = fs.existsSync(out) && reference && fs.existsSync(reference) ? await against(out, reference) : undefined;
@@ -434,9 +495,11 @@ export function judgePlay(r: Played & { swapMiB: number; seekMs?: number }): str
 
 /** Plays each project once through, `runs` times, in the engine's player: the preview's drawing and decoding, in a
  * window on this display. Its sound and its release are the Studio's to measure (`studio`). */
-async function previews(o: { projects: string; only?: string[]; runs: number; play: string; media?: string; add: (row: Row) => void }) {
+async function previews(o: Common & { play: string; media?: string }) {
   for (const p of chosen(o.projects, o.only)) {
     const set = fingerprint(p.dir);
+    const left = Array.from({ length: o.runs }, (_, run) => `${run + 1}`).filter((run) => !o.has('preview', p.name, set, run));
+    if (!left.length) continue;
     let seekMs: number | undefined;
     if (o.media) {
       const clips = fs.readdirSync(path.join(p.dir, 'media')).filter((f) => !f.endsWith('.wav'));
@@ -445,7 +508,7 @@ async function previews(o: { projects: string; only?: string[]; runs: number; pl
       );
       seekMs = Math.max(...each.map((r) => r.decodeMs.p90 as number));
     }
-    for (let run = 0; run < o.runs; run++) {
+    for (const run of left) {
       const args = ['--source', path.join(p.dir, 'play.tsx'), '--seconds', `${SECONDS}`, '--vsync', '--real-time'];
       if (p.size === 2160) args.push('--window-scale', '0.5');
       if (p.kind === 'page') args.push('--outside', 'cef');
@@ -457,7 +520,7 @@ async function previews(o: { projects: string; only?: string[]; runs: number; pl
         what: 'preview',
         project: p.name,
         set,
-        run: `${run + 1}`,
+        run,
         machine: machine(p.dir),
         adapter,
         frameMsMedian,
@@ -533,7 +596,7 @@ function chosen(projects: string, only?: string[]) {
 export function report(rows: Row[]): string {
   const groups = new Map<string, Row[]>();
   for (const r of rows) {
-    const key = [r.machine.model, r.machine.cpu, r.machine.ramGiB, r.machine.build, r.what, r.project, r.set].join('|');
+    const key = [computer(r.machine), r.what, r.project, r.set].join('|');
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
   const worst = (g: Row[], k: string, pick: (...n: number[]) => number) => {
@@ -579,24 +642,65 @@ if (import.meta.main) {
   };
   const need = (k: string) => flag(k) ?? usage(`--${k} is missing`);
   const usage = (why: string): never => {
-    console.error(`${why}\nusage: node scripts/bench-devices.ts make|export|preview|studio|report (see the top of the file)`);
+    console.error(`${why}\nusage: node scripts/bench-devices.ts make|run|export|preview|studio|watch|report (see the top of the file)`);
     process.exit(2);
   };
+  const file = () => (command === 'run' ? path.join(need('out'), 'results.jsonl') : need('out'));
+  // `studio` and `watch` are played by hand and may be repeated: each is written down
   const add = (row: Row) => {
-    fs.appendFileSync(need('out'), `${JSON.stringify({ at: new Date().toISOString(), ...row })}\n`);
+    fs.appendFileSync(file(), `${JSON.stringify({ at: new Date().toISOString(), ...row })}\n`);
     console.log(`${row.what} ${row.project} ${row.run}: ${row.missed.length ? row.missed.join('; ') : 'passed'}`);
   };
-  const common = () => ({ projects: need('projects'), only: flag('only')?.split(','), runs: Number(flag('runs') ?? 3), add });
-  if (command === 'make') make(path.resolve(need('out')));
-  else if (command === 'export')
-    await exports({
+  const common = () => ({ projects: need('projects'), runs: Number(flag('runs') ?? 3), ...results(file(), machine('.')) });
+  const exporting = (only = flag('only')?.split(',')) =>
+    exports({
       ...common(),
+      only,
       moga: flag('moga')?.split(' ') ?? [process.execPath, path.join(REPO, 'cli', 'moga.ts')],
       reference: flag('reference'),
       keep: flag('keep'),
     });
-  else if (command === 'preview') await previews({ ...common(), play: path.resolve(need('play')), media: flag('media') });
-  else if (command === 'studio') {
+  const previewing = (only = flag('only')?.split(',')) => previews({ ...common(), only, play: path.resolve(need('play')), media: flag('media') });
+  /** Runs `work` until it is done, Ctrl-C, or `--minutes` have passed. */
+  const stoppable = async (work: () => Promise<void>) => {
+    process.on('SIGINT', stopNow).on('SIGTERM', stopNow);
+    const minutes = flag('minutes');
+    if (minutes) setTimeout(stopNow, Number(minutes) * 60_000).unref();
+    try {
+      await work();
+    } catch (e) {
+      if (!(e instanceof Stopped)) throw e;
+      console.log('stopped: nothing it started is running, and the same command goes on from here');
+      process.exitCode = 130;
+    }
+  };
+  if (command === 'make') make(path.resolve(need('out')));
+  else if (command === 'export') await stoppable(() => exporting());
+  else if (command === 'preview') await stoppable(() => previewing());
+  else if (command === 'run') {
+    for (const k of ['projects', 'play', 'media', 'reference']) need(k);
+    fs.mkdirSync(need('out'), { recursive: true });
+    // one that cannot be measured here (a clip it cannot decode, no display) is no result, and the others still run
+    const unmeasured: string[] = [];
+    await stoppable(async () => {
+      for (const { name } of chosen(need('projects'), flag('only')?.split(',')))
+        for (const [what, measure] of [
+          ['export', exporting],
+          ['preview', previewing],
+        ] as const)
+          await measure([name]).catch((e: unknown) => {
+            if (e instanceof Stopped) throw e;
+            unmeasured.push(`${what} ${name}: ${e instanceof Error ? e.message : e}`);
+            console.error(`not measured: ${unmeasured.at(-1)}`);
+          });
+    });
+    if (unmeasured.length) process.exitCode ||= 1;
+    if (fs.existsSync(file())) {
+      const rows = lines(fs.readFileSync(file(), 'utf8')).map((l) => JSON.parse(l) as Row);
+      fs.writeFileSync(path.join(need('out'), 'report.md'), `${report(rows)}\n`);
+      console.log(`${rows.length} results: ${path.join(need('out'), 'report.md')}. Next by hand: studio and watch.`);
+    }
+  } else if (command === 'studio') {
     const plays = studioPlays(fs.readFileSync(need('log'), 'utf8'));
     if (!plays.length) throw new Error('the log has no finished play: start the Studio with RUST_LOG=moga_native=info');
     plays.forEach((p, k) => add({ what: 'studio', project: need('project'), run: `${k + 1}`, machine: machine('.'), ...p }));

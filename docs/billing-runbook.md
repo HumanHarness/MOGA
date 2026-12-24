@@ -20,14 +20,25 @@ Where to look:
 
 ## Daily check: unhandled events
 
-The Hub acknowledges partial refunds, chargebacks and plan changes made in Waffo's dashboard but does not act on them (`outcome = 'unhandled'`). Look once a day while sales are open:
+The Hub acknowledges partial refunds, chargebacks and plan changes made in Waffo's dashboard but does not act on them (`outcome = 'unhandled'`). A payment whose amount is off (`amount_mismatch`) is emailed to `STAFF_EMAIL` as it comes, and is in this list too, in case the email was not delivered. Look once a day while sales are open:
 
 ```sh
 pnpm exec wrangler d1 execute moga-hub --remote --config hub/wrangler.jsonc --command \
-  "SELECT event_type, user_id, order_id, event_at FROM billing_live_events WHERE outcome IN ('unhandled', 'refunded_still_renews') ORDER BY received_at DESC LIMIT 50"
+  "SELECT event_type, outcome, user_id, order_id, price, expected, charged, event_at FROM billing_live_events WHERE outcome IN ('unhandled', 'refunded_still_renews', 'amount_mismatch') ORDER BY received_at DESC LIMIT 50"
 ```
 
 Each row is one of the cases below. Also look for `refunded_still_renews` (a full refund whose subscription Waffo would not cancel). Also look for `outcome = 'stale'` or events with no `user_id` from the same order: those mean a delivery could not be matched to a person and the plan may be wrong.
+
+## A payment whose amount is off
+
+The plan works as usual; nothing was stopped. Compare the three amounts in the email or in `billing_live_events`: `price` is what MOGA quoted, `expected` what Waffo meant to charge with tax and discount, `charged` what it took.
+
+1. Open the payment in Waffo by its order id. Some of Waffo's pages show the list price, not the charge: trust `charged`.
+2. `expected` does not follow from `price`: the product's price in Waffo is wrong. Correct it there, then look for other payments of the same plan.
+3. `charged` differs from `expected`, or is empty: ask Waffo why.
+4. If the person paid too much, treat it as a charge made in error (below). If too little, ask the owner; do not end the plan by yourself.
+
+Setting it up, once per environment: in Waffo's dashboard (Store, Settings, Webhooks) the endpoint `/v1/webhooks/waffo` must be subscribed to `subscription.payment_succeeded`, or nothing is compared. In Cloudflare, the address must be a verified destination of Email Routing; then `pnpm exec wrangler secret put STAFF_EMAIL --config hub/wrangler.jsonc`. If no email comes, search the Worker's logs for `billing:`.
 
 ## A refund request (email)
 
