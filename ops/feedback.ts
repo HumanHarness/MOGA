@@ -90,6 +90,15 @@ export function notesOf(p: Project, composition: string, reader: NoteReader = 'p
     .map((e) => placed(asNote(e, look), world));
 }
 
+/** How many comments on each composition are open. Said by the records alone: no composition is read or compiled for it. */
+export function openNotes(p: Project): Map<string, number> {
+  const open = new Map<string, number>();
+  for (const e of new Library(p).examples({ all: true }))
+    if (e.composition && e.scope !== 'asset' && e.scope !== 'reference' && !isMark(e) && statusOf(e) === 'open')
+      open.set(e.composition, (open.get(e.composition) ?? 0) + 1);
+  return open;
+}
+
 /** A note with where it is now (core/feedback-place.ts). */
 export function placed<N extends Note>(n: N, w: World): N {
   if (!n.targets || !n.time) return n;

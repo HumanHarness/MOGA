@@ -103,6 +103,7 @@ test/convert-project.test.ts
 test/convert-sound.test.ts
 test/convert-space.test.ts
 test/convert-track.test.ts
+test/convert-turn.test.ts
 test/cores.test.ts
 test/cost-lint.test.ts
 test/covers.test.ts
@@ -253,6 +254,7 @@ test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/isolate.test.ts
 test/keep-same.test.ts
+test/kept-params-monkey.test.ts
 test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
@@ -478,6 +480,7 @@ test/speech-crew-monkey.test.ts
 test/speech-job.test.ts
 test/speech.test.ts
 test/stage-asks-monkey.test.ts
+test/stage-clock.test.ts
 test/stage-fonts.test.ts
 test/stage-html.test.ts
 test/stage-look.test.ts
@@ -536,6 +539,7 @@ test/tsx-camera-focus-monkey.test.ts
 test/tsx-camera-monkey.test.ts
 test/tsx-camera-moves.test.ts
 test/tsx-camera.test.ts
+test/tsx-ci.test.ts
 test/tsx-code.test.ts
 test/tsx-compositions.test.ts
 test/tsx-cut.test.ts
@@ -555,6 +559,7 @@ test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
 test/tsx-matte.test.ts
+test/tsx-media.test.ts
 test/tsx-migrate.test.ts
 test/tsx-move-base.test.ts
 test/tsx-move-origin.test.ts

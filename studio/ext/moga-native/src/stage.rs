@@ -2014,8 +2014,8 @@ impl GpuRenderer for Stage {
             "plays" => {
                 self.cancel_pages();
                 self.plays = value.and_then(JsonValue::as_f64).unwrap_or(0.0) as u64;
+                self.playback.seek(self.requested_t);
                 if !self.playback.playing() {
-                    self.playback.seek(self.requested_t);
                     self.starting = self.playback.set_playing(self.requested_playing);
                 }
                 self.playback.restart();
