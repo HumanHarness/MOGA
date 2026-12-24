@@ -1,11 +1,12 @@
 // What the generators share: the pack's curves (kit.ts SNAP, MECH, EASE), its decoding text, its wide caps and figures,
 // how a component leaves (kit.ts exitStyle), and where a generated file goes.
-import fs from 'node:fs';
 import path from 'node:path';
+import { writeComponents } from '../../write.ts';
 
-/** Writes a generated component beside this folder. */
-export function write(name: string, lines: string[]) {
-  fs.writeFileSync(path.join(import.meta.dirname, '..', name), lines.join('\n') + '\n');
+/** Writes a generated component beside this folder. seconds: how long its preview runs. */
+export function write(name: string, lines: string[], seconds: number) {
+  const src = (lines.join('\n') + '\n').replace(/^export const params/m, `// prettier-ignore\nexport const meta = {"preview":{"duration":${seconds}}};\n$&`);
+  writeComponents([{ file: path.join(import.meta.dirname, '..', name), src }]);
 }
 export const MECH = 'cubic-bezier(0.7, 0, 0.2, 1)';
 export const SNAP = 'cubic-bezier(0.16, 1, 0.3, 1)';

@@ -9,6 +9,8 @@ export function ffmpeg(): string {
   throw new Error('this step runs ffmpeg, which a browser tab cannot: it needs the MOGA desktop app (or `npx moga-studio`)');
 }
 
+export const softwareH264 = (): 'libx264' | 'libopenh264' => 'libx264';
+
 export function ffmpegStatus(): { ok: boolean; detail: string; install: string } {
   return { ok: true, detail: 'this browser tab decodes and encodes video itself (WebCodecs)', install: '' };
 }

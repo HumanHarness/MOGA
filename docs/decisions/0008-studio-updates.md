@@ -39,6 +39,7 @@ which writes and signs `latest.json` and uploads it after the archives.
 ## Consequences
 
 - Raise `version` and `build` in `studio/nsh.json` for every release; the updater offers only newer versions.
+- Every release goes through the [release checklist](../release-checklist.md) before `publish`.
 - Losing the update key means shipping a new app by hand to every user; keep it in a password manager.
 - macOS: an ad-hoc signed app may be stopped by Gatekeeper on other Macs; to ship widely sign with a Developer ID
   and notarize (`package --sign … --notary-profile …`). Windows: the archive is unsigned; trust comes from the signed

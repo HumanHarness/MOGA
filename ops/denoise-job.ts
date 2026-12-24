@@ -19,7 +19,7 @@ import type { SoundEffect } from '../core/sound-effect.ts';
 import { log, logError } from '../core/log.ts';
 import { denoiseBinary, denoiseModel, denoiseOf, denoisedPath, onDenoiseWanted, type Denoise } from './denoise.ts';
 import { addedToClip } from './footage-cache.ts';
-import { holdMemory, type MemoryClass } from './memory-lease.ts';
+import { holdMemory, nextTry, type MemoryClass } from './memory-lease.ts';
 import { holdPlace } from './proxy-jobs.ts';
 import { conformSound, type Conformed } from './sound-conform.ts';
 
@@ -46,7 +46,7 @@ export async function soundSamples(dir: string, file: string, effects?: readonly
 /** The conformed sound `file` with `d`'s noise taken out (none: as conformed), worked out the first time. One run a
  * file: a second asking waits on the first, and one asked for while a preview's runs is not started again. */
 export async function denoised(dir: string, file: string, d: Denoise | null, o: { class: DenoiseClass; signal?: AbortSignal }): Promise<Conformed> {
-  const c = await conformSound(dir, file);
+  const c = await conformSound(dir, file, o.signal);
   if (!d || c.frames === 0) return c;
   const out = denoisedPath(c, d);
   if (fs.existsSync(out)) return { ...c, file: out };
@@ -104,7 +104,7 @@ async function lent(job: Job, args: string[], signal?: AbortSignal): Promise<boo
       });
       if (release) break;
       signal?.throwIfAborted();
-      await new Promise((r) => setTimeout(r, RETRY_MS));
+      await nextTry(RETRY_MS, signal);
     }
     await new Promise<void>((resolve, reject) => {
       // sched: asked via memory

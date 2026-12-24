@@ -7,8 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { previewTimeline, tsxPreview } from '../ops/engine-preview.ts';
+import { onItsOwn } from '../ops/registry/part-preview.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { at, initSync } from '../engine/format/dist/full/moga_format.js';
+import bytes from '../engine/format/dist/full/moga_format_bytes.js';
 import { tunedSource, type Editable } from '../runtime/engine-tune.ts';
+
+initSync({ module: Buffer.from(bytes, 'base64') });
 
 const span = (src: string, path: string, text: string, from = 0): Editable => {
   const at = Buffer.from(src).indexOf(text, Buffer.from(src.slice(0, from)).length);
@@ -185,4 +190,36 @@ test('WebGPU edits only the named keys locally and sends copies and crossings to
   assert.equal(retune({ at: 0, to: 0.5, copy: true }), null);
   assert.equal(retune({ at: 0, to: 2 }), null);
   assert.equal(retune({ at: 0.4, value: 3, insert: true }), null);
+});
+
+test('a part of a composition opened on its own is drawn where its composition shows it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'part-preview-'));
+  const write = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  };
+  write(
+    'compositions/film.tsx',
+    `import Shot from './film/shot.tsx';
+export default (
+  <Composition id="film" width={640} height={360} fps={30} duration={6}>
+    <Group id="folder">
+      <Shot id="shot" start={1} duration={4} x={[{ at: 0, value: -400 }, { at: 1, value: 200 }]} y={100} />
+    </Group>
+  </Composition>
+);
+`,
+  );
+  write('compositions/film/shot.tsx', `import Card from './card.tsx';\nexport default () => (<Card id="card" start={1} x={40} y={20} />);\n`);
+  write('compositions/film/card.tsx', `export default () => (<Rect id="plate" w={50} h={30} x={5} y={6} fill="#ffffff" />);\n`);
+  const boxes = (rel: string, t: number) => {
+    const made = onItsOwn(dir, rel, tsxPreview(dir, rel, parseTsx));
+    assert.ok('entry' in made);
+    const answer = JSON.parse(at(made.entry, JSON.stringify(made.files), `[${t}]`)) as { frames: { id: string; matrix: number[] }[][] };
+    return answer.frames[0]!.filter((b) => b.id.split('/').at(-1) === 'plate').map((b) => b.matrix);
+  };
+  const film = boxes('compositions/film.tsx', 3.5);
+  assert.equal(film.length, 1);
+  assert.deepEqual(boxes('compositions/film/shot.tsx', 2.5), film);
+  assert.deepEqual(boxes('compositions/film/card.tsx', 1.5), film);
 });

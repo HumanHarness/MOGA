@@ -55,10 +55,17 @@ pub enum Class {
 const CLASSES: usize = 6;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) struct RoomWake {
-    pub ready: std::sync::atomic::AtomicBool,
-    pub fits: Box<dyn Fn(&Ledger) -> bool + Send + Sync>,
-    pub wake: Box<dyn Fn() + Send + Sync>,
+pub struct RoomWake {
+    pub(crate) ready: std::sync::atomic::AtomicBool,
+    pub(crate) fits: Box<dyn Fn(&Ledger) -> bool + Send + Sync>,
+    pub(crate) wake: Box<dyn Fn() + Send + Sync>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl RoomWake {
+    pub fn ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
+    }
 }
 
 #[derive(Debug)]
@@ -69,6 +76,8 @@ pub struct Ledger {
     /// bytes held by each class, by [`Class`] as an index
     by_class: [AtomicU64; CLASSES],
     peak: AtomicU64,
+    /// bytes of the kept layers that go as soon as the frame cache wants their room ([`Spare`])
+    spare: AtomicU64,
     /// room set aside for one frame of each reader playing ([`Ledger::set_aside`])
     aside: AtomicU64,
     /// the textures kept for later, and what the GPU leaves them
@@ -81,8 +90,10 @@ pub struct Ledger {
 #[derive(Debug)]
 struct Textures {
     held: AtomicU64,
-    /// all that was let go since [`video::look`] last took it: some of it may be in use on the GPU yet
+    /// all that was ever let go: what went lately may be in use on the GPU yet
     gone: AtomicU64,
+    /// what `gone` was when [`video::look`] last read it
+    looked: AtomicU64,
     /// the most of them the system's figure leaves room for ([`video::look`])
     allowed: AtomicU64,
     /// the most of them after the device refused one ([`Ledger::refused`])
@@ -94,6 +105,7 @@ impl Default for Textures {
         Self {
             held: AtomicU64::new(0),
             gone: AtomicU64::new(0),
+            looked: AtomicU64::new(0),
             allowed: AtomicU64::new(u64::MAX),
             cap: AtomicU64::new(u64::MAX),
         }
@@ -113,6 +125,34 @@ impl Default for Ledger {
     }
 }
 
+/// What the layers one renderer keeps beside its last frame's hold, as its ledger knows it for as long as this lives.
+#[derive(Debug)]
+pub(crate) struct Spare {
+    ledger: Arc<Ledger>,
+    bytes: AtomicU64,
+}
+
+impl Spare {
+    pub fn new(ledger: Arc<Ledger>) -> Self {
+        Self {
+            ledger,
+            bytes: AtomicU64::new(0),
+        }
+    }
+
+    pub fn set(&self, bytes: u64) {
+        self.ledger.spare.fetch_add(bytes, Ordering::Relaxed);
+        let was = self.bytes.swap(bytes, Ordering::Relaxed);
+        self.ledger.spare.fetch_sub(was, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Spare {
+    fn drop(&mut self) {
+        self.set(0);
+    }
+}
+
 impl Ledger {
     pub fn new(budget: u64) -> Self {
         Self {
@@ -121,6 +161,7 @@ impl Ledger {
             uncovered: AtomicU64::new(0),
             by_class: Default::default(),
             peak: AtomicU64::new(0),
+            spare: AtomicU64::new(0),
             aside: AtomicU64::new(0),
             textures: Textures::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -139,6 +180,23 @@ impl Ledger {
         if self.budget.swap(bytes, Ordering::Relaxed) < bytes {
             self.released();
         }
+    }
+
+    /// A single wake when a deferred allocation fits. Dropping the handle cancels it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wake_for(
+        &self,
+        class: Class,
+        bytes: u64,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Arc<RoomWake> {
+        let waiter = Arc::new(RoomWake {
+            ready: Default::default(),
+            fits: Box::new(move |ledger| ledger.room_for(class, bytes)),
+            wake: Box::new(wake),
+        });
+        self.when_room(&waiter);
+        waiter
     }
 
     /// Install first, then check under the same lock as releases. A return
@@ -191,6 +249,11 @@ impl Ledger {
         self.textures.held.load(Ordering::Relaxed)
     }
 
+    /// Bytes of textures let go since the ledger was made.
+    pub fn textures_gone(&self) -> u64 {
+        self.textures.gone.load(Ordering::Acquire)
+    }
+
     /// Whether more textures are held than the GPU leaves room for.
     pub fn textures_over(&self) -> bool {
         self.textures() > self.textures.most()
@@ -210,7 +273,7 @@ impl Ledger {
 
     /// Bytes held now.
     pub fn used(&self) -> u64 {
-        self.used.load(Ordering::Relaxed)
+        self.used.load(Ordering::Acquire)
     }
 
     /// The most bytes held at once since the ledger was made or [`Ledger::reset_peak`].
@@ -250,6 +313,14 @@ impl Ledger {
         (class as usize + 1..CLASSES)
             .map(|c| self.by_class[c].load(Ordering::Relaxed))
             .sum()
+    }
+
+    /// Bytes held, as the frame cache is to count them: less the layers that go for it as they next look. The layers
+    /// of the last frame drawn stay, and steady elements' items go only when another is sampled, so both count: left
+    /// out, a frame of large layers held more than the budget beside a frame cache that saw nothing to give back.
+    pub fn used_beside_spare(&self) -> u64 {
+        self.used()
+            .saturating_sub(self.spare.load(Ordering::Relaxed))
     }
 
     /// Sets `bytes` of the budget aside for as long as the guard lives: room every reader playing keeps for the one
@@ -362,12 +433,13 @@ impl Drop for Charge {
             .uncovered
             .fetch_sub(self.uncovered, Ordering::Relaxed);
         self.ledger.by_class[self.class as usize].fetch_sub(self.bytes, Ordering::Relaxed);
-        self.ledger.used.fetch_sub(self.bytes, Ordering::Relaxed);
         if self.texture {
+            // said to have gone before it is no longer held, so no reader misses it in both
             let textures = &self.ledger.textures;
             textures.gone.fetch_add(self.bytes, Ordering::Relaxed);
             textures.held.fetch_sub(self.bytes, Ordering::Relaxed);
         }
+        self.ledger.used.fetch_sub(self.bytes, Ordering::Release);
         self.ledger.released();
     }
 }

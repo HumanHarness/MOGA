@@ -18,7 +18,7 @@ Import the bundle (`hub_import @moga/motion`, or `import_package` of `out/packag
 ```
 node scripts/motion-package.ts [project…]          # pack, and import into each project named
 node cli/moga.ts look showcase --project examples/motion --from 12.5 --to 20 --grid 3x3
-node cli/moga.ts ci --project examples/motion       # golden frames, light and dark
+MOGA_JSON_STAGE=1 node cli/moga.ts ci --project examples/motion       # golden frames, light and dark
 node --test test/motion-components.test.ts
 ```
 

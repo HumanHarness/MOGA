@@ -102,6 +102,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
   - `ops/run-beside.ts`
+  - `ops/openh264.ts`
   - `ops/power-throttling.ts`
   - `ops/codebases.ts`
   - `ops/sites.ts`
@@ -157,6 +158,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/serve-info.ts`
   - `ops/memory.ts`
   - `ops/memory-pool.ts`
+  - `ops/memory-classes.ts`
+  - `ops/broker.ts`
+  - `ops/broker/book.ts`
+  - `ops/broker/booked.ts`
+  - `ops/broker/client.ts`
+  - `ops/broker/messages.ts`
+  - `ops/broker/process.ts`
   - `ops/memory-ledger.ts`
   - `ops/trash.ts`
   - `ops/reveal.ts`
@@ -196,6 +204,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sync-ask.ts`
   - `core/sync-index.ts`
   - `core/sync-beside.ts`
+  - `core/sync-format.ts`
+  - `core/project-format.ts`
   - `core/sync-presence.ts`
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
@@ -225,7 +235,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/quiet.ts`
   - `core/duck.ts`
   - `core/tsx-retime.ts`
+  - `core/tsx-folders.ts`
+  - `core/tsx-join.ts`
   - `core/tsx-migrate.ts`
+  - `core/tsx-upgrade.ts`
+  - `core/format-version.ts`
   - `core/tsx-speed.ts`
   - `core/tsx-freeze.ts`
   - `core/tsx-world.ts`
@@ -294,6 +308,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/runtime.ts`
   - `runtime/stage-load.ts`
   - `runtime/stage-engine-wasm.ts`
+  - `runtime/stage-faces.ts`
   - `runtime/stage-fonts.ts`
   - `ops/engine-download.ts`
   - `runtime/batch.ts`
@@ -595,6 +610,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/ledger.ts`
   - `hub/billing.ts`
   - `hub/billing-live.ts`
+  - `hub/billing-amount.ts`
   - `hub/billing-dodo.ts`
   - `hub/billing-pay.ts`
   - `hub/billing-sold.ts`
@@ -658,6 +674,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-dropped.ts`
   - `ops/ask-words.ts`
   - `ops/live-tsx.ts`
+  - `ops/live-format.ts`
+  - `ops/live-fetch.ts`
   - `ops/tsx-parse.ts`
   - `ops/tsx-exchange.ts`
   - `ops/tsx-meta.ts`

@@ -22,7 +22,7 @@ import { buildError } from './components.ts';
 import { goldenPath, readGolden, writeGolden } from './golden.ts';
 
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
-export type VerifyContext = { project: Project; renderer: Renderer; outDir: string };
+export type VerifyContext = { project: Project; renderer: Renderer; outDir: string; signal?: AbortSignal };
 export type Pick1 = { composition?: string; asset?: string; lang?: string };
 export type CheckResult = { target: Target; errors: number; warnings: number; reviews: number; issues: Issue[] };
 const target = (i: Pick1): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition || '' }), ...(i.lang ? { lang: i.lang } : {}) });
@@ -282,7 +282,10 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
           diffs.push({ frame: f.frame, t: +f.t.toFixed(3), theme, ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
         }
       }
-      if (!tg.asset) sheets.push(rel(ctx, await contactSheet(files, path.join(ciDir, `${tg.composition}${tg.lang ? '@' + tg.lang : ''}-sheet-${theme}.png`))));
+      if (!tg.asset)
+        sheets.push(
+          rel(ctx, await contactSheet(files, path.join(ciDir, `${tg.composition}${tg.lang ? '@' + tg.lang : ''}-sheet-${theme}.png`), 4, ctx.signal)),
+        );
     }
     results.push({
       target: tg,

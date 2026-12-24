@@ -476,7 +476,11 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     stdin.write_all(&framed(&bake, &[])).unwrap();
     stdin.flush().unwrap();
     let (answer, _) = read_framed(&mut stdout).unwrap();
-    assert_eq!(answer["baked"], serde_json::json!(["page.html#0"]));
+    assert_eq!(
+        answer["baked"],
+        serde_json::json!(["page.html#0"]),
+        "{answer}"
+    );
     let mut next = ask.clone();
     for key in ["page.html#1", "page.html#2"] {
         next["pages"][0]["key"] = serde_json::json!(key);
@@ -523,6 +527,285 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     assert_eq!(bytes.len(), 320 * 180 * 4);
     // the page drew something: not every pixel the same
     assert!(bytes.chunks(4).any(|p| p != &bytes[..4]), "a blank page");
+}
+
+/// A page server on the fixture's folder, asked one message at a time.
+struct Server {
+    child: std::process::Child,
+    log: PathBuf,
+}
+
+impl Server {
+    fn new(name: &str) -> Self {
+        use std::process::Stdio;
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
+        let log =
+            std::env::temp_dir().join(format!("moga-pages-{name}-{}.log", std::process::id()));
+        let child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+            .arg("--pages")
+            .arg(&dir)
+            .current_dir(&dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .expect("moga-gpu --pages runs");
+        Self { child, log }
+    }
+
+    fn ask(&mut self, budget: u64, pages: &[serde_json::Value]) -> (serde_json::Value, Vec<u8>) {
+        self.ask_due(budget, pages, None)
+    }
+
+    /// `due`: each page asked for a frame of its own, and whether that is due now.
+    fn ask_due(
+        &mut self,
+        budget: u64,
+        pages: &[serde_json::Value],
+        due: Option<&[bool]>,
+    ) -> (serde_json::Value, Vec<u8>) {
+        use std::io::Write;
+        let ask = serde_json::json!({ "budget": budget, "pages": pages, "due": due });
+        let stdin = self.child.stdin.as_mut().unwrap();
+        stdin.write_all(&framed(&ask, &[])).unwrap();
+        stdin.flush().unwrap();
+        read_framed(self.child.stdout.as_mut().unwrap())
+            .unwrap_or_else(|| panic!("{}", std::fs::read_to_string(&self.log).unwrap_or_default()))
+    }
+
+    /// Asked until every page gives its frame: the pixels of each, and how many browsers were opened by then.
+    fn whole(&mut self, pages: &[serde_json::Value]) -> (Vec<(Vec<u8>, usize)>, u64) {
+        let mut got: Vec<Option<(Vec<u8>, usize)>> = vec![None; pages.len()];
+        for _ in 0..200 {
+            let (json, bytes) = self.ask(100, pages);
+            assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+            for p in json["pages"].as_array().unwrap() {
+                let i = pages.iter().position(|w| w["key"] == p["key"]).unwrap();
+                if p["frame"] == pages[i]["frame"] {
+                    let at = p["offset"].as_u64().unwrap() as usize;
+                    let len = p["len"].as_u64().unwrap() as usize;
+                    let width = p["width"].as_u64().unwrap() as usize;
+                    got[i] = Some((bytes[at..at + len].to_vec(), width));
+                }
+            }
+            if got.iter().all(Option::is_some) {
+                let browsers = json["browsers"].as_u64().unwrap();
+                return (got.into_iter().flatten().collect(), browsers);
+            }
+        }
+        panic!("not whole in 200 asks: {pages:?}");
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        let _ = self.child.wait();
+        let _ = std::fs::remove_file(&self.log);
+    }
+}
+
+fn placed(
+    src: &str,
+    n: usize,
+    frame: i64,
+    params: &[(&str, serde_json::Value)],
+) -> serde_json::Value {
+    serde_json::json!({
+        "key": format!("{src}#{n}"), "src": src, "t": frame as f64 / 30.0, "frame": frame, "fps": 30.0,
+        "css": [320, 180], "scale": 1.0, "width": 320, "height": 180, "duration": 9.0, "owed": true,
+        "params": params,
+    })
+}
+
+const CARDS: [([u8; 3], usize); 4] = [
+    ([255, 0, 0], 40),
+    ([0, 255, 0], 80),
+    ([0, 0, 255], 120),
+    ([255, 255, 0], 160),
+];
+
+/// A card of params.html: its colour in its left half (CSS) and in a bar `size` px wide in its right half (onFrame).
+fn is_card(
+    frame: &(Vec<u8>, usize),
+    (x, y): (usize, usize),
+    (colour, size): ([u8; 3], usize),
+    name: &str,
+) {
+    near(at(frame, x + 80, y + 120), colour, name);
+    near(at(frame, x + 160 + size - 4, y + 90), colour, name);
+    if size < 156 {
+        near(at(frame, x + 160 + size + 4, y + 90), [0; 3], name);
+    }
+}
+
+#[test]
+#[ignore = "needs CEF"]
+fn cards_of_one_page_share_a_browser_and_each_show_their_own() {
+    let mut server = Server::new("cards");
+    for frame in 0..40 {
+        let cards: Vec<_> = CARDS
+            .iter()
+            .enumerate()
+            .map(|(n, (colour, size))| {
+                // the sizes change from frame to frame, as keyed parameters do
+                let size = size - (frame % 3) as usize;
+                let params = [
+                    ("color", serde_json::json!({ "type": "color", "value": [colour[0], colour[1], colour[2], 255] })),
+                    ("size", serde_json::json!({ "type": "number", "value": size as f64 })),
+                ];
+                placed("params.html", n, frame, &params)
+            })
+            .collect();
+        let (got, browsers) = server.whole(&cards);
+        for (n, (colour, size)) in CARDS.iter().enumerate() {
+            let size = size - (frame % 3) as usize;
+            is_card(
+                &got[n],
+                (0, 0),
+                (*colour, size),
+                &format!("card {n} at frame {frame}"),
+            );
+        }
+        assert_eq!(browsers, 1, "at frame {frame}");
+    }
+    // and of other times: seek.html draws a bar 150 t px wide
+    for frame in 0..20 {
+        let two = [(0, frame + 20), (1, frame)];
+        let pages: Vec<_> = two
+            .iter()
+            .map(|&(n, f)| placed("seek.html", n, f, &[]))
+            .collect();
+        let (got, browsers) = server.whole(&pages);
+        assert_ne!(got[0].0, got[1].0, "at frame {frame}");
+        assert_eq!(browsers, 2, "at frame {frame}");
+    }
+}
+
+#[test]
+#[ignore = "needs CEF"]
+fn cards_of_one_page_are_exported_each_with_their_own() {
+    let out = scratch("cards");
+    let frames = export_of("cards.tsx", &out, 1);
+    assert_eq!(frames.len(), 15);
+    for (name, png) in &frames {
+        let frame = pixels(png);
+        for (n, card) in CARDS.iter().enumerate() {
+            is_card(
+                &frame,
+                (n % 2 * 320, n / 2 * 180),
+                *card,
+                &format!("{name} card {n}"),
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(out);
+    let (ok, said) = run("cards.tsx", &["--unexact"]);
+    assert!(ok, "{said}");
+    assert!(said.contains("browsers opened: 1\n"), "{said}");
+}
+
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_slower_than_the_film_still_moves() {
+    // late.html takes 50 ms a frame; asked for a new one every 33 ms, as playing asks
+    let mut server = Server::new("late");
+    server.whole(&[placed("late.html", 0, 0, &[])]);
+    let start = std::time::Instant::now();
+    let (mut shown, mut frame) = (vec![], 0);
+    while frame < 90 {
+        frame = (start.elapsed().as_secs_f64() * 30.0) as i64 + 1;
+        let (json, bytes) = server.ask(12, &[placed("late.html", 0, frame, &[])]);
+        if !bytes.is_empty() {
+            let of = (bytes, 320);
+            // its bar is a pixel a frame
+            let bar = (0..320).filter(|&x| at(&of, x, 90)[0] > 127).count() as i64;
+            assert!(bar <= frame, "{bar} past {frame}");
+            if json["pages"][0]["frame"] == frame {
+                assert_eq!(bar, frame, "called exact");
+            }
+            if shown.last() != Some(&bar) {
+                shown.push(bar);
+            }
+        }
+    }
+    assert!(shown.len() > 20, "{shown:?}");
+    assert!(shown.is_sorted(), "{shown:?}");
+}
+
+/// Pages asked for each at a frame of its own: those due now come in one answer, not one an ask, and a slow page that is
+/// not due holds up none.
+#[test]
+#[ignore = "needs CEF"]
+fn pages_due_together_come_in_one_answer() {
+    let mut server = Server::new("due");
+    let of = |frame| {
+        ["seek.html", "params.html", "unexact.html", "late.html"]
+            .map(|src| placed(src, 0, frame, &[]))
+            .to_vec()
+    };
+    server.whole(&of(0));
+    let came = |(json, _): (serde_json::Value, Vec<u8>), frame: i64| -> Vec<String> {
+        (json["pages"].as_array().unwrap().iter())
+            .filter(|p| p["frame"] == frame)
+            .map(|p| p["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    for frame in 1..12 {
+        let pages = of(frame);
+        let started = std::time::Instant::now();
+        let due = [true, true, true, false];
+        let got = came(server.ask_due(5000, &pages, Some(&due)), frame);
+        assert!(started.elapsed().as_secs() < 4, "it waited for its budget");
+        for page in &pages[..3] {
+            assert!(got.iter().any(|k| page["key"] == **k), "{got:?} at {frame}");
+        }
+        server.whole(&pages);
+    }
+    // none due: those that are done are not held up by one that is not. It never is, so no machine is slow enough to
+    // have it done with them.
+    server.whole(&[placed("never.html", 0, 0, &[])]);
+    for frame in 13..24 {
+        let mut next = of(frame);
+        next[3] = placed("never.html", 0, frame, &[]);
+        let started = std::time::Instant::now();
+        let got = came(server.ask_due(5000, &next, Some(&[false; 4])), frame);
+        assert!(started.elapsed().as_secs() < 4, "it waited for its budget");
+        assert!(
+            !got.is_empty() && !got.contains(&"never.html#0".into()),
+            "{got:?} at {frame}"
+        );
+        server.whole(&next[..3]);
+    }
+}
+
+/// A page that has drawn nothing yet sends nothing: its picture is empty, and shown it is a flash.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_sends_nothing_until_it_has_drawn() {
+    let mut server = Server::new("empty");
+    // page.html is opaque; asked for under a key, then another (a placement that comes), each new to the server
+    for n in 0..3 {
+        let page = [placed("page.html", n, 3, &[])];
+        let mut asks = 0;
+        loop {
+            // no time to draw in: the page loads, and goes on, between the answers
+            let (json, bytes) = server.ask(1, &page);
+            assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+            let sent = json["pages"].as_array().unwrap();
+            assert_eq!(sent.is_empty(), bytes.is_empty(), "{json}");
+            assert!(
+                bytes.chunks_exact(4).all(|p| p[3] == 255),
+                "placement {n} was sent empty after {asks} asks"
+            );
+            if sent.first().is_some_and(|p| p["frame"] == 3) {
+                break;
+            }
+            asks += 1;
+            assert!(asks < 5000, "placement {n} never drew");
+        }
+        assert!(n > 0 || asks > 0, "a page that takes no ask to load");
+    }
 }
 
 /// A page edited while the page server has it open, as in a preview: what it draws, shows and keeps next is the page

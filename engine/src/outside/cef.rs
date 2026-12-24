@@ -12,7 +12,8 @@
 //! ([`Got::Stale`]), and the frame its texture already holds is not asked for again.
 //!
 //! Each picture carries the frame it shows: 16 cells under the page (the viewport is [`MARKER`] CSS pixels taller
-//! than the element) hold frame + 1 in binary. A paint is used only when its marker is the frame asked for, so a page
+//! than the element) hold frame + 1 in binary in their green, and in their red the number of the ask (`Page::asks`)
+//! it answers: the same frame asked for again with other parameters. A paint is used only when both are right, so a page
 //! that is late, skips a frame or repeats one is seen: a preview keeps its texture ([`Got::Stale`]), an export is an
 //! error.
 //!
@@ -26,7 +27,7 @@
 //! runtime files to the target folder; the engine's build.rs adds that folder to the rpath), and so are its resources.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc as StdRc;
 use std::time::{Duration, Instant};
@@ -195,11 +196,35 @@ wrap_app! {
 
 /// A frame the engine waits for: the page's marker it must carry and where it goes.
 struct Want {
-    marker: u32,
-    /// the earliest marker taken: `marker` in an export; in a preview, any frame newer than the texture holds, so a
-    /// page that is late still moves on
-    least: u32,
+    asked: Seen,
+    /// a preview also takes a picture of an earlier ask, after this one: a page that is late still moves on
+    after: Option<u16>,
     target: Target,
+}
+
+/// Whether a picture is one a want takes: of `asked`, or of an earlier ask that came after `after`.
+fn takes(asked: Seen, after: Option<u16>, seen: Seen) -> bool {
+    match after {
+        None => seen == asked,
+        Some(after) => {
+            seen.marker != 0
+                && seen.marker <= asked.marker
+                && newer(seen.ask, after)
+                && !newer(seen.ask, asked.ask)
+        }
+    }
+}
+
+/// What a picture's marker says: the frame it shows + 1 (0 while the page loads or works), and the ask it is of.
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+struct Seen {
+    marker: u32,
+    ask: u16,
+}
+
+/// Ask `a` came after `b`: the numbers go round.
+fn newer(a: u16, b: u16) -> bool {
+    a != b && a.wrapping_sub(b) < 0x8000
 }
 
 /// Where a page's document is: every place that reads it matches all three, so a new one (or one forgotten, as
@@ -240,8 +265,8 @@ struct PageState {
     load: Load,
     paints: u64,
     last_paint: Option<Instant>,
-    /// the marker of the last paint (frame + 1; 0 before the clock runs)
-    marker: u32,
+    /// the marker of the last paint (0 before the clock runs)
+    seen: Seen,
     want: Option<Want>,
     done: bool,
     /// the last `moga:` message the page logged (why a frame failed)
@@ -253,9 +278,9 @@ struct PageState {
     /// whether the page has `window.seek` (it says so once it is ready): it goes back in time without a reload
     seeks: bool,
     /// the marker of the picture last copied into the engine's texture
-    got: u32,
+    got: Seen,
     /// the marker the page showed when it went back in time (0: it has not, or a newer picture came since)
-    before: u32,
+    before: Seen,
 }
 
 impl PageState {
@@ -263,19 +288,27 @@ impl PageState {
     /// as the page's seek has not run yet, or as Chromium keeps showing a reloaded page's old document until the new
     /// one draws its first frame. Going back asks for an earlier frame, so that marker is never the one wanted, and
     /// taken as the page's it reads as a page gone past the frame.
-    fn painted(&mut self, marker: u32) -> bool {
-        if self.before != 0 && marker == self.before {
+    fn painted(&mut self, seen: Seen) -> bool {
+        if self.before.marker != 0 && seen == self.before {
             return false;
         }
-        self.before = 0;
-        self.marker = marker;
+        self.before = Seen::default();
+        self.seen = seen;
         true
     }
 
     /// The page goes back in time: pictures carrying the marker it shows now are from before
     fn went_back(&mut self) {
-        self.before = self.marker;
-        self.marker = 0;
+        self.before = std::mem::take(&mut self.seen);
+    }
+
+    /// The marker shown, once it is of `ask`.
+    fn marker_of(&self, ask: u16) -> u32 {
+        if self.seen.ask == ask {
+            self.seen.marker
+        } else {
+            0
+        }
     }
 }
 
@@ -402,29 +435,31 @@ fn copy_in(
     }
 }
 
-/// The frame marker under the page: frame + 1, read from the 16 cells' centres. `green(x, y)` is a pixel's green byte
-/// in a picture of `w` × `h` with the page at `origin`.
+/// The marker under the page, read from the 16 cells' centres. `at(x, y)` is a pixel's green and red byte in a picture
+/// of `w` × `h` with the page at `origin`.
 fn marker_in(
     w: i32,
     h: i32,
     origin: [i32; 2],
     css_h: u32,
     scale: f32,
-    green: impl Fn(usize, usize) -> u8,
-) -> Option<u32> {
+    at: impl Fn(usize, usize) -> [u8; 2],
+) -> Option<Seen> {
     let y = origin[1] + ((css_h as f32 + MARKER as f32 / 2.0) * scale) as i32;
     if y < 0 || y >= h {
         return None;
     }
-    let mut m = 0u32;
+    let mut seen = Seen::default();
     for i in 0..16 {
         let x = origin[0] + ((4 * i + 2) as f32 * scale) as i32;
         if x < 0 || x >= w {
             return None;
         }
-        m = (m << 1) | (green(x as usize, y as usize) > 127) as u32;
+        let [green, red] = at(x as usize, y as usize);
+        seen.marker = (seen.marker << 1) | (green > 127) as u32;
+        seen.ask = (seen.ask << 1) | (red > 127) as u16;
     }
-    Some(m)
+    Some(seen)
 }
 
 /// The IOSurface as a wgpu texture on `device` (wgpu's Metal backend), as `crate::apple_surface` wraps a pixel buffer.
@@ -521,11 +556,14 @@ fn read_marker(
     origin: [i32; 2],
     css_h: u32,
     scale: f32,
-) -> Option<u32> {
+) -> Option<Seen> {
     let (w, h) = (surface.width() as i32, surface.height() as i32);
-    // BGRA: green is byte 1
+    // BGRA
     read_surface(surface, |bgra, row| {
-        marker_in(w, h, origin, css_h, scale, |x, y| bgra[y * row + x * 4 + 1])
+        marker_in(w, h, origin, css_h, scale, |x, y| {
+            let px = y * row + x * 4;
+            [bgra[px + 1], bgra[px + 2]]
+        })
     })?
 }
 
@@ -566,12 +604,12 @@ wrap_render_handler! {
                 }
                 let vis = &info.extra.visible_rect;
                 let origin = [vis.x, vis.y];
-                let Some(marker) = read_marker(surface, origin, page.css[1], page.scale) else { return };
-                if !page.painted(marker) {
+                let Some(seen) = read_marker(surface, origin, page.css[1], page.scale) else { return };
+                if !page.painted(seen) {
                     return;
                 }
                 let Some(want) = page.want.as_ref() else { return };
-                if marker < want.least.max(1) || marker > want.marker {
+                if !takes(want.asked, want.after, seen) {
                     return;
                 }
                 let (w, h) = (info.extra.coded_size.width as u32, info.extra.coded_size.height as u32);
@@ -590,7 +628,7 @@ wrap_render_handler! {
                     }
                 }
                 page.want = None;
-                page.got = marker;
+                page.got = seen;
                 page.done = true;
             });
         }
@@ -636,12 +674,15 @@ wrap_render_handler! {
                 // the picture is the whole view: the page at its top left
                 let origin = [0, 0];
                 let row = w as usize * 4;
-                let Some(marker) = marker_in(w as i32, h as i32, origin, page.css[1], page.scale, |x, y| pixels[y * row + x * 4 + 1]) else { return };
-                if !page.painted(marker) {
+                let Some(seen) = marker_in(w as i32, h as i32, origin, page.css[1], page.scale, |x, y| {
+                    let px = y * row + x * 4;
+                    [pixels[px + 1], pixels[px + 2]]
+                }) else { return };
+                if !page.painted(seen) {
                     return;
                 }
                 let Some(want) = page.want.as_ref() else { return };
-                if marker < want.least.max(1) || marker > want.marker {
+                if !takes(want.asked, want.after, seen) {
                     return;
                 }
                 match &want.target {
@@ -669,7 +710,7 @@ wrap_render_handler! {
                     Target::Pixels(target) => target.take_bgra(pixels, row, [0, 0]),
                 }
                 page.want = None;
-                page.got = marker;
+                page.got = seen;
                 page.done = true;
             });
         }
@@ -867,13 +908,53 @@ struct Page {
     id: i32,
     /// the frame its clock was last sent to (-1 before it runs)
     at: i64,
-    /// the marker of the picture its texture holds (0: none yet)
-    held: u32,
-    /// Only a preview keeps its target between asks. A bake uses a disposable texture.
-    preview_target: Option<Target>,
+    /// how many asks it was sent, each with a number of its own on its picture
+    asks: u16,
+    /// the picture a preview's page is drawing, and those after it. A page placed several times (a card with other
+    /// words) has one browser, which draws one placement after another, each whole.
+    turn: Option<Turn>,
+    turns: VecDeque<Turn>,
+    /// what each preview target holds: a bake's is thrown away, and not here
+    shown: HashMap<Target, Shown>,
     /// a preview's last begin-frame: when, and the page's paints then
     begun: Option<(Instant, u64)>,
     /// the frame it was last asked for in ([`Cef::frames`])
+    used: u64,
+}
+
+/// A placement's picture, asked of its page by a preview.
+struct Turn {
+    target: Target,
+    /// everything the picture depends on ([`super::preview_name`])
+    input: String,
+    frame: i64,
+    fps: f64,
+    state: String,
+    /// the ask it was sent as (0: not yet)
+    ask: u16,
+    /// the pictures asked for after this one are its own
+    after: Option<u16>,
+}
+
+impl Turn {
+    fn asked(&self) -> Seen {
+        Seen {
+            marker: marker_of(self.frame),
+            ask: self.ask,
+        }
+    }
+}
+
+/// What a preview's texture holds.
+#[derive(Default)]
+struct Shown {
+    /// the input of its picture, when that is one a turn asked for, whole
+    input: Option<String>,
+    /// a picture came since it was last asked about
+    moved: bool,
+    /// the input the page failed at, and why
+    failed: Option<(String, String)>,
+    /// the frame it was last asked about in ([`Cef::frames`])
     used: u64,
 }
 
@@ -883,6 +964,7 @@ pub struct Cef {
     cache: PathBuf,
     pages: HashMap<(String, [u32; 2], u32), Page>,
     reloads: usize,
+    opened: usize,
     /// frames drawn so far ([`OutsideRenderer::end_frame`]): a page not asked for in [`IDLE_FRAMES`] of them is closed
     frames: u64,
 }
@@ -1032,6 +1114,7 @@ impl Cef {
             cache,
             pages: HashMap::new(),
             reloads: 0,
+            opened: 0,
             frames: 0,
         })
     }
@@ -1117,14 +1200,17 @@ impl Cef {
         if let Some(host) = browser.host() {
             host.was_resized();
         }
+        self.opened += 1;
         self.pages.insert(
             key.clone(),
             Page {
                 browser,
                 id,
                 at: -1,
-                held: 0,
-                preview_target: None,
+                asks: 0,
+                turn: None,
+                turns: VecDeque::new(),
+                shown: HashMap::new(),
                 begun: None,
                 used: self.frames,
             },
@@ -1156,77 +1242,154 @@ impl Cef {
         }
     }
 
-    /// The marker of the picture a want copied in since it was set, if one came; the want is then spent.
-    fn take_done(id: i32) -> Option<u32> {
-        PAGES.with_borrow_mut(|p| {
-            let s = p.get_mut(&id)?;
-            if !s.done {
-                return None;
-            }
-            s.done = false;
-            Some(s.got)
-        })
+    /// A preview's page, asked for `request` in `target`: its picture when `target` holds it already, else a turn of
+    /// the page. The page goes on in [`Cef::step`]; nothing is waited for here.
+    fn preview(
+        &mut self,
+        key: &(String, [u32; 2], u32),
+        request: &Request,
+        target: &Target,
+    ) -> Result<Got, String> {
+        let frames = self.frames;
+        self.step(key);
+        let Some(page) = self.pages.get_mut(key) else {
+            return Ok(Got::Stale);
+        };
+        // a page still loading keeps what its texture has: the preview goes on without it
+        if let Load::Failed(why) =
+            PAGES.with_borrow(|p| p.get(&page.id).map(|s| s.load.clone()).unwrap_or_default())
+        {
+            return Err(why);
+        }
+        let input = super::preview_name(request, 0);
+        let shown = page.shown.entry(target.clone()).or_default();
+        shown.used = frames;
+        let moved = std::mem::take(&mut shown.moved);
+        if shown.input.as_ref() == Some(&input) {
+            page.turns.retain(|t| t.target != *target);
+            return Ok(Got::Fresh);
+        }
+        if let Some((at, why)) = &shown.failed
+            && *at == input
+        {
+            return Err(why.clone());
+        }
+        let got = if moved { Got::Behind } else { Got::Stale };
+        let own = |t: &Turn| t.target == *target;
+        if page
+            .turn
+            .as_ref()
+            .is_some_and(|t| own(t) && t.input == input)
+        {
+            // still working on it: asked again, its onFrame would start again
+            page.turns.retain(|t| !own(t));
+            return Ok(got);
+        }
+        let mut turn = Turn {
+            target: target.clone(),
+            input,
+            frame: frame_of(request),
+            fps: rate_of(request),
+            state: super::page_state(request).to_string(),
+            ask: 0,
+            after: None,
+        };
+        if let Some(waiting) = page.turns.iter_mut().find(|t| own(t)) {
+            *waiting = turn;
+        } else if page.turn.as_ref().is_some_and(own) && page.turns.is_empty() {
+            // alone, a page is sent on at once, and each picture it finishes on the way is shown
+            turn.after = page.turn.take().and_then(|t| t.after);
+            page.turns.push_back(turn);
+        } else {
+            page.turns.push_back(turn);
+        }
+        self.step(key);
+        Ok(got)
     }
 
-    /// A preview's frame: begin-frames sent to the page until its picture of the frame comes or `budget` is spent,
-    /// never waiting longer. A picture of an earlier frame than asked, newer than the texture's, is taken too, so a
-    /// slow page still moves on; the want stays after a late return, and a picture that comes while other pages are
-    /// drawn lands in the texture for the next frame.
-    fn preview(
-        page: &mut Page,
-        host: &BrowserHost,
-        marker: u32,
-        start: Instant,
-        budget: Duration,
-        mut moved: bool,
-    ) -> Got {
+    /// Moves a preview's page on: takes the picture that came, starts the turn after it, and asks Chromium for the
+    /// next picture. True while there is something to wait for.
+    fn step(&mut self, key: &(String, [u32; 2], u32)) -> bool {
+        let Some(page) = self.pages.get_mut(key) else {
+            return false;
+        };
         let id = page.id;
-        loop {
-            if let Some(got) = Self::take_done(id) {
-                moved |= got != page.held;
-                page.held = got;
-                if got == marker {
-                    return Got::Fresh;
-                }
+        let (load, got, last, paints) = PAGES.with_borrow_mut(|p| {
+            p.get_mut(&id).map_or_else(Default::default, |s| {
+                let got = std::mem::take(&mut s.done).then_some(s.got);
+                (s.load.clone(), got, s.last_paint, s.paints)
+            })
+        });
+        if let Some(got) = got
+            && let Some(turn) = page.turn.as_mut()
+        {
+            let shown = page.shown.entry(turn.target.clone()).or_default();
+            shown.moved = true;
+            shown.failed = None;
+            let exact = got == turn.asked();
+            shown.input = exact.then(|| turn.input.clone());
+            if exact {
+                page.turn = None;
+            } else {
                 // still behind: wait for a newer one
-                PAGES.with_borrow_mut(|p| {
-                    if let Some(w) = p.get_mut(&id).and_then(|s| s.want.as_mut()) {
-                        w.least = got + 1;
-                    }
-                });
-            }
-            let (last, seen, paints) = PAGES.with_borrow(|p| {
-                p.get(&id)
-                    .map(|s| (s.last_paint, s.marker, s.paints))
-                    .unwrap_or((None, 0, 0))
-            });
-            if seen == FAILED || seen == LATE {
-                break;
-            }
-            // a begin-frame too soon after the last paint is dropped; one with no paint after it is sent again
-            let after_paint = last.is_none_or(|l| l.elapsed() >= GAP);
-            let resend = match page.begun {
-                Some((at, before)) => paints > before || at.elapsed() >= RESEND,
-                None => true,
-            };
-            if after_paint && resend {
-                host.send_external_begin_frame();
-                page.begun = Some((Instant::now(), paints));
-            }
-            if start.elapsed() >= budget {
-                break;
-            }
-            do_message_loop_work();
-        }
-        // a picture may have come in the last pump
-        if let Some(got) = Self::take_done(id) {
-            moved |= got != page.held;
-            page.held = got;
-            if got == marker {
-                return Got::Fresh;
+                turn.after = Some(got.ask);
+                want(id, turn);
             }
         }
-        if moved { Got::Behind } else { Got::Stale }
+        if let Some(turn) = &page.turn
+            && let Some(why) = PAGES.with_borrow(|p| {
+                let s = p.get(&id)?;
+                let why = match s.marker_of(turn.ask) {
+                    FAILED => "its seek or moga.onFrame failed",
+                    LATE => "moga.onFrame or a video did not settle",
+                    _ => return None,
+                };
+                Some(s.said.clone().unwrap_or_else(|| why.into()))
+            })
+        {
+            page.shown.entry(turn.target.clone()).or_default().failed =
+                Some((turn.input.clone(), why));
+            page.turn = None;
+        }
+        if load == Load::Ready
+            && page.turn.is_none()
+            && let Some(mut turn) = page.turns.pop_front()
+        {
+            if page.go_back(turn.frame, &mut self.reloads) {
+                turn.after = None;
+                page.turns.push_front(turn);
+                return true;
+            }
+            turn.after.get_or_insert(page.asks);
+            page.send(turn.frame, turn.fps, &turn.state);
+            turn.ask = page.asks;
+            want(id, &turn);
+            page.turn = Some(turn);
+        }
+        match load {
+            // a page still loading has no frame asked of it yet, but loads only while CEF is pumped: it is waited on
+            // too (on Linux a page pumped once an ask never finished loading)
+            Load::Loading => return true,
+            Load::Failed(_) => return false,
+            Load::Ready => {}
+        }
+        if page.turn.is_none() {
+            return false;
+        }
+        // a begin-frame too soon after the last paint is dropped; one with no paint after it is sent again
+        let after_paint = last.is_none_or(|l| l.elapsed() >= GAP);
+        let resend = match page.begun {
+            Some((at, before)) => paints > before || at.elapsed() >= RESEND,
+            None => true,
+        };
+        if after_paint
+            && resend
+            && let Some(host) = page.browser.host()
+        {
+            host.send_external_begin_frame();
+            page.begun = Some((Instant::now(), paints));
+        }
+        true
     }
 
     /// Pumps CEF for `d`.
@@ -1238,82 +1401,67 @@ impl Cef {
     }
 }
 
-impl OutsideRenderer for Cef {
-    fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
-        let start = Instant::now();
-        let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
-        let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
-        let key = self.open(request.src, request.css, request.scale)?;
-        let page = self.pages.get_mut(&key).unwrap();
-        page.used = self.frames;
-        let id = page.id;
-        let preview = matches!(request.mode, Mode::Preview { .. });
-        let marker = (n + 1) as u32;
-        // A paint's marker describes just the texture it was copied into. Neither a completed
-        // bake nor a late callback for another preview target fills this one.
-        let changed = preview && page.preview_target.as_ref() != Some(target);
-        if changed || !preview {
-            page.preview_target = preview.then(|| target.clone());
-            page.held = 0;
-            PAGES.with_borrow_mut(|p| {
-                if let Some(s) = p.get_mut(&id) {
-                    s.want = None;
-                    s.done = false;
-                }
+/// The frame a request's time falls in.
+fn frame_of(request: &Request) -> i64 {
+    (request.t * rate_of(request) + 1e-6).floor().max(0.0) as i64
+}
+
+fn rate_of(request: &Request) -> f64 {
+    if request.fps > 0.0 { request.fps } else { 30.0 }
+}
+
+fn marker_of(frame: i64) -> u32 {
+    (frame + 1) as u32
+}
+
+/// The paints of page `id` that are of `turn` go into its texture.
+fn want(id: i32, turn: &Turn) {
+    PAGES.with_borrow_mut(|p| {
+        if let Some(s) = p.get_mut(&id) {
+            s.done = false;
+            s.want = Some(Want {
+                asked: turn.asked(),
+                after: turn.after,
+                target: turn.target.clone(),
             });
         }
-        // a preview's want stays between frames: a picture that came while other pages were drawn is in the texture
-        let mut moved = false;
-        if preview {
-            if let Some(got) = Self::take_done(id) {
-                moved = got != page.held;
-                page.held = got;
-            }
-            if page.held == marker {
-                return Ok(Got::Fresh);
-            }
+    });
+}
+
+impl Page {
+    /// Before frame `n` is sent: an earlier frame than the clock is at is reached by the page's `seek`, or by loading
+    /// it again. True when it loads again, and has to be waited for.
+    fn go_back(&mut self, n: i64, reloads: &mut usize) -> bool {
+        if n >= self.at {
+            return false;
         }
-        // an earlier frame than the clock is at: a page with `seek` is seeked there, any other starts again
-        if n < page.at {
-            let seeks = PAGES.with_borrow_mut(|p| {
-                let Some(s) = p.get_mut(&id) else {
-                    return false;
-                };
-                s.went_back();
-                if !s.seeks {
-                    s.load = std::mem::take(&mut s.load).reloaded();
-                }
-                s.seeks
-            });
-            if !seeks {
-                page.browser.reload();
-                self.reloads += 1;
+        let seeks = PAGES.with_borrow_mut(|p| {
+            let Some(s) = p.get_mut(&self.id) else {
+                return false;
+            };
+            s.went_back();
+            if !s.seeks {
+                s.load = std::mem::take(&mut s.load).reloaded();
             }
-            page.at = -1;
-            page.held = 0;
+            s.seeks
+        });
+        self.at = -1;
+        if !seeks {
+            self.browser.reload();
+            *reloads += 1;
         }
-        if preview {
-            // a page still loading keeps what its texture has: the preview goes on without it
-            match PAGES.with_borrow(|p| p.get(&id).map(|s| s.load.clone()).unwrap_or_default()) {
-                Load::Failed(why) => return Err(why),
-                Load::Ready => {}
-                Load::Loading => return Ok(Got::Stale),
-            }
-        } else {
-            Self::wait_loaded(id, Duration::from_secs(20))?;
-        }
-        let host = page.browser.host().ok_or("the page has no host")?;
-        // the frame, and what the page reads at it (html-pages.md, section 3)
-        let state = super::page_state(request);
-        // the same frame again changes nothing in the page: an export asks for a repaint; a preview whose page is still
-        // working on it lets it finish (sending it again would start its onFrame again)
-        let again = page.at == n;
-        if let Some(frame) = page.browser.main_frame()
-            && !(preview && again)
-        {
+        !seeks
+    }
+
+    /// Sends the page to frame `n` with what it reads there (html-pages.md, section 3).
+    fn send(&mut self, n: i64, fps: f64, state: &str) {
+        // 0 is a page no one asked yet
+        self.asks = self.asks.checked_add(1).unwrap_or(1);
+        let ask = self.asks;
+        if let Some(frame) = self.browser.main_frame() {
             frame.execute_java_script(
                 Some(
-                    &format!("window.__moga && window.__moga.goto({n}, {fps}, {state})")
+                    &format!("window.__moga && window.__moga.goto({n}, {fps}, {state}, {ask})")
                         .as_str()
                         .into(),
                 ),
@@ -1321,45 +1469,76 @@ impl OutsideRenderer for Cef {
                 0,
             );
         }
-        page.at = n;
-        let least = if preview { page.held + 1 } else { marker };
+        self.at = n;
+    }
+}
+
+impl OutsideRenderer for Cef {
+    fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
+        let start = Instant::now();
+        let key = self.open(request.src, request.css, request.scale)?;
+        self.pages.get_mut(&key).unwrap().used = self.frames;
+        if let Mode::Preview { budget } = request.mode {
+            let mut moved = false;
+            loop {
+                match self.preview(&key, request, target)? {
+                    Got::Fresh => return Ok(Got::Fresh),
+                    Got::Behind => moved = true,
+                    Got::Stale => {}
+                }
+                if start.elapsed() >= budget {
+                    return Ok(if moved { Got::Behind } else { Got::Stale });
+                }
+                do_message_loop_work();
+            }
+        }
+        let n = frame_of(request);
+        let marker = marker_of(n);
+        let page = self.pages.get_mut(&key).unwrap();
+        let id = page.id;
+        // a preview's turn is taken again after this
+        if let Some(mut turn) = page.turn.take() {
+            turn.after = None;
+            page.turns.push_front(turn);
+        }
+        PAGES.with_borrow_mut(|p| {
+            if let Some(s) = p.get_mut(&id) {
+                s.want = None;
+                s.done = false;
+            }
+        });
+        page.go_back(n, &mut self.reloads);
+        Self::wait_loaded(id, Duration::from_secs(20))?;
+        let host = page.browser.host().ok_or("the page has no host")?;
+        // the same frame again changes nothing in the page: an export asks for a repaint
+        let again = page.at == n;
+        page.send(n, rate_of(request), &super::page_state(request).to_string());
+        let ask = page.asks;
         PAGES.with_borrow_mut(|p| {
             if let Some(s) = p.get_mut(&id) {
                 s.done = false;
                 s.want = Some(Want {
-                    marker,
-                    least,
+                    asked: Seen { marker, ask },
+                    after: None,
                     target: target.clone(),
                 });
             }
         });
-        if let Mode::Preview { budget } = request.mode {
-            if changed && again {
-                host.invalidate(PaintElementType::default());
-            }
-            return Ok(Self::preview(page, &host, marker, start, budget, moved));
-        }
         let result = loop {
             let (done, last, seen) = PAGES.with_borrow(|p| {
                 p.get(&id)
-                    .map(|s| (s.done, s.last_paint, s.marker))
+                    .map(|s| (s.done, s.last_paint, s.marker_of(ask)))
                     .unwrap_or((false, None, 0))
             });
             if done {
-                let got = PAGES.with_borrow(|p| p.get(&id).map(|s| s.got).unwrap_or(0));
-                page.held = got;
-                break Ok(if got == marker {
-                    Got::Fresh
-                } else {
-                    Got::Behind
-                });
+                break Ok(Got::Fresh);
             }
             if seen == FAILED || seen == LATE {
                 // the page logs why before its marker shows it, but the log comes over its own channel and can land
                 // after the paint: an export waits a moment for it
                 let said_now = || PAGES.with_borrow(|p| p.get(&id).and_then(|s| s.said.clone()));
                 let asked = Instant::now();
-                while !preview && said_now().is_none() && asked.elapsed() < SAID_LIMIT {
+                while said_now().is_none() && asked.elapsed() < SAID_LIMIT {
                     do_message_loop_work();
                 }
                 let why = said_now().unwrap_or_else(|| {
@@ -1372,27 +1551,19 @@ impl OutsideRenderer for Cef {
                         "its seek or moga.onFrame failed".into()
                     }
                 });
-                if let Mode::Preview { .. } = request.mode {
-                    break Ok(Got::Stale);
-                }
                 break Err(format!("frame {n}: {why}"));
             }
-            // a preview may see a picture from before the page went back (or loaded again): it waits on
-            if seen > marker && !preview {
+            if seen > marker {
                 break Err(format!(
                     "the page went past frame {n} (it shows frame {})",
                     seen as i64 - 1
                 ));
             }
-            match request.mode {
-                Mode::Preview { budget } if start.elapsed() > budget => break Ok(Got::Stale),
-                Mode::Export if start.elapsed() > EXPORT_LIMIT => {
-                    break Err(format!(
-                        "the page did not reach frame {n} (it shows frame {})",
-                        seen as i64 - 1
-                    ));
-                }
-                _ => {}
+            if start.elapsed() > EXPORT_LIMIT {
+                break Err(format!(
+                    "the page did not reach frame {n} (it shows frame {})",
+                    seen as i64 - 1
+                ));
             }
             // a begin-frame too soon after the last paint is dropped
             if let Some(last) = last {
@@ -1401,7 +1572,7 @@ impl OutsideRenderer for Cef {
                     Self::pump(GAP - since);
                 }
             }
-            if again && !preview {
+            if again {
                 host.invalidate(PaintElementType::default());
             }
             let before = PAGES.with_borrow(|p| p.get(&id).map(|s| s.paints).unwrap_or(0));
@@ -1424,54 +1595,35 @@ impl OutsideRenderer for Cef {
         result
     }
 
-    fn pump(&mut self, budget: Duration) {
+    fn pump(&mut self, budget: Duration, due: Option<&[Request]>) {
         // one pass of CEF's work may wait on the display (about a refresh, under a window's event loop): pages are
         // pumped together, not each in turn
         let start = Instant::now();
+        let mut keys: Vec<_> = self.pages.keys().map(|key| (key.clone(), false)).collect();
         loop {
             do_message_loop_work();
-            let mut waiting = false;
-            for page in self.pages.values_mut() {
-                let (pending, loading, last, paints) = PAGES.with_borrow(|p| {
-                    p.get(&page.id)
-                        .map(|s| {
-                            (
-                                s.want.is_some() && !s.done,
-                                match s.load {
-                                    Load::Loading => true,
-                                    Load::Ready | Load::Failed(_) => false,
-                                },
-                                s.last_paint,
-                                s.paints,
-                            )
-                        })
-                        .unwrap_or((false, false, None, 0))
-                });
-                // a page still loading has no frame asked of it yet, but loads only while CEF is pumped: it is waited
-                // on too (on Linux a page pumped once an ask never finished loading)
-                if loading {
-                    waiting = true;
-                    continue;
-                }
-                if !pending {
-                    continue;
-                }
-                waiting = true;
-                let after_paint = last.is_none_or(|l| l.elapsed() >= GAP);
-                let resend = match page.begun {
-                    Some((at, before)) => paints > before || at.elapsed() >= RESEND,
-                    None => true,
-                };
-                if after_paint
-                    && resend
-                    && let Some(host) = page.browser.host()
-                {
-                    host.send_external_begin_frame();
-                    page.begun = Some((Instant::now(), paints));
-                }
+            let (mut waiting, mut late, mut done) = (false, false, false);
+            for (key, waited) in &mut keys {
+                let waits = self.step(key);
+                done |= *waited && !waits;
+                *waited = waits;
+                waiting |= waits;
+                late |= waits
+                    && due.is_some_and(|due| {
+                        (due.iter())
+                            .any(|r| (r.src, r.css, r.scale.to_bits()) == (&key.0, key.1, key.2))
+                    });
             }
-            if !waiting || start.elapsed() >= budget {
+            if !waiting || (due.is_some() && done && !late) || start.elapsed() >= budget {
                 return;
+            }
+        }
+    }
+
+    fn overwritten(&mut self, target: &Target) {
+        for page in self.pages.values_mut() {
+            if let Some(shown) = page.shown.get_mut(target) {
+                shown.input = None;
             }
         }
     }
@@ -1480,12 +1632,29 @@ impl OutsideRenderer for Cef {
         self.reloads
     }
 
+    fn opened(&self) -> usize {
+        self.opened
+    }
+
     fn end_frame(&mut self) {
         self.frames += 1;
         let frames = self.frames;
         for page in self.pages.values_mut() {
-            if page.used + 1 < frames {
-                page.preview_target = None;
+            // a placement no longer shown: its texture, and its turn
+            page.shown.retain(|_, s| s.used + 1 >= frames);
+            page.turns.retain(|t| page.shown.contains_key(&t.target));
+            if page
+                .turn
+                .as_ref()
+                .is_some_and(|t| !page.shown.contains_key(&t.target))
+            {
+                page.turn = None;
+                PAGES.with_borrow_mut(|p| {
+                    if let Some(s) = p.get_mut(&page.id) {
+                        s.want = None;
+                        s.done = false;
+                    }
+                });
             }
         }
         let idle: Vec<_> = self
@@ -1553,24 +1722,45 @@ mod tests {
 
 #[cfg(test)]
 mod load_tests {
-    use super::{Load, PageState};
+    use super::{FAILED, Load, PageState, Seen, newer, takes};
 
     #[test]
     fn a_picture_from_before_going_back_is_not_the_pages() {
+        let of = |marker, ask| Seen { marker, ask };
         let mut s = PageState::default();
-        assert!(s.painted(35));
+        assert!(s.painted(of(35, 1)));
         s.went_back();
-        assert_eq!(s.marker, 0);
+        assert_eq!(s.seen, of(0, 0));
         // the old document (or the page before its seek ran) still shows frame 34
-        assert!(!s.painted(35));
-        assert_eq!(s.marker, 0);
+        assert!(!s.painted(of(35, 1)));
+        assert_eq!(s.seen, of(0, 0));
         // the page's own pictures: loading (0), then the frame asked for
-        assert!(s.painted(0));
-        assert!(s.painted(34));
-        assert_eq!(s.marker, 34);
+        assert!(s.painted(of(0, 2)));
+        assert!(s.painted(of(34, 2)));
+        assert_eq!((s.marker_of(2), s.marker_of(1)), (34, 0));
         // once the page drew anew, the same marker again is the page's own
-        assert!(s.painted(35));
-        assert_eq!(s.marker, 35);
+        assert!(s.painted(of(35, 1)));
+        assert_eq!(s.seen, of(35, 1));
+    }
+
+    #[test]
+    fn a_picture_of_an_ask_goes_nowhere_else() {
+        assert!(newer(1, 0xffff) && !newer(0xffff, 1) && !newer(7, 7));
+        // of the same frame, but asked with other parameters
+        let of = |marker, ask| Seen { marker, ask };
+        for (after, seen, taken) in [
+            (None, of(5, 9), true),
+            (None, of(5, 8), false),
+            (None, of(4, 9), false),
+            (Some(7), of(5, 9), true),
+            (Some(7), of(4, 8), true),
+            (Some(7), of(5, 7), false),
+            (Some(7), of(0, 8), false),
+            (Some(7), of(6, 8), false),
+            (Some(7), of(FAILED, 9), false),
+        ] {
+            assert_eq!(takes(of(5, 9), after, seen), taken, "{after:?} {seen:?}");
+        }
     }
 
     #[test]

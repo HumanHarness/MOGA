@@ -1,8 +1,9 @@
 // What a room takes from a copy (room.ts): a change, where it came from and what it set over newer values, each checked
 // for the shape the room keeps; and, for a copy from before keyframes changed alone, changes it can apply.
 import { branchHash } from '../core/branch-file.ts';
+import { formatAfter, type Made } from '../core/format-version.ts';
 import { hex } from './base.ts';
-import { projectSource, sourceGroup, unsupported, syncKind, UPGRADE } from '../ops/sync-kinds.ts';
+import { projectSource, sourceGroup, unread, unsupported, syncKind, UPGRADE } from '../ops/sync-kinds.ts';
 import {
   byProp,
   isBytes,
@@ -18,7 +19,14 @@ import {
 import { undoConflict } from '../ops/live-over.ts';
 import { LOG } from './room-store.ts';
 
-export const incompatible = (changes: Change[], copy: ProjectSupport) => changes.some((c) => unsupported(c.file, copy));
+export const incompatible = (changes: Change[], copy: ProjectSupport) =>
+  changes.some((c) => unsupported(c.file, copy)) || unread(formatAfter({}, changes), copy);
+
+/** What a change says it was measured from, checked. */
+export function madeOf(v: unknown): Made | undefined {
+  const m = v as Partial<Made> | null | undefined;
+  return typeof m?.format === 'string' && Number.isSafeInteger(m.rev) ? { format: m.format, rev: m.rev! } : undefined;
+}
 
 export function validUndo(m: Extract<ToRoom, { t: 'change' }>, current: number) {
   if (m.undo === undefined) return true;

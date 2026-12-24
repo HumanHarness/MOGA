@@ -59,6 +59,8 @@ function runOne(project: string, limit: number): Promise<Result> {
     const child = spawn(process.execPath, ['--import', './scripts/compile-cache.ts', 'cli/moga.ts', 'ci', '--project', `examples/${project}`], {
       cwd: REPO,
       detached: !win,
+      // the examples are in JSON, whose pipeline is off by default (ops/chromium.ts)
+      env: { ...process.env, MOGA_JSON_STAGE: '1' },
     });
     let out = '';
     let timedOut = false;

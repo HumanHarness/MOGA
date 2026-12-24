@@ -51,3 +51,20 @@ test('a whole frame that scales to an odd size is cut to even sides; an even one
   // a crop asked for wins
   assert.deepEqual(frameCrop(1920, 1080, 0.5, { x: 160, y: 140, w: 1600, h: 800 }), { x: 80, y: 70, w: 800, h: 400 });
 });
+
+test('H.264 through OpenH264 keeps the quality asked for: a lower CRF holds a lower QP, a bitrate is a rate', () => {
+  const at = (e: Parameters<typeof encodeArgs>[2]) => encodeArgs(30, false, e, false, 'libopenh264');
+  const qp = (args: string[]) => {
+    assert.equal(args[args.indexOf('-qmin') + 1], args[args.indexOf('-qmax') + 1]);
+    return Number(args[args.indexOf('-qmax') + 1]);
+  };
+  assert.ok(qp(at({ crf: 14 })) < qp(at({ crf: 18 })) && qp(at({ crf: 18 })) < qp(at({ crf: 30 })));
+  assert.ok(qp(at({ crf: 0 })) >= 1 && qp(at({ crf: 51 })) <= 51);
+  // x264's own options are none of its
+  assert.ok(!at({ crf: 18, preset: 'slow' }).some((a) => a === '-crf' || a === '-preset'));
+  const rate = at({ bitrate: 8000 });
+  assert.equal(rate[rate.indexOf('-b:v') + 1], '8000k');
+  assert.ok(!rate.includes('-qmax'));
+  // the other codecs have encoders of their own
+  assert.deepEqual(encodeArgs(30, false, { codec: 'vp9' }, false, 'libopenh264'), encodeArgs(30, false, { codec: 'vp9' }));
+});

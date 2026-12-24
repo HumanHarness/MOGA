@@ -28,7 +28,7 @@ function withoutLabels(e: unknown): false {
 }
 
 // Contact sheet: label each still with its time and frame, and tile them (ffmpeg xstack).
-export async function contactSheet(files: Still[], out: string, cols = 4): Promise<string> {
+export async function contactSheet(files: Still[], out: string, cols = 4, signal?: AbortSignal): Promise<string> {
   const rows = Math.ceil(files.length / cols),
     cells = rows * cols,
     pad = cells - files.length;
@@ -44,17 +44,21 @@ export async function contactSheet(files: Still[], out: string, cols = 4): Promi
   const layout = Array.from({ length: cells }, (_, i) => `${(i % cols) * 480}_${Math.floor(i / cols) * 270}`).join('|');
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const tile = (labels: boolean) =>
-    runFfmpeg(ffmpeg(), [
-      '-y',
-      '-v',
-      'error',
-      ...inputs,
-      '-filter_complex',
-      [...lbl(labels), ...fill, `${all}xstack=inputs=${cells}:layout=${layout}:fill=gray`].join(';'),
-      '-frames:v',
-      '1',
-      out,
-    ]);
+    runFfmpeg(
+      ffmpeg(),
+      [
+        '-y',
+        '-v',
+        'error',
+        ...inputs,
+        '-filter_complex',
+        [...lbl(labels), ...fill, `${all}xstack=inputs=${cells}:layout=${layout}:fill=gray`].join(';'),
+        '-frames:v',
+        '1',
+        out,
+      ],
+      { signal },
+    );
   await tile(true).catch((e) => tile(withoutLabels(e)));
   return out;
 }
@@ -79,7 +83,7 @@ export function pictureSize(file: string): { w: number; h: number } {
 /** What `look` returns: frames tiled cols × rows into one JPEG whose longer side is maxEdge, each with a band under it
  * that names its time and frame (as a video call names each person under their picture: nothing drawn over the frame).
  * One frame alone is that frame, scaled, without a band (its time is in the answer). */
-export async function lookSheet(files: Still[], out: string, o: { cols: number; rows: number; maxEdge: number }): Promise<string> {
+export async function lookSheet(files: Still[], out: string, o: { cols: number; rows: number; maxEdge: number; signal?: AbortSignal }): Promise<string> {
   const one = files.length === 1;
   const cols = one ? 1 : o.cols,
     rows = one ? 1 : o.rows;
@@ -114,7 +118,7 @@ export async function lookSheet(files: Still[], out: string, o: { cols: number; 
     return [...tiles, ...pad, `${all}xstack=inputs=${cells}:layout=${layout}:fill=0x1c1b1f`].join(';');
   };
   const tile = (labels: boolean) =>
-    runFfmpeg(ffmpeg(), ['-y', '-v', 'error', ...inputs, '-filter_complex', filter(labels), '-frames:v', '1', '-q:v', '4', out]);
+    runFfmpeg(ffmpeg(), ['-y', '-v', 'error', ...inputs, '-filter_complex', filter(labels), '-frames:v', '1', '-q:v', '4', out], { signal: o.signal });
   await tile(true).catch((e) => tile(withoutLabels(e)));
   return out;
 }

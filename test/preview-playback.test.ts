@@ -565,7 +565,8 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
   };
   let pause = async () => 57;
   const imports = {
-    stageStyles: () => [],
+    addFonts: async () => {},
+    addSheet: async () => {},
     served: () => true,
     handSoundTo() {},
     comparisonSound: () => comparison,

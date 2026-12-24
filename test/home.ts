@@ -21,6 +21,8 @@ if (process.platform === 'win32') process.env.TEMP = process.env.TMP = tmp;
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(tmp, 'home-'));
 // - Keys: a model service's key stays in the test's own providers.json, never in this computer's keychain (agent/secrets.ts).
 process.env.MOGA_KEY_STORE ??= 'file';
+// - What is still in JSON is drawn: the browser pipeline is off by default, and its tests stay until it goes (ops/chromium.ts).
+process.env.MOGA_JSON_STAGE ??= '1';
 // - File manager: reveal never opens Finder, Explorer or a folder window on the computer the tests run on (ops/reveal.ts).
 process.env.MOGA_FILE_MANAGER ??= 'off';
 // - Disk: a test keeps its frames on a nearly full disk too, whoever starts it (ops/disk-budget.ts freeFloor).

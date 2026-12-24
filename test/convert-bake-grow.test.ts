@@ -10,6 +10,9 @@ import { PNG } from 'pngjs';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 
+// a conversion draws its frames where nothing else in JSON is drawn, as on a person's computer
+delete process.env.MOGA_JSON_STAGE;
+
 test('a baked component whose box grows is baked on a canvas of its largest size, the component centred at each size', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-grow-'));
   fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
@@ -38,7 +41,9 @@ test('a baked component whose box grows is baked on a canvas of its largest size
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const walk = (els: TsxEl[]): TsxEl | undefined => els.map((e) => (e.id === 'arrow-el' ? e : walk(e.children))).find(Boolean);
-  const page = walk(parseTsx(fs.readFileSync(path.join(out, 'showcase.tsx'), 'utf8')).root)!;
+  // in the composition, or a part of it
+  const files = (fs.readdirSync(out, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx'));
+  const page = files.map((f) => walk(parseTsx(fs.readFileSync(path.join(out, f), 'utf8')).root)).find(Boolean)!;
   assert.equal(page?.attrs.src, '"components/arrow-note"', 'an <Html> of the baked component');
   // the canvas is the largest size, and so is the box the engine shows it in
   assert.deepEqual([page.attrs.w, page.attrs.h], ['{800}', '{400}']);

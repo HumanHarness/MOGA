@@ -52,7 +52,7 @@ test('MCP lists exactly the allowed operations with their schemas and annotation
     const bad = await client.callTool({ name: 'search', arguments: { ref: 'asset:missing' } });
     assert.equal(bad.isError, true);
     // what it changes through MOGA waits for review as one batch, named after the program that connected
-    const split = await client.callTool({ name: 'split_element', arguments: { composition: 'teaser', element: 'intro-world', at: 1 } });
+    const split = await client.callTool({ name: 'split_element', arguments: { composition: 'teaser', element: 'intro-frame', at: 1 } });
     assert.ok(!split.isError, JSON.stringify(split.content));
     const waiting = await client.callTool({ name: 'pending_changes', arguments: {} });
     const history = await client.callTool({ name: 'history', arguments: { pending: true } });
@@ -78,7 +78,7 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     assert.match(client.getInstructions()!, /<composition-now name="teaser"[\s\S]*\(front to back/);
     const text = (r: any) => (r.content as { text: string }[])[0].text;
     assert.ok(tools.some((tool) => tool.name === 'element_params'));
-    const placement = JSON.parse(text(await client.callTool({ name: 'element_params', arguments: { composition: 'teaser', element: 'intro-look', t: 0 } })));
+    const placement = JSON.parse(text(await client.callTool({ name: 'element_params', arguments: { composition: 'teaser', element: 'action-frame', t: 6 } })));
     assert.deepEqual([placement.now.x, placement.now.y], [960, 540]);
     assert.ok(placement.params.some((p: { prop: string; keyable: boolean }) => p.prop === 'x' && p.keyable));
     const load = tools.find((t) => t.name === 'load_tools')!;

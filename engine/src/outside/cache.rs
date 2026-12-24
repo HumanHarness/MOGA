@@ -99,6 +99,7 @@ pub struct Cached {
     recent: HashMap<String, Vec<String>>,
     /// The page server asks twice in one frame, before and after pumping the browser.
     holds: HashMap<Target, String>,
+    preview_cache: Option<bool>,
     copies: Vec<Copy>,
     /// whether a frame since the last pump was asked of the renderer: a frame whose pages were all kept waits for none
     asked: bool,
@@ -135,6 +136,7 @@ impl Cached {
             opened: HashMap::new(),
             recent: HashMap::new(),
             holds: HashMap::new(),
+            preview_cache: None,
             copies: vec![],
             asked: false,
             writer: Some((send, writer)),
@@ -249,10 +251,17 @@ impl Cached {
         let (w, h) = target.size();
         let file = format!("{name}{SUFFIX}");
         let path = self.dir.join(&file);
+        let size = (w * h * 4) as usize;
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return false;
+        };
+        if meta.len() > (size + size / 100 + 1024) as u64 {
+            let _ = std::fs::remove_file(&path);
+            return false;
+        }
         let Ok(bytes) = std::fs::read(&path) else {
             return false;
         };
-        let size = (w * h * 4) as usize;
         let Ok(px) = crate::baked::decode_bands(&file, &bytes, size) else {
             let _ = std::fs::remove_file(&path);
             return false;
@@ -399,15 +408,24 @@ impl Cached {
 impl OutsideRenderer for Cached {
     fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
         let export = request.mode == Mode::Export;
+        let native = !export && self.preview_cache.is_some();
         let files = self.files_of(request.src);
-        let own = files.map(|f| super::frame_name(request, f, export));
+        let own = files
+            .filter(|_| !native || self.preview_cache == Some(true))
+            .map(|f| match native {
+                true => super::preview_name(request, f),
+                false => super::frame_name(request, f, export),
+            });
         if let Some((own, files)) = own.as_ref().zip(files) {
-            let export_name = (!export).then(|| super::frame_name(request, files, true));
+            let export_name = (!export && !native).then(|| super::frame_name(request, files, true));
             for name in export_name.iter().chain([own]) {
                 if self.holds.get(target) == Some(name) {
                     return Ok(Got::Fresh);
                 }
                 if self.read(name, target) {
+                    if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
+                        inner.overwritten(target);
+                    }
                     self.holds.insert(target.clone(), name.clone());
                     self.count(|c| c.kept += 1);
                     return Ok(Got::Fresh);
@@ -450,12 +468,20 @@ impl OutsideRenderer for Cached {
         Ok(got)
     }
 
-    fn pump(&mut self, budget: Duration) {
+    fn pump(&mut self, budget: Duration, due: Option<&[Request]>) {
         if std::mem::take(&mut self.asked)
             && let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner)
         {
-            inner.pump(budget);
+            inner.pump(budget, due);
         }
+    }
+
+    fn preview_cache(&mut self, persistent: bool) {
+        self.preview_cache = Some(persistent);
+    }
+
+    fn page_name(&self, target: &Target) -> Option<&str> {
+        self.holds.get(target).map(String::as_str)
     }
 
     fn end_frame(&mut self) {
@@ -481,6 +507,7 @@ impl OutsideRenderer for Cached {
             inner.end_frame();
         }
         // A bake draws into a fresh target. Keeping its key would keep the whole picture alive.
+        self.preview_cache = None;
         self.holds.clear();
         // a page's files may change before the next frame (the Studio edits them): found again then
         self.folders.clear();
@@ -514,6 +541,12 @@ impl OutsideRenderer for Cached {
         LazyCell::get(&self.inner)
             .and_then(|r| r.as_ref().ok())
             .map_or(0, |inner| inner.reloads())
+    }
+
+    fn opened(&self) -> usize {
+        LazyCell::get(&self.inner)
+            .and_then(|r| r.as_ref().ok())
+            .map_or(0, |inner| inner.opened())
     }
 }
 
@@ -658,6 +691,7 @@ mod tests {
             Target::Pixels(pixels) => return pixels.rgba().to_vec(),
         };
         let mut c = Cached {
+            preview_cache: None,
             inner: LazyCell::new(Box::new(|| unreachable!())),
             base: PathBuf::new(),
             dir: PathBuf::new(),
@@ -776,7 +810,7 @@ mod tests {
             }
             if preview {
                 let before = cache.counts().get();
-                cache.pump(Duration::ZERO);
+                cache.pump(Duration::ZERO, None);
                 for (target, request, _) in &batch {
                     assert_eq!(cache.frame(request, target), Ok(Got::Fresh));
                 }
@@ -1033,7 +1067,7 @@ mod tests {
                 c.end_frame();
                 seen.push(read_back(&target));
             }
-            c.pump(Duration::ZERO);
+            c.pump(Duration::ZERO, None);
             assert_eq!(c.reloads(), 0);
             let counts = c.counts().get();
             assert_eq!(starts.get(), usize::from(counts.drawn > 0));
@@ -1085,7 +1119,7 @@ mod tests {
                 missed = true;
                 assert_eq!(result, Err("no browser".into()));
             }
-            failed.pump(Duration::ZERO);
+            failed.pump(Duration::ZERO, None);
             failed.end_frame();
             assert_eq!(attempts.get(), usize::from(missed));
         }
@@ -1096,9 +1130,46 @@ mod tests {
         assert_eq!(asked, vec![2]);
         assert_eq!(run(&[(2.0 / 30.0, preview)]).0, Vec::<i64>::new());
         assert_eq!(run(&[(2.0 / 30.0, Mode::Export)]).0, vec![2]);
+        // Even with both legacy keys present, an exact preview needs its own
+        // clock identity. A transient draw must neither read nor replace it.
+        let native = |persistent| {
+            let calls = Rc::new(RefCell::new(Vec::new()));
+            let mut cache = Cached::new(
+                move || Ok(Box::new(Flat(calls))),
+                &project,
+                project.join("out/baked/pages"),
+                1 << 30,
+            )
+            .unwrap();
+            cache.preview_cache(persistent);
+            let target = new_target();
+            assert_eq!(
+                cache.frame(&request(2.0 / 30.0, preview), &target),
+                Ok(Got::Fresh)
+            );
+            let name = cache.page_name(&target).map(str::to_owned);
+            cache.end_frame();
+            cache.finish_writes();
+            (cache.counts().get(), name)
+        };
+        let (first, exact) = native(true);
+        assert_eq!((first.drawn, first.written, first.kept), (1, 1, 0));
+        let exact = exact.unwrap();
+        assert_eq!(native(true).0.kept, 1);
+        let (live, name) = native(false);
+        assert_eq!((live.drawn, live.written, live.kept, name), (1, 0, 0, None));
+        let path = project
+            .join("out/baked/pages")
+            .join(format!("{exact}{SUFFIX}"));
+        std::fs::write(&path, b"truncated").unwrap();
+        assert_eq!(native(true).0.drawn, 1);
+        assert_eq!(native(true).0.kept, 1);
         // the page's css edited: its frames are drawn again
         std::fs::write(project.join("pages/box/box.css"), "p{color:blue}").unwrap();
         assert_eq!(run(&[(0.0, Mode::Export)]).0, vec![0]);
+        assert_ne!(native(true).1.as_deref(), Some(exact.as_str()));
+        std::fs::write(project.join("pages/box/box.css"), "p{color:red}").unwrap();
+        assert_eq!(native(true).0.kept, 1);
         let _ = std::fs::remove_dir_all(&project);
     }
 

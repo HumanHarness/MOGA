@@ -11,7 +11,7 @@ import { writeFileAtomic } from './write-atomic.ts';
 import { downloadRefused, type ShareView } from './project.ts';
 
 import type { CoverChoice, ProjectEntry } from '../core/project-info.ts';
-import { FORMAT } from '../core/tsx-migrate.ts';
+import { FORMAT } from '../core/format-version.ts';
 export type { ProjectEntry } from '../core/project-info.ts';
 
 export { home };

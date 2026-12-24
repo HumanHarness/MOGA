@@ -152,12 +152,26 @@ pub fn fixed_address(url: &str) -> bool {
 /// frame, the browser that draws them, the clock shim, and whether it is an export's frame or a preview's. The same on every host: the desktop's
 /// kept frames (cache.rs) and those an engine with pages handed in keeps through its host (handed.rs) are one store.
 pub fn frame_name(request: &Request, folder: u128, export: bool) -> String {
+    name(request, folder, export, false)
+}
+
+/// Native sequence previews include exact local seconds as read by the page.
+/// Web and export names retain their original encoding.
+pub fn preview_name(request: &Request, folder: u128) -> String {
+    name(request, folder, false, true)
+}
+
+fn name(request: &Request, folder: u128, export: bool, exact: bool) -> String {
     use xxhash_rust::xxh3::Xxh3Default;
     let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
     // the frame as the renderer takes it (cef.rs): the shim's clock steps by whole frames
     let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
     let mut h = Xxh3Default::new();
     h.update(FRAME_VERSION.as_bytes());
+    if exact {
+        // The page reads local seconds as well as the integer frame.
+        h.update(&request.t.to_bits().to_le_bytes());
+    }
     h.update(RENDERER.as_bytes());
     h.update(SHIM.as_bytes());
     h.update(&folder.to_le_bytes());
@@ -301,12 +315,22 @@ pub trait OutsideRenderer {
 
     /// Lets the pages a preview asked for draw, together, for up to `budget`: until each has given its frame or the
     /// time is spent. A preview asks each page with no budget of its own, pumps, then asks again for what it got.
-    fn pump(&mut self, budget: Duration) {
-        let _ = budget;
+    /// `due`, for a host that asks each page for a frame of its own: only until these have given theirs and one page
+    /// has, whichever, so that it is sent on to its next at once and a page that is ahead holds up none.
+    fn pump(&mut self, budget: Duration, due: Option<&[Request]>) {
+        let _ = (budget, due);
     }
 
     /// A frame's pages have all been asked for: a renderer may let go of pages not asked for in a while.
     fn end_frame(&mut self) {}
+
+    /// A native preview uses only its own mode, and transient edits bypass the persistent store.
+    fn preview_cache(&mut self, _persistent: bool) {}
+
+    /// The content name actually held by a texture, when backed by a versioned local page.
+    fn page_name(&self, _target: &Target) -> Option<&str> {
+        None
+    }
 
     /// The files of the page `src` are others now: one kept open is loaded again before it draws its next frame.
     fn edited(&mut self, src: &str) {
@@ -328,6 +352,14 @@ pub trait OutsideRenderer {
 
     /// Finish any queued writes before the page server exits without dropping CEF on Windows.
     fn finish_writes(&mut self) {}
+
+    /// `target` was written by someone else: what the renderer drew there is gone.
+    fn overwritten(&mut self, _target: &Target) {}
+
+    /// How many browsers were opened.
+    fn opened(&self) -> usize {
+        0
+    }
 
     /// How many times a page was loaded again to go back in time (a page with `window.seek` is seeked instead).
     fn reloads(&self) -> usize {

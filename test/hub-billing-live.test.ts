@@ -446,3 +446,150 @@ test('hub_checkout, hub_cancel_plan and hub_billing_portal run through registry.
   assert.match((await run('hub_billing_portal')).portal_url, /^https:\/\/portal\.waffo\.ai\//);
   assert.equal((await run('hub_cancel_plan')).canceling, true);
 });
+
+test('each payment is compared with the price quoted; one that is off is recorded, told once, and changes no plan', async () => {
+  const mail: { to: string; subject: string; text: string }[] = [];
+  const { env, addUser, send, deliver } = await makeHub({ ...LIVE, STAFF_EMAIL: 'staff@example.com', MAIL: { send: async (m) => void mail.push(m) } });
+  const alice = await addUser('user_pay1');
+  const chk = await alice('/v1/billing/checkout', { body: { plan: 'pro', interval: 'monthly' } });
+  const base = { orderId: 'ORD_pay1', externalId: chk.body.checkout_id };
+  let n = 0;
+  const pay = async (data: Record<string, unknown>, eventId = `PAY_${++n}`) => {
+    const e = envelope('subscription.payment_succeeded', { ...base, eventId });
+    Object.assign(e.data, { paymentId: eventId, paymentStatus: 'succeeded' }, data);
+    const before = mail.length;
+    const r = await deliver(e);
+    assert.equal(r.status, 200);
+    return [r.body.outcome, mail.length - before];
+  };
+  const list = (total: string, more: Record<string, unknown> = {}) => ({ total, subtotal: '12.00', taxAmount: '0.00', taxRate: 0, ...more });
+  const quiet = ['paid', 0];
+  const told = ['amount_mismatch', 1];
+
+  // Waffo sends the first payment and the activation in either order
+  assert.deepEqual(await pay({ chargedAmount: '12.00', listPrice: list('12.00', { listTotal: '12.00', discountAmount: '0.00' }) }), quiet);
+  await send('subscription.activated', { ...base, orderStatus: 'active', periodNumber: 1, currentPeriodEnd: '2099-04-10' });
+
+  assert.deepEqual(await pay({ chargedAmount: '12.00' }), quiet, 'no list price, the exact amount');
+  assert.deepEqual(await pay({ chargedAmount: '12.99', listPrice: list('12.99', { taxAmount: '0.99', taxRate: 8.25 }) }), quiet, 'tax added');
+  assert.deepEqual(
+    await pay({ chargedAmount: '12.00', listPrice: list('12.00', { subtotal: '10.91', taxAmount: '1.09', taxRate: 10 }) }),
+    quiet,
+    'tax included',
+  );
+  assert.deepEqual(
+    await pay({ chargedAmount: '6.60', listPrice: list('6.60', { taxAmount: '0.60', taxRate: 10, listTotal: '13.20', discountAmount: '6.60' }) }),
+    quiet,
+    'a coupon, with tax added',
+  );
+
+  assert.deepEqual(await pay({ chargedAmount: '1.00', listPrice: list('12.00') }, 'PAY_low'), told, 'less than Waffo expected');
+  assert.deepEqual(await pay({ chargedAmount: '1.00', listPrice: list('12.00') }, 'PAY_low'), ['duplicate', 0], 'delivered again');
+  assert.deepEqual(await pay({ chargedAmount: '24.00', listPrice: list('12.00') }), told, 'more');
+  assert.deepEqual(await pay({ chargedAmount: '0.00', listPrice: list('12.00') }), told, 'nothing');
+  assert.deepEqual(await pay({ listPrice: list('12.00') }), told, 'no charged amount');
+  assert.deepEqual(await pay({ chargedAmount: '6.00', listPrice: list('6.00', { subtotal: '6.00' }) }), told, 'the product is priced wrong');
+  assert.deepEqual(await pay({ chargedAmount: '50.00', listPrice: list('50.00') }), told, 'more than its tax explains');
+  assert.deepEqual(await pay({ chargedAmount: '12.00', currency: 'EUR', listPrice: list('12.00') }), told, 'another currency');
+
+  const row = await env.DB.prepare(`SELECT user_id, price, expected, charged FROM billing_live_events WHERE event_id = 'PAY_low'`).first();
+  assert.deepEqual({ ...row }, { user_id: 'user_pay1', price: '12.00', expected: '12.00', charged: '1.00' });
+  assert.equal(mail[0].to, 'staff@example.com');
+  for (const said of ['ORD_pay1', 'PAY_low', 'user_pay1', '12.00', '1.00']) assert.ok(mail[0].text.includes(said), said);
+  assert.ok(!mail[0].text.includes('user_pay1@example.com'));
+  const p = await plan(alice);
+  assert.deepEqual([p.plan, p.billing.status, p.until], ['pro', 'active', '2099-04-10T23:59:59.999Z']);
+
+  // a renewal is compared with what its own checkout quoted, whatever the plan costs now
+  await env.DB.prepare(`UPDATE billing_live_checkouts SET price = '9.00' WHERE order_id = 'ORD_pay1'`).run();
+  assert.deepEqual(await pay({ periodNumber: 2, chargedAmount: '9.00', listPrice: list('9.00', { subtotal: '9.00' }) }), quiet);
+  assert.deepEqual(await pay({ periodNumber: 3, chargedAmount: '12.00', listPrice: list('12.00') }), told);
+
+  // an order that is no checkout's stays a receipt
+  assert.equal((await send('subscription.payment_succeeded', { orderId: 'ORD_nobody', eventId: 'PAY_nobody' })).body.outcome, 'ignored');
+});
+
+test('a payment that is off is kept when its email cannot be sent', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const failing: Partial<Env> = { STAFF_EMAIL: 'staff@example.com', MAIL: { send: () => Promise.reject(new Error('not verified')) } };
+  for (const [i, extra] of [failing, {}].entries()) {
+    const { env, addUser, deliver } = await makeHub({ ...LIVE, ...extra });
+    const who = await addUser(`user_mail${i}`);
+    const chk = await who('/v1/billing/checkout', { body: { plan: 'plus', interval: 'yearly' } });
+    const e = envelope('subscription.payment_succeeded', { orderId: `ORD_mail${i}`, externalId: chk.body.checkout_id });
+    Object.assign(e.data, { chargedAmount: '6.00' });
+    assert.deepEqual([(await deliver(e)).status, (await deliver(e)).body.outcome], [200, 'duplicate']);
+    const row = await env.DB.prepare(`SELECT outcome, price FROM billing_live_events WHERE order_id = ?`).bind(`ORD_mail${i}`).first();
+    assert.deepEqual({ ...row }, { outcome: 'amount_mismatch', price: '60.00' });
+  }
+});
+
+test('monkey: payments among a subscription’s events, in any order, again and at once, never move the plan and are told once', async () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    let s = seed;
+    const rand = (n: number) => (s = (s * 48271) % 2147483647) % n; // the same walk for the same seed
+    const mail: string[] = [];
+    // two Hubs hear the same subscription in the same order; only the first hears of payments
+    const paid = await makeHub({ ...LIVE, STAFF_EMAIL: 'staff@example.com', MAIL: { send: async (m) => void mail.push(m.text) } });
+    const bare = await makeHub(LIVE);
+    const id = `user_monkey${seed}`;
+    const people = [await paid.addUser(id), await bare.addUser(id)];
+    const orderId = `ORD_monkey${seed}`;
+    const ext = await Promise.all(people.map(async (p) => (await p('/v1/billing/checkout', { body: { plan: 'plus', interval: 'monthly' } })).body.checkout_id));
+    const month = (n: number) => `2099-${String(3 + n).padStart(2, '0')}-10`;
+    const news = [
+      ...[1, 2, 3].map((n) => ({
+        type: n === 1 ? 'subscription.activated' : 'subscription.renewed',
+        o: { orderStatus: 'active', periodNumber: n, currentPeriodEnd: month(n + 1), timestamp: `${month(n)}T08:00:00.000Z`, eventId: `sub_${n}` },
+      })),
+      { type: 'subscription.past_due', o: { orderStatus: 'past_due', timestamp: `${month(2)}T07:00:00.000Z`, eventId: 'due_2' } },
+      { type: 'subscription.canceling', o: { orderStatus: 'canceling', timestamp: `${month(3)}T09:00:00.000Z`, eventId: 'going' } },
+      ...(rand(2) ? [{ type: 'subscription.canceled', o: { orderStatus: 'canceled', timestamp: `${month(4)}T09:00:00.000Z`, eventId: 'gone' } }] : []),
+    ];
+    // Plus is 6.00, with no tax or 10% added: a charge is right when it is what its tax makes it
+    const payments = Array.from({ length: 6 }, (_, i) => {
+      const taxed = rand(2) === 1;
+      const total = taxed ? '6.60' : '6.00';
+      const charged = ['6.00', '6.60', '0.00', '12.00', undefined][rand(5)];
+      const e = envelope('subscription.payment_succeeded', { orderId, externalId: ext[0], eventId: `PAY_${seed}_${i}` });
+      const listPrice = { total, subtotal: '6.00', taxAmount: taxed ? '0.60' : '0.00', taxRate: taxed ? 10 : 0 };
+      Object.assign(e.data, { listPrice, ...(charged ? { chargedAmount: charged } : {}) });
+      return { e, off: charged !== total };
+    });
+    // everything comes at least once, in any order, with some of it again
+    const walk = [...news, ...payments];
+    for (let i = 0; i < 8; i++) walk.push(walk[rand(walk.length)]);
+    for (let i = walk.length - 1; i > 0; i--) {
+      const j = rand(i + 1);
+      [walk[i], walk[j]] = [walk[j], walk[i]];
+    }
+    for (const step of walk) {
+      if ('type' in step) {
+        const [a, b] = await Promise.all([
+          paid.send(step.type, { orderId, externalId: ext[0], ...step.o }),
+          bare.send(step.type, { orderId, externalId: ext[1], ...step.o }),
+        ]);
+        assert.deepEqual([a.status, a.body.outcome], [b.status, b.body.outcome], `seed ${seed}`);
+      } else {
+        const twice = await Promise.all(Array.from({ length: 1 + rand(2) }, () => paid.deliver(step.e)));
+        assert.ok(
+          twice.every((r) => r.status === 200),
+          `seed ${seed}`,
+        );
+      }
+      const [a, b] = await Promise.all(people.map(plan));
+      for (const k of ['plan', 'state', 'until', 'checkout']) assert.deepEqual(a[k], b[k], `seed ${seed}: ${k}`);
+      assert.equal(a.billing?.status, b.billing?.status, `seed ${seed}`);
+    }
+    const kept = await paid.env.DB.prepare(`SELECT event_id, outcome FROM billing_live_events WHERE event_type = 'subscription.payment_succeeded'`).all<{
+      event_id: string;
+      outcome: string;
+    }>();
+    assert.deepEqual(
+      Object.fromEntries(kept.results.map((r) => [r.event_id, r.outcome])),
+      Object.fromEntries(payments.map((p) => [p.e.eventId, p.off ? 'amount_mismatch' : 'paid'])),
+      `seed ${seed}`,
+    );
+    for (const p of payments) assert.equal(mail.filter((m) => m.includes(p.e.eventId)).length, p.off ? 1 : 0, `seed ${seed}: ${p.e.eventId}`);
+  }
+});

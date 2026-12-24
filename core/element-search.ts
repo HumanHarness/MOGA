@@ -25,6 +25,8 @@ export type ElementHit = {
   /** Its JSON Patch path in the composition (what edit_elements takes); in a composition written in TSX, the ids from
    * the composition down (`/teaser/intro/sub`). */
   path: string;
+  /** The file it is written in, when that is a component the composition places. */
+  file?: string;
   /** The nested composition it is in, when it is in one. */
   in?: string;
   /** When it shows, in seconds on the composition's clock. */
@@ -36,6 +38,14 @@ export type ElementHit = {
   /** Where it matched: its own field (props.fill), or one it takes from its asset (asset ctaButton: props.tag). */
   matched: string[];
 };
+
+/** An element's own id: the last of its path when it is in a component the composition places. */
+export const ownId = (e: Pick<ElementHit, 'id' | 'file'>): string => (e.file ? e.id.slice(e.id.lastIndexOf('/') + 1) : e.id);
+
+/** The element of a composition named by its id, its name, or, once it is in a component the composition places, the id
+ * it has there. */
+export const hitNamed = <T extends Pick<ElementHit, 'id' | 'file' | 'name'>>(els: readonly T[], name: string): T | undefined =>
+  els.find((e) => e.id === name) ?? els.find((e) => e.name === name) ?? els.find((e) => e.file && e.id.endsWith(`/${name}`));
 
 /** Where a moment found by what is said in it is: a transcribed file's line (from transcript), a subtitle file's line
  * (subtitle), each with the file's path in the project; or a caption a composition shows (caption), with the

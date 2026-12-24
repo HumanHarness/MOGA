@@ -29,26 +29,6 @@ import { parseTsx, tsxLines } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { refused } from '../core/error-code.ts';
 
-/** The project's compositions written in TSX, by their path from the project's folder. */
-export function tsxCompositions(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (rel: string) => {
-    let names: fs.Dirent[];
-    try {
-      names = fs.readdirSync(path.join(dir, rel), { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const d of names) {
-      const r = `${rel}/${d.name}`;
-      if (d.isDirectory()) walk(r);
-      else if (d.name.endsWith('.tsx')) out.push(r);
-    }
-  };
-  walk('compositions');
-  return out.sort();
-}
-
 /** A path the project's TSX compositions hold, or why not: no leaving the folder, only compositions/…/*.tsx. */
 function checked(dir: string, rel: string): string {
   const norm = path.posix.normalize(rel.replace(/\\/g, '/').replace(/^\/+/, ''));

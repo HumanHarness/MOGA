@@ -1,4 +1,5 @@
 import { expect, open, test } from 'nsh/test';
+import { picture, THEMES } from './pictures';
 
 // Read the ids chosen by the drawing tools from the TSX tree, independently of the timeline.
 const layers = (app: Awaited<ReturnType<typeof open>>) => (app.accessibility('id:layers')?.label ?? '').split(',').filter(Boolean);
@@ -11,28 +12,28 @@ async function drawing(colorScheme: 'light' | 'dark') {
   return app;
 }
 
-for (const theme of ['light', 'dark'] as const)
+for (const theme of THEMES)
   test('finishing a path adds a selectable row, undo removes it and redo restores it in ' + theme, async () => {
     const app = await drawing(theme);
     await app.keyboard.press('f6');
     await app.waitFor('id:pen-draft');
-    await app.screenshot('../out/pr/drawing-' + theme + '.png');
+    await picture(app, '../out/pr/drawing-' + theme + '.png');
     await app.keyboard.press('f7');
     await app.waitUntil(() => !app.shows('id:pen-draft'));
     await app.waitUntil(() => layers(app).length === 1);
     const [id] = layers(app);
     const row = 'id:timeline-head-row-' + id;
     await app.wait(200);
-    await app.screenshot('../out/pr/finished-' + theme + '.png');
+    await picture(app, '../out/pr/finished-' + theme + '.png');
     await app.waitFor(row);
     await app.drag('id:timeline-clip-' + id, { x: 0, y: 0 });
     await app.waitFor('id:state-1/1/0/' + id);
     await app.keyboard.press('mod+z');
     await app.waitUntil(() => !app.shows(row));
-    await app.screenshot('../out/pr/undo-' + theme + '.png');
+    await picture(app, '../out/pr/undo-' + theme + '.png');
     await app.keyboard.press('mod+shift+z');
     await app.waitFor(row);
-    await app.screenshot('../out/pr/redo-' + theme + '.png');
+    await picture(app, '../out/pr/redo-' + theme + '.png');
     expect(app.shows(row)).toBe(true);
   });
 

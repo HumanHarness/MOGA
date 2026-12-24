@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
-import { tsxCompositionOf, tsxRefusal } from './tsx-guard.ts';
+import { tsxFileOf, tsxRefusal } from './tsx-guard.ts';
 
 /** A file of a `fileChange` item, as Codex's app-server gives it. */
 export type PatchChange = { path: string; kind: { type: 'add' } | { type: 'delete' } | { type: 'update'; move_path?: string | null }; diff: string };
@@ -81,7 +81,7 @@ export function heldBefore(projectDir: string, changes: PatchChange[]): Map<stri
 }
 
 /** Reads what a patch left: the files it wrote that stay (a moved one by both names), and what to tell Codex of each
- * composition it left unreadable, which is as it was before again. */
+ * composition or part it left unreadable, which is as it was before again. */
 export function landed(projectDir: string, changes: PatchChange[], held: Map<string, string>): { wrote: string[]; refused: string[] } {
   const wrote: string[] = [];
   const refused: string[] = [];
@@ -89,9 +89,9 @@ export function landed(projectDir: string, changes: PatchChange[], held: Map<str
     const moved = movedTo(c);
     const names = moved ? [c.path, moved] : [c.path];
     const to = path.resolve(projectDir, moved ?? c.path);
-    const name = c.kind.type === 'delete' ? undefined : tsxCompositionOf(projectDir, to);
-    const after = name && read(to);
-    if (!name || after === undefined || !tsxRefusal(name, after)) {
+    const rel = c.kind.type === 'delete' ? undefined : tsxFileOf(projectDir, to);
+    const after = rel && read(to);
+    if (!rel || after === undefined || !tsxRefusal(rel, after)) {
       wrote.push(...names);
       continue;
     }
@@ -99,15 +99,15 @@ export function landed(projectDir: string, changes: PatchChange[], held: Map<str
     const there = moved || c.kind.type === 'add' ? held.get(moved ?? c.path) : unpatched(after, c.diff);
     const from = moved ? unpatched(after, c.diff) : undefined;
     // not told apart from what the patch wrote, already written over, or no better: it stays, and Codex mends it
-    if (there === null || from === null || there === after || (!moved && there !== undefined && tsxRefusal(name, there))) {
+    if (there === null || from === null || there === after || (!moved && there !== undefined && tsxRefusal(rel, there))) {
       wrote.push(...names);
-      refused.push(tsxRefusal(name, after, 'and could not be put back; fix it now'));
+      refused.push(tsxRefusal(rel, after, 'and could not be put back; fix it now'));
       continue;
     }
     if (from !== undefined) writeFileAtomic(path.resolve(projectDir, c.path), from);
     if (there === undefined) fs.rmSync(to);
     else writeFileAtomic(to, there);
-    refused.push(tsxRefusal(name, after));
+    refused.push(tsxRefusal(rel, after));
   }
   return { wrote, refused };
 }

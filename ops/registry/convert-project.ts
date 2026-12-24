@@ -24,7 +24,10 @@ import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { before2, formatOf, FORMAT, migrateTree, repath } from '../../core/tsx-migrate.ts';
+import { behind, formatOf, FORMAT } from '../../core/format-version.ts';
+import { movedLayers, movedTarget, upgradeProject } from '../../core/project-format.ts';
+import { formatFile, type Files } from '../../core/sync-patch.ts';
+import { upgrade } from '../../core/tsx-upgrade.ts';
 import { forgetMemos } from '../memo.ts';
 import { remoteWrites } from '../live-sync.ts';
 
@@ -42,14 +45,14 @@ export type Converted = {
   kept?: string;
   /** what to know of the conversion: what it does not carry over, and what it moved */
   notes: string[];
-  /** the TSX files already here, written in the format of today from the one moga.json said (core/tsx-migrate.ts) */
+  /** the TSX files already here, written in the format of today from the one moga.json said (core/tsx-upgrade.ts) */
   migrated?: { from: string; to: string; files: string[] };
 };
 
 /** Whether the project's TSX files are written in a format before today's (moga.json `format`, 1.0 when it says none). */
 export function formatBehind(dir: string): boolean {
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { format?: unknown };
-  return config.format !== FORMAT && before2(formatOf(config.format));
+  return behind(config.format);
 }
 
 /** Every .tsx under a folder of the project, from the project. */
@@ -60,52 +63,33 @@ function tsxUnder(dir: string, sub: string): string[] {
 }
 
 /**
- * The project's TSX files (its compositions and the source packages in packages/) moved to today's format, and the
- * notes on them pointing at the paths their elements have now; then moga.json says today's format. A file that does
- * not parse is left as it is, and said. Nothing is written when the project says today's format already.
+ * The project's TSX files (its compositions, its components and the source packages in packages/) moved to today's
+ * format, and the notes on them pointing at the paths their elements have now; then moga.json says today's format
+ * (core/project-format.ts). Nothing is written when the project says today's format already, or a newer one.
  */
 function migrateFormat(dir: string, write: (rel: string, data: string) => void, out: Converted): void {
-  const file = path.join(dir, 'moga.json');
-  const config = JSON.parse(fs.readFileSync(file, 'utf8')) as { format?: unknown };
-  if (config.format === FORMAT) return;
-  const from = formatOf(config.format);
-  const files: string[] = [];
-  if (before2(from)) {
-    const trees = new Map<string, ReturnType<typeof parseTsx>>();
-    for (const rel of [...tsxUnder(dir, 'compositions'), ...tsxUnder(dir, 'packages')]) {
-      let tree;
-      try {
-        tree = parseTsx(fs.readFileSync(path.join(dir, rel), 'utf8'));
-      } catch (e) {
-        out.notes.push(`${rel} does not parse, so it is left in format ${from}: ${(e as Error).message}`);
-        continue;
-      }
-      const m = migrateTree(tree);
-      out.notes.push(...m.notes.map((n) => `${rel}: ${n}`));
-      if (JSON.stringify(m.tree) === JSON.stringify(tree)) continue;
-      write(rel, printTree(m.tree));
-      files.push(rel);
-      if (rel.startsWith('compositions/')) trees.set(path.basename(rel, '.tsx'), m.tree);
-    }
-    // a note names its elements by path: one through a clock group taken away names what it held
-    const notesDir = path.join(dir, 'library/examples');
-    for (const n of trees.size && fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : []) {
-      const record = JSON.parse(fs.readFileSync(path.join(notesDir, n), 'utf8')) as { composition?: string; targets?: Record<string, unknown>[] };
-      const tree = record.composition ? trees.get(record.composition) : undefined;
-      if (!tree || !Array.isArray(record.targets)) continue;
-      const move = (p: unknown) => {
-        if (typeof p !== 'string') return p;
-        const [home, ...ids] = p.split('/');
-        return [home, ...repath(tree, [tree.root[0]!.id, ...ids]).slice(1)].join('/');
-      };
-      const targets = record.targets.map((g) =>
-        Object.fromEntries(Object.entries(g).map(([k, v]) => [k, ['element', 'keys', 'node'].includes(k) ? move(v) : v])),
-      );
-      if (JSON.stringify(targets) !== JSON.stringify(record.targets)) write(`library/examples/${n}`, JSON.stringify({ ...record, targets }, null, 2) + '\n');
-    }
+  const read = (rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
+  const config = JSON.parse(read('moga.json')) as { format?: unknown };
+  if (!behind(config.format)) return;
+  const files: Files = { 'moga.json': config };
+  for (const rel of ['compositions', 'components', 'packages'].flatMap((sub) => tsxUnder(dir, sub))) files[rel] = read(rel);
+  const notesDir = path.join(dir, 'library/examples');
+  for (const n of fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : [])
+    files[`library/examples/${n}`] = JSON.parse(read(`library/examples/${n}`));
+  const now = upgradeProject(files);
+  out.notes.push(...now.notes);
+  for (const rel of now.changed) write(rel, formatFile(rel, now.files[rel]));
+  write('moga.json', JSON.stringify(now.files['moga.json'], null, 2) + '\n');
+  out.migrated = { from: formatOf(config.format), to: FORMAT, files: now.changed.filter((f) => f.endsWith('.tsx')) };
+}
+
+/** A file's tree; undefined for one that does not parse (two siblings with one id), which the engine's check names. */
+function treeOf(text: string) {
+  try {
+    return parseTsx(text);
+  } catch {
+    return undefined;
   }
-  write('moga.json', JSON.stringify({ ...config, format: FORMAT }, null, 2) + '\n');
-  out.migrated = { from, to: FORMAT, files };
 }
 
 /** Each element id of a converted composition and its path from under the root (`intro/intro-look/kicker`), the
@@ -179,7 +163,7 @@ async function bakeFrames(dir: string, b: Bake) {
   // the web version's files have no links, and its stage draws no stills
   if (os.platform() === ('browser' as string)) throw new Error('a part of it is drawn as frames, which only the desktop app or moga can convert');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-'));
-  const c = createContext(tmp, {});
+  const c = createContext(tmp, { converts: true });
   try {
     for (const e of fs.readdirSync(dir)) if (e !== 'compositions' && e !== 'out' && e !== 'history') fs.symlinkSync(path.resolve(dir, e), path.join(tmp, e));
     fs.mkdirSync(path.join(tmp, 'compositions'));
@@ -320,6 +304,31 @@ export async function convertProject(
       if (!looks.has(record.composition)) looks.set(record.composition, lookIn(ctx.project, record.composition));
       notes.push({ rel: `library/examples/${n}`, record, shape: feedbackShape(record, looks.get(record.composition)) });
     }
+    // the converter writes groups that place, fade and mask (format 2.0): today's leaves them folders
+    const there = [...tsxUnder(dir, 'compositions'), ...tsxUnder(dir, 'components')];
+    const now = upgrade(
+      [...files].flatMap(([f, { text }]) => {
+        const tree = treeOf(text);
+        return tree ? [{ path: `compositions/${f}`, tree }] : [];
+      }),
+      '2.0',
+      there,
+    );
+    out.notes.push(...now.notes);
+    const asConverted = new Map([...files].map(([f, { text }]) => [f, text]));
+    // what was written for a file comes before it
+    let made: string[] = [];
+    for (const { path: rel, tree } of now.files) {
+      const was = files.get(path.posix.relative('compositions', rel));
+      if (!was) {
+        write(rel, printTree(tree));
+        made.push(rel);
+        continue;
+      }
+      if (JSON.stringify(treeOf(was.text)) !== JSON.stringify(tree)) was.text = printTree(tree);
+      out.converted.find((c) => c.composition === was.owner)!.files.push(...made);
+      made = [];
+    }
     for (const [f, { text }] of files) {
       if (fs.existsSync(path.join(dir, 'compositions', f)) && !names.includes(f.slice(0, -4)))
         throw new Error(`compositions/${f} is already there: rename it, then convert again`);
@@ -327,8 +336,11 @@ export async function convertProject(
     }
     for (const pack of [...packs].sort()) {
       const folder = path.join(LIBRARY, pack);
-      const skip = fs.readdirSync(folder).filter((f) => fs.statSync(path.join(folder, f)).isDirectory());
-      const { bytes } = packSource(folder, { name: `@moga/${pack}`, version: '1.0.0', title: pack, description: `MOGA's ${pack} components` }, { skip });
+      const { bytes } = packSource(
+        folder,
+        { name: `@moga/${pack}`, version: '1.0.0', title: pack, description: `MOGA's ${pack} components` },
+        { skip: ['generate'] },
+      );
       if (!fs.existsSync(path.join(dir, 'packages', `@moga/${pack}`))) newPackages.push(`@moga/${pack}`);
       const r = importSource(ctx.project, bytes);
       out.packages.push(r.name);
@@ -345,10 +357,12 @@ export async function convertProject(
     if (previews) return out;
     for (const n of notes) {
       const home = n.record.composition as string;
-      const text = files.get(`${home}.tsx`)?.text;
+      const text = asConverted.get(`${home}.tsx`);
       if (!text) continue;
       const { targets, time } = reanchored(n.shape, home, pathsOf(text));
-      write(n.rel, JSON.stringify({ ...n.record, targets, time }, null, 2) + '\n');
+      const rel = `compositions/${home}.tsx`;
+      const said = { ...n.record, ...movedLayers(n.record, now, rel), targets: targets.map((g) => movedTarget(g, now, rel)), time };
+      write(n.rel, JSON.stringify(said, null, 2) + '\n');
     }
     out.notes.push(...(notes.length ? [`${notes.length} note${notes.length === 1 ? '' : 's'} anchored to the elements by their paths in the TSX`] : []));
     out.notes.push(...translations(ctx.project, names, words, write));
@@ -414,9 +428,9 @@ export const CONVERT_PROJECT: Operation = {
 const converting = new Map<string, Promise<void>>();
 /** Projects another copy brought JSON (or a moga.json of a format before today's) into since they were last looked at:
  * a copy opened from an older save is converted, then takes the project its room has, which is still in JSON. */
-const behind = new Set<string>();
+const reopened = new Set<string>();
 remoteWrites.add((dir, files) => {
-  if (files.some((f) => f === 'moga.json' || /^(?:compositions|assets)\/[^/]+\.json$/.test(f))) behind.add(path.resolve(dir));
+  if (files.some((f) => f === 'moga.json' || /^(?:compositions|assets)\/[^/]+\.json$/.test(f))) reopened.add(path.resolve(dir));
 });
 
 /** Before the first operation on a project a program opened (Context.opened), and the next one after another copy
@@ -428,7 +442,7 @@ export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, 
   if (!ctx.opened || ctx.unread?.()) return Promise.resolve();
   const dir = ctx.project.dir;
   let p = converting.get(dir);
-  if (!p || behind.delete(path.resolve(dir))) {
+  if (!p || reopened.delete(path.resolve(dir))) {
     const before = p;
     p = (async () => {
       await before;

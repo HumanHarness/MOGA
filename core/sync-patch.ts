@@ -7,6 +7,7 @@
 // (sync.md#keyframes). Any other array is one value. Pure: the room (hub/room.ts) and every copy (ops/live-sync.ts)
 // apply the same changes the same way.
 
+import type { Made } from './format-version.ts';
 import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
 import { jsonText } from './json-tables.ts';
@@ -64,7 +65,12 @@ export type Origin = {
 
 /** Capabilities are repeated on writes and resync so an old socket cannot drop a file it never read.
  * Copies that understand the first 1.0 project files still predate standalone fonts and style sources. */
-export type ProjectSupport = { projectFiles?: boolean; projectSources?: boolean };
+export type ProjectSupport = {
+  projectFiles?: boolean;
+  projectSources?: boolean;
+  /** the newest format it reads (sync.md#formats); a copy from before says none */
+  reads?: string;
+};
 
 /** What a copy says to its room (hub/room.ts has the whole conversation). */
 export type ToRoom =
@@ -93,6 +99,8 @@ export type ToRoom =
   | (ProjectSupport & {
       t: 'change';
       recover?: string[];
+      /** the project it was measured from (sync.md#formats); a copy from before says none */
+      made?: Made;
       seq: number;
       changes: Change[];
       /** Fields a reversal can restore only while untouched since this room revision. */

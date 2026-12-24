@@ -35,6 +35,7 @@ import { Button as Press } from 'nsh/base';
 import { actionsOf, choosePreset, custom, presetNow, keyLabel, keysAt, PRESETS, resetScope, setKeys, shown, takenFrom, type Action } from '../shortcuts';
 import { CHOICES, SCOPES, slot, type Scope } from '../key-presets';
 import { UpdateRow } from './update';
+import { DiskCaches } from './settings-caches';
 import { HalvesSwitch } from './timeline-halves';
 import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
@@ -496,6 +497,12 @@ export function Page(props: { id: Section }) {
           {WEB ? null : (
             <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>
               <MemoryPick />
+            </Row>
+          )}
+          {/* a tab's caches are in the browser's own storage, kept to its limit there */}
+          {WEB ? null : (
+            <Row title={tr('settings.caches')} body={tr('settings.caches_body')}>
+              <DiskCaches />
             </Row>
           )}
           {/* the preview's language is one of the open project's; none open (the start screen), there is none to pick */}

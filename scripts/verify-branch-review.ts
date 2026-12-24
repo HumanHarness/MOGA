@@ -246,7 +246,7 @@ async function verifyReplicas(api: string, id: string, review: Review, external:
 
 async function verify() {
   fs.mkdirSync(file('compositions'), { recursive: true });
-  fs.writeFileSync(file('moga.json'), '{"name":"Review proof","format":"2.0"}');
+  fs.writeFileSync(file('moga.json'), '{"name":"Review proof","format":"3.0"}');
   fs.writeFileSync(file(entry), source);
   process.env.MOGA_AGENT_URL = url(model) + '/v1';
   process.env.OPENCODE_GO_API_KEY = 'loopback-only';

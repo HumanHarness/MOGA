@@ -15,7 +15,6 @@ import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { readTsx } from '../tsx-nodes.ts';
-import { tsxFiles } from '../tsx-files.ts';
 import { drawnLang } from '../tsx-target.ts';
 import { untranslated } from './tsx-words.ts';
 import { instanceAttrs, trackKind, resting, rigControls, keyable } from '../../core/tsx-inputs.ts';
@@ -25,7 +24,7 @@ import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.t
 import { layerRef, valueOf } from '../../core/tsx-values.ts';
 import { numberOf, windowOf } from '../../core/tsx-time.ts';
 import { isTrackTree, lanes, switchOf } from '../../core/tsx-tracks.ts';
-import { probeMedia, readAhead, UnreadableMedia } from '../media-read.ts';
+import { knownMedia, readAhead } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
 import { canSwitchDepth, inDepth, depthInfo, visibleTransform } from '../../core/layer-depth.ts';
 import {
@@ -45,7 +44,7 @@ import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
 import type { LayerSwitches, RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
-import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
+import type { PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
 import { refused } from '../../core/error-code.ts';
 
 type Time = number | string;
@@ -79,7 +78,7 @@ async function compiled(ctx: Context, rel: string) {
 
 /** Each element by id with its kind, parent, and start and end on the composition's clock where written as numbers;
  * one with no length of its own ends with its parent. */
-function index(els: TsxElement[], duration: number) {
+export function index(els: TsxElement[], duration: number) {
   const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
   // The compiler puts the picture an effect takes in a group of its own, and Glow and Shadow draw it twice. Index the
   // picture where that group stands, without the group. Only shared ids need their full path.
@@ -483,40 +482,6 @@ export function tsxItem(ctx: Context, kind: 'composition' | 'element', name: str
   };
 }
 
-export const IMPORT = /^\s*import\s+([\w$]+)\s+from\s+["']([^"']+)["']/;
-
-/** `used_in` for a TSX composition: each element of another TSX composition that places it (an element whose tag is
- * the name the file imports it by), with the element it is in and its start and end where written. */
-export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionUse[]> {
-  const dir = ctx.project.dir;
-  const uses: CompositionUse[] = [];
-  for (const f of tsxFiles(dir)) {
-    if (f === rel) continue;
-    const tree = parseTsx(fs.readFileSync(path.join(dir, f), 'utf8'));
-    const tags = new Set(
-      tree.tops.flatMap((t) => {
-        const m = IMPORT.exec(t.src);
-        return m && path.posix.join(path.posix.dirname(f), m[2]!) === rel ? [m[1]!] : [];
-      }),
-    );
-    if (!tags.size) continue;
-    const placed: { id: string; in: string }[] = [];
-    const walk = (els: TsxEl[], parent: string) => {
-      for (const e of els) {
-        if (tags.has(e.tag)) placed.push({ id: e.id, in: parent });
-        walk(e.children, e.id);
-      }
-    };
-    walk(tree.root, '');
-    if (!placed.length) continue;
-    const s = await compileTsx(dir, f);
-    const by = s.composition ? index(s.composition.elements, s.composition.duration).by : new Map<string, { start?: number; end?: number }>();
-    for (const p of placed)
-      uses.push({ composition: f, element: p.id, in: p.in, start: by.get(p.id)?.start ?? 0, end: by.get(p.id)?.end ?? s.composition?.duration ?? 0 });
-  }
-  return uses;
-}
-
 /** Tags written in a composition that are not drawn, so not rows of its timeline. */
 const UNDRAWN = new Set(['Note', 'Section', 'Marker']);
 /** The layer row switches written as attributes, only when on. */
@@ -547,28 +512,9 @@ const HEARD = new Set(['Audio', 'Video']);
  * order written and whether any of its attributes has keyframes. An element with children is a group, and its
  * children's rows name it (layer.group) and follow it. A clip's start and end are on the composition's clock; one whose
  * time is not written as a number runs from its parent's start to its end. */
-/** A video file's length in seconds, read once per change of the file; undefined when it cannot be read here (no
- * ffprobe on the desktop, not read yet in a browser tab), so its clip is drawn without its held stretch. */
-const lengths = new Map<string, { mtime: number; d: number | undefined }>();
-export function fileLength(file: string): number | undefined {
-  let mtime: number;
-  try {
-    mtime = fs.statSync(file).mtimeMs;
-  } catch {
-    return undefined;
-  }
-  const hit = lengths.get(file);
-  if (hit?.mtime === mtime) return hit.d;
-  let d: number | undefined;
-  try {
-    d = probeMedia(file).duration;
-  } catch (e) {
-    // no memory, or no ffprobe, for now: asked again next time
-    if (!(e instanceof UnreadableMedia)) return undefined;
-  }
-  lengths.set(file, { mtime, d });
-  return d;
-}
+/** A video file's length in seconds, as readAhead read it; undefined when it could not be read here (no ffprobe or no
+ * memory for it on the desktop, not read yet in a browser tab), so its clip is drawn without its held stretch. */
+export const fileLength = (file: string): number | undefined => knownMedia(file)?.duration;
 
 /** Where a video clip holds a frame on the composition's clock (docs/decisions/media.md#freeze): all of it at speed 0,
  * and past the end of its file, where the engine keeps its last frame. A keyed speed or a remapped time is not worked
