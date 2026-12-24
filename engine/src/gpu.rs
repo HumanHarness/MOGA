@@ -2361,7 +2361,7 @@ impl Renderer {
                 };
                 self.draw_outside(prims, ask, false);
                 if let Some(o) = self.outside.as_mut() {
-                    o.pump(budget, None);
+                    o.pump(budget, false);
                 }
                 self.draw_outside(prims, ask, true);
             }

@@ -533,23 +533,42 @@ impl Server {
     }
 
     fn ask(&mut self, budget: u64, pages: &[serde_json::Value]) -> (serde_json::Value, Vec<u8>) {
-        self.ask_due(budget, pages, None)
+        self.send(&serde_json::json!({ "budget": budget, "pages": pages }));
+        self.read()
     }
 
-    /// `due`: each page asked for a frame of its own, and whether that is due now.
-    fn ask_due(
-        &mut self,
-        budget: u64,
-        pages: &[serde_json::Value],
-        due: Option<&[bool]>,
-    ) -> (serde_json::Value, Vec<u8>) {
+    fn send(&mut self, ask: &serde_json::Value) {
         use std::io::Write;
-        let ask = serde_json::json!({ "budget": budget, "pages": pages, "due": due });
         let stdin = self.child.stdin.as_mut().unwrap();
-        stdin.write_all(&framed(&ask, &[])).unwrap();
+        stdin.write_all(&framed(ask, &[])).unwrap();
         stdin.flush().unwrap();
+    }
+
+    fn read(&mut self) -> (serde_json::Value, Vec<u8>) {
         read_framed(self.child.stdout.as_mut().unwrap())
             .unwrap_or_else(|| panic!("{}", std::fs::read_to_string(&self.log).unwrap_or_default()))
+    }
+
+    /// The rest of the answers to an ask of several frames a page (`gone`): each picture's place in the ask, the frame
+    /// it is of, its pixels, and when it came.
+    fn rest(&mut self) -> Vec<(usize, i64, Vec<u8>, std::time::Instant)> {
+        let mut got = vec![];
+        loop {
+            let (json, bytes) = self.read();
+            assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+            if json["last"] == true {
+                return got;
+            }
+            for p in json["pages"].as_array().unwrap() {
+                let (from, len) = (p["offset"].as_u64().unwrap(), p["len"].as_u64().unwrap());
+                got.push((
+                    p["at"].as_u64().unwrap() as usize,
+                    p["frame"].as_i64().unwrap(),
+                    bytes[from as usize..(from + len) as usize].to_vec(),
+                    std::time::Instant::now(),
+                ));
+            }
+        }
     }
 
     /// Asked until every page gives its frame: the pixels of each, and how many browsers were opened by then.
@@ -712,40 +731,137 @@ fn a_page_slower_than_the_film_still_moves() {
     assert!(shown.is_sorted(), "{shown:?}");
 }
 
-/// Pages asked for each at a frame of its own: those due now come in one answer, not one an ask, and a slow page that is
-/// not due holds up none.
+/// The bar of late.html is a pixel wide for each frame.
+fn bar_of(bytes: Vec<u8>) -> i64 {
+    let of = (bytes, 320);
+    (0..320).filter(|&x| at(&of, x, 90)[0] > 127).count() as i64
+}
+
+/// Several frames of each page asked for at once: each comes in a message of its own as soon as it is drawn, with its
+/// own picture, and a slow page beside them holds up none.
 #[test]
 #[ignore = "needs CEF"]
-fn pages_due_together_come_in_one_answer() {
-    let mut server = Server::new("due");
-    let of = |frame| {
-        ["seek.html", "params.html", "unexact.html", "late.html"]
-            .map(|src| placed(src, 0, frame, &[]))
-            .to_vec()
-    };
-    server.whole(&of(0));
-    let came = |(json, _): (serde_json::Value, Vec<u8>), frame: i64| -> Vec<String> {
-        (json["pages"].as_array().unwrap().iter())
-            .filter(|p| p["frame"] == frame)
-            .map(|p| p["key"].as_str().unwrap().to_owned())
+fn frames_asked_for_together_come_one_after_another() {
+    let mut server = Server::new("ahead");
+    let all = ["seek.html", "params.html", "unexact.html", "late.html"];
+    let first: Vec<_> = (all.iter()).map(|src| placed(src, 0, 0, &[])).collect();
+    server.whole(&first);
+    // each frame drawn alone first, to compare with
+    let frames = 1..7;
+    let mut alone = vec![];
+    for frame in frames.clone() {
+        alone.push(server.whole(&[placed("seek.html", 0, frame, &[])]).0);
+    }
+    server.whole(&first);
+    let mut pages = vec![];
+    for frame in frames.clone() {
+        pages.extend(all.map(|src| placed(src, 0, frame, &[])));
+    }
+    let gone: Vec<f64> = (0..pages.len())
+        .map(|i| 1e6 + (i / all.len()) as f64)
+        .collect();
+    server.send(&serde_json::json!({ "budget": 20000, "pages": pages, "gone": gone }));
+    let got = server.rest();
+    let of = |src: &str| -> Vec<_> {
+        (got.iter())
+            .filter(|(i, ..)| pages[*i]["src"] == src)
             .collect()
     };
-    for frame in 1..12 {
-        let pages = of(frame);
-        let started = std::time::Instant::now();
-        let due = [true, true, true, false];
-        let got = came(server.ask_due(5000, &pages, Some(&due)), frame);
-        assert!(started.elapsed().as_secs() < 4, "it waited for its budget");
-        for page in &pages[..3] {
-            assert!(got.iter().any(|k| page["key"] == **k), "{got:?} at {frame}");
-        }
-        server.whole(&pages);
-        // none due: the first that is done is not held up by the slow one, nor by the others
-        let next = of(frame + 1);
-        let got = came(server.ask_due(5000, &next, Some(&[false; 4])), frame + 1);
-        assert!(!got.is_empty() && got.len() < 4, "{got:?} at {frame}");
-        server.whole(&next);
+    for src in all {
+        let shown: Vec<i64> = of(src).iter().map(|(_, frame, ..)| *frame).collect();
+        assert_eq!(shown, frames.clone().collect::<Vec<_>>(), "{src}");
     }
+    for ((_, frame, bytes, _), alone) in of("seek.html").iter().zip(&alone) {
+        assert!(*bytes == alone[0].0, "seek.html at {frame} is another's");
+    }
+    for (_, frame, bytes, _) in of("late.html") {
+        assert_eq!(bar_of(bytes.clone()), *frame);
+    }
+    // beside a page that never gives its frame, the others still give all of theirs
+    server.whole(&[placed("never.html", 0, 0, &[])]);
+    let pages: Vec<_> = (7..13)
+        .flat_map(|frame| {
+            ["never.html", "seek.html", "params.html"].map(|src| placed(src, 0, frame, &[]))
+        })
+        .collect();
+    let gone: Vec<f64> = (0..pages.len()).map(|i| 1e6 + (i / 3) as f64).collect();
+    server.send(&serde_json::json!({ "budget": 5000, "pages": pages, "gone": gone }));
+    let got = server.rest();
+    let of = |src: &str| -> Vec<i64> {
+        (got.iter())
+            .filter(|(i, ..)| pages[*i]["src"] == src)
+            .map(|(_, frame, ..)| *frame)
+            .collect()
+    };
+    for src in ["seek.html", "params.html"] {
+        assert_eq!(of(src), (7..13).collect::<Vec<_>>(), "{src}");
+    }
+    assert!(
+        of("never.html").iter().all(|&f| f < 0),
+        "{:?}",
+        of("never.html")
+    );
+}
+
+/// A page slower than the film passes over the frames that would come too late: what it gives is still on screen.
+#[test]
+#[ignore = "needs CEF"]
+fn a_slow_page_passes_over_frames_that_would_come_too_late() {
+    let mut server = Server::new("behind");
+    server.whole(&[placed("late.html", 0, 0, &[])]);
+    let pages: Vec<_> = (1..=30)
+        .map(|frame| placed("late.html", 0, frame, &[]))
+        .collect();
+    // on screen from the ask on, a thirtieth of a second each
+    let gone: Vec<f64> = (1..=30).map(|n| n as f64 * 1000.0 / 30.0).collect();
+    let asked = std::time::Instant::now();
+    server.send(&serde_json::json!({ "budget": 5000, "pages": pages, "gone": gone }));
+    let got = server.rest();
+    let shown: Vec<i64> = got.iter().map(|(_, frame, ..)| *frame).collect();
+    assert!(shown.is_sorted() && shown.len() < 25, "{shown:?}");
+    assert!(shown.len() > 2, "{shown:?}");
+    for (_, frame, bytes, _) in &got {
+        assert_eq!(bar_of(bytes.clone()), *frame);
+    }
+    // it never falls behind for good: the last is given about when it is due
+    let last = got.last().unwrap();
+    assert!((last.3 - asked).as_secs_f64() < 3.0, "{:?}", last.3 - asked);
+    // how slow it is is known by now: a frame that is gone in a moment is not begun
+    let pages = [40, 41, 42].map(|frame| placed("late.html", 0, frame, &[]));
+    server.send(
+        &serde_json::json!({ "budget": 5000, "pages": pages, "gone": [1.0, 1e6, 1e6 + 1.0] }),
+    );
+    let got = server.rest();
+    let shown: Vec<i64> = got.iter().map(|(_, frame, ..)| *frame).collect();
+    assert_eq!(shown, [41, 42]);
+}
+
+/// An ask of many frames ends as soon as another waits, or is told to stop.
+#[test]
+#[ignore = "needs CEF"]
+fn an_ask_of_many_frames_makes_way_for_the_next() {
+    let mut server = Server::new("way");
+    server.whole(&[placed("late.html", 0, 0, &[])]);
+    let ahead = |from: i64| {
+        let pages: Vec<_> = (from..from + 40)
+            .map(|frame| placed("late.html", 0, frame, &[]))
+            .collect();
+        serde_json::json!({ "budget": 20000, "gone": (0..40).map(|n| 1e6 + n as f64).collect::<Vec<_>>(), "pages": pages })
+    };
+    // 40 frames of 50 ms each would take two seconds
+    server.send(&ahead(1));
+    server
+        .send(&serde_json::json!({ "budget": 5000, "pages": [placed("late.html", 0, 100, &[])] }));
+    assert!(server.rest().len() < 20);
+    let (json, _) = server.read();
+    assert_eq!(json["pages"][0]["frame"], 100, "{json}");
+    server.send(&ahead(101));
+    server.send(&serde_json::json!({ "stop": true }));
+    assert!(server.rest().len() < 20);
+    // a stop with nothing to stop has no answer
+    server.send(&serde_json::json!({ "stop": true }));
+    let (got, _) = server.whole(&[placed("late.html", 0, 200, &[])]);
+    assert_eq!(bar_of(got[0].0.clone()), 200);
 }
 
 /// A page that has drawn nothing yet sends nothing: its picture is empty, and shown it is a flash.

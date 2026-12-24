@@ -1480,8 +1480,15 @@ fn stage_runtime(start: Option<&std::path::Path>) -> Option<std::path::PathBuf> 
 /// `{ "pages": [{ key, frame, width, height, offset, len }…], "errors": […], "copy_ms" }` with the frames' RGBA (sRGB,
 /// straight alpha) one after another in its bytes. `frame` is the page's frame when it is the one wanted, -1 for an
 /// older one a late page gave. With `"bake": true` each page is drawn as an export draws it and kept by
-/// `--page-cache`, answered `{ "baked": [key…], "errors": […] }` with no bytes (runtime/engine-page-bake.ts). The
-/// Studio's server runs it as a process of its own (server/pages.ts).
+/// `--page-cache`, answered `{ "baked": [key…], "errors": […] }` with no bytes (runtime/engine-page-bake.ts).
+///
+/// With `"gone": [ms…]`, a film that plays asks for several frames of each page at once, one after another in `pages`,
+/// each with how long from now its film frame is on screen ([`run_ahead`]). Every frame is answered as soon as it is
+/// drawn, a message each, its pages naming their place in the ask (`at`), a message with none now and then while
+/// there is nothing to tell; the last message says `"last": true`. Such an
+/// ask ends early when another comes, or `{ "stop": true }`, which has no answer of its own.
+///
+/// The Studio's server runs it as a process of its own (server/pages.ts).
 #[cfg(all(
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
@@ -1491,6 +1498,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     use moga_gpu::outside::{Got, OutsideRenderer, Pixels, Target};
     #[derive(serde::Deserialize)]
     struct Ask {
+        #[serde(default)]
         pages: Vec<Wanted>,
         #[serde(default)]
         budget: f64,
@@ -1500,14 +1508,11 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         bake: bool,
         #[serde(default)]
         sequence: Option<bool>,
-        /// each page is asked for a frame of its own, and whether it is due now ([`OutsideRenderer::pump`] `due`)
-        due: Option<Vec<bool>>,
+        /// several frames of each page, answered one by one: when each is no longer on screen, in ms from now
+        gone: Option<Vec<f64>>,
+        #[serde(default)]
+        stop: bool,
         decimals: Option<Vec<Vec<String>>>,
-    }
-    struct Page {
-        pixels: Pixels,
-        /// a picture came into `pixels` in this ask
-        moved: bool,
     }
     use moga_gpu::outside::cef::Cef;
     let base = project.to_owned();
@@ -1525,10 +1530,32 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         }
         None => Box::new(Cef::new(base)?),
     };
-    let mut held: std::collections::HashMap<String, Page> = Default::default();
-    let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
-    while let Some((json, _)) = take(&mut input)? {
+    let mut held: std::collections::HashMap<String, Held> = Default::default();
+    let mut pace = Default::default();
+    let mut out = std::io::stdout().lock();
+    // read on a thread of its own, so an ask of many frames sees that another waits
+    let (asked, asks) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("moga-pages asks".into())
+        .spawn(move || {
+            let mut input = std::io::stdin().lock();
+            loop {
+                let one = take(&mut input).transpose();
+                let Some(one) = one else { return };
+                let failed = one.is_err();
+                if asked.send(one).is_err() || failed {
+                    return;
+                }
+            }
+        })
+        .map_err(|e| format!("pages: {e}"))?;
+    let mut next = None;
+    while let Some(message) = next.take().or_else(|| asks.recv().ok()) {
+        let (json, _) = message?;
         let mut ask: Ask = serde_json::from_slice(&json).map_err(|e| format!("pages: {e}"))?;
+        if ask.stop {
+            continue;
+        }
         if ask.bake {
             let (mut baked, mut errors) = (vec![], vec![]);
             let skipped = || counts.as_ref().map_or(0, |c| c.get().skipped);
@@ -1588,12 +1615,46 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             if (held.get(&w.key)).is_none_or(|p| p.pixels.size() != size) {
                 held.insert(
                     w.key.clone(),
-                    Page {
+                    Held {
                         pixels: Pixels::new(size.0, size.1),
                         moved: false,
                     },
                 );
             }
+        }
+
+        let budget = std::time::Duration::from_secs_f64(ask.budget.max(0.0) / 1000.0);
+        if let Some(gone) = &ask.gone {
+            let mut stopped = || {
+                use std::sync::mpsc::TryRecvError;
+                match asks.try_recv() {
+                    Ok(message) => next = Some(message),
+                    Err(TryRecvError::Empty) => return false,
+                    Err(TryRecvError::Disconnected) => {}
+                }
+                true
+            };
+            run_ahead(
+                cef.as_mut(),
+                (&mut held, &mut pace),
+                (&ask.pages, gone),
+                budget,
+                &mut stopped,
+                &mut |pages, errors, bytes| {
+                    put(
+                        &mut out,
+                        &serde_json::json!({ "pages": pages, "errors": errors }),
+                        bytes,
+                    )
+                },
+            )?;
+            cef.end_frame();
+            put(
+                &mut out,
+                &serde_json::json!({ "pages": [], "errors": [], "last": true, "browsers": cef.opened() }),
+                &[],
+            )?;
+            continue;
         }
 
         for w in &ask.pages {
@@ -1602,13 +1663,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             // a picture that landed since the last ask is told of here, once: it is sent back below with those of the pump
             page.moved = matches!(cef.frame(&page_request(w), &target), Ok(Got::Behind));
         }
-        let budget = std::time::Duration::from_secs_f64(ask.budget.max(0.0) / 1000.0);
-        let due = ask.due.map(|due| {
-            (ask.pages.iter().zip(due))
-                .filter_map(|(w, due)| due.then(|| page_request(w)))
-                .collect::<Vec<_>>()
-        });
-        cef.pump(budget, due.as_deref());
+        cef.pump(budget, false);
         let (mut metas, mut errors, mut bytes) = (vec![], vec![], vec![]);
         let mut copy = std::time::Duration::ZERO;
         for w in &ask.pages {
@@ -1631,15 +1686,9 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             let offset = bytes.len();
             bytes.extend_from_slice(&page.pixels.rgba());
             copy += began.elapsed();
-            metas.push(serde_json::json!({
-                "key": w.key,
-                "frame": if got == Ok(Got::Fresh) { w.frame } else { -1 },
-                "version": cef.page_name(&target).filter(|_| got == Ok(Got::Fresh)),
-                "width": page.pixels.size().0,
-                "height": page.pixels.size().1,
-                "offset": offset,
-                "len": bytes.len() - offset,
-            }));
+            let fresh = got == Ok(Got::Fresh);
+            let version = cef.page_name(&target).filter(|_| fresh);
+            metas.push(placed(w, fresh, version, offset, page.pixels.size()));
         }
         cef.end_frame();
         put(
@@ -1659,6 +1708,183 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     }
     #[cfg(not(windows))]
     Ok(())
+}
+
+/// A page's pixels, held from one ask to the next.
+#[cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
+struct Held {
+    pixels: moga_gpu::outside::Pixels,
+    /// a picture came into `pixels` in this ask
+    moved: bool,
+}
+
+/// What an answer of `--pages` says of one picture in its bytes, at `offset`.
+#[cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
+fn placed(
+    w: &moga_gpu::outside::handed::Wanted,
+    fresh: bool,
+    version: Option<&str>,
+    offset: usize,
+    (width, height): (u32, u32),
+) -> serde_json::Value {
+    serde_json::json!({
+        "key": w.key,
+        "frame": if fresh { w.frame } else { -1 },
+        "version": version,
+        "width": width,
+        "height": height,
+        "offset": offset,
+        "len": width as usize * height as usize * 4,
+    })
+}
+
+/// Draws several frames of each page, those `pages` names, a page's in the order they are named, each until its time in
+/// `gone` (ms from now). Pages go on side by side, each to its next frame once it has given one; what it gave is told
+/// (`tell`) at once. A frame that would come when it is no longer on screen, going by how long the page took for the one
+/// before (`pace`, by page, kept from one ask to the next), is passed over for a later one: a page slower than the film falls no further behind than one drawing. Ends
+/// once every page is through, `budget` is spent or `stopped` says so; a page on its way then gives the picture it has.
+#[cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
+fn run_ahead(
+    cef: &mut dyn moga_gpu::outside::OutsideRenderer,
+    (held, pace): (
+        &mut std::collections::HashMap<String, Held>,
+        &mut std::collections::HashMap<String, std::time::Duration>,
+    ),
+    (pages, gone): (&[moga_gpu::outside::handed::Wanted], &[f64]),
+    budget: std::time::Duration,
+    stopped: &mut dyn FnMut() -> bool,
+    tell: &mut dyn FnMut(
+        Vec<serde_json::Value>,
+        Vec<serde_json::Value>,
+        &[u8],
+    ) -> Result<(), String>,
+) -> Result<(), String> {
+    use moga_gpu::outside::{Got, Target};
+    use std::collections::VecDeque;
+    use std::time::{Duration, Instant};
+    /// How long CEF is pumped before a waiting ask is looked for again.
+    const LOOK: Duration = Duration::from_millis(8);
+    /// How long nothing is told at most. Whoever asked can only leave where something is told: a film that jumped has
+    /// its next ask wait no longer than this.
+    const QUIET: Duration = Duration::from_millis(16);
+    /// One page: its frames to come, each the places of its placements in the ask.
+    struct Runs<'a> {
+        src: &'a str,
+        steps: VecDeque<Vec<usize>>,
+        /// when the frame at the front was begun
+        since: Instant,
+    }
+    impl Runs<'_> {
+        /// Passes over the frames that would come too late, `took` from `now` on, but for the last.
+        fn pass_over(&mut self, now: Duration, took: Duration, gone: &[f64]) {
+            let comes = (now + took).as_secs_f64() * 1000.0;
+            let late = |step: &Vec<usize>| gone.get(step[0]).is_some_and(|&g| g < comes);
+            while self.steps.len() > 1 && late(&self.steps[0]) {
+                self.steps.pop_front();
+            }
+        }
+    }
+    let start = Instant::now();
+    let mut runs: Vec<Runs> = vec![];
+    for (i, w) in pages.iter().enumerate() {
+        let run = match runs.iter().position(|r| r.src == w.src) {
+            Some(at) => &mut runs[at],
+            None => {
+                runs.push(Runs {
+                    src: &w.src,
+                    steps: VecDeque::new(),
+                    since: start,
+                });
+                runs.last_mut().unwrap()
+            }
+        };
+        match run.steps.back_mut() {
+            // its placements in one film frame
+            Some(step) if step.iter().all(|&j| gone.get(j) == gone.get(i)) => step.push(i),
+            _ => run.steps.push_back(vec![i]),
+        }
+    }
+    for run in &mut runs {
+        if let Some(&took) = pace.get(run.src) {
+            run.pass_over(Duration::ZERO, took, gone);
+        }
+    }
+    let mut told = start;
+    loop {
+        let over = start.elapsed() >= budget || stopped();
+        let mut moved = false;
+        for run in &mut runs {
+            let Some(step) = run.steps.front() else {
+                continue;
+            };
+            let mut got = vec![];
+            for &i in step {
+                let w = &pages[i];
+                let page = held.get_mut(&w.key).ok_or("a page not held")?;
+                let target = Target::Pixels(page.pixels.clone());
+                let one = cef.frame(&page_request(w), &target);
+                page.moved |= one == Ok(Got::Behind);
+                got.push((i, target, one));
+            }
+            let done = got
+                .iter()
+                .all(|(_, _, g)| *g == Ok(Got::Fresh) || g.is_err());
+            if !done && !over {
+                continue;
+            }
+            let (mut metas, mut errors, mut bytes) = (vec![], vec![], vec![]);
+            for (i, target, one) in got {
+                let w = &pages[i];
+                let page = held.get_mut(&w.key).ok_or("a page not held")?;
+                let fresh = one == Ok(Got::Fresh);
+                // an older picture is told of once, when there is no time left for the one asked for
+                let shows = fresh || (one.is_ok() && page.moved);
+                page.moved = false;
+                if let Err(error) = one {
+                    errors.push(serde_json::json!({ "key": w.key, "error": error, "at": i }));
+                } else if shows {
+                    let version = cef.page_name(&target).filter(|_| fresh);
+                    let mut meta = placed(w, fresh, version, bytes.len(), page.pixels.size());
+                    meta["at"] = i.into();
+                    metas.push(meta);
+                    bytes.extend_from_slice(&page.pixels.rgba());
+                }
+            }
+            if !metas.is_empty() || !errors.is_empty() {
+                tell(metas, errors, &bytes)?;
+                told = Instant::now();
+            }
+            if done {
+                moved = true;
+                let now = Instant::now();
+                let took = now - run.since;
+                pace.insert(run.src.to_owned(), took);
+                run.since = now;
+                run.steps.pop_front();
+                run.pass_over(now - start, took, gone);
+            }
+        }
+        if over || runs.iter().all(|r| r.steps.is_empty()) {
+            return Ok(());
+        }
+        if told.elapsed() >= QUIET {
+            tell(vec![], vec![], &[])?;
+            told = Instant::now();
+        }
+        // those that gave a frame are sent to their next before anything is waited for
+        if !moved {
+            cef.pump(LOOK.min(budget.saturating_sub(start.elapsed())), true);
+        }
+    }
 }
 
 #[cfg(not(all(
