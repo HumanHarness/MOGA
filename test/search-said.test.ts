@@ -79,6 +79,11 @@ test('a subtitle file is searched line by line as it is written, and a line open
   fs.utimesSync(f, new Date(), new Date(Date.now() + 5000));
   assert.equal((await find('pour')).length, 0);
   assert.equal((await find('drip')).length, 1);
+  // moved, the same lines are found where the file is now, and open there
+  await p.run('move_media', { media: 'media/talk.srt', to: 'media/renamed.srt' });
+  const [moved] = (await find('boil')) as unknown as { detail: string; moment: { file: string } }[];
+  assert.match(moved!.detail, /renamed\.srt/);
+  assert.equal(moved!.moment.file, 'media/renamed.srt');
 });
 
 const FILM = (clip: string) => `export default (

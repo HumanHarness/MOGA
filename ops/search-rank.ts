@@ -110,12 +110,15 @@ const weight = (k: number) => (k < 3 ? 1 : k === 3 ? 0.6 : 0.4);
 /** Hits that change together, with a stamp that changes when they do (search-said.ts: a transcript's lines). */
 export type HitSource = { source: string; stamp: string; hits: Hit[] };
 
-/** The hits of the sources by key, made again only when a source or its stamp changes. */
-let byKey: { sign: string; hits: Map<string, Hit> } | undefined;
+/** The hits of the sources by key, made again when any source's hits are another array (search-said.ts makes a new
+ * one when a source is read again: its lines, or the file's name or path, changed). Not by stamp: a stamp is of the
+ * lines only, and a hit also says where its file is, so a file moved or a copy of the project would answer with
+ * another's paths. */
+let byKey: { of: Hit[][]; hits: Map<string, Hit> } | undefined;
 function hitsByKey(sources: HitSource[], keyOf: (h: Hit) => string): Map<string, Hit> {
-  const sign = sources.map((x) => `${x.source}\0${x.stamp}`).join('\n');
-  if (byKey?.sign !== sign) byKey = { sign, hits: new Map(sources.flatMap((x) => x.hits.map((h) => [keyOf(h), h] as const))) };
-  return byKey.hits;
+  const same = byKey && byKey.of.length === sources.length && sources.every((x, k) => x.hits === byKey!.of[k]);
+  if (!same) byKey = { of: sources.map((x) => x.hits), hits: new Map(sources.flatMap((x) => x.hits.map((h) => [keyOf(h), h] as const))) };
+  return byKey!.hits;
 }
 
 /** Each hit's fields as scored (normalized, their length, their pinyin forms once asked for), kept with the hit: a hit

@@ -230,7 +230,14 @@ function update(scope: string, db: IndexDb, docs: Doc[], sources?: Source[]) {
         goneSources.push([source]);
         s.sources.delete(source);
       }
-    for (const x of now.values()) if (!s.sources.has(x.source)) fresh.push({ source: x.source, stamp: x.stamp, docs: byKey(x.docs()) });
+    for (const x of now.values()) {
+      if (s.sources.has(x.source)) continue;
+      const docs = byKey(x.docs());
+      // a source with nothing in it (a silent recording's transcript) has no rows to keep its stamp by: known to this
+      // tab only, so it is never written, and another tab reading the index does not take it for a change
+      if (docs.size) fresh.push({ source: x.source, stamp: x.stamp, docs });
+      else s.sources.set(x.source, { stamp: x.stamp, rows: [] });
+    }
   }
   if (!gone.length && !changed.size && !fresh.length) return;
   const put: Bind[][] = [];
