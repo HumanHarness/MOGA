@@ -2,47 +2,10 @@
 // under the pointer (studio/features/preview.tsx) and the crop and trim of a nested composition (crop-trim.tsx). The
 // modules run with everything they do not decide here stood in.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { runInNewContext } from 'node:vm';
-import { transformSync } from 'esbuild';
 import { holder } from '../studio/features/held-value.ts';
 import { latestRead } from '../studio/features/latest-read.ts';
-
-const signal = <T>(value: T) => Object.assign(() => value, { set: (next: T) => (value = next), update: (f: (v: T) => T) => (value = f(value)) });
-const noop = () => undefined;
-const win = { run: (f: () => unknown) => f() };
-
-function run(file: string, own: Record<string, unknown>, inner: string[] = [], seen: Record<string, unknown>[] = []) {
-  const source = readFileSync(new URL('../studio/features/' + file, import.meta.url), 'utf8');
-  const { code } = transformSync(source, { loader: file.endsWith('tsx') ? 'tsx' : 'ts', format: 'cjs', jsxFactory: 'jsx' });
-  const imports: Record<string, unknown> = {
-    signal,
-    scoped: signal,
-    computed: (f: unknown) => f,
-    scopedComputed: (f: unknown) => f,
-    untracked: (f: () => unknown) => f(),
-    bind: (f: unknown) => f,
-    here: () => win,
-    perScope: (f: (w: object) => unknown) => {
-      const value = f(win);
-      return () => value;
-    },
-    ...own,
-  };
-  const module = { exports: {} as Record<string, any> };
-  runInNewContext(code + inner.map((name) => `;module.exports.${name} = ${name};`).join(''), {
-    module,
-    require: () => new Proxy(imports, { get: (t, k: string) => t[k] ?? noop }),
-    Promise,
-    performance,
-    setTimeout,
-    clearTimeout,
-    If: 'If',
-    jsx: (_tag: unknown, props: Record<string, unknown> | null) => (seen.push(props ?? {}), props),
-  });
-  return module.exports;
-}
+import { noop, run, signal } from './studio-module.ts';
 
 test('the camera moving the picture takes the outline of what was hovered away', () => {
   for (const by of ['cameraPress', 'cameraMiddle', 'cameraWheel']) {

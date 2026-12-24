@@ -11,7 +11,7 @@ import { formatFile } from '../core/sync-patch.ts';
 import * as history from '../ops/history.ts';
 import { LiveSync } from '../ops/live-sync.ts';
 import { LOG } from '../hub/room-store.ts';
-import { F, memoryRoom, project, rng, snapshot, tick, write } from './live-room.ts';
+import { F, memoryRoom, project, rng, snapshot, tick, ticking, write } from './live-room.ts';
 import { CALM, spread, STORM, weakNet, type NetStats, type Weather } from './live-weak.ts';
 
 type Seg = {
@@ -72,6 +72,7 @@ export type Report = {
   heap: { first: number; last: number };
   /** how the room answered hellos: the whole state, or a catch-up of the changes missed */
   joins: { state: number; catchup: number };
+  said: { synced: number; waiting: number };
   net: Omit<NetStats, 'answers'>;
 };
 
@@ -96,6 +97,8 @@ export async function weakSession(plan: Plan): Promise<Report> {
   const last = new Map<string, number>();
   let edits = 0;
   let rounds = 0;
+  /** how often a copy with keyframes of its own said everything of it is in the room, and how often that it is not */
+  const said = { synced: 0, waiting: 0 };
   const token = (i: number) => `person:p${Math.floor(i / plan.perAccount)}`;
   const join = (i: number, files: Record<string, unknown>) => {
     const dir = project(files);
@@ -127,12 +130,14 @@ export async function weakSession(plan: Plan): Promise<Report> {
       const crowded = added.size > 2 * copies.length + 20;
       if (op < 0.2 && !crowded) {
         const id = `n${++n}`;
+        say(`copy ${k} adds ${id}`);
         scene.layers.push({ id, props: { x: n } });
         added.set(id, k);
       } else if (op < 0.3) {
         const mine = scene.layers.filter((l) => added.get(l.id) === k);
         if (!mine.length) return;
         const l = mine[Math.floor(random() * mine.length)]!;
+        say(`copy ${k} removes ${l.id}`);
         scene.layers = scene.layers.filter((x) => x !== l);
         added.delete(l.id);
         removed.add(l.id);
@@ -178,7 +183,7 @@ export async function weakSession(plan: Plan): Promise<Report> {
     const deadline = t0 + 60_000 + all.length * 1000;
     let agreed = 0;
     while (agreed < 2) {
-      await new Promise((r) => setTimeout(r, 40));
+      for (let i = 0; i < 8; i++) await tick();
       const want = roomFiles();
       const ok =
         net.quiet && room.saved.rev > 0 && all.every((c) => c.status().state === 'live' && c.status().rev === room.saved.rev && !differs(c, want).length);
@@ -189,7 +194,7 @@ export async function weakSession(plan: Plan): Promise<Report> {
           .filter((x) => x.status.state !== 'live' || x.status.rev !== room.saved.rev || x.files.length);
         assert.fail(`copies never reached the room's project (rev ${room.saved.rev}, quiet ${net.quiet}): ${JSON.stringify(bad.slice(0, 5))}`);
       }
-      if (ok) await Promise.all(all.map((c) => c.idle()));
+      if (ok) await ticking(Promise.all(all.map((c) => c.idle())));
     }
     return Date.now() - t0;
   };
@@ -231,10 +236,11 @@ export async function weakSession(plan: Plan): Promise<Report> {
           net.partition(k, true);
         } else {
           say(`edit ${k}`);
-          await edit(k, step);
+          await ticking(Promise.resolve(edit(k, step)));
         }
         const wait = Math.floor(random() * 4);
         for (let i = 0; i < wait; i++) await tick();
+        honest();
       }
       for (const k of away.keys()) net.partition(k, false);
       away.clear();
@@ -267,6 +273,7 @@ export async function weakSession(plan: Plan): Promise<Report> {
         state: room.joins.filter((j) => j === 'state').length,
         catchup: room.joins.filter((j) => j === 'catchup').length,
       },
+      said,
       net: { ...net.stats, answers: undefined } as Omit<NetStats, 'answers'>,
     };
   } catch (cause) {
@@ -278,10 +285,28 @@ export async function weakSession(plan: Plan): Promise<Report> {
     for (const c of copies) c.stop();
   }
 
+  /** The keyframes only copy k writes, as the room has them. */
+  function ownKeys(k: number): Seg[] {
+    const layers = (room.saved.files[F] as Comp).scenes.flatMap((s) => s.layers);
+    return (layers.find((l) => l.id === 'card')!.anim ?? []).filter((g) => g.prop === `k${k}`);
+  }
+
+  /** A copy says it is synced (live, nothing pending or unconfirmed: ops/live-report.ts) only once the room has its last
+   * edit, at every step of the storm (formal/sync/Status.tla Honest). */
+  function honest() {
+    for (const [k, segs] of keys) {
+      const s = copies[k]!.status();
+      const synced = s.state === 'live' && !s.pending?.length && !s.unconfirmed?.length;
+      said[synced ? 'synced' : 'waiting']++;
+      if (synced) assert.deepEqual(ownKeys(k), segs, `copy ${k} says it is synced, and the room lacks its last edit`);
+    }
+  }
+
   function check() {
     // each copy's numbers rise in the order the room applied them: a number again is a change applied twice. What
     // was checked is let go, so a session of hours keeps no list of every change
-    for (const a of room.applied.splice(0)) {
+    const round = room.applied.splice(0);
+    for (const a of round) {
       assert.ok(a.seq > (last.get(a.by) ?? 0), `the room applied ${a.by}:${a.seq} twice or out of order`);
       last.set(a.by, a.seq);
     }
@@ -293,17 +318,13 @@ export async function weakSession(plan: Plan): Promise<Report> {
       [],
       'layers added and kept are gone',
     );
-    assert.deepEqual(
-      [...removed].filter((id) => ids.has(id)),
-      [],
-      'layers removed are back',
+    const back = [...removed].filter((id) => ids.has(id));
+    const told = round.flatMap((a) =>
+      a.changes
+        .filter((c) => back.some((id) => JSON.stringify(c).includes(`"${id}"`) || c.path.includes(`#${id}`)))
+        .map((c) => `${a.rev} ${a.by}:${a.seq} ${JSON.stringify(c)}`),
     );
-    const anim = layers.find((l) => l.id === 'card')!.anim ?? [];
-    for (const [k, segs] of keys)
-      assert.deepEqual(
-        anim.filter((g) => g.prop === `k${k}`),
-        segs,
-        `copy ${k}'s keyframes are not its last edit`,
-      );
+    assert.deepEqual(back, [], `layers removed are back\n${told.join('\n')}`);
+    for (const [k, segs] of keys) assert.deepEqual(ownKeys(k), segs, `copy ${k}'s keyframes are not its last edit`);
   }
 }
