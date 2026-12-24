@@ -109,6 +109,16 @@ test("the window's own share is not counted, and a new broker lends once it hear
   assert.equal(book.total(), 40);
 });
 
+test('those that know only the files are asked for room by what is more pressing than what they keep for later', () => {
+  const { book } = booked(new Map([[21, 100]]));
+  book.said(1, hello(11), 0);
+  book.grace(1);
+  book.said(1, { op: 'ask', id: 1, class: 'later', mib: 20 }, 1);
+  assert.equal(book.short(), false);
+  book.said(1, { op: 'ask', id: 2, class: 'asked', mib: 20 }, 1);
+  assert.equal(book.short(), true);
+});
+
 test('what is no message of the protocol is not taken for one', () => {
   for (const bad of [
     '',

@@ -64,12 +64,12 @@ test('a broker lends to its clients, asks back, and is started again with a high
   job.hello(process.pid);
   await job.next();
   job.say({ op: 'ask', id: 1, class: 'asked', mib: 500 });
-  assert.deepEqual(await job.next(), { op: 'lent', id: 1, mib: 500, term: first.term });
+  assert.deepEqual(await job.next(), { op: 'lent', id: 1, class: 'asked', mib: 500, term: first.term });
   job.say({ op: 'ask', id: 2, class: 'asked', mib: 1000 });
   assert.deepEqual(await job.next(), { op: 'wait', id: 2 });
   assert.deepEqual(await frames.next(), { op: 'give', class: 'later', mib: 940, for: 'asked' });
   frames.say({ op: 'back', class: 'later', mib: 940 });
-  assert.deepEqual(await job.next(), { op: 'lent', id: 2, mib: 1000, term: first.term });
+  assert.deepEqual(await job.next(), { op: 'lent', id: 2, class: 'asked', mib: 1000, term: first.term });
   assert.equal(broker.clients(), 1);
 
   // the process that holds the frames dies: its room is lent at once
@@ -79,7 +79,7 @@ test('a broker lends to its clients, asks back, and is started again with a high
   other.kill('SIGKILL');
   await gone;
   frames.socket.destroy();
-  assert.deepEqual(await job.next(), { op: 'lent', id: 3, mib: 1060, term: first.term });
+  assert.deepEqual(await job.next(), { op: 'lent', id: 3, class: 'asked', mib: 1060, term: first.term });
 
   // what is no message ends the connection, and only that one
   const odd = await client(channel);

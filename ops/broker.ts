@@ -37,7 +37,6 @@ export function startBroker(failed: (e: Error) => void = () => {}): Broker {
   const start = () => {
     // sched: exempt it waits for messages and holds nothing but its own 10 MB
     thread = new Worker(brokerProgram(), { execArgv: [] });
-    thread.unref();
     thread.on('message', (m: BrokerSays) => {
       if ('clients' in m) clients = m.clients;
       else {
@@ -45,6 +44,8 @@ export function startBroker(failed: (e: Error) => void = () => {}): Broker {
         resolve(m.up);
       }
     });
+    // after the listener, which would hold the process again
+    thread.unref();
     thread.on('error', failed);
     thread.once('exit', () => {
       clients = 0;

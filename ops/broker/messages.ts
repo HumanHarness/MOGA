@@ -43,7 +43,7 @@ export type FromBroker =
   /** no connection: it speaks none of the client's versions */
   | { op: 'refused'; speaks: Versions }
   /** `mib` may be less than was asked for, never less than `least` */
-  | { op: 'lent'; id: number; mib: number; term: number }
+  | { op: 'lent'; id: number; class: MemoryClass; mib: number; term: number }
   /** the ask stands and is answered once there is room */
   | { op: 'wait'; id: number }
   /** it can never be lent: more than the whole budget */
