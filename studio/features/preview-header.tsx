@@ -111,7 +111,7 @@ export function Toolbar(props: { still: () => boolean }) {
         { priority: 10, when: () => !!activeSource()?.colour, render: () => <HoldOriginal /> },
         { priority: 9, when: () => !!activeSource(), render: () => <ColourPicker /> },
         { priority: 7, when: () => !!comparing(), render: () => <CompareScope /> },
-        { priority: 5, when: () => !!composition() && !still() && !!lint(), render: () => <CheckCount /> },
+        { priority: 5, when: () => !!shownComposition() && !still() && !!lint(), render: () => <CheckCount /> },
         { priority: 6, when: canExport, render: () => <ExportProgress /> },
         {
           priority: 16,

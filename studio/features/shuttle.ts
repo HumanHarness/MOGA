@@ -3,7 +3,7 @@
 // frame as a scrub does, until it reaches 0, K, play or any seek stops it. A second J while going back does nothing
 // more (one speed).
 import { signal, untracked } from 'nsh';
-import { playhead, playing, timeline } from '../store';
+import { frameRate, playhead, playing } from '../store';
 
 /** True while J plays backward. */
 export const goingBack = signal(false);
@@ -18,7 +18,7 @@ function stopBack() {
 }
 
 function stepBack() {
-  const fps = timeline()?.fps ?? 30;
+  const fps = frameRate();
   const now = untracked(playhead);
   if (untracked(playing) || Math.abs(now - placed) > 1e-6 || now <= 0) return stopBack();
   placed = Math.max(0, (Math.round(now * fps) - 1) / fps);

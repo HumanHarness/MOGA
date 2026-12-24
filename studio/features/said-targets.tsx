@@ -8,7 +8,7 @@ import { idOfPath, type Target } from '../../core/feedback-targets.ts';
 import type { TargetNow } from '../../core/feedback-place.ts';
 import { Chip } from '../ui/chip';
 import { KIND_LABEL } from '../ui/labels';
-import { timeline } from '../store';
+import { frameRate } from '../store';
 import { pickLayer, seek } from './feedback';
 import { keyPicked } from './key-picked';
 import { keyId } from './key-pick';
@@ -32,7 +32,7 @@ function pick(g: Target) {
   if ('element' in g) return pickLayer('', idOfPath(g.element));
   if ('node' in g) return pickLayer('', idOfPath(g.node));
   if ('keys' in g && g.at?.length) {
-    const fps = timeline()?.fps ?? 30;
+    const fps = frameRate();
     keyPicked.set(new Set(g.at.map((a) => keyId({ element: idOfPath(g.keys), name: g.value, frame: Math.round(a * fps) }))));
   }
 }

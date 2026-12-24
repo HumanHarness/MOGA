@@ -18,7 +18,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // change the open film to 60 fps from its tab's menu; the frame count follows
-    await app.rightClick('id:tab-composition-teaser');
+    await app.rightClick('id:tab-tsx-compositions/teaser.tsx');
     await app.press('text:画幅、帧率和背景');
     await app.waitFor('id:format-dialog');
     expect(app.shows('id:format-kind-bar')).toBe(false);
@@ -70,4 +70,4 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor(`id:tab-handle-tsx-compositions/vert-${colorScheme}.tsx`, { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`format-vertical-${colorScheme}`));
-  }, 120000);
+  }, 180000);

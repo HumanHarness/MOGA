@@ -10,7 +10,7 @@ import { answerAsk, handsDoc } from './stage-asks';
 import { EngineView } from './native-stage';
 import { supportsNativePreview } from './preview-quality';
 import { Box } from '../ui/pick-box';
-import { compareLength, duration, info, versions, lang, mode, playhead, playing, revision, selection, stamp, timeline } from '../store';
+import { compareLength, duration, frameRate, info, lang, mode, playhead, playing, revision, selection, stamp, timeline, versions } from '../store';
 import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
 import { Segmented } from '../ui/tabs';
@@ -82,7 +82,7 @@ export const loopSpan = () => {
 /** A wheel over the frames moves the playhead as it does over the preview (wheel-scrub.ts): two fingers sideways on a
  * touchpad, Shift or a mouse wheel scrub, Alt steps a frame. */
 const scrub = (e: Wheel, width: number) => {
-  const t = wheelScrub(e, playhead(), duration(), width, timeline()?.fps ?? 30);
+  const t = wheelScrub(e, playhead(), duration(), width, frameRate());
   if (t === null) return;
   playing.set(false);
   playhead.set(t);

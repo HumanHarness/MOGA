@@ -118,6 +118,8 @@ export const duration = scopedComputed(() => {
   if (typeof length !== 'number' && length.grid > 0) return length.grid;
   return Math.max(timeline()?.duration ?? 0, typeof length === 'number' ? length : 0, tsxFormat()?.duration ?? 0);
 });
+/** The frame rate of what is on screen: the composition (one in TSX by its own `fps`), else 30. */
+export const frameRate = scopedComputed(() => timeline()?.fps || tsxFormat()?.fps || 30);
 export const examples = scoped<Example[]>([]);
 /** One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, clip). */
 export const listedAsNote = (n: Note) => !n.mark;
@@ -343,11 +345,13 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
     references.set(rf);
     media.set(md);
   });
-  if (!target) return;
-  void loadVersions();
+  // a composition in TSX is linted by its file, as the timeline's operations take it
+  const checked = target ?? (timelineComposition() ? { composition: timelineComposition() } : null);
+  if (!checked) return;
+  if (target) void loadVersions();
   // a reference is pixels, a sound sound: nothing to lint
   if (reference() || mediaFile()) return lint.set(null);
-  rpc('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
+  rpc('lint', { ...checked, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 
 const poster = perScope(() => ({ name: '' }));
