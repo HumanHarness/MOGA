@@ -183,10 +183,15 @@ fn a_preview_that_gave_back_the_frame_it_rests_on_fills_again_by_itself() {
     assert!(rests_on(&rig.stage));
     // another process asks: what is past the budget goes, and the view is woken
     ledger.set_budget(8 * FRAME);
-    rig.stage.shed.as_ref().unwrap()();
+    let word = Arc::new(());
+    let done = Arc::downgrade(&word);
+    let shed = rig.stage.shed.clone().unwrap();
+    shed(Some(word));
     let quiet = Instant::now() + Duration::from_millis(1500);
     rig.host("", |_| Instant::now() > quiet);
     assert!(!rests_on(&rig.stage) && frames(&rig.stage) <= 7);
+    shed(None);
+    assert_eq!(done.strong_count(), 0, "it never said the GPU was done");
     ledger.set_budget(80 * FRAME);
     rig.host("it stopped filling for good", |s| frames(s) == 60);
     assert!(rests_on(&rig.stage));

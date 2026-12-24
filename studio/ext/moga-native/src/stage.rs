@@ -693,8 +693,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
         Some(m) => moga_gpu::colour::Working::from_bt709(m)?,
         None => moga_gpu::colour::Working::BT709,
     };
-    let mut compiled =
-        format::compile_in(&entry, got.lang.as_deref(), &|p| files.get(p).cloned());
+    let mut compiled = format::compile_in(&entry, got.lang.as_deref(), &|p| files.get(p).cloned());
     errors_of(&compiled)?;
     let comp = compiled.comp.take().ok_or("nothing compiled")?;
     // the composition's sound track as an export mixes it (moga_format::sounds), played on the stage's clock (sound.rs)
@@ -1650,12 +1649,16 @@ impl GpuRenderer for Stage {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
         self.waker = Some(cx.waker());
         self.ticker = Some(Ticker::new(cx.waker()));
-        let (waker, device, shelf) = (cx.waker(), cx.device().clone(), self.shelf.clone());
-        let shed: Arc<moga_gpu::memory::device::Shed> = Arc::new(move || {
+        let (waker, shelf) = (cx.waker(), self.shelf.clone());
+        let (device, queue) = (cx.device().clone(), cx.queue().clone());
+        let shed: Arc<moga_gpu::memory::device::Shed> = Arc::new(move |landing| {
             // held by a draw, which is not waited for: asked again in a moment
             if shelf.try_lock().is_ok_and(|mut s| s.give_back()) {
                 // the Studio's strip of kept frames follows
                 waker.wake();
+            }
+            if let Some(landing) = landing {
+                queue.on_submitted_work_done(move || drop(landing));
             }
             // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. A
             // lost device answers an error: what is kept is still given back the next time
@@ -2386,7 +2389,12 @@ impl GpuRenderer for Stage {
 }
 
 /// The cache had no room for a frame within `limits`: resting, the preview stops filling until there is more.
-fn wait_for_room(ticker: &Option<Ticker>, limits: [u64; 2], failures: &mut u32, filled_up: &mut bool) {
+fn wait_for_room(
+    ticker: &Option<Ticker>,
+    limits: [u64; 2],
+    failures: &mut u32,
+    filled_up: &mut bool,
+) {
     *failures = FILL_TRIES;
     if let Some(ticker) = ticker {
         ticker.grown(limits);
