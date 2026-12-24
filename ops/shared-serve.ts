@@ -172,15 +172,15 @@ function lastWords(since: number): string {
   return written < since ? '' : fs.readFileSync(logFile(), 'utf8').trim().split('\n').at(-1)!;
 }
 
-/** The home's serve, started when there is none, with `args` for `moga serve`. `ours`: it was started here. */
-export async function wantServe(version: string | null, args: string[], waiting?: (jobs: number) => void): Promise<ServeInfo & { ours: boolean }> {
+/** The home's serve, started when there is none. `ours`: it was started here. */
+export async function wantServe(version: string | null, waiting?: (jobs: number) => void): Promise<ServeInfo & { ours: boolean }> {
   let killed = false;
   for (;;) {
     const there = await findServe(version, waiting);
     if (there) return { ...there, ours: false };
     fs.mkdirSync(home(), { recursive: true });
     const since = Date.now();
-    const pid = await startAlone([...SERVE_NODE, process.argv[1]!, 'serve', '--leave-when-idle', ...args]);
+    const pid = await startAlone([...SERVE_NODE, process.argv[1]!, 'serve', '--leave-when-idle']);
     while (alive(pid)) {
       const up = await answering();
       if (up) return { ...up, ours: up.pid === pid };
