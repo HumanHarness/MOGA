@@ -129,6 +129,8 @@ A copy that opens the project says which revision it has, if any:
 
 _Changed 2026-12-06, replacing "the room writes a snapshot to R2 every 200 changes": once the room applies changes per property (#room) it holds the whole project at every revision, so a separate snapshot would only be a second copy of it._
 
+**A project still in JSON is converted again when its room brings JSON** (_added 2026-12-24_, #2625). MOGA converts a 0.x project to TSX as it opens (`convertOnOpen`, `ops/registry/convert-project.ts`). A copy opened from an older cloud save is converted before it joins; its room, which 0.3.0 may have edited since, then replaces it with the newer JSON. So JSON written by another copy makes the next operation look at the project again, and that conversion is an ordinary change every copy takes (`test/convert-live.test.ts`). Before, a project was looked at once per process and stayed in JSON until MOGA started again.
+
 <a id="layers"></a>
 
 ## Three layers, one state machine across them
