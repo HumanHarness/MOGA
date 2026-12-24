@@ -10609,6 +10609,13 @@
       "file": "studio/features/settings.tsx"
     },
     {
+      "id": "settings-memory-use",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/settings.tsx"
+    },
+    {
       "id": "settings-model-id",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
