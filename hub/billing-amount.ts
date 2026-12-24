@@ -34,9 +34,7 @@ export function readPayment(data: Record<string, unknown>, price: string): { agr
 /** Tells MOGA's staff of a payment whose amounts do not agree. An email that cannot be sent is logged and stops nothing:
  * the event is kept, and the runbook's daily check finds it. */
 export async function tellStaff(env: Env, mode: string, p: Amounts & { orderId: string; paymentId: string; userId: string; currency: string | null }) {
-  const to = env.STAFF_EMAIL?.trim();
-  if (!env.MAIL || !to) return console.error(`billing: ${p.paymentId} charged ${p.charged}, price ${p.price}; no staff email is set up`);
-  const lines = [
+  await mailStaff(env, `付款金额不符：${p.orderId}`, [
     '一笔个人订阅付款的金额和 MOGA 的定价对不上。用户的档位没有改动，请人工核对。',
     '',
     `环境：${mode}`,
@@ -49,10 +47,16 @@ export async function tellStaff(env: Env, mode: string, p: Amounts & { orderId: 
     `实际扣款：${p.charged ?? '没有提供'}`,
     '',
     '处理步骤：docs/billing-runbook.md，A payment whose amount is off',
-  ];
+  ]);
+}
+
+/** Sends MOGA's staff an email about payments, or logs that it could not. */
+export async function mailStaff(env: Env, subject: string, lines: string[]) {
+  const to = env.STAFF_EMAIL?.trim();
+  if (!env.MAIL || !to) return console.error(`billing: ${subject}; no staff email is set up`);
   try {
-    await env.MAIL.send({ to, from: { email: 'billing@trymoga.app', name: 'MOGA Hub' }, subject: `付款金额不符：${p.orderId}`, text: lines.join('\n') });
+    await env.MAIL.send({ to, from: { email: 'billing@trymoga.app', name: 'MOGA Hub' }, subject, text: lines.join('\n') });
   } catch (e) {
-    console.error(`billing: ${p.paymentId} charged ${p.charged}, price ${p.price}; the staff email was not sent`, e);
+    console.error(`billing: ${subject}; the staff email was not sent`, e);
   }
 }

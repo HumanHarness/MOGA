@@ -40,6 +40,17 @@ The plan works as usual; nothing was stopped. Compare the three amounts in the e
 
 Setting it up, once per environment: in Waffo's dashboard (Store, Settings, Webhooks) the endpoint `/v1/webhooks/waffo` must be subscribed to `subscription.payment_succeeded`, or nothing is compared. In Cloudflare, the address must be a verified destination of Email Routing; then `pnpm exec wrangler secret put STAFF_EMAIL --config hub/wrangler.jsonc`. If no email comes, search the Worker's logs for `billing:`.
 
+## A payment that waits for a person
+
+Organizations' payments only (Test Mode for now). The email names the checkout or event to look at; `moga hub-payments` lists all of them ([how it works](decisions/hub.md#payment-review)).
+
+1. `retrying: true`: leave it, Waffo may still deliver it.
+2. Open the order in Waffo by its `order` id, and the organization with `moga hub-plan org_…`.
+3. `refused` says why the Hub did not take the news. `Cannot verify occupied seats`: WorkOS was out of reach. `product is not a mapped test product`: the Hub's product variables changed. Put the cause right first.
+4. Empty `refused`: the payment came and nothing could be given for it, such as a second subscription for an organization that has one. Cancel that subscription in Waffo, or it charges again.
+5. Refund the payment in Waffo, or give what was paid for with `moga hub-plan`.
+6. `moga hub-payments <id> "<what was done>"`. The note goes to the audit trail.
+
 ## A refund request (email)
 
 1. Reply within one working day, and always within 72 hours.

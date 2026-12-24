@@ -4,6 +4,7 @@
 // formal/billing/Money.tla checks the same rules on a model.
 import { orgStateOf } from '../hub/org-life.ts';
 import type { OrgProfile } from '../hub/org-pay.ts';
+import { paymentsWaiting } from '../hub/billing-review.ts';
 import { recoverOrgs } from '../hub/org-recovery.ts';
 import { orgAsk } from '../hub/space.ts';
 import { asked, deliver, env, orgs, person, refusing, standing, unreadable, url } from './hub-pay.ts';
@@ -515,7 +516,9 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
           at((time += 8 * DAY));
           await look();
         }
-        if (known.has('outage')) throw new Broken('outage', 'paid, and nothing shows it');
+        // what nobody was given is on the list of those who run the Hub, with why
+        if (!(await paymentsWaiting(env)).some((w) => w.id === e.pay!.checkout.ext && w.refused.length))
+          throw new Broken('outage', `paid, and nothing shows it: ${e.pay!.checkout.ext}`);
       } else {
         const late = news.filter((e) => !e.lost);
         const e = waiting.length && b < 0.75 ? pick(waiting) : pick(late);

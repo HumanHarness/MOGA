@@ -3,7 +3,7 @@ EXTENDS Naturals
 CONSTANT Fault
 \* One subscription order sells 0. Changes 1 then 2 are paid for, and each is
 \* delivered until it is answered. A delivery first moves the space (hub/space.ts),
-\* then D1's row for the order (hub/billing.ts): sold is what the space holds, row
+\* then D1's row for the order (hub/billing-webhook.ts): sold is what the space holds, row
 \* what D1 says. Any delivery may stop between the two, or run beside the other.
 \* Change c happened at time c. A renewal, later than both, may reach the space first.
 Changes == {1,2}

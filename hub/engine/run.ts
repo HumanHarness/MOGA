@@ -29,7 +29,7 @@ const MACHINE = new Set(
     'import_file import_package link_codebase show_in_studio doctor link downloads cloud_sync cloud_sync_status cloud_projects cloud_delete ' +
     'missing_media relink_media refetch_media relink_reference ' +
     // the Hub's own staff and a person's Hub account: the Hub's routes, not an operation on a project
-    'hub_hot_tags hub_items hub_info hub_request_public hub_creator hub_review hub_trust hub_users hub_plan hub_org_ending ' +
+    'hub_hot_tags hub_items hub_info hub_request_public hub_creator hub_review hub_trust hub_users hub_plan hub_org_ending hub_payments ' +
     // the project's version history: each call here starts from the room's files with none, so there is nothing to go back to
     'history undo redo revert restore snapshot'
   ).split(' '),

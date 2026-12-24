@@ -140,6 +140,7 @@ export const env: Env = {
   WAFFO_TEST_STORE_ID: STORE,
   WAFFO_TEST_WEBHOOK_PUBLIC_KEY: webhookKeys.publicKey,
   WAFFO_TEST_PRODUCTS: JSON.stringify(PRODUCTS),
+  WAFFO_ORG_CHECKOUT: 'on',
 };
 export const { server, url } = await serve(env);
 after(() => server.close());

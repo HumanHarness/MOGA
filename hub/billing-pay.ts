@@ -5,14 +5,16 @@
 //   POST /v1/billing/test/change { plan, interval }              their subscription to another plan
 //   POST /v1/billing/test/cancel                                 it renews no more
 //   POST /v1/billing/test/portal                                 a link into Waffo's customer portal
-//   POST /v1/webhooks/waffo/test                                 billing.ts receiveTestWebhook
+//   POST /v1/webhooks/waffo/test                                 billing-webhook.ts receiveTestWebhook
 // An organization's checkout is openOrgCheckout, from its routes (orgs.ts). Test-only: 503 unless WAFFO_TEST_MODE.
 import { profileOf } from './people.ts';
 import { fail, json, now, type Env, type Who } from './base.ts';
 import { orgAsk, orgEventAsk, planAsk, type OrgProfile, type PaidPlan } from './space.ts';
 import { renews } from './org-pay.ts';
 import { whoIs } from './who.ts';
-import { liveBillingRoute } from './billing-live.ts';
+import { liveBillingRoute, on } from './billing-live.ts';
+import { receiveTestWebhook } from './billing-webhook.ts';
+import { paymentsRoute } from './billing-review.ts';
 import { dodoBillingRoute } from './billing-dodo.ts';
 import { orgStateOf, type OrgState } from './org-life.ts';
 import {
@@ -27,7 +29,6 @@ import {
   periodUsd,
   prepaidUsd,
   prorateUsd,
-  receiveTestWebhook,
   skuKey,
   testAllowedFor,
   waffo,
@@ -275,10 +276,12 @@ export async function paymentHeld(env: Env, id: string, state: OrgState): Promis
  *                         period; never below those taken
  *   paid by prepaid       { months, seats? } another period from its end (seats at least those taken), or { seats }
  *                         more: the added seats for the days left
- * One way at a time: a prepaid period is not sold beside a running subscription, nor the other way round. */
+ * One way at a time: a prepaid period is not sold beside a running subscription, nor the other way round. Nothing is
+ * sold unless WAFFO_ORG_CHECKOUT is on. */
 export async function openOrgCheckout(env: Env, who: Who, org: { id: string; profile: OrgProfile; taken: number }, body: OrgBuy): Promise<Response> {
   const cfg = checkoutConfig(env);
-  if (!cfg || !env.SPACES) return fail(503, 'payments are not open on this hub yet; MOGA activates organizations by hand meanwhile');
+  if (!cfg || !env.SPACES || !on(env.WAFFO_ORG_CHECKOUT?.trim()))
+    return fail(503, 'payments are not open on this hub yet; MOGA activates organizations by hand meanwhile');
   if (!testAllowedFor(env, who.id)) return fail(403, 'test billing is not enabled for this account');
   const email = (await profileOf(env, who.id))?.email ?? null;
   const look = lookOf(body);
@@ -412,6 +415,7 @@ export async function billingRoute(req: Request, env: Env, u: URL): Promise<Resp
   if (u.pathname === '/v1/billing/test/change') return changeTestPlan(req, env);
   if (u.pathname === '/v1/billing/test/cancel') return cancelTestPlan(req, env);
   if (u.pathname === '/v1/billing/test/portal') return testPortal(req, env);
+  if (u.pathname === '/v1/admin/payments') return paymentsRoute(req, env);
   if (u.pathname === '/v1/webhooks/waffo/test') return receiveTestWebhook(req, env);
   return null;
 }

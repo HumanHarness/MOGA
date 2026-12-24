@@ -108,6 +108,9 @@ export type Env = {
   WAFFO_TEST_PRODUCT_ONETIME_PRO?: string;
   WAFFO_TEST_PRODUCT_ONETIME_STUDIO?: string;
   WAFFO_TEST_PRODUCT_ONETIME_TEAM?: string;
+  /** an organization's checkouts open only when "on" (or "1", "true"): new ones, its next period and its seats. Webhooks,
+   * cancelling and the portal work whatever it says, so what was sold keeps working once it is off */
+  WAFFO_ORG_CHECKOUT?: string;
   /** Optional comma-separated list of Hub user ids permitted to use Test Mode billing. */
   WAFFO_TEST_ALLOW_USERS?: string;
   /** the public key trymoga.app signs invite passes with (base64url, raw Ed25519; GET /api/beta/key): who is a

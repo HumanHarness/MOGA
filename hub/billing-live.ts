@@ -25,7 +25,6 @@ import {
   CANCEL_PATH,
   CREATE_SESSION_PATH,
   DEFAULT_API,
-  EXPECTED_ORDER_STATUS,
   MERCHANT_ID,
   PERSONAL_OFFERS,
   PRODUCT_ID,
@@ -42,6 +41,7 @@ import {
   type CheckoutBody,
   type SkuKey,
 } from './billing.ts';
+import { EXPECTED_ORDER_STATUS } from './billing-webhook.ts';
 
 export type LiveConfig = {
   /** the Waffo environment: prod, or test on UAT */
@@ -93,7 +93,7 @@ export function liveConfig(env: Env): LiveConfig | null {
   };
 }
 
-const on = (v: string | undefined) => v === 'on' || v === '1' || v === 'true';
+export const on = (v: string | undefined) => v === 'on' || v === '1' || v === 'true';
 
 /** Whether this person may open a live checkout now: the config is complete, sales are open, and they are listed when
  * a list is set. */

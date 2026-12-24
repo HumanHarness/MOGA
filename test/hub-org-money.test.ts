@@ -28,10 +28,7 @@ test(`payments, gifts, seat changes and lost deliveries in any order, seeds ${fi
 });
 
 // Known not to hold yet, found by the same walks: each fails until it is fixed, and then says so.
-for (const [what, known, seed] of [
-  ['seats MOGA sets on an organization that pays are not fewer than it paid for', 'staff', 3],
-  ['a payment lost because WorkOS stayed unreadable leaves something a person sees', 'outage', 1],
-] as const)
+for (const [what, known, seed] of [['seats MOGA sets on an organization that pays are not fewer than it paid for', 'staff', 3]] as const)
   test(`known gap: ${what}`, { todo: true }, async (t) => {
     t.mock.method(console, 'error', () => {});
     const bad = await broken(steps(seed, 60), {}, new Set([known]));

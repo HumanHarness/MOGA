@@ -3,7 +3,7 @@ EXTENDS Naturals, FiniteSets
 \* What becomes of every payment for one organization, with all that can cross it in one state space: two orders the
 \* provider charges by itself, two seat changes opened side by side, a plan MOGA gives and takes back, time, news that
 \* comes late, again, in any order or at the same time, a delivery cut off between the space and D1, WorkOS out of
-\* reach, and a checkout an older Hub left. hub/org-pay.ts orgAfter and owed, hub/space.ts applyOrgEvent, hub/billing.ts,
+\* reach, and a checkout an older Hub left. hub/org-pay.ts orgAfter and owed, hub/space.ts applyOrgEvent, hub/billing-webhook.ts,
 \* hub/orgs.ts and hub/plans.ts are the code; test/hub-money.ts walks the same rules on it.
 \* Fixes: what the code does since #2266's review; none of them is the code before.
 CONSTANTS Fixes, MaxNews, MaxClock, MaxEnd, Kinds
@@ -25,8 +25,8 @@ Init == /\ clock = 0 /\ t = 1 /\ kind \in Kinds
         /\ h = [st |-> "pending", going |-> FALSE, by |-> "nobody", cur |-> 0, end |-> 0, gift |-> "no", ren |-> FALSE, due |-> FALSE, at |-> 0, sold |-> 0,
                 seats |-> 0, got |-> {}, rec |-> {}, held |-> {}, dead |-> {},
                 til |-> [o \in Orders |-> 0]]
-        \* D1: checkouts under review, those with news applied, orders canceled
-        /\ d = [review |-> {}, used |-> {}, dead |-> {}]
+        \* D1: checkouts under review, those with news applied, orders canceled, news refused and kept for a person
+        /\ d = [review |-> {}, used |-> {}, dead |-> {}, refused |-> {}]
 Paying(k) == k \in {"open","renew","recover","change"}
 Key(m) == IF m.k = "change" THEN <<0,m.n>> ELSE IF kind[m.o] = "once" THEN <<m.o,0>> ELSE <<m.o,m.n>>
 Checkout(m) == IF m.k = "change" THEN <<0,m.n>> ELSE <<m.o,0>>
@@ -162,11 +162,12 @@ Deliver(m,how) ==
          took == Paying(m.k) /\ Key(m) \in s.rec
      IN /\ h' = s
         /\ given' = given \cup {q \in news : Paying(q.k) /\ Gives(s,q)}
-        /\ d' = IF how # "whole" THEN d
+        /\ d' = IF how = "down" THEN [d EXCEPT !.refused = IF F("refused") THEN @ \cup {m} ELSE @] ELSE IF how # "whole" THEN d
                 ELSE [review |-> (IF ~F("sticky") /\ took THEN d.review \ {Checkout(m)} ELSE d.review)
                                    \cup (IF holds /\ (F("told") \/ ~was \/ NeedsReceipt(m)) THEN {Checkout(m)} ELSE {}),
                       used |-> IF took THEN d.used \cup {Checkout(m)} ELSE d.used,
-                      dead |-> IF m.k = "cancel" THEN d.dead \cup {m.o} ELSE d.dead]
+                      dead |-> IF m.k = "cancel" THEN d.dead \cup {m.o} ELSE d.dead,
+                      refused |-> d.refused \ {m}]
         /\ moved' = (moved \/ (Paying(m.k) /\ m \in answered /\ s # h))
         /\ noise' = (noise \/ (holds /\ ~was /\ m \in given'))
         /\ stuck' = (stuck \/ (holds /\ ~was /\ m.k = "open" /\ State(h,clock) = "suspended" /\ h.gift = "no"
@@ -214,12 +215,12 @@ Ends == [][\A o \in h.dead : ~(h'.cur = o /\ h'.gift = "no" /\ h'.st = "active" 
 Sold == [][origin'[2] # origin[2] => (h.cur = 0 \/ ~Charges(h.cur))]_vars
 \* 8. One that stopped can be paid for again some day, or works.
 Back == (State(h,clock) = "suspended" /\ h.ren) ~> (~h.ren \/ State(h,clock) # "suspended")
+\* A payment lost to an outage is kept for a person (hub/billing-review.ts).
+Traced == \A m \in lost : m \in given \/ Checkout(m) \in d.review \/ m \in d.refused
 \* In the end everything paid is given, looked at, or lost to an outage.
 Settles == <>[](\A m \in Money : m \in given \/ m \in lost \/ (Key(m) \in h.held /\ Checkout(m) \in d.review))
 ------------------------------------------------------------------------
 \* Known not to hold yet (docs/decisions/hub.md#org-gift).
-\* A payment lost to an outage leaves nothing a person would see.
-Traced == \A m \in lost : m \in given \/ Checkout(m) \in d.review
 \* Two orders never charge for one organization at once: two checkouts opened before either was paid still can. The second
 \* is looked at (Paid), nothing cancels it.
 Single == ~(Charges(1) /\ Charges(2))

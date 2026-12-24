@@ -58,9 +58,9 @@ const money = {
   // in the end everything paid is given, looked at or lost to an outage; a stopped organization can be paid for again
   MoneySettles: 'pass',
   MoneyBack: 'pass',
-  // known not to hold yet: a payment lost to an outage leaves nothing to see, and two checkouts opened before either was
-  // paid can both go on charging
+  // before: a payment lost to an outage left nothing to see
   MoneyLost: 'Traced violated',
+  // known not to hold yet: two checkouts opened before either was paid can both go on charging
   MoneyBeside: 'Single violated',
   // before: a payment that did not apply was stale, and nobody heard of it
   MoneyDrop: 'Paid violated',
