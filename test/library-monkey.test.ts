@@ -94,7 +94,14 @@ for (const seed of seeds)
       }
       if (!item) return `${m.name} nothing`;
       const items = [{ kind: 'media', name: item.path }];
-      if (x < 0.85) {
+      if (x < 0.76) {
+        // whoever files or tags it meanwhile, it is filed and tagged where it goes
+        const to = `media/m${++n}/${path.basename(item.path)}`;
+        if (item.path.endsWith('.gltf') || item.path.endsWith('skin.png')) return `${m.name} nothing`; // a model and its texture stay together
+        await m.run('move_media', { media: `media:${id}`, to });
+        return `${m.name} move ${id} to ${to}`;
+      }
+      if (x < 0.86) {
         await m.run('move_to_folder', { folder: here ?? '', items });
         return `${m.name} file ${item.path} in ${here ?? 'the top'}`;
       }
@@ -136,7 +143,7 @@ for (const seed of seeds)
           trace.push(
             // an operation may wait for the project's lock on the file's own clock, and another device's change come first
             await ticking(work(k)).catch((e: Error) => {
-              assert.match(e.message, /^folder .* not found$|exists already/);
+              assert.match(e.message, /^folder .* not found$|exists already|is not on this device/);
               return `${people[k]!.name} refused: ${e.message}`;
             }),
           );

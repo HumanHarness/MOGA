@@ -36,9 +36,10 @@ export function clipPress(handlers: {
   });
   cleanup(
     bind(() => {
-      // Its lane is drawn anew once its row changed, by this window's own last move too: the drag under way ends there,
-      // as one worked out on a clip that is no longer so, and is said, not dropped in silence. A panel closed under the
-      // hand has the rows it was pressed on, and says nothing.
+      // A clip is kept while its row has it (timeline-lane.tsx), so this runs when it is gone from there (moved to
+      // another track, taken out elsewhere) or the panel closes: the drag under way ends, as one worked out on a clip
+      // that is no longer so, and is said, not dropped in silence. A panel closed under the hand has the rows it was
+      // pressed on, and says nothing.
       const dragged = held().holding();
       if (press.dispose() && dragged && untracked(rows) !== pressedOn) tell(tr('error.timeline_changed'));
     }),

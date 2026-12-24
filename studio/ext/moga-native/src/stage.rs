@@ -70,18 +70,24 @@ struct Placed {
     width: f64,
 }
 
-/// The view's pixels, and those its frames are drawn at: fewer when the preview is set to a lower resolution.
+/// The view's pixels, and how its frames are drawn: fewer pixels when the preview is set to a lower resolution, and
+/// `still` when its motion blur is off.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Sizes {
     view: (u32, u32),
     drawn: (u32, u32),
+    still: bool,
 }
 
 impl Sizes {
     /// Every pixel of the view drawn.
     #[cfg(test)]
     fn whole(view: (u32, u32)) -> Self {
-        Sizes { view, drawn: view }
+        Sizes {
+            view,
+            drawn: view,
+            still: false,
+        }
     }
 
     /// The picked resolution is a share of the composition's own pixels (`scale`). A view that shows it smaller than
@@ -95,12 +101,16 @@ impl Sizes {
         } else {
             view
         };
-        Sizes { view, drawn }
+        Sizes {
+            view,
+            drawn,
+            still: false,
+        }
     }
 }
 
 /// Where a frame is drawn, as the frame cache finds it ([`FrameCache::show_place`]): the film frame, the view's size,
-/// the pixels drawn, where the Studio puts the frame in it, and the viewpoint it is drawn from (its number, 0: the
+/// the pixels drawn and whether still, where the Studio puts the frame in it, and the viewpoint it is drawn from (its number, 0: the
 /// cameras'). What the composition is, the cache's edits count.
 fn place_of(film: i64, sizes: Sizes, placed: Option<Placed>, seen: u64) -> Place {
     let mut h = DefaultHasher::new();
@@ -473,6 +483,9 @@ const FILL_TRIES: u32 = 30;
 /// `drawn` laid out in a view: the composition where the Studio's canvas puts it (`placed`), or fitted and centred, at
 /// the pixels the view's frames are drawn at.
 fn lay_out(drawn: &mut moga_gpu::scene::Frame, sizes: Sizes, placed: Option<Placed>) {
+    if sizes.still {
+        drawn.stop();
+    }
     let (w, h) = (f64::from(sizes.view.0), f64::from(sizes.view.1));
     let (width, height) = (f64::from(sizes.drawn.0), f64::from(sizes.drawn.1));
     let [a, _, _, d, x, y] = placing((drawn.width, drawn.height), (w, h), placed);
@@ -934,6 +947,8 @@ pub struct Stage {
     /// the resolution the preview is drawn at, as a share of the composition's (`resolution`), or None for
     /// every pixel of the view
     scale: Option<f64>,
+    /// the preview's motion blur is off (`still`)
+    still: bool,
     /// the ids whose boxes each frame drawn while playing answers (`follow`)
     follow: Vec<String>,
     /// the Studio's choice of real time (`realTime`), or None for the composition's own
@@ -960,6 +975,8 @@ pub struct Stage {
     paused_read: PausedRead,
     /// fills that kept nothing since the preview began to rest: past [`FILL_TRIES`] it stops filling
     fill_failures: u32,
+    /// the places whose frames the GPU refused as they were filled since then: the fill passes over them
+    unfillable: std::collections::HashSet<u128>,
     /// it stopped because the cache was full: it goes on once the budget grows ([`Ticker::grown`])
     filled_up: bool,
     /// the composition whose seconds `heavy` counts
@@ -1126,7 +1143,10 @@ impl Stage {
         }) else {
             return;
         };
-        let sizes = Sizes::of((frame.width, frame.height), view, self.placed, self.scale);
+        let sizes = Sizes {
+            still: self.still,
+            ..Sizes::of((frame.width, frame.height), view, self.placed, self.scale)
+        };
         lay_out(&mut frame, sizes, self.placed);
         session.painter.set_stamp(&self.stamp);
         // each time: the view, a tune or what is hidden may have changed the pages since
@@ -1722,6 +1742,10 @@ impl GpuRenderer for Stage {
                     .filter(|s| *s > 0.0 && *s < 1.0);
                 self.last = None;
             }
+            "still" => {
+                self.still = value.and_then(JsonValue::as_bool).unwrap_or(false);
+                self.last = None;
+            }
             "cacheView" => {
                 self.cache_view = value.and_then(|v| serde_json::from_value(v.clone()).ok());
             }
@@ -1921,7 +1945,10 @@ impl GpuRenderer for Stage {
         };
         let Loaded { session, rate, .. } = shown;
         let film_size = (session.comp.as_ref()).map_or((0.0, 0.0), |c| (c.width, c.height));
-        let sizes = Sizes::of(film_size, (width, height), self.placed, self.scale);
+        let sizes = Sizes {
+            still: self.still,
+            ..Sizes::of(film_size, (width, height), self.placed, self.scale)
+        };
         // from here on, the pixels drawn and kept: what is shown is scaled up to the view's
         let (width, height) = sizes.drawn;
         let view = frame.target().clone();
@@ -2197,6 +2224,7 @@ impl GpuRenderer for Stage {
         }
         if !resting {
             self.rested = None;
+            self.unfillable.clear();
         }
         if !self.playback.playing() && shelf.frames.as_ref().is_some_and(FrameCache::reading_back) {
             // The reader wakes the view after posting its result.
@@ -2217,7 +2245,14 @@ impl GpuRenderer for Stage {
             // and once no clip is moving to another file, which wakes the draw through the same arrivals as a fill's
             let moving = (session.painter.media.as_ref()).is_some_and(|m| m.moving());
             let next = (!moving && held(cache, film))
-                .then(|| self.heavy.to_fill(film, fps, ends, |f| held(cache, f)))
+                .then(|| {
+                    self.heavy.to_fill(film, fps, ends, |f| {
+                        held(cache, f)
+                            || self
+                                .unfillable
+                                .contains(&cache.place_key(place_of(f, sizes, placed, seen)))
+                    })
+                })
                 .flatten();
             if let Some(f) = next {
                 let due = rested + Duration::from_secs_f64(REST);
@@ -2242,6 +2277,14 @@ impl GpuRenderer for Stage {
                         self.fill_failures = FILL_TRIES;
                     } else if kept {
                         self.fill_failures = 0;
+                        if let Some(waker) = &self.waker {
+                            waker.wake();
+                        }
+                    } else if gpu.refused_frame().is_some() {
+                        // that frame alone is too much for the GPU: more memory would not help it, and the others
+                        // are filled
+                        let place = place_of(f, sizes, placed, seen);
+                        self.unfillable.insert(cache.place_key(place));
                         if let Some(waker) = &self.waker {
                             waker.wake();
                         }

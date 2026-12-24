@@ -14,6 +14,8 @@ pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
 pub mod colr;
+#[cfg(not(target_arch = "wasm32"))]
+mod disk_room;
 pub mod effects;
 pub mod encode;
 pub mod loudness;

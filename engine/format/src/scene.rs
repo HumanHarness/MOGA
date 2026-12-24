@@ -45,6 +45,16 @@ impl Frame {
         (self.width, self.height) = size;
     }
 
+    /// Leaves its motion blur out: every layer where it is now, a camera's move included.
+    pub fn stop(&mut self) {
+        // a steady element (`Item::Steady`) is the same at every time: nothing in it moves
+        for item in &mut self.items {
+            if let Item::Push { streak, .. } = item {
+                *streak = None;
+            }
+        }
+    }
+
     /// Its items with each steady element's (`Item::Steady`) in its place: what it draws, item by item.
     pub fn flat_items(&self) -> Vec<&Item> {
         fn walk<'a>(items: &'a [Item], out: &mut Vec<&'a Item>) {

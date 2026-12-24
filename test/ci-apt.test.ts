@@ -22,7 +22,8 @@ const packages = {
   'engine-compare': drawing,
   formal: 'ffmpeg',
   cef: drawing,
-  'studio-native': 'libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers',
+  'studio-native': 'libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers clang llvm',
+  'ui-perf': 'clang llvm',
 };
 
 test('CI checks out the cached installer before using it, preserving native and bake-cache guards', () => {
@@ -42,6 +43,18 @@ test('CI checks out the cached installer before using it, preserving native and 
       steps[i].if,
       name === 'formal' ? "${{ matrix.group.name == 'bake-cache' }}" : ['engine-build', 'engine-test'].includes(name) ? "matrix.target == 'native'" : undefined,
     );
+  }
+});
+
+test('a job that sets up NSH has its tools from the cache, so setup-nsh.ts asks no archive', () => {
+  const jobs = Object.values(workflow.jobs).filter(({ steps }) => steps.some((s) => s.run?.includes('setup-nsh.ts')));
+  assert.ok(jobs.length > 0);
+  for (const { steps } of jobs) {
+    const before = steps.slice(
+      0,
+      steps.findIndex((s) => s.run?.includes('setup-nsh.ts')),
+    );
+    assert.ok(before.some((s) => s.uses === APT && ` ${s.with?.packages}`.endsWith(' clang llvm')));
   }
 });
 

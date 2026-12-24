@@ -31,6 +31,13 @@ check(
       },
     },
     {
+      module: 'Filing', // a file filed or tagged while another device moves it (ops/organize.ts)
+      expect: {
+        Filing: 'pass',
+        FiledByPath: 'Kept violated', // the folder stays with the old path
+      },
+    },
+    {
       module: 'Replaced', // a file replaced or moved while another device moved it and put another in its place
       expect: {
         Replaced: 'pass',
