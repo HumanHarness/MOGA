@@ -2130,7 +2130,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         theme: i.theme,
         outDir: path.join(ctx.outDir, 'tmp', i.composition + langSuffix(i)),
       });
-      const out = await contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`));
+      const out = await contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`), 4, ctx.signal);
       return { file: rel(ctx, out) };
     },
   },

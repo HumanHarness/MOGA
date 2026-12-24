@@ -405,12 +405,14 @@ test('budget refusal leaves the existing render intact and gives the Studio a re
   });
   setMemoryCap(UI_GIB);
   t.after(() => setMemoryCap(0));
-  const leavePlaces = occupy();
-  t.after(leavePlaces);
+  // another export has the one place an export has past the pool
+  const { holdFfmpeg } = await import('../ops/ffmpeg.ts');
+  const film = holdFfmpeg('ffmpeg');
+  t.after(film.release);
   const range = { fromFrame: 0, toFrame: 1, frames: 1, from: 0, to: 1 / 24 };
   const job = renderer.start('render', {}, () => renderer.videoE({ composition: 'one' }, { out, range }));
   const failed = await renderer.wait(job.id);
-  leavePlaces();
+  film.release();
   assert.equal(failed.status, 'failed');
   assert.match(failed.error!, /Not enough memory/);
   assert.match(partial, /\.partial\.mp4$/);
