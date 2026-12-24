@@ -1,9 +1,8 @@
 // Model-checks formal/move/Move.tla with TLC, once per config, and compares each result with what the config is
 // expected to give (EXPECT below); formal/tlc.mjs runs it. docs/decisions/hub.md#project-rooms is the design.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the design: the move runs in the room's turn and says where it is going first; cut off anywhere, tried again or
