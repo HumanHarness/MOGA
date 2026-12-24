@@ -5,7 +5,8 @@
 // drawn straight in the composition (I4), no two clips of a track overlap and each track's clips are written in time
 // order (I5), ids are unique in the composition (I2), a ripple or an insert kept the order of what it moved and left the
 // other `sync={false}` tracks alone (I6), a splice on a clip's own track (its lower half) kept the rest of the track in
-// order and holding as much, and nothing on a track that was locked changed (I7); undo puts back the file
+// order and holding as much, and nothing on a track that was locked changed (I7), nor the place of a clip locked itself
+// (#1844); undo puts back the file
 // before the step and redo the one after. Keyframes too (issue 2163): set at the playhead, dragged, copied, pasted,
 // eased and deleted on a picked clip's keyframe rows, before its start or past its end as well (as in After Effects:
 // they still shape the value it shows). A keyframe edit changes no clip's place, and keyframes travel with the clip a
@@ -116,6 +117,7 @@ function pickStep(r: () => number, tree: TsxTree): Step {
     () => ({ op: 'close_gaps', input: { track, ...(r() < 0.5 ? { at: +(r() * 12).toFixed(2) } : {}) } }),
     () => ({ op: 'insert_gap', input: { at: +(r() * 12).toFixed(2), length: pick([1, '1f', 0.5]), ...(r() < 0.5 ? { track } : {}) } }),
     () => ({ op: 'set_track', input: { tracks: [track], [pick(['off', 'solo', 'muted', 'locked', 'sync'])]: r() < 0.5 } }),
+    () => ({ op: 'set_layers', input: { elements: [clip], locked: r() < 0.5 } }),
     () => ({ op: 'separate_audio', input: { elements: [videos.length ? pick(videos) : clip] } }),
     () => ({ op: 'slip_elements', input: { elements: [clip], by: Math.round(r() * 20 - 10) } }),
     () => ({ op: 'set_param', input: { element: clip, name: 'opacity', value: +r().toFixed(2) } }),
@@ -252,6 +254,15 @@ function across(before: TsxTree, after: TsxTree, step: Step, what: string) {
   // I7: nothing on a locked track changes (set_track may unlock it, which changes nothing on it)
   for (const l of ls.filter((x) => x.locked))
     assert.equal(written(now.get(l.id)), written(was.get(l.id)), `${what}: ${l.id} was locked, yet what is on it changed (I7)`);
+  // #1844: a clip locked itself keeps its place: its track, start, end and where its source plays from
+  const placeOf = (t: TsxTree, id: string) => {
+    const l = lanes(t).find((x) => x.clips.some((c) => c.id === id));
+    const c = l?.clips.find((x) => x.id === id);
+    const el = t.root[0]!.children.flatMap((x) => x.children).find((x) => x.id === id);
+    return c && [l!.id, c.from, c.to, el?.attrs.offset ?? null];
+  };
+  for (const c of ls.flatMap((l) => l.clips).filter((x) => x.locked))
+    assert.deepEqual(placeOf(after, c.id), placeOf(before, c.id), `${what}: ${c.id} was locked, yet its place changed`);
   if (!RIPPLES(step)) return;
   // the tracks the step names: the clips' own and the one it goes to
   const named = new Set<string>();

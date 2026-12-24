@@ -2,6 +2,7 @@
 // tree edits of the file, and how: each wraps the operation's run, so one that names a TSX composition goes here and any
 // other runs as before (docs/decisions/gpu-engine.md, 1.0 item 1). New operations of a TSX composition only are written
 // as operations of their own (ops/registry/tsx.ts). Part of the operation registry (DP6).
+import { inlineShared } from '../../core/tsx-shared.ts';
 import type { RpcInput, RpcName, RpcResults } from '../../core/operation-rpc.ts';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
@@ -159,7 +160,8 @@ export function lockedChange(before: string, after: string): string | null {
   for (const [k, t] of a.entries()) {
     if (!ls[k]?.locked) continue;
     const n = b.find((x) => x.id === t.id) ?? b[k];
-    if (!n || same(n.children) !== same(t.children))
+    // a file's const that a clip there names is part of it: a write into it through another clip changes this one too
+    if (!n || same(inlineShared(now, n).children) !== same(inlineShared(was, t).children))
       return `${trackName(ls[k]!)} is locked, and this would change what is on it: unlock it first (set_track locked false)`;
   }
   return null;

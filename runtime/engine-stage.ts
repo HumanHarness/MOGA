@@ -21,7 +21,7 @@ import { drawnBoxes, followedBoxes, type PreviewBox } from '../core/preview-boxe
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
-import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
+import { colourChanges, configChange, viewChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 import { answered, askVia, viaApp } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
@@ -165,6 +165,8 @@ let transport = 0;
 let loadGen = 0;
 /** Each element the Studio can pick, by id, with the group (scene) it is in (ops/engine-preview.ts `pickable`). */
 let owners: Record<string, string> = {};
+/** What is locked: a click or a region on the frame passes it. */
+let locked: string[] = [];
 let follow: Pick[] = [];
 /** The Studio's solo and hide (runtime/host.ts `soloedOut`): what it leaves out is neither drawn nor picked. */
 let solo: string[] = [];
@@ -383,7 +385,7 @@ async function source(
   e: EngineClient,
   gen: () => boolean,
   progress?: (phase: 'fonts' | 'compile') => void,
-): Promise<{ pickable?: Record<string, string> } | false> {
+): Promise<{ pickable?: Record<string, string>; locked?: string[] } | false> {
   const s = shown!;
   if (s.branch !== undefined && (!s.branch || !s.tsx || !s.version || s.version === 'now')) throw new Error('branch version required');
   const q = new URLSearchParams({
@@ -412,9 +414,11 @@ async function source(
     skipped?: string;
     error?: string;
     pickable?: Record<string, string>;
+    locked?: string[];
     colours?: Record<string, string>;
     working?: number[][] | null;
     colourConfig?: ColourBundle | null;
+    monitorView?: { display: string; view: string } | null;
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
@@ -432,6 +436,14 @@ async function source(
   for (const req of colourChanges(e, got.colours ?? {})) await e.ask(req);
   const working = workingChange(e, got.working ?? null);
   if (working) await e.ask(working);
+  // this computer's monitor view, found in the config just told
+  const view = viewChange(e, got.monitorView ?? null);
+  if (view)
+    await e.ask(view).catch((err: unknown) => {
+      // a view the engine cannot find draws MOGA's own output; the Studio's view chip says the view is lost
+      viewChange(e, null);
+      console.warn('moga: display view', err);
+    });
   if (!gen()) return false;
   // the spans the engine keeps are this load's from here on: a tune meanwhile loads again rather than set them
   untuned = null;
@@ -531,6 +543,7 @@ async function load(m: Msg) {
   height = meta.height;
   rate = meta.rate;
   owners = got.pickable ?? {};
+  locked = got.locked ?? [];
   duration = meta.duration;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'draw' });
   if (gen === loadGen && !m.package) cacheSeq = m.seq;
@@ -666,6 +679,7 @@ async function handle(m: Msg) {
       (ids) => boxesAt(t, ids),
       owners,
       m.picked ?? [],
+      locked,
     );
     return reply({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
   }
@@ -678,7 +692,7 @@ async function handle(m: Msg) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;
     // the whole box, outside the frame too: a region drawn on the canvas around it picks what lies there
-    const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ box }) => picks(box, r, path));
+    const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ element, box }) => !locked.includes(element) && picks(box, r, path));
     if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
       // a stretch: every frame of it
       const seen = new Set<string>();

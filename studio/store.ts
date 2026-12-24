@@ -492,8 +492,12 @@ export const withTab = scoped(true);
 export const focusRef = (): Ref | null => {
   const t = tabs()[active()];
   if (!t) return null;
-  // a composition in TSX is not yet a reference the agent takes (it reads one with read_tsx)
-  if (t.kind === 'market' || t.kind === 'tsx') return null;
+  if (t.kind === 'market') return null;
+  // a TSX file is the composition it holds; a component's file is none
+  if (t.kind === 'tsx') {
+    const name = tabComposition(t);
+    return name ? { kind: 'composition', id: name, focus: true } : null;
+  }
   // a doc tab is about the rule or code file it shows (a skill is asked for with /name, not pointed at)
   if (t.kind === 'doc') {
     const [kind, ...rest] = t.name.split(':');
@@ -548,7 +552,7 @@ export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate
       ...(orchestrate ? { mode: 'orchestrate' as const } : {}),
       ...(pick.model ? { model: pick.model } : {}),
       ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
-      ...(composition() ? { composition: composition() } : {}),
+      ...(shownComposition() ? { composition: shownComposition() } : {}),
     },
     w,
   );

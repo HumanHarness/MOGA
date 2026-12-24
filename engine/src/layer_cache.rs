@@ -140,7 +140,7 @@ impl LayerShed {
 
 /// How many layers went.
 fn shed(kept: &mut HashMap<u128, Kept>, keys: &KeptKeys, ledger: &Ledger, frame: u64) -> u64 {
-    let limit = limit(ledger);
+    let limit = ledger.fills_to();
     let mut gone = 0;
     while ledger.used() > limit {
         let Some(key) = kept
@@ -221,7 +221,7 @@ impl Layers {
             .filter(|k| k.drawn != frame)
             .map(|k| self::bytes(k.size))
             .sum();
-        self.ledger.used() + bytes <= limit(&self.ledger) + spare
+        self.ledger.used() + bytes <= self.ledger.fills_to() + spare
     }
 
     /// Keeps a layer drawn in `frame`.
@@ -234,7 +234,7 @@ impl Layers {
         area: [f32; 4],
         frame: u64,
     ) {
-        let charge = self.ledger.charge(Class::Layers, bytes(size));
+        let charge = self.ledger.charge_texture(Class::Layers, bytes(size));
         self.open().insert(
             key,
             Kept {
@@ -259,6 +259,12 @@ impl Layers {
         self.stats.bytes = self.ledger.held(Class::Layers);
     }
 
+    /// The device had no memory for a frame: the caches of textures, this one and the frame cache's, keep less.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn refused(&self) {
+        self.ledger.refused();
+    }
+
     /// Lets go of every kept layer.
     pub fn clear(&mut self) {
         for (key, _) in open(&self.kept).drain() {
@@ -273,24 +279,18 @@ fn bytes(size: [u32; 2]) -> u64 {
     u64::from(size[0]) * u64::from(size[1]) * 8
 }
 
-/// The most the layers fill the ledger to: as the frame cache, [`crate::frame_cache::HEADROOM`] short of its budget.
-fn limit(ledger: &Ledger) -> u64 {
-    let budget = ledger.budget();
-    budget - budget / crate::frame_cache::HEADROOM
-}
-
 /// The room steady elements' sampled items take in the ledger: the layers' class and limit, so the items give way as
 /// the layers do and never take what the frame cache leaves.
 pub(crate) struct SteadyRoom(Arc<Ledger>);
 
 impl crate::format::SteadyAccount for SteadyRoom {
     fn take(&self, bytes: u64) -> Option<Box<dyn std::any::Any + Send>> {
-        (self.0.used() + bytes <= limit(&self.0))
+        (self.0.used() + bytes <= self.0.fills_to())
             .then(|| Box::new(self.0.charge(Class::Layers, bytes)) as _)
     }
 
     fn over(&self) -> bool {
-        self.0.used() > limit(&self.0)
+        self.0.used() > self.0.fills_to()
     }
 }
 

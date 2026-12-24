@@ -110,7 +110,9 @@ Track compositions:
 - `I7` No operation changes an element on a `locked` track.
 
 Layer compositions: `I8` no element has `track`, and the composition has no `tracks`. `I9` the members of a layer group
-are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element.
+are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element; a track
+composition's clip locked itself keeps it too, written in TSX as in JSON ([#1844](https://github.com/HumanHarness/MOGA/issues/1844);
+`test/tsx-tracks-monkey.test.ts` and `test/tsx-ops-monkey.test.ts` check it after every step).
 
 ## 4. Actions
 
@@ -295,7 +297,9 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   when a read fails, the rows show without them: the moved clip's keyframes go with it, and those of every other clip
   not read are taken away, with their picks, until they are. What is read is what the panel shows: the open rows' values
   and those with a curve under the lanes, whatever is picked. A value set on one meanwhile is written only once the move
-  landed and its keyframes' times have been read, never at a time worked out from where they were. Modelled in
+  landed and its keyframes' times have been read, never at a time worked out from where they were, though they still
+  show until rows that have it are shown with their values: in a keyframe row and in the values panel alike, and a
+  value set again meanwhile is written after it, so the file keeps the later one ([#2434](https://github.com/HumanHarness/MOGA/issues/2434)). Modelled in
   `formal/timeline-held/MoveHandover.tla`.
 - **Conflict.** The server compares the operation's `Reads` ([§5](#operations)) at `base` with now. If another device or
   an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.

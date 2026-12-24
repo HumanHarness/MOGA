@@ -50,6 +50,23 @@ test('in a TSX composition as written, any number or quoted string the engine re
   assert.equal(tunedSource(src, ed, { r: { x: 1 } }, true), null); // an expression
 });
 
+test('a TSX composition is served with what is locked in it: a layer, and all a locked group or track holds', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tsx-locked-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  const locked = (inner: string) => {
+    fs.writeFileSync(
+      path.join(dir, 'compositions/a.tsx'),
+      `export default (\n<Composition id="a" width={640} height={360} fps={30} duration={2}>${inner}</Composition>\n);\n`,
+    );
+    return tsxPreview(dir, 'compositions/a.tsx', parseTsx).locked?.sort();
+  };
+  const rect = (id: string, more = '') => `<Rect id="${id}" ${more} x={0} y={0} w={10} h={10} fill="#ffffff" />`;
+  assert.deepEqual(locked(rect('free') + rect('held', 'locked={true}')), ['held']);
+  assert.deepEqual(locked(`<Group id="g" locked={true}>${rect('in')}</Group>${rect('free')}`), ['g', 'in']);
+  assert.deepEqual(locked(`<Track id="t1">${rect('free')}</Track><Track id="t2" locked={true}>${rect('clip')}</Track>`), ['clip', 't2']);
+  assert.equal(locked(rect('free', 'locked={false}')), undefined);
+});
+
 test('a TSX composition is served as written, with what is tuned set in its tree, and nothing outside the project', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tsx-preview-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
