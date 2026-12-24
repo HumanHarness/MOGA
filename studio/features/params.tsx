@@ -26,10 +26,10 @@ import { paramLooks, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 import { editTsx } from './tsx-open';
-import { attributes, editParamKeys, tsxParams, type KeyAsk } from './tsx-keys';
+import { attributes, editParamKeys, paramsWithin, tsxParams, type KeyAsk } from './tsx-keys';
 import { soundKinds } from './sound-menu';
 
-import type { NodeAt, Params, Param, Stop } from '../param-data';
+import type { Params, Param, Stop } from '../param-data';
 import { errorWords } from './error-words';
 import { inTurn, valuesMoving, valuesNow } from './timeline-rows';
 export type { Param, Params, ParamType, Stop } from '../param-data';
@@ -142,10 +142,7 @@ const tsxFront = (): Params | null => {
   const all = tsxParams(o.path, o.tree, true, attrLabel, soundKinds());
   // one element looked at alone: its values and those of what it holds
   const own = aloneIds();
-  if (!own) return all;
-  // an element inside another composition is named by its path of ids
-  const inside = (at: NodeAt) => ('layer' in at ? at.layer : at.element).split('/').some((id) => own.has(id));
-  return { ...all, params: all.params.filter((p) => !p.node || inside(p.node)) };
+  return own ? paramsWithin(all, own) : all;
 };
 
 /** What the keyframe row's values belong to and its changes are made on: the element in front (valueFocus), or a

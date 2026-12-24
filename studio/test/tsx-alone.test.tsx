@@ -38,6 +38,7 @@ async function start(colorScheme: 'light' | 'dark') {
 for (const colorScheme of ['light', 'dark'] as const)
   test(`a double press opens one element of a composition in TSX (${colorScheme})`, async () => {
     const { app, listed, alone } = await start(colorScheme);
+    await app.waitFor('id:stage-ready', { timeout: 60000 });
     await app.wait(1500);
     expect(app.texts().some((t) => t.startsWith('title ·'))).toBe(true);
     await app.screenshot(`../out/studio-nsh/tsx-alone-before-${colorScheme}.png`);
@@ -49,6 +50,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:tsx-value-bar-radius-field');
     // the title's keyframes are not on the play bar of the badge's tab
     expect(app.texts().some((t) => t.startsWith('title ·'))).toBe(false);
+    expect(app.shows('id:key-chip-all')).toBe(false);
     await app.wait(1500);
     await app.screenshot(`../out/studio-nsh/tsx-alone-${colorScheme}.png`);
     // a second one has a tab of its own, and the composition's is still there
