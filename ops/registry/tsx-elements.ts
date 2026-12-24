@@ -16,6 +16,14 @@ import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { nodeAttr } from './tsx-timeline.ts';
 import { coded, refused } from '../../core/error-code.ts';
 
+/** Where a composition placed in another goes: by the middle of its frame, which it is scaled and turned about as a
+ * picture or a film is, and nothing of it moved (#2727). Nothing for one whose size is not a written number. */
+export function byItsMiddle({ width, height }: { width?: number; height?: number }): Record<string, number> {
+  if (width === undefined || height === undefined) return {};
+  const [x, y] = [width / 2, height / 2];
+  return { x, y, anchorX: x, anchorY: y };
+}
+
 /** A value as the operations take it (JSON) written as an attribute's source: a text as "text", anything else as an
  * expression; a keyframe list as the file writes one. */
 export function attrSource(v: unknown): string {
