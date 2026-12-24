@@ -3047,6 +3047,8 @@ mod tests {
     /// Rests a paused `size` view for `time` with room for its frame but not for the copy that writes it, drawing
     /// only when the view is woken, by its own ticker too. Answers the draws, and the writes once the room is back.
     fn rest_short_of_memory(size: (u32, u32), time: Duration) -> (usize, u64) {
+        // a stage holds the process's disk account, which another test sees let go
+        let _account = give_back::account();
         use moga_gpu::memory::{Class, Ledger};
         #[derive(Default)]
         struct Empty;
@@ -3147,6 +3149,8 @@ mod tests {
 
     #[test]
     fn paused_read_resumes_after_pressure_without_another_request() {
+        // a stage holds the process's disk account, which another test sees let go
+        let _account = give_back::account();
         use moga_gpu::memory::{Class, Ledger};
         struct Saved;
         impl Store for Saved {
