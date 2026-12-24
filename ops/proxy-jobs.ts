@@ -9,7 +9,7 @@ import { MIB } from './disk-budget.ts';
 import { deviceShort } from './memory.ts';
 import { reserveChild, reservePlace } from './memory-ledger.ts';
 import { withFfmpegBudget } from './ffmpeg.ts';
-import { holdMemory } from './memory-lease.ts';
+import { holdMemory, unanswered, whenAnswered } from './memory-lease.ts';
 import type { ProxyControl, ProxyDemand, ProxyWork } from './proxy-work.ts';
 import { RenderError, type JobRunner, type Job, type JobProgress, type JobStage, type QueueReason } from './render-jobs.ts';
 import { rendering } from './render-outputs.ts';
@@ -90,6 +90,9 @@ function priorities(now: number) {
   return { busy, playing, late, rank };
 }
 
+// what was asked of the broker for a job here may have come
+whenAnswered(() => requests.size + others.size && wake());
+
 function askBack(r: Request) {
   if (r.askedBack || !r.release) return;
   r.askedBack = true;
@@ -118,6 +121,12 @@ function admit() {
   const cpus = os.availableParallelism();
   const disk = new Map<string, number>();
   let memoryFull = false;
+  // nobody has said yet that there is none: nothing to tell
+  let asking = false;
+  const full = () => {
+    asking = unanswered();
+    memoryFull = true;
+  };
   const reason = (request: Request): QueueReason | undefined => {
     if (request.cls === 'later') {
       // never beside other heavy work, and while a window plays only when playback has room: on time, on a computer
@@ -125,7 +134,7 @@ function admit() {
       if (running.length || busy) return 'capacity';
       if (playing && (late || cpus < 4)) return 'foreground';
       if (!memoryFull) request.release = holdMemory(request.gib, { class: 'later', ...(request.giveBack ? { giveBack: request.giveBack } : {}) });
-      if (!request.release) memoryFull = true;
+      if (!request.release && !memoryFull) full();
       return request.release ? undefined : 'memory';
     }
     // later work running (one short stretch) does not hold back what is asked or played
@@ -152,12 +161,12 @@ function admit() {
     // A larger request may have failed this pass. Try this one's own claim before using the exception.
     const firstAsked = !proxy && !extra && !ahead.length;
     if (!memoryFull || firstAsked) request.release = holdMemory(request.gib, extra ? { class: 'later', giveBack: () => askBack(request), ask: false } : {});
-    if (!request.release && firstAsked) request.release = reserveChild(Math.round(request.gib * 1024));
+    if (!request.release && firstAsked && !unanswered()) request.release = reserveChild(Math.round(request.gib * 1024));
     // Other programs fill this computer and may go on doing so, so waiting could last for ever (#2408): one proxy at a
     // time goes on, in the place the device has for background work.
     if (!request.release && proxy && !running.length && deviceShort(request.gib)) request.release = reservePlace('background', Math.round(request.gib * 1024));
     if (!request.release) {
-      memoryFull = true;
+      if (!memoryFull) full();
       return 'memory';
     }
   };
@@ -167,6 +176,7 @@ function admit() {
     const why = reason(request);
     if (why) {
       blocked = true;
+      if (asking && why === 'memory') continue;
       if (request.reason !== why) {
         request.stage = 'queued';
         request.report?.(0, 0, 'queued', why);

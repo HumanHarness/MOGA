@@ -23,6 +23,9 @@ test('the bundled converter converts a JSON composition in a package with no eng
   for (const f of ['runtime', 'core', 'tokens', 'styles', 'node_modules']) fs.symlinkSync(path.join(ROOT, f), path.join(pkg, f));
   fs.mkdirSync(path.join(pkg, 'engine'));
   fs.symlinkSync(path.join(ROOT, 'engine', 'library'), path.join(pkg, 'engine', 'library'));
+  // the converter reads what it wrote, to write it in today's format
+  fs.mkdirSync(path.join(pkg, 'engine', 'format'));
+  fs.symlinkSync(path.join(ROOT, 'engine', 'format', 'dist'), path.join(pkg, 'engine', 'format', 'dist'));
   fs.mkdirSync(path.join(pkg, 'examples'));
   fs.symlinkSync(path.join(ROOT, 'examples', 'launch'), path.join(pkg, 'examples', 'launch'));
   await build({

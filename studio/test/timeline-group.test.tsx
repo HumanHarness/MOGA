@@ -2,7 +2,8 @@
 // with ⌘G gets a group row over it, the kicker dragged into its row joins it, a bar spans both, and its chevron folds
 // them away. Pictures land in out/studio-nsh/timeline-group-*.png. Against a running `moga serve` with the seeded demo
 // (node scripts/studio-seed.ts): nsh test --target web test/timeline-group.test.tsx (it undoes what it wrote).
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 // MOGA's own keys on track compositions, which these steps press (剪映's are the default)
 const MOGA_KEYS = JSON.stringify({ tracks: 'moga' });
 
@@ -10,22 +11,21 @@ const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const LANE = 32;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`layers grouped with mod+g get a group row that folds (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.keys.presets': MOGA_KEYS, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.keys.presets': MOGA_KEYS, 'moga.settings': ZH },
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.staged({ timeout: 30000 });
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', 'intro');
     await app.waitFor('id:palette-row-composition:intro', { timeout: 5000 });
     await app.press('id:palette-row-composition:intro');
-    await app.waitFor('id:tab-composition-intro', { timeout: 5000 });
+    await app.waitFor('id:tab-tsx-compositions/intro.tsx', { timeout: 5000 });
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-head-row-headline', { timeout: 10000 });
     await app.press('id:element-row-headline');

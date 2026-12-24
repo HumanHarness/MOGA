@@ -1483,6 +1483,11 @@ fn load_fonts(
 /// The stage's runtime folder (the one with stage.html), whose faces a source draws with: above `start` (a source, a
 /// project's folder), the working folder, or the binary's own.
 fn stage_runtime(start: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    // MOGA says where its own is (ops/engine-render.ts `engineEnv`): in the app it is beside neither this binary nor
+    // the source (#2724). Run by hand, it is looked for
+    if let Some(told) = std::env::var_os("MOGA_RUNTIME") {
+        return Some(told.into());
+    }
     let start = start.and_then(|p| p.canonicalize().ok());
     let cwd = std::env::current_dir().ok();
     // then the checkout or app this binary is in: a source anywhere still draws with the faces MOGA carries

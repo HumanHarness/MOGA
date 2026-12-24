@@ -533,8 +533,12 @@ fn a_frame_whose_blend_mode_the_device_refuses_says_why() {
         }
     };
     let target = gpu.target(8, 8).create_view(&Default::default());
+    // the GPU's own blending does this one: a film with no other never has the shader made (#2712)
+    gpu.draw_target(&frame(crate::scene::LayerBlend::Screen), &target);
+    assert!(!gpu.blend.is_made());
     gpu.draw_target(&frame(crate::scene::LayerBlend::Difference), &target);
     assert_eq!(gpu.refused_frame(), None);
+    assert!(gpu.blend.is_made());
 
     // a shader without the entry stands for one the backend's compiler refuses
     let broken = gpu

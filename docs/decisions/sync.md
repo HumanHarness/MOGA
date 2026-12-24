@@ -66,6 +66,40 @@ project, including development builds that predate this capability. Keep a compl
 cloud save and verify the project opens and compiles on another device. An older Hub
 can still accept a deletion from an old client.
 
+<a id="formats"></a>
+
+### Copies in two formats
+
+Opening an older project writes its TSX files in today's format
+([versions](tsx-format.md#versions)). Other copies may still hold the old files, with edits not sent
+yet. A conversion moves elements to other places and files, so an edit measured in the old files has
+no place in the new ones, and a converted file written whole goes over an edit made in the old one.
+
+- **The room takes a change only in the format its project is in.** Each change says what it was
+  measured from: `made`, the format and the revision (`core/format-version.ts` `inDate`). A change
+  that raises the format is taken only when it was measured from the newest revision, so no edit
+  falls between. The format never goes down. What does not fit is refused whole, with the project
+  as it is; its number is fenced, and the copy measures it again.
+- **A copy merges with every side in one format.** When its files, what they are measured from and
+  the room's project are not in one format, all three are brought to the newest
+  (`core/project-format.ts` `upgradeProject`, the function that converts a project when it is opened),
+  then compared and merged (`ops/live-format.ts`). An edit, a removal or keyframes made in the old
+  files go to where the conversion put the element.
+- **JSON does not become TSX this way**: that conversion draws and compiles, so it is not done again for
+  each merge. An edit of the JSON that crosses it is not in the TSX; the room keeps it, or its copy
+  keeps the file aside, and says so ([offline](#offline)).
+- **A conversion is sent whole.** While a file of it is held (a chat run, a file that cannot be
+  read), none of it goes.
+- **A version restored from before the conversion** comes back in today's format.
+- **A copy that says no format** (MOGA 0.3, the first 1.0 builds) goes on syncing with a project in
+  JSON or in 2.0. Once the project is in a newer format than the copy reads (`reads` in its hello),
+  the room says to update MOGA, and applies nothing more from it.
+
+`formal/sync/Formats.tla` checks every order for three copies: no edit is lost, the format never goes
+back, and refused changes are taken in the end. `test/sync-formats.test.ts` runs the code: each order
+by hand, and random edits, removals, conversions, lost answers and restarts of three copies
+(`SCHEDULE_SEEDS=200 SCHEDULE_STEPS=50`).
+
 <a id="project-branches"></a>
 
 ### Project branches and chat replay

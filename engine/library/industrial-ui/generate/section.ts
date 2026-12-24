@@ -162,4 +162,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(3, `</Group>`);
 });
 ind(0, `);`);
-write('section-head.tsx', L);
+write('section-head.tsx', L, 2.5);

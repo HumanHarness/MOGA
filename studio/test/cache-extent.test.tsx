@@ -1,6 +1,7 @@
 import { expect, open, test } from 'nsh/test';
+import { THEMES } from './pictures';
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`cache lanes keep their scale on a longer ruler (${colorScheme})`, async () => {
     const app = await open('./cache-extent-entry.tsx', { width: 900, height: 120, colorScheme });
     await app.waitFor('id:timeline-cache-memory', { timeout: 5000 });

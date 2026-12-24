@@ -1,7 +1,7 @@
 // The library's state: what a row is, its kinds and media, the scope, folder, kinds and search it is browsed by, the
 // listing the server gives back (with the guide's demo rows and what was brought in lately ahead), what is picked, and
 // the grid or list view. Split from assets.tsx.
-import { Storage, untracked } from 'nsh';
+import { signal, Storage, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import { type IconName, type Tone } from '../ui/icon';
 import { mediaColour } from './media-colour';
@@ -11,6 +11,7 @@ import { base, rpc, stillInProject, type Ref } from '../api';
 import { examples, templates } from '../store';
 import { beforeProject } from '../before-project';
 import { tokenList } from './choices';
+import { keepSame } from '../keep-same';
 import type { Imported } from './imports';
 import { t as tr } from 'nsh/i18n';
 import { onScope, scoped, scopeEffect } from '../scope';
@@ -295,9 +296,11 @@ export function setSort(s: Sort, o: Order = order()) {
   order.set(o);
   void Storage.setItem('moga.library-sort', `${s}:${o}`);
 }
+/** When the library was last read: a row that did not change stays, and its "how long ago" follows this. */
+const readAt = signal(Date.now());
 /** How long ago a time was, in the words the conversations list uses. */
 const since = (t: number) => {
-  const s = (Date.now() - t) / 1000;
+  const s = (readAt() - t) / 1000;
   if (s < 60) return tr('time.just_now');
   if (s < 3600) return tr('time.minutes_ago', { n: Math.floor(s / 60) });
   if (s < 86400) return tr('time.hours_ago', { n: Math.floor(s / 3600) });
@@ -328,7 +331,10 @@ export async function browse() {
     ...(tagFilter() ? { tag: tagFilter() } : {}),
     ...(sort() !== 'default' ? { sort: sort(), order: order() } : {}),
   });
-  if (current()) set(got);
+  if (!current()) return;
+  readAt.set(Date.now());
+  const was = untracked(listing);
+  set({ ...got, items: keepSame(was?.items ?? [], got.items, keyOf), folders: keepSame(was?.folders ?? [], got.folders, (f) => f.path) });
 }
 scopeEffect(() => {
   folder();

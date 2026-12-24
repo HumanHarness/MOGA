@@ -3,7 +3,8 @@
 // them, and what the reply took; then the send key from Settings (Enter sends; Ctrl/⌘+Enter, and Enter starts a line),
 // with Shift+Enter starting a line under either.
 // Against `moga serve` with the seeded project (node scripts/studio-seed.ts): nsh test --target web test/chat-steps.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -24,8 +25,7 @@ const opened = async (colorScheme: 'light' | 'dark', settings = ZH, height = 900
     width: 1440,
     height,
     colorScheme,
-    network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': settings, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    storage: { 'moga.settings': settings, 'moga.library-view': 'list' },
   });
   await app.waitFor('id:messages', { timeout: 20000 });
   await app.press('id:sessions');
@@ -34,7 +34,7 @@ const opened = async (colorScheme: 'light' | 'dark', settings = ZH, height = 900
   return app;
 };
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`reply steps ${colorScheme}`, async () => {
     const app = await opened(colorScheme);
     // the default list: a finished reply's thoughts and a row per call above the answer, folded into the line over
@@ -61,7 +61,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`chat-folded-${colorScheme}`));
   }, 90000);
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`reply steps grouped ${colorScheme}`, async () => {
     // Settings' other way: calls one after another that all look, or all change, fold into a group each
     const app = await opened(colorScheme, JSON.stringify({ ui: 'zh-CN', steps: 'groups' }));
@@ -77,7 +77,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`chat-groups-open-${colorScheme}`));
   }, 90000);
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`back to the end ${colorScheme}`, async () => {
     // a window short enough that the conversation scrolls
     const app = await opened(colorScheme, ZH, 600);

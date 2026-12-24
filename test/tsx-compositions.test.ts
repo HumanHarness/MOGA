@@ -71,6 +71,40 @@ test('rename moves a TSX composition to its new name, and what imports it follow
   await assert.rejects(registry.run('rename', { kind: 'composition', from: 'outro', to: 'film' }, ctx), /already/);
 });
 
+test('the parts of a composition go with it: what they place is a use, rename and delete take them along', async () => {
+  const { dir, ctx } = project();
+  const at = (f: string) => path.join(dir, 'compositions', f);
+  fs.mkdirSync(at('film'));
+  fs.writeFileSync(
+    at('film.tsx'),
+    comp('film', '\n    <Outro id="outro" start={2} duration={2} />').replace('import EndCard from "./end-card.tsx"', 'import Outro from "./film/outro.tsx"'),
+  );
+  fs.writeFileSync(
+    at('film/outro.tsx'),
+    'import EndCard from "../end-card.tsx";\n\nexport default () => (\n  <Group id="root">\n    <EndCard id="end" start={0.5} duration={1} />\n  </Group>\n);\n',
+  );
+  assert.deepEqual(await registry.run('used_in', { composition: 'end-card' }, ctx), [
+    { composition: 'compositions/film.tsx', element: 'outro/end', in: 'outro', start: 2.5, end: 3.5 },
+  ]);
+  const [use] = (await registry.run('used_in', { composition: 'end-card', t: 0.5 }, ctx)) as { at?: number }[];
+  assert.equal(use!.at, 3, 'a time of it is counted through the part');
+  const { compositions } = (await registry.run('info', {}, ctx)) as { compositions: { name: string; nests?: string[] }[] };
+  assert.deepEqual(compositions.find((c) => c.name === 'film')?.nests, ['end-card'], 'the film, not what its part places, is what opens first');
+  await assert.rejects(registry.run('delete_composition', { name: 'end-card' }, ctx), /drawn in compositions\/film\.tsx/);
+
+  await registry.run('rename', { kind: 'composition', from: 'film', to: 'movie' }, ctx);
+  await registry.run('rename', { kind: 'composition', from: 'end-card', to: 'close' }, ctx);
+  assert.ok(!fs.existsSync(at('film')));
+  assert.match(fs.readFileSync(at('movie.tsx'), 'utf8'), /import Outro from "\.\/movie\/outro\.tsx"/);
+  assert.match(fs.readFileSync(at('movie/outro.tsx'), 'utf8'), /import EndCard from "\.\.\/close\.tsx"/);
+  assert.equal(((await registry.run('lint', { composition: 'movie' }, ctx)) as { errors: number }).errors, 0);
+  const listed = (await registry.run('history', { composition: 'movie' }, ctx)) as { op: string }[];
+  assert.equal(listed.length, 2, 'a change to a part is a change to the composition');
+
+  await registry.run('delete_composition', { name: 'movie' }, ctx);
+  assert.ok(!fs.existsSync(at('movie')));
+});
+
 test('an edit from before an offline rename cannot write the replacement at the original path', async () => {
   const { dir, ctx } = project();
   const read = () => runRpcOperation('info', {}, ctx);

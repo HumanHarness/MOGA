@@ -12,7 +12,7 @@ import type { RpcResults } from '../../core/operation-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
 import type { Look } from '../ui/labels';
-import { rows } from './timeline-rows';
+import { clipPlays, rows } from './timeline-rows';
 import { lanesRoom, scrollPx } from './timeline-view';
 import { gainAt, levelFor } from './timeline-wave-math';
 
@@ -164,6 +164,31 @@ export function peakAt(wave: NonNullable<RowClip['wave']>, t: number, span: numb
   return seen ? peak / 127 : null;
 }
 
+/** A whole clip's waveform across the width it has (alone-sound.tsx). */
+export function WholeWave(props: { clip: RowClip; look: Look; testID: string }) {
+  const w = here();
+  const ready = () => {
+    arrived();
+    const wave = props.clip.wave;
+    if (!wave) return false;
+    const s = shapes.get(wave.src);
+    if (!s) queueMicrotask(() => askShape(wave.src, w));
+    return s?.state === 'ready';
+  };
+  return (
+    <View class="absolute inset-0" accessibilityLabel={tr('timeline.clip_wave')} testID={props.testID + (ready() ? '' : '-waiting')}>
+      <Canvas
+        class="absolute inset-0"
+        draw={(cx, size) => {
+          if (!ready() || !size.width) return;
+          const per = (props.clip.end - props.clip.start) / size.width;
+          draw(cx, size, { clip: props.clip, from: 0, per, foot: false, ink: token(props.look.ink) as string, alpha: props.clip.muted ? 0.25 : 0.7 }, w);
+        }}
+      />
+    </View>
+  );
+}
+
 /** A clip's waveform, under its name and icons. `x` places a time on the lanes, `per` is seconds a point. */
 export function ClipWave(props: { clip: RowClip; x: (t: number) => number; per: () => number; look: Look; picked: boolean; row: string }) {
   const w = here();
@@ -205,7 +230,7 @@ export function ClipWave(props: { clip: RowClip; x: (t: number) => number; per: 
                 clip: c(),
                 from: from(),
                 per: props.per(),
-                foot: c().type === 'video' || c().type === 'Video',
+                foot: clipPlays(c()) === 'video',
                 ink: token(props.picked ? 'background' : props.look.ink) as string,
                 alpha: muted() ? 0.25 : 0.7,
               },

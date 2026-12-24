@@ -2,20 +2,20 @@
 // and dark: its name and 简介 are changed there and saved in moga.json (project_settings).
 // Against `moga serve --project <a copy of examples/tobs>`:
 // nsh test --target web test/project-settings-shots.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`project settings ${colorScheme}`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'grid' },
+      storage: { 'moga.settings': ZH, 'moga.library-view': 'grid' },
     });
     await app.waitFor('id:stage-frame', { timeout: 20000 });
     if (!app.shows('id:project-menu')) await app.press('id:rail-library');

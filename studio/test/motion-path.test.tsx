@@ -3,27 +3,27 @@
 // square dragged on the frame moves that keyframe (transform_elements at its time, one write) and one undo puts it back.
 // Pictures land in out/studio-nsh/motion-path-*.png. Against a running `moga serve` with the demo seeded (node
 // scripts/studio-seed.ts): nsh test --target web test/motion-path.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a keyframe moved on the motion path (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.staged({ timeout: 30000 });
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', 'intro');
     await app.waitFor('id:palette-row-composition:intro', { timeout: 5000 });
     await app.press('id:palette-row-composition:intro');
-    await app.waitFor('id:tab-composition-intro', { timeout: 5000 });
+    await app.waitFor('id:tab-tsx-compositions/intro.tsx', { timeout: 5000 });
     await app.press('id:element-row-intro-glow');
     await app.waitFor('id:motion-key-1', { timeout: 10000 });
     await app.wait(800);

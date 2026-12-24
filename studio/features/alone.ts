@@ -3,6 +3,7 @@
 // the composition's, and so are its clock and its comments. What differs is what the preview shows and plays: the
 // element, over its own stretch, heard alone; and the tab column lists that element and what it holds.
 import { untracked } from 'nsh';
+import { isEffect } from '../../core/node-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
@@ -61,12 +62,20 @@ export const aloneSpan = scopedComputed(
 /** What only means something with the picture it acts on: a grade, a camera, the control others follow. Its tab keeps the
  * whole picture. */
 const ACTS = new Set(['Grade', 'Adjustment', 'Camera', 'Null']);
+const acts = (el: TsxEl) => ACTS.has(el.tag) || isEffect(el);
+/** Whether the tab in front, an element's own, shows the whole picture its element acts on. */
+export const aloneWhole = scopedComputed(() => {
+  const el = aloneElement();
+  return !!el && acts(el);
+});
+/** The sound the tab in front shows alone: it has no picture, so its waveform is drawn (alone-sound.tsx). */
+export const aloneSound = scopedComputed(() => (aloneElement()?.tag === 'Audio' ? aloneId() : ''));
 
 /** What the stage draws and plays in this tab; null in a tab that shows no element alone. */
 export const aloneLook = scopedComputed(() => {
   if (!aloneId()) return null;
   const el = aloneElement();
-  return !el || ACTS.has(el.tag) ? { layers: [], hidden: [], heard: [] } : { layers: [el.id], hidden: [], heard: [el.id] };
+  return !el || acts(el) ? { layers: [], hidden: [], heard: [] } : { layers: [el.id], hidden: [], heard: [el.id] };
 });
 
 /** Opens an element of the composition in front in a tab of its own, or goes to its tab. */

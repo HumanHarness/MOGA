@@ -39,6 +39,18 @@ const ok = (r: ReturnType<typeof editTree>): TsxTree => {
   return r.tree;
 };
 
+test('the root takes elements by its id, though an element in it has the same one', () => {
+  const same = parseTsx(SOURCE.replace('id="side"', 'id="film"'));
+  const added = ok(editTree(same, { edit: 'add', parent: 'film', element: { tag: 'Rect', id: 'new' } }));
+  assert.deepEqual(kids(added, 'film'), ['card', 'film', 'badge', 'new']);
+  assert.deepEqual(kids(added, 'film', 'film'), ['title']);
+  const moved = ok(editTree(same, { edit: 'move', element: 'film/card/plate', to: 'film' }));
+  assert.deepEqual(kids(moved, 'film'), ['card', 'film', 'badge', 'plate']);
+  // the element of that id by its path; bare, an edit of an element still asks which one
+  assert.deepEqual(kids(ok(editTree(same, { edit: 'add', parent: 'film/film', element: { tag: 'Rect', id: 'new' } })), 'film', 'film'), ['title', 'new']);
+  assert.ok(!editTree(same, { edit: 'delete', elements: ['film'] }).ok);
+});
+
 test('an element is added under its parent at its place, with a free id from its tag when given none', () => {
   let t = ok(editTree(tree(), { edit: 'add', parent: 'card', element: { tag: 'Rect', attrs: { w: '{ 10 }', fill: '"#fff"' } }, at: 1 }));
   assert.deepEqual(kids(t, 'film', 'card'), ['plate', 'rect', 'title']);

@@ -60,6 +60,15 @@ WEAK_SCALE=20,50 node --import ./test/home.ts --test test/live-sync-weak-scale.t
 | `RejoinForget.cfg` | the refusal forgot the change on its way and marked its files changed here | `NoReplay` broken: sent again over the other member's later edit |
 | `RejoinWitness.cfg` | the code | `NoUnsureRefused` broken: B is turned away holding a change the room had applied |
 
+**Copies in two formats** (`formal/sync/Formats.tla`, alone with `node formal/sync/check.mjs Formats`; `test/sync-formats.test.ts`, more with `SCHEDULE_SEEDS`, `SCHEDULE_STEPS`): one copy converts the project to today's format while others edit the old files. **`Lands`**: once quiet, every edit is in the project; **`Up`**: its format never goes back; **`Settles`** (liveness): a refused change is taken in the end.
+
+| Config | Models | Expected |
+| --- | --- | --- |
+| `Formats.cfg` | the code: the room takes a change only in its format and a conversion only of its newest revision (`core/format-version.ts` `inDate`); a copy merges with every side in one format (`ops/live-format.ts`) | every rule holds |
+| `FormatsTake.cfg` | the room before: any change taken | `Lands` broken |
+| `FormatsRev.cfg` | a conversion of an older revision taken | `Lands` broken: it goes over an edit made meanwhile |
+| `FormatsLevel.cfg` | the copy before: files compared as they are | `Lands` broken |
+
 `Room.cfg` also checks **`Noticed`**: with every write heard, a copy with nothing on its way knows of every file that differs from what the room last agreed. It found two bugs the model could not see while a copy sent whatever differed (below, 5 and 6).
 
 The properties besides `Agree` are checked against an all-knowing copy (ghost variables `took`, `gwait`: which of a copy's changes the room really applied). **`Kept`**: what the room sends never overwrites a change made here that the room does not have, and never leaves as "changed here" a change the room already applied. **`Once`**: the room applies a copy's change only while the copy still stands by it, so never twice. **`Knows`**: the copy's link knows which change it has on its way exactly as the room does. Each part of the fix is needed: without the fence or the dedupe, `Once` breaks; if `state` or `catchup` ignores `last`, `Kept` breaks.

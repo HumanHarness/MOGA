@@ -232,7 +232,7 @@ export async function largeProject(o: { seed?: number; scale?: ScaleName | Scale
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), text);
   };
-  put('moga.json', JSON.stringify({ name: `Large ${seed}`, format: '2.0', lang: 'zh' }, null, 2) + '\n');
+  put('moga.json', JSON.stringify({ name: `Large ${seed}`, format: '3.0', lang: 'zh' }, null, 2) + '\n');
 
   // media
   const pictures: string[] = [];

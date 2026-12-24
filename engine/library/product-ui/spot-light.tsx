@@ -9,6 +9,7 @@
 // under it by 1 − dim, which in linear light is an opacity of 1 − (1 − dim)^2.2.
 // prettier-ignore
 export const meta = {"preview":{"duration":2.8}};
+
 export const params = {
   spotX: { type: 'number', default: 960, group: 'Target' },
   spotY: { type: 'number', default: 540, group: 'Target' },
@@ -24,7 +25,7 @@ export const params = {
 };
 
 export default () => (
-  <Group id="spot" x={-width / 2} y={-height / 2} w={width} h={height} clip>
+  <Layer id="spot" clip={true} h={height} w={width} x={-width / 2} y={-height / 2}>
     <Subtract
       id="scrim"
       fill="{md.sys.color.scrim}"
@@ -33,22 +34,9 @@ export default () => (
         return 1 - pow(1 - clamp(dim, 0, 1) * min(clamp(t / 0.3, 0, 1), 1 - out), 2.2);
       }}
     >
-      <Rect id="frame" x={width / 2} y={height / 2} w={width} h={height} />
+      <Rect id="frame" h={height} w={width} x={width / 2} y={height / 2} />
       <Rect
         id="hole"
-        x={(t) => spotX}
-        y={(t) => spotY}
-        w={(t) => {
-          const circle = shape === 'circle';
-          const w0 = circle ? max(max(1, spotW), max(1, spotH)) : max(1, spotW);
-          const h0 = circle ? w0 : max(1, spotH);
-          const k = iris > 0 ? clamp(ease('inOutCubic', t / clamp(iris, 0, 3), 1), 0, 1) : 1;
-          const big = 2.2 * sqrt(width * width + height * height);
-          const ww = big + (w0 - big) * k;
-          const hh = big * (circle ? 1 : height / width) + (h0 - big * (circle ? 1 : height / width)) * k;
-          const sw = max(1.5, height / 540);
-          return ww;
-        }}
         h={(t) => {
           const circle = shape === 'circle';
           const w0 = circle ? max(max(1, spotW), max(1, spotH)) : max(1, spotW);
@@ -71,25 +59,24 @@ export default () => (
           const sw = max(1.5, height / 540);
           return circle ? ww / 2 : max(0, radius);
         }}
+        w={(t) => {
+          const circle = shape === 'circle';
+          const w0 = circle ? max(max(1, spotW), max(1, spotH)) : max(1, spotW);
+          const h0 = circle ? w0 : max(1, spotH);
+          const k = iris > 0 ? clamp(ease('inOutCubic', t / clamp(iris, 0, 3), 1), 0, 1) : 1;
+          const big = 2.2 * sqrt(width * width + height * height);
+          const ww = big + (w0 - big) * k;
+          const hh = big * (circle ? 1 : height / width) + (h0 - big * (circle ? 1 : height / width)) * k;
+          const sw = max(1.5, height / 540);
+          return ww;
+        }}
+        x={(t) => spotX}
+        y={(t) => spotY}
       />
     </Subtract>
     {/* the ring, inside the hole's edge */}
     <Rect
       id="ring"
-      when={ring > 0}
-      x={(t) => spotX}
-      y={(t) => spotY}
-      w={(t) => {
-        const circle = shape === 'circle';
-        const w0 = circle ? max(max(1, spotW), max(1, spotH)) : max(1, spotW);
-        const h0 = circle ? w0 : max(1, spotH);
-        const k = iris > 0 ? clamp(ease('inOutCubic', t / clamp(iris, 0, 3), 1), 0, 1) : 1;
-        const big = 2.2 * sqrt(width * width + height * height);
-        const ww = big + (w0 - big) * k;
-        const hh = big * (circle ? 1 : height / width) + (h0 - big * (circle ? 1 : height / width)) * k;
-        const sw = max(1.5, height / 540);
-        return max(0, ww - sw);
-      }}
       h={(t) => {
         const circle = shape === 'circle';
         const w0 = circle ? max(max(1, spotW), max(1, spotH)) : max(1, spotW);
@@ -100,6 +87,18 @@ export default () => (
         const hh = big * (circle ? 1 : height / width) + (h0 - big * (circle ? 1 : height / width)) * k;
         const sw = max(1.5, height / 540);
         return max(0, hh - sw);
+      }}
+      opacity={(t) => {
+        const circle = shape === 'circle';
+        const w0 = circle ? max(max(1, spotW), max(1, spotH)) : max(1, spotW);
+        const h0 = circle ? w0 : max(1, spotH);
+        const k = iris > 0 ? clamp(ease('inOutCubic', t / clamp(iris, 0, 3), 1), 0, 1) : 1;
+        const big = 2.2 * sqrt(width * width + height * height);
+        const ww = big + (w0 - big) * k;
+        const hh = big * (circle ? 1 : height / width) + (h0 - big * (circle ? 1 : height / width)) * k;
+        const sw = max(1.5, height / 540);
+        const out = duration > 0 ? clamp(ease('inOutCubic', t - (duration - 0.4), 0.4), 0, 1) : 0;
+        return k * (1 - out);
       }}
       radius={(t) => {
         const circle = shape === 'circle';
@@ -114,7 +113,7 @@ export default () => (
       }}
       stroke="{md.sys.color.primary}"
       strokeWidth={max(1.5, height / 540)}
-      opacity={(t) => {
+      w={(t) => {
         const circle = shape === 'circle';
         const w0 = circle ? max(max(1, spotW), max(1, spotH)) : max(1, spotW);
         const h0 = circle ? w0 : max(1, spotH);
@@ -123,9 +122,13 @@ export default () => (
         const ww = big + (w0 - big) * k;
         const hh = big * (circle ? 1 : height / width) + (h0 - big * (circle ? 1 : height / width)) * k;
         const sw = max(1.5, height / 540);
-        const out = duration > 0 ? clamp(ease('inOutCubic', t - (duration - 0.4), 0.4), 0, 1) : 0;
-        return k * (1 - out);
+        return max(0, ww - sw);
       }}
+      when={ring > 0}
+      x={(t) => spotX}
+      y={(t) => spotY}
     />
-  </Group>
+    <Draw id="draw" in={[ref('scrim'), ref('ring')]} />
+    <Output id="out" in={ref('draw')} />
+  </Layer>
 );
