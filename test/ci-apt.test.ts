@@ -11,9 +11,7 @@ import { parse } from 'yaml';
 
 const root = path.resolve(import.meta.dirname, '..');
 type Step = { run?: string; uses?: string; if?: string; with?: Record<string, string>; env?: Record<string, string> };
-const workflow: { 'cache-mode': string; jobs: Record<string, { 'cache-mode'?: string; steps: Step[] }> } = parse(
-  fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8'),
-);
+const workflow: { jobs: Record<string, { steps: Step[] }> } = parse(fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8'));
 const action: { runs: { steps: Step[] } } = parse(fs.readFileSync(path.join(root, '.github/actions/apt/action.yml'), 'utf8'));
 const APT = './.github/actions/apt';
 const drawing = 'mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config';
@@ -48,13 +46,16 @@ test('CI checks out the cached installer before using it, preserving native and 
   }
 });
 
-test('a pull request saves no cache but the format Wasm that the rest of its run restores', () => {
-  assert.equal(workflow['cache-mode'], "${{ github.event_name == 'pull_request' && 'read' || 'write' }}");
-  const own = Object.entries(workflow.jobs).filter(([, job]) => job['cache-mode']);
-  assert.deepEqual(
-    own.map(([name, job]) => [name, job['cache-mode']]),
-    [['format-wasm', 'write']],
-  );
+test('only a push saves the big caches: a pull request would push out those the UAT deploy restores', () => {
+  const install: typeof action = parse(fs.readFileSync(path.join(root, '.github/actions/pnpm/action.yml'), 'utf8'));
+  const steps = [...Object.values(workflow.jobs), install.runs].flatMap((s) => s.steps);
+  const saves = steps.filter((s) => s.uses?.startsWith('actions/cache/save@'));
+  assert.ok(saves.length > 0);
+  for (const s of saves) assert.match(s.if ?? '', /github\.event_name == 'push' &&/);
+  for (const s of steps.filter((s) => s.uses?.startsWith('Swatinem/rust-cache@'))) assert.equal(s.with?.['save-if'], "${{ github.event_name == 'push' }}");
+  // the ones that save by themselves are small, and change with a version pin
+  for (const s of steps.filter((s) => s.uses?.startsWith('actions/cache@'))) assert.match(s.with?.key ?? '', /^(playwright|tla)-/);
+  for (const s of steps.filter((s) => s.uses?.startsWith('actions/setup-node@'))) assert.equal(s.with?.['package-manager-cache'], false);
 });
 
 test('a job that sets up NSH has its tools from the cache, so setup-nsh.ts asks no archive', () => {
