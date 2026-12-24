@@ -134,7 +134,7 @@ uses its caller's permit. A forced first page reports its cost and cannot launch
 The first page, a required frame, and emergency work can still exceed admission. This is a bound
 on cooperating grants at one fixed cap and one local home, not a bound on RSS.
 
-A dead process's markers are reclaimed on the next scan. A stale timestamp alone never frees a
+A dead process's markers and its report are removed on the next scan, by Node and the engine alike. A stale timestamp alone never frees a
 live owner's grant. An inaccessible PID or a reused PID can conservatively keep room unavailable.
 A native worker that cannot read the directory itself (an I/O error, not a changing one) can retain at most 64 MiB of
 its existing allowance and cannot grow. A Node process that cannot write the MOGA home (a read-only or full disk)
@@ -218,9 +218,10 @@ When the pool has no room, the device has one place for an FFmpeg and one for an
 claims whose nonce starts with `d-` and `c-`), as it has one emergency page. A 4 GB machine's pool is smaller than one
 FFmpeg, and a device short of free memory grants nothing, yet both encoded before. The ffprobe has its own, so facts
 are still read beside a long encode. Background runs share one more place (`b-`), whichever of the two they are: the
-system may leave them without a core for minutes, and what a person asked for never waits on them. The most this takes
-past the budget is 614 MiB, and 512 more while a background run has its place; with the emergency page (973 MiB) the
-worst is about 2.05 GiB. An asynchronous FFmpeg waits for room or a place up to its stall limit, 60 seconds by
+system may leave them without a core for minutes, and what a person asked for never waits on them. An export that keeps
+its FFmpeg from start to end (`holdFfmpeg`) has one too (`1-`), so a still or a contact sheet asked for meanwhile does not
+wait for the film. The most this takes past the budget is 614 MiB, 512 more while such an export runs and 512 more while a
+background run has its place; with the emergency page (973 MiB) the worst is about 2.55 GiB. An asynchronous FFmpeg waits for room or a place up to its stall limit, 60 seconds by
 default, and can be stopped meanwhile. Pages and a Chromium export wait about five seconds. A synchronous call holds up its thread, so it waits at
 most two seconds and not at all for a place its own process holds. After that it is refused before spawn with a
 retryable `media/memory`, which is never kept as a fact about the file. An export keeps its encoder's reservation until
@@ -230,7 +231,10 @@ returns the claim. An error event alone can mean a failed kill, so it does not r
 already include their decoders in the job reservation. The speech process and each extra reader use
 their existing places, including the parent’s reservation for the idle process between files.
 One prepaid decoder can run at a time per job scope. Nested calls share that place and overlapping
-decoders need separate claims. After the queue's other checks, an asked holdPlace request can proceed
+decoders need separate claims. A proxy waits for the pool like any job, but not for
+memory other programs hold: with the device short of free memory (`deviceShort`) and nothing else running, one goes on in the background place.
+Reading what many files hold ends at the first file there is no memory for, and those left have no length until they are asked for again
+(`readAhead`, `knownMedia`). After the queue's other checks, an asked holdPlace request can proceed
 on refusal only when it is neither a proxy nor an extra reader and no non-later job is running locally.
 Later requests have their own admission path. This fallback reports its estimate through reserveChild,
 reducing local and peer room once without claiming a permit. It can exceed the device budget.
@@ -239,7 +243,11 @@ TSX draws and kept sessions run
 `moga-gpu --memory-budget <pool bytes> <window bytes>`. The parent leaves the window share out of the pool
 and books no memory for these draws. When the pool changes, the next request replaces an idle engine.
 The engine reports its own charges as `engine` and deducts the other
-processes’ firm holdings as Node does, keeping its existing read-ahead ceiling. The native ledgers
+processes’ firm holdings as Node does, keeping its existing read-ahead ceiling. `moga-play`, the playback bench a
+person starts by hand, has no parent to give it a share: it takes that ceiling (1 GiB) whatever the others hold, so its
+figures do not move with what else runs, and says so, so the others size themselves to what is left. The page server
+(`moga-gpu --pages`) takes the same `--memory-budget` and counts the pictures it holds for the preview as shown, and the
+copies waiting to be written to disk as kept for later; what Chromium's own processes take is not counted. The native ledgers
 are never asked to give back directly: each sees the budget it has left shrink, and its lower classes shed (§5, `later`).
 
 ### Cores by share
@@ -267,7 +275,8 @@ _Planned; each is a sub-issue of #2100._
 - **Cores by priority** (#2103). The engine's `Turns` becomes the turns every worker kind takes (decoding, particles
   #2085, encoding, CPU colour conversion), and `ops/proxy-jobs.ts` the queue every heavy Node job joins (audio
   effects, long-audio extraction #2083, renders). One helper lowers a process or thread on both sides.
-- **Video memory** (#2104): textures kept past a frame, CEF's shared textures, OCIO's LUTs and the engine processes'
-  own devices in one ledger, as hardware decoding already checks.
+- **Video memory** (#2104): textures kept for later are bounded by the figure the system gives the process
+  (`engine/src/memory/video.rs`, [frame-supply.md §2.6](./frame-supply.md#video-memory)). Still to come: leaving them
+  out of the memory account where the GPU has its own memory, and places on macOS.
 - **One folder for every project's caches** ([design](frame-supply.md#disk-total), D5a), with its size shown and a way to
   empty it.

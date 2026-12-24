@@ -46,7 +46,7 @@ export async function soundSamples(dir: string, file: string, effects?: readonly
 /** The conformed sound `file` with `d`'s noise taken out (none: as conformed), worked out the first time. One run a
  * file: a second asking waits on the first, and one asked for while a preview's runs is not started again. */
 export async function denoised(dir: string, file: string, d: Denoise | null, o: { class: DenoiseClass; signal?: AbortSignal }): Promise<Conformed> {
-  const c = await conformSound(dir, file);
+  const c = await conformSound(dir, file, o.signal);
   if (!d || c.frames === 0) return c;
   const out = denoisedPath(c, d);
   if (fs.existsSync(out)) return { ...c, file: out };

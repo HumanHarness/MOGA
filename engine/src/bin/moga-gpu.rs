@@ -3,11 +3,15 @@
 //!
 //!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts]
 //!   moga-gpu --source film.tsx [--from 0 --to 119] [--step 2] [--check] …
+//!   moga-gpu --source film.tsx --at 0,12,47 …
 //!
 //! `--source` compiles MOGA's source format (engine/format/src/format.rs) and samples its frames in process, with no display
 //! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors; `--summary` prints
 //! the composition's elements (kind, start, length) with the diagnostics, as JSON, and draws nothing; `--items` prints
 //! each frame's display list, one line a frame, and draws nothing (to compare two sources that should draw the same).
+//!
+//! `--at` names the frames one by one: pictures from anywhere in a film come from one run, which starts the GPU and the
+//! pages' browser once.
 //!
 //! `--lang <language>` draws a source's words as its project's `locales/<language>.json` translates them, and those it
 //! has no translation of as written.
@@ -288,7 +292,11 @@ fn run() -> Result<(), String> {
             Some(v) => v.parse().map_err(|_| "--page-cache-budget <bytes>")?,
             None => PAGE_BUDGET,
         };
-        return pages(&project, cache.as_deref(), budget);
+        let memory = match rest.iter().position(|a| a == "--memory-budget") {
+            Some(i) => memory_budget(&mut rest[i + 1..].iter().cloned())?,
+            None => None,
+        };
+        return pages(&project, cache.as_deref(), budget, memory);
     }
     if mode.as_deref() == Some("--mix") {
         let (spec, out) = (std::env::args().nth(2), std::env::args().nth(3));
@@ -306,6 +314,8 @@ fn run() -> Result<(), String> {
     let (mut source, mut from, mut to, mut check) = (None::<String>, 0u64, None::<u64>, false);
     // every step-th frame only (a quicker look at a long film)
     let mut step = 1usize;
+    // these frames only, in order, instead of a range
+    let mut at = None::<Vec<u64>>;
     // print each frame's display list (its items, as Debug) instead of drawing it
     let mut items = false;
     // the composition's background left out, so --out writes transparent PNGs there (an exported picture)
@@ -335,6 +345,18 @@ fn run() -> Result<(), String> {
             "--from" => from = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--to" => to = args.next().and_then(|v| v.parse().ok()),
             "--step" => step = args.next().and_then(|v| v.parse().ok()).unwrap_or(1).max(1),
+            "--at" => {
+                const USE: &str = "--at <frame>[,<frame>…]";
+                let named = args.next().ok_or(USE)?;
+                let mut named = named
+                    .split(',')
+                    .map(|n| n.parse::<u64>())
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| USE)?;
+                named.sort_unstable();
+                named.dedup();
+                at = Some(named);
+            }
             "--check" => check = true,
             "--summary" => summary = true,
             "--items" => items = true,
@@ -500,12 +522,15 @@ fn run() -> Result<(), String> {
             }
         }
         let comp = compiled.comp.ok_or("nothing compiled")?;
-        let last = to.unwrap_or((comp.frames().max(1) - 1) as u64);
-        for (_, message) in comp.particle_limits((from..=last).step_by(step).map(|n| n as i64)) {
+        let wanted = at.unwrap_or_else(|| {
+            let last = to.unwrap_or((comp.frames().max(1) - 1) as u64);
+            (from..=last).step_by(step).collect()
+        });
+        for (_, message) in comp.particle_limits(wanted.iter().map(|&n| n as i64)) {
             eprintln!("warning [particle-limit] {message}");
         }
         if items {
-            for n in (from..=last).step_by(step) {
+            for n in wanted {
                 println!("{n} {:?}", comp.frame(comp.time_of(n as i64)).items);
             }
             return Ok(());
@@ -513,7 +538,7 @@ fn run() -> Result<(), String> {
         export.fps.get_or_insert(comp.fps);
         chars = Some(comp.chars());
         // sampled once the painter has its faces, which measure the texts a row lays out
-        pending = Some((comp, last));
+        pending = Some((comp, wanted));
         vec![]
     } else {
         let frames = frames.ok_or("--frames <file> or --source <file.tsx> is required")?;
@@ -526,6 +551,7 @@ fn run() -> Result<(), String> {
     };
     let mut painter = Painter::new(device_fonts && !no_device_fonts);
     painter.working = working;
+    painter.view = view.map(std::sync::Arc::new);
     let backend = match &media_backend {
         Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
         None => moga_gpu::media::native(),
@@ -568,10 +594,10 @@ fn run() -> Result<(), String> {
     }
     loaded?;
 
-    if let Some((comp, last)) = pending {
+    if let Some((comp, wanted)) = pending {
         let t = Instant::now();
-        list = (from..=last)
-            .step_by(step)
+        list = wanted
+            .into_iter()
             .map(|n| Line {
                 n,
                 frame: comp.frame_lay(comp.time_of(n as i64), &mut painter),
@@ -614,7 +640,6 @@ fn run() -> Result<(), String> {
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
     gpu.output = colour;
-    gpu.set_view(view.as_ref());
     painter.draws_with(&gpu);
     // how many <Html> frames were read from disk, drawn, kept and not kept, said when the run ends
     let page_counts: Option<std::rc::Rc<std::cell::Cell<moga_gpu::outside::cache::Counts>>> =
@@ -656,8 +681,8 @@ fn run() -> Result<(), String> {
         if let Some(c) = &page_counts {
             let c = c.get();
             eprintln!(
-                "moga-gpu: html frames: {} read from disk, {} drawn, {} kept, {} skipped",
-                c.kept, c.drawn, c.written, c.skipped
+                "moga-gpu: html frames: {} read from disk, {} drawn, {} kept, {} skipped, {} of a page not kept",
+                c.kept, c.drawn, c.written, c.skipped, c.live
             );
         }
     };
@@ -1015,7 +1040,7 @@ impl Export {
             s.keyframe = k;
         }
         s.colour = gpu.output;
-        s.encoded = gpu.delivers_codes();
+        s.encoded = painter.view.is_some();
         s.working = painter.working;
         s.ten_bit = self.ten_bit;
         s.prioritize_speed = self.prioritize_speed;
@@ -1145,6 +1170,7 @@ fn unexact_check(
             "moga-gpu: html: pages loaded again to go back in time: {}",
             o.reloads()
         );
+        eprintln!("moga-gpu: html: browsers opened: {}", o.opened());
     }
     if differ.is_empty() {
         eprintln!(
@@ -1485,7 +1511,12 @@ fn stage_runtime(start: Option<&std::path::Path>) -> Option<std::path::PathBuf> 
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
 ))]
-fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> {
+fn pages(
+    project: &str,
+    cache: Option<&str>,
+    budget: u64,
+    memory: Option<moga_gpu::memory::device::Device>,
+) -> Result<(), String> {
     use moga_gpu::outside::handed::Wanted;
     use moga_gpu::outside::{Got, OutsideRenderer, Pixels, Target};
     #[derive(serde::Deserialize)]
@@ -1497,10 +1528,16 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         /// it, and kept by `--page-cache`; nothing is sent back, and the preview's own pages are left as they are
         #[serde(default)]
         bake: bool,
+        #[serde(default)]
+        sequence: Option<bool>,
+        /// each page is asked for a frame of its own, and whether it is due now ([`OutsideRenderer::pump`] `due`)
+        due: Option<Vec<bool>>,
+        decimals: Option<Vec<Vec<String>>>,
     }
     struct Page {
         pixels: Pixels,
-        sent: bool,
+        /// a picture came into `pixels` in this ask
+        moved: bool,
     }
     use moga_gpu::outside::cef::Cef;
     let base = project.to_owned();
@@ -1521,7 +1558,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     let mut held: std::collections::HashMap<String, Page> = Default::default();
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
     while let Some((json, _)) = take(&mut input)? {
-        let ask: Ask = serde_json::from_slice(&json).map_err(|e| format!("pages: {e}"))?;
+        let mut ask: Ask = serde_json::from_slice(&json).map_err(|e| format!("pages: {e}"))?;
         if ask.bake {
             let (mut baked, mut errors) = (vec![], vec![]);
             let skipped = || counts.as_ref().map_or(0, |c| c.get().skipped);
@@ -1533,7 +1570,14 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                     ..page_request(w)
                 };
                 match cef.frame(&request, &target) {
-                    Ok(Got::Fresh) => baked.push(w.key.clone()),
+                    Ok(Got::Fresh) => match cef.live(&w.src) {
+                        None => baked.push(w.key.clone()),
+                        Some(what) => errors.push(serde_json::json!({
+                            "key": w.key,
+                            "error": format!("its frames are not kept: it {what}"),
+                            "live": what,
+                        })),
+                    },
                     Ok(_) => errors.push(
                         serde_json::json!({ "key": w.key, "error": "not drawn at its frame" }),
                     ),
@@ -1556,6 +1600,25 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             )?;
             continue;
         }
+        if let Some(persistent) = ask.sequence {
+            if let Some(numbers) = ask.decimals {
+                if numbers.len() != ask.pages.len()
+                    || ask
+                        .pages
+                        .iter_mut()
+                        .zip(numbers)
+                        .any(|(p, n)| p.restore_decimals(&n).is_err())
+                {
+                    put(
+                        &mut out,
+                        &serde_json::json!({"error":"invalid page clock"}),
+                        &[],
+                    )?;
+                    continue;
+                }
+            }
+            cef.preview_cache(persistent);
+        }
         held.retain(|k, _| ask.pages.iter().any(|w| &w.key == k));
         for w in &ask.pages {
             let size = (w.width.max(1), w.height.max(1));
@@ -1564,36 +1627,41 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                     w.key.clone(),
                     Page {
                         pixels: Pixels::new(size.0, size.1),
-                        sent: false,
+                        moved: false,
                     },
                 );
             }
         }
 
         for w in &ask.pages {
-            let target = Target::Pixels(held[&w.key].pixels.clone());
-            let _ = cef.frame(&page_request(w), &target);
+            let page = held.get_mut(&w.key).unwrap();
+            let target = Target::Pixels(page.pixels.clone());
+            // a picture that landed since the last ask is told of here, once: it is sent back below with those of the pump
+            page.moved = matches!(cef.frame(&page_request(w), &target), Ok(Got::Behind));
         }
-        cef.pump(std::time::Duration::from_secs_f64(
-            ask.budget.max(0.0) / 1000.0,
-        ));
+        let budget = std::time::Duration::from_secs_f64(ask.budget.max(0.0) / 1000.0);
+        let due = ask.due.map(|due| {
+            (ask.pages.iter().zip(due))
+                .filter_map(|(w, due)| due.then(|| page_request(w)))
+                .collect::<Vec<_>>()
+        });
+        cef.pump(budget, due.as_deref());
         let (mut metas, mut errors, mut bytes) = (vec![], vec![], vec![]);
         let mut copy = std::time::Duration::ZERO;
         for w in &ask.pages {
             let page = held.get_mut(&w.key).unwrap();
-            let got = cef.frame(&page_request(w), &Target::Pixels(page.pixels.clone()));
+            let target = Target::Pixels(page.pixels.clone());
+            let got = cef.frame(&page_request(w), &target);
             let changed = match &got {
                 Ok(Got::Fresh | Got::Behind) => true,
-                Ok(Got::Stale) => false,
+                Ok(Got::Stale) => page.moved,
                 Err(e) => {
                     errors.push(serde_json::json!({ "key": w.key, "error": e }));
                     false
                 }
             };
-            if !changed && page.sent {
-                continue;
-            }
-            if !changed && got.is_err() {
+            // nothing new, or nothing at all yet: a picture never drawn is empty, and would show over the page's last one
+            if !changed {
                 continue;
             }
             let began = std::time::Instant::now();
@@ -1603,38 +1671,50 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             metas.push(serde_json::json!({
                 "key": w.key,
                 "frame": if got == Ok(Got::Fresh) { w.frame } else { -1 },
+                "version": cef.page_name(&target).filter(|_| got == Ok(Got::Fresh)),
                 "width": page.pixels.size().0,
                 "height": page.pixels.size().1,
                 "offset": offset,
                 "len": bytes.len() - offset,
+                "live": cef.live(&w.src),
             }));
-            page.sent = true;
         }
         cef.end_frame();
         put(
             &mut out,
-            &serde_json::json!({ "pages": metas, "errors": errors, "copy_ms": copy.as_secs_f64() * 1000.0 }),
+            &serde_json::json!({ "pages": metas, "errors": errors, "counts": counts.as_ref().map(|c|c.get()), "browsers": cef.opened(), "copy_ms": copy.as_secs_f64() * 1000.0 }),
             &bytes,
         )?;
     }
     // stdin closed: the Studio's server stops this page server (server/pages.ts). On Windows CEF's processes are
     // ended first, so they do not wait on this process's own end, which took seconds there (#1550); then it leaves
-    // without shutting CEF down, whose processes are gone. This skips Drop, so join the cache writer explicitly.
+    // without shutting CEF down, whose processes are gone. This skips Drop, so the cache writer is
+    // joined and the memory given back here.
     #[cfg(windows)]
     {
         moga_gpu::outside::cef::end_children();
         cef.finish_writes();
+        drop(memory);
         std::process::exit(0)
     }
     #[cfg(not(windows))]
-    Ok(())
+    {
+        drop((held, cef));
+        drop(memory);
+        Ok(())
+    }
 }
 
 #[cfg(not(all(
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
 )))]
-fn pages(_project: &str, _cache: Option<&str>, _budget: u64) -> Result<(), String> {
+fn pages(
+    _project: &str,
+    _cache: Option<&str>,
+    _budget: u64,
+    _memory: Option<moga_gpu::memory::device::Device>,
+) -> Result<(), String> {
     Err("--pages needs a moga-gpu built with --features cef (macOS, Linux or Windows)".into())
 }
 
@@ -1644,16 +1724,5 @@ fn pages(_project: &str, _cache: Option<&str>, _budget: u64) -> Result<(), Strin
     any(target_os = "macos", target_os = "linux", windows)
 ))]
 fn page_request(w: &moga_gpu::outside::handed::Wanted) -> moga_gpu::outside::Request<'_> {
-    moga_gpu::outside::Request {
-        src: &w.src,
-        t: w.t,
-        fps: w.fps,
-        css: w.css,
-        scale: w.scale,
-        params: &w.params,
-        duration: w.duration,
-        mode: moga_gpu::outside::Mode::Preview {
-            budget: std::time::Duration::ZERO,
-        },
-    }
+    w.preview_request()
 }

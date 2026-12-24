@@ -2,7 +2,7 @@
 EXTENDS Naturals, FiniteSets
 CONSTANT SharedSlot
 \* Ordinary room is spent. Two videos and a still need the emergency page, and
-\* each video the one ffmpeg place too. The encoder is reserved before
+\* each video the one place for an export's ffmpeg too. The encoder is reserved before
 \* publishing. No child starts until validation. Withdrawal returns both.
 \* A drawn video keeps its encoder's reservation until its sound is written.
 P == {1,2,3}

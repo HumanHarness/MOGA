@@ -90,14 +90,16 @@ export const landWithRows = (land: () => void, w = here(), values = true) => rea
 /** This window moves the clips `ids`: until what this answers is called (the move landed, or was refused), rows that have
  * one elsewhere have it moved, not trimmed (carried). `values`: the move changes other clips too, moving, trimming or
  * cutting them, which their rows do not tell apart, so rows wait for the values meanwhile. `shown`: the rows shown have
- * it, before its write may be answered. */
+ * it, before its write may be answered; once they had it, later rows have it too. */
 export function movesClips(ids: readonly string[], values: boolean, w = here(), shown = () => false): () => void {
   const { moved } = reads(w);
   let end = () => {};
   let seen = () => {};
   const over = new Promise<void>((done) => (end = done));
   const ready = new Promise<void>((done) => (seen = done));
-  const move: Moving = { ids, values, over, shown, ready, seen };
+  // once rows had it, it stays shown: rows read later that put the clip back have it too, with an edit after it
+  let had = false;
+  const move: Moving = { ids, values, over, shown: () => had || (had = shown()), ready, seen };
   moved.add(move);
   return () => {
     moved.delete(move);
@@ -150,7 +152,8 @@ export function inTurn<V, T>(key: string, wait: () => V | Promise<V>, send: (v: 
  * element may have the same name. */
 export async function valuesNow(composition: string, element: string, w = here()): Promise<ElementParams | undefined> {
   const inProject = stillInProject(w);
-  await Promise.all(unshown(w).map((m) => m.ready));
+  // a move let go meanwhile may change it again: waited for too
+  for (let on = unshown(w); on.length; on = unshown(w)) await Promise.all(on.map((m) => m.ready));
   if (!inProject()) return undefined;
   const p = w.run(() => untracked(keyParams))[element] ?? ((await rpc('element_params', { composition, element }, w)) as ElementParams);
   return inProject() ? p : undefined;

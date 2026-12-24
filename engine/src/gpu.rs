@@ -384,11 +384,12 @@ pub struct Renderer {
     /// by blend mode: normal, multiply, screen, add
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
-    blend: wgpu::RenderPipeline,
+    /// the blend modes that read their backdrop
+    blend: pipelines::Apart,
     srgb_pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
     pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
     /// pictures read through the project's colour configuration
-    config_pictures: pipelines::Config,
+    config_pictures: pipelines::Apart,
     with_picture: wgpu::PipelineLayout,
     blur: wgpu::RenderPipeline,
     /// a wide blur's picture averaged into a small texture, and the blurred small one drawn back ([`blur_scale`])
@@ -480,12 +481,12 @@ struct Kit {
     paths: wgpu::RenderPipeline,
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
-    blend: wgpu::RenderPipeline,
+    blend: pipelines::Apart,
     blur: wgpu::RenderPipeline,
     shrink: wgpu::RenderPipeline,
     grow: wgpu::RenderPipeline,
     pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
-    config_pictures: pipelines::Config,
+    config_pictures: pipelines::Apart,
     presents: HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
     programs: programs::Programs,
 }
@@ -652,21 +653,17 @@ impl Kit {
             bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1), Some(&group1)],
             immediate_size: 0,
         });
+        // begun before the others, so a film that draws with it waits no longer than were it one of them
+        let blend = pipelines::Apart::blend(device, &shader, &with_backdrop);
+        if !blend.make() {
+            let _ = blend.get();
+        }
         // The presents without a display view: a frame that has one makes its own ([`Renderer::present_for`]). On the
         // web a pipeline takes the browser long enough to stall even a vector-only preview, so pictures' and the
         // presents are left to the first frame that draws one.
         let native = crate::parallel::threads();
         let formats: Vec<_> = [output, FORMAT].into_iter().filter(|_| native).collect();
-        let [
-            boxes,
-            paths,
-            layers,
-            masked,
-            blend,
-            picture,
-            blurs,
-            presents,
-        ] = pipelines::made(
+        let [boxes, paths, layers, masked, picture, blurs, presents] = pipelines::made(
             device,
             vec![
                 Box::new(|| vec![pipeline(&flat, "box_vs", "box_fs", WORK, over)]),
@@ -681,7 +678,6 @@ impl Kit {
                         .map(|b| pipeline(&with_mask, "layer_vs", "masked_fs", WORK, b))
                         .into()
                 }),
-                Box::new(|| vec![pipeline(&with_backdrop, "layer_vs", "blend_fs", WORK, None)]),
                 Box::new(|| {
                     let tagged = PictureShader::Tagged;
                     let make = || pipelines::picture(device, &shader, &with_picture, tagged);
@@ -704,7 +700,6 @@ impl Kit {
         .expect("a result a job");
         let [boxes] = exactly(boxes);
         let [paths] = exactly(paths);
-        let [blend] = exactly(blend);
         let [blur, shrink, grow] = exactly(blurs);
         let (layers, masked) = (exactly(layers), exactly(masked));
         let pictures = picture
@@ -712,7 +707,7 @@ impl Kit {
             .next()
             .map_or_else(Default::default, Into::into);
         let presents = formats.iter().map(|f| (*f, false)).zip(presents).collect();
-        let config_pictures = pipelines::Config::new(device, &shader, &with_picture);
+        let config_pictures = pipelines::Apart::config(device, &shader, &with_picture);
         Self {
             group0,
             group1,
@@ -796,6 +791,7 @@ impl Making {
             let _ = send.send(made.unwrap_or_else(|_| {
                 Err(Refused {
                     message: "making its shaders panicked".into(),
+                    memory: false,
                 })
             }));
             done();
@@ -838,19 +834,20 @@ impl Renderer {
     /// Has what draws pictures read through a colour configuration made by the time one comes, off this thread: for a
     /// project that has one ([`crate::media::Media::has_colour_config`]). Without this the first such picture waits.
     pub fn expect_colour_config(&self) {
-        self.config_pictures.make();
+        let _ = self.config_pictures.make();
     }
 
-    /// The display view frames leave through (docs/decisions/colour.md#views), or None for the output transform of
-    /// section 2. `program` converts the working space to the display's code values (moga-format
-    /// `Config::view_processor`); the present pass runs it once on the finished frame, straight colour, alpha kept,
-    /// and writes the codes as they are, and [`Renderer::draw_working`] hands the encoder those codes.
-    pub fn set_view(&mut self, program: Option<&crate::ocio::Program>) {
-        self.view = program.map(|p| self.colour_program(p));
+    /// The display view a frame leaves through (docs/decisions/colour.md#views; [`Prims::view`], the painter's), or
+    /// None for the output transform of section 2. Its program converts the working space to the display's code
+    /// values (moga-format `Config::view_processor`); the present pass runs it once on the finished frame, straight
+    /// colour, alpha kept, and writes the codes as they are, and [`Renderer::draw_working`] hands the encoder those
+    /// codes. A program is uploaded the first time only.
+    fn view_for(&mut self, prims: &Prims) {
+        self.view = prims.view.as_deref().map(|p| self.colour_program(p));
     }
 
-    /// True when frames leave as a display view's code values rather than through [`Renderer::output`]'s transform:
-    /// an encoder takes them as they are (`encode::Convert::new` `encoded`).
+    /// True when the last frame drawn left as a display view's code values rather than through [`Renderer::output`]'s
+    /// transform: an encoder takes them as they are (`encode::Convert::new` `encoded`).
     pub fn delivers_codes(&self) -> bool {
         self.view.is_some()
     }
@@ -1049,6 +1046,12 @@ impl Renderer {
         self.refused_frame.as_deref()
     }
 
+    /// Has the frame count as refused by the device ([`Renderer::refused_frame`]) when a texture it is drawn through
+    /// could not be made.
+    pub(crate) fn refuse_frame(&mut self, why: &str) {
+        self.refused_frame = Some(format!("{REFUSED}: {why}"));
+    }
+
     /// What is said of the last frame drawn is not of one that may not be drawn at all.
     pub(crate) fn forget_refusal(&mut self) {
         self.refused_frame = None;
@@ -1068,9 +1071,10 @@ impl Renderer {
 
     /// Submits the frame without presenting it. The handle shares the renderer's linear, premultiplied
     /// texture. Submit its conversion before drawing the next frame into the same texture.
-    /// With a display view (`set_view`), the frame is presented through it into an RGBA16F texture of its own first,
+    /// With a display view ([`Prims::view`]), the frame is presented through it into an RGBA16F texture of its own first,
     /// which is handed over instead: the view's code values, premultiplied.
     pub fn draw_working(&mut self, prims: &Prims) -> wgpu::Texture {
+        self.view_for(prims);
         if self.view.is_some() {
             let (w, h) = (prims.width, prims.height);
             let fits = self
@@ -1112,6 +1116,10 @@ impl Renderer {
                 } else {
                     LOST.into()
                 });
+                if e.memory {
+                    // before the layers go: they are part of what was too much
+                    self.layer_cache.refused();
+                }
                 self.forget();
             }
         }
@@ -1136,6 +1144,7 @@ impl Renderer {
     }
 
     fn draw_frame(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
+        self.view_for(prims);
         // A compiler builds the whole OCIO interpreter into a present that may run it, whatever the uniform says:
         // only a view asks for that one.
         let full_output = self.view.is_some();
@@ -1926,19 +1935,30 @@ impl Renderer {
             self.refused_frame = Some(why);
             return;
         }
-        let configured =
-            |(kind, _): &(Kind, _)| matches!(kind, Kind::Picture(_, _, PictureShader::Config));
-        if passes.iter().any(|p| p.draws.iter().any(configured))
-            && let Err(refused) = self.config_pictures.get()
-        {
-            // kept with the pipeline, so right only for as long as the device is: one that ran out of memory making it is
-            // lost (wgpu), and a renderer on a new device makes it again
-            self.refused_frame = Some(if alive(&self.queue) {
-                format!("the GPU could not set up the project's colour configuration: {refused}")
-            } else {
-                LOST.into()
-            });
-            return;
+        let draws = |with: fn(&Kind) -> bool| {
+            let mut kinds = passes.iter().flat_map(|p| &p.draws);
+            kinds.any(|(kind, _)| with(kind))
+        };
+        let configured = draws(|k| matches!(k, Kind::Picture(_, _, PictureShader::Config)));
+        let blended = draws(|k| matches!(k, Kind::Blend(..)));
+        for (needed, apart, what) in [
+            (
+                configured,
+                &self.config_pictures,
+                "the project's colour configuration",
+            ),
+            (blended, &self.blend, "the blend modes"),
+        ] {
+            if needed && let Err(refused) = apart.get() {
+                // kept with the pipeline, so right only for as long as the device is: one that ran out of memory making
+                // it is lost (wgpu), and a renderer on a new device makes it again
+                self.refused_frame = Some(if alive(&self.queue) {
+                    format!("the GPU could not set up {what}: {refused}")
+                } else {
+                    LOST.into()
+                });
+                return;
+            }
         }
         self.refused_frame = None;
         let mut grown = self.group.is_none();
@@ -2183,7 +2203,11 @@ impl Renderer {
                             rp.set_bind_group(2, &surface(*mask).read, &[]);
                         }
                         Kind::Blend(d, mask, backdrop) => {
-                            rp.set_pipeline(&self.blend);
+                            // refused, the frame was not begun
+                            let Ok(blend) = self.blend.get() else {
+                                continue;
+                            };
+                            rp.set_pipeline(blend);
                             rp.set_bind_group(1, &surface(*d).read, &[]);
                             rp.set_bind_group(2, &surface(mask.unwrap_or(*d)).read, &[]);
                             rp.set_bind_group(3, &surface(*backdrop).read, &[]);
@@ -2361,7 +2385,7 @@ impl Renderer {
                 };
                 self.draw_outside(prims, ask, false);
                 if let Some(o) = self.outside.as_mut() {
-                    o.pump(budget);
+                    o.pump(budget, None);
                 }
                 self.draw_outside(prims, ask, true);
             }
@@ -4104,9 +4128,14 @@ mod tests {
                 .take()
                 .expect("an answer by then")
                 .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the renderer: {e}"));
-            // and what it leaves for a project with a colour configuration or a display view
-            if let Err(e) = r.config_pictures.get() {
-                panic!("{backends:?} ({name}) refused the configuration's: {e}");
+            // and what it leaves for a film with blend modes, or a project with a colour configuration or a display view
+            for (apart, what) in [
+                (&r.blend, "blend modes'"),
+                (&r.config_pictures, "configuration's"),
+            ] {
+                if let Err(e) = apart.get() {
+                    panic!("{backends:?} ({name}) refused the {what}: {e}");
+                }
             }
             pollster::block_on(refused_while(&device, || {
                 r.present_for(FORMAT, true);
@@ -5022,7 +5051,7 @@ fn alive(queue: &wgpu::Queue) -> bool {
 }
 
 /// [`wait`] where there is no queue to ask: on D3D12 a device lost meanwhile is not said.
-pub(crate) fn poll(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, String> {
+pub fn poll(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, String> {
     no_panic(|| device.poll(how))?.map_err(|e| e.to_string())
 }
 
@@ -5071,6 +5100,8 @@ pub fn taken(
 #[non_exhaustive]
 pub struct Refused {
     pub message: String,
+    /// it had no memory for it
+    pub memory: bool,
 }
 
 impl std::fmt::Display for Refused {
@@ -5083,7 +5114,10 @@ impl std::error::Error for Refused {}
 
 /// `make`'s result, or the first error the device reported while it ran: out of memory, an internal error (a backend
 /// compiler's) or a validation error, caught in error scopes so they never reach the uncaptured-error handler.
-async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, Refused> {
+pub(crate) async fn refused_while<T>(
+    device: &wgpu::Device,
+    make: impl FnOnce() -> T,
+) -> Result<T, Refused> {
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
@@ -5097,6 +5131,7 @@ async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Re
     match errors.into_iter().flatten().next() {
         None => Ok(made),
         Some(error) => Err(Refused {
+            memory: matches!(error, wgpu::Error::OutOfMemory { .. }),
             message: error.to_string(),
         }),
     }

@@ -382,14 +382,16 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     anything else in the composition keeps them.
   - **Named by what decides the pixels**: every file in the page's folder (by content; hidden files, `node_modules`
     and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
-    clock shim, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
-    A page that reads files outside its own folder is not followed there.
+    clock shim, the version of CEF, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
+    A page that reads a file from outside its own folder is drawn and not kept: that file could change without a new
+    name.
   - **An edit reaches a page that is open** (#2550). A browser kept open shows the files it was opened from, so when a
     page's files are others than it was opened with, it is closed and the next frame opens it again. The files are looked at again once a
     frame is drawn: one drawn while they changed is not kept, as nobody can say which files it shows.
   - **A preview takes an export's frame** of the same size (the same frame, waited for), never the other way round:
     a page may draw less in a preview (`moga.mode`).
-  - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a preview's late frames (only
+  - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a page seen loading from the web, or doing
+    what its clock does not reach ([frame-supply.md](frame-supply.md#pages)); a preview's late frames (only
     the frame asked for, `Got::Fresh`); a run of `--unexact`, which draws each frame twice to compare them.
   - **Where**: `out/baked/pages/<XXH3-128>.rgba.z`, MOG2 (`engine/src/baked.rs`), written off the drawing thread and
     renamed into place. At most 1 GiB (`PAGE_FRAME_BUDGET`, ops/disk-budget.ts), beside the rest of out/baked/;
@@ -420,9 +422,24 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     draws its own pages. Built in runtime/engine-page-bake.ts.
   - **The desktop bakes the same way**, through its page server: the same walk asks `moga-gpu --pages` with
     `"bake": true`, which draws each frame with CEF as an export does and keeps it (`--page-cache`), sending nothing
-    back; playing reads the frames from their files (`outsideKept`) instead of asking CEF. The native wgpu preview
-    (studio/ext/moga-native) draws no pages yet; it takes this up when CEF is wired into it.
+    back; playing reads the frames from their files (`outsideKept`) instead of asking CEF.
     `outside_cef.rs` checks a bake keeps each frame.
+  - **The native preview asks ahead** (studio/ext/moga-native/src/pages.rs). Playing, it asks the page server for
+    each page at the first film frame within 256 of the playhead that has neither its picture nor a kept picture of
+    the whole, one ask at a time, and holds the answers in the memory ledger as the clips' read-ahead, at most an
+    eighth of the budget. Each page goes ahead on its own: one slower than the film stays at the frame due next, and
+    the others go on past it (asked for whole film frames, one slow page kept every other at the playhead). The page
+    server answers once those due next have come, within the budget, and one page is done, so that one goes on to its
+    next. Placements of one page go together, as
+    they share a browser. Under pressure the farthest go first and the next frame's stays. A seek, an edit or another
+    project drops them all. The page shows its last picture until the new one comes. Played from its kept frames a film
+    asks for no page, and the page server ends its browser after 30 s without an ask, so the frame shown is asked for
+    every 15 s of playing all the same: an edit finds the pages open. A page that lacks a picture is asked for again at once, as a page loads and draws only
+    while it is asked. A frame is drawn without a page that is late, and is then not kept. A page that names no
+    version (it reads the network or the clock) is asked for one frame ahead. A page whose folder is still being
+    hashed at the load (a large video beside it) is drawn and not kept; the hash is asked for again until it comes,
+    and frames are kept from then on, each only under the files the page server read. At rest, a frame gone from
+    memory is looked for on disk before its pages are drawn again.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
   - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
     `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly

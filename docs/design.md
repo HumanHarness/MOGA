@@ -101,6 +101,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sound-decode.ts`
   - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
+  - `ops/openh264.ts`
   - `ops/power-throttling.ts`
   - `ops/codebases.ts`
   - `ops/sites.ts`
@@ -405,7 +406,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/clip-stills.ts`
   - `ops/engine-session.ts`
   - `ops/parts.ts`
-  - `ops/engine-page.ts`
   - `ops/cores.ts`
   - `ops/memory-lease.ts`
   - `ops/chromium.ts`

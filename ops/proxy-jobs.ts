@@ -6,7 +6,8 @@ import os from 'node:os';
 import { Effect, Exit } from 'effect';
 import { log, logError } from '../core/log.ts';
 import { MIB } from './disk-budget.ts';
-import { reserveChild } from './memory-ledger.ts';
+import { deviceShort } from './memory.ts';
+import { reserveChild, reservePlace } from './memory-ledger.ts';
 import { withFfmpegBudget } from './ffmpeg.ts';
 import { holdMemory } from './memory-lease.ts';
 import type { ProxyControl, ProxyDemand, ProxyWork } from './proxy-work.ts';
@@ -152,6 +153,9 @@ function admit() {
     const firstAsked = !proxy && !extra && !ahead.length;
     if (!memoryFull || firstAsked) request.release = holdMemory(request.gib, extra ? { class: 'later', giveBack: () => askBack(request), ask: false } : {});
     if (!request.release && firstAsked) request.release = reserveChild(Math.round(request.gib * 1024));
+    // Other programs fill this computer and may go on doing so, so waiting could last for ever (#2408): one proxy at a
+    // time goes on, in the place the device has for background work.
+    if (!request.release && proxy && !running.length && deviceShort(request.gib)) request.release = reservePlace('background', Math.round(request.gib * 1024));
     if (!request.release) {
       memoryFull = true;
       return 'memory';

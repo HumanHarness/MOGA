@@ -15,6 +15,16 @@ leave an old timer armed, arm while another client is waiting, or never
 retire an idle server. The relay monkey test in `test/pages-relay.test.ts`
 uses a virtual clock and also checks overlapping retirement and restart.
 
+`PageWarm` plays a film from its kept frames, which asks for no page, against
+that release: its pages are asked for now and then all the same, so an edit
+finds them open, and at rest the browser still goes. `NeverAsked` leaves them
+to the timer, and `AskedLate` asks less often than it waits.
+
+`PageShown` edits a composition, or moves its playhead, while a page draws.
+The page goes on showing its last picture, which is never taken for the new
+one. `Cleared` empties the page until the new one comes and `OldTaken` keeps
+the old one as if it were right. A page whose size changed is outside it.
+
 `ExactDraw` models the first page error in a three-frame export in
 `engine/src/bin/moga-gpu.rs`. `Deferred` allows a failed frame into readback
 or encoding. The CEF test `a_failed_page_stops_the_encode_at_its_first_bad_frame`
@@ -37,3 +47,23 @@ code.
 `BrowserStart` covers the first cache miss, successful and failed browser
 starts, and disk hits after either outcome. `EagerBrowser` starts on a hit
 and `RetryBrowser` attempts to initialize CEF twice in one process.
+
+- `Sequence` models two contributing pages and media, one outstanding request,
+  interruption, resumption and close. `WrongEpoch` accepts an old reply and
+  `OnePage` accepts partial evidence. The model checks admission and cleanup.
+  It abstracts transport, actual pixels, memory sizes and rendering time.
+- `Apart` plays two pages in every film frame, one of which seldom gives its
+  frame in time. The quick one is there at its own frame, through a film frame
+  in which the page server gives nothing. `Together` asks both for the first
+  frame that lacks either, so the slow page holds the quick one at the
+  playhead. How long an answer takes is counted in answers, not in time.
+- `LateHash` follows a page whose folder is still being hashed as its
+  composition loads, with its files changing at any moment. A frame is kept
+  only under the files it was drawn from, and is kept once the hash has come
+  and the files stand still. `Trusted` keeps a frame under the name it was
+  asked for without looking at what the page server read; `Forgotten` never
+  asks for the hash again. How long the hash takes is outside this model.
+
+The seeded test in `studio/ext/moga-native/src/pages.rs` plays, stops, seeks
+and edits against a page server that answers whole, late, in part or never, two pages
+each on their own.

@@ -21,7 +21,7 @@ import { drawnBoxes, followedBoxes, type PreviewBox } from '../core/preview-boxe
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
-import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
+import { colourChanges, configChange, viewChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 import { answered, askVia, viaApp } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
@@ -130,11 +130,8 @@ if (!served()) {
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
     if (input instanceof URL && !init && url.pathname.endsWith('/moga_gpu_bg.wasm')) return stageEngine(url, own);
-    // Page and composition caches use origin-relative URLs. Send them back through
-    // this preview's project even when its base includes /p/<id>/.
-    const cache = url.origin === new URL(projectRoot).origin && /^\/(?:baked\/|api\/(?:baked-stamp|page-folder|pages-kept)$)/.test(url.pathname);
-    if (!cache && !ofProject(url)) return own(input, init);
-    const relative = cache ? url.pathname.slice(1) + url.search : url.href.slice(projectRoot.length);
+    if (!ofProject(url)) return own(input, init);
+    const relative = url.href.slice(projectRoot.length);
     const from = input instanceof Request ? input : undefined;
     return viaApp(relative, init?.method ?? from?.method ?? 'GET', shown?.package ? undefined : cacheSeq, {
       headers: init?.headers ?? from?.headers,
@@ -257,6 +254,7 @@ function onPlay(e: PlayEvent) {
 
 async function boot(): Promise<EngineClient> {
   engine ??= openEngine(canvas, onPlay, {
+    root: projectRoot,
     // A sandboxed Studio frame has an opaque origin and cannot start a module worker.
     page: window.origin === 'null' || new URLSearchParams(location.search).has('page'),
     // where there is no MOGA to ask (the web version), there is no page server either: this browser draws the <Html>
@@ -418,6 +416,7 @@ async function source(
     colours?: Record<string, string>;
     working?: number[][] | null;
     colourConfig?: ColourBundle | null;
+    monitorView?: { display: string; view: string } | null;
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
@@ -435,6 +434,14 @@ async function source(
   for (const req of colourChanges(e, got.colours ?? {})) await e.ask(req);
   const working = workingChange(e, got.working ?? null);
   if (working) await e.ask(working);
+  // this computer's monitor view, found in the config just told
+  const view = viewChange(e, got.monitorView ?? null);
+  if (view)
+    await e.ask(view).catch((err: unknown) => {
+      // a view the engine cannot find draws MOGA's own output; the Studio's view chip says the view is lost
+      viewChange(e, null);
+      console.warn('moga: display view', err);
+    });
   if (!gen()) return false;
   // the spans the engine keeps are this load's from here on: a tune meanwhile loads again rather than set them
   untuned = null;

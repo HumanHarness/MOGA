@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { init, parse } from 'es-module-lexer/minimal';
 import { createContext } from '../ops/context.ts';
 import { PROJECT } from '../runtime/page-document.ts';
-import { pageFiles, projectPath, webAddress } from '../runtime/page-files.ts';
+import { fixedAddress, pageFiles, projectPath, webAddress } from '../runtime/page-files.ts';
 import { createHandler, listen } from '../server/http.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -100,6 +100,31 @@ test('files on the web are read plainly, checked where they end up, and refused 
   );
   assert.equal(await (await files.later(PROJECT + 'a.css'))!.text(), 'body{}');
   for (const u of [PROJECT + 'none.css', PROJECT + 'moga.json', 'https://example.com/a.css']) assert.equal(await files.later(u), null, u);
+});
+
+test('a page is told from one whose files on the web may be others the next time', async () => {
+  const cases = JSON.parse(fs.readFileSync(new URL('../engine/fixture/outside/addresses.json', import.meta.url), 'utf8')) as Record<string, boolean>;
+  for (const [u, fixed] of Object.entries(cases)) assert.equal(fixedAddress(u), fixed, u);
+  const files = pageFiles({
+    read: async () => new Response('body{}'),
+    three: 'https://app.moga.example/assets/three/',
+    own: [],
+    web: (async () => new Response('ok')) as typeof fetch,
+  });
+  for (const u of [PROJECT + 'a.css', 'https://unpkg.com/three@0.187.0/build/three.module.js', 'https://unpkg.com/gsap@3.13.0/dist/gsap.js'])
+    await files.file(new URL(u));
+  assert.equal(files.live(), undefined);
+  await files.file(new URL('https://fonts.example.com/css2?family=Inter'));
+  assert.match(files.live()!, /fonts\.example\.com/);
+});
+
+test("a page is told from one that reads a file its folder's hash does not cover", async () => {
+  const files = pageFiles({ page: new URL(PROJECT + 'pages/card/index.html'), read: async () => new Response('x'), three: '', own: [] });
+  for (const f of ['pages/card/index.html', 'pages/card/art/logo.svg']) await files.file(new URL(PROJECT + f));
+  assert.equal(files.live(), undefined);
+  // a folder whose name only begins the same
+  await files.file(new URL(PROJECT + 'pages/cards/logo.svg'));
+  assert.match(files.live()!, /cards\/logo\.svg from outside/);
 });
 
 test("a project's page or SVG opened by its address has an origin of its own", async (t) => {
