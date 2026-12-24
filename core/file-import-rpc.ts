@@ -68,6 +68,12 @@ export const fileImportInputs = {
         type: 'string',
         description: 'Optional: what it is in a short sentence (a picture: what it shows; music: style, mood, tempo; a sound effect: what it sounds like)',
       },
+      attached: {
+        type: 'boolean',
+        default: false,
+        description:
+          'The file goes with a message or a note, to be looked at and not used in a video: a PNG, BMP or TIFF picture is kept as a smaller WebP (<name>.webp: every pixel of a screen or a drawing, a photo at high quality). Leave it out for anything a composition will show',
+      },
       tags: TAGS_INPUT,
       folder: {
         type: 'string',

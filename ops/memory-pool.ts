@@ -29,6 +29,8 @@ import {
   reserveChild,
   reservedMiB,
   reservePlace,
+  aheadMiB,
+  type Need,
   wantBriefly,
   wantMemory,
 } from './memory-ledger.ts';
@@ -63,11 +65,11 @@ export const nextTry = (ms: number, signal?: AbortSignal): Promise<void> => brok
 export const whenAnswered = (heard: () => void) => broker.onAnswer(heard);
 
 /** Says that this process waits for memory, until the function it answers is called. The broker knows by itself; without
- * one, or when it dies meanwhile, a file says it. */
-export function waiting(): () => void {
+ * one, or when it dies meanwhile, a file says it, with the place `need` has in the queue. */
+export function waiting(need?: Need): () => void {
   let enough: (() => void) | undefined;
   const say = () => {
-    if (!broker.on()) enough ??= wantMemory();
+    if (!broker.on()) enough ??= wantMemory(need);
     else {
       enough?.();
       enough = undefined;
@@ -99,15 +101,17 @@ function taken(n: number, cls: MemoryClass, unclaim: () => void, lent = true) {
 }
 
 /** Check the local balance synchronously, then validate the claim against a fresh device snapshot.
- * No permit is held while waiting for a peer. The reserve is accounted for separately.
+ * No permit is held while waiting for a peer. The reserve is accounted for separately. Who waits for memory comes
+ * first: a borrowing after them in the queue leaves them their room (aheadMiB; the broker keeps its own queue).
  * `now`: for a caller that cannot come back for the broker's answer. It takes by the files, and the broker is told. */
 function tryTake(n: number, cls: MemoryClass, budget = memoryBudget(), now = false) {
   standing = undefined;
   if (n === 0) return () => {};
   const asks = broker.on();
   if (asks && !now) return borrow(n, cls);
-  const room = mib(budget - UI_GIB) - held - reservedMiB();
-  if (n + countedMiB(others()) > room) return;
+  const pool = mib(budget - UI_GIB);
+  const room = pool - held - reservedMiB();
+  if (n + countedMiB(others()) + aheadMiB(rank(cls), pool) > room) return;
   const withdraw = claimMiB(n, room);
   if (!withdraw) return;
   return taken(n, cls, withdraw, !asks);
@@ -142,6 +146,8 @@ export async function askForRoom(cost: number, signal?: AbortSignal): Promise<vo
 
 export { CLASSES, type MemoryClass };
 const rank = (c: MemoryClass) => CLASSES.indexOf(c);
+/** A place in the queue for `cost` GiB, as wantMemory takes it. */
+export const needOf = (cost: number, cls: MemoryClass = 'asked'): Need => ({ rank: rank(cls), mib: mib(cost), since: Date.now() });
 type Borrowing = { cls: MemoryClass; mib: number; giveBack?: () => void; asked: boolean };
 const borrowings = new Set<Borrowing>();
 /** MiB `now` borrowings hold past the pool. */

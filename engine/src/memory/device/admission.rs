@@ -7,6 +7,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 // sched: ahead via ledger
@@ -82,7 +83,7 @@ fn snapshot(dir: &Path, own: u32, pending: &[Claim]) -> io::Result<Vec<Holding>>
             continue;
         }
         if !alive(pid) {
-            if rest.ends_with(".claim") {
+            if rest == "json" || rest.ends_with(".claim") {
                 let _ = fs::remove_file(dir.join(name));
             }
             continue;
@@ -174,10 +175,11 @@ fn part_of_last(total: u64, last: u64, target: u64, used: u64) -> Option<u64> {
 struct Claim {
     file: PathBuf,
     bytes: u64,
+    left: Left,
 }
 
 impl Claim {
-    fn publish(dir: &Path, engine: bool, bytes: u64) -> io::Result<Self> {
+    fn publish(dir: &Path, engine: bool, left: &Left, bytes: u64) -> io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         // Prefixes outside the UUID layout distinguish engine and window from Node claims.
         let tag = if engine { "e" } else { "a" };
@@ -188,15 +190,19 @@ impl Claim {
             bytes / MIB,
             now_ms()
         ));
-        fs::File::create_new(&file).map(|_| Claim { file, bytes })
+        fs::File::create_new(&file).map(|_| Claim {
+            file,
+            bytes,
+            left: left.clone(),
+        })
     }
 
     /// `bytes` in claims of at most [`GRANT`].
-    fn publish_all(dir: &Path, engine: bool, bytes: u64) -> io::Result<Vec<Self>> {
+    fn publish_all(dir: &Path, engine: bool, left: &Left, bytes: u64) -> io::Result<Vec<Self>> {
         let mut all = Vec::new();
         let mut rest = bytes;
         while rest > 0 {
-            let claim = Self::publish(dir, engine, rest.min(GRANT))?;
+            let claim = Self::publish(dir, engine, left, rest.min(GRANT))?;
             rest -= claim.bytes;
             all.push(claim);
         }
@@ -206,36 +212,74 @@ impl Claim {
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.file);
+        if !gone(&self.file) {
+            lock(&self.left).push(self.file.clone());
+        }
     }
+}
+
+fn gone(file: &Path) -> bool {
+    fs::remove_file(file).is_ok() || !file.exists()
+}
+
+/// Claims let go whose files another program held open for a moment (a virus scanner on Windows): the other processes
+/// count them until they go, so each refresh tries again.
+type Left = Arc<Mutex<Vec<PathBuf>>>;
+
+fn lock(left: &Left) -> MutexGuard<'_, Vec<PathBuf>> {
+    left.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Textures let go that the GPU may not have finished with: they are still there, so what was granted for them is too.
+struct Landing {
+    bytes: u64,
+    /// for the views to hold until their GPU is done ([`super::Shed`]), until it is taken
+    until: Option<Arc<()>>,
+    done: Weak<()>,
 }
 
 #[derive(Default)]
 pub(super) struct Grants {
     claims: Vec<Claim>,
+    left: Left,
     total: u64,
     /// when another process was last seen waiting
     asked: Option<Instant>,
     /// what was held at the refresh before this one
     before: u64,
+    /// the textures that were gone by then ([`Ledger::textures_gone`])
+    gone: u64,
+    /// those let go lately, for as long as the GPU may still use them
+    landing: Vec<Landing>,
     owes: bool,
     short: bool,
+    /// the least it asks for, where that is not its role's
+    floor: Option<u64>,
     /// asked for more, and told what is held, while there is one; else the files decide
     pub(super) broker: Option<Broker>,
     /// bytes it lent and that are in no claim yet
     lent: u64,
 }
 
-/// The first of the grant, which goes on whatever others want, and its class: the frame a window shows, a job's engine.
-fn floor(engine: bool) -> (u64, usize) {
-    if engine {
-        (2 * BLOCK, ASKED)
-    } else {
-        (DEFAULT_BUDGET, NOW)
-    }
-}
-
 impl Grants {
+    pub(super) fn with_floor(bytes: u64) -> Self {
+        Self {
+            floor: Some(bytes),
+            ..Self::default()
+        }
+    }
+
+    /// The first of the grant, which goes on whatever others want, and its class: the frame a window shows, a job's
+    /// engine.
+    fn floor(&self, engine: bool) -> (u64, usize) {
+        let (least, firm) = if engine {
+            (2 * BLOCK, ASKED)
+        } else {
+            (DEFAULT_BUDGET, NOW)
+        };
+        (self.floor.unwrap_or(least), firm)
+    }
+
     #[cfg(test)]
     pub(super) fn total(&self) -> u64 {
         self.total
@@ -258,14 +302,25 @@ impl Grants {
         self.owes
     }
 
+    /// Whether bytes let go are not known to be gone.
+    pub(super) fn lands(&self) -> bool {
+        !self.landing.is_empty()
+    }
+
+    /// For the views to hold until their GPU has finished with what was let go before this refresh.
+    pub(super) fn landing(&mut self) -> Option<Arc<()>> {
+        self.landing.last_mut().and_then(|l| l.until.take())
+    }
+
     /// An engine without even its least grant: it waits for the window to make room.
     pub(super) fn short(&self) -> bool {
         self.short
     }
 
     pub(super) fn refresh(&mut self, ledger: &Ledger, dir: &Path, pool: u64, window: Option<u64>) {
+        lock(&self.left).retain(|file| !gone(file));
         let engine = window.is_some();
-        let (floor, firm) = floor(engine);
+        let (floor, firm) = self.floor(engine);
         if let Some(broker) = &mut self.broker {
             let role = Role {
                 what: if engine { "engine" } else { "window" },
@@ -278,6 +333,19 @@ impl Grants {
         if window.is_none() && wanted(dir, std::process::id()) {
             self.asked = Some(Instant::now());
         }
+        // landed: every view that took it has let go of it, or none did
+        self.landing
+            .retain_mut(|l| l.until.take().is_none() && l.done.strong_count() > 0);
+        let gone = ledger.textures_gone();
+        if gone > self.gone {
+            let until = Arc::new(());
+            self.landing.push(Landing {
+                bytes: gone - self.gone,
+                done: Arc::downgrade(&until),
+                until: Some(until),
+            });
+        }
+        self.gone = gone;
         match self.resize(ledger, dir, pool, window) {
             Ok(()) => {}
             // Never quiet long enough to read. What is granted stays granted, and nothing is added.
@@ -313,9 +381,9 @@ impl Grants {
         let engine = window.is_some();
         // taken off first: what cannot be written goes back
         let lent = std::mem::take(&mut self.lent);
-        self.claims.extend(Claim::publish_all(dir, engine, lent)?);
+        self.claims
+            .extend(Claim::publish_all(dir, engine, &self.left, lent)?);
         self.total = self.claims.iter().map(|c| c.bytes).sum();
-        let broker = self.broker.as_mut().filter(|b| b.on());
         let landing = if pool <= SMALL || self.asked.is_some_and(|at| at.elapsed() < LINGER) {
             LANDING.min(pool / 4)
         } else {
@@ -332,7 +400,7 @@ impl Grants {
         };
         // Keep headroom for the next poll without claiming the whole device for an idle session.
         let used = ledger.used();
-        let (floor, firm) = floor(engine);
+        let (floor, firm) = self.floor(engine);
         let extra = ledger.uncovered().div_ceil(MIB) * MIB;
         // Twice what is held, not a fixed step past it. The frame cache stops an eighth short of the budget, so a step
         // smaller than that eighth never came, and a steady 64 MiB a second loses most of a 4K film on its first pass.
@@ -342,14 +410,19 @@ impl Grants {
             .saturating_mul(MIB)
             .max(floor)
             .min(left(&[])?.saturating_sub(extra));
+        let broker = self.broker.as_mut().filter(|b| b.on());
         let owed = broker.map_or(0, |b| b.owed()) * MIB;
         if owed > 0 {
             target = target.min(self.total.saturating_sub(owed).max(floor));
         }
         ledger.set_budget(target.min(self.total));
-        // A texture let go still takes its memory until the GPU has finished with it, so a grant stays until the
-        // refresh after the one that found its bytes gone ([`super::on_over`] polls the device in between).
-        let used = |ledger: &Ledger| ledger.used().max(self.before);
+        // A texture let go still takes its memory until the GPU has finished with it, those let go while this looks
+        // too. Anything else that went (a decoder's picture) stays covered until the next refresh.
+        let landing: u64 = self.landing.iter().map(|l| l.bytes).sum();
+        let used = |ledger: &Ledger| {
+            let held = ledger.used();
+            (held + landing + ledger.textures_gone() - self.gone).max(self.before)
+        };
         while self.total > target {
             let last = self.claims.last().unwrap();
             let remaining = self.total - last.bytes;
@@ -369,7 +442,7 @@ impl Grants {
         // there first, so the others count both for a moment and never neither.
         let last = self.claims.last().map_or(0, |c| c.bytes);
         if let Some(part) = part_of_last(self.total, last, target, used(ledger)) {
-            let smaller = Claim::publish(dir, engine, part)?;
+            let smaller = Claim::publish(dir, engine, &self.left, part)?;
             *self.claims.last_mut().unwrap() = smaller;
             self.total = target;
             ledger.set_budget(target);
@@ -404,7 +477,7 @@ impl Grants {
         if self.broker.as_ref().is_some_and(Broker::greeting) {
             return Ok(());
         }
-        let mut pending = Claim::publish_all(dir, engine, bytes)?;
+        let mut pending = Claim::publish_all(dir, engine, &self.left, bytes)?;
         // The last publisher sees all earlier outstanding claims. Both may lose, never both win.
         if self.total + bytes
             <= left(&pending)?.saturating_sub(ledger.uncovered().div_ceil(MIB) * MIB)

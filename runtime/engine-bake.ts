@@ -70,7 +70,7 @@ export function baker(
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const stampNow = () =>
-    (stamp ??= fetch(url('/api/baked-stamp'))
+    (stamp ??= fetch(url('api/baked-stamp'))
       .then((r) => r.json() as Promise<{ stamp?: string }>)
       .then((j) => j.stamp ?? '')
       .catch(() => ''));
@@ -88,7 +88,7 @@ export function baker(
     fetched
       .set(
         key,
-        fetch(url(`/baked/engine/${key}.rgba.z`))
+        fetch(url(`baked/engine/${key}.rgba.z`))
           .then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null))
           .catch(() => null),
       )
@@ -159,7 +159,7 @@ export function baker(
         // drawn from the files its key names, unless one changed meanwhile
         if (Object.keys(shows).length && !(await pages?.same(shows))) return;
         if (run !== gen) return;
-        const put = await fetch(url(`/baked/engine/${name}`), { method: 'PUT', body: file as BufferSource }).catch(() => null);
+        const put = await fetch(url(`baked/engine/${name}`), { method: 'PUT', body: file as BufferSource }).catch(() => null);
         if (put?.status !== 204 || run !== gen) return;
         keys.set(frame, key);
         damaged.delete(key);

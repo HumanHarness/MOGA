@@ -87,7 +87,7 @@
 //! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
 //! `--media-backend ffmpeg|avfoundation`.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::scene::{Frame, Item};
@@ -95,6 +95,8 @@ use moga_gpu::{FaceInfo, Painter, encode, format};
 
 /// What `--page-cache` may hold unless `--page-cache-budget` says: as ops/disk-budget.ts PAGE_FRAME_BUDGET.
 const PAGE_BUDGET: u64 = 1 << 30;
+/// How often an encode says how far it is (`MOGA_PROGRESS`).
+const PROGRESS: Duration = Duration::from_millis(250);
 
 /// A face as engine/fonts.ts lists it: its file, its @font-face family and unicode-range.
 #[derive(serde::Deserialize)]
@@ -286,7 +288,11 @@ fn run() -> Result<(), String> {
             Some(v) => v.parse().map_err(|_| "--page-cache-budget <bytes>")?,
             None => PAGE_BUDGET,
         };
-        return pages(&project, cache.as_deref(), budget);
+        let memory = match rest.iter().position(|a| a == "--memory-budget") {
+            Some(i) => memory_budget(&mut rest[i + 1..].iter().cloned())?,
+            None => None,
+        };
+        return pages(&project, cache.as_deref(), budget, memory);
     }
     if mode.as_deref() == Some("--mix") {
         let (spec, out) = (std::env::args().nth(2), std::env::args().nth(3));
@@ -654,8 +660,8 @@ fn run() -> Result<(), String> {
         if let Some(c) = &page_counts {
             let c = c.get();
             eprintln!(
-                "moga-gpu: html frames: {} read from disk, {} drawn, {} kept, {} skipped",
-                c.kept, c.drawn, c.written, c.skipped
+                "moga-gpu: html frames: {} read from disk, {} drawn, {} kept, {} skipped, {} of a page not kept",
+                c.kept, c.drawn, c.written, c.skipped, c.live
             );
         }
     };
@@ -1035,6 +1041,8 @@ impl Export {
         let lead = (s.fps * 0.5).round().max(1.0) as usize;
         let t1 = Instant::now();
         let mut first = None;
+        // asked for by ops/engine-run.ts: how far it is, on stderr, at most every PROGRESS
+        let mut said = std::env::var_os("MOGA_PROGRESS").map(|_| Instant::now());
         // per frame, milliseconds: painting (with the wait for its clips' frames), then drawing
         let mut times = Vec::with_capacity(count);
         for (i, &(n, frame)) in frames.iter().enumerate() {
@@ -1052,6 +1060,10 @@ impl Export {
             encoder
                 .frame(&gpu.device, &gpu.queue, &working, n - base)
                 .map_err(|e| lost_at(n, e))?;
+            if let Some(at) = said.as_mut().filter(|at| at.elapsed() >= PROGRESS) {
+                eprintln!("moga-gpu: encoded {}", i + 1);
+                *at = Instant::now();
+            }
         }
         let last = frames.last().map_or(0, |f| f.0);
         encoder
@@ -1477,7 +1489,12 @@ fn stage_runtime(start: Option<&std::path::Path>) -> Option<std::path::PathBuf> 
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
 ))]
-fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> {
+fn pages(
+    project: &str,
+    cache: Option<&str>,
+    budget: u64,
+    memory: Option<moga_gpu::memory::device::Device>,
+) -> Result<(), String> {
     use moga_gpu::outside::handed::Wanted;
     use moga_gpu::outside::{Got, OutsideRenderer, Pixels, Target};
     #[derive(serde::Deserialize)]
@@ -1525,7 +1542,14 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                     ..page_request(w)
                 };
                 match cef.frame(&request, &target) {
-                    Ok(Got::Fresh) => baked.push(w.key.clone()),
+                    Ok(Got::Fresh) => match cef.live(&w.src) {
+                        None => baked.push(w.key.clone()),
+                        Some(what) => errors.push(serde_json::json!({
+                            "key": w.key,
+                            "error": format!("its frames are not kept: it {what}"),
+                            "live": what,
+                        })),
+                    },
                     Ok(_) => errors.push(
                         serde_json::json!({ "key": w.key, "error": "not drawn at its frame" }),
                     ),
@@ -1599,6 +1623,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                 "height": page.pixels.size().1,
                 "offset": offset,
                 "len": bytes.len() - offset,
+                "live": cef.live(&w.src),
             }));
             page.sent = true;
         }
@@ -1611,22 +1636,33 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     }
     // stdin closed: the Studio's server stops this page server (server/pages.ts). On Windows CEF's processes are
     // ended first, so they do not wait on this process's own end, which took seconds there (#1550); then it leaves
-    // without shutting CEF down, whose processes are gone. This skips Drop, so join the cache writer explicitly.
+    // without shutting CEF down, whose processes are gone. This skips Drop, so the cache writer is
+    // joined and the memory given back here.
     #[cfg(windows)]
     {
         moga_gpu::outside::cef::end_children();
         cef.finish_writes();
+        drop(memory);
         std::process::exit(0)
     }
     #[cfg(not(windows))]
-    Ok(())
+    {
+        drop((held, cef));
+        drop(memory);
+        Ok(())
+    }
 }
 
 #[cfg(not(all(
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
 )))]
-fn pages(_project: &str, _cache: Option<&str>, _budget: u64) -> Result<(), String> {
+fn pages(
+    _project: &str,
+    _cache: Option<&str>,
+    _budget: u64,
+    _memory: Option<moga_gpu::memory::device::Device>,
+) -> Result<(), String> {
     Err("--pages needs a moga-gpu built with --features cef (macOS, Linux or Windows)".into())
 }
 

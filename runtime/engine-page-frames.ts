@@ -147,7 +147,7 @@ export function pageFrames(
       for (const name of (ownMode ? w.names?.slice(-1) : w.names) ?? []) {
         if (absent.has(name)) continue;
         const file = `${name}.rgba.z`;
-        const res = await fetch(url(`/baked/pages/${file}`)).catch(() => null);
+        const res = await fetch(url(`baked/pages/${file}`)).catch(() => null);
         if (epoch !== at) break;
         if (!res?.ok) {
           absent.add(name);
@@ -179,7 +179,7 @@ export function pageFrames(
       // its files may have changed since it was named
       if (w.folder && !(await same({ [w.src]: w.folder }))) return false;
       if (signal?.aborted || at !== epoch) return false;
-      const res = await fetch(url(`/baked/pages/${file}`), { method: 'PUT', signal, body: enc.bytes as BufferSource }).catch(() => null);
+      const res = await fetch(url(`baked/pages/${file}`), { method: 'PUT', signal, body: enc.bytes as BufferSource }).catch(() => null);
       if (res?.status === 204) absent.delete(name);
       return res?.status === 204;
     } catch {

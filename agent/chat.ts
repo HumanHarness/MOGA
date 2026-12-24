@@ -50,7 +50,7 @@ import { Assignments } from './assignments.ts';
 import { Held } from './held.ts';
 import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
-import { compositionNow, isPointed, pickLists, tsxMention, tsxShownLines } from './composition-index.ts';
+import { alwaysPart, compositionNow, isPointed, tsxMention, tsxShownLines } from './composition-index.ts';
 import { failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
@@ -299,11 +299,7 @@ export class Chats {
     for (const q of m.quotes ?? []) parts.push(this.quotePart(c.messages, q, brief, shown));
     for (const r of m.refs ?? []) parts.push(this.refPart(r, c.composition, brief));
     if (!brief)
-      parts.push(
-        on
-          ? (now ?? this.current(on, pointed) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : ''))
-          : projectNow(this.project),
-      );
+      parts.push(on ? (now ?? alwaysPart(this.project, on, pointed, APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator)) : projectNow(this.project));
     // an orchestrator sees its open assignments on every message, to send a follow-up to the one it follows, and what
     // the person said to any of them directly since its last turn (told then, never waking it by itself)
     if (!brief && c.orchestrator) parts.push(this.assign.openAssignments(c.id), this.assign.relay(c));
@@ -332,10 +328,6 @@ export class Chats {
 
   private current(name: string, pointed = false): string {
     return compositionNow(this.project, name, pointed);
-  }
-
-  private catalog(): string {
-    return pickLists(this.project);
   }
 
   /** A moment or note with where it is in the document and everything it is about as it is now, so the agent can

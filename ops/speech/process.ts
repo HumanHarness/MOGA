@@ -5,7 +5,7 @@
 // scripts/engine-build.ts).
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { withFfmpegBudget } from '../ffmpeg.ts';
-import { Crew, type CrewAsk, type CrewSays } from './crew.ts';
+import { Crew } from './crew.ts';
 import { belowTheStudio } from './priority.ts';
 import type { SpeechLanguage } from './sense-voice.ts';
 import type { Transcribed, TranscribeStep } from './transcribe.ts';
@@ -67,19 +67,9 @@ function transcriptions() {
 }
 
 async function recogniser() {
-  const say = (m: CrewSays) => parentPort!.postMessage(m);
-  try {
-    const [{ loadSenseVoice }, { SPEECH_FILES, speechFile }] = await Promise.all([import('./sense-voice.ts'), import('./files.ts')]);
-    const [model, tokens] = await Promise.all([speechFile(SPEECH_FILES.model), speechFile(SPEECH_FILES.tokens)]);
-    const sv = await loadSenseVoice(model, new TextDecoder().decode(tokens));
-    parentPort!.on('message', ({ samples, lang }: CrewAsk) => {
-      sv.recognise(samples, { lang }).then(
-        (heard) => say({ heard }),
-        (e) => say({ error: e instanceof Error ? e.message : String(e) }),
-      );
-    });
-    say({ ready: true });
-  } catch (e) {
-    say({ error: e instanceof Error ? e.message : String(e) });
-  }
+  const { reader } = await import('./reader.ts');
+  await reader(
+    (m) => parentPort!.postMessage(m),
+    (read) => parentPort!.on('message', read),
+  );
 }

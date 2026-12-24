@@ -64,7 +64,7 @@ export type Cut = {
 export function cutSource(tree: TsxTree, name: string, ranges: SourceRange[], ripple = true): Cut {
   const fps = fpsOf(tree);
   const { clip, lane } = clipOf(tree, name);
-  unlocked(lane, clip.id, 'the cut');
+  unlocked(lane, clip, 'the cut');
   const src = sourceOf(elOf(tree, clip));
   if ('why' in src) throw refused(src);
   ranges.forEach((r, k) => {
