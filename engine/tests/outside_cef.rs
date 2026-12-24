@@ -321,6 +321,33 @@ fn a_page_sized_by_moga_height_fills_its_element_exactly() {
 
 #[test]
 #[ignore = "needs CEF"]
+fn a_page_that_grows_past_its_edge_is_drawn_without_scrollbars() {
+    // a scrollbar along the bottom lay over the frame marker, and the export waited for a frame that had come (#2416)
+    let out = scratch("overflow");
+    let frames = export_of("overflow.tsx", &out, 1);
+    assert_eq!(frames.len(), 9);
+    let (page, bar) = ([0, 0, 255], [255, 204, 0]);
+    for (name, bytes) in &frames {
+        let frame = pixels(bytes);
+        near(
+            at(&frame, 200, 177),
+            page,
+            &format!("{name}, along the bottom"),
+        );
+        near(
+            at(&frame, 317, 120),
+            page,
+            &format!("{name}, along the right"),
+        );
+    }
+    let last = pixels(&frames[8].1);
+    near(at(&last, 319, 50), bar, "the wide bar at the right edge");
+    near(at(&last, 50, 179), bar, "the tall bar at the bottom edge");
+    let _ = std::fs::remove_dir_all(out);
+}
+
+#[test]
+#[ignore = "needs CEF"]
 fn a_page_that_draws_with_webgl_is_drawn_with_its_picture() {
     // CEF paints in software on Linux and Windows (--disable-gpu): WebGL there is SwiftShader's (#1547)
     let out = scratch("webgl");
@@ -475,6 +502,67 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     assert_eq!(bytes.len(), 320 * 180 * 4);
     // the page drew something: not every pixel the same
     assert!(bytes.chunks(4).any(|p| p != &bytes[..4]), "a blank page");
+}
+
+/// A page edited while the page server has it open, as in a preview: what it draws, shows and keeps next is the page
+/// as it is now, and a frame kept before the edit is found again once the edit is undone.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_edited_while_open_is_drawn_from_its_new_files() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let project = scratch("edited");
+    std::fs::create_dir_all(project.join("page")).unwrap();
+    let write = |colour: &str| {
+        let html =
+            format!("<!doctype html><style>html{{background:{colour}}}</style><body></body>");
+        std::fs::write(project.join("page/index.html"), html).unwrap();
+    };
+    write("#ff0000");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .arg("--pages")
+        .arg(&project)
+        .arg("--page-cache")
+        .arg(project.join("out/baked/pages"))
+        .current_dir(&project)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("moga-gpu --pages runs");
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    // each with a key of its own, so its picture is sent whole
+    let mut asked = 0;
+    let mut colour_at = |frame: i64| {
+        asked += 1;
+        let ask = serde_json::json!({ "budget": 200, "pages": [{
+            "key": format!("page/index.html#{asked}"), "src": "page/index.html", "t": frame as f64 / 30.0,
+            "frame": frame, "fps": 30.0, "css": [80, 40], "scale": 1.0, "width": 80, "height": 40, "params": [],
+            "duration": 2.0, "owed": true,
+        }]});
+        for _ in 0..150 {
+            stdin.write_all(&framed(&ask, &[])).unwrap();
+            stdin.flush().unwrap();
+            let (json, bytes) = read_framed(&mut stdout).expect("an answer");
+            assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+            if json["pages"][0]["frame"] == frame {
+                return [bytes[0], bytes[1], bytes[2]];
+            }
+        }
+        panic!("frame {frame} never came");
+    };
+    let (red, green) = ([255, 0, 0], [0, 255, 0]);
+    assert_eq!(colour_at(3), red);
+    write("#00ff00 ");
+    // the frame shown, one after it, and one before it
+    assert_eq!([3, 4, 1].map(&mut colour_at), [green; 3]);
+    write("#ff0000");
+    assert_eq!([3, 4].map(&mut colour_at), [red; 2]);
+    write("#00ff00 ");
+    assert_eq!([1, 4, 5].map(&mut colour_at), [green; 3]);
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&project);
 }
 
 /// Frames kept (`--page-cache`, engine/src/outside/cache.rs): a second export of the same film draws no page and gives

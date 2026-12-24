@@ -48,6 +48,9 @@ pub struct Summary<'a> {
     /// none when the file did not compile (the diagnostics say why)
     pub composition: Option<Composition>,
     pub diagnostics: &'a [Diagnostic],
+    /// the words a person reads, as written (`crate::format::Words`)
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub words: &'a [crate::format::Words],
 }
 
 fn number(n: &Node, k: &str) -> Option<f64> {
@@ -200,6 +203,7 @@ pub fn summary(out: &Output) -> Summary<'_> {
     Summary {
         composition: out.comp.as_ref().map(composition),
         diagnostics: &out.diagnostics,
+        words: &out.words,
     }
 }
 

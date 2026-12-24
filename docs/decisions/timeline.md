@@ -271,14 +271,17 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   frame changes once it is written.
 - **holding → writing.** Letting go sends the one operation with `base`. Letting go where it started writes nothing.
 - **holding → idle (cancel).** Escape, a pointer cancelled by the system, the window losing focus, or this copy
-  becoming a reader: nothing is written, and the timeline and the frame show the document again.
+  becoming a reader: nothing is written, and the timeline and the frame show the document again. A clip's move, trim
+  or slip hears Escape while it is held (`clipPress` in `studio/features/timeline-clip-press.ts`, [#2451](https://github.com/HumanHarness/MOGA/issues/2451)); the release after it is ignored.
 - **writing → settling → idle.** As §14: the stage keeps the tuned picture until it has loaded the write, so the old
   times never flash. A moved clip is drawn from where the rows had it when it was let go: rows that have it on another
   row or at another start, the first rows read after the write is answered, or its refusal end that at once. Rows
   changed elsewhere leave it. A drag begun since is cleared only by its own end; put back or given up with Escape, it
   leaves the first move as it was let go. The keyframes of a moved clip go with it in the same batch, by as far as its
   row went, and their values are read after, so its rows do not wait for them (those of keyframes themselves let go
-  do). The window knows which clips it moved, and what they hold: one with no duration written ends at the film's end
+  do). A trimmed edge ends the same way, in the batch whose rows have the trim (with ripple, together with the values),
+  not when the stage has loaded it: drawn over rows that have it, a head's ripple trim showed cut at both ends for a
+  moment ([#2459](https://github.com/HumanHarness/MOGA/issues/2459)). The window knows which clips it moved, and what they hold: one with no duration written ends at the film's end
   wherever it starts, so its row alone looks trimmed. A move on tracks that inserts, overwrites or ripples also moves,
   trims or cuts other clips, which their rows do not tell apart: from its letting go until it landed, rows are shown
   together with the values, the clip staying where it was let go, for two seconds at most. After that, or
