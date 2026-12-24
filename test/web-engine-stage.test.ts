@@ -359,9 +359,9 @@ test("the engine's page in a frame of no origin loads a composition through the 
 test('a Marketplace layer loads its source in the web engine without a component build', { timeout: 120_000 }, async () => {
   assert.ok(market.engine);
   for (const kind of ['component', 'composition']) {
-    const old = marketStageTarget({ kind, name: 'card', package: { name: 'cards' } }, true, false);
-    assert.equal(old.engine, false);
-    assert.equal(old.page, 'stage');
+    const other = marketStageTarget({ kind, name: 'card', package: { name: 'cards' } }, true, false);
+    assert.equal(other.engine, true, 'one renderer for every kind of item (#2236)');
+    assert.equal(other.page, 'engine-stage');
   }
   const { packSource } = await import('../ops/source-packages.ts');
   const name = '@demo/indicators';
