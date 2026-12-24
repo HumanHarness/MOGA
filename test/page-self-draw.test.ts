@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import type { Page } from 'playwright';
+import { chromium, type LaunchOptions, type Page } from 'playwright';
 import { test } from './slow-test.ts';
 import { drawerScript } from './page-drawer.ts';
 import { launchChromium } from './web-chromium.ts';
@@ -72,9 +72,9 @@ const draw = (page: Page, src: string, frames: number[], points: [number, number
     { src, frames, points, budget, shim },
   ) as Promise<Shot[]>;
 
-async function open(t: { after(f: () => unknown): void }, files: Record<string, string | Buffer>) {
+async function open(t: { after(f: () => unknown): void }, files: Record<string, string | Buffer>, o: LaunchOptions = {}) {
   const s = await site(files);
-  const browser = await launchChromium();
+  const browser = await launchChromium(o);
   t.after(async () => {
     await browser.close();
     s.close();
@@ -409,4 +409,94 @@ test("MOGA's faces reach a page file by file, as it shows their characters, befo
   assert.deepEqual(await shots('far.html', [0, 1]), want);
   assert.deepEqual(fonts(), ['latin.woff2', 'cyrillic.woff2']);
   assert.notDeepEqual(await shots('none.html', [0, 1]), want);
+});
+
+/** Two pages shown together, drawn frame by frame under a studio that covers the window and does nothing: how long each
+ * drawing took, and how many of the pages have a pixel nothing covers. */
+const underStudio = (page: Page, frames: number) =>
+  page.evaluate(
+    async ({ frames, shim }) => {
+      const studio = document.createElement('div');
+      studio.style.cssText = 'position:fixed;inset:0;background:#eee;z-index:9999';
+      document.body.append(studio);
+      const d = pageDrawer((s) => new URL('project/' + s, document.baseURI).href, shim);
+      const took: number[] = [];
+      try {
+        for (let frame = 0; frame < frames; frame++) {
+          const from = performance.now();
+          const wanted = ['a', 'b'].map((key) => ({
+            key,
+            src: 'page.html',
+            t: frame / 30,
+            frame,
+            fps: 30,
+            css: [160, 90] as [number, number],
+            scale: 1,
+            width: 160,
+            height: 90,
+            owed: true,
+            state: { mode: 'export' },
+          }));
+          const r = await d.draw(wanted, 15_000);
+          if (r.drawn.length !== 2) throw new Error(r.errors[0]?.error ?? 'not drawn');
+          for (const p of r.drawn) p.bitmap.close();
+          took.push(performance.now() - from);
+        }
+        const pressed = document.elementFromPoint(0, 0) !== studio;
+        const pages = [...document.querySelectorAll('iframe')];
+        for (const f of pages) f.style.pointerEvents = 'auto';
+        const onTop = pages.filter((f) => {
+          const box = f.getBoundingClientRect();
+          return document.elementFromPoint(box.x, box.y) === f;
+        }).length;
+        return { took, onTop, pressed };
+      } finally {
+        d.dispose();
+      }
+    },
+    { frames, shim },
+  );
+const PAGE = {
+  'page.html':
+    '<!doctype html><style>body{margin:0;background:red}</style><p></p><script>window.seek = (t) => { document.querySelector("p").textContent = t }</script>',
+};
+
+test('a page drawn under the studio keeps a pixel nothing covers, and is never pressed', async (t) => {
+  const { page, can } = await open(t, PAGE);
+  if (!can) return t.skip('this browser draws no page');
+  const { onTop, pressed } = await underStudio(page, 1);
+  assert.equal(onTop, 2);
+  assert.equal(pressed, false);
+});
+
+// Playwright's headless shell never slows a frame, so only the whole browser can show this.
+test('pages under an idle studio are painted at full rate for as long as an export asks', async (t) => {
+  if (!fs.existsSync(chromium.executablePath())) return t.skip('only the headless shell is installed');
+  const { page, can } = await open(t, PAGE, { channel: 'chromium' });
+  if (!can) return t.skip('this browser draws no page');
+  const { took } = await underStudio(page, 30);
+  const last = took.slice(-10).sort((a, b) => a - b);
+  assert.ok(last[5]! < 500, `a slowed frame is painted once a second; the last ten took ${last.map(Math.round).join(', ')} ms`);
+});
+
+test('a hidden tab is not painted, so no page is late in it: the time it has starts again when the tab is back', async (t) => {
+  const { page, can } = await open(t, {
+    'slow.html': '<!doctype html><body><script src="slow.js"></script>',
+    'slow.js': '',
+  });
+  if (!can) return t.skip('this browser draws no page');
+  await page.route('**/slow.js', (r) => void setTimeout(() => void r.continue(), 1500));
+  const shot = async (hidden: boolean) => {
+    await page.evaluate((hidden) => {
+      const show = (hidden: boolean) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      show(hidden);
+      if (hidden) setTimeout(show, 1200, false);
+    }, hidden);
+    return (await draw(page, 'slow.html', [1], [[5, 5]], 1000))[0]!.error;
+  };
+  assert.equal(await shot(false), 'the page has not shown this frame yet');
+  assert.equal(await shot(true), undefined);
 });

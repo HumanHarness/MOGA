@@ -379,6 +379,11 @@ not run browsers to draw pages for web users, because it costs too much to run.
 - **A Chromium limit, worked around (#1275).** In Chrome and Edge 159 and Chromium 160, `drawElementImage` paints a
   page's `<canvas>` from the page's corner, so one that sits elsewhere by layout was cut or left out. MOGA gives such a
   canvas paint containment (`contain: paint`), with which it is painted in its place.
+- **Painted while the tab is shown (#2620, #2623).** A picture of a page is taken from a paint, so how fast an export
+  goes is how often the browser paints the page. Chromium paints a frame that other content covers whole once a second,
+  so each page keeps one pixel on top of the Studio, too faint to see. A tab in the background is not painted at all:
+  an export with such a layer pauses there and goes on when the person comes back, and the time a page has to show its
+  frame is counted only while the tab is shown.
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.

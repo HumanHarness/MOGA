@@ -880,17 +880,13 @@ test('packaged page drawer uses an opaque frame and cancels a pending clock on d
   const attrs = {};
   let iframe,
     removed = 0;
-  const createElement = () => ({
-    setAttribute: (k, v) => (attrs[k] = v),
-    style: {},
-    getContext: () => ({}),
-    appendChild: (el) => {
-      iframe = el;
-    },
-    remove: () => removed++,
-  });
+  const createElement = (tag) => {
+    const el = { setAttribute: (k, v) => (attrs[k] = v), style: {}, getContext: () => ({}), appendChild() {}, remove: () => removed++ };
+    if (tag === 'iframe') iframe = el;
+    return el;
+  };
   const drawer = runInNewContext(body + 'pageDrawer', {
-    document: { createElement, body: { appendChild() {} } },
+    document: { createElement, body: { appendChild() {} }, addEventListener() {}, removeEventListener() {} },
     MessageChannel,
     AbortController,
     performance,
@@ -984,7 +980,7 @@ test('the device clock drops a late bitmap on timeout or a failed send', async (
       remove() {},
     });
     const drawer = runInNewContext(body + 'pageDrawer', {
-      document: { createElement, body: { appendChild() {} } },
+      document: { createElement, body: { appendChild() {} }, addEventListener() {}, removeEventListener() {} },
       MessageChannel: Channel,
       AbortController,
       ImageBitmap: Bitmap,
@@ -1039,17 +1035,13 @@ test('canvas-v1 binds a private channel and releases wrong, late and duplicate f
       port1 = port;
       port2 = { close() {} };
     }
-    const createElement = () => ({
-      style: {},
-      setAttribute() {},
-      getContext: () => ({}),
-      appendChild(el) {
-        iframe = el;
-      },
-      remove() {},
-    });
+    const createElement = (tag) => {
+      const el = { style: {}, setAttribute() {}, getContext: () => ({}), appendChild() {}, remove() {} };
+      if (tag === 'iframe') iframe = el;
+      return el;
+    };
     const { pageDrawer, captureHeader } = runInNewContext(body + ';({pageDrawer,captureHeader})', {
-      document: { createElement, body: { appendChild() {} } },
+      document: { createElement, body: { appendChild() {} }, addEventListener() {}, removeEventListener() {} },
       performance,
       setTimeout,
       clearTimeout,

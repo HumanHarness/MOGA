@@ -215,6 +215,21 @@ export const letGo = 'closed';
 /** The error of a page that has not shown the frame yet: it stays open, and goes on. */
 export const unfinished = 'the page has not shown this frame yet';
 
+/** Calls `late` once this document has been shown for `ms` on end: a hidden tab is not painted, so nothing in it is late. */
+function shownFor(ms: number, late: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const start = () => {
+    clearTimeout(timer);
+    if (!document.hidden) timer = setTimeout(late, ms);
+  };
+  document.addEventListener('visibilitychange', start);
+  start();
+  return () => {
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', start);
+  };
+}
+
 export type DrawerOptions = {
   /** Where the three.js MOGA ships is. */
   three?: string;
@@ -237,12 +252,18 @@ export type DrawerOptions = {
  * (runtime/page-document.ts) and hands its picture over a private port.
  */
 export function pageDrawer(url: (src: string) => string, shim: string, device?: string | VerifiedPage, o: DrawerOptions = {}) {
-  // laid out and painted, but under the stage and never pressed
+  // On top of the stage, too faint to see and never pressed. Each page is laid out and painted whole, and shows one
+  // pixel no other covers: Chromium paints a frame that is covered whole once a second, and a picture waits for a paint.
   const holder = document.createElement('div');
-  holder.style.cssText = 'position:fixed;left:0;top:0;z-index:-1;pointer-events:none';
+  holder.style.cssText = 'position:fixed;left:0;top:0;opacity:0.001;z-index:2147483647;pointer-events:none';
   document.body.appendChild(holder);
   let disposed = false,
     generation = 0;
+  // a page that has not opened yet could not while the tab was hidden: it has as long again
+  const shownAgain = () => {
+    if (!document.hidden) for (const p of pages.values()) if (!p.shown) p.opened = performance.now();
+  };
+  document.addEventListener('visibilitychange', shownAgain);
   type Job = { key: string; id: number; picture: Promise<ImageBitmap>; end(bitmap?: ImageBitmap, error?: string): void };
   type Page = {
     src: string;
@@ -284,6 +305,9 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
   const open = (w: PageWanted): Page => {
     const iframe = document.createElement('iframe');
     iframe.setAttribute('sandbox', 'allow-scripts');
+    const pixel = document.createElement('div');
+    pixel.style.cssText = 'position:relative;width:1px;height:1px;overflow:hidden';
+    pixel.appendChild(iframe);
     const channel = new MessageChannel();
     const controller = new AbortController();
     const p: Page = {
@@ -301,7 +325,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         iframe.onload = null;
         channel.port2.close();
         channel.port1.close();
-        iframe.remove();
+        pixel.remove();
       },
     };
     pages.set(w.key, p);
@@ -317,7 +341,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
           p.job?.end(undefined, p.failed);
         }
       };
-      holder.appendChild(iframe);
+      holder.appendChild(pixel);
     };
     let files: ReturnType<typeof pageFiles> | undefined;
     p.port.onmessage = ({ data }) => {
@@ -481,7 +505,6 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       close(w.key);
       p = undefined;
     }
-    const until = performance.now() + budget;
     for (;;) {
       p ??= open(w);
       const [cw, ch] = w.css;
@@ -489,12 +512,12 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       if (p.iframe.style.cssText !== style) p.iframe.style.cssText = style;
       const page: Page = p;
       const job = ask(page, w);
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let stop = () => {};
       try {
         const bitmap = await Promise.race([
           job.picture,
           new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error(unfinished)), Math.max(0, until - performance.now()));
+            stop = shownFor(budget, () => reject(new Error(unfinished)));
           }),
         ]);
         if (page.job === job) page.job = undefined;
@@ -515,7 +538,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         }
         throw e;
       } finally {
-        clearTimeout(timer);
+        stop();
       }
     }
   };
@@ -556,6 +579,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
   const dispose = () => {
     disposed = true;
     over.abort();
+    document.removeEventListener('visibilitychange', shownAgain);
     kept.clear();
     for (const key of pages.keys()) close(key);
     holder.remove();

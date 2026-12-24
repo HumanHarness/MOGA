@@ -550,9 +550,15 @@ function realm(k: Kit) {
     };
     let paints = 0;
     await new Promise<void>((resolve, reject) => {
-      const late = later(() => over(new Error('the page was not painted')), 2000);
+      // counted while the tab is shown: a hidden one is not painted, and goes on when the person comes back
+      let late: number | undefined;
+      const wait = () => {
+        forget(late);
+        if (!d.hidden) late = later(() => over(new Error('the page was not painted')), 2000);
+      };
       const over = (e?: unknown) => {
         forget(late);
+        d.removeEventListener('visibilitychange', wait);
         canvas.onpaint = null;
         if (e) reject(e as Error);
         else resolve();
@@ -571,6 +577,8 @@ function realm(k: Kit) {
           over(e);
         }
       };
+      d.addEventListener('visibilitychange', wait);
+      wait();
       canvas.requestPaint();
     });
     // the marker is not part of the page
