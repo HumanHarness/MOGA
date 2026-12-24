@@ -173,8 +173,8 @@ export const keptEngines = (): number => kept.size;
 
 const fail = (what: string, a: Answer) => (a.json.error ? Effect.fail(new Error(`${what}: ${a.json.error}`)) : Effect.succeed(a));
 
-/** `rel` loaded into `e`, unless it is already and nothing it imports changed. */
-const load = (e: Engine, dir: string, rel: string, lang: string | undefined, view: EngineView | undefined) =>
+/** `rel` of the files in `sources` loaded into `e`, unless it is already and nothing it imports changed. */
+const load = (e: Engine, dir: string, rel: string, sources: string, lang: string | undefined, view: EngineView | undefined) =>
   Effect.gen(function* () {
     // the project's working space (ops/project-colour.ts), before any frame is drawn: a change draws every frame anew
     const working = workingChange(e, projectWorking(dir));
@@ -190,7 +190,7 @@ const load = (e: Engine, dir: string, rel: string, lang: string | undefined, vie
         return yield* Effect.fail(new Error(`view ${view!.display} / ${view!.view}: ${a.json.error}`));
       }
     }
-    const src = sourceFiles(path.join(dir, rel), undefined, lang);
+    const src = sourceFiles(path.join(sources, rel), undefined, lang);
     const key = JSON.stringify([src.entry, lang ?? '', Object.entries(src.files).sort(([a], [b]) => a.localeCompare(b))]);
     if (e.loaded?.key === key) return e.loaded;
     e.loaded = null;
@@ -212,12 +212,12 @@ const load = (e: Engine, dir: string, rel: string, lang: string | undefined, vie
 
 /** PNGs of these frames of the TSX composition `rel` of the project in `dir`, named as the renderer names stills
  * (f00012.png), at most `width` wide (in proportion; the composition's own size when it is narrower or none is
- * asked). Null for a composition with `<Html>` layers, which the command line draws. */
+ * asked), from the files in `sources` when given. Null for a composition with `<Html>` layers, which the command line draws. */
 export const sessionStills = (
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: string; outDir: string; width?: number; transparent?: boolean; lang?: string; view?: EngineView },
+  o: { theme?: string; outDir: string; width?: number; transparent?: boolean; lang?: string; view?: EngineView; sources?: string },
   drawPage?: (page: PageWanted) => Effect.Effect<Buffer, Error, Scope.Scope>,
 ): Effect.Effect<SessionStill[] | null, Error> =>
   Effect.suspend(() => {
@@ -228,7 +228,7 @@ export const sessionStills = (
         const e = yield* engineOf(path.resolve(dir));
         return yield* e.permit.withPermit(
           Effect.gen(function* () {
-            const loaded = yield* load(e, dir, rel, o.lang, o.view);
+            const loaded = yield* load(e, dir, rel, o.sources ?? dir, o.lang, o.view);
             if (loaded.pages && !drawPage) return null;
             fs.mkdirSync(o.outDir, { recursive: true });
             const out: SessionStill[] = [];

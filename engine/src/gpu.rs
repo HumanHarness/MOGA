@@ -796,6 +796,7 @@ impl Making {
             let _ = send.send(made.unwrap_or_else(|_| {
                 Err(Refused {
                     message: "making its shaders panicked".into(),
+                    memory: false,
                 })
             }));
             done();
@@ -1050,6 +1051,12 @@ impl Renderer {
         self.refused_frame.as_deref()
     }
 
+    /// Has the frame count as refused by the device ([`Renderer::refused_frame`]) when a texture it is drawn through
+    /// could not be made.
+    pub(crate) fn refuse_frame(&mut self, why: &str) {
+        self.refused_frame = Some(format!("{REFUSED}: {why}"));
+    }
+
     /// What is said of the last frame drawn is not of one that may not be drawn at all.
     pub(crate) fn forget_refusal(&mut self) {
         self.refused_frame = None;
@@ -1114,6 +1121,10 @@ impl Renderer {
                 } else {
                     LOST.into()
                 });
+                if e.memory {
+                    // before the layers go: they are part of what was too much
+                    self.layer_cache.refused();
+                }
                 self.forget();
             }
         }
@@ -5025,7 +5036,7 @@ fn alive(queue: &wgpu::Queue) -> bool {
 }
 
 /// [`wait`] where there is no queue to ask: on D3D12 a device lost meanwhile is not said.
-pub(crate) fn poll(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, String> {
+pub fn poll(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, String> {
     no_panic(|| device.poll(how))?.map_err(|e| e.to_string())
 }
 
@@ -5074,6 +5085,8 @@ pub fn taken(
 #[non_exhaustive]
 pub struct Refused {
     pub message: String,
+    /// it had no memory for it
+    pub memory: bool,
 }
 
 impl std::fmt::Display for Refused {
@@ -5086,7 +5099,10 @@ impl std::error::Error for Refused {}
 
 /// `make`'s result, or the first error the device reported while it ran: out of memory, an internal error (a backend
 /// compiler's) or a validation error, caught in error scopes so they never reach the uncaptured-error handler.
-async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, Refused> {
+pub(crate) async fn refused_while<T>(
+    device: &wgpu::Device,
+    make: impl FnOnce() -> T,
+) -> Result<T, Refused> {
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
@@ -5100,6 +5116,7 @@ async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Re
     match errors.into_iter().flatten().next() {
         None => Ok(made),
         Some(error) => Err(Refused {
+            memory: matches!(error, wgpu::Error::OutOfMemory { .. }),
             message: error.to_string(),
         }),
     }

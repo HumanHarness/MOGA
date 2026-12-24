@@ -349,7 +349,7 @@ fn a_page_that_grows_past_its_edge_is_drawn_without_scrollbars() {
 #[test]
 #[ignore = "needs CEF"]
 fn a_page_that_draws_with_webgl_is_drawn_with_its_picture() {
-    // CEF paints in software on Linux and Windows (--disable-gpu): WebGL there is SwiftShader's (#1547)
+    // WebGL is SwiftShader's on Linux, and on Windows where there is no GPU (#1547)
     let out = scratch("webgl");
     let frames = export_of("webgl.tsx", &out, 1);
     let frame = pixels(&frames[0].1);
@@ -424,9 +424,12 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
     // its stderr in a file (Chromium logs plenty: a pipe nobody reads would fill), told when the server ends early
     let log = std::env::temp_dir().join(format!("moga-pages-{}.log", std::process::id()));
+    let home = scratch("pages-home");
     let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
         .arg("--pages")
         .arg(&dir)
+        .args(["--memory-budget", "4294967296", "0"])
+        .env("MOGA_HOME", &home)
         .current_dir(&dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -491,8 +494,26 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
         let bytes = pixels.expect("frame 3 on the new target");
         assert!(bytes.chunks_exact(4).any(|p| p[3] != 0), "empty {key}");
     }
+    // the picture it holds is said to MOGA's other processes (written once a second), and taken back as it ends
+    let memory = home.join("memory");
+    let report = memory.join(format!("{}.json", child.id()));
+    let holds = || {
+        let said: serde_json::Value = serde_json::from_slice(&std::fs::read(&report).ok()?).ok()?;
+        Some(said["mib"].as_u64()? > said["later"].as_u64()?)
+    };
+    let began = std::time::Instant::now();
+    while holds() != Some(true) {
+        assert!(
+            began.elapsed().as_secs() < 30,
+            "the page server never said what it holds"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     drop(stdin);
     let _ = child.wait();
+    let left: Vec<_> = std::fs::read_dir(&memory).unwrap().flatten().collect();
+    assert!(left.is_empty(), "left behind: {left:?}");
+    let _ = std::fs::remove_dir_all(&home);
     let _ = std::fs::remove_file(&log);
     let (page, bytes) = got.expect("frame 3 of the page within 150 asks");
     assert_eq!(
