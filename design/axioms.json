@@ -351,6 +351,7 @@
         "runtime/engine-stage.ts",
         "runtime/engine-sound.ts",
         "runtime/engine-client.ts",
+        "runtime/stage-root.ts",
         "runtime/engine-serve.ts",
         "runtime/engine-bake.ts",
         "runtime/engine-page-bake.ts",

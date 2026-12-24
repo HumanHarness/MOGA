@@ -74,7 +74,7 @@ export const hubShown = (): HubView => (agentMode() === 'mcp' ? 'feedback' : (hu
 export const feedbackShowing = () => hubShown() === 'feedback' && isOpen('chat');
 
 export function desktopMcpUrl() {
-  if (!platform.desktop || WEB || SERVED || inApp() || !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(server())) return '';
+  if (!platform.desktop || WEB || SERVED || inApp() || !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/k\/[0-9a-f]{32})?$/.test(server())) return '';
   const id = projectId() || info()?.id;
   return id ? `${server()}/p/${id}/mcp` : '';
 }

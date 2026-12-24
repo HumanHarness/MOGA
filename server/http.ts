@@ -166,7 +166,7 @@ export function withProjects(main: RequestListener, of: (id: string) => RequestL
   };
 }
 
-// The Studio's page, marked as served by this MOGA so the Studio calls the address it was opened at (studio/api.ts).
+// The Studio's page, marked as served by this MOGA so the Studio calls the address it was opened at, the key in it (studio/api.ts).
 // A checkout that has not built it says how to.
 function sendStudio(res: ServerResponse, dir: string) {
   const f = path.join(dir, 'index.html');

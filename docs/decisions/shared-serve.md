@@ -263,8 +263,8 @@ that is not in front still draws in time; how long such a client waits for a too
 
 **The door.** Forwarders connect over a channel in the MOGA home that only the user can open: a socket file with
 the home's rights, a named pipe on Windows whose rights name the user alone. No token is passed and no port is
-open for it. The Studio's pages still need HTTP: the serve makes a secret at start, kept in `serve.json` (readable
-by the user alone), and a request must carry it. The desktop app hands it to its window; the address the Studio
+open for it. The Studio's pages still need HTTP: the serve has a secret, kept in the MOGA home (readable
+by the user alone; as built, [§12](#steps)), and a request must carry it. The desktop app hands it to its window; the address the Studio
 shows for an outside agent (`/p/<id>/mcp`) carries it too.
 
 That last point breaks addresses already pasted into an agent's settings. **Settled 2026-12-22: the secret is
@@ -781,7 +781,16 @@ In a room, a change sent before it is named reaches the other copies as made out
 - **Who is at work** is known in one place, so an agent is told of every other on the project; the request files a
   separate `moga mcp` left for the Studio are gone.
 
-Left: the secret for the serve's HTTP address ([§5](#door)), a pull request of its own. After a serve was killed in the
+- **The key** (`server/serve-key.ts`, #2410): every HTTP address the serve gives out has it in front of the path,
+  `http://127.0.0.1:<port>/k/<key>/…`, so whatever is built from the address carries it: the app's calls, the stage's
+  files, `/p/<id>/mcp`, a page's own links. A request without it is refused, with how to get the address. It is made
+  once for a MOGA home and kept (`<home>/serve/key`, readable by the user alone), not made at each start: a serve leaves
+  when nobody uses it, and an address pasted into an agent's settings must work again the next time. Only what MOGA ships,
+  the engine's build, faces and libraries, is answered without it, as scripts name it from the root of the origin. The
+  rule about web pages (`ops/local-guard.ts`) stays as it was: a composition's page can read the address it runs
+  at, and still reaches only what draws it.
+
+After a serve was killed in the
 middle of a change, the next change waits up to ten seconds for the project's lock to count as left (`ops/history-lock.ts`).
 
 Steps 1 and 2 need no shared serve and are worth having by themselves: they are what "the server notices a direct

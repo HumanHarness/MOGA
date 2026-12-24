@@ -13,6 +13,7 @@ import { openDoor } from '../mcp/door.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
 import { readArgs } from './args.ts';
 import { shareServe, useServe } from './serve.ts';
+import { keyed, serveKey } from '../server/serve-key.ts';
 import { MOGA_VERSION } from '../core/extension-manifest.ts';
 import { keepLog, takeOrFind, wantServe, type Held } from '../ops/shared-serve.ts';
 import { idOf, listProjects, newProject, openProject } from '../ops/projects.ts';
@@ -196,12 +197,14 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     const contextOf = (dir: string): Context => (main && path.resolve(dir) === main.project.dir ? main : served.contextOf(dir));
     const door = await openDoor(contextOf);
     const shared = shareServe(held!, door, opened, !!flags['leave-when-idle']);
-    const srv = await listen(shared.handler(handler), +(flags.port || 8790)).catch((e: NodeJS.ErrnoException) => {
-      if (!flags.port && e.code === 'EADDRINUSE') return listen(shared.handler(handler), 0);
+    const key = serveKey();
+    const answer = keyed(key, shared.handler(handler));
+    const srv = await listen(answer, +(flags.port || 8790)).catch((e: NodeJS.ErrnoException) => {
+      if (!flags.port && e.code === 'EADDRINUSE') return listen(answer, 0);
       throw e;
     });
     const port = (srv.address() as { port: number }).port;
-    base = `http://127.0.0.1:${port}`;
+    base = `http://127.0.0.1:${port}/k/${key}`;
     if (main) {
       main.renderer.baseUrl = base;
       openProject(main.project.dir);

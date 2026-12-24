@@ -120,7 +120,7 @@ export async function serveDesktop(project: string): Promise<{ base: string; clo
   const base = await new Promise<string>((ok, fail) => {
     const t = setTimeout(() => fail(new Error(`moga serve did not start in 60 s:\n${said}`)), 60_000);
     const look = () => {
-      const m = /MOGA → (http:\/\/127\.0\.0\.1:\d+)\//.exec(said);
+      const m = /MOGA → (http:\/\/127\.0\.0\.1:\d+\/k\/[0-9a-f]+)\//.exec(said);
       if (m) {
         clearTimeout(t);
         ok(m[1]!);
@@ -272,7 +272,7 @@ export async function openStudio(
     await started();
     // MOGA ends in this tab before its project is replaced: still running, it would mirror its own empty start project
     // over the one written here (moga.json merged from the two, issue #2413)
-    await page.goto(new URL('version.json', base).href);
+    await page.goto(`${base}/version.json`);
     // the project as the tab's start project (web/src/store.ts keeps it in OPFS at moga/project), read on the next load
     await page.evaluate(async (files: [string, string][]) => {
       const moga = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga', { create: true });

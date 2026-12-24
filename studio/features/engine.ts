@@ -25,7 +25,7 @@ import part10 from '../engine/engine-10.tar.gz?url';
 import part11 from '../engine/engine-11.tar.gz?url';
 import sizeUrl from '../engine/engine-size.txt?url';
 import { note } from '../log';
-import { parseServe, sameServe, serves, type ServeInfo } from '../../core/serve-info.ts';
+import { parseServe, sameServe, serves, withoutKey, type ServeInfo } from '../../core/serve-info.ts';
 import { server, SERVED, WEB } from '../api';
 import { VERSION } from './changelog';
 import { engineReady, inApp } from '../in-app';
@@ -164,7 +164,7 @@ async function startServe(dir: string): Promise<{ url: string; started: boolean 
   const said = await (os === 'windows'
     ? Outside.run(nodeIn(dir), args)
     : Outside.run(os === 'macos' ? '/bin/zsh' : '/bin/bash', ['-lc', 'exec "$0" "$@"', nodeIn(dir), ...args]));
-  const up = /^MOGA (started|found) → (http:\/\/127\.0\.0\.1:\d+)\//m.exec(said);
+  const up = /^MOGA (started|found) → (http:\/\/127\.0\.0\.1:\d+\/k\/[0-9a-f]{32})\//m.exec(said);
   if (!up) throw new Error(said || 'MOGA did not start');
   return { url: up[2]!, started: up[1] === 'started' };
 }
@@ -209,7 +209,7 @@ async function stay(url: string) {
   }
   if (staying !== url) return;
   staying = '';
-  note('warn', 'studio.engine.lost', { data: { url } });
+  note('warn', 'studio.engine.lost', { data: { url: withoutKey(url) } });
   await new Promise((r) => setTimeout(r, 500));
   await ensureEngine();
 }

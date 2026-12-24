@@ -5,11 +5,16 @@
 /** The versions of the protocol between a program and the shared serve that this MOGA speaks. */
 export const SERVE_PROTOCOLS = [1];
 
+/** The key at the front of a path of the serve's. */
+export const SERVE_KEY = /^\/k\/([0-9a-f]{32})(?=[/?]|$)/;
+/** An address of the serve's as it may be written down: without its key. */
+export const withoutKey = (url: string) => url.replace(/\/k\/[0-9a-f]{32}/, '');
+
 export type ServeInfo = {
   pid: number;
   /** when it started, ISO; with the pid it names one serve and no later one */
   started: string;
-  /** where it listens: http://127.0.0.1:<port> */
+  /** where it listens, its key in front of every path: http://127.0.0.1:<port>/k/<key> (server/serve-key.ts) */
   url: string;
   /** where a `moga mcp` connects: a socket file, on Windows a named pipe (mcp/channel.ts) */
   channel: string;
@@ -35,7 +40,7 @@ export function parseServe(text: string): ServeInfo | null {
     typeof v!.channel === 'string' &&
     typeof v!.from === 'string' &&
     Array.isArray(v!.protocols) &&
-    /^http:\/\/127\.0\.0\.1:\d+$/.test(v!.url ?? '');
+    /^http:\/\/127\.0\.0\.1:\d+\/k\/[0-9a-f]{32}$/.test(v!.url ?? '');
   return whole ? (v as ServeInfo) : null;
 }
 

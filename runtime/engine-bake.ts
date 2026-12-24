@@ -9,6 +9,7 @@
 // file is gone or damaged is drawn and baked again. A draw, a play or a new composition stops a bake where it is.
 import type { Answered, Ask } from './engine-media.ts';
 import type { pageFrames } from './engine-page-frames.ts';
+import { atRoot } from './stage-root.ts';
 
 // engine-serve.ts's Rate and At, said again here as engine-serve.ts imports this module
 type Rate = { num: number; den: number };
@@ -45,7 +46,7 @@ export function baker(
   version = '',
   pages?: Pick<ReturnType<typeof pageFrames>, 'tell' | 'refresh' | 'same' | 'refuses'> | null,
 ): Baker {
-  const url = (p: string) => new URL(p, base).href;
+  const url = (p: string) => atRoot(p, base);
   /** Frames counted and frames skipped or late, by second. */
   const seconds = new Map<number, { frames: number; slow: number }>();
   const heavy = new Set<number>();

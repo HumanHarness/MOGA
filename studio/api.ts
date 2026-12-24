@@ -18,6 +18,7 @@ import { shellInfo } from 'nsh/updater';
 import { note, noteError } from './log';
 import { here, retainForSave, scoped, scopedComputed, type Win } from './scope';
 import { coded } from '../core/error-code.ts';
+import { SERVE_KEY } from '../core/serve-info.ts';
 import { outPath, urlPath } from './file-url';
 import { enginePage, IN_APP_ORIGIN, inApp, inAppFetch } from './in-app';
 export { inApp, inAppStage, viewable } from './in-app';
@@ -25,12 +26,14 @@ export { inApp, inAppStage, viewable } from './in-app';
 // On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
 // of it) and answers on the page's own origin. Opened from `moga serve` in a browser (the page it sends sets
 // mogaServed), the MOGA that served the page answers there too, on whatever port it listens.
-type Page = { mogaInPage?: boolean; mogaServed?: boolean; location?: { origin: string }; top?: Page | null };
+type Page = { mogaInPage?: boolean; mogaServed?: boolean; location?: { origin: string; pathname?: string }; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
 export const WEB = !!page.mogaInPage;
 /** Opened from `moga serve` (the npm package, no desktop app around it). */
 export const SERVED = !!page.mogaServed;
-export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin : 'http://127.0.0.1:8790';
+/** The key the page was opened with (server/serve-key.ts). */
+const key = page.mogaServed ? (SERVE_KEY.exec(page.location!.pathname ?? '')?.[0] ?? '') : '';
+export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin + key : 'http://127.0.0.1:8790';
 /** The released desktop app: it carries MOGA, and finds or starts the one that runs here (features/engine.ts). A
  * development run has no version. */
 export const RELEASED = !WEB && !!shellInfo()?.version && platform.os !== 'ios' && platform.os !== 'android';

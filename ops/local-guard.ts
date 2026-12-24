@@ -13,6 +13,7 @@
 // so neither can be left out by a page to pass as a native caller. The MCP route keeps its own stricter rule
 // (server/http.ts: no Origin at all).
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
+import { SERVE_KEY } from '../core/serve-info.ts';
 
 const LOOPBACK_HOST = /^(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\])(?::\d{1,5})?$/i;
 const LOOPBACK_ORIGIN = /^https?:\/\/(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\])(?::\d{1,5})?$/i;
@@ -41,8 +42,12 @@ export type Caller =
   /** refused before anything runs */
   | 'refused';
 
-/** The path a request names, past a served project's /p/<id> (server/http.ts withProjects). */
-const ownPath = (url: string | undefined) => (url || '/').split('?')[0]!.replace(/^\/p\/p[0-9a-f]{10}(?=\/|$)/, '') || '/';
+/** The path a request names, past the serve's key and a served project's /p/<id> (server/http.ts withProjects). */
+const ownPath = (url: string | undefined) =>
+  (url || '/')
+    .split('?')[0]!
+    .replace(SERVE_KEY, '')
+    .replace(/^\/p\/p[0-9a-f]{10}(?=\/|$)/, '') || '/';
 
 /** Whether a request from another origin asks for something a stage page needs; `method` is the one a preflight is for. */
 export function stagePath(method: string, url: string | undefined): boolean {

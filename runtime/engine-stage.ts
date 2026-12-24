@@ -27,6 +27,7 @@ import { answered, askVia, viaApp } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
 import { stageEngine } from './stage-engine-wasm.ts';
 import { reachedServer, served } from './footage.ts';
+import { stageRoot } from './stage-root.ts';
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -106,14 +107,14 @@ function applyView(m: Msg) {
 
 /** The project's root, where the page's ../ paths lead (the page is <root>/runtime/engine-stage.html). */
 let cacheSeq: number | undefined;
-const projectRoot = new URL('../', document.baseURI).href;
+const projectRoot = stageRoot();
 // A sandboxed srcdoc has no origin even with a local MOGA server drawing its HTML pages.
 if (new URL(document.baseURI).searchParams.get('served') === '1') reachedServer();
 /** The site's own files, fetched as they are even where the project is the site's root: the engine's build, the
  * shipped faces and the Studio's scripts. */
-const SITE = /^\/(engine|assets|@[a-z]+|node_modules|runtime\/[^/]+\.ts)\b/;
+const SITE = /^(engine|assets|@[a-z]+|node_modules|runtime\/[^/]+\.ts)\b/;
 /** Whether `url` names a file of the project, which a page that cannot reach MOGA asks the Studio for. */
-const ofProject = (url: URL) => url.href.startsWith(projectRoot) && !SITE.test(url.pathname);
+const ofProject = (url: URL) => url.href.startsWith(projectRoot) && !SITE.test(url.href.slice(projectRoot.length));
 
 // A page that cannot reach MOGA (the web version's sandboxed frame) asks the Studio for the project's files. Every
 // reader on this page fetches (the source and faces here, clips through mediabunny's UrlSource with ranges, sounds in
@@ -124,11 +125,8 @@ if (!served()) {
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
     if (input instanceof URL && !init && url.pathname.endsWith('/moga_gpu_bg.wasm')) return stageEngine(url, own);
-    // Page and composition caches use origin-relative URLs. Send them back through
-    // this preview's project even when its base includes /p/<id>/.
-    const cache = url.origin === new URL(projectRoot).origin && /^\/(?:baked\/|api\/(?:baked-stamp|page-folder|pages-kept)$)/.test(url.pathname);
-    if (!cache && !ofProject(url)) return own(input, init);
-    const relative = cache ? url.pathname.slice(1) + url.search : url.href.slice(projectRoot.length);
+    if (!ofProject(url)) return own(input, init);
+    const relative = url.href.slice(projectRoot.length);
     const from = input instanceof Request ? input : undefined;
     return viaApp(relative, init?.method ?? from?.method ?? 'GET', shown?.package ? undefined : cacheSeq, {
       headers: init?.headers ?? from?.headers,

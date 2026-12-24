@@ -12,7 +12,7 @@
 // `--subtitles` adds `subs`, a track composition with three subtitles on tracks of their own over a ground and under a
 // logo (studio/test/timeline-nest-clips.test.tsx).
 // `--said` (with --tracks) adds what talk.mp4 says and a subtitle file (studio/test/palette-said.test.tsx).
-//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--timeline-layers] [--units] [--subtitles] [--said]   then   node cli/moga.ts serve --project <dir> --port 8790
+//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--timeline-layers] [--units] [--subtitles] [--said]   then   node scripts/studio-bench.ts --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

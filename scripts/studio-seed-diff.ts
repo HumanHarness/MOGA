@@ -1,7 +1,7 @@
 // A project for the compare tab's play bar (studio/test/compare-ranges.test.tsx): the Tobs example whose latest version,
 // one agent commit, moves an entrance later (sub), cuts an element short (url), restyles one (logo) and adds one
 // (badge), so the bar lights changed, removed, changed and added stretches. Prints the project's folder.
-//   node scripts/studio-seed-diff.ts   then   node cli/moga.ts serve --project <dir> --port 8790
+//   node scripts/studio-seed-diff.ts   then   node scripts/studio-bench.ts --project <dir> --port 8790
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

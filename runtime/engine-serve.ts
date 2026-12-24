@@ -10,6 +10,7 @@ import { letGo, unfinished, unsupported, type PagesDrawn, type PageWanted } from
 import { baker } from './engine-bake.ts';
 import { pageFrames } from './engine-page-frames.ts';
 import { pageBaker } from './engine-page-bake.ts';
+import { atRoot, stageRoot } from './stage-root.ts';
 
 export type { Answered, Ask, ProjectFiles };
 
@@ -55,10 +56,6 @@ export type EngineServer = {
 /** What the page server answers while the desktop app's Chromium is still downloading. */
 const WAITING = 'waiting' as const;
 
-/** Where a clip or picture of the composition is read from: the stage's own routes (/media/…), on its origin. */
-const originBase = () => (typeof document === 'undefined' ? location.href : document.baseURI);
-const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), new URL('/', originBase())).href);
-
 /** Opens the engine on `target` (none: headless, frames only read back). Throws where there is no WebGPU. */
 /** `browserRgb`: clips' frames in the browser's own conversion to RGB, not the engine's from their planes (the A/B of
  * web.md, section 4). `pages`: who draws `<Html>` pages: the desktop's page server (`server`, the default), this
@@ -73,6 +70,8 @@ export type EngineOptions = {
   pages?: 'server' | 'canvas' | 'none';
   marketBitmap?: boolean;
   pageBase?: string;
+  /** the stage's root (runtime/stage-root.ts), said to a worker, whose own script can lie elsewhere */
+  root?: string;
   opfs?: string;
   files?: ProjectFiles;
 };
@@ -114,7 +113,10 @@ export async function serveEngine(
   let noPages = '';
   let waitingSaid = '';
   let lastAt: At | null = null;
-  const pagesUrl = new URL('/api/pages', originBase()).href;
+  const root = opts.root ?? stageRoot();
+  // where a clip or picture of the composition is read from: the stage's own routes (/media/…)
+  const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : atRoot(src, root));
+  const pagesUrl = atRoot('/api/pages', root);
   // how the pages keep up while playing: frames drawn with pages, and those shown with every page at its time (at
   // some draw); the time to fetch pages and to hand them to the engine. Read as `mogaPages` in the engine's worker.
   const stats = { frames: 0, onTime: 0, asks: 0, fetchMs: 0, handMs: 0, bytes: 0 };
@@ -128,7 +130,7 @@ export async function serveEngine(
   // (and by the page server's cache, --page-cache, on the desktop: these name its frames for the bake)
   const kept =
     (opts.pages === 'canvas' && drawPages) || (opts.pages ?? 'server') === 'server'
-      ? pageFrames(ask, originBase(), opts.pages === 'canvas', () => filesChanged(), !target)
+      ? pageFrames(ask, root, opts.pages === 'canvas', () => filesChanged(), !target)
       : null;
   /** The page server's frames for `list`, handed in; the pages that came. */
   const fromServer = async (list: PageWanted[], budget: number) => {
@@ -255,7 +257,7 @@ export async function serveEngine(
         bake: bakeOne,
         preview: opts.pages === 'canvas',
         keptOf: async (names) => {
-          const res = await fetch(new URL(`/api/pages-kept?names=${names.join(',')}`, originBase()).href).catch(() => null);
+          const res = await fetch(atRoot(`/api/pages-kept?names=${names.join(',')}`, root)).catch(() => null);
           return res?.ok ? (((await res.json()) as { kept?: string[] }).kept ?? []) : [];
         },
         busy: () => playingNow || paging,
@@ -497,9 +499,7 @@ export async function serveEngine(
     same: async (pages: Record<string, string>) => !Object.keys(pages).some((src) => lacking.has(src)) && kept.same(pages),
   };
   const bake =
-    target && !opts.opfs && !opts.files
-      ? baker(ask, exactly, originBase(), opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v2:' : '', whole)
-      : null;
+    target && !opts.opfs && !opts.files ? baker(ask, exactly, root, opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v2:' : '', whole) : null;
   let restRate: Rate | null = null;
   /** A page shown here has other files now: nothing drawn from the old ones is shown or kept, and the frame on screen
    * is drawn again. */
