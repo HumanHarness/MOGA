@@ -70,8 +70,6 @@ if (import.meta.main) {
   const r = spawnSync(process.execPath, testArgs(list as List, selected), {
     cwd: REPO,
     stdio: 'inherit',
-    // a test keeps its frames on a nearly full disk too (ops/disk-budget.ts freeFloor)
-    env: { MOGA_DISK_FREE_MB: '1', ...process.env },
   });
   process.exit(r.status ?? 1);
 }
