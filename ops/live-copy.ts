@@ -456,7 +456,7 @@ export class LiveSync {
         if (this.link !== l) return;
         took = true;
         const lost = this.undo.restore(this.rev, inState ? flight : undefined, m);
-        this.dropped.undone(lost, m.rev);
+        this.dropped.landed(m, flight?.seq, lost);
         this.you = m.you;
         // Without a saved base, startup read the pending upload itself as
         // the base. A different first upload would otherwise erase it.
@@ -484,7 +484,7 @@ export class LiveSync {
           const was = known(this.shadow, sent);
           this.shadow = m.files;
           const { overlay, names } = this.overlays.onTop(sent, onWay ? flight : undefined, m.files, this.dirty);
-          const next = pickFiles(this.shadow!, files, onWay ? overlay : []);
+          const next = this.dropped.under(pickFiles(this.shadow!, files), flight?.seq ?? 0, this.undo, onWay ? overlay : [], m.rev);
           const edits = this.dropped.moved(this.undo, base, m.files, this.tsx.measure(base, local, here, next, sent), retry, this.rev);
           const { mine, moved } = besideThese(this.dir, edits, was, names, m.files, next, sent);
           expecting(this.dir, theirs, m.files);
@@ -631,7 +631,7 @@ export class LiveSync {
         this.dropped.answered(m, lost);
       } else if (flight) {
         ({ overlay, names } = this.overlays.onTop(m.moved ? followMove(sent, m, this.undo.ordinary(sent)) : sent, flight, shadow, this.dirty));
-        applyAll(next, overlay);
+        this.dropped.under(next, flight.seq, this.undo, overlay, m.rev);
       }
       const localEdits = this.dropped.moved(this.undo, base, shadow, this.tsx.measure(base, local, here, next, sent), retry, this.rev);
       const edits = m.moved ? followMove(localEdits, m, this.undo.ordinary(localEdits)) : localEdits;
