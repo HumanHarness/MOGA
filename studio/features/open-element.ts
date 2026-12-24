@@ -51,6 +51,7 @@ function openPart(el: Opened, file: string, layer: string) {
   openTab({ kind: 'tsx', name: file });
   if (!el.quiet) openSide(PREVIEW);
   whenTsxReady(file, () => {
+    pickLayer('', layer);
     pickTsx({ kind: 'layer', layer });
     el.done?.();
   });

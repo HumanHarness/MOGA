@@ -2,7 +2,8 @@
 // there shows that element again, and undo puts it back. Other rows stay as they were, every row one line. Light and
 // dark, on the test entry's small composition with elements of its own (F6; the seeded ones hold only nested ones).
 // Against a running `moga serve` on its default port: nsh test --target web test/visibility-rows.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 import { quiet } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -21,22 +22,21 @@ async function onRow(app: App, id: string, key: 'h' | 'f') {
   await app.wait(300);
 }
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`an element's row says it is hidden or alone, and shows it again (${colorScheme})`, async () => {
     const app = await open('./elements-entry.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 240 }) },
+      storage: { 'moga.settings': ZH, 'moga.tabs': JSON.stringify({ width: 240 }) },
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.staged({ timeout: 30000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
     // the project is shared with the other tests: the demo composition goes again whatever happens
     try {
-      await app.waitFor('id:tab-composition-list-demo', { timeout: 15000 });
+      await app.waitFor('id:tab-tsx-compositions/list-demo.tsx', { timeout: 15000 });
       await app.waitFor('id:element-row-demo-card', { timeout: 10000 });
       await quiet(app);
       for (const id of ROWS) expect(look(app, id)).toBe(false);

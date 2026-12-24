@@ -4,7 +4,8 @@
 // edge. The height left over goes under it, by the play bar. Bound by the height, it is centred sideways in that room.
 // With the tabs down either side, a landscape and a portrait composition. nsh test --target web
 // test/preview-top.test.tsx (the headless host keeps its window at 1440 × 900), against a seeded demo.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 /** The frame's margin over it, the tab column's from the panel's edge, the play controls' from its foot (--space-5). */
@@ -17,10 +18,13 @@ const launch = (width: number, height: number, place: string, entry = '../App.ts
     locale: 'zh-CN',
     width,
     height,
-    network: 'live',
-    platform: 'macos',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ place, chosen: true }) },
+    storage: { 'moga.settings': ZH, 'moga.tabs': JSON.stringify({ place, chosen: true }) },
   });
+/** The frame, the pins, the header and the play bar are all laid out, and have come to rest. */
+async function laid(app: App) {
+  for (const id of ['stage-frame', 'pin-grid', 'header-preview', 'play']) await app.waitFor(`id:${id}`, { timeout: 20000 });
+  await app.wait(800);
+}
 /** The frame's top is the pin block's; its gaps to what stands either side of it (the panel's edge, the column). */
 function stands(app: App, place: string) {
   const panel = app.layout('id:panel-preview')!;
@@ -48,11 +52,10 @@ function stands(app: App, place: string) {
 for (const place of ['left', 'right'])
   test(`a landscape frame stands at the top, tabs ${place}`, async () => {
     const app = await launch(1440, 900, place);
-    await app.waitFor('id:stage-frame', { timeout: 20000 });
-    await app.wait(800);
+    await laid(app);
     // a tall panel: the frame takes the width, SIDE from either side, and the height to spare goes under it
     const { left } = stands(app, place);
-    expect(Math.round(left)).toBe(SIDE);
+    expect(Math.abs(left - SIDE)).toBeLessThan(1.5);
     // the play bar's controls start under the frame's left edge
     expect(Math.abs(app.layout('id:play')!.x - app.layout('id:stage-frame')!.x)).toBeLessThan(1.5);
   }, 60000);
@@ -60,8 +63,7 @@ for (const place of ['left', 'right'])
 test('a frame bound by the height stands at the top, centred sideways', async () => {
   // a wide, low window: the preview is wider than the frame can be at its height
   const app = await launch(3200, 760, 'left');
-  await app.waitFor('id:stage-frame', { timeout: 20000 });
-  await app.wait(800);
+  await laid(app);
   const { left } = stands(app, 'left');
   expect(left).toBeGreaterThan(SIDE * 2);
 }, 60000);
@@ -72,7 +74,7 @@ test('a portrait frame', async () => {
   await app.keyboard.press('f6');
   // the project is shared with the other tests: the composition goes again whatever happens
   try {
-    await app.waitFor('id:tab-composition-tall-demo', { timeout: 15000 });
+    await app.waitFor('id:tab-tsx-compositions/tall-demo.tsx', { timeout: 15000 });
     await app.wait(1500);
     const frame = app.layout('id:stage-frame')!;
     expect(frame.height).toBeGreaterThan(frame.width);

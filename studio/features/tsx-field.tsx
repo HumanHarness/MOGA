@@ -4,6 +4,7 @@ import { Picker } from '../ui/select';
 import { choices } from '../../core/tsx-inputs.ts';
 import { Text, View, signal, untracked } from 'nsh';
 import { colorOf, tokenTitle } from './choices';
+import { choicesOpened } from './preview-stage';
 import type { propertyControl } from './tsx-keys';
 import { setParam, filtered, focusParam, params, shown, type Param } from './params';
 import { tsxState } from './tsx-open';
@@ -195,6 +196,7 @@ export function Field(props: {
         }))}
         value={!props.param && v.kind === 'text' ? v.text : String(read())}
         onChange={(t) => (keyed ? write(t) : props.source(sourceOf({ kind: 'text', text: t })))}
+        onOpen={() => choicesOpened(name)}
       />
     );
   if (v.kind === 'ref') return <ReferenceField at={props.at} id={props.id} v={v} source={props.source} />;

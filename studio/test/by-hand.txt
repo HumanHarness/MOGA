@@ -16,7 +16,6 @@ studio/test/brands.test.tsx
 studio/test/browser.test.tsx
 studio/test/bundle.test.tsx
 studio/test/cache-strip.test.tsx
-studio/test/call-chips.test.tsx
 studio/test/camera-tool.test.tsx
 studio/test/camera.test.tsx
 studio/test/captions-shots.test.tsx
@@ -167,7 +166,6 @@ studio/test/library-export.test.tsx
 studio/test/library-folder-menu.test.tsx
 studio/test/library-grid.test.tsx
 studio/test/library-menu-picked.test.tsx
-studio/test/library-menu.test.tsx
 studio/test/library-modifiers.test.tsx
 studio/test/library-organize.test.tsx
 studio/test/library-range.test.tsx
@@ -225,7 +223,6 @@ studio/test/palette-grid.test.tsx
 studio/test/palette-motion.test.tsx
 studio/test/palette-pictures.test.tsx
 studio/test/palette-quote-shots.test.tsx
-studio/test/palette-quote.test.tsx
 studio/test/palette-said.test.tsx
 studio/test/palette.test.tsx
 studio/test/panel-guides.test.tsx
@@ -253,7 +250,6 @@ studio/test/preview-header.test.tsx
 studio/test/preview-layout.test.tsx
 studio/test/preview-tap-play-touch.test.tsx
 studio/test/preview-tap-play.test.tsx
-studio/test/preview-top.test.tsx
 studio/test/preview-units.test.tsx
 studio/test/project-cover-window.test.tsx
 studio/test/projects.test.tsx
@@ -273,7 +269,6 @@ studio/test/readme.test.tsx
 studio/test/reference.test.tsx
 studio/test/region-box-shots.test.tsx
 studio/test/region-span.test.tsx
-studio/test/remote-delete.test.tsx
 studio/test/rename-window.test.tsx
 studio/test/reply-comparison.test.tsx
 studio/test/reply-mentions.test.tsx
@@ -297,10 +292,8 @@ studio/test/subtitle-drop.test.tsx
 studio/test/tab-column.test.tsx
 studio/test/tab-drag.test.tsx
 studio/test/tab-elements.test.tsx
-studio/test/tab-order.test.tsx
 studio/test/tab-range.test.tsx
 studio/test/tab-split-shots.test.tsx
-studio/test/tabs-gone.test.tsx
 studio/test/tabs-place.test.tsx
 studio/test/tags-shots.test.tsx
 studio/test/take-pad.test.tsx
@@ -308,12 +301,8 @@ studio/test/team-flow-shots.test.tsx
 studio/test/team-pages-shots.test.tsx
 studio/test/text-effects.test.tsx
 studio/test/time-zoom.test.tsx
-studio/test/timeline-add.test.tsx
 studio/test/timeline-camera.test.tsx
 studio/test/timeline-clip-face.test.tsx
-studio/test/timeline-clip-sound.test.tsx
-studio/test/timeline-clip-wave.test.tsx
-studio/test/timeline-drop.test.tsx
 studio/test/timeline-gaps.test.tsx
 studio/test/timeline-group.test.tsx
 studio/test/timeline-halves.test.tsx
@@ -323,19 +312,14 @@ studio/test/timeline-kinds.test.tsx
 studio/test/timeline-lower-half.test.tsx
 studio/test/timeline-move-row.test.tsx
 studio/test/timeline-move.test.tsx
-studio/test/timeline-nest-clips.test.tsx
 studio/test/timeline-paint.test.tsx
 studio/test/timeline-panel.test.tsx
-studio/test/timeline-paste.test.tsx
 studio/test/timeline-range-alt.test.tsx
 studio/test/timeline-range.test.tsx
 studio/test/timeline-shades.test.tsx
-studio/test/timeline-slip.test.tsx
 studio/test/timeline-split.test.tsx
 studio/test/timeline-step.test.tsx
-studio/test/timeline-track-head.test.tsx
 studio/test/timeline-track-keys.test.tsx
-studio/test/timeline-track-menu.test.tsx
 studio/test/timeline-track-move-pick.test.tsx
 studio/test/timeline-track-tools.test.tsx
 studio/test/timeline-tsx.test.tsx
@@ -356,6 +340,7 @@ studio/test/tsx-code.test.tsx
 studio/test/tsx-comment.test.tsx
 studio/test/tsx-history-grid.test.tsx
 studio/test/tsx-keys.test.tsx
+studio/test/tsx-kinds.test.tsx
 studio/test/tsx-nodes.test.tsx
 studio/test/turn-frames.test.tsx
 studio/test/ui-zoom.test.tsx
@@ -366,7 +351,6 @@ studio/test/update.test.tsx
 studio/test/upload-review.test.tsx
 studio/test/usage.test.tsx
 studio/test/used-in-window.test.tsx
-studio/test/used-in.test.tsx
 studio/test/value-fields.test.tsx
 studio/test/version-grid.test.tsx
 studio/test/visibility-rows.test.tsx
