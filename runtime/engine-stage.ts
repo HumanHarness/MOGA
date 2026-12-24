@@ -212,7 +212,21 @@ Object.assign(window, {
 /** What the engine says unasked: each frame playing drew, then the end; and a clip or picture this browser cannot
  * decode (`unplayable`, drawn without it), which the Studio tells the user of. */
 let reported = 0;
+/** A composition was drawn on this page. */
+let drew = false;
+/** The device went before anything was drawn: the next load starts the page again for another. */
+let bare = false;
+/** The page is starting again: what it was asked is asked of the next. */
+let leaving = false;
+const startAgain = () => {
+  leaving = true;
+  location.reload();
+};
 function onPlay(e: PlayEvent) {
+  // The device is gone and the canvas with it: this page starts again, says hello, and the Studio hands it what it
+  // shows (preview-stage.ts and compare.tsx answer a new page's hello with a load). A page that never drew does not:
+  // its load fails with the reason, or a composition that takes the device down would start the page over for good.
+  if (e.moga === 'lost') return drew ? startAgain() : void (bare = true);
   if (e.moga === 'unplayable')
     return reply({
       type: 'unplayable',
@@ -538,6 +552,7 @@ async function load(m: Msg) {
     });
   if (gen !== loadGen) return;
   const fps = rate.num / rate.den;
+  drew = true;
   reply({
     type: 'loaded',
     ...(m.package ? { t: drawnTime } : {}),
@@ -615,7 +630,7 @@ async function handle(m: Msg) {
   if (m.type === 'compare-sound') return comparison.sync(m);
   if (m.type === 'view') return applyView(m);
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
-  if (m.type === 'load') return load(m);
+  if (m.type === 'load') return bare ? startAgain() : load(m);
   if (m.type === 'proxy-settings') return ready?.ask({ op: 'proxy-settings' });
   if (m.type === 'frame' && typeof m.t === 'number') {
     const gen = loadGen;
@@ -750,14 +765,15 @@ addEventListener('message', (e) => {
   } catch {
     return;
   }
-  handle(m).catch((err) =>
+  handle(m).catch((err) => {
+    if (leaving) return;
     reply({
       type: 'error',
       message: String(err?.message ?? err),
       ...(m.type === 'load' ? { seq: m.seq } : {}),
       ...(m.type === 'frame' ? { seq: m.seq, request: m.request } : {}),
-    }),
-  );
+    });
+  });
 });
 // The engine starts now, not at the first load: its Wasm is fetched and compiled while the Studio still reads what it
 // will ask for (a TSX tab's file is read in full before its load is sent). A start that fails is tried again, and its

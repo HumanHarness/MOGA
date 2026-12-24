@@ -361,3 +361,44 @@ test('a tab frozen in the background right after an edit: the mirror, in the eng
   assert.ok((await reply).ok);
   assert.match((await source(page)) ?? '', /text="frozen"/);
 });
+
+// each project kept frames of its own, and a refused write looked only at its own project's (#2422)
+test("storage full of another project's frames: an edit here is stored, frames make room for it, and nothing else goes", { timeout: 120_000 }, async (t) => {
+  const { ctx, page, cdp } = await tab();
+  t.after(() => ctx.close());
+  await page.goto(base);
+  await started(page);
+  assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  assert.ok(await until(async () => (await stored(page)) === (await source(page))));
+  const other = 'home/.moga/projects/other';
+  await page.evaluate(
+    (other) =>
+      navigator.locks.request('moga-opfs', async () => {
+        const write = async (rel: string, bytes: number) => {
+          let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga');
+          const parts = `${other}/${rel}`.split('/');
+          for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create: true });
+          const out = await (await dir.getFileHandle(parts.at(-1)!, { create: true })).createWritable();
+          await out.write(new Uint8Array(bytes));
+          await out.close();
+        };
+        await write('moga.json', 100);
+        await write('media/clip.mp4', 2 ** 20);
+        for (let i = 0; i < 80; i++) await write(`out/baked/engine/${i.toString(16).padStart(32, '0')}.rgba.z`, 2 ** 20);
+      }),
+    other,
+  );
+  const frames = async () => (await storedPaths(page)).filter((p) => p.includes(`${other}/out/baked/`)).length;
+  assert.equal(await frames(), 80);
+  await quota(cdp, await usage(page));
+  await say(page, 'one', 'kept '.repeat(2000));
+  assert.ok(await until(async () => (await stored(page)) === (await source(page))), 'the edit is in storage');
+  assert.ok(await until(async () => (await localCopy(page))?.state === 'stored'), 'and the status says so');
+  assert.ok((await frames()) < 80);
+  const left = await storedPaths(page);
+  for (const f of ['moga.json', 'media/clip.mp4'])
+    assert.ok(
+      left.some((p) => p.endsWith(`${other}/${f}`)),
+      `${f} stays`,
+    );
+});

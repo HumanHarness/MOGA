@@ -19,6 +19,7 @@ import { fileTools, joinTools } from './files.ts';
 import { active, listModels, readProviders } from './providers.ts';
 import { fromClaudeCode, fromCodex } from '../ops/usage.ts';
 import { CLI } from '../ops/project.ts';
+import { heldBefore, landed, type PatchChange } from './codex-patch.ts';
 import { claudeTsxRefusal } from './tsx-guard.ts';
 
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
@@ -434,11 +435,16 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
     const late: string[] = [];
     const steering = setInterval(() => {
       const more = turnId && i.steer?.();
-      if (!more) return;
-      request('turn/steer', { threadId: thread, expectedTurnId: turnId, input: [{ type: 'text', text: more, text_elements: [] }] }).catch(() =>
-        late.push(more),
-      );
+      if (more) tell(more);
     }, 300);
+    const telling: Promise<unknown>[] = [];
+    const tell = (more: string) => {
+      if (!turnId) return void late.push(more);
+      const input = [{ type: 'text', text: more, text_elements: [] }];
+      telling.push(request('turn/steer', { threadId: thread, expectedTurnId: turnId, input }).catch(() => late.push(more)));
+    };
+    /** what was where its patches under way add or move a file */
+    const patching = new Map<string, Map<string, string>>();
     /** its own edits being recorded as this turn's (TurnInput.wrote), done before the turn is */
     const named: Promise<void>[] = [];
     let over = false;
@@ -481,6 +487,8 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
         const window = Number(rec(params.tokenUsage).modelContextWindow) || undefined;
         if (usage) on({ kind: 'context', tokens: usage.input + usage.cacheRead + usage.cacheWrite, ...(window ? { window } : {}) });
       }
+      if (m.method === 'item/started' && rec(params.item).type === 'fileChange')
+        patching.set(String(params.item.id), heldBefore(i.projectDir, params.item.changes as PatchChange[]));
       if (m.method === 'item/completed') {
         const item = rec(params.item);
         if (item.type === 'reasoning') {
@@ -491,10 +499,25 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
           text += (text ? '\n\n' : '') + item.text;
           on({ kind: 'text', text: item.text });
         }
-        // its own edits, each naming its files (what a command it ran wrote names none, and is made outside)
-        if (item.type === 'fileChange' && item.status === 'completed' && i.wrote)
-          for (const c of Array.isArray(item.changes) ? item.changes : [])
-            for (const f of [rec(c).path, rec(rec(c).kind).move_path]) if (typeof f === 'string') named.push(i.wrote(f));
+        // its own edits, each naming its files (what a command it ran wrote names none, and is made outside); a
+        // composition one left unreadable is put back, and Codex told (codex-patch.ts)
+        if (item.type === 'fileChange' && item.status === 'completed') {
+          const { wrote, refused } = landed(i.projectDir, item.changes as PatchChange[], patching.get(item.id) ?? new Map());
+          for (const file_path of wrote) {
+            const call = { name: 'Edit', input: { file_path }, ok: true };
+            tools.push(call);
+            on({ kind: 'tool', call });
+            named.push(
+              (async () => {
+                await i.wrote?.(file_path);
+                const note = await i.compiled?.(file_path);
+                if (note) tell(note);
+              })(),
+            );
+          }
+          if (refused.length) tell(refused.join('\n\n'));
+        }
+        if (item.type === 'fileChange') patching.delete(item.id);
         if (item.type === 'mcpToolCall') {
           const call = { name: String(item.tool), input: item.arguments, ok: item.status === 'completed' };
           tools.push(call);
@@ -503,15 +526,22 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
       }
       if (m.method === 'turn/completed') {
         const turn = rec(params.turn);
-        const more = turn.status !== 'failed' ? [...late.splice(0), i.steer?.() ?? ''].filter(Boolean).join('\n\n') : '';
-        if (more) {
-          turnId = undefined;
-          void request('turn/start', { threadId: thread, input: [{ type: 'text', text: more, text_elements: [] }], ...(i.model ? { model: i.model } : {}) })
-            .then((r) => (turnId = rec(rec(r).turn).id))
-            .catch(done);
-          return;
-        }
-        done(turn.status === 'failed' ? new Error(`Codex: ${rec(turn.error).message ?? 'turn failed'}`) : undefined);
+        turnId = undefined;
+        if (turn.status === 'failed') return done(new Error(`Codex: ${rec(turn.error).message ?? 'turn failed'}`));
+        // what it is still to be told of its last edits, and what the turn did not take, starts the next one
+        void Promise.all(named)
+          .then(() => Promise.all(telling))
+          .then(async () => {
+            const more = [...late.splice(0), i.steer?.() ?? ''].filter(Boolean).join('\n\n');
+            if (!more) return done();
+            const r = await request('turn/start', {
+              threadId: thread,
+              input: [{ type: 'text', text: more, text_elements: [] }],
+              ...(i.model ? { model: i.model } : {}),
+            });
+            turnId = rec(rec(r).turn).id;
+          })
+          .catch(done);
       }
     };
     (async () => {

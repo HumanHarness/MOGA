@@ -3,7 +3,7 @@
 // the middle of a gesture, and holds its place until it has answered. While it has segments left and nothing else wants
 // the place and the memory, a second reader joins it (holdPlace's `extra`), and goes when something does. The process is kept a
 // short while after, its model loaded, for the next file of several; the memory goes back sooner when other work needs
-// it. The tab transcribes in its worker instead (web/src/speech-job.ts).
+// it. The tab reads in workers of its own instead (web/src/speech-job.ts).
 import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

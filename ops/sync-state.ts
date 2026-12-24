@@ -102,7 +102,8 @@ const DROPPED_NEXT =
 const ERROR_NEXT: Partial<Record<ErrorCode, string>> = {
   'sync/access_ended':
     'This person has no access to sync the project (never given it, removed from its organization, or someone else’s). Its files stay here: they keep working on this device, or ask the owner to add them. Once added back, it usually syncs again by itself within 10 minutes (up to about 20 when the Hub misses the membership change), or at once when the person presses Reconnect in the cloud panel (live_sync_reconnect); what changed here meanwhile then syncs.',
-  'sync/copy_busy': 'Close the other process syncing this copy, then use live_sync_reconnect. This copy waits for a manual reconnect.',
+  'sync/copy_busy':
+    'Another process syncs this copy, or did a moment ago. It asks again by itself, within two minutes at first, then at most every 10 minutes. Close the other process; live_sync_reconnect asks at once.',
   'sync/upgrade': 'This version of MOGA cannot read every file of the project: the person updates MOGA, and it syncs again.',
 };
 
