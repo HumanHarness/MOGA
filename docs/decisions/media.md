@@ -595,9 +595,30 @@ words changed are worked out again. That VFS holds its files open, so the tabs o
 wants the index says so and takes a lock, and the tab that has it lets it go after its own search
 (`web/src/search-db.ts`; `formal/search-index` checks that no two tabs have the files at once, that no tab writes from an index another has changed since, and that a search ends unless its own tab is frozen). With the engine in the page, where that VFS cannot run, the index is in memory for the visit. The index is only a cache: a file that fails (storage full, damaged) is removed and that project's searches read an index in memory until the next visit builds it again, and the pool keeps the indexes of the 16 scopes (8 projects) used last, so a deleted or long-unopened project's index does not stay.
 In Chromium on 4 cores, 120,000 lines: building the index 9.9 s (pinyin forms most of it, as on the desktop), loading
-SQLite 0.1 to 0.3 s, the first search after a reload 0.3 to 0.45 s (12,000 lines: 0.07 s) where it was a whole build before, a
-search after that 60 to 125 ms, of which the query is about 2 ms and the rest telling which of the 120,000 lines changed;
-a changed source of 200 lines 0.19 s. That comparison is what still keeps a search over 50 ms at 120,000 lines.
+SQLite 0.1 to 0.3 s, the first search after a reload 0.3 to 0.45 s (12,000 lines: 0.07 s) where it was a whole build before.
+
+**A search costs what it finds, not what the project holds (#2588).** At 120,000 lines a search after the first one
+still went through every line three times: telling which had changed, reading back each line the words found a row at
+a time, and scoring and writing out every hit before keeping a page of them. Each of the three is gone:
+
+- What is said comes as one source a file (a transcript, a subtitle file, a composition's captions track), stamped by a
+  hash of its lines (`ops/search-said.ts`). The index keeps each source's stamp and rows (`ops/search-index.ts` `Source`)
+  and passes over a source whose stamp it has, unread; one whose stamp changed is taken again whole, and one gone has its
+  rows removed. The stamp is of the lines and not of the file's time, because the web version writes its files into
+  memory again on every visit: stamped by time, each reload took the whole index again (42 s at 120,000 lines).
+- A match is read back as one text of row numbers, and each row's key is known to the tab already.
+- A word of one or two letters or digits is found by a second FTS5 table of the pairs side by side (`pair`, contentless,
+  no positions), where it read every body by LIKE before. Pinyin initials (jt) are often that short.
+- Only the page shown is written out, and each line's fields as scored (normalized, their pinyin) stay with the line:
+  with 120,000 lines the pinyin cache was too small to hold them, so a word with a Latin alternative (镜头, shot) worked
+  out the pinyin of every line it found again on each search.
+
+Measured in Chromium on 4 cores through the whole `search` operation in the web build, with 30 subtitle files of 4,000
+lines (before, then after): a word in one line 150 to 225 ms, then 15 to 35 ms; a word in none 160 to 185 ms, then 19 to
+34 ms; a word in a third of the lines 230 to 730 ms, then 61 to 100 ms; the first search after a reload 2.4 s, then 1.8 s;
+the index alone for a word in a tenth of the lines 53 to 80 ms, then 9 to 15 ms; one file of 4,000 lines changed 5.7 s,
+then 2.4 s. Building the index whole takes as long as before (13 s). What a search for a very common word still costs
+is scoring each line it finds, to order them.
 
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU

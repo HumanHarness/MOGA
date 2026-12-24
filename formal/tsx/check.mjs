@@ -1,10 +1,9 @@
 // Model-checks formal/tsx/Tsx.tla (a composition in TSX under live sync: a file that does not parse, held and put back
 // on top; elements added under one id on several copies) with TLC, once per config, and compares each result with what
 // the config is expected to give; formal/tlc.mjs runs it. docs/decisions/tsx-format.md#recommend.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the code: a file that does not parse is held, put back on top of the tree once it parses, and an element added

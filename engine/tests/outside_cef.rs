@@ -424,9 +424,12 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
     // its stderr in a file (Chromium logs plenty: a pipe nobody reads would fill), told when the server ends early
     let log = std::env::temp_dir().join(format!("moga-pages-{}.log", std::process::id()));
+    let home = scratch("pages-home");
     let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
         .arg("--pages")
         .arg(&dir)
+        .args(["--memory-budget", "4294967296", "0"])
+        .env("MOGA_HOME", &home)
         .current_dir(&dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -491,8 +494,26 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
         let bytes = pixels.expect("frame 3 on the new target");
         assert!(bytes.chunks_exact(4).any(|p| p[3] != 0), "empty {key}");
     }
+    // the picture it holds is said to MOGA's other processes (written once a second), and taken back as it ends
+    let memory = home.join("memory");
+    let report = memory.join(format!("{}.json", child.id()));
+    let holds = || {
+        let said: serde_json::Value = serde_json::from_slice(&std::fs::read(&report).ok()?).ok()?;
+        Some(said["mib"].as_u64()? > said["later"].as_u64()?)
+    };
+    let began = std::time::Instant::now();
+    while holds() != Some(true) {
+        assert!(
+            began.elapsed().as_secs() < 30,
+            "the page server never said what it holds"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     drop(stdin);
     let _ = child.wait();
+    let left: Vec<_> = std::fs::read_dir(&memory).unwrap().flatten().collect();
+    assert!(left.is_empty(), "left behind: {left:?}");
+    let _ = std::fs::remove_dir_all(&home);
     let _ = std::fs::remove_file(&log);
     let (page, bytes) = got.expect("frame 3 of the page within 150 asks");
     assert_eq!(
@@ -560,6 +581,97 @@ fn a_page_edited_while_open_is_drawn_from_its_new_files() {
     assert_eq!([3, 4].map(&mut colour_at), [red; 2]);
     write("#00ff00 ");
     assert_eq!([1, 4, 5].map(&mut colour_at), [green; 3]);
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&project);
+}
+
+/// Pages that do what their clock does not reach, each in its own way, beside one that does not: only the last is baked
+/// and on disk, and the others say why.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_that_loads_from_the_web_or_starts_real_time_work_is_not_kept() {
+    use std::io::{BufRead, Write};
+    use std::process::Stdio;
+    let project = scratch("live");
+    // a server of the test's own, for the page that reads from one
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines();
+            while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+            let _ = (&stream).write_all(
+                b"HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+            );
+        }
+    });
+    let pages = [
+        (
+            "web",
+            format!("fetch('http://127.0.0.1:{port}/data')"),
+            Some("loads http://127.0.0.1"),
+        ),
+        (
+            "worker",
+            "new Worker('data:text/javascript,')".to_owned(),
+            Some("worker"),
+        ),
+        (
+            "elsewhere",
+            "new Image().src = '../shared/logo.svg'".to_owned(),
+            Some("reads logo.svg"),
+        ),
+        ("still", "new Image().src = 'own/logo.svg'".to_owned(), None),
+    ];
+    for folder in ["shared", "still/own"] {
+        std::fs::create_dir_all(project.join(folder)).unwrap();
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>";
+        std::fs::write(project.join(folder).join("logo.svg"), svg).unwrap();
+    }
+    for (name, script, _) in &pages {
+        std::fs::create_dir_all(project.join(name)).unwrap();
+        let html = format!(
+            "<!doctype html><style>html{{background:#336699}}</style><body><script>{script}</script></body>"
+        );
+        std::fs::write(project.join(name).join("index.html"), html).unwrap();
+    }
+    let kept = project.join("out/baked/pages");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .arg("--pages")
+        .arg(&project)
+        .arg("--page-cache")
+        .arg(&kept)
+        .current_dir(&project)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("moga-gpu --pages runs");
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    for (name, _, why) in &pages {
+        let src = format!("{name}/index.html");
+        // more than one frame: what is seen a moment after the first was drawn takes that one away too
+        let mut last = serde_json::Value::Null;
+        for frame in 0..4 {
+            let ask = serde_json::json!({ "bake": true, "pages": [{
+                "key": format!("{src}#0"), "src": src, "t": f64::from(frame) / 30.0, "frame": frame, "fps": 30.0,
+                "css": [80, 40], "scale": 1.0, "width": 80, "height": 40, "params": [], "duration": 2.0, "owed": true,
+            }]});
+            stdin.write_all(&framed(&ask, &[])).unwrap();
+            stdin.flush().unwrap();
+            last = read_framed(&mut stdout).expect("an answer").0;
+        }
+        let on_disk = std::fs::read_dir(&kept).unwrap().count();
+        match why {
+            Some(why) => {
+                let said = last["errors"][0]["live"].as_str().unwrap_or_default();
+                assert!(said.contains(why), "{name}: {last}");
+                assert_eq!(on_disk, 0, "{name}");
+            }
+            None => assert_eq!((last["baked"].as_array().unwrap().len(), on_disk), (1, 4)),
+        }
+    }
     drop(stdin);
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&project);

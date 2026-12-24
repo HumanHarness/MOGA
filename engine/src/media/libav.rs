@@ -437,15 +437,11 @@ impl Clip {
             let pix = pix.as_deref().unwrap_or("");
             clip.planes = if clip.colour.is_log() {
                 // camera Log as its planes, in all their bits and its own range (swscale keeps it, from Y′CbCr to
-                // Y′CbCr), which the renderer reads as code values (yuv::Planes::reading); its matrix as tagged
-                let matrix = match space.as_deref() {
-                    Some("bt2020nc" | "bt2020c") => YuvMatrix::Bt2020,
-                    _ => matrix.unwrap_or(YuvMatrix::Bt709),
-                };
+                // Y′CbCr), which the renderer reads as code values (yuv::Planes::reading)
                 Some(Layout::Yuv(super::log_planes(
                     pix,
                     even,
-                    matrix,
+                    space.as_deref(),
                     range.as_deref() == Some("pc"),
                 )))
             } else if matches!(pix, "yuv420p10le" | "p010le")

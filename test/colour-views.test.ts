@@ -12,6 +12,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { deliveryFor } from '../ops/colour-views.ts';
 import { tmpProject } from './helpers.ts';
+import { viewChange } from '../runtime/engine-colours.ts';
 
 const FIXTURE = path.resolve(import.meta.dirname, '../engine/fixture/ocio/mini-v1');
 type Ctx = ReturnType<typeof createContext>;
@@ -230,4 +231,13 @@ test('convert_colour through a display and view lands on OpenColorIO’s pinned 
     run(ctx, 'convert_colour', { config: FIXTURE, from: 'ACEScg', to: 'sRGB Display', display: 'sRGB', view: 'Film', pixels: [[0, 0, 0]] }),
     /takes to, or display and view/,
   );
+});
+
+test('an engine is told the preview’s view once, after each change, and none again on bypass', () => {
+  const e = {};
+  assert.equal(viewChange(e, null), null, 'a new engine draws MOGA’s own output already');
+  assert.deepEqual(viewChange(e, { display: 'sRGB', view: 'Film' }), { op: 'view', display: 'sRGB', view: 'Film' });
+  assert.equal(viewChange(e, { display: 'sRGB', view: 'Film' }), null);
+  assert.deepEqual(viewChange(e, null), { op: 'view', display: null, view: null });
+  assert.deepEqual(viewChange({}, { display: 'sRGB', view: 'Raw' }), { op: 'view', display: 'sRGB', view: 'Raw' }, 'each engine its own');
 });

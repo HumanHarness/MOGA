@@ -16,7 +16,7 @@ import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
-import { saidHits } from './search-said.ts';
+import { saidSources } from './search-said.ts';
 import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -281,7 +281,6 @@ async function searchRows(ctx: Context, i: In) {
         words: [...ds.words, ...logWords(ctx.project.dir, m.path)],
       };
     }),
-    ...(want('said') && terms.length ? saidHits(ctx.project.dir, tsxNames(ctx.project)) : []),
     // every piece of feedback: comments and findings as well as marks
     ...lib.examples({ all: true }).map((e) => ({
       kind: 'example',
@@ -323,16 +322,21 @@ async function searchRows(ctx: Context, i: In) {
   const fieldsOf = (h: Hit) => (h.kind === 'said' ? [h.title] : [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)]);
   const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
   const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
-  const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);
+  // what is said: through the index, which passes over each file that did not change; only the lines found come back
+  const said = want('said') && terms.length ? saidSources(ctx.project.dir, tsxNames(ctx.project)) : undefined;
+  const { found, score, share, more } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf, said);
   const inComposition = (h: Hit) =>
     !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
   return [
     ...out,
-    ...all
+    ...[...all, ...more]
       .filter((h) => found(h) && inComposition(h))
       .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict))
-      // in brief: a title and one line, so a page of hits stays small; lookup has the rest
-      .map((full) => {
+      .map((full) => ({ full, score: score(full), share: share(full) }))
+      .sort((a, b) => b.share - a.share || b.score - a.score)
+      .slice(0, i.limit ?? 20)
+      // in brief, only the page shown (a common word is said in thousands of lines): a title and a line; lookup has the rest
+      .map(({ full, score }) => {
         const { words: _, ...h } = full;
         return {
           ...h,
@@ -340,13 +344,9 @@ async function searchRows(ctx: Context, i: In) {
           ref: refOf(h),
           title: refs.brief(h.title, 80),
           ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}),
-          score: score(full),
-          share: share(full),
+          score,
         };
-      })
-      .sort((a, b) => b.share - a.share || b.score - a.score)
-      .map(({ share: _share, ...h }) => h)
-      .slice(0, i.limit ?? 20),
+      }),
   ];
 }
 

@@ -44,9 +44,11 @@ export type StillOptions = {
   outDir: string;
   scale?: number;
   width?: number;
-  componentPage?: string;
   transparent?: boolean;
   view?: EngineView;
+  /** Where a TSX composition's own files are read, when not the project's folder: an earlier version of them
+   * (branch-store.ts versionFolder). Its media stays the project's. */
+  sources?: string;
 };
 export type StagePage = Page & { errors: string[] };
 export type VideoResult = {
