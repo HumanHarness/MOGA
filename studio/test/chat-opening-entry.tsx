@@ -14,6 +14,7 @@ const ANSWERS: Record<string, (input: { id?: string; composition?: string }) => 
   list_engines: () => [{ id: 'claude', name: 'Claude', ok: true, models: [] }],
   list_skills: () => [],
   list_chats: () => ['a', 'b'].map(row),
+  browse: () => ({ items: [{ kind: 'composition', name: 'cta', title: 'cta', tags: [] }], folders: [] }),
   get_chat: ({ id }) => chat(id!),
   new_chat: ({ composition }) => ({ ...chat(`new-${++made}`), composition }),
 };
