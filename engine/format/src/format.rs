@@ -2096,9 +2096,9 @@ pub struct Memo(
     /// its steady key, when it draws the same at every time it is drawn (`steady`)
     std::sync::OnceLock<Option<u128>>,
     /// An `<Emitter>`'s births so far under a keyed `rate`: how many were born by each step of its own time
-    /// (`particle_limit::Births`), grown as later times are asked for; one table for a rate of the time alone, one
+    /// (`particle_limit::Table`), grown as later times are asked for; one table for a rate of the time alone, one
     /// for each copy and unit a rate reading `i` or a unit is read in
-    std::sync::Mutex<HashMap<[u64; 3], Arc<Vec<f64>>>>,
+    std::sync::Mutex<HashMap<[u64; 3], particle_limit::Table>>,
 );
 
 /// A name's bit in `Memo`'s sketch of an element's prop names.
@@ -3321,19 +3321,21 @@ impl PartialEq for Program {
 }
 
 impl Program {
-    /// Whether it reads nothing but the time (and its own keys and eases): its value at a time is the same wherever it
-    /// is read, in every copy of a `<Repeat>`, every unit of a split text, and whatever is laid out around it.
     /// Whether what it reads besides the time is only where it is read: a copy's or a unit's index and count
-    /// (`At::i`, `At::unit`), not a parameter or anything laid out, so its value at a time is the same wherever those
-    /// are the same.
+    /// (`At::i`, `At::unit`), not a parameter or anything laid out (a unit's size and place are), so its value at a time
+    /// is the same wherever those are the same.
     pub(crate) fn reads_only_time_and_place(&self) -> bool {
         !(self.uses_arg || self.reads_layout)
-            && !self
-                .code
-                .iter()
-                .any(|i| matches!(i, Inst::Size(..) | Inst::Measure(..) | Inst::Span(..)))
+            && !self.code.iter().any(|i| {
+                matches!(
+                    i,
+                    Inst::UnitInfo(_) | Inst::Size(..) | Inst::Measure(..) | Inst::Span(..)
+                )
+            })
     }
 
+    /// Whether it reads nothing but the time (and its own keys and eases): its value at a time is the same wherever it
+    /// is read, in every copy of a `<Repeat>`, every unit of a split text, and whatever is laid out around it.
     pub(crate) fn reads_only_time(&self) -> bool {
         !(self.uses_arg || self.uses_i || self.uses_u || self.reads_layout)
             && !self.code.iter().any(|i| {
