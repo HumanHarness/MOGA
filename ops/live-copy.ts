@@ -26,7 +26,7 @@ import { landedAs, markFresh, type Names } from '../core/sync-beside.ts';
 import { overlap, Overs } from './live-over.ts';
 import { ANSWER_MS } from './live-answer.ts';
 import { branchHash } from '../core/branch-file.ts';
-import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles } from './live-files.ts';
+import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles, widen } from './live-files.ts';
 import { uploadChanges } from './live-upload.ts';
 import { FileStamps, type Stamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
@@ -484,14 +484,14 @@ export class LiveSync {
           const was = known(this.shadow, sent);
           this.shadow = m.files;
           const { overlay, names } = this.overlays.onTop(sent, onWay ? flight : undefined, m.files, this.dirty);
-          const next = this.dropped.under(pickFiles(this.shadow!, files), flight?.seq ?? 0, this.undo, onWay ? overlay : [], m.rev);
+          const next = this.dropped.under(widen(pickFiles(m.files, files), files, m.files, overlay), flight?.seq ?? 0, this.undo, onWay ? overlay : [], m.rev);
           const edits = this.dropped.moved(this.undo, base, m.files, this.tsx.measure(base, local, here, next, sent), retry, this.rev);
           const { mine, moved } = besideThese(this.dir, edits, was, names, m.files, next, sent);
           expecting(this.dir, theirs, m.files);
-          if (moved) this.renamed(l, [...overlay, ...mine], files);
+          if (moved) this.renamed(l, [...overlay, ...mine]);
           this.overs.note(overlap(this.undo.ordinary(mine), theirs, undefined));
           // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, counted, its file kept aside
-          this.dropped.apply(next, mine, m.rev);
+          this.dropped.apply(widen(next, files, m.files, mine), mine, m.rev);
           this.writeLocal(files, next, true, undefined, theirs, lost);
         }
         this.rev = m.rev;
@@ -622,8 +622,7 @@ export class LiveSync {
       this.rev = m.rev;
       this.overs.applied(m, this.o.device);
       const next = pickFiles(this.shadow!, files);
-      let names: Names = answered ? landedAs(sent, shadow) : new Map();
-      let overlay: Change[] = [];
+      let [names, overlay]: [Names, Change[]] = [answered ? landedAs(sent, shadow) : new Map(), []];
       if (answered) {
         if (flight?.lease) this.asks.landed(flight.lease, m);
         for (const c of sent) this.snapshot.pending.delete(c.file);
@@ -631,15 +630,15 @@ export class LiveSync {
         this.dropped.answered(m, lost);
       } else if (flight) {
         ({ overlay, names } = this.overlays.onTop(m.moved ? followMove(sent, m, this.undo.ordinary(sent)) : sent, flight, shadow, this.dirty));
-        this.dropped.under(next, flight.seq, this.undo, overlay, m.rev);
+        this.dropped.under(widen(next, files, shadow, overlay), flight.seq, this.undo, overlay, m.rev);
       }
       const localEdits = this.dropped.moved(this.undo, base, shadow, this.tsx.measure(base, local, here, next, sent), retry, this.rev);
       const edits = m.moved ? followMove(localEdits, m, this.undo.ordinary(localEdits)) : localEdits;
       const { mine, moved } = besideThese(this.dir, edits, was, names, shadow, next, answered ? sent : overlay);
       if (!answered) expecting(this.dir, m.changes, shadow);
-      if (moved) this.renamed(l, [...overlay, ...mine], files);
+      if (moved) this.renamed(l, [...overlay, ...mine]);
       if (m.by !== this.you) this.overs.note(overlap(this.undo.ordinary(mine), m.changes, m.from?.device));
-      this.dropped.apply(next, mine, m.rev);
+      this.dropped.apply(widen(next, files, shadow, mine), mine, m.rev);
       // An answer dropping a reversal can restore a peer's value hidden by the pending write. Record it as remote.
       const peer = m.by !== this.you;
       this.writeLocal(files, next, peer || moved || (reversed && !!m.dropped), peer ? m.from : undefined, peer ? m.changes : []);
@@ -650,8 +649,8 @@ export class LiveSync {
   }
 
   /** This copy's files are under other names (changes): changed here, and an upload under the old ones is let go. */
-  private renamed(l: Link, changes: Change[], files: Set<string>) {
-    this.writes.touch(changes.map((c) => (files.add(c.file), c.file)));
+  private renamed(l: Link, changes: Change[]) {
+    this.writes.touch(changes.map((c) => c.file));
     if (l.s === 'uploading') this.link = move(this.link, { s: 'idle' });
   }
 
@@ -713,6 +712,7 @@ export class LiveSync {
             this.stamps.saw(this.dir, [f]); // gone again before the next look is a change here
           });
           if (this.session !== session || placed === false) return;
+          this.agreed(); // moved or deleted here next, it is not taken as still on its way after a restart
           this.o.onRemote?.([f]);
           this.emit();
         } catch {

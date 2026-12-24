@@ -12,7 +12,7 @@ type Seg = string;
 /** A change as this module reads one (core/sync-patch.ts Change). */
 type Patch = { file: string; path: Seg[] } & (
   | { value: unknown; fresh?: string[]; id?: string; moved?: true }
-  | { del: true; of?: string }
+  | { del: true; of?: string; ids?: string[] }
   | { order: string[] }
 );
 type Files = Record<string, unknown>;
@@ -77,7 +77,8 @@ export type Known = {
 };
 
 /** The changes, those that put a file at a path under media/ with nothing there before saying what is new: the file, or
- * its folder in media/ when nothing of it was there; and those that remove or replace a file there saying which (`of` its bytes, `id`). Bytes are new where no file was: their own entry went first. */
+ * its folder in media/ when nothing of it was there; and those that remove or replace a file there saying which (`of` its
+ * bytes, `ids` and `id` what named it). Bytes are new where no file was: their own entry went first. */
 export function markFresh<C extends Patch>(changes: C[], was: Known): C[] {
   const away = movedAway(changes, was.table);
   const left = new Set([...away.values()].map((e) => e.path));
@@ -97,7 +98,10 @@ export function markFresh<C extends Patch>(changes: C[], was: Known): C[] {
   };
   return changes.map((c) => {
     const old = 'del' in c && !c.path.length && c.file.startsWith(MEDIA) ? was.bytes(c.file) : undefined;
-    if (isBytes(old)) return { ...c, of: old.$bytes.sha256 };
+    if (isBytes(old)) {
+      const ids = tableOf({ [TABLE]: was.table }).flatMap(([id, e]) => (e.path === c.file ? [id] : []));
+      return { ...c, of: old.$bytes.sha256, ...(ids.length ? { ids } : {}) };
+    }
     const fresh = new Set<string>();
     for (const p of puts(c, was.table)) {
       const entry = 'entry' in p;
@@ -207,7 +211,10 @@ export function placed(files: Files, changes: Change[]): Change[] {
       delete change.id;
       delete change.moved;
     }
-    if ('of' in change) delete change.of;
+    if ('of' in change) {
+      delete change.of;
+      delete change.ids;
+    }
     return change;
   });
 }
@@ -236,10 +243,17 @@ function withNew(files: Files, changes: Change[]): Change[] {
 }
 
 /** The changes without the removals of a file that is another one now: put there meanwhile by a copy that knew the one
- * removed was gone, or replacing it. */
+ * removed was gone, or replacing it; or the same bytes brought in there again once the one removed was moved, which only
+ * the ids tell apart (formal/media-ids/TwoMoves.tla Whose). */
 const stillThere = (files: Files, changes: Change[]): Change[] => {
-  const other = (c: Change) =>
-    'del' in c && c.of !== undefined && !c.path.length && isBytes(files[c.file]) && (files[c.file] as Pointer).$bytes.sha256 !== c.of;
+  const table = changes.some((c) => 'ids' in c) ? tableOf(files) : [];
+  const other = (c: Change) => {
+    if (!('del' in c) || c.of === undefined || c.path.length || !isBytes(files[c.file])) return false;
+    if ((files[c.file] as Pointer).$bytes.sha256 !== c.of) return true;
+    const ids: unknown = c.ids; // from another device
+    const here = Array.isArray(ids) ? table.filter(([, e]) => e.path === c.file) : [];
+    return here.length > 0 && !here.some(([id]) => (ids as unknown[]).includes(id));
+  };
   return changes.some(other) ? changes.filter((c) => !other(c)) : changes;
 };
 
@@ -247,7 +261,7 @@ const stillThere = (files: Files, changes: Change[]): Change[] => {
  * is whole in one change (ops/live-keep.ts batch): the entry's new path, the bytes there, the old path gone.
  * - Moved by two copies at once, the later move is where it goes, and the earlier one's file, which no id names from then
  *   on, goes with it. The change says nothing of it: its copy moved the file from elsewhere.
- * - The path it leaves is not removed where another id names the same bytes there by now. */
+ * - The path it leaves is not removed where another id names the same bytes there by now (`stillThere`). */
 function moves(files: Files, changes: Change[]): Change[] {
   if (!changes.some((c) => c.file === TABLE)) return changes;
   const table = tableOf(files);
@@ -257,10 +271,9 @@ function moves(files: Files, changes: Change[]): Change[] {
   if (!moved.length) return changes;
   const named = new Set([...paths.values(), ...table.flatMap(([id, e]) => (paths.has(id) ? [] : [e.path]))]);
   const isMoved = (file: string) => moved.some(([id]) => sameBytes(files[file], put.get(paths.get(id)!)));
-  const kept = changes.filter((c) => !('del' in c && !c.path.length && named.has(c.file) && isMoved(c.file)));
   const said = new Set(changes.map((c) => c.file));
   const left = new Set(moved.map(([, e]) => e.path).filter((f) => f.startsWith(MEDIA) && !said.has(f) && !named.has(f) && isMoved(f)));
-  return [...kept, ...[...left].map((file): Change => ({ file, path: [], del: true }))];
+  return [...changes, ...[...left].map((file): Change => ({ file, path: [], del: true }))];
 }
 
 /** What took another name when the room took these (sent), read from its files with them: an entry's by its id, and
