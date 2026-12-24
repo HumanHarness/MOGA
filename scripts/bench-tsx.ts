@@ -3,11 +3,13 @@
 // the engine places them: an element's `start` is from its parent's start, its `duration` ends it, and without one it
 // lasts as long as its parent; a group with no time of its own spans what it holds; the composition's length is what the engine's compiler says (ops/tsx-compile.ts).
 // What only an expression decides (`time`, `when`) is not worked out: the checks read what the agent wrote.
+import fs from 'node:fs';
 import path from 'node:path';
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
 import { valueOf, type Stop } from '../core/tsx-values.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
 import { readTsx } from '../ops/tsx-nodes.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
 
 /** An attribute's value: a number, a switch, a text, keyframes (Stop[]), a list or object written as a literal, or
  * the source text of anything else. */
@@ -28,7 +30,14 @@ export type Placed = {
   parent?: string;
   el: TsxEl;
 };
-export type Read = { tree: TsxTree; all: Placed[]; length: number; fps: number };
+export type Read = {
+  tree: TsxTree;
+  /** the project's files it places, by path */
+  files: Record<string, TsxTree>;
+  all: Placed[];
+  length: number;
+  fps: number;
+};
 
 /** A literal written in TSX (`["a", 'b']`, `{a: 1}`) as a value, or undefined when it is not one. */
 function literal(src: string): unknown {
@@ -89,16 +98,17 @@ function imports(tree: TsxTree): Map<string, string> {
 /** compositions/<name>.tsx in this project, every element placed on its clock. */
 export async function readComposition(dir: string, name: string): Promise<Read> {
   const rel = path.join('compositions', `${name}.tsx`);
-  const { tree } = readTsx(dir, rel);
+  // (what each component takes is told from its file, in `files`)
+  const { definitions: _d, importErrors: _i, ...tree } = readTsx(dir, rel).tree;
   const compiled = await compileTsx(dir, rel);
   const root = tree.root[0];
   if (!root) throw new Error(`${rel} has no composition`);
   const fps = num(plain(root.attrs.fps ?? '{30}')) ?? 30;
   const length = compiled.composition?.duration ?? num(plain(root.attrs.duration ?? '{0}')) ?? 0;
   if (!compiled.composition) throw new Error(`${rel} does not compile: ${compiled.diagnostics.map((d) => d.message).join('; ')}`);
-  const names = imports(tree);
   const all: Placed[] = [];
-  const walk = (els: TsxEl[], from: number, until: number, parent?: string) => {
+  const files: Record<string, TsxTree> = {};
+  const walk = (els: TsxEl[], from: number, until: number, parent?: string, at = rel, by = tree, names = imports(tree)) => {
     for (const el of els) {
       // a number written as a string ("200", "40px") reads as that number, as the engine reads it (lint number-as-string)
       const asRead = (k: string, v: Plain) => (typeof v === 'string' && k !== 'text' && /^-?\d+(\.\d+)?(px)?$/.test(v.trim()) ? parseFloat(v) : v);
@@ -117,7 +127,15 @@ export async function readComposition(dir: string, name: string): Promise<Read> 
         parent,
         el,
       });
-      walk(el.children, start, end, el.tag === 'Group' && !el.id.includes('@') ? el.id : parent);
+      const inside = el.tag === 'Group' && !el.id.includes('@') ? el.id : parent;
+      walk(el.children, start, end, inside, at, by, names);
+      // a component of the project's own is part of the film: its elements are on the clock of what places it
+      const spec = component && new RegExp(`^import\\s+${el.tag}\\s+from\\s+["'](\\.[^"']+)["']`, 'm').exec(by.tops.map((t) => t.src.trim()).join('\n'))?.[1];
+      if (!spec) continue;
+      const file = path.join(path.dirname(at), spec);
+      if (!/^(components|compositions)\b/.test(file)) continue;
+      const own = (files[file.split(path.sep).join('/')] ??= parseTsx(fs.readFileSync(path.join(dir, file), 'utf8')));
+      walk(own.root[0]?.children ?? [], start, end, inside, file, own, imports(own));
     }
   };
   walk(root.children, 0, length);
@@ -138,5 +156,5 @@ export async function readComposition(dir: string, name: string): Promise<Read> 
       const s = span(p.el);
       if (s) [p.start, p.end] = [+s[0].toFixed(4), +s[1].toFixed(4)];
     }
-  return { tree, all, length, fps };
+  return { tree, files, all, length, fps };
 }

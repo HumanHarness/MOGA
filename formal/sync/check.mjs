@@ -217,6 +217,8 @@ const models = [
   },
   { module: 'Fence', expect: { Fence: 'pass', FenceClock: 'Safe violated', FenceMemory: 'Review violated' } },
   { module: 'Wake', expect: { Wake: 'pass', WakeBefore: 'Own violated', WakeReplay: 'Own violated', WakeDrop: 'Kept violated' } },
+  // copies of one project in two formats (sync.md#formats): 2.0 where nobody converted it yet, 3.0 where one did
+  { module: 'Formats', expect: { Formats: 'pass', FormatsTake: 'Lands violated', FormatsRev: 'Lands violated', FormatsLevel: 'Lands violated' } },
   {
     module: 'Busy',
     expect: {

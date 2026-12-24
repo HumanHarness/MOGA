@@ -483,6 +483,7 @@ test/studio-log.test.ts
 test/switch-sweep.test.ts
 test/sync-collections.test.ts
 test/sync-coverage.test.ts
+test/sync-formats.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
 test/tab-range.test.ts
@@ -539,6 +540,7 @@ test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
+test/tsx-folders.test.ts
 test/tsx-freeze.test.ts
 test/tsx-history.test.ts
 test/tsx-inputs-choices.test.ts

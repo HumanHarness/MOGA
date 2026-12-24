@@ -41,4 +41,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(3, `/>`);
 });
 ind(0, `);`);
-write('outline-word.tsx', L);
+write('outline-word.tsx', L, 2);

@@ -237,7 +237,7 @@ export function freeId(id: string, taken: Set<string>): string {
  * own. `path` is the importing file's. */
 export function importedFile(tree: TsxTree, path: string, tag: string): string | undefined {
   for (const t of tree.tops) {
-    const m = t.id.startsWith('import:') && /^import\s+(\w+)\s+from\s+['"]([^'"]+)['"]/.exec(t.src);
+    const m = t.id.startsWith('import:') && /^import\s+([\w$]+)\s+from\s+['"]([^'"]+)['"]/.exec(t.src);
     if (!m || m[1] !== tag || !m[2]!.startsWith('.')) continue;
     const out = path.split('/').slice(0, -1);
     for (const part of m[2]!.split('/')) {

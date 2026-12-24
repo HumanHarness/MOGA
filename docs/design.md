@@ -195,6 +195,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sync-ask.ts`
   - `core/sync-index.ts`
   - `core/sync-beside.ts`
+  - `core/sync-format.ts`
+  - `core/project-format.ts`
   - `core/sync-presence.ts`
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
@@ -224,7 +226,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/quiet.ts`
   - `core/duck.ts`
   - `core/tsx-retime.ts`
+  - `core/tsx-folders.ts`
+  - `core/tsx-join.ts`
   - `core/tsx-migrate.ts`
+  - `core/tsx-upgrade.ts`
+  - `core/format-version.ts`
   - `core/tsx-speed.ts`
   - `core/tsx-freeze.ts`
   - `core/tsx-world.ts`
@@ -636,6 +642,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-dropped.ts`
   - `ops/ask-words.ts`
   - `ops/live-tsx.ts`
+  - `ops/live-format.ts`
+  - `ops/live-fetch.ts`
   - `ops/tsx-parse.ts`
   - `ops/tsx-exchange.ts`
   - `ops/tsx-meta.ts`

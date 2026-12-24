@@ -14,6 +14,7 @@ import type { IconName } from '../ui/icon';
 import { Chip } from '../ui/chip';
 import type { Label } from '../ui/labels';
 import { compositionIcon, compositionLabel, lookOfHit } from './labels';
+import { hitNamed, ownId } from '../../core/element-search.ts';
 import { ask, elementsIn } from './element-types';
 import { itemsOf, touchesOf, type Item, type Touch, type TouchKind } from './call-touches';
 import { openElement } from './open-element';
@@ -31,19 +32,20 @@ const isComposition = (name: string) => !!info()?.compositions.some((c) => c.nam
 export function elementChip(t: Touch): Shown {
   const there = isComposition(t.composition);
   const els = elementsIn(t.composition);
-  const hit = els?.find((e) => e.id === t.id);
+  const hit = els ? hitNamed(els, t.id) : undefined;
   // while its composition's elements are on their way, an element not removed is taken to be there
   const gone = t.kind === 'removed' || !there || (els !== null && !hit);
   const look = lookOfHit(hit);
   return {
     key: `e:${t.composition}#${t.id}`,
-    name: hit?.name ?? t.id,
+    name: hit?.name ?? (hit ? ownId(hit) : t.id),
     icon: look.icon,
     look: look.label,
     gone,
     change: t.kind,
     testID: `tool-call-element-${t.kind}-${t.id}`,
-    open: () => openElement({ composition: t.composition, id: t.id, ...(hit?.in ? { in: hit.in } : {}), seek: 'outside' }),
+    open: () =>
+      openElement({ composition: t.composition, id: t.id, ...(hit?.in ? { in: hit.in } : {}), ...(hit?.file ? { file: hit.file } : {}), seek: 'outside' }),
   };
 }
 
@@ -109,7 +111,7 @@ export function CallChips(props: { c: ToolCall; m: Message; inset: string }) {
     // an element named by its name (as edit_elements takes it) is the element of that name
     const nameOf = (composition: string, id: string) => {
       const els = elementsIn(composition);
-      return els?.find((e) => e.id === id)?.id ?? els?.find((e) => e.name === id)?.id ?? id;
+      return (els && hitNamed(els, id)?.id) ?? id;
     };
     return touchesOf(tools, unitsOf(props.m), nameOf)[k] ?? [];
   });

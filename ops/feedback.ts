@@ -12,8 +12,8 @@ import { placeFeedback, type ElementNow, type World } from '../core/feedback-pla
 import { elementParams } from '../core/params.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseFile } from '../core/sync-patch.ts';
-import { isTree, type TsxTree } from '../core/tsx-tree.ts';
+import { tsxReader } from '../core/tsx-reader.ts';
+import type { TsxTree } from '../core/tsx-tree.ts';
 import { tsxWorld } from '../core/tsx-world.ts';
 import { tsxLive, tsxWhere } from './tsx-where.ts';
 
@@ -22,8 +22,12 @@ function tsxIn(p: Project, composition: string) {
   const read = (rel: string): TsxTree | undefined => {
     const f = path.join(p.dir, rel);
     if (!fs.existsSync(f)) return undefined;
-    const t = parseFile(rel, fs.readFileSync(f, 'utf8'));
-    return isTree(t) ? t : undefined;
+    // a composition, or a component it draws: one that does not parse is not there
+    try {
+      return tsxReader().tree(fs.readFileSync(f, 'utf8'));
+    } catch {
+      return undefined;
+    }
   };
   return tsxWorld(read, `compositions/${composition}.tsx`);
 }
@@ -254,7 +258,7 @@ export function elementsAbout(
   const to = at.to !== undefined && at.to > at.t ? at.to : undefined;
   // a composition written in TSX, read from its file (ops/tsx-where.ts)
   const tsx = tsxWhere(p, composition);
-  if (tsx) return { ids: tsxLive(tsx, at.t, to).map((e) => e.name), picked: false };
+  if (tsx) return { ids: tsxLive(tsx, at.t, to).map((e) => (e.in ? e.ref : e.name)), picked: false };
   const c = p.compiled({ composition });
   const fps = c.meta.fps ?? 30;
   const ids = layersOf(c)

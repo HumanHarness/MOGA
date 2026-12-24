@@ -39,6 +39,7 @@ import {
   type ToRoom,
 } from '../core/sync-patch.ts';
 import { relocate } from '../core/tsx-refactor.ts';
+import { inDate } from '../core/format-version.ts';
 import { placed } from '../core/sync-beside.ts';
 
 export type { FromRoom, ToRoom };
@@ -50,12 +51,12 @@ import { DELETED } from './project-life.ts';
 import { devicesOf } from './plans.ts';
 import { keepRoomBytes } from './space.ts';
 import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
-import { projectDependency, sourceGroups, requiresUpgrade, UPGRADE } from '../ops/sync-kinds.ts';
+import { projectDependency, sourceGroups, requiresUpgrade, supportOf, UPGRADE } from '../ops/sync-kinds.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
 import { applyFor, type Applies, type Applying } from './room-apply.ts';
-import { incompatible, recoverable, reversible, forProject, legacyChanges, origin, overs, PATH, validChanges, validUndo } from './room-check.ts';
+import { incompatible, madeOf, recoverable, reversible, forProject, legacyChanges, origin, overs, PATH, validChanges, validUndo } from './room-check.ts';
 
 export { forProject, legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
@@ -234,9 +235,10 @@ export class RoomCore {
         return back({ t: 'ignored', seq: m.seq, fence: m.seq });
       }
       // a first upload into a room another copy filled since it was found empty (sync.md#layers): not over that project;
-      // the copy gets it instead, and keeps what changed there on top. Its number is fenced, so it never lands later
+      // the copy gets it instead, and keeps what changed there on top. Its number is fenced, so it never lands later.
       // A room whose files are all gone has no project to keep (#2631): it takes the upload.
-      if (m.seed === true && Object.keys(this.files).length) {
+      // Answered the same: a change measured in another format than the project's now (sync.md#formats), which its copy measures again
+      if ((m.seed === true && Object.keys(this.files).length) || !inDate(this.files, this.rev, m.changes, madeOf(m.made))) {
         const seen = await this.fence(copy, had, m.seq);
         return back({ ...this.state(copy, doneOf(seen)), refused: true });
       }
@@ -632,8 +634,7 @@ export class Room {
       a.moved = false;
       a.keys = m.keys === true;
       a.born = m.born === true;
-      a.projectFiles = m.projectFiles === true;
-      a.projectSources = m.projectSources === true;
+      Object.assign(a, { reads: undefined }, supportOf(m));
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
       // silent is closed and counts no more
       const limit = a.who ? await this.limit() : null;

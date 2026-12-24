@@ -42,8 +42,14 @@ function project(files: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-patch-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
   const at = (name: string) => path.join(dir, 'compositions', name);
-  for (const [name, text] of Object.entries(files)) fs.writeFileSync(at(name), text);
-  const now = () => Object.fromEntries(fs.readdirSync(path.join(dir, 'compositions')).map((n) => [n, fs.readFileSync(at(n), 'utf8')]));
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(at(name)), { recursive: true });
+    fs.writeFileSync(at(name), text);
+  }
+  const now = () => {
+    const names = fs.readdirSync(path.join(dir, 'compositions'), { recursive: true, encoding: 'utf8' }).filter((n) => n.endsWith('.tsx'));
+    return Object.fromEntries(names.map((n) => [n.split(path.sep).join('/'), fs.readFileSync(at(n), 'utf8')]));
+  };
   return { dir, at, now };
 }
 
@@ -81,6 +87,12 @@ test('a composition a patch leaves unreadable is as it was before, and Codex is 
       left: { 'a.tsx': BROKEN },
       change: (p) => ({ path: p.at('a.tsx'), kind: { type: 'update', move_path: null }, diff: diffOf(film('hi'), BROKEN, 3) }),
     },
+    {
+      name: 'a part of one updated',
+      before: { 'a/part.tsx': film('hi') },
+      left: { 'a/part.tsx': BROKEN },
+      change: (p) => ({ path: p.at('a/part.tsx'), kind: { type: 'update', move_path: null }, diff: diffOf(film('hi'), BROKEN, 3) }),
+    },
     { name: 'added', before: {}, left: { 'new.tsx': BROKEN }, change: (p) => ({ path: p.at('new.tsx'), kind: { type: 'add' }, diff: BROKEN }) },
     {
       name: 'added over one that is there',
@@ -110,7 +122,7 @@ test('a composition a patch leaves unreadable is as it was before, and Codex is 
     const { wrote, refused } = landed(p.dir, [change], held);
     assert.deepEqual(p.now(), c.before, c.name);
     assert.deepEqual(wrote, [], c.name);
-    assert.match(refused.join(), /would not read as a composition, so nothing changed:\n- line \d+, column \d+/, c.name);
+    assert.match(refused.join(), /would not read as a (composition|component), so nothing changed:\n- line \d+, column \d+/, c.name);
   }
 });
 

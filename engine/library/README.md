@@ -8,6 +8,10 @@ Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`example
 `industrial-ui/` is `@moga/industrial-ui` (`examples/industrial-ui/components`), written by the scripts in its
 `generate/` (`node engine/library/industrial-ui/generate/<name>.ts`): its parts repeat (digits, bars, two layouts of the
 same words), so edit the generator, not the `.tsx`. It brings its own face, Saira, in `fonts.css`.
+A component's `<Group>`s are folders. What one would place, fade, clip or time is a part of the component, in the folder
+of its name (`callouts/chapter-card/stage.tsx`), which no list of components shows. The scripts in `generate/` write
+through `write.ts` (`writeComponents`), which puts each part in its file, so a script may lay its elements out in
+placing groups.
 `shaders/` holds the shader presets: each file a filter of a layer (a component whose one element is a `<Shader>`
 reading `uIn`), imported where it is used and placed after the layer's `<Draw>` with `in={ref('draw')}`; an agent
 writes its own the same way. `engine/fixture/source/shaders.tsx` shows each.
@@ -20,7 +24,7 @@ shaders (one `<Shader>` a shot): edit the shaders in `examples/footage/component
    boolean is a number, 1 or 0. A prop whose name a group already takes (`start`) is renamed (`delay`), and
    `renamed` in `engine/convert.ts` says so. A prop named by a role (`accent: "primary"`) is passed as what it means
    (`valued` there: `{md.sys.color.primary}`).
-2. Lay it out with `<Column>`, `<Row>` and `<Group>`, at 1080p (1em = 1px), centred where the instance is placed. A
+2. Lay it out with `<Column>`, `<Row>`, `<Layer>` and parts, at 1080p (1em = 1px), centred where the instance is placed. A
    component the stage lays out in its element's box (a chart sized by `ctx.width` and `ctx.height`) declares `width`
    and `height` parameters: the converter passes the element's box and does not scale it. CSS
    margins are spacer `<Rect w={0} h={…}>`s; `when={!empty(kicker)}` drops a part and its gap. A plate behind a row
@@ -69,7 +73,7 @@ takes (`industrialLists`).
   of large x, which GPUs round differently, so leaf-shadows, water-caustics and bokeh-night scatter their leaves,
   ripples and lights elsewhere than the stage's WebGL does (glass-blobs, chrome-rings and paper-light match).
 - `transitions/`: `wipe-panels`, `light-sweep`, `whip-blur`, `tile-dissolve`, `shape-reveal`, `ink-reveal`. The stage's
-  backdrop filters are `<Grade>`s holding the shape they grade, in a group that does not clip (a clipped group is drawn
+  backdrop filters are `<Grade>`s holding the shape they grade, in a part that is not clipped (a clipped one is drawn
   on its own, so a grade inside it sees nothing behind). `shape-reveal` and `ink-reveal` are written by their
   `generate/` scripts (the shapes' outlines from the stage's `radiusAt`; the drops as uniform arrays). Motion blur is the
   engine's 180° shutter, since `motionBlur` takes a fixed number.
