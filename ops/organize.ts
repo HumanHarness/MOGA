@@ -4,13 +4,17 @@
 // moving to SQLite makes the folder a parent id without changing the operations. An item's tags are kept here, beside
 // where it is filed, rather than in the item: tagging a component must not change its content hash (an imported copy
 // would read as changed) nor make its description stale, and every kind of item is tagged the same way.
+// A media file or a linked video is kept there by its id ("media:logo", ops/media-ids.ts), so it stays filed and tagged
+// where another device moves it meanwhile (docs/decisions/sync.md#moved-files); everything here, and everyone who asks,
+// names it by its path. One that has no id yet is kept by its path, and by its id once it has one and this is written.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
 import { normaliseTags, TAGS_PER_ITEM } from './tags.ts';
-import { mediaTable } from './media-ids.ts';
+import { idOf, mediaIdAt, mediaTable, MEDIA_ID } from './media-ids.ts';
 
 import { KINDS, type Kind } from '../core/library.ts';
+import { coded } from '../core/error-code.ts';
 import { jsonText } from '../core/json-tables.ts';
 export { KINDS, type Kind };
 export type Item = { kind: Kind; name: string };
@@ -24,14 +28,49 @@ const SEG = /^[^/\\\0]{1,64}$/;
 /** A project's folder is all this needs of it. */
 type At = Pick<Project, 'dir'>;
 const file = (p: At) => path.join(p.dir, 'library', 'folders.json');
+/** The entries of a map in the file, by the path each file has now instead of its id. One kept by its path too is the one
+ * its id has: it was written later. */
+const byPath = (p: At) => {
+  const table = mediaTable(p.dir);
+  return <T>(m: Record<string, T>): Record<string, T> => {
+    const named = new Map<string, T>();
+    const out: Record<string, T> = {};
+    for (const [k, v] of Object.entries(m)) {
+      const [kind, name] = split(k);
+      const at = isFile(kind) && MEDIA_ID.test(name) ? table[name]?.path : undefined;
+      if (at) named.set(`${kind}:${at}`, v);
+      else out[k] = v;
+    }
+    return { ...out, ...Object.fromEntries(named) };
+  };
+};
+const byId = <T>(p: At, m: Record<string, T>): Record<string, T> =>
+  Object.fromEntries(
+    Object.entries(m).map(([k, v]) => {
+      const [kind, name] = split(k);
+      const id = isFile(kind) ? mediaIdAt(p.dir, name) : undefined;
+      return [id ? `${kind}:${id}` : k, v];
+    }),
+  );
+const split = (k: string) => [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)] as const;
+const isFile = (kind: string) => kind === 'media' || kind === 'reference';
+/** Gives the files among these an id where they have none, before they are filed or tagged: kept by it from the first.
+ * A path that names no file is refused: another device moved or deleted it while this was asked for, and what is said of
+ * that path would be of no file, or of the next one brought in there. */
+const identify = (p: At, items: Item[]) => {
+  for (const i of items)
+    if (isFile(i.kind) && !idOf(p.dir, i.name))
+      throw coded('media/missing', { name: i.name }, `${i.name} is not on this device: it was moved or deleted, or is still on its way here`);
+};
 /** A folder with something filed in it is there, listed or not: in a synced project another copy may remove or rename a
  * folder while this one files an item in it, and the item keeps its place (docs/decisions/sync.md#index-files). */
 const load = (p: At): Store => {
   if (!fs.existsSync(file(p))) return { folders: [], items: {} };
   const s = JSON.parse(fs.readFileSync(file(p), 'utf8')) as Partial<Store>;
-  const items = s.items ?? {};
+  const paths = byPath(p);
+  const items = paths(s.items ?? {});
   const listed = new Set([...(s.folders ?? []), ...Object.values(items).flatMap(parentsOf)]);
-  return { ...s, items, folders: listed.size === s.folders?.length ? s.folders : [...listed].sort() };
+  return { ...s, items, ...(s.tags ? { tags: paths(s.tags) } : {}), folders: listed.size === s.folders?.length ? s.folders : [...listed].sort() };
 };
 const save = (p: At, s: Store) => {
   fs.mkdirSync(path.dirname(file(p)), { recursive: true });
@@ -40,7 +79,8 @@ const save = (p: At, s: Store) => {
     // the map stays when its last tag goes: removed whole, it would take a tag another copy puts on meanwhile with it
     s.tags = Object.fromEntries(Object.entries(s.tags).filter(([, v]) => v.length));
   }
-  fs.writeFileSync(file(p), jsonText('library/folders.json', s));
+  const kept = { ...s, items: byId(p, s.items), ...(s.tags ? { tags: byId(p, s.tags) } : {}) };
+  fs.writeFileSync(file(p), jsonText('library/folders.json', kept));
 };
 export const keyOf = (i: Item) => `${i.kind}:${i.name}`;
 
@@ -71,8 +111,9 @@ export function makeFolder(p: Project, f: string): string {
 
 /** Files items in a folder ("" takes them back to the top); the folder is made if it is new. */
 export function moveTo(p: Project, items: Item[], f: string) {
-  const s = load(p);
   const at = folderPath(f);
+  if (at) identify(p, items);
+  const s = load(p);
   if (at) s.folders.push(...parentsOf(at));
   for (const i of items) {
     if (at) s.items[keyOf(i)] = at;
@@ -128,6 +169,7 @@ export const tagged = (p: Project): Record<string, string[]> => load(p).tags ?? 
 /** Changes items' tags: set replaces them, add puts new ones after them, remove takes some away. Every tag is
  * normalised (tags.ts); an item keeps at most TAGS_PER_ITEM. Answers each item's tags as they are now. */
 export function tag(p: Project, items: Item[], change: { set?: unknown; add?: unknown; remove?: unknown }): Record<string, string[]> {
+  if (change.set !== undefined || change.add !== undefined) identify(p, items);
   const s = load(p);
   const tags = (s.tags ??= {});
   const gone = new Set(normaliseTags(change.remove, Infinity));
