@@ -1699,12 +1699,16 @@ impl GpuRenderer for Stage {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
         self.waker = Some(cx.waker());
         self.ticker = Some(Ticker::new(cx.waker()));
-        let (waker, device, shelf) = (cx.waker(), cx.device().clone(), self.shelf.clone());
-        let shed: Arc<moga_gpu::memory::device::Shed> = Arc::new(move || {
+        let (waker, shelf) = (cx.waker(), self.shelf.clone());
+        let (device, queue) = (cx.device().clone(), cx.queue().clone());
+        let shed: Arc<moga_gpu::memory::device::Shed> = Arc::new(move |landing| {
             // held by a draw, which is not waited for: asked again in a moment
             if shelf.try_lock().is_ok_and(|mut s| s.give_back()) {
                 // the Studio's strip of kept frames follows
                 waker.wake();
+            }
+            if let Some(landing) = landing {
+                queue.on_submitted_work_done(move || drop(landing));
             }
             // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. A
             // lost device answers an error: what is kept is still given back the next time
