@@ -15,10 +15,14 @@ import { abandoned, CLOSED, step, type TsxEdit, type TsxEvent, type TsxSend, typ
 
 export const tsxState = scoped<TsxState>(CLOSED);
 
-/** The composition in TSX open in front: its file, its tree as last read or written, and its revision. */
-export const tsxOpen = scopedComputed((): { path: string; tree: TsxTree; revision: number } | null => {
+type Open = { path: string; tree: TsxTree; revision: number };
+/** The composition in TSX open in front: its file, its tree as last read or written, and its revision. The same object
+ * until one of them changes: a request sent or answered changes the state and none of these, and the panels that read
+ * this work out every element's values again when it does (#1834). */
+export const tsxOpen = scopedComputed((was: Open | null | undefined): Open | null => {
   const s = tsxState();
-  return s.path && s.tree ? { path: s.path, tree: s.tree, revision: s.revision } : null;
+  if (!s.path || !s.tree) return null;
+  return was && was.path === s.path && was.tree === s.tree && was.revision === s.revision ? was : { path: s.path, tree: s.tree, revision: s.revision };
 });
 
 /** Ids of nodes being added whose write has not come back, so the tree lacks them. */

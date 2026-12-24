@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { parse } from 'yaml';
 import { coded, errorCode, ERROR_CODES, type ErrorCode } from '../core/error-code.ts';
 import { requestOperation } from '../studio/operation-client.ts';
@@ -81,7 +82,7 @@ test('backend never drops Refusal.code with new Error(x.why) and Studio toasts n
     }
     return out;
   };
-  const root = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+  const root = path.resolve(import.meta.dirname, '..');
   const dropped: string[] = [];
   for (const dir of [`${root}/core`, `${root}/ops`]) {
     for (const file of walk(dir)) {

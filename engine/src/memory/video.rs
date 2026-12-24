@@ -1,0 +1,368 @@
+//! What this process may keep on the GPU: the second limit on the textures a ledger holds for later
+//! (docs/decisions/frame-supply.md#video-memory, #2104).
+//!
+//! The system gives each process a figure of its own for the GPU's memory, moves it as other apps need the GPU, and
+//! expects the process to keep under it. It also says what the process uses in all, but not what for: beside the
+//! textures kept, that is the decoders' frames, the targets frames are drawn in, the Studio's own drawing. [`look`]
+//! works out that rest and leaves the kept textures what remains. The caches fill to it ([`Ledger::fills_to`]) and
+//! give back past it, whole frames and layers as for the budget.
+//!
+//! A texture let go is in use until the GPU is done with it, and nobody says when that is. So after textures were let
+//! go, the rest is known only between two bounds, and a look moves what is allowed only as far as both agree. Going by
+//! either alone lets go of more than had to, or fills and empties for ever: `formal/frame-supply/VideoMemory.tla`
+//! has both.
+//!
+//! A system that says nothing (or a device whose driver does not) sets no limit here. There, and where the figure
+//! promises more than the device has, a texture the device refuses halves what is kept ([`Ledger::refused`]).
+
+use super::{HEADROOM, Ledger};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, Weak};
+
+/// What the system says of the GPU's memory, for this process: bytes in use, and the most it should use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Figure {
+    pub used: u64,
+    pub budget: u64,
+}
+
+/// Asks the system for a device's [`Figure`].
+pub type Ask = dyn Fn() -> Option<Figure> + Send + Sync;
+static ASKED: Mutex<Vec<Weak<Ask>>> = Mutex::new(Vec::new());
+
+/// Has the account's thread ask `figure` of the device the process draws on, for as long as the caller keeps it.
+pub fn on_look(figure: &Arc<Ask>) {
+    let mut all = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|a| a.strong_count() > 0);
+    all.push(Arc::downgrade(figure));
+}
+
+/// Sizes what `ledger` may hold in textures to what the system says now. Looks are long apart beside the frames in
+/// flight (the account's thread takes one a second, however often it reads the account), so what was let go before the
+/// last one is out of use. On a GPU that takes longer more goes than had to, and comes back with the next looks.
+pub fn look(ledger: &Ledger) {
+    let asked: Vec<_> = {
+        let all = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        all.iter().filter_map(Weak::upgrade).collect()
+    };
+    // The process draws on one device. One that was lost may panic when asked, and says nothing from then on.
+    let figure = asked.iter().rev().find_map(|ask| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ask())).unwrap_or(None)
+    });
+    fit(ledger, figure);
+}
+
+/// How much of what a refusal took one look gives back: a sixteenth of what is left, and this much where little is.
+// sched: later via ledger
+const REGAIN: u64 = 16 << 20;
+
+fn fit(ledger: &Ledger, figure: Option<Figure>) {
+    let textures = &ledger.textures;
+    let before = textures.most();
+    let gone = textures.gone.swap(0, Ordering::Relaxed);
+    let held = ledger.textures();
+    let allowed = match figure {
+        None => u64::MAX,
+        Some(Figure { used, budget }) => {
+            // the rest grows between two looks as well
+            let fill = budget - budget / HEADROOM;
+            let least = fill.saturating_sub(used.saturating_sub(held));
+            let most = fill.saturating_sub(used.saturating_sub(held.saturating_add(gone)));
+            textures.allowed.load(Ordering::Relaxed).clamp(least, most)
+        }
+    };
+    textures.allowed.store(allowed, Ordering::Relaxed);
+    // only this thread raises it; a refusal meanwhile lowers it and stands
+    let cap = textures.cap.load(Ordering::Relaxed);
+    if cap != u64::MAX {
+        let more = cap.saturating_add(cap / 16).saturating_add(REGAIN);
+        let regained = if more >= allowed.min(ledger.budget()) {
+            u64::MAX
+        } else {
+            more
+        };
+        let _ = textures
+            .cap
+            .compare_exchange(cap, regained, Ordering::Relaxed, Ordering::Relaxed);
+    }
+    if textures.most() > before {
+        ledger.released();
+    }
+}
+
+/// What the system says of `device`'s memory for this process. None when it does not say.
+pub fn figure(device: &wgpu::Device) -> Option<Figure> {
+    let mut figure = system(device)?;
+    // Blocks the allocator keeps for the next textures are in use to the system, and there for the taking to us.
+    if let Some(report) = device.generate_allocator_report() {
+        let empty = report
+            .total_reserved_bytes
+            .saturating_sub(report.total_allocated_bytes);
+        figure.used = figure.used.saturating_sub(empty);
+    }
+    Some(figure)
+}
+
+/// Vulkan's `VK_EXT_memory_budget`, which wgpu enables where the driver has it: the largest heap on the device.
+#[cfg(any(target_os = "linux", windows))]
+fn system(device: &wgpu::Device) -> Option<Figure> {
+    use ash::vk;
+    // SAFETY: the hal device is only read, and only while wgpu keeps it alive; the structures the driver fills are
+    // live locals, and the budget one is chained only when the extension that defines it is enabled.
+    let (budget, memory) = unsafe {
+        let hal = device.as_hal::<wgpu::hal::api::Vulkan>()?;
+        if !hal
+            .enabled_device_extensions()
+            .contains(&ash::ext::memory_budget::NAME)
+        {
+            return None;
+        }
+        let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+        let mut memory = vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
+        hal.shared_instance()
+            .raw_instance()
+            .get_physical_device_memory_properties2(hal.raw_physical_device(), &mut memory);
+        let memory = memory.memory_properties;
+        (budget, memory)
+    };
+    let heaps = memory.memory_heaps_as_slice().iter().enumerate();
+    let (i, _) = heaps
+        .filter(|(_, h)| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
+        .max_by_key(|(_, h)| h.size)?;
+    Some(Figure {
+        used: budget.heap_usage[i],
+        budget: budget.heap_budget[i],
+    })
+}
+
+/// Metal's figures for the process on this GPU.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn system(device: &wgpu::Device) -> Option<Figure> {
+    use objc2_metal::MTLDevice;
+    // SAFETY: the hal device is only read, and only while wgpu keeps it alive.
+    let hal = unsafe { device.as_hal::<wgpu::hal::api::Metal>()? };
+    let metal = hal.raw_device();
+    Some(Figure {
+        used: metal.currentAllocatedSize() as u64,
+        budget: metal.recommendedMaxWorkingSetSize(),
+    })
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos", target_os = "ios")))]
+fn system(_: &wgpu::Device) -> Option<Figure> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Charge, Class, Full};
+    use super::*;
+
+    const MIB: u64 = 1 << 20;
+
+    /// A GPU as the system tells of it: what others use of the process's memory, and textures let go it still works on.
+    struct Gpu {
+        budget: u64,
+        rest: u64,
+        /// let go since the last look, and before it
+        leaving: u64,
+        late: u64,
+    }
+
+    struct Cache {
+        ledger: Arc<Ledger>,
+        kept: Vec<Charge>,
+        gpu: Gpu,
+    }
+
+    /// A kept frame's size here.
+    const FRAME: u64 = 32 * MIB;
+
+    impl Cache {
+        fn new(budget: u64, rest: u64) -> Self {
+            Self {
+                ledger: Arc::new(Ledger::new(1 << 40)),
+                kept: Vec::new(),
+                gpu: Gpu {
+                    budget,
+                    rest,
+                    leaving: 0,
+                    late: 0,
+                },
+            }
+        }
+
+        /// What the figure leaves the cache once nothing is on its way out.
+        fn fair(&self) -> u64 {
+            (self.gpu.budget - self.gpu.budget / HEADROOM).saturating_sub(self.gpu.rest)
+        }
+
+        fn look(&mut self) {
+            // the frames in flight at the look before are long done
+            self.gpu.late = 0;
+            let used = self.gpu.rest + self.ledger.textures() + self.gpu.leaving;
+            let budget = self.gpu.budget;
+            fit(&self.ledger, Some(Figure { used, budget }));
+            self.gpu.late = std::mem::take(&mut self.gpu.leaving);
+        }
+
+        /// Gives way and fills, as the caches do with each frame drawn.
+        fn draw(&mut self) {
+            while self.ledger.used() > self.ledger.fills_to() {
+                self.gpu.leaving += self.kept.pop().unwrap().bytes();
+            }
+            while self.ledger.used() + FRAME <= self.ledger.fills_to() {
+                self.kept
+                    .push(self.ledger.charge_texture(Class::Later, FRAME));
+            }
+        }
+    }
+
+    /// Another app takes the GPU: the cache gives back what the figure asks and not more, though what it let go is
+    /// counted as in use for a moment longer.
+    #[test]
+    fn a_smaller_figure_takes_what_it_asks_and_no_more() {
+        let mut c = Cache::new(8192 * MIB, 1024 * MIB);
+        c.look();
+        c.draw();
+        let full = c.ledger.textures();
+        assert!(full <= c.fair() && full + FRAME > c.fair(), "{full}");
+        c.gpu.budget /= 2;
+        for _ in 0..4 {
+            c.look();
+            c.draw();
+            let held = c.ledger.textures();
+            assert!(held <= c.fair() && held + 2 * FRAME > c.fair(), "{held}");
+        }
+        assert!(c.ledger.textures() < full);
+    }
+
+    /// The system's figure goes up and down by itself: a full cache is woken for it only where it is what holds the
+    /// cache back, and then once a whole frame more fits.
+    #[test]
+    fn a_full_cache_wakes_only_for_a_frame_more() {
+        const STEP: u64 = FRAME / 8;
+        let mut c = Cache::new(8192 * MIB, 0);
+        c.ledger.set_budget(1024 * MIB);
+        c.look();
+        c.draw();
+        let mut full = Full::new(&c.ledger, FRAME);
+        for i in 0..100 {
+            c.gpu.budget = (8192 - (i % 7) * 512) * MIB;
+            c.look();
+            assert!(!full.grew(&c.ledger), "the budget holds it back");
+        }
+        c.gpu.budget = 1024 * MIB;
+        c.ledger.set_budget(8192 * MIB);
+        for _ in 0..3 {
+            c.look();
+            c.draw();
+        }
+        let mut full = Full::new(&c.ledger, FRAME);
+        for i in 0..100 {
+            c.gpu.budget = 1024 * MIB + (i % 3) * STEP;
+            c.look();
+            assert!(!full.grew(&c.ledger), "less than a frame more");
+        }
+        let mut woken = 0;
+        for i in 0..=20 {
+            c.gpu.budget = 1024 * MIB + i * STEP;
+            c.look();
+            if full.grew(&c.ledger) {
+                woken += 1;
+                let had = c.ledger.textures();
+                c.draw();
+                assert!(c.ledger.textures() > had, "woken for nothing");
+                full = Full::new(&c.ledger, FRAME);
+            }
+        }
+        assert!((1..=3).contains(&woken), "{woken}");
+    }
+
+    /// The GPU's figure bounds textures alone: a clip's frames decoded into memory go on finding room.
+    #[test]
+    fn a_full_gpu_leaves_read_ahead_its_room() {
+        let mut c = Cache::new(1024 * MIB, 1024 * MIB);
+        let _ahead = c.ledger.charge(Class::Ahead, FRAME);
+        c.look();
+        c.draw();
+        assert_eq!(c.ledger.textures(), 0);
+        assert!(c.ledger.room_for(Class::Ahead, FRAME) && !c.ledger.textures_over());
+    }
+
+    /// No memory for a texture: less is kept at once, whatever the figure says, and it comes back.
+    #[test]
+    fn a_refusal_halves_what_is_kept_until_it_grows_back() {
+        for told in [true, false] {
+            let mut c = Cache::new(4096 * MIB, 0);
+            if !told {
+                c.ledger.set_budget(2048 * MIB);
+            }
+            let look = |c: &mut Cache| if told { c.look() } else { fit(&c.ledger, None) };
+            look(&mut c);
+            c.draw();
+            let full = c.ledger.textures();
+            assert!(full > 0);
+            c.ledger.refused();
+            c.draw();
+            assert!(c.ledger.textures() <= full / 2);
+            let looks = (0..200)
+                .take_while(|_| {
+                    look(&mut c);
+                    c.draw();
+                    c.ledger.textures() < full
+                })
+                .count();
+            assert!((2..200).contains(&looks), "{looks}");
+        }
+    }
+
+    /// The walk of `formal/frame-supply/VideoMemory.tla`: the figure, the rest of the process and refusals move as
+    /// they like among looks and frames, with what was let go in use for a while.
+    #[test]
+    fn video_memory_monkey_settles_on_what_the_figure_leaves() {
+        for seed in 1..=400u64 {
+            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut random = |n: u64| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x % n
+            };
+            let mut c = Cache::new((1 + random(8)) * 1024 * MIB, 0);
+            for step in 0..60 {
+                match random(8) {
+                    0 => c.gpu.budget = (1 + random(8)) * 1024 * MIB,
+                    1 => c.gpu.rest = random(40) * 100 * MIB,
+                    2 if random(4) == 0 => {
+                        c.ledger.refused();
+                        assert!(c.ledger.used() >= c.ledger.fills_to(), "{seed}/{step}");
+                    }
+                    3 => (c.gpu.leaving, c.gpu.late) = (0, 0),
+                    4 | 5 => {
+                        let before = c.ledger.textures.allowed.load(Ordering::Relaxed);
+                        let fair = c.fair();
+                        c.look();
+                        let after = c.ledger.textures.allowed.load(Ordering::Relaxed);
+                        assert!(after >= before.min(fair), "{seed}/{step}: too much goes");
+                    }
+                    _ => c.draw(),
+                }
+            }
+            // nothing moves any more, and what goes is out of use by the next look, or not yet
+            for look in 0..200 {
+                if seed % 2 == 0 {
+                    c.gpu.leaving = 0;
+                }
+                c.look();
+                c.draw();
+                let held = c.ledger.textures();
+                assert!(
+                    look < 190 || held <= c.fair() && held + FRAME > c.fair(),
+                    "{seed}: {held} of {}",
+                    c.fair()
+                );
+            }
+        }
+    }
+}

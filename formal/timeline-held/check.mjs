@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 const URL_JAR = 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar';
 const SHA = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
 
@@ -55,6 +55,9 @@ const EXPECT = process.env.ONLY
       LateKept: 'OtherTogether violated',
       // only the open rows' values are read: a curve of a clip no longer picked loses its keyframes for good
       RowsOnly: 'temporal violated',
+      // a value set on a clip the move changes, from the keyframes shown before it landed: at the wrong time (#2434)
+      TypeShown: 'TypedRight violated',
+      TypeAlone: 'LastKept violated',
     };
 
 const HANDOVER = [
@@ -70,6 +73,8 @@ const HANDOVER = [
   'WaitForAnswer',
   'LateKept',
   'RowsOnly',
+  'TypeShown',
+  'TypeAlone',
 ];
 /** The model of a config, where it is not TimelineHeld. */
 const MODEL = {

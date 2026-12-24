@@ -7,7 +7,7 @@
 // open-source projects it is built on.
 import { copyMcpPrompt, desktopMcpUrl } from './agent-access';
 import { CloudSyncRow } from './cloud-sync';
-import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { cleanup, effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { phone } from './phone-mode';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
@@ -389,18 +389,36 @@ const MEMORY_CAPS = [0, 2, 4, 8, 16];
 /** The memory cap (ops/memory.ts set_memory), as the engine keeps it in the MOGA home. */
 function MemoryPick() {
   const cap = signal<number | null>(null);
-  void rpc('memory', {}).then((m) => cap.set(m.cap));
+  const use = signal<Awaited<ReturnType<typeof read>>['in_use'] | null>(null);
+  const read = () => rpc('memory', {});
+  void read().then((m) => (cap.set(m.cap), use.set(m.in_use)));
+  // what is held moves as things run: read again while the page is shown
+  const timer = setInterval(() => void read().then((m) => use.set(m.in_use)), 2000);
+  cleanup(() => clearInterval(timer));
+  const gb = (n: number) => `${n.toFixed(1)} GB`;
+  const line = () => {
+    const u = use();
+    if (!u) return '';
+    const parts = { total: gb(u.total), preview: gb(u.preview), engines: gb(u.engines), rest: gb(u.rest) };
+    const now = tr('settings.memory_in_use', parts);
+    return u.spare ? `${now}${tr('settings.memory_spare', { spare: gb(u.spare) })}` : now;
+  };
   const items = MEMORY_CAPS.map((g) => ({ value: String(g), label: g ? `${g} GB` : tr('settings.memory_auto') }));
   return (
-    <Segmented
-      value={String(cap() ?? 0)}
-      onChange={(v) => {
-        cap.set(Number(v));
-        void rpc('set_memory', { gib: Number(v) });
-      }}
-      items={items}
-      testID="settings-memory"
-    />
+    <View class="gap-(--space-3)">
+      <Segmented
+        value={String(cap() ?? 0)}
+        onChange={(v) => {
+          cap.set(Number(v));
+          void rpc('set_memory', { gib: Number(v) });
+        }}
+        items={items}
+        testID="settings-memory"
+      />
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="settings-memory-use">
+        {line()}
+      </Text>
+    </View>
   );
 }
 const VARIANTS: { value: string; label: string }[] = (['tonal-spot', 'vibrant', 'fidelity'] as const).map((value) => ({
