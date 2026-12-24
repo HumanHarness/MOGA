@@ -8,6 +8,7 @@ import path from 'node:path';
 import { colourRefusal } from '../ops/encode.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
+import { jsonProject } from './helpers.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 
 /** The elements of a converted composition with this id, in the order written (attributes as their sources). */
@@ -197,8 +198,7 @@ test('an outlined M3 shape is drawn inside its box, smaller by half its stroke o
 
 test("only a pack's own component is drawn by the engine's port of it; someone's own under the same tag stays theirs", async () => {
   const { spawnSync } = await import('node:child_process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-official-'));
-  fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const dir = jsonProject('callouts');
   const convert = () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-official-out-'));
     const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out], { encoding: 'utf8' });
@@ -355,8 +355,7 @@ test("a pill headline's dots take the schema's defaults and show in a transparen
 
 test("with --live-components a page whose box grows is laid out at each frame's size, its w and h keyed (#1322)", async () => {
   const { spawnSync } = await import('node:child_process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-size-'));
-  fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const dir = jsonProject('callouts');
   fs.appendFileSync(path.join(dir, 'components/arrow-note/component.ts'), '\n// mine\n');
   // the box grows to twice its size over its first second, as a shape that carries a cut grows into what it becomes
   const file = path.join(dir, 'compositions/showcase.json');
@@ -384,8 +383,7 @@ test("with --live-components a page whose box grows is laid out at each frame's 
 
 test("with --live-components a project's own component is a page the engine draws live, its props as param: attributes", async () => {
   const { spawnSync } = await import('node:child_process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-'));
-  fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const dir = jsonProject('callouts');
   // the project's own, not the pack's port
   fs.appendFileSync(path.join(dir, 'components/arrow-note/component.ts'), '\n// mine\n');
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-out-'));

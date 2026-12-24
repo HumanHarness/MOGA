@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PNG } from 'pngjs';
+import { jsonProject } from './helpers.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 
@@ -14,8 +15,7 @@ import type { TsxEl } from '../core/tsx-tree.ts';
 delete process.env.MOGA_JSON_STAGE;
 
 test('a baked component whose box grows is baked on a canvas of its largest size, the component centred at each size', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-grow-'));
-  fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const dir = jsonProject('callouts');
   // the project's own, not the pack's port
   fs.appendFileSync(path.join(dir, 'components/arrow-note/component.ts'), '\n// mine\n');
   const file = path.join(dir, 'compositions/showcase.json');

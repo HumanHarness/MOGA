@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { parseTsx } from '../ops/tsx-parse.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
 const FPS = 60;
@@ -44,7 +45,7 @@ test('a scene that turns has a whole eye on every frame, and a box face seen fro
   const film = {
     version: 2,
     meta: { title: 'Turns', width: 1920, height: 1080, fps: FPS, background: '#000000' },
-    elements: [scene('a', 0), scene('b', 1), scene('c', 2, 'cube'), scene('d', 3, 'flip')],
+    elements: [scene('a', 0), scene('b', 1), scene('c', 2, 'cube'), scene('d', 3, 'flip'), scene('e', 4, 'clock')],
   };
   fs.mkdirSync(path.join(tmp, 'compositions'));
   fs.writeFileSync(path.join(tmp, 'moga.json'), JSON.stringify({ name: 'turns', lang: 'en' }));
@@ -72,4 +73,9 @@ test('a scene that turns has a whole eye on every frame, and a box face seen fro
   const shown = track(src, 'c', 'opacity', 1);
   assert.equal(shown(0), 0);
   assert.equal(shown(0.9), 1);
+  // a clock's hand is a straight edge: the wedge is a line as wide as the ring is, and round ends would bulge past it
+  const hand = [...parseTsx(src).root].flatMap(function all(e): (typeof e)[] {
+    return [e, ...e.children.flatMap(all)];
+  });
+  assert.equal(hand.find((e) => e.id === 'hand')?.attrs.lineCap, '"butt"');
 });

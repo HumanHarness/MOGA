@@ -11,7 +11,7 @@ Six components that each carry one kind of motion graphic as a single element, f
 | `end-card`       | name, a call to action on a pill that springs up, a line under it; holds to the end           | `press`, `focus`     |
 | `subtitle-track` | one line at a time on a dark plate, cut on and off at its cue                                 | `lift`               |
 
-Each leaves so it is gone at its element's end (or after `hold` seconds), so a person times it on the timeline. `compositions/showcase.json` places all six, keying `active`, `lift` and `press`.
+Each leaves so it is gone at its element's end (or after `hold` seconds), so a person times it on the timeline. `compositions/showcase.tsx` places all six, keying `active`, `lift` and `press`.
 
 ```
 node scripts/motion-package.ts [project…]     # pack out/packages/moga-motion-<v>.mogapkg, import it into each project

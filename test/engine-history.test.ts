@@ -8,7 +8,7 @@ import { registry } from '../ops/registry.ts';
 import { createHandler, listen } from '../server/http.ts';
 import { checkpoint, head } from '../ops/history.ts';
 import { importSource, packSource } from '../ops/source-packages.ts';
-import { tmpProject, REPO } from './helpers.ts';
+import { jsonProject, tmpProject, REPO } from './helpers.ts';
 
 test('the engine gets one complete version or an error, even after the files are changed or deleted', async (t) => {
   const dir = tmpProject();
@@ -153,7 +153,7 @@ export default (<Composition id="main" width={1280} height={720} fps={30} durati
 });
 
 test('a composition still in JSON at an older version is converted from that version, not from the files now', async (t) => {
-  const dir = tmpProject('depth');
+  const dir = jsonProject('depth');
   const ctx = createContext(dir);
   const server = await listen(createHandler(ctx.project, { ctx }));
   t.after(async () => {
