@@ -23,7 +23,13 @@ export type Seen = {
   at: number;
   forgot?: true;
   /** Old senders shared this range. Even a later log cannot attribute a receipt inside it. */
-  collision?: { through: number; landed: number; rev: number; writer?: string };
+  collision?: {
+    through: number;
+    landed: number;
+    rev: number;
+    writer?: string;
+    /** two senders were seen on it; otherwise only an old Worker's record, which could not say */ apart?: true;
+  };
 };
 /** The last of a copy's numbers the room applied. */
 export const doneOf = (s: Seen | undefined) => (s && !s.forgot ? (s.done ?? s.seq) : undefined);
@@ -144,11 +150,13 @@ export function receipt(
   seq: number,
   last: number | undefined,
   rev: number,
-  hello: { rev?: number; keepUncertain?: true },
+  hello: { rev?: number; keepUncertain?: true; proc?: unknown },
   proc?: string,
 ) {
   const conflict = was?.collision;
   if (!conflict) return 'normal';
+  // it names no process, so its id was never another's (room-access.ts sameSender): the old record is its own (#2642)
+  if (hello.proc === undefined && !hello.keepUncertain && !conflict.apart && !conflict.writer) return 'normal';
   const reserved = seq <= conflict.through;
   const stale = (hello.rev === undefined || hello.rev <= conflict.rev) && (!proc || proc !== conflict.writer);
   if (!reserved && !(stale && seq <= (last ?? 0))) return 'normal';
