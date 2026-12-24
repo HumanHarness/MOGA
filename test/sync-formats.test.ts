@@ -241,6 +241,29 @@ test('a file that does not parse while the project is converted keeps what is ty
   assert.ok(s.aside!.some((x) => fs.readFileSync(path.join(a.dir, x.dir, file), 'utf8').includes('#aa0001')));
 });
 
+test('an edit of a project still in JSON is kept and said when another copy converted it', async (t) => {
+  const json = 'compositions/old.json';
+  const old = (text: string) => ({
+    version: 2,
+    meta: { title: 'Old', width: 320, height: 180, fps: 30, duration: 4, theme: 'light', background: 'transparent' },
+    elements: [{ id: 'title', type: 'text', start: 0, duration: 3, props: { text } }],
+  });
+  for (const held of [0, 1]) {
+    const { room, members } = await open(t, ['A', 'B'], { 'moga.json': { name: 'Old' }, [json]: old('before') });
+    const [a, b] = members as [Member, Member];
+    members[held]!.hold(true);
+    fs.writeFileSync(path.join(b.dir, json), JSON.stringify(old('edited'), null, 2) + '\n');
+    b.sync.noteWrite(path.join(b.dir, json));
+    await settle();
+    await convert(a);
+    await agreed(room, members);
+    // converted from what the other copy had: the edit is not in it, and is there to put back
+    const s = b.sync.status();
+    const aside = (s.aside ?? []).map((x) => fs.readFileSync(path.join(b.dir, x.dir, json), 'utf8'));
+    assert.ok(s.kept?.some((k) => k.file === json) || aside.some((text) => text.includes('edited')), JSON.stringify(s));
+  }
+});
+
 // MOGA 0.3 and the first 1.0 builds say no format. The Hub is deployed before they are updated.
 const who = { id: 'owner', admin: false };
 const says = { projectFiles: true, projectSources: true };

@@ -335,15 +335,13 @@ const FROM = (op: string, input: unknown): Origin => ({
 
 /** Sends changes to a project's room, as the person; what the room said. */
 async function applyTo(env: Env, who: Who, p: { id: string; rev: number; files: Files }, changes: Change[], from: Origin): Promise<Applies> {
-  const r = await env
-    .ROOMS!.get(env.ROOMS!.idFromName(p.id))
-    .fetch(
-      new Request('https://room/apply', {
-        method: 'POST',
-        body: JSON.stringify({ who, changes, from, made: { format: projectFormat(p.files), rev: p.rev } }),
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
+  const r = await env.ROOMS!.get(env.ROOMS!.idFromName(p.id)).fetch(
+    new Request('https://room/apply', {
+      method: 'POST',
+      body: JSON.stringify({ who, changes, from, made: { format: projectFormat(p.files), rev: p.rev } }),
+      headers: { 'content-type': 'application/json' },
+    }),
+  );
   return r.ok ? ((await r.json()) as Applies) : { error: `the project's room answered ${r.status}` };
 }
 

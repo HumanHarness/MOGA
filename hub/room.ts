@@ -36,7 +36,6 @@ import {
   type Change,
   type Files,
   type FromRoom,
-  type Kept,
   type ToRoom,
 } from '../core/sync-patch.ts';
 import { relocate } from '../core/tsx-refactor.ts';
@@ -57,26 +56,14 @@ import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
 import { applyFor, type Applies, type Applying } from './room-apply.ts';
-import {
-  incompatible,
-  madeOf,
-  recoverable,
-  reversible,
-  forProject,
-  legacyChanges,
-  origin,
-  overs,
-  PATH,
-  validChanges,
-  validUndo,
-} from './room-check.ts';
+import { incompatible, madeOf, recoverable, reversible, forProject, legacyChanges, origin, overs, PATH, validChanges, validUndo } from './room-check.ts';
 
 export { forProject, legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
-import { movedOver, RoomKept, type KeptWrite } from './room-kept.ts';
-import { durableStore, receipt, LOG, SEEN_FOR, type Seen } from './room-store.ts';
+import { movedOver, RoomKept } from './room-kept.ts';
+import { doneOf, durableStore, fence, receipt, LOG, SEEN_FOR, type RoomStore, type Seen } from './room-store.ts';
 export { LOG, SEEN_FOR };
-import { RoomAsks, type AskStore, type Peer, type Waiting } from './room-asks.ts';
+import { RoomAsks, type Peer, type Waiting } from './room-asks.ts';
 import { keepRoom } from './room-keep.ts';
 import { dataKeys, sealedStorage } from './at-rest.ts';
 
@@ -84,41 +71,8 @@ import { dataKeys, sealedStorage } from './at-rest.ts';
  * read a prop's keyframes changed alone (a hello without `keys`). */
 export type Out = { to: string; msg: FromRoom; legacy?: FromRoom };
 
-export type { Seen };
-/** The last of a copy's numbers the room applied. */
-const doneOf = (s: Seen | undefined) => (s && !s.forgot ? (s.done ?? s.seq) : undefined);
-// a number past its fence fenced too: a copy the room forgot heard so, and is known again
-const fence = ({ forgot, ...had }: Seen, seq: number): Seen => ({ ...had, seq, at: Date.now(), ...(forgot && { done: had.seq }) });
-
+export type { RoomStore, Seen };
 class AccessEnded extends Error {}
-
-/** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */
-export interface RoomStore extends AskStore {
-  load(): Promise<{
-    dependencies?: boolean;
-    sources?: string[];
-    rev: number;
-    owner: string | null;
-    files: Files;
-    asks?: Waiting[];
-    seen?: Record<string, Seen>;
-    /** the values the room replaced whole and keeps to put back (room-kept.ts) */
-    kept?: Kept[];
-  }>;
-  /** Keeps the new revision and the files that changed (undefined: removed), and the change that made it, to send
-   * to a copy catching up (the oldest beyond LOG let go); seen: a copy's last number, kept in the same write; kept: the
-   * replaced values kept (put) and let go (drop) by that change, in the same write. */
-  save(rev: number, owner: string | null, files: Record<string, unknown>, applied?: Applied, seen?: [string, Seen], kept?: KeptWrite): Promise<void>;
-  /** The changes kept after this revision, in order; null when they no longer reach back to it. */
-  since(rev: number): Promise<Applied[] | null>;
-  /** The chunks the project's bytes now point at that they did not (added), and those no file points at any more
-   * (gone): the Hub keeps the first in the owner's space and the second 30 days (sync.md#media). */
-  bytes?(added: string[], gone: string[]): Promise<void>;
-  /** Whose space the project is in now (its cloud project's owner: a person, or an organization whose members all
-   * join), asked on each hello so a project moved to another space is joined by that space's people. false: the
-   * project is being deleted or is gone (project-life.ts), and nobody joins. */
-  ownerOf?(): Promise<string | null | false>;
-}
 
 /** A catch-up at most this long; a longer one is sent as the whole project. */
 const MAX_CATCHUP = 4 * 1024 * 1024;
@@ -274,13 +228,18 @@ export class RoomCore {
       // ANSWER_MS (#2042). It sends again past the fence, which a hello's answer says when past the hello's (Room.tla Twin.cfg)
       const had = this.seen.get(copy);
       if (had && !(Number.isSafeInteger(m.seq) && m.seq > had.seq)) return back({ t: 'ignored', seq: m.seq, fence: had.seq });
+      // a reader's (it was made one with this on its way): none of it applies, and its copy keeps it until it edits again.
+      // Answered as an empty change, it was taken off that copy's disk, a first upload with the whole project (#2631)
+      if (peer.reader) {
+        await this.fence(copy, had, m.seq);
+        return back({ t: 'ignored', seq: m.seq, fence: m.seq });
+      }
       // a first upload into a room another copy filled since it was found empty (sync.md#layers): not over that project;
-      // the copy gets it instead, and keeps what changed there on top. Its number is fenced, so it never lands later
-      // so is a change measured in another format than the project's now (sync.md#formats): its copy measures it again
-      if ((m.seed === true && (this.rev > 0 || Object.keys(this.files).length)) || !inDate(this.files, this.rev, m.changes, madeOf(m.made))) {
-        const seen = had && fence(had, m.seq);
-        if (seen) this.seen.set(copy, seen);
-        if (seen) await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
+      // the copy gets it instead, and keeps what changed there on top. Its number is fenced, so it never lands later.
+      // A room whose files are all gone has no project to keep (#2631): it takes the upload.
+      // Answered the same: a change measured in another format than the project's now (sync.md#formats), which its copy measures again
+      if ((m.seed === true && Object.keys(this.files).length) || !inDate(this.files, this.rev, m.changes, madeOf(m.made))) {
+        const seen = await this.fence(copy, had, m.seq);
         return back({ ...this.state(copy, doneOf(seen)), refused: true });
       }
       // made under an ask's lease that is not current now (taken over, unknown, cancelled): none of it applies, and its
@@ -288,11 +247,7 @@ export class RoomCore {
       const lease = m.lease && typeof m.lease.ask === 'string' && typeof m.lease.epoch === 'number' ? m.lease : undefined;
       const lost = lease && this.asks.holds(copy, lease);
       if (lease && lost) {
-        if (had) {
-          const seen = fence(had, m.seq);
-          this.seen.set(copy, seen);
-          await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
-        }
+        await this.fence(copy, had, m.seq);
         return back({ t: 'fenced', seq: m.seq, id: lease.ask, why: lost });
       }
       const out = await this.take(copy, who, m, had, peer.proc);
@@ -301,6 +256,14 @@ export class RoomCore {
       return out;
     }
     return back({ t: 'error', error: 'unknown message' });
+  }
+
+  /** A change of a copy's that was not applied never will be: its number is fenced, for a copy that has numbers. */
+  private async fence(copy: string, had: Seen | undefined, seq: number) {
+    const seen = had && fence(had, seq);
+    if (seen) this.seen.set(copy, seen);
+    if (seen) await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
+    return seen;
   }
 
   /** Applies a copy's change, numbers it and keeps it, or, when the Hub's count of its media (bytes: D1 and the owner's
@@ -726,6 +689,7 @@ export class Room {
       device: a.device,
       proc: a.proc,
       reads,
+      reader: !!a.read,
     });
     // a copy the room turned away hears nothing more of the project
     if (m.t === 'hello' && out.some((o) => o.msg.t === 'error')) {
