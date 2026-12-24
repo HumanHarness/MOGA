@@ -1,6 +1,6 @@
 // Finds the moments when the whole machine stopped, so a benchmark does not count them as MOGA's time. One Windows test
 // machine was thought to stop for seconds at a time (#2520); it was other programs that kept its efficiency cores full, so
-// a benchmark looks at both: this probe finds real stops, [busySeconds] what others used.
+// a benchmark looks at both: this probe finds real stops, bench-windows.ts what others used.
 // The probe is a process of its own that only wakes every 20 ms. Its priority is raised, so a workload that keeps every
 // core busy does not hold it back: when it wakes late, everything was held back.
 //   const probe = await stallProbe(); … const stalls = await probe.stalls(); probe.close();
@@ -20,8 +20,6 @@ export const MOST_STALLED = 0.2;
 /** A measurement beside which other programs used more than this share of the computer is refused. With the 4 efficiency
  * cores of a 16-thread machine full, one 1080p track played at 16 frames a second instead of 29 (#2520). */
 export const MOST_ELSEWHERE = 0.2;
-/** The seconds all cores of the computer have worked since it started, whoever they worked for. */
-export const busySeconds = () => os.cpus().reduce((sum, { times: t }) => sum + t.user + t.nice + t.sys + t.irq, 0) / 1000;
 
 export type Span = { from: number; to: number };
 export const now = () => performance.timeOrigin + performance.now();

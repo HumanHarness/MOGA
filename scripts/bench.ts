@@ -32,7 +32,7 @@ import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { accept, baselineOf, commit, compare, machine, print, type Metrics } from './baseline.ts';
 import { observePlayback, playbackMetrics } from './bench-playback.ts';
-import { busySeconds, MOST_ELSEWHERE, now, overlaps, stallProbe, withoutStalls, type Span } from './bench-stalls.ts';
+import { MOST_ELSEWHERE, now, overlaps, stallProbe, withoutStalls, type Span } from './bench-stalls.ts';
 
 process.env.MOGA_FILE_MANAGER = 'off';
 const windows = process.platform === 'win32' ? await import('./bench-windows.ts') : undefined;
@@ -60,7 +60,6 @@ const elsewhere: Record<string, number> = {};
 function measuring(key: string) {
   const from = now();
   const usage = windows?.windowsUsage(probe?.pid);
-  const busy = busySeconds();
   // often enough to count children that start and end meanwhile
   const timer = usage && setInterval(usage, 250);
   return {
@@ -71,7 +70,7 @@ function measuring(key: string) {
       const span = { from, to: now() };
       const of = (span.to - span.from) / 1000;
       const own = usage?.();
-      const others = own ? Math.max(0, busySeconds() - busy - own.seconds) / of : 0;
+      const others = own ? own.elsewhere / of : 0;
       const stalls = ((await probe?.stalls()) ?? []).filter((s) => overlaps(s, span));
       const left = withoutStalls(span, stalls);
       if (stalls.length) removed.push({ measurement: key, stalledSeconds: +left.stalled.toFixed(2), ofSeconds: +of.toFixed(2), stalls: stalls.length });
