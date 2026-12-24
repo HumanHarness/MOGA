@@ -29,7 +29,7 @@ import { before, meet, stands, wholly } from './live-format.ts';
 import { formatAfter, projectFormat } from '../core/format-version.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles, widen } from './live-files.ts';
-import { uploadChanges } from './live-upload.ts';
+import { Uploads } from './live-upload.ts';
 import { FileStamps, type Stamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
 import { moving, refused, roomErrorCode, spaceFull, Writes } from './live-report.ts';
@@ -59,6 +59,7 @@ export class LiveSync {
   /** Of those, the ones a write was seen in, not only measured again (live-report.ts) */ private writes = new Writes(this.dirty);
   /** True while this copy writes what the room sent, so those writes are not sent back. */ private writing = false;
   /** Everything this copy does with the files, one after another: what the room says, what is sent. */ private chain: Promise<void> = Promise.resolve();
+  private readonly uploads = new Uploads();
   private readonly stamps: Stamps;
   /** a file gone from disk by design (a lazy copy's file left in the cloud, one still on its way), not removed here */ private byDesign = (f: string) =>
     this.away.has(f) || this.fetching.has(f);
@@ -218,6 +219,7 @@ export class LiveSync {
     if (!this.session || this.writing || this.o.share) return;
     const rel = path.relative(this.dir, abs).split(path.sep).join('/');
     if (rel.startsWith('..') || path.isAbsolute(rel)) return;
+    this.uploads.wrote(rel);
     this.schedule(); // anything heard (a lock, a commit): every file's stamp is looked at again before the next send
     this.writes.touchPath(rel, this.localPaths(), this.shadow, this.carries);
     const held = () => !!this.o.holds?.(rel);
@@ -268,8 +270,8 @@ export class LiveSync {
       .catch((e) => (e instanceof KeepFailed ? this.receive({ t: 'error', error: e.message }) : undefined));
     return this.chain;
   }
-  private lock<T>(fn: () => T): Promise<T> {
-    return this.o.lock ? this.o.lock(fn) : Promise.resolve(fn());
+  private lock<T>(fn: () => T, reads = false): Promise<T> {
+    return this.o.lock ? this.o.lock(fn, reads) : Promise.resolve(fn());
   }
 
   /** Sends what changed here since the room last agreed: read under the project's lock, so only whole operations. */
@@ -301,10 +303,10 @@ export class LiveSync {
       const from = current?.commits.length ? current : (retryMove(shadow, changes, retry)?.from ?? current);
       const seen = this.writes.read(changes.map((c) => c.file)); // the writes this change carries (live-report.ts)
       return { theirs, changes, from, undo: this.undo.guard(changes, ready, all), tsx: tsxIntent(shadow, this.rev, changes, from), seen };
-    });
+    }, true);
     if (!measured) return;
     const { seen, theirs, ...out } = measured;
-    if (!out.changes.length || this.link.s !== 'idle') return;
+    if (!out.changes.length || this.link.s !== 'idle' || this.uploads.waits(out.changes)) return;
     const refactor = !out.undo && out.tsx?.into !== undefined ? { rev: out.tsx.rev, into: out.tsx.into, from: out.from } : undefined;
     // the run's lease, as it is while this change is measured (a lease ends only in this copy's turn of messages)
     const flight = await this.kept.next(out.changes, { format: projectFormat(shadow), rev: this.rev }, refactor, theirs?.size ? undefined : this.asks.lease());
@@ -334,7 +336,7 @@ export class LiveSync {
     // a file's bytes go up to the Hub first, so no copy ever hears of a file it cannot fetch
     const up: Link = { s: 'uploading', flight };
     this.link = move(this.link, up);
-    const failed = await uploadChanges(this.dir, out.changes, shadow, this.o.media!, {
+    const failed = await this.uploads.put(this.dir, out.changes, shadow, this.o.media!, {
       progress: (file, done, total) => {
         if ((this.link as Link) !== up) return;
         this.uploading = { file, done, total };
@@ -350,16 +352,18 @@ export class LiveSync {
       if (spaceFull(failed.error)) this.full = failed.file;
       this.link = move(this.link, { s: 'idle' });
       this.emit();
-      this.session?.later(30_000, () => this.schedule());
+      this.session?.later(failed.wait, () => this.schedule());
       return;
     }
     // the socket dropped meanwhile: never sent, so nothing is unsure; the change is still on disk and measured again
+    this.uploads.sent();
     send();
   }
   private open() {
     const unsure = this.link.s === 'error' ? this.link.unsure : unsureOf(this.link);
     this.link = move(this.link, { s: 'connecting', ...(unsure ? { unsure } : {}) });
     const opening = this.link;
+    this.uploads.joined();
     this.emit();
     if (this.link !== opening) return;
     this.session?.open(
