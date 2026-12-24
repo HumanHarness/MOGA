@@ -1713,7 +1713,7 @@ fn ask_ahead(
     session: &mut Session,
     plan: &crate::pages::Plan,
     origin: &str,
-    (rate, ends, view, placed): (RateIn, i64, (u32, u32), Option<Placed>),
+    (rate, ends, sizes, placed): (RateIn, i64, Sizes, Option<Placed>),
     persistent: bool,
     kept: impl Fn(i64) -> bool,
 ) {
@@ -1728,7 +1728,7 @@ fn ask_ahead(
         let Ok(mut drawn) = session.frame_at(At { frame: f, rate }) else {
             break;
         };
-        lay_out(&mut drawn, view, placed);
+        lay_out(&mut drawn, sizes, placed);
         let jobs = session.painter.layout_only(&drawn).outside;
         pages.laid(f, Handed::preview(&jobs));
         next = pages.upcoming(plan, ends, persistent, &kept);
@@ -2127,7 +2127,6 @@ impl GpuRenderer for Stage {
             frame: film,
             rate: *rate,
         };
-        let view = (width, height);
         let (placed, seen) = (self.placed, self.seen_n);
         if let Some(pages) = &mut self.pages {
             let more = pages.follow(film, self.playback.playing());
@@ -2140,14 +2139,14 @@ impl GpuRenderer for Stage {
                     shelf
                         .frames
                         .as_ref()
-                        .is_some_and(|c| c.holds_place(place_of(f, view, placed, seen)))
+                        .is_some_and(|c| c.holds_place(place_of(f, sizes, placed, seen)))
                 };
                 ask_ahead(
                     pages,
                     session,
                     &self.page_plan,
                     &self.origin,
-                    (*rate, ends, view, placed),
+                    (*rate, ends, sizes, placed),
                     persistent,
                     kept,
                 );
@@ -2293,13 +2292,13 @@ impl GpuRenderer for Stage {
         {
             let playing = self.playback.playing();
             if playing {
-                let kept = |f: i64| cache.holds_place(place_of(f, view, placed, seen));
+                let kept = |f: i64| cache.holds_place(place_of(f, sizes, placed, seen));
                 ask_ahead(
                     pages,
                     session,
                     &self.page_plan,
                     &self.origin,
-                    (*rate, ends, view, placed),
+                    (*rate, ends, sizes, placed),
                     persistent,
                     kept,
                 );
@@ -2458,7 +2457,7 @@ impl GpuRenderer for Stage {
                     let there = if held(cache, f) {
                         Some(true)
                     } else {
-                        cache.on_disk(place_of(f, (width, height), placed, seen), size)
+                        cache.on_disk(place_of(f, sizes, placed, seen), size)
                     };
                     if there == Some(false)
                         && let Ok(mut drawn) = session.frame_at(At {
@@ -2466,7 +2465,7 @@ impl GpuRenderer for Stage {
                             rate: *rate,
                         })
                     {
-                        lay_out(&mut drawn, (width, height), placed);
+                        lay_out(&mut drawn, sizes, placed);
                         let jobs = session.painter.layout_only(&drawn).outside;
                         if self.page_plan.eligible(&jobs) {
                             let wanted = Handed::preview(&jobs);
@@ -2515,13 +2514,7 @@ impl GpuRenderer for Stage {
                     });
                     let eligible = prims.outside.is_empty() || outside.is_some();
                     let kept = eligible
-                        && cache.fill(
-                            gpu,
-                            place_of(f, sizes, placed, seen),
-                            &prims,
-                            whole,
-                            size,
-                        );
+                        && cache.fill(gpu, place_of(f, sizes, placed, seen), &prims, whole, size);
                     if let Some(live) = outside {
                         gpu.outside = live;
                     }
