@@ -215,7 +215,7 @@ test('a video on disk is used where it is: linked, not copied, played from there
     name: 'podcast.mp4',
     path: src,
     id: 'podcast',
-    src: 'media:podcast',
+    src: path.relative(ctx.project.dir, src),
     describe: 'not described yet: when you first look at it, say what it shows with describe media:podcast',
   });
   assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'media', 'podcast.mp4')), 'not copied');
