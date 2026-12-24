@@ -37,6 +37,8 @@ export type TsxLines = {
  * answers (a component). */
 export type Input = {
   type: 'number' | 'boolean' | 'color' | 'string' | 'layout' | 'list';
+  /** its words are read by a person, so drawn in the language asked (`locales/<lang>.json`) */
+  translate?: boolean;
   default?: string | number | boolean;
   group?: string;
   min?: number;
@@ -150,11 +152,23 @@ function printEl(e: TsxEl, ind: string, out: string[]) {
   out.push(`${ind}</${e.tag}>`);
 }
 
-/** The file's bytes: the same tree always prints the same. */
+/** A statement that is one string and nothing else (`'use client';`), spaces and comments before its `;` allowed. */
+const ALONE = /^(?:"(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*')(?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*;?$/;
+
+/** The file's bytes: the same tree always prints the same. Strings that lead the file stay above the imports, as a tool
+ * reads one as a directive only before every other statement; the same string after an import stays after it. */
 export function printTree(t: TsxTree): string {
   const out: string[] = [];
-  const imports = t.tops.filter((x) => x.id.startsWith('import:'));
-  const others = t.tops.filter((x) => !x.id.startsWith('import:'));
+  const first = t.tops.findIndex((x) => !ALONE.test(x.src));
+  const led = first < 0 ? t.tops.length : first;
+  const rest = t.tops.slice(led);
+  const imports = rest.filter((x) => x.id.startsWith('import:'));
+  const others = rest.filter((x) => !x.id.startsWith('import:'));
+  for (const x of t.tops.slice(0, led)) {
+    if (out.length) out.push('');
+    out.push(...jsComments(x.lead), x.src);
+  }
+  if (led && imports.length) out.push('');
   for (const x of imports) out.push(...jsComments(x.lead), x.src);
   for (const x of others) {
     if (out.length) out.push('');

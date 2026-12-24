@@ -9,7 +9,7 @@ import Icon from './icon.tsx';
 export const meta = {"preview":{"duration":3}};
 export const params = {
   kind: { type: 'string', default: 'filter', group: 'Look' },
-  label: { type: 'string', default: '工程师', group: 'Text' },
+  label: { type: 'string', default: '工程师', group: 'Text', translate: true },
   icon: { type: 'string', default: '', group: 'Text' },
   selected: { type: 'number', default: -1, min: -1, max: 1, group: 'State' },
   elevated: { type: 'number', default: 0, min: 0, max: 1, group: 'Look' },

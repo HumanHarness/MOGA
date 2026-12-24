@@ -55,7 +55,17 @@ export function edgeHeld(d: EdgeDrag): Adapter {
         },
         w,
       ).then(
-        () => true,
+        () => {
+          // the edge is drawn from the rows' clip: rows that have the trim, a ripple's moved end too, draw it twice, so
+          // it stops in the batch that shows them (#2459)
+          const at = Number(to);
+          const land = () => {
+            const now = untracked(edgeDraft);
+            if (now?.element === d.element && now.edge === d.edge && now.at === at) show(null);
+          };
+          landWithRows(() => w.run(land), w, !!d.ripple);
+          return true;
+        },
         (e: unknown) => {
           w.run(() => tell(errorWords(e)));
           return false;
@@ -126,7 +136,8 @@ export type MoveTo = {
   ripple?: boolean;
 };
 
-type MoveDraft = { element: string; members?: string[] } & MoveTo;
+/** `from`: where what it moves started when it was last held, the start `by` is from. */
+type MoveDraft = { element: string; members?: string[]; from: number } & MoveTo;
 /** Where the rows have what a move of `m` moves: its row and start; in a layer composition also on which side of the row
  * it goes to (`row`) it is. Not how many rows are above it: another may add one. */
 const placeOf = (m: MoveDraft, row: string | null) => {
@@ -145,6 +156,15 @@ const submitted = scoped<{ to: MoveTo; draft: MoveDraft; row: string | null; fro
 export const moveDraft = scopedComputed(() => {
   const s = submitted();
   return dragging() ?? (s && placeOf(s.draft, s.row) === s.from ? s.draft : null);
+});
+/** How far what the draft moves is drawn over the rows as they are now: `by` is from where it started as it was last
+ * held, and rows read since, which have a move of it let go before, put it further along already (#2457). */
+export const moveBy = scopedComputed(() => {
+  const m = moveDraft();
+  if (!m) return 0;
+  const moved = m.members ?? [m.element];
+  const starts = (rows()?.rows ?? []).flatMap((r) => r.clips.filter((c) => moved.includes(c.element)).map((c) => c.start));
+  return starts.length ? m.by + m.from - Math.min(...starts) : m.by;
 });
 
 const STAY: MoveTo = { by: 0, track: null, dy: 0 };
@@ -167,7 +187,7 @@ export function moveHeld(d: MoveDrag): Adapter {
     doc: () => STAY,
     draw: (to): Overrides => {
       const move = to as MoveTo;
-      const draft = { element: d.element, ...(d.members ? { members: d.members } : {}), ...move };
+      const draft = { element: d.element, ...(d.members ? { members: d.members } : {}), from: d.start, ...move };
       shown = { to: move, draft };
       dragging.set(draft);
       const by = frameOf(move.by, d.fps);
@@ -177,6 +197,8 @@ export function moveHeld(d: MoveDrag): Adapter {
               edit: 'move',
               elements: d.members ?? [d.element],
               by,
+              // where it started as it was held: a stage that loads an earlier move of it meanwhile moves it the rest of the way
+              from: frameOf(d.start, d.fps),
               ...(move.track ? (d.tracks ? { track: move.track } : { row: move.track }) : {}),
               ...(d.tracks && move.newTrack !== undefined ? { new_track: move.newTrack } : {}),
               insert: d.tracks && move.insert,

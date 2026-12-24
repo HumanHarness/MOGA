@@ -117,6 +117,12 @@ export async function takeOrFind(version: string, waiting?: (jobs: number) => vo
   }
 }
 
+/** Node's options for a serve that a program starts: V8's young generation at half its default limit. It grows to three
+ * times the limit in a burst of work (a project opening) and keeps that, nearly empty, until V8 collects at idle, 10 to
+ * 30 s later. A serve lives all day and leaves the heavy work to other processes: with half it holds less after such a
+ * burst and opens and renders in the same time; with a quarter it opens more slowly (measured in #2526). */
+const SERVE_NODE = ['--max-semi-space-size=8'];
+
 /** Starts `node <args>` as a process of its own, which outlives this one and holds nothing of it, and answers its pid. */
 async function startAlone(args: string[]): Promise<number> {
   if (process.platform !== 'win32') {
@@ -165,7 +171,7 @@ export async function wantServe(version: string, args: string[], waiting?: (jobs
     if (there) return { ...there, ours: false };
     fs.mkdirSync(home(), { recursive: true });
     const since = Date.now();
-    const pid = await startAlone([process.argv[1]!, 'serve', '--leave-when-idle', ...args]);
+    const pid = await startAlone([...SERVE_NODE, process.argv[1]!, 'serve', '--leave-when-idle', ...args]);
     while (alive(pid)) {
       const up = await answering();
       if (up) return { ...up, ours: up.pid === pid };

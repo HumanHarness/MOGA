@@ -144,7 +144,7 @@ for (const seed of seeds)
           trace.push(
             await ticking(work(k)).catch((e: Error) => {
               // another device's change came first
-              assert.match(e.message, /^folder .* not found$|exists already|already at|^example .* not found$/);
+              assert.match(e.message, /^folder .* not found$|exists already|already at|^example .* not found$|^media\/.* is not on this device/);
               return `${people[k]!.name} refused: ${e.message}`;
             }),
           );
