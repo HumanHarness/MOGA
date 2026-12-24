@@ -193,6 +193,7 @@ async function fileCheck(file: string, shown: string): Promise<FileCheck> {
 async function probeVideo(file: string, shown: string): Promise<FileCheck> {
   const probe = ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,r_frame_rate,nb_frames:format=duration,size', '-of', 'json', file];
   const r = await ffmpegBeside('ffprobe', probe, { waitMs: 2000 });
+  if (r.status === null) return { playable: null, error: `ffprobe did not finish: ${r.error?.message ?? r.signal}` };
   if (r.status) return { playable: false, error: r.stderr.trim() };
   const j = JSON.parse(r.stdout.toString()) as {
     streams?: { codec_type: string; codec_name: string; r_frame_rate?: string; nb_frames?: string }[];

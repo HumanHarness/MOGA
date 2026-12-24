@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import stream from 'node:stream';
 import path from 'node:path';
 import type { RequestListener, ServerResponse } from 'node:http';
+import { urlOf } from '../ops/local-guard.ts';
 import { Project, REPO } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
@@ -205,7 +206,7 @@ export function createHandler(
   if (!inTab) placeholdersLater.tell = (dir) => heard.forEach((f) => f(path.resolve(dir), 'out/placeholders.json'));
   const appDir = path.join(REPO, 'studio-web');
   return async (req, res) => {
-    const u = new URL(req.url || '/', 'http://x');
+    const u = urlOf(req);
     if (mcp && u.pathname === '/mcp') {
       // Local harnesses use a loopback URL. Browser origins never need this transport.
       if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '') || req.headers.origin) return json(res, 403, { error: 'Local MCP clients only' });
