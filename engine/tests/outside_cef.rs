@@ -740,11 +740,21 @@ fn pages_due_together_come_in_one_answer() {
             assert!(got.iter().any(|k| page["key"] == **k), "{got:?} at {frame}");
         }
         server.whole(&pages);
-        // none due: the first that is done is not held up by the slow one, nor by the others
-        let next = of(frame + 1);
-        let got = came(server.ask_due(5000, &next, Some(&[false; 4])), frame + 1);
-        assert!(!got.is_empty() && got.len() < 4, "{got:?} at {frame}");
-        server.whole(&next);
+    }
+    // none due: those that are done are not held up by one that is not. It never is, so no machine is slow enough to
+    // have it done with them.
+    server.whole(&[placed("never.html", 0, 0, &[])]);
+    for frame in 13..24 {
+        let mut next = of(frame);
+        next[3] = placed("never.html", 0, frame, &[]);
+        let started = std::time::Instant::now();
+        let got = came(server.ask_due(5000, &next, Some(&[false; 4])), frame);
+        assert!(started.elapsed().as_secs() < 4, "it waited for its budget");
+        assert!(
+            !got.is_empty() && !got.contains(&"never.html#0".into()),
+            "{got:?} at {frame}"
+        );
+        server.whole(&next[..3]);
     }
 }
 
