@@ -24,6 +24,7 @@ import { NumberField, Slider } from '../ui/scrub';
 import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
 import { colorOf, tokenList, tokenTitle } from './choices';
+import { choicesOpened } from './preview-stage';
 import { seek } from './feedback';
 import { holdParam, setHeldParam } from './held-param';
 import { layerFocus, openGroup } from './layer-focus';
@@ -203,6 +204,7 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
         items={(x().options ?? []).map((o) => ({ value: o, title: choiceTitle(o) }))}
         value={String(v() ?? '')}
         onChange={set}
+        onOpen={() => choicesOpened(x().name)}
         label={label()}
         grow
         size="sm"
