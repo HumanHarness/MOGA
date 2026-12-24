@@ -25,7 +25,7 @@ export { contactSheet, lookSheet, type Still } from './sheet.ts';
 import { mixSounds } from './sound-mix.ts';
 import { soundReport, type SoundReport } from '../core/sound-track.ts';
 import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, type Crop, type Encode } from './encode.ts';
-import { checkGrading, launchChromium, letGo } from './chromium.ts';
+import { checkGrading, JSON_NOT_DRAWN, jsonDrawn, launchChromium, letGo } from './chromium.ts';
 import { holdPages, holdPagesSoon, keepForLater, leasePages, retryForMemory } from './memory-lease.ts';
 import { memoryWanted } from './memory-ledger.ts';
 import { COST } from './memory.ts';
@@ -125,11 +125,14 @@ export class Renderer extends JobRunner {
   private server: Server | null = null;
 
   private detachProxies: () => void;
-  constructor(project: Project, { baseUrl }: { baseUrl?: string } = {}) {
+  /** Draws what is in JSON though that is off (jsonDrawn): the converter's, for what the engine has no element for. */
+  private converts: boolean;
+  constructor(project: Project, { baseUrl, converts }: { baseUrl?: string; converts?: boolean } = {}) {
     super();
     this.project = project;
     this.detachProxies = connectProxies(this, project.dir);
     this.baseUrl = baseUrl || null;
+    this.converts = !!converts;
   }
   // one launch even when parallel workers ask at once (a second launch would leak a Chromium)
   browser(): Promise<Browser> {
@@ -153,6 +156,7 @@ export class Renderer extends JobRunner {
   // the stage server the pages load from (a renderer given a base URL uses that one)
   private serving: Promise<string> | null = null;
   stage(): Promise<string> {
+    if (!this.converts && !jsonDrawn()) return Promise.reject(new Error(JSON_NOT_DRAWN));
     this.serving ??= (async () => {
       if (!this.baseUrl) {
         this.server = await listen(createStageHandler(this.project));
@@ -319,7 +323,7 @@ export class Renderer extends JobRunner {
   ): Effect.Effect<(n: number, quality: number) => Promise<Buffer>, RenderError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       const grab = yield* Effect.acquireRelease(
-        Effect.promise(async () => {
+        attempt('open the render browser', async () => {
           const base = await this.stage();
           const c = this.project.compiled(target);
           const q = stageQuery(target, theme, preview);
