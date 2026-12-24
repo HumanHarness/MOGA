@@ -208,14 +208,13 @@ impl Ledger {
     /// What the caches of textures fill the ledger to: [`HEADROOM`] short of its budget, and with no more textures than
     /// the GPU leaves them.
     pub fn fills_to(&self) -> u64 {
-        let budget = self.budget();
-        let others = self.used().saturating_sub(self.textures());
-        (budget - budget / HEADROOM).min(others.saturating_add(self.textures.most()))
+        self.fills_beside(self.used().saturating_sub(self.textures()))
     }
 
-    /// The two limits on what is kept for later, the budget and the textures' own: more fits once either has grown.
-    pub fn limits(&self) -> [u64; 2] {
-        [self.budget(), self.textures.most()]
+    /// [`Ledger::fills_to`] with `others` held beside the textures.
+    fn fills_beside(&self, others: u64) -> u64 {
+        let budget = self.budget();
+        (budget - budget / HEADROOM).min(others.saturating_add(self.textures.most()))
     }
 
     /// Bytes of textures held.
@@ -332,6 +331,37 @@ impl Ledger {
         let mut charge = self.charge(class, bytes);
         charge.texture = true;
         charge
+    }
+}
+
+/// A cache of textures that found no room for one more frame, waiting until the limits leave it that. Only the limit
+/// that holds it back counts, and small steps add up: the figure the system gives moves a little all the time, and a
+/// preview at rest must not be drawn for that.
+#[derive(Clone, Copy, Debug)]
+pub struct Full {
+    /// held beside the textures when it was full
+    others: u64,
+    /// the least it could fill to since
+    least: u64,
+    frame: u64,
+}
+
+impl Full {
+    /// Taken before the frame of `frame` bytes is tried, so that no growth after it is missed.
+    pub fn new(ledger: &Ledger, frame: u64) -> Self {
+        let others = ledger.used().saturating_sub(ledger.textures());
+        Self {
+            others,
+            least: ledger.fills_beside(others),
+            frame,
+        }
+    }
+
+    /// Whether one more frame fits than at the least so far.
+    pub fn grew(&mut self, ledger: &Ledger) -> bool {
+        let now = ledger.fills_beside(self.others);
+        self.least = self.least.min(now);
+        now - self.least >= self.frame.max(1)
     }
 }
 

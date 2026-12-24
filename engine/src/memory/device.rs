@@ -23,7 +23,7 @@ use admission::Grants;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 // sched: exempt a unit, not a budget
 const MIB: u64 = 1 << 20;
@@ -313,10 +313,14 @@ fn run(
     let want = dir.join(format!("{pid}.want"));
     let mut wants = false;
     let mut said: Option<Holding> = None;
+    let mut looked: Option<Instant> = None;
     loop {
         let now = now_ms();
         grants.refresh(ledger, dir, shared.budget.load(Ordering::Relaxed), window);
-        super::video::look(ledger);
+        if looked.is_none_or(|at| at.elapsed() >= EVERY) {
+            looked = Some(Instant::now());
+            super::video::look(ledger);
+        }
         if window.is_none() && (grants.owes() || ledger.over() || ledger.textures_over()) {
             shed();
         }
