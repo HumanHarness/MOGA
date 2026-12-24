@@ -94,7 +94,7 @@ thread_local! {
     static PROBING_LAYOUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-struct Probe(HashMap<Arc<str>, [f64; 4]>);
+struct Probe(LaidOut);
 
 impl Drop for Probe {
     fn drop(&mut self) {
@@ -291,11 +291,11 @@ impl Node {
             .slots
             .into_iter()
             .map(|s| {
-                lay(&s.child.id, Some(s.position()), s.size);
+                lay(s.child, Some(s.position()), s.size);
                 (s.child, s.offset)
             })
             .collect();
-        lay(&self.id, None, layout.size);
+        lay(self, None, layout.size);
         (slots, layout.size)
     }
 

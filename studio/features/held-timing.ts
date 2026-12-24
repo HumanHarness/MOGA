@@ -55,7 +55,17 @@ export function edgeHeld(d: EdgeDrag): Adapter {
         },
         w,
       ).then(
-        () => true,
+        () => {
+          // the edge is drawn from the rows' clip: rows that have the trim, a ripple's moved end too, draw it twice, so
+          // it stops in the batch that shows them (#2459)
+          const at = Number(to);
+          const land = () => {
+            const now = untracked(edgeDraft);
+            if (now?.element === d.element && now.edge === d.edge && now.at === at) show(null);
+          };
+          landWithRows(() => w.run(land), w, !!d.ripple);
+          return true;
+        },
         (e: unknown) => {
           w.run(() => tell(errorWords(e)));
           return false;

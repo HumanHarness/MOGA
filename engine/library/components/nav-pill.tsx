@@ -9,6 +9,7 @@ export const params = {
   tabs: {
     type: 'list',
     default: ['Home', 'Library', 'Render', 'Share'],
+    translate: true,
     group: 'Text',
   },
   steps: { type: 'list', default: ['1.2,2', '2.2,1', '3,3'], group: 'Timing' },

@@ -69,7 +69,8 @@ jobs:
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       # ffprobe reads a linked video (the key monkey links a real one), and the encode tests need ffmpeg
-      - run: sh scripts/ci-apt.sh --no-install-recommends ffmpeg
+      - uses: ./.github/actions/apt
+        with: { packages: ffmpeg }
       # the noise monkey and the packs' baked components draw in Chromium: the headless shell, cached as below
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -147,7 +148,8 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.130
       - if: matrix.target == 'native'
-        run: sh scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev pkg-config
+        uses: ./.github/actions/apt
+        with: { packages: libfontconfig1-dev pkg-config }
       - if: matrix.target == 'native'
         run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
@@ -182,7 +184,8 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.130
       - if: matrix.target == 'native'
-        run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config
+        uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
       # The tests read the stage's faces from the packages.
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -214,7 +217,8 @@ jobs:
         with:
           name: engine-wasm
           path: engine/pkg
-      - run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers ffmpeg
+      - uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
@@ -394,7 +398,8 @@ jobs:
           key: tla-${{ hashFiles('formal/tlc.mjs') }}
       # bake-cache renders a monkey project's frames: Chromium's headless shell and ffmpeg, as the check job
       - if: ${{ matrix.group.name == 'bake-cache' }}
-        run: sh scripts/ci-apt.sh --no-install-recommends ffmpeg
+        uses: ./.github/actions/apt
+        with: { packages: ffmpeg }
       - if: ${{ matrix.group.name == 'bake-cache' }}
         id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -419,7 +424,8 @@ jobs:
       CEF_PATH: ${{ github.workspace }}/.cache/cef
     steps:
       - uses: actions/checkout@v7
-      - run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev ffmpeg
+      - uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
       - uses: actions/cache@v6
         with:
           path: .cache/cef
@@ -461,7 +467,8 @@ jobs:
           key: ${{ matrix.part }}
           save-if: ${{ github.event_name == 'push' }}
       # its font and sound crates need fontconfig and ALSA (Wayland is opened at run time); some stage tests draw, on lavapipe
-      - run: sh scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers
+      - uses: ./.github/actions/apt
+        with: { packages: libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers }
       # moga-native's lockfile names every crate it builds (engine/ adds them too): checked before nsh check, which
       # builds without --locked and writes the missing ones in
       - if: matrix.part == 'check'
