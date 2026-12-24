@@ -885,6 +885,34 @@ fn an_ask_of_many_frames_makes_way_for_the_next() {
     assert_eq!(bar_of(got[0].0.clone()), 200);
 }
 
+/// A page whose picture is there by the time it is waited for is one that is done too (#2730): opening another page takes
+/// the page server longer than a quick page takes to draw.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_done_before_it_is_waited_for_ends_the_wait() {
+    let mut server = Server::new("done");
+    let mut frame = 0;
+    for n in 0..12 {
+        frame += 1;
+        server.whole(&[placed("seek.html", 0, frame, &[])]);
+        frame += 1;
+        let mut never = placed("never.html", 0, frame, &[]);
+        // a size of its own opens a browser of its own
+        never["css"] = serde_json::json!([320 + n, 180]);
+        let pages = [placed("seek.html", 0, frame, &[]), never];
+        let started = std::time::Instant::now();
+        server
+            .send(&serde_json::json!({ "budget": 5000, "pages": pages, "gone": [1500.0, 1501.0] }));
+        let got = server.rest();
+        let (_, shown, _, came) = got.iter().find(|(at, ..)| *at == 0).expect("no picture");
+        assert_eq!(*shown, frame);
+        assert!(
+            (*came - started).as_millis() < 700,
+            "it waited for its budget"
+        );
+    }
+}
+
 /// A page that has drawn nothing yet sends nothing: its picture is empty, and shown it is a flash.
 #[test]
 #[ignore = "needs CEF"]
