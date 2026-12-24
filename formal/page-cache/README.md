@@ -26,6 +26,14 @@ It assumes successful writes, room for the files and no forced kill.
 The texture monkey checks distinct names before dropping the cache, and
 the CEF integration test checks the directory after the server exits.
 
+`PageEdit` follows a page's files edited, and edited back, before, while and after its browser opens it and draws.
+A frame shows the files as they are when nothing changed while it was drawn, and one kept is what its name says.
+`KeptOpen` does not tell the browser of an edit, so it goes on showing the page it opened. `NamedBefore` keeps a
+frame without looking at the files again once it is drawn. `OpenAfter` looks, but leaves the page open that may have
+been read in between. Files edited and edited back within one drawing are outside it.
+`page_edit_monkey_never_shows_or_keeps_the_page_as_it_was` in `engine/src/outside/cache.rs` runs the same steps on the
+code.
+
 `BrowserStart` covers the first cache miss, successful and failed browser
 starts, and disk hits after either outcome. `EagerBrowser` starts on a hit
 and `RetryBrowser` attempts to initialize CEF twice in one process.

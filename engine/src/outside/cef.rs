@@ -1166,6 +1166,15 @@ impl Cef {
         Ok(key)
     }
 
+    fn close(&mut self, key: &(String, [u32; 2], u32)) {
+        if let Some(page) = self.pages.remove(key) {
+            if let Some(host) = page.browser.host() {
+                host.close_browser(1);
+            }
+            PAGES.with_borrow_mut(|p| p.remove(&page.id));
+        }
+    }
+
     fn wait_loaded(id: i32, limit: Duration) -> Result<(), String> {
         let start = Instant::now();
         loop {
@@ -1560,19 +1569,6 @@ impl OutsideRenderer for Cef {
             .is_some_and(|page| !page.outside.load(std::sync::atomic::Ordering::Acquire))
     }
 
-    fn invalidate_page(&mut self, src: &str) {
-        self.pages.retain(|(source, _, _), page| {
-            if source != src {
-                return true;
-            }
-            if let Some(host) = page.browser.host() {
-                host.close_browser(1);
-            }
-            PAGES.with_borrow_mut(|p| p.remove(&page.id));
-            false
-        });
-    }
-
     fn overwritten(&mut self, target: &Target) {
         for page in self.pages.values_mut() {
             if let Some(shown) = page.shown.get_mut(target) {
@@ -1617,12 +1613,18 @@ impl OutsideRenderer for Cef {
             .map(|(k, _)| k.clone())
             .collect();
         for key in idle {
-            if let Some(page) = self.pages.remove(&key) {
-                if let Some(host) = page.browser.host() {
-                    host.close_browser(1);
-                }
-                PAGES.with_borrow_mut(|p| p.remove(&page.id));
-            }
+            self.close(&key);
+        }
+    }
+
+    fn edited(&mut self, src: &str) {
+        // closed, not reloaded: the next frame opens it at its beginning, with no picture of the old document to come
+        let open: Vec<_> = (self.pages.keys())
+            .filter(|(of, ..)| of == src)
+            .cloned()
+            .collect();
+        for key in open {
+            self.close(&key);
         }
     }
 }

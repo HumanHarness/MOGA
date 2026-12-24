@@ -281,8 +281,10 @@ pub trait OutsideRenderer {
         true
     }
 
-    /// Forget a browser whose files or clock inputs have changed.
-    fn invalidate_page(&mut self, _src: &str) {}
+    /// The files of the page `src` are others now: one kept open is loaded again before it draws its next frame.
+    fn edited(&mut self, src: &str) {
+        let _ = src;
+    }
 
     /// Whether every frame kept since this was last asked is on disk now, waiting for its writing. False when none are
     /// kept there.
