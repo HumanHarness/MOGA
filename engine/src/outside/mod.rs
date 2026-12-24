@@ -74,6 +74,94 @@ pub const SHIM: &str = include_str!("shim.js");
 /// How long an export waits for a frame's promises before the page shows `LATE`.
 pub const PROMISE_LIMIT: Duration = Duration::from_secs(20);
 
+/// MOGA's own style sheets (its faces and tokens), for the pages converted from a project's components: such a page
+/// links them by the path they had where it was written, which is no file here once the project is on another computer
+/// or in another folder. Known by the end of that path, as in the browser version (runtime/page-files.ts).
+#[cfg(any(feature = "cef", test))]
+pub(crate) struct OwnSheets {
+    /// each sheet's URL here
+    sheets: Vec<String>,
+    /// the project's folder, as a URL
+    project: Option<String>,
+}
+
+#[cfg(any(feature = "cef", test))]
+impl OwnSheets {
+    pub(crate) fn new(sheets: impl IntoIterator<Item = String>, project: Option<String>) -> Self {
+        OwnSheets {
+            sheets: sheets.into_iter().collect(),
+            project,
+        }
+    }
+
+    /// What a sheet of MOGA's is known by: `node_modules/@fontsource/roboto/400.css`, `runtime/m3e.css`.
+    fn name(file: &str) -> Option<&str> {
+        let from = |folder: &str| file.rfind(folder).map(|i| &file[i + 1..]);
+        from("/node_modules/@fontsource/")
+            .or_else(|| from("/runtime/").filter(|n| *n == "runtime/m3e.css"))
+            .filter(|n| n.ends_with(".css"))
+    }
+
+    /// The sheet to read instead of the file at `url`, when that names one of MOGA's: always for a face's, and for the
+    /// tokens' unless the project has a file of its own there.
+    pub(crate) fn instead_of(&self, url: &str) -> Option<&str> {
+        let file = file_of(url)?;
+        let name = Self::name(&file)?;
+        let own = self
+            .sheets
+            .iter()
+            .find(|s| file_of(s).is_some_and(|s| Self::name(&s) == Some(name)))?;
+        let theirs = name.starts_with("runtime/")
+            && self
+                .project
+                .as_deref()
+                .and_then(file_of)
+                .is_some_and(|p| within(&file, &p))
+            && std::path::Path::new(&file).exists();
+        (file_of(own)? != file && !theirs).then_some(own)
+    }
+
+    /// Whether the file at `url` comes with MOGA: a sheet of its own, or what one of them names (a face's file).
+    pub(crate) fn holds(&self, url: &str) -> bool {
+        file_of(url).is_some_and(|file| {
+            self.sheets.iter().any(|s| {
+                file_of(s)
+                    .and_then(|s| Some(within(&file, s.rsplit_once('/')?.0)))
+                    .unwrap_or(false)
+            })
+        })
+    }
+}
+
+#[cfg(any(feature = "cef", test))]
+fn within(file: &str, folder: &str) -> bool {
+    file.strip_prefix(folder)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// The file a `file://` URL names, with forward slashes: two spellings of one address (`@`, `%40`) are one file.
+#[cfg(any(feature = "cef", test))]
+fn file_of(url: &str) -> Option<String> {
+    let path = url.strip_prefix("file://")?.split(['?', '#']).next()?;
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%')
+            .then(|| {
+                path.get(i + 1..i + 3)
+                    .and_then(|h| u8::from_str_radix(h, 16).ok())
+            })
+            .flatten();
+        out.push(hex.unwrap_or(bytes[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    let path = String::from_utf8(out).ok()?;
+    // file:///D:/code: the drive has no slash before it
+    let drive = path.strip_prefix('/').filter(|p| p.get(1..2) == Some(":"));
+    Some(drive.unwrap_or(&path).to_owned())
+}
+
 /// What a page reads at the frame asked for (html-pages.md, section 3), as the shim's `window.__moga.goto(n, fps,
 /// state)` takes it: its time, length and mode, its parameters, and those as CSS variables with the element's own size.
 /// The viewport is the shim's marker taller, so a page that must fill the element exactly sizes itself by
@@ -370,6 +458,48 @@ pub trait OutsideRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_reads_mogas_own_sheets_from_this_moga_wherever_it_was_written() {
+        let face =
+            "file:///opt/moga/node_modules/.pnpm/r/node_modules/%40fontsource/roboto/400.css";
+        let tokens = "file:///opt/moga/runtime/m3e.css";
+        let project = std::env::temp_dir().join(format!("moga own {}", std::process::id()));
+        std::fs::create_dir_all(project.join("runtime")).unwrap();
+        let at = format!(
+            "file://{}",
+            project
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace(' ', "%20")
+        );
+        let own = OwnSheets::new([face.into(), tokens.into()], Some(at.clone()));
+        for written in [
+            "file:///Users/someone/moga/node_modules/@fontsource/roboto/400.css",
+            &format!("{at}/node_modules/@fontsource/roboto/400.css"),
+        ] {
+            assert_eq!(own.instead_of(written), Some(face), "{written}");
+        }
+        let near = format!("{at}/runtime/m3e.css");
+        assert_eq!(own.instead_of(&near), Some(tokens));
+        // the project's own file of that name is the project's
+        std::fs::write(project.join("runtime/m3e.css"), "").unwrap();
+        #[cfg(not(windows))]
+        assert_eq!(own.instead_of(&near), None);
+        for other in [
+            face,
+            "file:///p/pages/runtime/style.css",
+            "file:///p/node_modules/@fontsource/inter/400.css",
+            "https://a.example/runtime/m3e.css",
+        ] {
+            assert_eq!(own.instead_of(other), None, "{other}");
+        }
+        assert!(own.holds(
+            "file:///opt/moga/node_modules/.pnpm/r/node_modules/@fontsource/roboto/files/a.woff2"
+        ));
+        assert!(!own.holds("file:///opt/mogador/runtime/m3e.css"));
+        std::fs::remove_dir_all(project).unwrap();
+    }
 
     #[test]
     fn a_picture_counts_as_shown_until_its_last_clone_goes() {
