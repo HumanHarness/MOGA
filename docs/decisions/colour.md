@@ -743,9 +743,11 @@ and runs its ops in a loop over a `switch`; there is no WGSL written per convers
   was 1.8 s of the 2.6 s the renderer's shaders took DXC, on every start of every project (#2401). A project with a
   configuration has `config_picture_fs` made on a thread of its own there as it opens (`Renderer::expect_colour_config`),
   the view's present is made with the first frame that has one, and on D3D12 the pipelines every film may need are made
-  on a thread each (`gpu/pipelines.rs`). The one for the blend modes that read their backdrop is begun with those, but
-  only a frame that draws with it waits for it: DXC takes about 0.9 s over it on an i5-12600KF, against 0.5 s at most
-  for any other (2026-12-24, #2401).
+  on a thread each (`gpu/pipelines.rs`). The one for the blend modes that read their backdrop is made only for a film
+  that has one (`Comp::may_read_backdrop`), found as the film opens, or once the Studio opens a menu of blend modes
+  (`Renderer::expect_blend_modes`): DXC takes 0.4 to 1.2 s over it on an i5-12600KF, more than over any other, and most
+  films never draw with it (#2712). A frame that needs it sooner waits for it, so the first such mode picked in a film
+  that had none may hold the preview that long, once for each start of the app; no frame is drawn without it.
 - **Unfiltered reads.** Tables are read with `textureLoad` and interpolated in the shader (linear 1D, trilinear or
   tetrahedral 3D, a binary search for an inverted 1D table), as the CPU does, so the result does not depend on a
   device's filtering precision and float textures need no filterable feature.

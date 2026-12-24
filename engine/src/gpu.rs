@@ -492,7 +492,12 @@ struct Kit {
 }
 
 impl Kit {
-    fn new(device: &wgpu::Device, output: wgpu::TextureFormat) -> Self {
+    /// `blend_ready` is told what draws the blend modes that read their backdrop, which nothing makes yet.
+    fn new(
+        device: &wgpu::Device,
+        output: wgpu::TextureFormat,
+        blend_ready: impl FnOnce(&pipelines::Apart),
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu"),
             source: wgpu::ShaderSource::Wgsl(shaders().into()),
@@ -653,11 +658,9 @@ impl Kit {
             bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1), Some(&group1)],
             immediate_size: 0,
         });
-        // begun before the others, so a film that draws with it waits no longer than were it one of them
         let blend = pipelines::Apart::blend(device, &shader, &with_backdrop);
-        if !blend.make() {
-            let _ = blend.get();
-        }
+        // told before the others are made, so a film that needs it waits no longer than were it one of them
+        blend_ready(&blend);
         // The presents without a display view: a frame that has one makes its own ([`Renderer::present_for`]). On the
         // web a pipeline takes the browser long enough to stall even a vector-only preview, so pictures' and the
         // presents are left to the first frame that draws one.
@@ -767,6 +770,7 @@ pub struct Making {
     device: wgpu::Device,
     queue: wgpu::Queue,
     kit: std::sync::mpsc::Receiver<Result<Kit, Refused>>,
+    blend: pipelines::Awaited,
     decoders: Option<Decoders>,
 }
 
@@ -782,10 +786,14 @@ impl Making {
     ) -> Self {
         let (send, kit) = std::sync::mpsc::channel();
         let on = device.clone();
+        let blend = pipelines::Awaited::default();
+        let awaited = blend.clone();
         let make = move || {
             // native wgpu answers its error scopes as they pop, and tells an error to those of the thread it is on
             let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                pollster::block_on(refused_while(&on, || Kit::new(&on, output)))
+                pollster::block_on(refused_while(&on, || {
+                    Kit::new(&on, output, |blend| awaited.ready(blend))
+                }))
             }));
             // its host is told of a panic here as of a refusal: it would wait for an answer that never comes
             let _ = send.send(made.unwrap_or_else(|_| {
@@ -807,8 +815,14 @@ impl Making {
             device,
             queue,
             kit,
+            blend,
             decoders,
         }
+    }
+
+    /// As [`Renderer::expect_blend_modes`], for the renderer being made.
+    pub fn expect_blend_modes(&self) {
+        self.blend.expect();
     }
 
     /// The renderer, or what the device refused while making it, once: None while it is still being made.
@@ -837,6 +851,13 @@ impl Renderer {
         let _ = self.config_pictures.make();
     }
 
+    /// Has what draws the blend modes that read their backdrop made by the time one comes: for a film that may use one
+    /// (moga-format `Comp::may_read_backdrop`), or a person about to pick one. Most films never do, and D3D12's compiler
+    /// takes up to a second over it at every start (#2712). Without this the first frame that draws with one waits.
+    pub fn expect_blend_modes(&self) {
+        self.blend.expect();
+    }
+
     /// The display view a frame leaves through (docs/decisions/colour.md#views; [`Prims::view`], the painter's), or
     /// None for the output transform of section 2. Its program converts the working space to the display's code
     /// values (moga-format `Config::view_processor`); the present pass runs it once on the finished frame, straight
@@ -860,7 +881,12 @@ impl Renderer {
         output: wgpu::TextureFormat,
     ) -> Self {
         let decoders = Decoders::share(&device, &queue);
-        Self::of(device.clone(), queue, Kit::new(&device, output), decoders)
+        Self::of(
+            device.clone(),
+            queue,
+            Kit::new(&device, output, |_| {}),
+            decoders,
+        )
     }
 
     fn of(device: wgpu::Device, queue: wgpu::Queue, kit: Kit, decoders: Decoders) -> Self {

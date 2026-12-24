@@ -10,7 +10,9 @@
 //! seconds; `plays`, how many plays the Studio asked, each starting the clock again from `t` (the same `t` too, so a
 //! play from where the last one started plays from there again); `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
 //! boxes each frame drawn while playing answers; `realTime`, the Studio's choice of how it plays, or null for the
-//! composition's own (real time for a track composition, exact for a layer composition: #1534); `asks`, requests of the engine protocol (engine/src/protocol.rs:
+//! composition's own (real time for a track composition, exact for a layer composition: #1534); `blendModes`, true once
+//! the Studio opened a menu of blend modes, so the shader of those that read what is under them is made ahead (as it
+//! is for a film that has one); `asks`, requests of the engine protocol (engine/src/protocol.rs:
 //! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once; `tune` `{ over, url, asWritten }`, values
 //! tuned and not yet written, drawn in place of the source's own: set in the compiled composition when they can be
 //! (`Comp::tune`, the next frame draws them), else compiled (`url`: the load's source fetched with them); `view`
@@ -1062,6 +1064,9 @@ pub struct Stage {
     follow: Vec<String>,
     /// the Studio's choice of real time (`realTime`), or None for the composition's own
     real_time: Option<bool>,
+    /// a film shown here may be drawn with a blend mode that reads what is under it, or the Studio said one may be
+    /// picked (`blendModes`): the renderer has their shader made (`Renderer::expect_blend_modes`)
+    blend_modes: bool,
     /// exact playing fell behind the clock at the last frame drawn (`waiting`)
     behind: bool,
     /// exact playing runs slower than the composition's rate, paced by what its frames cost (`waiting`: its sound
@@ -1253,6 +1258,7 @@ impl Stage {
     fn edited(&mut self) {
         self.cancel_pages();
         if let Some(shown) = &self.shown {
+            self.blend_modes |= (shown.session.comp.as_ref()).is_some_and(Comp::may_read_backdrop);
             self.page_plan = shown
                 .session
                 .comp
@@ -2078,6 +2084,10 @@ impl GpuRenderer for Stage {
                     media.set_real_time(self.real_time.unwrap_or(shown.tracks));
                 }
             }
+            // its menu opened: one picked there is drawn at once
+            "blendModes" => {
+                self.blend_modes |= value.and_then(JsonValue::as_bool).unwrap_or(false);
+            }
             "playing" => {
                 let playing = value.and_then(JsonValue::as_bool).unwrap_or(false);
                 self.requested_playing = playing;
@@ -2117,6 +2127,11 @@ impl GpuRenderer for Stage {
                 let making = Making::start(device.clone(), queue.clone(), format, done);
                 self.making = Some((format, making));
             }
+            if self.blend_modes
+                && let Some((_, making)) = &self.making
+            {
+                making.expect_blend_modes();
+            }
             let made = self.making.as_mut().and_then(|(_, making)| making.take());
             let Some(made) = made else {
                 self.get_ready((width, height), &mut events);
@@ -2146,6 +2161,11 @@ impl GpuRenderer for Stage {
             && let Some((_, gpu)) = &self.gpu
         {
             gpu.expect_colour_config();
+        }
+        if self.blend_modes
+            && let Some((_, gpu)) = &self.gpu
+        {
+            gpu.expect_blend_modes();
         }
         // when this frame reaches the screen (#2225): the film shown is the one due then, and the sound is told where
         // the film is then. Where NSH cannot tell, it is shown once drawn.
@@ -2842,6 +2862,45 @@ mod tests {
         ] {
             assert!(got.contains(want), "{want} in {got}");
         }
+    }
+
+    /// The shader of the blend modes that read what is under them is made ahead only for a film that has one, a value
+    /// tuned to one included, or once the Studio says one may be picked (#2712).
+    #[test]
+    fn only_a_film_that_blends_so_has_that_shader_made_ahead() {
+        let film = |blend: &str| {
+            let mut session = Session::new(false);
+            session.comp = format::compile(&format!(
+                r#"export default (<Composition id="film" width={{64}} height={{32}} fps={{30}} duration={{2}}>
+                  <Rect id="r" x={{9}} y={{9}} w={{9}} h={{9}} fill="red" blend="{blend}" />
+                </Composition>);"#
+            ))
+            .comp;
+            assert!(session.comp.is_some());
+            Some(Loaded {
+                config: false,
+                session,
+                rate: RateIn { num: 30, den: 1 },
+                tracks: false,
+            })
+        };
+        let mut stage = Stage {
+            shown: film("screen"),
+            ..Stage::default()
+        };
+        stage.edited();
+        assert!(!stage.blend_modes);
+        stage.shown = film("overlay");
+        stage.edited();
+        assert!(stage.blend_modes);
+
+        let mut stage = Stage::default();
+        stage.set_prop("blendModes", Some(&json!(false)));
+        assert!(!stage.blend_modes);
+        stage.set_prop("blendModes", Some(&json!(true)));
+        // the view is told its props again with each change: it stays
+        stage.edited();
+        assert!(stage.blend_modes);
     }
 
     /// A project let go of while its renderer is being made still has the Studio's asks answered, and nothing else.
