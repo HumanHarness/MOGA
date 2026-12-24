@@ -315,7 +315,9 @@ export function reservePlace(place: Place, mib: number): (() => void) | undefine
 // waits. It grants nothing and admission does not read it: a process that keeps something only for later (a renderer's
 // warm pages, the Studio's window its preview's frames) looks for one and lets go.
 let wants = 0;
-const wantFile = () => path.join(dir(), `${process.pid}.want`);
+// a thread waits by itself (ops/broker/process.ts)
+const thread = process.getBuiltinModule?.('node:worker_threads').threadId;
+const wantFile = () => path.join(dir(), `${process.pid}${thread ? `.${thread}` : ''}.want`);
 /** Says this process waits for memory, until the function it answers is called. */
 export function wantMemory(): () => void {
   if (!wants++) {
@@ -360,7 +362,7 @@ export function memoryWanted(): boolean {
     return false;
   }
   return names.some((name) => {
-    const pid = Number(/^(\d+)\.want$/.exec(name)?.[1]);
+    const pid = Number(/^(\d+)(?:\.\d+)?\.want$/.exec(name)?.[1]);
     if (!pid || pid === process.pid) return false;
     if (alive(pid)) return true;
     withdraw(path.join(dir(), name));

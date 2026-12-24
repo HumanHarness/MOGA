@@ -18,8 +18,10 @@
 //! [UI_GIB]: ../../../../ops/memory.ts
 
 mod admission;
+mod broker;
 use super::{Class, DEFAULT_BUDGET, Ledger};
 use admission::Grants;
+use broker::Broker;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
@@ -181,8 +183,22 @@ pub struct Device {
 
 struct Shared {
     budget: AtomicU64,
-    stop: Mutex<bool>,
+    state: Mutex<State>,
     wake: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    stop: bool,
+    /// the broker has said something
+    word: bool,
+}
+
+impl Shared {
+    fn say(&self, what: impl FnOnce(&mut State)) {
+        what(&mut self.state.lock().unwrap_or_else(|e| e.into_inner()));
+        self.wake.notify_all();
+    }
 }
 
 impl Device {
@@ -214,7 +230,7 @@ impl Device {
     ) -> Self {
         let shared = Arc::new(Shared {
             budget: AtomicU64::new(budget),
-            stop: Mutex::new(false),
+            state: Mutex::default(),
             wake: Condvar::new(),
         });
         let dir = home.join("memory");
@@ -223,6 +239,10 @@ impl Device {
         if window.is_some() {
             grants.refresh(&ledger, &dir, budget, window);
         }
+        grants.broker = Some(Broker::new(home, {
+            let shared = shared.clone();
+            Arc::new(move || shared.say(|s| s.word = true))
+        }));
         let what = what.to_owned();
         let thread = {
             let shared = shared.clone();
@@ -248,8 +268,7 @@ impl Device {
 
 impl Drop for Device {
     fn drop(&mut self) {
-        *self.shared.stop.lock().unwrap_or_else(|e| e.into_inner()) = true;
-        self.shared.wake.notify_all();
+        self.shared.say(|s| s.stop = true);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -332,14 +351,15 @@ fn run(
         } else {
             EVERY
         };
-        let stop = shared.stop.lock().unwrap_or_else(|e| e.into_inner());
-        let (stop, _) = shared
+        let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut state, _) = shared
             .wake
-            .wait_timeout_while(stop, every, |s| !*s)
+            .wait_timeout_while(state, every, |s| !s.stop && !s.word)
             .unwrap_or_else(|e| e.into_inner());
-        if *stop {
+        if state.stop {
             break;
         }
+        state.word = false;
     }
     ledger.set_budget(0);
     let _ = std::fs::remove_file(&file);

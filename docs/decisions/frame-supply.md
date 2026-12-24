@@ -321,6 +321,19 @@ priority is the class of §2.1, per holding, not one figure per program.
 - **Still open while both ways are in use:** room lent and not yet written in its client's file is unseen by a process
   that decides by the files in that same moment. It is the time of one message, and ends with the last such process.
 
+**As built, third part** (#2102): the Studio's window and the render engine ask it (`engine/src/memory/device/broker.rs`),
+from the thread that keeps their account.
+
+- **What is asked for.** The window's first GiB as `now`, room for what plays next as `ahead`, a cache's growth as
+  `later`; an engine's as `asked`. One ask stands at a time, and the answer wakes the account.
+- **What is granted and not used** counts as `later`: it is the first to go back.
+- **What is asked back** lowers the budget at once; the grant goes once the GPU has let go of what it covered, and only then
+  is it `back`. For ten seconds after, the cache does not ask for more, so frames are not drawn again between a job's steps.
+- **The room a window leaves while somebody waits** (`LANDING`) stays for processes that know only the files. The broker
+  writes its `.want` file only while there is one.
+- **The first `UI_GIB` of the window** is never asked back: the budget keeps it for the window already.
+- **On Windows** the pipe is read and written at once (overlapped), since a plain handle does one at a time.
+
 **Leaving.** The broker leaves with its serve and has no idle time of its own. A client's connection to it keeps the
 serve from leaving, as a session does ([shared-serve.md](./shared-serve.md#life)), except that of a process the serve
 started itself: a job there already keeps it, and an engine merely kept for the next still must not. To a client a
