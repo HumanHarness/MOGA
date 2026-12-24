@@ -68,6 +68,7 @@ function studio() {
     activeTab: noop,
     duration: () => 10,
     timeline: () => ({ fps: 30 }),
+    frameRate: () => 30,
     layerSpan: span,
     comparing: noop,
     asset: noop,
