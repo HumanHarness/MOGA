@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { formatOf, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import type { Project } from './project.ts';
-import { notesOf } from './feedback.ts';
+import { openNotes } from './feedback.ts';
 import { labelsOf } from './labels.ts';
 import { hasParts, partsFolder, tsxFiles } from './tsx-files.ts';
 import { metaOf } from './tsx-meta.ts';
@@ -46,8 +46,8 @@ function nestsOf(project: Project, name: string): string[] {
   return [...nests];
 }
 
-/** A TSX composition as info lists one. */
-export function tsxSummary(project: Project, name: string) {
+/** A TSX composition as info lists one; `open` counts each composition's open comments. */
+export function tsxSummary(project: Project, name: string, open = openNotes(project)) {
   const t = read(project, name);
   const f = (t && formatOf(t)) ?? { width: 0, height: 0, fps: 0, duration: 0 };
   const meta = t ? metaOf(t) : {};
@@ -63,7 +63,7 @@ export function tsxSummary(project: Project, name: string) {
     height: f.height,
     fps: f.fps,
     nests,
-    openNotes: notesOf(project, name).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
+    openNotes: open.get(name) ?? 0,
     format: 'tsx' as const,
   };
 }

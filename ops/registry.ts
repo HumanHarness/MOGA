@@ -17,7 +17,7 @@ import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../cor
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
 import { saidSources } from './search-said.ts';
-import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
+import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, tsxSrc, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1177,7 +1177,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'link_reference',
     fr: 'FR1',
     description:
-      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). On first link, explicit camera metadata sets the colour interpretation. Returns it as search kind reference does, with its id and src ("media:<id>", what a video layer names it by).',
+      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). On first link, explicit camera metadata sets the colour interpretation. Returns it as search kind reference does, with its id and src (its path in the project, what a TSX composition writes).',
     mutates: true,
     input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'Absolute path of the video' } } },
     positional: ['path'],
@@ -1191,7 +1191,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       ctx.project.config.references = cfg.references;
       const identified = (await takeIn(ctx.project.dir, r.path, { original: i.path }))!;
       prepareProxy(ctx.project.dir, r.path);
-      return { ...withColour(ctx.project.dir, r), ...identified, src: `media:${identified.id}` };
+      return { ...withColour(ctx.project.dir, r), ...identified, src: tsxSrc(ctx.project.dir, r.path) };
     },
   },
   {
@@ -1222,7 +1222,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         .split(path.sep)
         .join('/');
       if (!to.startsWith('media/') || to.includes('..')) throw new Error(`to is a path under media/ (${i.to})`);
-      if (to === from) return { id, src: `media:${id}`, from, to };
+      if (to === from) return { id, src: to, from, to };
       if (path.extname(to).toLowerCase() !== path.extname(from).toLowerCase()) throw new Error(`keep the extension: ${path.extname(from)}`);
       const f = path.join(dir, to);
       if (fs.existsSync(f)) throw new Error(`${to} exists already`);
@@ -1230,7 +1230,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       for (const kind of ['compositions', 'assets'] as const) for (const n of ctx.project.list(kind)) ctx.project.get(kind as 'assets', n);
       moveMedia(dir, id, from, to);
       followFile(dir, from, to);
-      return { id, src: `media:${id}`, from, to };
+      return { id, src: to, from, to };
     },
   },
   {
@@ -1257,7 +1257,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('import_file', {
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk). folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): a composition names it by src, its path in the project, written as it is (<Video src="media/clip.mp4" />); a message, a note and the other operations take media:<id> too, which still holds after the file is renamed or moved. folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
     mutates: true,
     run: filingImports(async (ctx, given) => {
       if (!given.data && !given.upload && !given.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
@@ -1281,13 +1281,13 @@ export const OPERATIONS: Operation[] = tsxRouted([
           name: base,
           path: p,
           id: identified.id,
-          src: `media:${identified.id}`,
+          src: tsxSrc(ctx.project.dir, p),
           ...(identified.autoColour ? { autoColour: true as const } : {}),
         });
-        const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
+        const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, `media:${r.id}`);
         return (
           aboutImported(ctx.project, r, i) ??
-          (fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe ${r.src}` } : r)
+          (fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe media:${r.id}` } : r)
         );
       };
       // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an

@@ -46,8 +46,8 @@ for (const size of SIZES)
       await app.type('id:palette-input', 'teaser');
       await app.waitFor(`id:palette-row-${TEASER}`, { timeout: 5000 });
       await app.waitFor(`id:palette-cover-${TEASER}`, { timeout: 5000 });
-      // the highlighted card shows its quote button; another, not hovered, keeps it hidden in its place
-      expect(app.viewStyle(`id:palette-quote-${TEASER}`)?.effectiveOpacity).toBe(1);
+      // the highlighted card, once the rows are in, shows its quote button; another, not hovered, keeps it hidden in its place
+      await app.waitUntil(() => app.viewStyle(`id:palette-quote-${TEASER}`)?.effectiveOpacity === 1, { timeout: 2000 });
       expect(app.viewStyle('id:palette-quote-composition:teaser-slash')?.effectiveOpacity).toBe(0);
       await app.hover('id:palette-row-composition:teaser-slash');
       await app.waitUntil(() => app.viewStyle('id:palette-quote-composition:teaser-slash')?.effectiveOpacity === 1, { timeout: 2000 });

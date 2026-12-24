@@ -10442,6 +10442,13 @@
       "features": ["chat-sessions"]
     },
     {
+      "id": "sessions-loading",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "RowSkeleton",
+      "file": "studio/features/chat-sessions.tsx"
+    },
+    {
       "id": "settings",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
