@@ -324,6 +324,9 @@ export function srcFile(dir: string, src: string): string {
   return path.isAbsolute(src) && fs.existsSync(src) ? src : path.join(dir, src);
 }
 
+/** A file's path (the media table's, or an absolute one) as TSX names it: from the project's folder, a linked video's too. */
+export const tsxSrc = (dir: string, p: string) => (path.isAbsolute(p) ? path.relative(dir, p).split(path.sep).join('/') : p);
+
 /** Records that the file of an id now lives at `to` (after MOGA moved or renamed it). */
 export function moved(dir: string, id: string, to: string) {
   const t = mediaTable(dir);
