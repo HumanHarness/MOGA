@@ -12,15 +12,15 @@ doctor.title:
   fr: 'Ce dont MOGA a besoin'
   pt: 'O que o MOGA precisa'
 doctor.body:
-  en: 'Rendering needs Chromium, and video needs ffmpeg. Anything missing shows the command that installs it.'
-  zh: '渲染需要 Chromium，视频需要 ffmpeg。缺少的会给出安装命令。'
-  zh-Hant: '算圖需要 Chromium，影片需要 ffmpeg。缺少的會給出安裝指令。'
-  ja: 'レンダリングには Chromium、動画には ffmpeg が必要です。足りないものはインストールするコマンドを表示します。'
-  ko: '렌더링에는 Chromium, 영상에는 ffmpeg가 필요합니다. 없는 것은 설치 명령을 보여 줍니다.'
-  es: 'Renderizar necesita Chromium y el vídeo necesita ffmpeg. Lo que falte muestra el comando que lo instala.'
-  de: 'Zum Rendern braucht es Chromium, für Video ffmpeg. Was fehlt, zeigt den Befehl, der es installiert.'
-  fr: "Le rendu a besoin de Chromium et la vidéo de ffmpeg. Ce qui manque affiche la commande qui l'installe."
-  pt: 'Renderizar precisa do Chromium e o vídeo precisa do ffmpeg. O que faltar mostra o comando que o instala.'
+  en: 'Video needs ffmpeg. Anything missing shows the command that installs it.'
+  zh: '视频需要 ffmpeg。缺少的会给出安装命令。'
+  zh-Hant: '影片需要 ffmpeg。缺少的會給出安裝指令。'
+  ja: '動画には ffmpeg が必要です。足りないものはインストールするコマンドを表示します。'
+  ko: '영상에는 ffmpeg가 필요합니다. 없는 것은 설치 명령을 보여 줍니다.'
+  es: 'El vídeo necesita ffmpeg. Lo que falte muestra el comando que lo instala.'
+  de: 'Für Video braucht es ffmpeg. Was fehlt, zeigt den Befehl, der es installiert.'
+  fr: "La vidéo a besoin de ffmpeg. Ce qui manque affiche la commande qui l'installe."
+  pt: 'O vídeo precisa do ffmpeg. O que faltar mostra o comando que o instala.'
 doctor.notice:
   en: 'MOGA needs a few things on this computer'
   zh: 'MOGA 还需要在这台电脑上装几样东西'

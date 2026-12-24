@@ -128,7 +128,7 @@ test('each kind of work starts soon beside a full preview cache, which then fill
     Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const e = yield* encoderR(path.join(dir, 'x.mp4'), 30, true, undefined, { workers: 3 });
+          const e = yield* encoderR(path.join(dir, 'x.mp4'), 30, true, undefined, { size: { w: 320, h: 180 }, workers: 3 });
           assert.equal(e.pages.n, 3);
         }),
       ),

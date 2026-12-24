@@ -26,6 +26,8 @@ import { testArgs, testFiles } from './tests.ts';
 process.env.MOGA_FILE_MANAGER = 'off';
 
 const REPO = path.resolve(import.meta.dirname, '..');
+// the tests and scene CI still draw projects in JSON, which needs the Chromium that doctor downloads (ops/chromium.ts)
+process.env.MOGA_JSON_STAGE ??= '1';
 const all = process.argv.includes('--all');
 const files = all ? null : changedFiles();
 const scenes = files ? reached(files) : PROJECTS;
