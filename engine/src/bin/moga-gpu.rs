@@ -288,7 +288,11 @@ fn run() -> Result<(), String> {
             Some(v) => v.parse().map_err(|_| "--page-cache-budget <bytes>")?,
             None => PAGE_BUDGET,
         };
-        return pages(&project, cache.as_deref(), budget);
+        let memory = match rest.iter().position(|a| a == "--memory-budget") {
+            Some(i) => memory_budget(&mut rest[i + 1..].iter().cloned())?,
+            None => None,
+        };
+        return pages(&project, cache.as_deref(), budget, memory);
     }
     if mode.as_deref() == Some("--mix") {
         let (spec, out) = (std::env::args().nth(2), std::env::args().nth(3));
@@ -1485,7 +1489,12 @@ fn stage_runtime(start: Option<&std::path::Path>) -> Option<std::path::PathBuf> 
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
 ))]
-fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> {
+fn pages(
+    project: &str,
+    cache: Option<&str>,
+    budget: u64,
+    memory: Option<moga_gpu::memory::device::Device>,
+) -> Result<(), String> {
     use moga_gpu::outside::handed::Wanted;
     use moga_gpu::outside::{Got, OutsideRenderer, Pixels, Target};
     #[derive(serde::Deserialize)]
@@ -1619,22 +1628,33 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     }
     // stdin closed: the Studio's server stops this page server (server/pages.ts). On Windows CEF's processes are
     // ended first, so they do not wait on this process's own end, which took seconds there (#1550); then it leaves
-    // without shutting CEF down, whose processes are gone. This skips Drop, so join the cache writer explicitly.
+    // without shutting CEF down, whose processes are gone. This skips Drop, so the cache writer is
+    // joined and the memory given back here.
     #[cfg(windows)]
     {
         moga_gpu::outside::cef::end_children();
         cef.finish_writes();
+        drop(memory);
         std::process::exit(0)
     }
     #[cfg(not(windows))]
-    Ok(())
+    {
+        drop((held, cef));
+        drop(memory);
+        Ok(())
+    }
 }
 
 #[cfg(not(all(
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
 )))]
-fn pages(_project: &str, _cache: Option<&str>, _budget: u64) -> Result<(), String> {
+fn pages(
+    _project: &str,
+    _cache: Option<&str>,
+    _budget: u64,
+    _memory: Option<moga_gpu::memory::device::Device>,
+) -> Result<(), String> {
     Err("--pages needs a moga-gpu built with --features cef (macOS, Linux or Windows)".into())
 }
 

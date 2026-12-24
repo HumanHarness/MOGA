@@ -19,8 +19,10 @@ pub mod handed;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "cef")))]
 mod leftovers;
 
+use crate::memory::{Charge, Class, Ledger};
 use std::cell::{Ref, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long the engine waits for a page's frame.
@@ -178,14 +180,22 @@ pub struct Pixels(Rc<Picture>);
 struct Picture {
     size: (u32, u32),
     rgba: RefCell<Vec<u8>>,
+    /// it is what is shown or being drawn: held whatever the budget, and frames kept for later give way to it
+    _charge: Charge,
 }
 
 impl Pixels {
-    /// A transparent picture.
+    /// A transparent picture, counted in the process's memory for as long as a clone of it lives.
     pub fn new(width: u32, height: u32) -> Self {
+        Self::counted(&Ledger::shared(), width, height)
+    }
+
+    fn counted(ledger: &Arc<Ledger>, width: u32, height: u32) -> Self {
+        let bytes = u64::from(width) * u64::from(height) * 4;
         Self(Rc::new(Picture {
             size: (width, height),
             rgba: RefCell::new(vec![0; width as usize * height as usize * 4]),
+            _charge: ledger.charge(Class::Now, bytes),
         }))
     }
 
@@ -276,6 +286,22 @@ pub trait OutsideRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_counts_as_shown_until_its_last_clone_goes() {
+        let ledger = Arc::new(Ledger::default());
+        let held = |n: u64| assert_eq!(ledger.held(Class::Now), n * 40 * 20 * 4);
+        let first = Pixels::counted(&ledger, 40, 20);
+        let same = first.clone();
+        let other = Pixels::counted(&ledger, 40, 20);
+        held(2);
+        drop(first);
+        held(2);
+        drop(same);
+        held(1);
+        drop(other);
+        held(0);
+    }
 
     #[test]
     fn a_browsers_picture_is_taken_from_where_the_page_lies_in_it() {
