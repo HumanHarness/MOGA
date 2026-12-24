@@ -34,7 +34,8 @@ export async function open(entry: string, options: Parameters<typeof openApp>[1]
     await saved(async () => (bytes = (await shoot(path)) as Uint8Array<ArrayBuffer>));
     return bytes;
   };
-  app.staged = async (o) => app.waitFor((await saved(() => shoot())) ? 'id:stage-ready' : 'id:stage', o);
+  // with no window nothing draws: there the clock says the composition has come, where the stage is there before it
+  app.staged = async (o) => app.waitFor((await saved(() => shoot())) ? 'id:stage-ready' : 'id:clock', o);
   app.film = async (name) => {
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', name);
