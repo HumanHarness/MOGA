@@ -26,6 +26,7 @@ import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { before2, formatOf, FORMAT, migrateTree, repath } from '../../core/tsx-migrate.ts';
 import { forgetMemos } from '../memo.ts';
+import { remoteWrites } from '../live-sync.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
 /** Where the JSON files go, from the project. */
@@ -411,17 +412,26 @@ export const CONVERT_PROJECT: Operation = {
 };
 
 const converting = new Map<string, Promise<void>>();
+/** Projects another copy brought JSON (or a moga.json of a format before today's) into since they were last looked at:
+ * a copy opened from an older save is converted, then takes the project its room has, which is still in JSON. */
+const behind = new Set<string>();
+remoteWrites.add((dir, files) => {
+  if (files.some((f) => f === 'moga.json' || /^(?:compositions|assets)\/[^/]+\.json$/.test(f))) behind.add(path.resolve(dir));
+});
 
-/** Before the first operation on a project a program opened (Context.opened): a project still in JSON is converted
- * once, through `run` (so it is one change of the history); one that cannot be is left as it is, and said in the log.
+/** Before the first operation on a project a program opened (Context.opened), and the next one after another copy
+ * brought it JSON: a project still in JSON is converted once, through `run` (so it is one change of the history); one
+ * that cannot be is left as it is, and said in the log.
  * Every call waits for the same conversion. A project whose files are not read yet (Context.unread) is not judged: its
  * JSON would not be seen, and it would stay in JSON for as long as it is open. */
 export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, ctx: Context) => Promise<unknown>, said: (m: string) => void): Promise<void> {
   if (!ctx.opened || ctx.unread?.()) return Promise.resolve();
   const dir = ctx.project.dir;
   let p = converting.get(dir);
-  if (!p) {
+  if (!p || behind.delete(path.resolve(dir))) {
+    const before = p;
     p = (async () => {
+      await before;
       const json = ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)));
       // a project converted before its assets went aside with its compositions: they go now; one in TSX of a format
       // before today's is moved to it

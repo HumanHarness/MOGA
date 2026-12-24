@@ -99,6 +99,9 @@ test('comparing branches and versions and opening searched layers, at random', {
 
   let front: 'main' | 'other' = 'main';
   let comparing = false;
+  let lost = false;
+  /** The stages of the comparison open, with the colour each shows. */
+  let compared: [string, string][] = [];
   const search = async (l: (typeof LAYERS)[number]) => {
     await at('rail-search').click();
     await at('palette-input').waitFor();
@@ -119,7 +122,7 @@ test('comparing branches and versions and opening searched layers, at random', {
     await at('history-open').click();
     await at('history-popup').waitFor();
   };
-  const steps: Record<'search' | 'twice' | 'branches' | 'versions' | 'outside' | 'leave' | 'use', () => Promise<string>> = {
+  const steps: Record<'search' | 'twice' | 'branches' | 'versions' | 'outside' | 'lose' | 'leave' | 'use', () => Promise<string>> = {
     search: async () => {
       const l = LAYERS[pick(LAYERS.length)]!;
       await search(l);
@@ -150,6 +153,7 @@ test('comparing branches and versions and opening searched layers, at random', {
       }
       await at('branch-open').click();
       comparing = true;
+      compared = names.map((n, i) => ['stage-grid-' + i, FILL[n]]);
       for (const [i, n] of names.entries()) await shows('stage-grid-' + i, FILL[n], `branch ${n}`);
       return names.join();
     },
@@ -158,6 +162,10 @@ test('comparing branches and versions and opening searched layers, at random', {
       await history();
       await at('version-' + edited.id).click({ timeout: 15_000 });
       comparing = true;
+      compared = [
+        ['stage-before', FILL.main],
+        ['stage-after', EDITED],
+      ];
       await shows('stage-before', FILL.main, 'the version before');
       await shows('stage-after', EDITED, 'the version');
       return 'edit';
@@ -173,6 +181,24 @@ test('comparing branches and versions and opening searched layers, at random', {
       live[of] = colour;
       await shows('stage-zoomed', colour, `${of} edited from outside`);
       return `${of} ${colour}`;
+    },
+    // the browser's graphics process ends: every stage shown comes back with its picture, and still follows an edit.
+    // Once a walk: Chromium gives a page no graphics after a second time within minutes, and the preview then says so
+    lose: async () => {
+      if (lost) return 'nothing';
+      lost = true;
+      if (!comparing && seed % 2) await steps.branches();
+      const cdp = await page.context().browser()!.newBrowserCDPSession();
+      await cdp.send('Browser.crashGpuProcess').catch(() => {});
+      await cdp.detach().catch(() => {});
+      // the pictures drawn before it ended are gone from the screen by then
+      await page.waitForTimeout(1500);
+      if (comparing) {
+        for (const [stage, fill] of compared) await shows(stage, fill, `${stage} after the graphics process ended`);
+        return 'comparing';
+      }
+      await steps.outside();
+      return front;
     },
     // one of two branches taken: the comparison closes and the composition is that branch
     use: async () => {

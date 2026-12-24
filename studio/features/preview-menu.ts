@@ -24,11 +24,11 @@ import {
   picksOf,
   commentOnPreviewed,
   quotePreviewed,
-  quoteSelection,
   sayAboutIt,
   toggleFocus,
   toggleHide,
 } from './feedback';
+import { quoteSelection } from './said-moment';
 import { hovered, underPointer } from './element-hover';
 import { elementIcon } from './labels';
 import { precomposable, precomposePicked } from './precompose';

@@ -22,8 +22,8 @@ cef = ["dep:cef"]
 # video decoded in process by the system's FFmpeg libraries (src/media/libav.rs): one decoder a clip kept open, hardware
 # decoding through VA-API or CUDA. Needs libavcodec, libavformat, libavutil and libswscale with their headers (Debian
 # and Ubuntu: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev) and clang. Without it the ffmpeg process.
-# On Linux NVDEC's frames stay on the GPU (src/linux_surface.rs): Vulkan through ash, CUDA's driver through libloading.
-libav = ["dep:ffmpeg-sys-next", "dep:ash", "dep:libloading"]
+# On Linux NVDEC's frames stay on the GPU (src/linux_surface.rs): Vulkan through ash, CUDA's driver opened by libloading.
+libav = ["dep:ffmpeg-sys-next", "dep:libloading"]
 
 [dependencies]
 moga-format = { path = "format" }
@@ -247,10 +247,11 @@ wasm-bindgen-test = "0.3.80"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 ocio = "=0.3.1"
 
-# libav's CUDA frames copied into Vulkan memory on the GPU (src/linux_surface.rs): ash as wgpu-hal 31 binds it, and
+# the memory budget Vulkan gives a process (src/memory/video.rs), and libav's CUDA frames copied into Vulkan memory on
+# the GPU (src/linux_surface.rs): ash as wgpu-hal 31 binds it, and
 # libcuda opened at run time, as libav opens it, so a machine without NVIDIA's driver still starts
 [target.'cfg(target_os = "linux")'.dependencies]
-ash = { version = "0.38", optional = true }
+ash = "0.38"
 # the decoding pool's threads lowered below the drawing thread's priority (src/media/craft.rs)
 libc = "0.2"
 

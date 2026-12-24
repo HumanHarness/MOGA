@@ -568,8 +568,16 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - at 60 fps, 87–97% fresh (580/17, 521/76, 581/16), median 8.4 ms, p95 16 ms;
   - no frame went unpresented, and no page errors.
 
-  Software is enough for 1.0. The shared D3D11 texture (opened on wgpu's DX12 device) would save the CPU upload, and
-  is left until a measurement needs it. The fixtures export the same bytes twice there as well, pixel for pixel equal
+  Software is enough for the page itself, not for WebGL in it. On Windows only WebGL uses the GPU (#2527): Chromium
+  draws it there and copies it into the page, which it still paints in software. Measured in the desktop app on
+  BEAR-PC with a 1920×1080 three.js page of 4 s, SwiftShader → RTX 3090, medians of three:
+  - a heavy scene: 2.3 → 19.9 page pictures a second at 60 fps, 10.8 → 0.8 cores, and the export 111 → 12 s;
+  - a light scene: 19.0 → 21.2 page pictures a second, 2.6 → 0.7 cores, and the export 14.1 → 10.2 s;
+  - a page with no WebGL: the same pixels and speed, for 44 MB more memory and 12 MB of video memory.
+
+  Compositing on the GPU too was slower for a page with no WebGL (15.5 against 7.5 ms a frame), took more memory and
+  changed its pixels. The shared D3D11 texture (opened on wgpu's DX12 device) would save the CPU upload, and is left
+  until a measurement needs it. Two exports on one GPU are the same bytes; another GPU may round WebGL differently. The fixtures export the same bytes twice there as well, pixel for pixel equal
   to Chromium 158 with the font pinned. Windows' generic `sans-serif` is Arial in CEF but Segoe UI in Chrome, so a page
   names its font.
   Two fixes came from it, and both platforms take them:
@@ -1144,6 +1152,14 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
        starting winding, the fragment shader works out exact coverage. No MSAA or triangulation, independent of scale,
        and it draws skrifa glyph outlines too. The engine already draws paths and glyphs with exact coverage and no
        MSAA; benchmark against today's Draw before changing anything. Decided by: frame time on path- and text-heavy frames, and PSNR against today's coverage (must not drop).
+       First step done (#2068): a path over at least 32 rows is cut into bands of 16 rows of frame px (`bands` in
+       gpu.rs). Each band is an instance of its own, which reads only the segments that can cross its rows and is drawn
+       only between their leftmost and rightmost x there. Exact: a row's coverage sums only segments that cross it; left
+       of them all it is nothing, and right of them all it is the closed outline's winding, also nothing. A path is cut
+       whenever that lowers pixels run times segments read; no segment count is assumed, as a thin strand of a few dozen
+       segments turned across hundreds of rows gains about tenfold too. Binning across x as well (per-tile segments plus
+       the winding carried in from the left, as Vello and Pathfinder do) would also drop the segments left of a pixel
+       within its span; not needed yet.
     6. **Two kinds of blend modes** (Ruffle; about 1 week and 2 days). Those the fixed pipeline can do stay in the
        current pass; the rest break the batch and read a copy of the backdrop. Offscreen layers sized by content
        bounds plus the filter's reach, not the full screen (blurred layers already composite only their area grown by

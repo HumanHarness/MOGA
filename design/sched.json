@@ -30,6 +30,5 @@
   "web/src/flight.ts": 1,
   "web/src/media.ts": 1,
   "web/src/node/unavailable.ts": 2,
-  "web/src/speech-runtime.ts": 1,
-  "web/src/store.ts": 1
+  "web/src/speech-runtime.ts": 1
 }

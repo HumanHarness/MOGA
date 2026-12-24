@@ -1237,10 +1237,8 @@ impl Compiler<'_, '_> {
                     d.suggestion = Some(format!("write {what} before </Layer>"));
                     // one splice writes both; it is applied once
                     d.fix = fix.clone();
-                    if let Some(f) = fix.clone()
-                        && !self.fixes.contains(&f)
-                    {
-                        self.fixes.push(f);
+                    if let Some(f) = fix.clone() {
+                        self.fix(f);
                     }
                 }
                 self.out.diagnostics.push(d);
@@ -1631,6 +1629,24 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         whole: false,
         memo: Memo::default(),
     }
+}
+
+/// A file's top-level `const`s that write a value (keys, a number, a colour, a list), by name: where each value is
+/// written. Functions and anything exported are not values an attribute names. A value declared with other names in
+/// one `const`, or with a type, is not shared either: an editor writing it back would read that statement otherwise
+/// (core/tsx-shared.ts), so an attribute naming it is refused, with why.
+fn shared_values(
+    program: &oxc_ast::ast::Program,
+) -> HashMap<String, Result<(u32, u32), &'static str>> {
+    let mut out = HashMap::new();
+    for st in &program.body {
+        if let Statement::VariableDeclaration(v) = st {
+            for (name, at) in crate::parse::shared_form(v, &program.comments) {
+                out.insert(name.to_string(), at.map(|s| (s.start, s.end)));
+            }
+        }
+    }
+    out
 }
 
 /// The group of its own an effect puts the picture it takes in.
@@ -5376,6 +5392,7 @@ fn compile_file(
         project,
         components: HashMap::new(),
         scope: vec![],
+        shared: shared_values(&parsed.program),
         in_component: false,
         listed: Listed::default(),
         shader_root: false,
@@ -5550,6 +5567,10 @@ struct Compiler<'s, 'r> {
     components: HashMap<String, Arc<Component>>,
     /// inside a component: the parameters it declares, which its elements' values may name
     scope: Vec<ParamDecl>,
+    /// a file's own `const`s of written values (`const fade = [{ at: 0, value: 0 }, …]`): where each value is written,
+    /// so an attribute naming one (`opacity={fade}`) reads it there, and a key edited on any element that names it is
+    /// written back into the one definition every such element shares
+    shared: HashMap<String, Result<(u32, u32), &'static str>>,
     /// compiling a component, whose `duration` and `start` (outside a group of its own that times them) are its
     /// instance's: two arguments after its parameters, filled in by each instance
     in_component: bool,
@@ -6887,7 +6908,7 @@ impl Compiler<'_, '_> {
                     text,
                 };
                 d.fix = Some(fix.clone());
-                self.fixes.push(fix);
+                self.fix(fix);
             }
             self.out.diagnostics.push(d);
         }
@@ -8351,9 +8372,14 @@ impl Compiler<'_, '_> {
                     );
                     None
                 }
-                Some(JSXAttributeValue::StringLiteral(s)) => {
-                    self.literal(s.value.as_str().unwrap_or(""), s.span, spec, &el, &path)
-                }
+                Some(JSXAttributeValue::StringLiteral(s)) => self.literal_at(
+                    s.value.as_str().unwrap_or(""),
+                    s.span,
+                    spec,
+                    &el,
+                    &path,
+                    true,
+                ),
                 Some(JSXAttributeValue::ExpressionContainer(c)) => {
                     match c.expression.as_expression() {
                         Some(x) => self.expr(unparen(x), spec, &el, &path),
@@ -8546,9 +8572,22 @@ impl Compiler<'_, '_> {
         }).ok()
     }
 
-    /// A string attribute: a string, a colour, a shape or an alignment, or a number written as a string (lint fixes
-    /// `"12px"` and `"12"` to `{12}`).
+    /// A string value inside an expression or a file's const: see `string_at`.
     fn string(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        self.string_at(v, span, spec, el, path, false)
+    }
+
+    /// A string attribute: a string, a colour, a shape or an alignment, or a number written as a string (lint fixes
+    /// `"12px"` and `"12"` to `{12}` written as an attribute, `12` inside an expression or a file's const).
+    fn string_at(
+        &mut self,
+        v: &str,
+        span: Span,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+        attribute: bool,
+    ) -> Option<Param> {
         match spec.ty {
             // an element followed is a measure now (docs/decisions/camera.md, point 4a)
             Type::Number | Type::Motion if spec.name == "target" && v.trim().starts_with('@') => {
@@ -8587,7 +8626,11 @@ impl Compiler<'_, '_> {
                 }
                 match string_number(v) {
                     Some(n) => {
-                        let text = format!("{{{}}}", fmt_num(n));
+                        let text = if attribute {
+                            format!("{{{}}}", fmt_num(n))
+                        } else {
+                            fmt_num(n)
+                        };
                         let mut d = self.diag(
                             Severity::Warning,
                             "number-as-string",
@@ -8601,7 +8644,7 @@ impl Compiler<'_, '_> {
                             end: span.end,
                             text: text.clone(),
                         });
-                        self.fixes.push(d.fix.clone().unwrap());
+                        self.fix(d.fix.clone().unwrap());
                         self.out.diagnostics.push(d);
                         Some(self.fixed_number(n, span, spec, el, path))
                     }
@@ -8871,13 +8914,26 @@ impl Compiler<'_, '_> {
         items.join(&LIST_SEP.to_string())
     }
 
-    /// A string written in the source, as an attribute's value: its words translated when a person reads them.
-    fn literal(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+    /// A string written in the source: its words translated when a person reads them. `attribute`: see `string_at`.
+    fn literal_at(
+        &mut self,
+        v: &str,
+        span: Span,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+        attribute: bool,
+    ) -> Option<Param> {
         if spec.words {
             let said = self.words(v, path);
-            return self.string(&said, span, spec, el, path);
+            return self.string_at(&said, span, spec, el, path, attribute);
         }
-        self.string(v, span, spec, el, path)
+        self.string_at(v, span, spec, el, path, attribute)
+    }
+
+    /// A string written inside an expression or a file's const: see `literal_at`.
+    fn literal(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        self.literal_at(v, span, spec, el, path, false)
     }
 
     /// A colour token (`"{md.sys.color.primary}"`), checked: Some(its name) when it is one of M3 Expressive's colours.
@@ -8959,6 +9015,18 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// A fix lint applies, once per place: a value read by several elements (a layer's missing child, a file's
+    /// shared const) is found once by each, and two splices of one place would write it twice.
+    fn fix(&mut self, f: Splice) {
+        if !self
+            .fixes
+            .iter()
+            .any(|x| x.start < f.end.max(f.start + 1) && f.start < x.end.max(x.start + 1))
+        {
+            self.fixes.push(f);
+        }
+    }
+
     fn fixed_number(&mut self, n: f64, span: Span, spec: &Spec, el: &str, path: &str) -> Param {
         self.check_range(n, span, spec, el);
         self.record_literal(span, path.into());
@@ -8966,6 +9034,31 @@ impl Compiler<'_, '_> {
     }
 
     fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        // looked for inside out: a parameter or a local name (a component's `const`, a `map`'s index) of the same
+        // name hides the file's const
+        if let Expression::Identifier(name) = x
+            && !self.scope.iter().any(|d| d.name == name.name.as_str())
+            && !self.locals.iter().any(|(n, _)| n == name.name.as_str())
+            && let Some(&shared) = self.shared.get(name.name.as_str())
+        {
+            return match shared {
+                Ok((start, end)) => self.shared_value(start, end, spec, el, path),
+                Err(why) => {
+                    let n = name.name.as_str();
+                    self.error(
+                        "shared-form",
+                        &format!("`{n}` {why}, so elements cannot share it"),
+                        x.span(),
+                        Some(el),
+                        Some(spec.name),
+                        Some(format!(
+                            "declare it alone and without a type: `const {n} = …;`"
+                        )),
+                    );
+                    None
+                }
+            };
+        }
         if spec.ty == Type::Attractor {
             let value = particle_forces::attractor(x);
             if value.is_none() {
@@ -9455,6 +9548,25 @@ impl Compiler<'_, '_> {
                 None
             }
         }
+    }
+
+    /// A value a file's `const` writes, read where it is written: parsed again from the source over the same offsets, so
+    /// its spans (errors, and the keys and literals an editor writes back) are the definition's own.
+    fn shared_value(
+        &mut self,
+        start: u32,
+        end: u32,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<Param> {
+        let mut text = " ".repeat(start as usize);
+        text.push_str(&self.src[start as usize..end as usize]);
+        let alloc = Allocator::default();
+        let x = oxc_parser::Parser::new(&alloc, &text, SourceType::tsx())
+            .parse_expression()
+            .ok()?;
+        self.expr(unparen(&x), spec, el, path)
     }
 
     /// A picked word's body: the index of the word it picks, its words added to `words` as they are found.
@@ -17016,6 +17128,144 @@ mod tests {
         );
         assert_eq!(comp.value_at("r", "rotate", 0.0), None);
         assert_eq!(comp.value_at("nobody", "x", 0.0), None);
+    }
+
+    /// A file's `const` of keys, named by several elements, is one definition: each element reads it, and a key
+    /// edited on any of them is written back into the const, so all of them change together. A const of a colour or
+    /// number reads the same way; a function or an exported value is still no value an attribute may name.
+    #[test]
+    fn elements_share_a_files_const_keys() {
+        let src = r##"const fade = [{ at: 0, value: 0 }, { at: 0.5, value: 1, ease: "linear" }];
+const brand = "#ff0000";
+const grow = (t) => t;
+export default (
+  <Composition id="c" width={640} height={360} fps={30} duration={1}>
+    <Rect id="a" w={10} h={10} fill={brand} opacity={fade} />
+    <Rect id="b" w={10} h={10} fill="#fff" opacity={fade} />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.as_ref().unwrap();
+        for id in ["a", "b"] {
+            assert_eq!(
+                comp.value_at(id, "opacity", 0.25),
+                Some(serde_json::json!(0.5))
+            );
+        }
+        assert_eq!(
+            comp.value_at("a", "fill", 0.0),
+            Some(serde_json::json!("#ff0000"))
+        );
+        // both elements' key spans are the const's
+        let span = |path: &str| {
+            let e = out.editable.iter().find(|e| e.path == path).unwrap();
+            (e.start, e.end)
+        };
+        assert_eq!(
+            span("a/opacity/keys/1/value"),
+            span("b/opacity/keys/1/value")
+        );
+        let edited = write_back(src, "a/opacity/keys/1/value", 0.5).unwrap();
+        assert!(edited.starts_with("const fade = [{ at: 0, value: 0 }, { at: 0.5, value: 0.5,"));
+        let comp = compile(&edited).comp.unwrap();
+        assert_eq!(
+            comp.value_at("b", "opacity", 0.5),
+            Some(serde_json::json!(0.5))
+        );
+
+        let function = compile(&src.replace(
+            "opacity={fade} />\n    <Rect id=\"b\"",
+            "opacity={grow} />\n    <Rect id=\"b\"",
+        ));
+        assert!(function.diagnostics.iter().any(|d| d.code == "not-literal"));
+        let exported = compile(&src.replace("const fade", "export const fade"));
+        assert!(exported.diagnostics.iter().any(|d| d.code == "not-literal"));
+    }
+
+    /// Lint's fix of a number written as a string, in a const two elements name, is applied once, and written as a
+    /// number where it stands (no `{…}` inside an expression): the fixed file compiles without the warning.
+    #[test]
+    fn a_fix_of_a_shared_value_is_applied_once() {
+        let src = r##"const size = "64px";
+export default (
+  <Composition id="c" width={640} height={360} fps={30} duration={1}>
+    <Rect id="a" w={size} h={10} fill="#fff" />
+    <Rect id="b" w={size} h={10} fill="#fff" />
+    <Rect id="d" w={"32px"} h={10} fill="#fff" />
+  </Composition>
+);"##;
+        let fixed = compile(src).fixed.expect("a fix");
+        assert!(fixed.starts_with("const size = 64;"), "{fixed}");
+        assert!(fixed.contains("w={32}"), "{fixed}");
+        let again = compile(&fixed);
+        assert_eq!(again.errors(), 0, "{:?}", again.diagnostics);
+        assert!(again.fixed.is_none());
+        assert_eq!(
+            again.comp.unwrap().value_at("b", "w", 0.0),
+            Some(serde_json::json!(64.0))
+        );
+    }
+
+    /// A value declared with other names in one `const`, or with a type, is not shared: an attribute naming it is
+    /// refused with why, as an editor could not write it back without touching the rest of the statement.
+    #[test]
+    fn a_const_with_other_names_or_a_type_is_not_shared() {
+        for head in [
+            "const fade = [{ at: 0, value: 0 }, { at: 1, value: 1 }], other = 2;",
+            "const fade: { at: number; value: number }[] = [{ at: 0, value: 0 }, { at: 1, value: 1 }];",
+        ] {
+            let out = compile(&format!(
+                r##"{head}
+export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
+    <Rect id="a" w={{10}} h={{10}} fill="#fff" opacity={{fade}} />
+  </Composition>
+);"##
+            ));
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.code == "shared-form" && d.param.as_deref() == Some("opacity")),
+                "{head}: {:#?}",
+                out.diagnostics
+            );
+        }
+    }
+
+    /// A name of the component's own (its `const`) hides a file's const of the same name, as JavaScript looks names
+    /// up from the inside out: the attribute names the component's `k`, which is not a written value an attribute
+    /// may name, and says so, rather than reading the file's `k` silently.
+    #[test]
+    fn a_local_name_hides_a_files_const_of_the_same_name() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "dot.tsx",
+                r##"const k = [{ at: 0, value: 50 }, { at: 1, value: 90 }];
+export default function Dot() {
+  const k = 7;
+  return <Rect id="dot" w={10} h={10} fill="#fff" x={k} />;
+}"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Dot from "./dot.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Dot id="d" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert!(
+            out.diagnostics
+                .iter()
+                .any(|d| d.code == "not-literal" && d.param.as_deref() == Some("x")),
+            "{:#?}",
+            out.diagnostics
+        );
     }
 
     /// A composition holding one `<Layer>` whose body is `body`.

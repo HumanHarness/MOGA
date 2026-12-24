@@ -28,13 +28,14 @@ import {
   trackId,
   trackName,
   unlocked,
+  elementUnlocked,
 } from '../../core/tsx-tracks.ts';
 import type { Context } from '../context.ts';
 import { coded, refused } from '../../core/error-code.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { checkMoveBase, type MoveInput } from './tsx-move-base.ts';
 import { ok } from './tsx-elements.ts';
-import { tsxDeleteElements, tsxMoveElements, tsxSplitElement, tsxTrimElements, windows, type TsxTimelineInput } from './tsx-timeline.ts';
+import { checkLayerBase, tsxDeleteElements, tsxMoveElements, tsxSplitElement, tsxTrimElements, windows, type TsxTimelineInput } from './tsx-timeline.ts';
 
 type Time = number | string;
 const ID = /^[A-Za-z_][\w-]*$/;
@@ -91,7 +92,7 @@ export function trackTrim(ctx: Context, rel: string, i: TsxTimelineInput & { ele
 export function trackSplit(ctx: Context, rel: string, i: { element: string; at: Time }) {
   const tree = readTsx(ctx.project.dir, rel).tree;
   const { clip, lane } = clipOf(tree, i.element);
-  unlocked(lane, clip.id, 'the split');
+  unlocked(lane, clip, 'the split');
   const cut = cutClip(tree, clip, framesOf(tree, i.at));
   const next = finish(ctx, rel, cut.tree, 'cut it elsewhere');
   return { elements: timed(next, [clip.id, cut.part]), added: cut.part };
@@ -100,7 +101,7 @@ export function trackSplit(ctx: Context, rel: string, i: { element: string; at: 
 export function trackDelete(ctx: Context, rel: string, i: { elements: string[]; ripple?: boolean }) {
   let tree = readTsx(ctx.project.dir, rel).tree;
   const els = picked(tree, i.elements);
-  for (const { clip, lane } of els) unlocked(lane, clip.id, 'the delete');
+  for (const { clip, lane } of els) unlocked(lane, clip, 'the delete');
   const ids = new Set(els.map((e) => e.clip.id));
   const changed: string[] = [];
   // latest first, so each shift is worked out on where the later ones already are
@@ -195,6 +196,7 @@ export function tsxDeleteTrack(ctx: Context, rel: string, i: { track: string }) 
   const lane = laneOf(ls, i.track);
   if (ls.length === 1) throw coded('timeline/track_last', {}, 'a track composition keeps at least one track: this is its last');
   unlocked(lane);
+  for (const c of lane.clips) unlocked(lane, c, 'deleting the track');
   tree = ok(editTree(tree, { edit: 'delete', elements: [`${tree.root[0]!.id}/${lane.id}`] }));
   writeTsxTree(ctx.project.dir, rel, tree);
   return { tracks: lanes(tree).map((l) => l.id), removed: lane.clips.map((c) => c.id) };
@@ -283,14 +285,14 @@ export function tsxSeparateAudio(ctx: Context, rel: string, i: { elements: strin
         `\`${el.id}\` plays its source at a speed or time of its own: a sound element plays at speed 1, so set its speed to 1 first`,
       );
     if (switchOf(el, 'muted')) throw coded('timeline/already_muted', { id: el.id }, `\`${el.id}\` is already muted: there is no sound to separate`);
-    if (switchOf(el, 'locked')) throw coded('element/locked', { id: el.id }, `\`${el.id}\` is locked: unlock it first (set_layers locked false)`);
+    elementUnlocked(el);
     const id = freeClipId(tree, `${el.id}-audio`);
     const attrs = Object.fromEntries(SOUND.flatMap((k) => (el.attrs[k] !== undefined ? [[k, el.attrs[k]!]] : [])));
     let parent: string;
     let at: number | undefined;
     if (tracks) {
       const { clip, lane } = clipOf(tree, f.path.slice(1).join('/'));
-      unlocked(lane, clip.id, 'separating its sound');
+      unlocked(lane, clip, 'separating its sound');
       if (i.track !== undefined) {
         const l = laneOf(lanes(tree), i.track);
         unlocked(l);
@@ -327,8 +329,10 @@ export function tsxMove(ctx: Context, rel: string, i: MoveInput) {
   checkMoveBase(ctx.project, rel, source, i);
   return isTrackTree(source.tree) ? trackMove(ctx, rel, source.tree, i) : tsxMoveElements(ctx, rel, i);
 }
-export const tsxTrim = (ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; edge: 'head' | 'tail' }) =>
-  onTracks(ctx, rel) ? trackTrim(ctx, rel, i) : tsxTrimElements(ctx, rel, i);
+export function tsxTrim(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; edge: 'head' | 'tail' }) {
+  checkLayerBase(ctx, rel, i.base, i.own);
+  return onTracks(ctx, rel) ? trackTrim(ctx, rel, i) : tsxTrimElements(ctx, rel, i);
+}
 export const tsxSplit = (ctx: Context, rel: string, i: { element: string; at: Time; base?: string }) =>
   onTracks(ctx, rel) ? trackSplit(ctx, rel, i) : tsxSplitElement(ctx, rel, i);
 export function tsxDelete(ctx: Context, rel: string, i: { elements: string[]; ripple?: boolean; cut?: boolean; base?: string }) {

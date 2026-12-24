@@ -1,24 +1,33 @@
 // The recognisers of one speech process: each a worker thread with the model loaded, as the WASM runtime runs one
 // segment at a time per loaded model. The first stays for as long as the process does, so a file after another finds the
-// model loaded; more join and leave as the Studio's queue allows (ops/speech-job.ts), each between two segments.
-import { Worker } from 'node:worker_threads';
+// model loaded; more join and leave as the Studio's queue allows (ops/speech-job.ts), each between two segments. The tab
+// has a crew too, of the browser's workers (web/src/speech-job.ts).
 import type { Recognised, Recogniser, SpeechLanguage } from './sense-voice.ts';
 
 export type CrewAsk = { samples: Float32Array; lang: SpeechLanguage };
 export type CrewSays = { ready: true } | { heard: Recognised } | { error: string };
 
+/** What a crew asks of a worker: Node's (process.ts) has it as it is, a browser's through web/src/speech-job.ts. */
+export type CrewWorker = {
+  postMessage(ask: CrewAsk): void;
+  on(event: 'message', heard: (say: CrewSays) => void): unknown;
+  on(event: 'error', failed: (e: unknown) => void): unknown;
+  on(event: 'exit', ended: (code: number) => void): unknown;
+  terminate(): Promise<unknown>;
+};
+
 type Task = CrewAsk & { resolve: (r: Recognised) => void; reject: (e: Error) => void };
-type Member = { worker: Worker; ready: boolean; task?: Task; leaving?: boolean };
+type Member = { worker: CrewWorker; ready: boolean; task?: Task; leaving?: boolean };
 
 export class Crew implements Recogniser {
   private readonly members = new Set<Member>();
   private readonly tasks: Task[] = [];
   private want = 1;
-  private readonly start: () => Worker;
+  private readonly start: () => CrewWorker;
   private readonly left: () => void;
 
   /** `left` is told each time one beyond the first has gone, its memory with it. */
-  constructor(start: () => Worker, left: () => void = () => {}) {
+  constructor(start: () => CrewWorker, left: () => void = () => {}) {
     this.start = start;
     this.left = left;
     this.join();
@@ -96,6 +105,15 @@ export class Crew implements Recogniser {
       if (!task) return;
       m.task = task;
       m.worker.postMessage({ samples: task.samples, lang: task.lang } satisfies CrewAsk);
+    }
+  }
+
+  /** Lets every reader go, whatever it is on; what still waits fails with `why`. */
+  end(why: Error) {
+    for (const t of [...this.members].flatMap((m) => (m.task ? [m.task] : [])).concat(this.tasks.splice(0))) t.reject(why);
+    for (const m of this.staying()) {
+      m.task = undefined;
+      this.leave(m);
     }
   }
 

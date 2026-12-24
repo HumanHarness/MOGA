@@ -134,7 +134,7 @@ uses its caller's permit. A forced first page reports its cost and cannot launch
 The first page, a required frame, and emergency work can still exceed admission. This is a bound
 on cooperating grants at one fixed cap and one local home, not a bound on RSS.
 
-A dead process's markers are reclaimed on the next scan. A stale timestamp alone never frees a
+A dead process's markers and its report are removed on the next scan, by Node and the engine alike. A stale timestamp alone never frees a
 live owner's grant. An inaccessible PID or a reused PID can conservatively keep room unavailable.
 A native worker that cannot read the directory itself (an I/O error, not a changing one) can retain at most 64 MiB of
 its existing allowance and cannot grow. A Node process that cannot write the MOGA home (a read-only or full disk)
@@ -197,6 +197,19 @@ kept pages looks for one every quarter second and closes them, and the window le
 encoder of a Chromium export ask before their number is settled, for at most 1.5 seconds, or a full cache would leave
 the export one page. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
 speech process). The Node entry reports budget reservations. Resident memory can differ.
+
+<a id="memory-queue"></a>
+**Who gets what comes free.** The `.want` file also says how much each caller waits for, how pressing it is and since
+when, and that is one queue for the device's processes. A borrowing leaves room for all that is before it: what is more
+pressing, and what is as pressing and waits longer. Before there was a queue, each took what it found as it looked, so
+a render's first page (1 GiB) waited out its five seconds and failed while short ffmpeg runs came and went beside it,
+though their memory came free many times. Only a caller that goes on trying has a place (`retryForMemory`, ffmpeg's
+wait), from its first refusal until it stops: one that was refused and left would hold the others up for nothing. So
+would one larger than the whole pool, which nobody waits for, and one whose process died, whose file goes with the next
+read of the account. A job that holds memory and needs more may stand behind one that waits for that very memory; the
+places past the pool keep it going. The grants of the engines and of the preview's window do not go by the queue: the window leaves its
+landing room, as above. `formal/device-memory/Waiting.tla`.
+
 FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the parent claims
 512 MiB for FFmpeg or 102 MiB for ffprobe through holdMemory before starting the child.
 
@@ -226,7 +239,11 @@ TSX draws and kept sessions run
 `moga-gpu --memory-budget <pool bytes> <window bytes>`. The parent leaves the window share out of the pool
 and books no memory for these draws. When the pool changes, the next request replaces an idle engine.
 The engine reports its own charges as `engine` and deducts the other
-processes’ firm holdings as Node does, keeping its existing read-ahead ceiling. The native ledgers
+processes’ firm holdings as Node does, keeping its existing read-ahead ceiling. `moga-play`, the playback bench a
+person starts by hand, has no parent to give it a share: it takes that ceiling (1 GiB) whatever the others hold, so its
+figures do not move with what else runs, and says so, so the others size themselves to what is left. The page server
+(`moga-gpu --pages`) takes the same `--memory-budget` and counts the pictures it holds for the preview as shown, and the
+copies waiting to be written to disk as kept for later; what Chromium's own processes take is not counted. The native ledgers
 are never asked to give back directly: each sees the budget it has left shrink, and its lower classes shed (§5, `later`).
 
 ### Cores by share
@@ -254,7 +271,8 @@ _Planned; each is a sub-issue of #2100._
 - **Cores by priority** (#2103). The engine's `Turns` becomes the turns every worker kind takes (decoding, particles
   #2085, encoding, CPU colour conversion), and `ops/proxy-jobs.ts` the queue every heavy Node job joins (audio
   effects, long-audio extraction #2083, renders). One helper lowers a process or thread on both sides.
-- **Video memory** (#2104): textures kept past a frame, CEF's shared textures, OCIO's LUTs and the engine processes'
-  own devices in one ledger, as hardware decoding already checks.
+- **Video memory** (#2104): textures kept for later are bounded by the figure the system gives the process
+  (`engine/src/memory/video.rs`, [frame-supply.md §2.6](./frame-supply.md#video-memory)). Still to come: leaving them
+  out of the memory account where the GPU has its own memory, and places on macOS.
 - **One folder for every project's caches** ([design](frame-supply.md#disk-total), D5a), with its size shown and a way to
   empty it.

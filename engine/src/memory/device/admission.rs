@@ -6,6 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 // sched: ahead via ledger
@@ -81,7 +82,7 @@ fn snapshot(dir: &Path, own: u32, pending: &[Claim]) -> io::Result<Vec<Holding>>
             continue;
         }
         if !alive(pid) {
-            if rest.ends_with(".claim") {
+            if rest == "json" || rest.ends_with(".claim") {
                 let _ = fs::remove_file(dir.join(name));
             }
             continue;
@@ -172,17 +173,33 @@ fn part_of_last(total: u64, last: u64, target: u64, used: u64) -> Option<u64> {
 struct Claim {
     file: PathBuf,
     bytes: u64,
+    left: Left,
 }
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.file);
+        if !gone(&self.file) {
+            lock(&self.left).push(self.file.clone());
+        }
     }
+}
+
+fn gone(file: &Path) -> bool {
+    fs::remove_file(file).is_ok() || !file.exists()
+}
+
+/// Claims let go whose files another program held open for a moment (a virus scanner on Windows): the other processes
+/// count them until they go, so each refresh tries again.
+type Left = Arc<Mutex<Vec<PathBuf>>>;
+
+fn lock(left: &Left) -> MutexGuard<'_, Vec<PathBuf>> {
+    left.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[derive(Default)]
 pub(super) struct Grants {
     claims: Vec<Claim>,
+    left: Left,
     total: u64,
     /// when another process was last seen waiting
     asked: Option<Instant>,
@@ -190,9 +207,18 @@ pub(super) struct Grants {
     before: u64,
     owes: bool,
     short: bool,
+    /// the least it asks for, where that is not its role's
+    floor: Option<u64>,
 }
 
 impl Grants {
+    pub(super) fn with_floor(bytes: u64) -> Self {
+        Self {
+            floor: Some(bytes),
+            ..Self::default()
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn total(&self) -> u64 {
         self.total
@@ -221,6 +247,7 @@ impl Grants {
     }
 
     pub(super) fn refresh(&mut self, ledger: &Ledger, dir: &Path, pool: u64, window: Option<u64>) {
+        lock(&self.left).retain(|file| !gone(file));
         if window.is_none() && wanted(dir, std::process::id()) {
             self.asked = Some(Instant::now());
         }
@@ -268,11 +295,11 @@ impl Grants {
         };
         // Keep headroom for the next poll without claiming the whole device for an idle session.
         let used = ledger.used();
-        let floor = if window.is_some() {
+        let floor = self.floor.unwrap_or(if window.is_some() {
             2 * BLOCK
         } else {
             DEFAULT_BUDGET
-        };
+        });
         let extra = ledger.uncovered().div_ceil(MIB) * MIB;
         // Twice what is held, not a fixed step past it. The frame cache stops an eighth short of the budget, so a step
         // smaller than that eighth never came, and a steady 64 MiB a second loses most of a 4K film on its first pass.
@@ -304,6 +331,7 @@ impl Grants {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         // Prefixes outside the UUID layout distinguish engine and window from Node claims.
         let tag = if window.is_some() { "e" } else { "a" };
+        let left_over = self.left.clone();
         let publish = |bytes: u64| {
             let serial = NEXT.fetch_add(1, Ordering::Relaxed);
             let file = dir.join(format!(
@@ -311,7 +339,11 @@ impl Grants {
                 bytes / MIB,
                 now_ms()
             ));
-            fs::File::create_new(&file).map(|_| Claim { file, bytes })
+            fs::File::create_new(&file).map(|_| Claim {
+                file,
+                bytes,
+                left: left_over.clone(),
+            })
         };
         // The last grant covers bytes still held, and more than it may: a smaller one stands in for it. That one is
         // there first, so the others count both for a moment and never neither.

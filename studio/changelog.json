@@ -16,9 +16,9 @@
           "ja": "デスクトップ版を正式公開：招待コードもウェイトリストもなく、誰でもダウンロードしてすぐ使えます。Web 版 app.trymoga.app でも同じように使えます。"
         },
         {
-          "zh": "云端工程：每个工程的文件可以端到端加密（账号密钥加恢复密钥），存到云端的内容 MOGA 也读不到；云端保存更稳，第一次保存完成后才出现在列表里。",
-          "en": "Cloud projects: a project's files can be end-to-end encrypted (an account key and a recovery key), so what is kept in the cloud is unreadable to MOGA too; cloud saves are steadier, and a project is listed once its first save lands.",
-          "ja": "クラウドのプロジェクト：ファイルをエンドツーエンドで暗号化できます（アカウントキーと回復キー）。クラウドに保存した内容は MOGA にも読めません。保存はより安定し、最初の保存が終わってから一覧に表示されます。"
+          "zh": "云端工程：每个工程的素材文件可以端到端加密（账号密钥加恢复密钥），MOGA 也读不到；合成、聊天、批注和文件名还没有加密；云端保存更稳，第一次保存完成后才出现在列表里。",
+          "en": "Cloud projects: a project's media files can be end-to-end encrypted (an account key and a recovery key), unreadable to MOGA too; compositions, chats, feedback and file names are not encrypted yet; cloud saves are steadier, and a project is listed once its first save lands.",
+          "ja": "クラウドのプロジェクト：素材ファイルをエンドツーエンドで暗号化でき（アカウントキーと回復キー）、MOGA にも読めません。コンポジション、チャット、フィードバック、ファイル名はまだ暗号化されません。保存はより安定し、最初の保存が終わってから一覧に表示されます。"
         },
         {
           "zh": "预览更快更稳：网页版在 Chrome 里烘焙快了约 10 倍，烘焙时界面依然跟手（iPad 上尤其明显）；播放头先跟手，复杂的帧等停下再画；上千个形状的海报也能流畅播放。",
