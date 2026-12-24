@@ -3,8 +3,11 @@ studio/test/apply-look.test.tsx
 studio/test/cache-extent.test.tsx
 studio/test/captions.test.tsx
 studio/test/card-range-shift.test.tsx
+studio/test/chat-opening.test.tsx
+studio/test/chat-steps.test.tsx
 studio/test/composer-draft.test.tsx
 studio/test/composer-drop.test.tsx
+studio/test/composer.test.tsx
 studio/test/delete-open-window.test.tsx
 studio/test/dense-keys.test.tsx
 studio/test/diagnostics-perf.test.tsx
@@ -71,6 +74,7 @@ studio/test/slogan-shots.test.tsx
 studio/test/space-play-around.test.tsx
 studio/test/splash.test.tsx
 studio/test/starters-drop.test.tsx
+studio/test/stream.test.tsx
 studio/test/sweep.test.tsx
 studio/test/team-flow-window.test.tsx
 studio/test/timeline-drag-again.test.tsx

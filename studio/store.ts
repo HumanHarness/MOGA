@@ -275,7 +275,7 @@ export function clearProject(id: string) {
   batch(() => {
     for (const s of [tabs, chats, versions, examples, itemNotes] as const) s.set([]);
     for (const s of [composition, asset, reference] as const) s.set('');
-    for (const s of [info, timeline, lint, selection, chat] as const) s.set(null);
+    for (const s of [info, timeline, lint, selection, chat, opening] as const) s.set(null);
     active.set(0);
     playing.set(false);
     playhead.set(0);
@@ -519,50 +519,82 @@ export function loadAgentModels(force = false): Promise<void> {
   );
 }
 
+/** The conversation asked for that is still on its way (`id`; a new one has none yet). The last one asked for is the
+ * one shown, in whatever order the answers come, and the composer is its already (typed-drafts.ts). */
+export const opening = scoped<{ id?: string; read: Promise<Chat> } | null>(null);
+/** Resolves once the conversation asked for is shown; rejects when it could not be. */
+export async function opened() {
+  const w = here();
+  for (let o = opening.of(w)(); o; o = opening.of(w)())
+    try {
+      await o.read;
+    } catch (e) {
+      if (!opening.of(w)()) throw e;
+    }
+}
+/** Shows the conversation `read` answers, unless another is asked for (or the project is left) meanwhile. */
+async function showChatOf(read: Promise<Chat>, id?: string) {
+  const w = here();
+  const mine = { id, read };
+  opening.set(mine);
+  try {
+    const c = await read;
+    if (opening.of(w)() === mine)
+      w.run(() => {
+        batch(() => {
+          opening.set(null);
+          chat.set(c);
+          sessionsOpen.set(false);
+        });
+        if (id && (working(c) || c.orchestrator)) follow(id);
+      });
+    return c;
+  } finally {
+    if (opening.of(w)() === mine) w.run(() => opening.set(null));
+  }
+}
 export async function loadChats() {
   const w = here();
-  const [e, sk, c] = await Promise.all([rpc('list_engines', {}, w), rpc('list_skills', {}, w), rpc('list_chats', {}, w)]);
-  await w.run(() => {
-    batch(() => {
-      engines.set(e);
-      skills.set(sk);
-      chats.set(c);
-    });
-    void loadAgentModels();
-    if (!chat() && c[0]) return openChat(c[0].id);
-  });
-}
-export async function openChat(id: string) {
-  const w = here();
-  const c = await rpc('get_chat', { id }, w);
-  w.run(() => {
-    batch(() => {
-      chat.set(c);
-      sessionsOpen.set(false);
-    });
-    if (working(c) || c.orchestrator) follow(id);
-  });
-}
-export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate = false) {
-  const w = here();
-  const c = await rpc(
-    'new_chat',
-    {
-      engine,
-      ...(orchestrate ? { mode: 'orchestrate' as const } : {}),
-      ...(pick.model ? { model: pick.model } : {}),
-      ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
-      ...(shownComposition() ? { composition: shownComposition() } : {}),
-    },
-    w,
-  );
-  w.run(() =>
-    batch(() => {
-      chat.set(c);
-      sessionsOpen.set(false);
+  const current = stillInProject(w);
+  // the agents take seconds to say whether they are ready: the last conversation does not wait for them
+  const ready = Promise.all([rpc('list_engines', {}, w), rpc('list_skills', {}, w)]).then(([e, sk]) =>
+    w.run(() => {
+      batch(() => {
+        engines.set(e);
+        skills.set(sk);
+      });
+      void loadAgentModels();
     }),
   );
+  const last = rpc('list_chats', {}, w).then((c) => {
+    if (!current()) return;
+    return w.run(() => {
+      chats.set(c);
+      if (!chat() && !opening() && c[0]) return openChat(c[0].id);
+    });
+  });
+  await Promise.all([ready, last]);
+}
+export async function openChat(id: string) {
+  await showChatOf(rpc('get_chat', { id }, here()), id);
+}
+export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate = false): Promise<Chat> {
+  const w = here();
+  const c = await showChatOf(
+    rpc(
+      'new_chat',
+      {
+        engine,
+        ...(orchestrate ? { mode: 'orchestrate' as const } : {}),
+        ...(pick.model ? { model: pick.model } : {}),
+        ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
+        ...(composition() ? { composition: composition() } : {}),
+      },
+      w,
+    ),
+  );
   await reloadChats(w);
+  return c;
 }
 export async function renameChat(id: string, title: string) {
   const w = here();
@@ -643,8 +675,7 @@ export async function send(text: string, skill?: string) {
   if (!c) {
     const ready = engines().find((e) => e.ok && (!to || e.id === to)) ?? engines().find((e) => e.ok);
     if (!ready) throw new Error(tr('chat.no_agent'));
-    await newChat(ready.id, ready.id === to ? pick : {});
-    c = chat.of(w)()!;
+    c = await newChat(ready.id, ready.id === to ? pick : {});
   }
   return w.run(() => sendIn(c!, text, to, pick, skill));
 }

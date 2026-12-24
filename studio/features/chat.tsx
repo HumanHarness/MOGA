@@ -34,10 +34,12 @@ import {
   skills,
   stop,
   shownNotes,
+  opened,
+  opening,
   timeline,
   sendKey,
 } from '../store';
-import { keepTyped, typedKey, typedOf } from './typed-drafts';
+import { keepTyped, typedBefore, typedKey } from './typed-drafts';
 import { viewOnlyNow } from './read-only';
 
 import { ModelMenu } from './model-menu';
@@ -374,9 +376,10 @@ function Composer() {
   effect(() => {
     const k = key();
     if (k === typedIn) return;
+    const from = typedIn;
     typedIn = k;
     cursor = undefined;
-    untracked(() => put(typedOf(k) ?? ''));
+    untracked(() => put(typedBefore(from, k) ?? ''));
   });
   // picking takes the typed @query out and puts the chip where it was
   const pick = (o: Option) => {
@@ -464,6 +467,13 @@ function Composer() {
   });
   const sendable = () => words() || !!skill() || drafts().length > 0;
   const submit = async (queue = false) => {
+    // said to the conversation asked for, not the one still showing; one that could not be opened leaves the words here
+    if (opening())
+      try {
+        await opened();
+      } catch {
+        return;
+      }
     // what is typed stays while a model is set up above, and goes once one is; while the agent answers it steers it
     if (!sendable() || needsModel()) return;
     // faster than a person writes: held back, the words kept (send-throttle.ts)

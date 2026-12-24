@@ -28,7 +28,6 @@ studio/test/chat-only-drop.test.tsx
 studio/test/chat-only-review.test.tsx
 studio/test/chat-only.test.tsx
 studio/test/chat-setup.test.tsx
-studio/test/chat-steps.test.tsx
 studio/test/chips.test.tsx
 studio/test/clip-effect-add.test.tsx
 studio/test/clip-freeze.test.tsx
@@ -56,7 +55,6 @@ studio/test/compare-step.test.tsx
 studio/test/compare-tap-play.test.tsx
 studio/test/composer-enter.test.tsx
 studio/test/composer-ime.test.tsx
-studio/test/composer.test.tsx
 studio/test/consent.test.tsx
 studio/test/context-ring-shots.test.tsx
 studio/test/cover-drop.test.tsx
@@ -293,7 +291,6 @@ studio/test/space-play.test.tsx
 studio/test/stage-load.test.tsx
 studio/test/starters.test.tsx
 studio/test/steer-shots.test.tsx
-studio/test/stream.test.tsx
 studio/test/subtitle-drop.test.tsx
 studio/test/tab-column.test.tsx
 studio/test/tab-drag.test.tsx
