@@ -93,7 +93,8 @@ import { mayWrite } from './live-sync.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { convertOnOpen } from './registry/convert-project.ts';
-import { sameBytes, sizeOf } from './registry/file-bytes.ts';
+import { followFile } from './file-moved.ts';
+import { isThere, sizeOf } from './registry/file-bytes.ts';
 import { tsxHit, tsxNames } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
@@ -1231,14 +1232,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.renameSync(path.join(dir, from), f);
       moved(dir, id, to);
-      // it stays in its library folder, and the marks on a reference video stay on it
-      for (const kind of ['media', 'reference'] as const) renamed(ctx.project, { kind, name: from }, { kind, name: to });
-      const lib = new Library(ctx.project);
-      for (const e of lib.examples({ all: true }))
-        if (e.reference === from) {
-          const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
-          lib.save({ ...own, reference: to });
-        }
+      followFile(dir, from, to);
       return { id, src: `media:${id}`, from, to };
     },
   },
@@ -1311,10 +1305,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       if (media && i.path && !i.data) {
         const f = path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base);
         const rel = relPath(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) {
-          if (sameBytes(f, i.path)) return named(media, rel);
-          throw new Error(`${rel} exists already (replace=true to replace it)`);
-        }
+        if (!i.replace && isThere(ctx.project.dir, rel, i.path)) return named(media, rel);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         const tmp = `${f}.part-${process.pid}`;
         // beside the server, which keeps answering while a disk without clones copies gigabytes
@@ -1325,8 +1316,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       const bytes = sent ?? (i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!));
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
-        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) throw new Error(`${relPath(ctx.project.dir, f)} exists already (replace=true to replace it)`);
+        if (!i.replace && isThere(ctx.project.dir, relPath(ctx.project.dir, f), bytes)) return relPath(ctx.project.dir, f);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, bytes);
         return relPath(ctx.project.dir, f);
