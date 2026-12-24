@@ -100,10 +100,10 @@ export async function engineStills(
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string },
+  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string; sources?: string },
   signal?: AbortSignal,
 ): Promise<Still[]> {
-  const file = path.join(dir, rel);
+  const file = path.join(o.sources ?? dir, rel);
   const { fps, pages } = await formatOf(file, signal, o.lang);
   fs.mkdirSync(o.outDir, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(o.outDir, '.engine-'));

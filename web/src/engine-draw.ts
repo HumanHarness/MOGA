@@ -173,15 +173,15 @@ async function addFonts(e: EngineServer, project: string, chars: Set<number>) {
   }
 }
 
-/** The engine with the TSX composition at `rel` of `project` loaded; its meta. */
-async function loaded(project: string, rel: string, lang?: string): Promise<{ e: EngineServer; meta: Meta }> {
+/** The engine with the TSX composition at `rel` of `project` loaded, from the files in `sources`; its meta. */
+async function loaded(project: string, rel: string, lang?: string, sources = project): Promise<{ e: EngineServer; meta: Meta }> {
   const e = await open();
   dir = project;
   unplayable = [];
   pageErrors = [];
   missing.clear();
   work = `${project}|${rel}|${Date.now()}`;
-  const src = sourceFiles(path.join(project, rel), undefined, lang);
+  const src = sourceFiles(path.join(sources, rel), undefined, lang);
   const chars = sourceChars(src.files);
   await addFonts(e, project, chars);
   // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
@@ -228,10 +228,10 @@ export function engineStills(
   project: string,
   rel: string,
   frames: number[],
-  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean; lang?: string },
+  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean; lang?: string; sources?: string },
 ): Promise<Still[]> {
   return oneAtATime(async () => {
-    const { e, meta } = await loaded(project, rel, o.lang);
+    const { e, meta } = await loaded(project, rel, o.lang, o.sources);
     fs.mkdirSync(o.outDir, { recursive: true });
     const out: Still[] = [];
     for (const frame of frames) {
@@ -376,7 +376,7 @@ export class EngineRenderer extends Renderer {
   override stills(
     target: Target,
     frames: number[],
-    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: unknown },
+    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: unknown; sources?: string },
   ): Promise<Still[]> {
     if (o.view) return Promise.reject(new Error(WEB_NO_VIEW));
     const rel = tsxTarget(this.project.dir, target);

@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpProject } from './helpers.ts';
+import * as history from '../ops/history.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { range, toFrame } from '../ops/registry/inputs.ts';
@@ -201,6 +202,43 @@ test('the engine draws a TSX composition’s frame', { skip: !fs.existsSync(real
     assert.ok(px(20, 20)[0]! < 60, `ground: ${[...px(20, 20)]}`);
   });
 });
+
+test(
+  'look against draws a TSX composition as it was, with the components it had then, beside it now',
+  { skip: !fs.existsSync(real) && 'moga-gpu is not built' },
+  async () => {
+    const { dir, ctx } = project();
+    const file = path.join(dir, 'compositions', 'film.tsx');
+    const plate = path.join(dir, 'components', 'plate.tsx');
+    const part = (fill: string) =>
+      `export default function Plate() {\n  return (\n    <Group id="plate">\n      <Rect id="face" w={100} h={60} x={160} y={90} fill="${fill}" />\n    </Group>\n  );\n}\n`;
+    fs.mkdirSync(path.dirname(plate), { recursive: true });
+    fs.writeFileSync(plate, part('#ff0000'));
+    fs.writeFileSync(file, `import Plate from '../components/plate.tsx';\n\n` + film.replace(/    <Group[\s\S]*<\/Group>\n/, '    <Plate id="card" />\n'));
+    const then = history.checkpoint(ctx.project)!;
+    // only the component changes: the composition's own file is the same in both versions
+    fs.writeFileSync(plate, part('#0000ff'));
+    history.checkpoint(ctx.project);
+    await withGpu(real, async () => {
+      const seen = (await registry.run('look', { composition: 'film', t: [1, 2], against: then }, ctx)) as {
+        against: string;
+        frames: { frame: number; changed: number }[];
+      };
+      assert.equal(seen.against, then);
+      assert.deepEqual(
+        seen.frames.map((f) => f.frame),
+        [30, 60],
+      );
+      for (const f of seen.frames) assert.ok(f.changed > 0.05 && f.changed < 0.5, `only the plate changed: ${f.changed}`);
+      // the project's own files are as they were
+      assert.match(fs.readFileSync(plate, 'utf8'), /#0000ff/);
+      const same = (await registry.run('look', { composition: 'film', t: 1, against: history.head(ctx.project)!.id }, ctx)) as {
+        frames: { changed: number }[];
+      };
+      assert.equal(same.frames[0]!.changed, 0);
+    });
+  },
+);
 
 test('a TSX composition’s render carries its sounds, each faded out where it ends', { skip: !fs.existsSync(real) && 'moga-gpu is not built' }, async () => {
   const { dir, ctx } = project();
