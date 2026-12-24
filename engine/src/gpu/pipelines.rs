@@ -121,19 +121,23 @@ impl Apart {
         }
     }
 
-    /// Starts making it on a thread of its own, once, where [`on_threads`]. Answers whether it did: elsewhere the frame
-    /// that needs it makes it, unless [`Self::get`] is asked before.
+    /// Starts making it on a thread of its own, once, except on Vulkan (and in a browser), where no thread may call the
+    /// driver ([`on_threads`]). Answers whether it did: there the frame that needs it makes it, unless [`Self::get`] is
+    /// asked before.
     pub(super) fn make(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        if on_threads(&self.device) {
+        if matches!(
+            self.device.adapter_info().backend,
+            wgpu::Backend::Dx12 | wgpu::Backend::Metal
+        ) {
             self.make_on_a_thread();
             return true;
         }
         false
     }
 
-    /// Has it made ahead of the frame that needs it: on a thread of its own where [`on_threads`], else now, so the wait
-    /// is where a film opens and not where it plays.
+    /// Has it made ahead of a frame known to need it: on a thread of its own where it can be ([`Self::make`]), else now,
+    /// so the wait is where a film opens and not where it plays.
     pub(super) fn expect(&self) {
         if !self.make() {
             // why it is refused is told by the frame that needs it
@@ -316,6 +320,13 @@ mod tests {
                     awaited.expect();
                 }
                 assert!(made(&apart), "{backends:?}: film first {film_first}");
+            }
+            // one a film only may need: made on another thread, or left to the frame that needs it, never made here
+            let offered = Apart::blend(&device, &shader, &layout);
+            if offered.make() {
+                assert!(made(&offered), "{backends:?}");
+            } else {
+                assert!(!offered.is_made(), "{backends:?}");
             }
         }
     }

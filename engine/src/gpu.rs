@@ -852,10 +852,16 @@ impl Renderer {
     }
 
     /// Has what draws the blend modes that read their backdrop made by the time one comes: for a film that may use one
-    /// (moga-format `Comp::may_read_backdrop`), or a person about to pick one. Most films never do, and D3D12's compiler
-    /// takes up to a second over it at every start (#2712). Without this the first frame that draws with one waits.
+    /// (moga-format `Comp::may_read_backdrop`). Most films never do, and D3D12's compiler takes up to a second over it
+    /// at every start (#2712). Without this the first frame that draws with one waits.
     pub fn expect_blend_modes(&self) {
         self.blend.expect();
+    }
+
+    /// As [`Renderer::expect_blend_modes`], for a person who may pick one but has not: only where this thread is not
+    /// held up for it. On Vulkan it is left to the first frame that draws with one.
+    pub fn offer_blend_modes(&self) {
+        let _ = self.blend.make();
     }
 
     /// The display view a frame leaves through (docs/decisions/colour.md#views; [`Prims::view`], the painter's), or
