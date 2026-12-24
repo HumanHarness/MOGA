@@ -340,6 +340,7 @@ studio/test/tsx-code.test.tsx
 studio/test/tsx-comment.test.tsx
 studio/test/tsx-history-grid.test.tsx
 studio/test/tsx-keys.test.tsx
+studio/test/tsx-kinds.test.tsx
 studio/test/tsx-nodes.test.tsx
 studio/test/turn-frames.test.tsx
 studio/test/ui-zoom.test.tsx
