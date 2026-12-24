@@ -15,11 +15,8 @@ import { readTsx, tsxCompositions, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
 import { ok } from './tsx-elements.ts';
 import { checked } from './tsx-ops.ts';
-import { LAYER_SWITCHES, switchOf } from '../../core/tsx-tracks.ts';
+import { OWN, switchOf } from '../../core/tsx-tracks.ts';
 
-/** What a text keeps as its own: its words, its clock, its name, its switches and the layer it is parented to. The rest
- * is its look. */
-const OWN = new Set<string>(['text', 'start', 'duration', 'speed', 'offset', 'time', 'name', 'parent', 'matte', 'matteMode', ...LAYER_SWITCHES]);
 const SCOPES = ['elements', 'track', 'tracks', 'project'] as const;
 type Scope = (typeof SCOPES)[number];
 
