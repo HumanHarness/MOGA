@@ -11,6 +11,9 @@ import { operations, rpcOperation, type Operation } from '../operation.ts';
 import { estimateTokens } from '../../agent/context-usage.ts';
 import { toolset } from '../../agent/toolset.ts';
 import { chatContext } from '../../agent/chat-context.ts';
+import { alwaysPart, isPointed } from '../../agent/composition-index.ts';
+import { projectNow } from '../../agent/project-now.ts';
+import { quoteParts } from '../../agent/quote-parts.ts';
 import type { Quote, Ref } from '../../agent/chat.ts';
 
 const orch = (ctx: Context, i: { orchestrator?: string }) =>
@@ -99,13 +102,17 @@ export const CHAT_OPERATIONS: Operation[] = [
   rpcOperation('prompt_preview', {
     fr: 'FR8',
     description:
-      "What the agent reads for each quote and @-mention of a message not yet sent, as chat_send would give it now: a moment or stretch with where it is and each element in it (its time in the film, its part of a stretch, and that part on its own clock), a note with its trail, a mentioned asset or composition as described. quotes and refs answer in the order given. The Studio shows each on its chip's hover; over MCP it shows what a message you write will carry.",
+      "What the agent reads for each quote and @-mention of a message not yet sent, as chat_send would give it now: a moment or stretch with where it is and each element in it (its time in the film, its part of a stretch, and that part on its own clock), a note with its trail, a mentioned asset or composition as described. quotes and refs answer in the order given; parts cuts each quoted moment's words into its time, region, elements and keyframes, and also is what every message carries by itself: the composition as it is now, or the project when it is on none. The Studio shows each on its chip's hover; over MCP it shows what a message you write will carry.",
     idempotent: true,
     run: (ctx, i) => {
       const c = i.chat ? ctx.chats.get(i.chat) : undefined;
       const composition = c?.composition ?? i.composition;
+      const given = (i.quotes ?? []) as Quote[];
+      const quotes = given.map((q) => ctx.chats.quotePart(c?.messages ?? [], q));
       return {
-        quotes: (i.quotes ?? []).map((q) => ctx.chats.quotePart(c?.messages ?? [], q as Quote)),
+        quotes,
+        parts: given.map((q, k) => quoteParts(ctx.project, q, quotes[k]!)),
+        also: composition ? alwaysPart(ctx.project, composition, isPointed(i), true) : projectNow(ctx.project),
         refs: (i.refs ?? []).map((r) => ctx.chats.refPart(r as Ref, composition)),
       };
     },

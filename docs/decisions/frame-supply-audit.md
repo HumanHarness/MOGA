@@ -89,6 +89,11 @@ gives them.
 
 ### F5. The device's memory account is not one account
 
+- **Closed** (PR #2358, then #2102): `moga-gpu` draws under `--memory-budget`, both readers count alike, an engine's
+  claims go as it ends, the Rust reader removes a dead process's report and claims as Node does, and `moga-play` says what
+  it holds. The page server draws under `--memory-budget` as well and counts the pictures it holds. Not counted: what
+  Chromium's own processes take. A number the system uses again stays counted until that process ends: with the
+  [broker](frame-supply.md#broker) a holder is gone when its connection is, so the files get no start time of their own.
 - Evidence: `engine/src/memory/device.rs:76-113,183-224` (direct) subtracts every other process's whole `mib`,
   while `ops/memory-ledger.ts` `countedMiB` (direct) takes `mib − later` and counts a window only past `UI_GIB`;
   `moga-gpu` (export, `--pages`, `--serve`) and `moga-play` never call `device::account` and run on a default of
@@ -143,6 +148,8 @@ gives them.
 
 ### F9. Large holdings in no account
 
+- **Closed in part**: the page frames an engine was handed (`Handed.held`) are charged as `now`; the frames on their way to
+  disk are since PR #2386. Open: the renderer's own textures and spare, the decoder's pool, the page process.
 - Evidence (survey): a page's held picture (`Handed.held`), the queue of frames read back for writing (a channel
   with no bound), three write buffers on their way, the decoder's pool of 16 buffers (`Pool::KEEP`), the staging
   ring, the renderer's own textures and spare, and the whole page process. In the engine `Now`, `Asked` and
@@ -157,6 +164,9 @@ gives them.
 - Evidence (survey): only the Windows hardware decoder asks the adapter (`windows.rs:841`); libav and NVDEC never
   call `fits`; macOS has no places logic; the native stage, an export and the page process each open a device and
   none knows of the others. #2104 is undecided.
+- **Closed in part** (#2104): what the preview keeps on the GPU for later stays under the system's figure for the
+  process, and a texture the device refuses is heeded (`engine/src/memory/video.rs`). Open: libav's and NVDEC's
+  admission, places on macOS.
 - Recommendation: [decision D2](frame-supply.md#decisions).
 
 ### F11. The disk has no total and two pruners

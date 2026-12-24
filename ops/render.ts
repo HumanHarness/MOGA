@@ -26,7 +26,7 @@ import { mixSounds } from './sound-mix.ts';
 import { soundReport, type SoundReport } from '../core/sound-track.ts';
 import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium, letGo } from './chromium.ts';
-import { holdPages, holdPagesSoon, keepForLater, leasePages, retryForMemory } from './memory-lease.ts';
+import { firstPageGiB, holdPages, holdPagesSoon, keepForLater, leasePages, retryForMemory } from './memory-lease.ts';
 import { memoryWanted } from './memory-ledger.ts';
 import { COST } from './memory.ts';
 import { drained, JobRunner, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
@@ -47,6 +47,9 @@ export type StillOptions = {
   componentPage?: string;
   transparent?: boolean;
   view?: EngineView;
+  /** Where a TSX composition's own files are read, when not the project's folder: an earlier version of them
+   * (branch-store.ts versionFolder). Its media stays the project's. */
+  sources?: string;
 };
 export type StagePage = Page & { errors: string[] };
 export type VideoResult = {
@@ -300,10 +303,9 @@ export class Renderer extends JobRunner {
   // ---------------------------------------------------------------- resources (Effect)
   // A stage page, closed when the scope ends. scale < 1 renders the same layout at fewer pixels.
   pageR(target: Target, theme?: Theme, scale = 1, preview?: StagePreview, prepaid = false): Effect.Effect<StagePage, RenderError, Scope.Scope> {
-    const hold = prepaid ? undefined : async () => holdPages('page', 1);
-    return retryForMemory(
+    return retryForMemory(firstPageGiB('page'), (turn) =>
       Effect.acquireRelease(
-        attempt('open stage page', () => this.openPage(target, theme, scale, preview, hold)),
+        attempt('open stage page', () => this.openPage(target, theme, scale, preview, prepaid ? undefined : async () => turn(() => holdPages('page', 1)))),
         (p) => Effect.promise(() => this.release(p)),
       ),
     );

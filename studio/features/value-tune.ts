@@ -1,25 +1,20 @@
-// A value tuned by hand: the stage follows it once per display frame (frameGate), and two values are the same within a
+// A value tuned by hand: the stage follows it in the same turn (turnGate), and two values are the same within a
 // slider's float steps (sameValue). Written once as the hand lets go by held-value.ts. Kept free of the UI so the rules
 // can be tested alone (test/value-tune.test.ts).
 
-/** Post the latest value from the input event before paint. Waiting for the animation
- * callback to post to the stage would give the overlay a head start. Further events
- * share one pending value until the next frame. */
-export function frameGate<T>(send: (v: T) => void, frame: (f: () => void) => unknown) {
+/** Says the latest value pushed in one turn of JS, as that turn ends. It never waits for a display frame: a frame
+ * callback runs as the frame is already being drawn, so a value kept for it misses that frame and shows one later, for
+ * as long as the hand keeps moving (#1834: 11 ms more at p90 on a 60 Hz screen). Nothing is flooded without the wait:
+ * NSH delivers a move at most every 8 ms, and each stage draws only the newest value it was told
+ * (studio/ext/moga-native/src/stage.rs, runtime/engine-stage.ts `drawLatest`). */
+export function turnGate<T>(send: (v: T) => void) {
   let next: { v: T } | null = null;
   let waiting = false;
   function flush() {
+    waiting = false;
     const n = next;
     next = null;
     if (n) send(n.v);
-  }
-  function tick() {
-    if (!next) {
-      waiting = false;
-      return;
-    }
-    frame(tick);
-    flush();
   }
   return {
     push(v: T) {
@@ -27,7 +22,6 @@ export function frameGate<T>(send: (v: T) => void, frame: (f: () => void) => unk
       if (waiting) return;
       waiting = true;
       queueMicrotask(flush);
-      frame(tick);
     },
     drop() {
       next = null;

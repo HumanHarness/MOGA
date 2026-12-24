@@ -12,20 +12,42 @@ const refuse = (r: string | Refusal): AttrWritten => ({ ok: false, ...(typeof r 
 /** A layer's node wires (core/node-edits.ts): link and unlink change them, never a value. */
 const WIRING = new Set(['in', 'of', 'map']);
 
-/** Every element of the tree with its path of ids from the root, and its parent's tag. */
-function walk(els: TsxEl[], up: string[] = [], parent?: string): { el: TsxEl; path: string[]; parent?: string }[] {
-  return els.flatMap((el) => {
-    const path = [...up, el.id];
-    return [{ el, path, parent }, ...walk(el.children, path, el.tag)];
-  });
+type Found = { el: TsxEl; path: string[]; parent?: string };
+/** A tree's elements by each way they are named: `ids` by id, `full` by path from the root, `under` by path from under it. */
+type Names = Record<'ids' | 'full' | 'under', Map<string, Found[]>>;
+
+/** Each tree's names, worked out once: a panel looks up every row's element, and walking the whole tree for each made a
+ * write cost the square of the film's size (#1834). A tree is never changed in place (every edit answers a new `root`),
+ * so what was worked out for one stays true. */
+const named = new WeakMap<TsxEl[], Names>();
+function namesOf(root: TsxEl[]): Names {
+  const kept = named.get(root);
+  if (kept) return kept;
+  const names: Names = { ids: new Map(), full: new Map(), under: new Map() };
+  const put = (m: Map<string, Found[]>, name: string, f: Found) => {
+    const same = m.get(name);
+    if (same) same.push(f);
+    else m.set(name, [f]);
+  };
+  const walk = (els: TsxEl[], up: string[], parent?: string) => {
+    for (const el of els) {
+      const f: Found = { el, path: [...up, el.id], parent };
+      put(names.ids, el.id, f);
+      put(names.full, f.path.join('/'), f);
+      put(names.under, f.path.slice(1).join('/'), f);
+      walk(el.children, f.path, el.tag);
+    }
+  };
+  walk(root, []);
+  named.set(root, names);
+  return names;
 }
 
 /** The element `name` names: an id found once in the tree, or a path of ids from the root (`layers/badge/bar`), or from
  * under the root as timeline_rows names its rows (`badge/bar`). */
 export function findElement(tree: TsxTree, name: string): { path: string[]; parent?: string; el: TsxEl } | Refusal {
-  const all = walk(tree.root);
-  const full = all.filter((e) => e.path.join('/') === name);
-  const hits = !name.includes('/') ? all.filter((e) => e.el.id === name) : full.length ? full : all.filter((e) => e.path.slice(1).join('/') === name);
+  const { ids, full, under } = namesOf(tree.root);
+  const hits = (name.includes('/') ? (full.get(name) ?? under.get(name)) : ids.get(name)) ?? [];
   if (hits.length === 1) return hits[0]!;
   if (hits.length === 0) return { why: `there is no element \`${name}\``, code: 'element/missing', args: { id: name } };
   return { why: `\`${name}\` is the id of ${hits.length} elements: name one by its path, ${hits.map((h) => `\`${h.path.join('/')}\``).join(' or ')}` };

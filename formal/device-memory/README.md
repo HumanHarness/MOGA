@@ -55,3 +55,13 @@ the pool and that the GPU holds no more than is granted. Served checks that ever
 fills the whole pool, under weak fairness, and strong fairness for a job's tries. Unheard removes the request and must
 fail Served. Early returns a grant without waiting for the GPU and must fail Within. The code does not observe that
 the GPU has finished: it waits one or two reads of the account (100 ms each) and takes that for it.
+
+Waiting models who gets the room that comes free. A borrowing that was refused is tried again and keeps its place in a
+queue across the device's processes; what comes after it, or is for less pressing work, leaves it its room. A render's
+first page waits beside short runs that come again and again, a job that holds memory and needs more, work for later,
+and one larger than the whole budget; any process may die, and its place then stays until another takes it away. Served
+checks that whoever waits is served or its process has died, AskedFirst that work for later takes nothing a person's
+job waits for, Within the budget; a claim is one step here, since Shared checks that. NoQueue is the account before the
+queue: the page waits for ever. DeadWaits, HugeHolds, LaterFirst and NoPlace each turn one more rule off and must fail.
+Without the place past the pool, a job that holds memory and waits for more stands behind one that waits for that
+memory. The code gives up a wait after some seconds, which the model leaves out.

@@ -19,6 +19,11 @@
 //! the player waits on, in front or behind (an export), so each one opts out of the throttling while it keeps its
 //! lower priority: Windows' execution speed throttling off for the thread or process, user-initiated quality of
 //! service on Apple, under the drawing thread's user-interactive.
+//!
+//! Out of the throttling was not enough on Windows (#2553): it still queues a thread below normal priority on the
+//! efficiency cores and leaves it there when other programs keep them full, however idle the performance cores are. On
+//! BEAR-PC nearly every frame of a 4K ProRes HQ clip then played with an older picture (289 of 293). So lowered work is
+//! also kept to the performance cores where they are at least half of the cores (`moga_cpu`'s `cores`): none came late.
 
 /// Threads a software decoder splits a frame over: enough to keep up with one clip, leaving the rest to the other
 /// clips and the encoder (libav's `thread_count`, the software places' floor).

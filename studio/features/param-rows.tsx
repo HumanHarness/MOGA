@@ -140,7 +140,7 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
    * drawing what was tuned until what was written has loaded, so the old value never shows in between. */
   const set = (n: unknown) => (props.onValue ? props.onValue(n) : void setHeldParam(props.p, x(), n));
   /** A value on its way (a slider held, a colour dragged, a field typed in): shown at once in its row and on the stage
-   * (tune, once a display frame), nothing written; `set` writes it when it ends. */
+   * (tune), nothing written; `set` writes it when it ends. */
   const moving = (n: unknown) => {
     if (props.onValue) return props.onValue(n);
     if (x().keyable && params()?.element === props.p.element && filtered() !== x().name) focusParam(x().name, props.p);

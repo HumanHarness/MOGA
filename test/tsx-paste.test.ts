@@ -77,6 +77,22 @@ test('slip_elements shows a video from further in, and refuses before its start 
   await assert.rejects(run('slip_elements', { elements: ['plate'], by: 1 }), /plays no source/);
 });
 
+test('slip_elements moves a clip through its source at the speed it plays, so the frame `by` in comes first', async () => {
+  const slipped = async (attrs: string, by: number) => {
+    const { run, dir } = project();
+    const file = path.join(dir, 'compositions', 'film.tsx');
+    fs.writeFileSync(file, SOURCE.replace('offset={1}', `offset={1} ${attrs}`));
+    return ((await run('slip_elements', { elements: ['clip'], by })) as { elements: { in: number }[] }).elements[0]!.in;
+  };
+  assert.equal(await slipped('speed={2}', 12), 1.8);
+  assert.equal(await slipped('speed={0.5}', -12), 0.8);
+  // a ramp: what it plays in those frames, 0.5 s at 1 rising to 2
+  assert.equal(await slipped('speed={[{ at: 0, value: 1 }, { at: 0.5, value: 2 }]}', 15), 1.75);
+  // a still frame plays nothing: another frame of its source is shown
+  assert.equal(await slipped('speed={0}', 15), 1.5);
+  await assert.rejects(slipped('time={[{ at: 0, value: 0 }, { at: 1, value: 2 }]}', 15), /remapped/);
+});
+
 test('cut keeps a TSX source version for repeated pastes and refuses a node before deleting it', async () => {
   const { run, root, ctx } = project();
   const before = root();
@@ -119,11 +135,38 @@ test('a copied layer survives deletion and a stale cut or split leaves a changed
   assert.deepEqual(root().children.at(-1)!.children, before.children);
 });
 
-test('a locked layer cannot be split or cut as part of a selection', async () => {
+test('a locked layer cannot be moved, trimmed, slipped, split, deleted or cut as part of a selection (#1844)', async () => {
   const { run, root, dir } = project();
-  fs.writeFileSync(path.join(dir, 'compositions/film.tsx'), SOURCE.replace('id="card"', 'id="card" locked={true}'));
+  fs.writeFileSync(
+    path.join(dir, 'compositions/film.tsx'),
+    SOURCE.replace('id="card"', 'id="card" locked={true}').replace('id="clip"', 'id="clip" locked={true}'),
+  );
   const before = root();
-  await assert.rejects(run('delete_elements', { elements: ['clip', 'card'], cut: true }), /locked/);
-  await assert.rejects(run('split_element', { element: 'card', at: 2 }), /locked/);
+  const locked = { code: 'element/locked' };
+  await assert.rejects(run('move_elements', { elements: ['card'], by: 30 }), locked);
+  await assert.rejects(run('trim_elements', { elements: ['card'], edge: 'tail', by: '-10f' }), locked);
+  await assert.rejects(run('trim_elements', { elements: ['card'], edge: 'head', to: 1.5 }), locked);
+  await assert.rejects(run('slip_elements', { elements: ['clip'], by: 30 }), locked);
+  await assert.rejects(run('delete_elements', { elements: ['card'] }), locked);
+  await assert.rejects(run('delete_elements', { elements: ['clip', 'card'], cut: true }), locked);
+  await assert.rejects(run('split_element', { element: 'card', at: 2 }), locked);
   assert.deepEqual(root(), before);
+  // its values may still be set
+  await run('set_layers', { elements: ['card'], label: 'red' });
+});
+
+test('a trim or slip worked out before another changed the file is refused (#1844)', async () => {
+  const { run, root } = project();
+  // a version is there once the project has a change
+  await run('move_elements', { elements: ['card'], by: 0 });
+  const base = ((await run('timeline_rows', {})) as { version: string }).version;
+  assert.equal(typeof base, 'string');
+  await run('move_elements', { elements: ['card'], by: 15 });
+  const after = root();
+  await assert.rejects(run('trim_elements', { elements: ['clip'], edge: 'tail', by: '-10f', base }), { code: 'timeline/changed' });
+  await assert.rejects(run('slip_elements', { elements: ['clip'], by: 10, base }), { code: 'timeline/changed' });
+  assert.deepEqual(root(), after);
+  // worked out on the file as it is now
+  const now = ((await run('timeline_rows', {})) as { version: string }).version;
+  await run('trim_elements', { elements: ['clip'], edge: 'tail', by: '-10f', base: now });
 });
