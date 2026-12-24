@@ -471,6 +471,40 @@ test('a value set while a move is on its way and set again once rows that have t
   loadSent();
 });
 
+test('a value waiting for a move waits too for one let go meanwhile, which may change its clip again (#2434)', async () => {
+  await open(1, 0, 1);
+  const first = movesClips(['title'], true);
+  const a = keyAdapter('main', 'card', 'x', () => 3);
+  hand.hold(a as never, 9);
+  const done = hand.commit(a.key);
+  await turn();
+  // another ripple move let go before the first landed
+  const second = movesClips(['other'], true);
+  first();
+  await turn();
+  assert.equal(
+    calls.some((c) => c.name === 'set_param'),
+    false,
+  );
+  // the second landed: the card now starts a second later
+  const read = refresh();
+  await answer('timeline_rows', rowsAt(2));
+  await answer('element_params', paramsAt(2));
+  await read;
+  second();
+  await turn();
+  const sent = asked('set_param');
+  assert.equal(sent.input.t, 1);
+  sent.answer({});
+  await turn();
+  loadSent();
+  await turn();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(2));
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(2, 1, 9));
+  await done;
+  loadSent();
+});
+
 test('an amount dragged onto several layers is not added again once the file has it', async () => {
   let s: Shared = { attr: 'x', values: ['a', 'b'].map((layer) => ({ layer, n: 100 })), same: true };
   holdLayers(() => s, 20);

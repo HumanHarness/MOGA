@@ -150,7 +150,8 @@ export function inTurn<V, T>(key: string, wait: () => V | Promise<V>, send: (v: 
  * element may have the same name. */
 export async function valuesNow(composition: string, element: string, w = here()): Promise<ElementParams | undefined> {
   const inProject = stillInProject(w);
-  await Promise.all(unshown(w).map((m) => m.ready));
+  // a move let go meanwhile may change it again: waited for too
+  for (let on = unshown(w); on.length; on = unshown(w)) await Promise.all(on.map((m) => m.ready));
   if (!inProject()) return undefined;
   const p = w.run(() => untracked(keyParams))[element] ?? ((await rpc('element_params', { composition, element }, w)) as ElementParams);
   return inProject() ? p : undefined;
