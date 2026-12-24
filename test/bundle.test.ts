@@ -49,8 +49,11 @@ test('the app bundles every program as ASCII; its CLI reads what it rarely uses 
     start.add(f);
     for (const i of o.imports) if (i.kind === 'import-statement') follow(path.basename(i.path));
   };
+  // moga.js only chooses: every command but `moga mcp` goes on in the file of cli/run.ts
   follow('moga.js');
+  for (const [f, o] of files) if (o.entryPoint === 'cli/run.ts') follow(f);
   const inputs = [...start].flatMap((f) => Object.keys(files.get(f)!.inputs));
+  assert.ok(inputs.includes('ops/registry.ts'), 'the operations are read at start');
   for (const rare of [/node_modules\/unpdf\//, /moga_format_bytes/, /quickjs-singlefile/])
     assert.deepEqual(
       inputs.filter((i) => rare.test(i)),
