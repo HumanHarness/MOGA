@@ -9,6 +9,7 @@ import { CURVE_PRESET_OPERATIONS } from './curve-presets.ts';
 import * as projects from '../projects.ts';
 import { memoryState, setMemoryCap } from '../memory.ts';
 import { memoryInUse, poolState } from '../memory-lease.ts';
+import { cachesHeld, emptyCaches } from '../cache-sweep.ts';
 import { recordActivity, usageReport } from '../usage.ts';
 import { activityReport } from '../activity.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
@@ -44,6 +45,20 @@ export const HOME_OPERATIONS: Operation[] = [
       setMemoryCap(i.gib);
       return memoryState();
     },
+  }),
+  rpcOperation('caches', {
+    fr: 'FR1',
+    description:
+      "How much disk MOGA's caches take on this device, in bytes: `bytes` together, `most` what they may take before the least used go by themselves, `kinds` by what they hold (footage: stills, proxies and decoded sound of clips; baked: the preview's frames; pages: `<Html>` frames; frames: rendered ones; covers; strips: the timeline's stills), and each project with its folder, the most first. Everything counted can be made again from its project.",
+    run: () => cachesHeld(),
+  }),
+  rpcOperation('empty_caches', {
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      "Empty MOGA's disk caches on this device: every project's, or one's with `project` (its folder, as caches names it). No media, composition or export goes, only what MOGA makes again when it is needed, so the next preview and export of those projects take longer to start. What was used in the last five minutes stays. Returns the bytes given back (`freed`) and what caches answers now.",
+    run: async (_ctx, i) => ({ ...(await emptyCaches(i.project)), ...(await cachesHeld()) }),
   }),
   rpcOperation('usage', {
     fr: 'FR10',

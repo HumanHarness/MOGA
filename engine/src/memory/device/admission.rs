@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 // sched: ahead via ledger
@@ -196,6 +196,14 @@ fn lock(left: &Left) -> MutexGuard<'_, Vec<PathBuf>> {
     left.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Textures let go that the GPU may not have finished with: they are still there, so what was granted for them is too.
+struct Landing {
+    bytes: u64,
+    /// for the views to hold until their GPU is done ([`super::Shed`]), until it is taken
+    until: Option<Arc<()>>,
+    done: Weak<()>,
+}
+
 #[derive(Default)]
 pub(super) struct Grants {
     claims: Vec<Claim>,
@@ -205,6 +213,10 @@ pub(super) struct Grants {
     asked: Option<Instant>,
     /// what was held at the refresh before this one
     before: u64,
+    /// the textures that were gone by then ([`Ledger::textures_gone`])
+    gone: u64,
+    /// those let go lately, for as long as the GPU may still use them
+    landing: Vec<Landing>,
     owes: bool,
     short: bool,
     /// the least it asks for, where that is not its role's
@@ -241,6 +253,16 @@ impl Grants {
         self.owes
     }
 
+    /// Whether bytes let go are not known to be gone.
+    pub(super) fn lands(&self) -> bool {
+        !self.landing.is_empty()
+    }
+
+    /// For the views to hold until their GPU has finished with what was let go before this refresh.
+    pub(super) fn landing(&mut self) -> Option<Arc<()>> {
+        self.landing.last_mut().and_then(|l| l.until.take())
+    }
+
     /// An engine without even its least grant: it waits for the window to make room.
     pub(super) fn short(&self) -> bool {
         self.short
@@ -251,6 +273,19 @@ impl Grants {
         if window.is_none() && wanted(dir, std::process::id()) {
             self.asked = Some(Instant::now());
         }
+        // landed: every view that took it has let go of it, or none did
+        self.landing
+            .retain_mut(|l| l.until.take().is_none() && l.done.strong_count() > 0);
+        let gone = ledger.textures_gone();
+        if gone > self.gone {
+            let until = Arc::new(());
+            self.landing.push(Landing {
+                bytes: gone - self.gone,
+                done: Arc::downgrade(&until),
+                until: Some(until),
+            });
+        }
+        self.gone = gone;
         match self.resize(ledger, dir, pool, window) {
             Ok(()) => {}
             // Never quiet long enough to read. What is granted stays granted, and nothing is added.
@@ -310,9 +345,13 @@ impl Grants {
             .max(floor)
             .min(left(&[])?.saturating_sub(extra));
         ledger.set_budget(target.min(self.total));
-        // A texture let go still takes its memory until the GPU has finished with it, so a grant stays until the
-        // refresh after the one that found its bytes gone ([`super::on_over`] polls the device in between).
-        let used = |ledger: &Ledger| ledger.used().max(self.before);
+        // A texture let go still takes its memory until the GPU has finished with it, those let go while this looks
+        // too. Anything else that went (a decoder's picture) stays covered until the next refresh.
+        let landing: u64 = self.landing.iter().map(|l| l.bytes).sum();
+        let used = |ledger: &Ledger| {
+            let held = ledger.used();
+            (held + landing + ledger.textures_gone() - self.gone).max(self.before)
+        };
         while self.total > target {
             let last = self.claims.last().unwrap();
             let remaining = self.total - last.bytes;

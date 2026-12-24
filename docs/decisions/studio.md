@@ -425,7 +425,7 @@ measured on the Mac's GPU; other components that draw many of themselves (texts,
 ## 20. Previewing a source and editing an element
 
 <a id="only-compositions-open"></a>
-_Revised 2026-12-16._
+_Revised 2026-12-24._
 
 A media tab previews the source. Its list of direct uses (`source_uses`) leads to a particular element or node in
 its composition. Two uses of the same file can have different keyframes. This list follows literal sources in TSX,
@@ -436,6 +436,14 @@ composition still opens it. Double pressing another element in the list isolates
 same element on its parent's clock, with a flat list of values and just one set of property chips above the
 play bar. The count filters the list to animated values. This view owns no document or keyframes. The TSX node
 tree edits values in place. To reuse an animation, nest the composition that owns it.
+
+In a composition written in TSX (2026-12-24) the element's tab is the same file's, naming the element it shows
+(`studio/features/alone.ts`), so its tree, edits, history, clock and comments are the composition's. The stage draws
+only that element, over its own stretch, and plays only what it holds; the tab column lists it and what it holds. What
+only acts on a picture (a grade, an adjustment, a camera, a null) keeps the whole picture. An element deleted while its
+tab is open leaves the composition in that tab, and undoing the delete brings it back alone. What the stage shows is
+asked of its session, and an edit starts a new one, so the new session takes over what the last was asked
+(`formal/look-alone`).
 
 ## 21. An element's values and keyframes are tuned in its composition (调整)
 

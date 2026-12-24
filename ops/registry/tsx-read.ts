@@ -24,7 +24,7 @@ import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.t
 import { layerRef, valueOf } from '../../core/tsx-values.ts';
 import { numberOf, windowOf } from '../../core/tsx-time.ts';
 import { isTrackTree, lanes, switchOf } from '../../core/tsx-tracks.ts';
-import { probeMedia, readAhead, UnreadableMedia } from '../media-read.ts';
+import { knownMedia, readAhead } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
 import { canSwitchDepth, inDepth, depthInfo, visibleTransform } from '../../core/layer-depth.ts';
 import {
@@ -512,28 +512,9 @@ const HEARD = new Set(['Audio', 'Video']);
  * order written and whether any of its attributes has keyframes. An element with children is a group, and its
  * children's rows name it (layer.group) and follow it. A clip's start and end are on the composition's clock; one whose
  * time is not written as a number runs from its parent's start to its end. */
-/** A video file's length in seconds, read once per change of the file; undefined when it cannot be read here (no
- * ffprobe on the desktop, not read yet in a browser tab), so its clip is drawn without its held stretch. */
-const lengths = new Map<string, { mtime: number; d: number | undefined }>();
-export function fileLength(file: string): number | undefined {
-  let mtime: number;
-  try {
-    mtime = fs.statSync(file).mtimeMs;
-  } catch {
-    return undefined;
-  }
-  const hit = lengths.get(file);
-  if (hit?.mtime === mtime) return hit.d;
-  let d: number | undefined;
-  try {
-    d = probeMedia(file).duration;
-  } catch (e) {
-    // no memory, or no ffprobe, for now: asked again next time
-    if (!(e instanceof UnreadableMedia)) return undefined;
-  }
-  lengths.set(file, { mtime, d });
-  return d;
-}
+/** A video file's length in seconds, as readAhead read it; undefined when it could not be read here (no ffprobe or no
+ * memory for it on the desktop, not read yet in a browser tab), so its clip is drawn without its held stretch. */
+export const fileLength = (file: string): number | undefined => knownMedia(file)?.duration;
 
 /** Where a video clip holds a frame on the composition's clock (docs/decisions/media.md#freeze): all of it at speed 0,
  * and past the end of its file, where the engine keeps its last frame. A keyed speed or a remapped time is not worked

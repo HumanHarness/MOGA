@@ -16,7 +16,7 @@ import { sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
 import { parseTranscript, transcriptPath } from '../../core/transcript.ts';
 import type { Context } from '../context.ts';
 import { trackOf } from '../loudness.ts';
-import { idOf } from '../media-ids.ts';
+import { idOf, srcFile } from '../media-ids.ts';
 import type { Operation } from '../operation.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { ok } from './tsx-elements.ts';
@@ -53,7 +53,7 @@ function spoken(
 ): { spans: Span[]; from: 'transcript' | 'level' } | Promise<{ spans: Span[]; from: 'level' }> {
   if (s.map) throw new Error(`${s.id} plays at another speed: duck under it from its level is not worked out along a time map yet`);
   const dir = ctx.project.dir;
-  const file = path.resolve(dir, s.src.replace(/^\//, ''));
+  const file = srcFile(dir, s.src);
   const skip = s.in ?? 0;
   const film = (t: number) => s.at + t - skip;
   const clip = (spans: Span[]) =>

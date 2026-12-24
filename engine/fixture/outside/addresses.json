@@ -1,0 +1,18 @@
+{
+  "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js": true,
+  "https://cdn.jsdelivr.net/npm/@tweenjs/tween.js@25.0.0/dist/tween.esm.js?module": true,
+  "https://cdn.jsdelivr.net/npm/gsap@3.13.0": true,
+  "https://unpkg.com/react@19.0.0-rc.1/umd/react.js": true,
+  "https://cdnjs.cloudflare.com/ajax/libs/gsap/3.13.0/gsap.min.js": true,
+  "https://cdn.jsdelivr.net/npm/three@0.180/build/three.module.js": false,
+  "https://cdn.jsdelivr.net/npm/three@latest/build/three.module.js": false,
+  "https://cdn.jsdelivr.net/npm/three/build/three.module.js": false,
+  "https://cdn.jsdelivr.net/npm/three/fake@1.2.3/three.js": false,
+  "https://cdn.jsdelivr.net/gh/mrdoob/three.js@r180/build/three.js": false,
+  "https://unpkg.com/react@^19.0.0/umd/react.js": false,
+  "https://cdnjs.cloudflare.com/ajax/libs/gsap/latest/gsap.min.js": false,
+  "http://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js": false,
+  "https://cdn.jsdelivr.net.example.com/npm/three@0.180.0/three.js": false,
+  "https://fonts.googleapis.com/css2?family=Inter": false,
+  "https://example.com/npm/three@0.180.0/three.js": false
+}

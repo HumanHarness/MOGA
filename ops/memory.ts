@@ -92,6 +92,13 @@ export function availableGiB(): number | undefined {
 /** GiB of free memory a device keeps before a job's extra pages pause: the Studio's share, or a tenth of the machine. */
 export const reserveGiB = (): number => Math.max(UI_GIB, machineGiB() / 10);
 
+/** Whether lending `gib` more would leave the device less than it keeps free. Nothing MOGA gives back need change that:
+ * other programs may hold the rest. */
+export function deviceShort(gib: number): boolean {
+  const free = availableGiB();
+  return free !== undefined && free < reserveGiB() + gib;
+}
+
 /** Waits while the device is short of memory, for any page but a job's first (`page` 0 always goes on), at most
  * `most` ms: a page that has taken a frame hands it on late rather than never. */
 export async function roomFor(page: number, most = 20_000): Promise<void> {

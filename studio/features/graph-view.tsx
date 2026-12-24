@@ -56,7 +56,8 @@ import { cancelPlace, commitPlace, graphHeld, graphHeldMany, holdPlace, placeDra
 import { CompView, compWire, compWireHint, cutCompWire } from './graph-comp';
 import { CompTools } from './graph-comp-extras';
 import { PresetsButton, PresetsRow, presetsOpen } from './graph-presets';
-import { reveal, revealMapping } from './tsx-nodes';
+import { revealMapping } from './tsx-nodes';
+import { reveal } from './tsx-opened';
 import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
 import { LogNode } from './log-node';
 import { findLayer, pickedLayer, pickedNode, type TsxPick } from './tsx-pick';

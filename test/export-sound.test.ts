@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpProject } from './helpers.ts';
@@ -14,6 +15,7 @@ import { createContext } from '../ops/context.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 import { audioCodecRefusal, soundFileArgs, soundFileRefusal } from '../ops/encode.ts';
+import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { mixSounds } from '../ops/sound-mix.ts';
 
 const film = `export default (
@@ -112,6 +114,46 @@ test('export_sound writes a TSX composition’s sound by itself in each format, 
   assert.equal(part.from, 0.5);
   await assert.rejects(registry.run('export_sound', { composition: 'film', format: 'mp3', out: 'out/x.wav' }, ctx), /\.mp3 file/);
   await assert.rejects(registry.run('export_sound', { composition: 'quiet' }, ctx), /nothing sounds/);
+});
+
+test('a video linked from outside the project is heard in the export and in the preview', engine, async () => {
+  const { dir, ctx } = project();
+  const clip = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-linked-')), 'take.mov');
+  const inputs = '-f lavfi -i color=red:s=64x64:r=30:d=2 -f lavfi -i sine=frequency=440:sample_rate=48000:duration=2';
+  spawnSync(ffmpeg(), `-y -v error ${inputs} -c:v mpeg4 -c:a pcm_s16le -ac 2`.split(' ').concat(clip));
+  await registry.run('import_file', { path: clip }, ctx);
+  const src = clip.replaceAll('\\', '/');
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'linked.tsx'),
+    `export default (
+  <Composition id="linked" width={64} height={64} fps={30} duration={2}>
+    <Video id="take" src="${src}" x={32} y={32} w={64} h={64} />
+  </Composition>
+);
+`,
+  );
+  const r = (await registry.run('export_sound', { composition: 'linked' }, ctx)) as { out: string; seconds: number };
+  assert.equal(r.seconds, 2);
+  assert.ok(
+    fs
+      .readFileSync(path.join(dir, r.out))
+      .subarray(1000)
+      .some((b) => b !== 0),
+    'the tone is in it',
+  );
+
+  const server = await listen(createStageHandler(ctx.project), 0);
+  try {
+    const at = `http://127.0.0.1:${(server.address() as { port: number }).port}/sound?meta&src=`;
+    assert.ok((await fetch(at + encodeURIComponent(src)).then((x) => x.json())).frames >= 48_000);
+    // a file nothing links stays unread
+    const other = path.join(path.dirname(clip), 'other.mov');
+    fs.copyFileSync(clip, other);
+    assert.equal((await fetch(at + encodeURIComponent(other))).status, 404);
+  } finally {
+    server.close();
+    fs.rmSync(path.dirname(clip), { recursive: true, force: true });
+  }
 });
 
 test('a render writes its sound as asked: none leaves it out', engine, async () => {

@@ -4,6 +4,7 @@
 // The frame rate goes to ffmpeg as a fraction (rateArg: 29.97 is 30000/1001); 29.97 and 59.94 carry drop-frame timecode.
 import { dropFrame, rateArg } from '../core/rate.ts';
 import { AUDIO_CODECS_OF, SOUND_DEFAULTS, type AudioCodec, type SoundFile } from '../core/sound-formats.ts';
+import { openh264Args } from './openh264.ts';
 export { rateArg };
 export {
   AUDIO_CODECS,
@@ -102,8 +103,9 @@ const VPX_SPEED: Record<(typeof PRESETS)[number], number> = {
   slower: 1,
   veryslow: 0,
 };
-/** ffmpeg's video arguments for an encode (with alpha: the codec keeps the frames' transparency). */
-export function encodeArgs(fps: number, fast: boolean, e: Encode = {}, alpha = false): string[] {
+/** ffmpeg's video arguments for an encode (with alpha: the codec keeps the frames' transparency). `h264` is the
+ * software encoder ffmpeg has for it (ops/ffmpeg.ts softwareH264). */
+export function encodeArgs(fps: number, fast: boolean, e: Encode = {}, alpha = false, h264: 'libx264' | 'libopenh264' = 'libx264'): string[] {
   const d = ENCODE_DEFAULTS[fast ? 'draft' : 'final'];
   const codec = e.codec ?? d.codec;
   const g = ['-g', String(Math.max(1, Math.round(fps * (e.keyframe ?? d.keyframe))))];
@@ -135,6 +137,8 @@ export function encodeArgs(fps: number, fast: boolean, e: Encode = {}, alpha = f
       ...(alpha ? ['-auto-alt-ref', '0'] : []),
     ];
   const h265 = codec === 'h265';
+  if (!h265 && h264 === 'libopenh264')
+    return ['-c:v', h264, ...(e.bitrate ? ['-profile:v', 'high', '-rc_mode', 'bitrate', ...rate] : openh264Args(e.crf ?? d.crf)), ...g, ...timecodeArgs(fps)];
   return [
     '-c:v',
     h265 ? 'libx265' : 'libx264',
@@ -187,9 +191,15 @@ export function scaleCrop(c: Crop, scale: number, W: number, H: number): Crop {
 }
 
 /** Arguments for an encoder reading rendered JPEG or transparent PNG frames from stdin. */
-export function imagePipeArgs(out: string, fps: number, fast: boolean, e: Encode | undefined, o: { alpha?: boolean; crop?: Crop }) {
+export function imagePipeArgs(
+  out: string,
+  fps: number,
+  fast: boolean,
+  e: Encode | undefined,
+  o: { alpha?: boolean; crop?: Crop; h264?: 'libx264' | 'libopenh264' },
+) {
   const alpha = !!o.alpha;
-  const enc = encodeArgs(fps, fast, e, alpha);
+  const enc = encodeArgs(fps, fast, e, alpha, o.h264);
   const crop = o.crop ? ['-vf', `crop=${o.crop.w}:${o.crop.h}:${o.crop.x}:${o.crop.y}`] : [];
   return [
     '-y',

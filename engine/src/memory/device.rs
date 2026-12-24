@@ -128,8 +128,9 @@ const LOOK: Duration = Duration::from_millis(250);
 const SOON: Duration = Duration::from_millis(100);
 
 /// What a view does when its process holds more than the others, or the GPU, leave it: it lets go of what it keeps for later, and
-/// polls its device, which frees what the GPU is done with. The grant goes a refresh later, whether it was or not.
-pub type Shed = dyn Fn() + Send + Sync;
+/// polls its device, which frees what the GPU is done with. What it is given it holds until its GPU has finished all that
+/// was submitted by then: the grant of what was let go before stays for as long.
+pub type Shed = dyn Fn(Option<Arc<()>>) + Send + Sync;
 static SHED: Mutex<Vec<Weak<Shed>>> = Mutex::new(Vec::new());
 
 /// Has `shed` called, from the account's thread, while this process owes some of its grant: a preview at rest or in a
@@ -141,7 +142,7 @@ pub fn on_over(shed: &Arc<Shed>) {
     all.push(Arc::downgrade(shed));
 }
 
-fn shed() {
+fn shed(landing: Option<Arc<()>>) {
     let all: Vec<_> = {
         let all = SHED.lock().unwrap_or_else(|e| e.into_inner());
         all.iter().filter_map(Weak::upgrade).collect()
@@ -149,7 +150,8 @@ fn shed() {
     for shed in all {
         // Its device may be lost, and a poll of that panics. The account goes on without it: a view on a new device
         // says so again.
-        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| shed())).is_err() {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| shed(landing.clone()))).is_err()
+        {
             let mut all = SHED.lock().unwrap_or_else(|e| e.into_inner());
             all.retain(|s| s.as_ptr() as *const () != Arc::as_ptr(&shed) as *const ());
         }
@@ -321,8 +323,12 @@ fn run(
             looked = Some(Instant::now());
             super::video::look(ledger);
         }
-        if window.is_none() && (grants.owes() || ledger.over() || ledger.textures_over()) {
-            shed();
+        // where there is no view to hold it, it is dropped at once and the grant goes at the next refresh
+        let landing = grants.landing();
+        if window.is_none()
+            && (grants.owes() || grants.lands() || ledger.over() || ledger.textures_over())
+        {
+            shed(landing);
         }
         if grants.short() != wants {
             // written first, so the window sees it while this waits
@@ -438,7 +444,7 @@ mod tests {
         let limit = |l: &Ledger| l.budget() - l.budget() / crate::frame_cache::HEADROOM;
         while ledger.used() > limit(ledger) && held.pop().is_some() {}
         while ledger.used() + 32 * MIB <= limit(ledger) {
-            held.push(ledger.charge(Class::Later, 32 * MIB));
+            held.push(ledger.charge_texture(Class::Later, 32 * MIB));
         }
     }
 
@@ -620,14 +626,14 @@ mod tests {
         let good = Arc::new(AtomicU64::new(0));
         let lost: Arc<Shed> = {
             let calls = calls.clone();
-            Arc::new(move || {
+            Arc::new(move |_| {
                 calls.fetch_add(1, Ordering::Relaxed);
                 panic!("the device is lost");
             })
         };
         let other_view: Arc<Shed> = {
             let good = good.clone();
-            Arc::new(move || {
+            Arc::new(move |_| {
                 good.fetch_add(1, Ordering::Relaxed);
             })
         };
@@ -654,6 +660,39 @@ mod tests {
             ledger.budget() <= pool - 1024 * MIB
         });
         drop(device);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    /// However many refreshes pass: a slow GPU may still read what was let go.
+    #[test]
+    fn a_grant_stays_until_the_gpu_has_finished_with_what_it_covered() {
+        let home = temp();
+        let dir = home.join("memory");
+        let other = Other::new();
+        let ledger = Arc::new(Ledger::new(0));
+        let mut grants = Grants::default();
+        let mut frames = Vec::new();
+        let pool = 4096 * MIB;
+        for _ in 0..12 {
+            grants.refresh(&ledger, &dir, pool, None);
+            fill(&ledger, &mut frames);
+        }
+        assert_eq!(grants.total(), pool);
+        std::fs::write(dir.join(format!("{}.want", other.0)), []).unwrap();
+        grants.refresh(&ledger, &dir, pool, None);
+        let held = ledger.used();
+        frames.clear();
+        grants.refresh(&ledger, &dir, pool, None);
+        let gpu = grants.landing().expect("nothing for the view to hold");
+        for _ in 0..5 {
+            grants.refresh(&ledger, &dir, pool, None);
+            assert!(grants.total() >= held);
+        }
+        drop(gpu);
+        grants.refresh(&ledger, &dir, pool, None);
+        assert!(grants.total() < held);
+        assert!(!grants.lands());
+        drop(grants);
         std::fs::remove_dir_all(home).unwrap();
     }
 
@@ -721,7 +760,13 @@ mod tests {
         // one request at a time, by how many refreshes it has waited
         let mut waiting: Option<(u64, u32)> = None;
         let (mut served, mut longest) = (0, 0);
+        // what was let go and the GPU still uses, with the word it is done
+        let mut gpu: Vec<(u64, Option<Arc<()>>)> = Vec::new();
         for step in 0..4000 {
+            // it finishes in its own time, all that was submitted
+            if pick(4) == 0 {
+                gpu.clear();
+            }
             match pick(12) {
                 0..3 if waiting.is_none() && jobs.len() < 3 => {
                     waiting = Some((256 * (1 + u64::from(pick(4))) * MIB, 0));
@@ -740,8 +785,20 @@ mod tests {
                 7 if pick(8) == 0 => grants.nobody_asked(),
                 _ => {}
             }
+            let granted = grants.total();
             grants.refresh(&ledger, &dir, pool, None);
+            if let Some(word) = grants.landing() {
+                gpu.push((0, Some(word)));
+            }
+            let still: u64 = gpu.iter().map(|g| g.0).sum();
+            if grants.total() < granted {
+                assert!(ledger.used() + still <= grants.total(), "step {step}");
+            }
+            let had = ledger.textures_gone();
             fill(&ledger, &mut frames);
+            if ledger.textures_gone() > had {
+                gpu.push((ledger.textures_gone() - had, None));
+            }
             assert!(ledger.used() <= grants.total(), "step {step}");
             let held = |jobs: &[(PathBuf, u64)]| jobs.iter().map(|j| j.1).sum::<u64>();
             if let Some((bytes, waited)) = &mut waiting {
@@ -756,7 +813,9 @@ mod tests {
                     waiting = None;
                 } else {
                     // jobs that hold the pool themselves are waited for; the frames are not
-                    *waited = if held(&jobs) + *bytes + 2 * GIB <= pool {
+                    *waited = if !gpu.is_empty() {
+                        *waited
+                    } else if held(&jobs) + *bytes + 2 * GIB <= pool {
                         *waited + 1
                     } else {
                         0
@@ -770,6 +829,7 @@ mod tests {
             std::fs::remove_file(file).unwrap();
         }
         let _ = std::fs::remove_file(&want);
+        gpu.clear();
         grants.nobody_asked();
         for _ in 0..10 {
             grants.refresh(&ledger, &dir, pool, None);

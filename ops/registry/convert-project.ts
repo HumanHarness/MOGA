@@ -163,7 +163,7 @@ async function bakeFrames(dir: string, b: Bake) {
   // the web version's files have no links, and its stage draws no stills
   if (os.platform() === ('browser' as string)) throw new Error('a part of it is drawn as frames, which only the desktop app or moga can convert');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-'));
-  const c = createContext(tmp, {});
+  const c = createContext(tmp, { converts: true });
   try {
     for (const e of fs.readdirSync(dir)) if (e !== 'compositions' && e !== 'out' && e !== 'history') fs.symlinkSync(path.resolve(dir, e), path.join(tmp, e));
     fs.mkdirSync(path.join(tmp, 'compositions'));

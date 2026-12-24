@@ -16,7 +16,7 @@ Ask the agent for a shot that flies through depth, or edit the camera from the C
 ## Driving it with verify-moga
 
 1. `node cli/moga.ts lint depth --project examples/depth` (data and render rules; only `review` findings expected).
-2. `node cli/moga.ts still depth --t 0.5 --project examples/depth` and at 3.5, 6, 8, 9.6, 11.9: the title sharp, then the far card in focus, the title rushing past soft, the card passing between the stat cards, the caption in focus.
+2. `MOGA_JSON_STAGE=1 node cli/moga.ts still depth --t 0.5 --project examples/depth` and at 3.5, 6, 8, 9.6, 11.9: the title sharp, then the far card in focus, the title rushing past soft, the card passing between the stat cards, the caption in focus.
 3. On a copy: `edit-elements --composition depth --elements '[{"element":"@camera","props":{"lens":1000},"keyframes":{"focus":[{"t":5,"v":"@title"},{"t":5.6,"v":"@reach"}]}},{"element":"shot1","space":"shared"}]'`, then `get-composition` shows `camera.anim` with `"to": "@reach"`; a focus on a missing element is refused.
 4. `node --test test/depth.test.ts test/depth-render.test.ts`.
 5. In a 1920 × 1080 TSX composition, put an unsized `<Group>` inside `<Group id="box" x={100} y={100} w={400} h={300} clip>`.

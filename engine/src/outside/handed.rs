@@ -81,6 +81,59 @@ pub struct Wanted {
     pub owed: bool,
 }
 
+impl Wanted {
+    /// The HTTP relay reads and writes JSON. Preserve the exact decimal spellings
+    /// of native preview inputs without changing how other documents are parsed.
+    pub fn decimals(&self) -> Vec<String> {
+        [self.t, self.fps, self.duration]
+            .into_iter()
+            .chain(self.params.iter().filter_map(|(_, p)| match p {
+                super::ParamValue::Number(n) => Some(*n),
+                _ => None,
+            }))
+            .map(|value| value.to_string())
+            .collect()
+    }
+
+    pub fn restore_decimals(&mut self, numbers: &[String]) -> Result<(), String> {
+        let mut values = numbers.iter();
+        let mut next = || {
+            values
+                .next()
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| "invalid page number".to_string())
+        };
+        self.t = next()?;
+        self.fps = next()?;
+        self.duration = next()?;
+        for (_, p) in &mut self.params {
+            if let super::ParamValue::Number(n) = p {
+                *n = next()?;
+            }
+        }
+        if values.next().is_some() || self.fps <= 0.0 || frame_of(self.t, self.fps) != self.frame {
+            return Err("page clock disagrees with its frame".into());
+        }
+        Ok(())
+    }
+
+    pub fn preview_request(&self) -> Request<'_> {
+        Request {
+            src: &self.src,
+            t: self.t,
+            fps: self.fps,
+            css: self.css,
+            scale: self.scale,
+            params: &self.params,
+            duration: self.duration,
+            mode: super::Mode::Preview {
+                budget: std::time::Duration::ZERO,
+            },
+        }
+    }
+}
+
 /// The frames handed in, and the pages wanted by the frame drawn last.
 pub struct Handed {
     /// Web preview has its own page state and cache, including readbacks for the preview bake.
@@ -177,6 +230,19 @@ impl Handed {
         if hash.is_none() || was.is_some_and(|w| Some(w) != hash) {
             self.held
                 .retain(|k, _| k.rsplit_once('#').is_none_or(|(s, _)| s != src));
+        }
+    }
+
+    /// Whether a picture of the page `key` is held, of whatever frame.
+    pub fn has(&self, key: &str) -> bool {
+        self.held.contains_key(key)
+    }
+
+    /// Every page is owed again, and shows what it has until then: the host learned more of the pages' files than it
+    /// knew when these pictures were asked for, and nothing says they are of those.
+    pub fn owe_all(&mut self) {
+        for held in self.held.values_mut() {
+            held.frame = -1;
         }
     }
 
@@ -330,6 +396,12 @@ impl Handed {
         }
         out
     }
+    /// Native preview plans the actual local times, including trims and repeated placements.
+    /// The page server resolves the folder version before it can certify a reply.
+    pub fn preview(jobs: &[crate::OutsideJob]) -> Vec<Wanted> {
+        let budget = std::time::Duration::ZERO;
+        Self::default().wants(jobs, super::Mode::Preview { budget })
+    }
 }
 
 /// Straight RGBA to premultiplied, in place, as a picture texture holds it (pictures.wgsl).
@@ -457,6 +529,83 @@ impl OutsideRenderer for HandedRenderer {
             h.wanted.iter().map(|w| w.key.clone()).collect();
         h.held.retain(|k, _| keep.contains(k));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn native_preview_clock_survives_json_at_every_page_version() {
+    // These eight samples from a 30 fps page used to move by one ulp in --pages.
+    // (local frame, time received before the decimal sidecar). Keep both
+    // neighbours too, including the sample just beyond the end of the page.
+    let drift: [(i64, f64); 8] = [
+        (7, 0.23333333333333336),
+        (28, 0.9333333333333332),
+        (29, 0.9666666666666668),
+        (32, 1.0666666666666669),
+        (43, 1.4333333333333331),
+        (47, 1.5666666666666669),
+        (58, 1.9333333333333331),
+        (59, 1.9666666666666663),
+    ];
+    let mut changed = vec![];
+    for frame in 0..=60 {
+        let t = frame as f64 / 30.0;
+        let w = Wanted {
+            key: "media/pulse.html#0".into(),
+            src: "media/pulse.html".into(),
+            t,
+            frame,
+            fps: 30.0,
+            css: [120, 80],
+            scale: 1.0,
+            width: 120,
+            height: 80,
+            params: vec![],
+            duration: 2.0,
+            state: serde_json::Value::Null,
+            names: vec![],
+            folder: None,
+            owed: true,
+        };
+        let relay = |original: &Wanted| {
+            let (mut got, decimals): (Wanted, Vec<String>) = serde_json::from_slice(
+                &serde_json::to_vec(&(original, original.decimals())).unwrap(),
+            )
+            .unwrap();
+            got.restore_decimals(&decimals).unwrap();
+            got
+        };
+        let got = relay(&w);
+        let key = |w: &Wanted| {
+            super::preview_name(&w.preview_request(), 0x3d40e7e7fbc9a035e57ba342f4d5e956)
+        };
+        if let Some((_, old)) = drift.iter().find(|(n, _)| *n == frame) {
+            let mut shifted = w.clone();
+            shifted.t = *old;
+            assert_ne!(key(&got), key(&shifted), "local frame {frame}");
+        }
+        let folder = 0x3d40e7e7fbc9a035e57ba342f4d5e956;
+        assert_ne!(
+            key(&w),
+            super::frame_name(&w.preview_request(), folder, false)
+        );
+        assert_ne!(
+            key(&w),
+            super::frame_name(&w.preview_request(), folder, true)
+        );
+        let mut parameterized = w.clone();
+        parameterized
+            .params
+            .push(("ratio".into(), super::ParamValue::Number(t)));
+        parameterized.duration = t + 3.0;
+        parameterized.scale = 1.25;
+        assert_eq!(key(&parameterized), key(&relay(&parameterized)));
+        assert!(parameterized.restore_decimals(&["NaN".into()]).is_err());
+        if got.t.to_bits() != t.to_bits() || key(&got) != key(&w) {
+            changed.push((frame, t, got.t, key(&w), key(&got)));
+        }
+    }
+    assert!(changed.is_empty(), "{changed:?}");
 }
 
 #[cfg(test)]

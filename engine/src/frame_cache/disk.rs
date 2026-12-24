@@ -891,7 +891,7 @@ impl Disk {
     fn grant(ledger: &Ledger, raw: u64, gives: Option<u64>) -> Option<u64> {
         let mut free = ledger.budget().saturating_sub(ledger.used());
         if let Some(gives) = gives {
-            let held = ledger.used().saturating_sub(ledger.below(Class::Later));
+            let held = ledger.used_beside_spare();
             free = free.min((ledger.fills_to() + gives).saturating_sub(held));
         }
         let bytes = raw.saturating_mul(3).saturating_add(512).min(free);
@@ -946,6 +946,26 @@ impl Disk {
                 self.read_bytes.fetch_sub(bytes, Ordering::AcqRel);
             }
         }
+    }
+
+    /// Whether the frame kept under `key` is on disk, found out by the reader: None while it looks.
+    pub fn there(
+        &mut self,
+        key: u128,
+        edit: u128,
+        size: (u32, u32, wgpu::TextureFormat),
+    ) -> Option<bool> {
+        let file = name(key, &self.stamp, size.0, size.1, size.2);
+        // one on its way there counts: its write is not drawn again to be sure of it
+        if self.confirmed(key, size) || self.writing.contains(&file) {
+            return Some(true);
+        }
+        // one looked for and not found stays asked for, and is not looked for again
+        let looked = self.asked.contains(&file);
+        if !looked {
+            self.ask(key, None, edit, size, None, None);
+        }
+        (looked && !self.active.contains_key(&file)).then_some(false)
     }
 
     pub fn confirmed(&self, key: u128, size: (u32, u32, wgpu::TextureFormat)) -> bool {

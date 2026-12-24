@@ -291,14 +291,19 @@ fn heard(shared: &Shared, at: Instant, now: Instant) -> Option<f64> {
         .then(|| clock.film_at(at))
 }
 
-/// The voices of `sounds` (those under media/, which the stage server reads), their samples read from `origin`.
+/// The voices of `sounds` (those the stage server reads: under media/, or a linked video's by its absolute path), their
+/// samples read from `origin`.
 fn voices(sounds: &[Sound], origin: &str) -> Vec<Voice> {
     let mut out: Vec<Voice> = vec![];
     for s in sounds {
-        let src = s.src.trim_start_matches('/');
-        if !src.starts_with("media/") {
+        let inside = s.src.trim_start_matches('/');
+        let src = if inside.starts_with("media/") {
+            inside
+        } else if std::path::Path::new(&s.src).is_absolute() {
+            &s.src
+        } else {
             continue;
-        }
+        };
         // a <Denoise> first in it: the server takes its noise out of the whole file once (ops/denoise.ts)
         let url = match moga_gpu::effects::denoise_param(&s.effects) {
             Some(d) => format!("{origin}/sound?src={}&denoise={}", encode(src), encode(&d)),
@@ -965,6 +970,17 @@ mod tests {
             dur,
             ..Default::default()
         }
+    }
+
+    /// A video linked from outside the project is heard too, asked for by its absolute path.
+    #[test]
+    fn a_linked_video_has_a_voice() {
+        let linked = std::env::temp_dir().join("take.mov");
+        let mut s = sound(0.0, 0.0, None);
+        s.src = linked.to_string_lossy().into_owned();
+        let heard = voices(&[sound(0.0, 0.0, None), s.clone()], "http://stage");
+        assert_eq!(heard.len(), 2);
+        assert!(heard[1].url.ends_with(&encode(&s.src)), "{}", heard[1].url);
     }
 
     /// The mix of one sound by window matches engine/src/mix.rs's whole-file mix at the same rate.

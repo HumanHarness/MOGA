@@ -14,6 +14,8 @@
 //   for the design in docs/decisions/frame-supply.md#broker.
 // - VideoMemory.tla: what one process keeps on the GPU under the figure the system gives it. It stands for
 //   engine/src/memory/video.rs and the caches that fill to what it allows.
+// - GrantLanding.tla: when a grant goes back after the textures it covered. It stands for
+//   engine/src/memory/device/admission.rs refresh and studio/ext/moga-native/src/stage.rs prepare.
 // - DiskTotal.tla: every project's caches on a volume under one total. It stands for ops/cache-sweep.ts,
 //   ops/disk-budget.ts and engine/src/disk_room.rs.
 // - DecodeTurns.tla: clips' decoders taking turns. It stands for engine/src/media/ahead.rs.
@@ -119,6 +121,15 @@ const VIDEO_MEMORY = {
   NeverRegains: 'temporal',
 };
 
+const GRANT_LANDING = {
+  // the design
+  GrantLanding: 'pass',
+  // a grant given back a refresh after its bytes went, whether the GPU had finished with them or not
+  ByTheClock: 'OutOfUse violated',
+  // what went told from the difference in what is held: one let go for another is not seen
+  ByDifference: 'OutOfUse violated',
+};
+
 const DISK_TOTAL = {
   // the design
   DiskTotal: 'pass',
@@ -150,6 +161,7 @@ check(here, 'FrameSupply', FRAMES, [
   { module: 'Broker', expect: BROKER },
   { module: 'Windows', expect: WINDOWS },
   { module: 'VideoMemory', expect: VIDEO_MEMORY },
+  { module: 'GrantLanding', expect: GRANT_LANDING },
   { module: 'DiskTotal', expect: DISK_TOTAL },
   { module: 'DecodeTurns', expect: TURNS },
 ]);
