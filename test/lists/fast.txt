@@ -255,6 +255,7 @@ test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/isolate.test.ts
 test/json-as-tsx-pages.test.ts
+test/keep-same.test.ts
 test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
@@ -384,6 +385,7 @@ test/performance-keys.test.ts
 test/pick-under.test.ts
 test/picked-folder.test.ts
 test/place-link.test.ts
+test/placed-edits-monkey.test.ts
 test/playbar.test.ts
 test/plays.test.ts
 test/pointing-words.test.ts

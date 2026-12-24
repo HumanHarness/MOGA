@@ -229,7 +229,7 @@ features:
     panel: preview
     en: { title: 'Elements', what: "The composition's elements: open one, jump to its start, show only what a version changed." }
     zh: { title: '元素列表', what: '合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。' }
-    controls: [element-list, element-list-toggle, element-open-*, element-seek-start-*, element-diff-only, effect-add-*, layer-effect-add-*]
+    controls: [element-list, element-list-toggle, element-open-*, element-seek-start-*, element-diff-only, alone-source, effect-add-*, layer-effect-add-*]
   - id: preview-several
     panel: preview
     en:

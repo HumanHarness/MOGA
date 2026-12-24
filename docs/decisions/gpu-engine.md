@@ -163,6 +163,21 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
 - **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
   can still lose the device. It does not make the frame faster either, and an
   export still gives up on a frame whose GPU work passes 5 s.
+- **On Windows the Studio's preview stays on D3D12, exports on Vulkan** (decided 2026-12-24, #2401). The preview draws on
+  the device NSH opens for the Studio, D3D12; `moga-gpu` and `moga-play` draw on what wgpu picks there, Vulkan. The same packaged app with the
+  preview on each, medians of five starts on an i5-12600KF with an RTX 3090, launch animation off:
+
+  |                                             | D3D12   | Vulkan  |
+  | ------------------------------------------- | ------- | ------- |
+  | whole picture, an ordinary start            | 1627 ms | 1708 ms |
+  | whole picture, first start after installing | 1801 ms | 2886 ms |
+  | app CPU until then, an ordinary start       | 3.1 s   | 1.8 s   |
+  | app memory at rest                          | 500 MB  | 457 MB  |
+
+  They draw the same film to within 1/255 in every channel. D3D12's price is about 1.3 s of CPU on shaders at every
+  start, as nothing keeps what its compiler made; that is taken down by compiling less (#2681, #2712), and by keeping
+  it once wgpu can.
+
 - **A lost device is an error, not a panic** (`gpu::LOST`). Vulkan reports it in a wait, where wgpu panics; D3D12 lets
   the wait succeed and reports it at the next submission. `gpu::wait`, which reading back and exporting go through, takes
   both. A frame asks when it begins and when it is submitted, and what the device refuses in between is caught too
