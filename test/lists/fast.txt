@@ -257,6 +257,7 @@ test/input-space-sync.test.ts
 test/isolate.test.ts
 test/json-as-tsx-pages.test.ts
 test/keep-same.test.ts
+test/kept-params-monkey.test.ts
 test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
@@ -562,6 +563,7 @@ test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
 test/tsx-matte.test.ts
+test/tsx-media.test.ts
 test/tsx-migrate.test.ts
 test/tsx-move-base.test.ts
 test/tsx-move-origin.test.ts

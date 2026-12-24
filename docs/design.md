@@ -472,6 +472,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/registry.ts`
   - `ops/search-page.ts`
   - `ops/search-graph.ts`
+  - `ops/tsx-media.ts`
   - `ops/tsx-rules.ts`
   - `ops/open-chats.ts`
   - `ops/market-source.ts`

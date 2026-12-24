@@ -458,7 +458,7 @@ test('set_param takes a colour look by its media id, as edit_elements and the do
   const cube = 'LUT_3D_SIZE 2\n' + [0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b}`))).join('\n') + '\n';
   const looks = [];
   for (const n of ['warm', 'indigo']) looks.push(await run('import_file', { name: `${n}.cube`, data: Buffer.from(`# ${n}\n${cube}`).toString('base64') }));
-  const [warm, indigo] = looks.map((l: { src: string }) => l.src);
+  const [warm, indigo] = looks.map((l: { id: string }) => `media:${l.id}`);
   await run('edit_elements', { composition: 'c', elements: [{ element: 'grade', props: { lut: warm } }] });
   // the other look, by its id: as a document names it once the file is in the media table
   await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: indigo });

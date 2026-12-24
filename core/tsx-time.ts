@@ -9,7 +9,7 @@
 import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { isDiscrete, trackKind } from './tsx-inputs.ts';
 import { checkKeyStops, keyDomain, shiftKeyStops } from './keyframe-domain.ts';
-import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
+import { elementAt, findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
 import { sourceOf, textSource, valueAt, valueOf, type Stop } from './tsx-values.ts';
 import { shiftSource, splitMotion } from './tsx-split.ts';
 import { inlineShared, resolvedSource } from './tsx-shared.ts';
@@ -43,13 +43,12 @@ const fpsOf = (tree: TsxTree) => numberOf(tree.root[0]!, 'fps') ?? 30;
 /** The window of the element at `path` (its ids from the root), or why it has none that can be worked out here.
  * endless: a file with no length of its own (a component) is as long as it is let be. */
 export function windowOf(tree: TsxTree, path: string[], endless = false): Window | Refusal {
-  let els = tree.root;
   let start = 0;
   let end = Infinity;
   let parentStart = 0;
   let el = tree.root[0]!;
   for (const [k, id] of path.entries()) {
-    el = els.find((e) => e.id === id)!;
+    el = elementAt(tree, path.slice(0, k + 1))!;
     const s = numberOf(el, 'start');
     const d = numberOf(el, 'duration');
     if (s === null) return { code: 'timeline/time_written', args: { id }, why: `\`${id}\`'s start is not a number: change it in the file` };
@@ -61,7 +60,6 @@ export function windowOf(tree: TsxTree, path: string[], endless = false): Window
       start += s ?? 0;
       if (d !== undefined) end = Math.min(end, start + d);
     }
-    els = el.children;
   }
   if (end === Infinity && !endless) return { code: 'timeline/time_written', args: { id: tree.root[0]!.id }, why: 'the composition has no duration' };
   // a folder (a group with no time of its own) spans what it holds, from the first to start to the last to end

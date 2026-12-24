@@ -145,6 +145,31 @@ test('read_tsx confirms a library open before info and guarded HTTP edits surviv
   assert.match(fs.readFileSync(path.join(dir, 'compositions/intro.tsx'), 'utf8'), /x=\{30\}/);
 });
 
+test('a composition written outside MOGA keeps its origin once the history records it', async () => {
+  const { dir, ctx } = project();
+  const at = (name: string) => path.join(dir, `compositions/${name}.tsx`);
+  const origin = async (name: string) => (await runRpcOperation('info', {}, ctx)).tsxOrigins?.[`compositions/${name}.tsx`];
+  const record = () => registry.run('snapshot', { name: 'recorded' }, ctx);
+  await record();
+
+  fs.writeFileSync(at('added'), comp('added'));
+  const added = await origin('added');
+  assert.ok(added);
+  await record();
+  assert.equal(await origin('added'), added);
+
+  fs.renameSync(at('added'), at('moved'));
+  assert.equal(await origin('moved'), added);
+  await record();
+  assert.equal(await origin('moved'), added);
+
+  fs.writeFileSync(at('added'), comp('added', '\n    <Circle id="dot" r={9} />'));
+  const again = await origin('added');
+  assert.notEqual(again, added);
+  await record();
+  assert.equal(await origin('added'), again);
+});
+
 const operations = ['new_composition', 'rename', 'delete_composition', 'info', 'history', 'set_tsx_attr', 'read_tsx'] as const;
 for (const seed of [811, 812])
   test('composition origins under real operations, seed ' + seed, async () => {
