@@ -868,7 +868,8 @@ impl FrameCache {
 
     /// Draws `prims` for `place` into a texture of the cache's of `size`, shown nowhere, and keeps it under the
     /// place's key ([`FrameCache::place_key`]) when `whole`: a host filling the frames it will play while it rests.
-    /// Whether it was kept (not when not whole, or there is no room).
+    /// Whether it was kept: not when not whole or there is no room, nor when the GPU refused it, which only then
+    /// [`Renderer::refused_frame`] says.
     pub fn fill(
         &mut self,
         gpu: &mut Renderer,
@@ -878,6 +879,7 @@ impl FrameCache {
         size: (u32, u32, wgpu::TextureFormat),
     ) -> bool {
         let key = self.place_key(place);
+        gpu.forget_refusal();
         self.paint(gpu, key, Some(place), prims, whole, size, None)
     }
 
