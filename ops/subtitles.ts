@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { captions_read, captions_write } from '../engine/format/dist/moga_format.js';
 import type { Heard, Line } from '../core/captions.ts';
+import { formatReady } from './format-load.ts';
 import { MEDIA_REF, pathOf } from './media-ids.ts';
 import { SUBTITLE } from './references.ts';
 
@@ -30,9 +31,15 @@ export function subtitleFile(dir: string, name: string): string {
   return file;
 }
 
+/** The format's module, which reads and writes subtitle files. */
+const ready = () => {
+  if (!formatReady()) throw new Error('the subtitle reader is still loading');
+};
+
 /** A subtitle file's lines, in time order, and what reading it left out. */
 export function readSubtitles(dir: string, name: string): SubtitleRead {
   const file = subtitleFile(dir, name);
+  ready();
   try {
     return JSON.parse(captions_read(fs.readFileSync(file), path.extname(file).slice(1))) as SubtitleRead;
   } catch (e) {
@@ -42,6 +49,7 @@ export function readSubtitles(dir: string, name: string): SubtitleRead {
 
 /** Lines written as a subtitle file (srt or vtt). */
 export function writeSubtitles(lines: SubtitleCue[], format: 'srt' | 'vtt'): string {
+  ready();
   return captions_write(JSON.stringify(lines), format);
 }
 

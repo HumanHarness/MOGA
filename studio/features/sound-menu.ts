@@ -6,12 +6,13 @@ import { signal, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { SoundEffectKind } from '../../core/sound-effect.ts';
 import { VOICE_PRESETS } from '../../core/voice-presets.ts';
-import { op, rpc } from '../api';
+import { op } from '../api';
 import { here, perScope } from '../scope';
 import { refresh, tell } from '../store';
 import type { MenuEntries } from '../ui/menu';
 import { errorWords } from './error-words';
 import { nodeIcon } from './node-look';
+import { writeOnRows } from './own-writes';
 
 /** The effects a sound may hold, as the engine's table has them: asked once per window, the first time a clip's rows or
  * menu need them; null until then. */
@@ -80,7 +81,8 @@ export function effectEntries(composition: string, effect: string, w = here()): 
       destructive: true,
       testID: `menu-effect-remove-${effect.split('/').at(-1)!}`,
       onSelect: () =>
-        void rpc('delete_elements', { composition, elements: [effect] }, w).then(
+        // in line with this window's other edits, which name it as their own: a split right after is not refused
+        void writeOnRows('delete_elements', { composition, elements: [effect] }, w).then(
           () => w.run(refresh),
           (e: unknown) => w.run(() => tell(errorWords(e))),
         ),

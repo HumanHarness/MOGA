@@ -85,7 +85,7 @@ export function wroteOver(c: { file: string; path: string[] }, d: Change): boole
   if (c.file !== d.file) return false;
   if (d.path.length >= c.path.length) return c.path.every((s, i) => s === d.path[i]);
   if (!d.path.every((s, i) => s === c.path[i])) return false;
-  return !('order' in d) && !('merge' in d) && !('add' in d && d.add);
+  return !('order' in d) && !('merge' in d) && !('onto' in d) && !('add' in d && d.add);
 }
 
 /** The revision a change was made on, when it says (its TSX base): another copy's write after it was not seen. */
@@ -134,7 +134,7 @@ export async function replaced(
           .get(n)!);
   const back = since ?? Math.max(0, rev - WHO_BACK);
   for (const { c, prior } of priors) {
-    if ('order' in c || 'merge' in c || ('add' in c && c.add)) continue;
+    if ('order' in c || 'merge' in c || 'onto' in c || ('add' in c && c.add)) continue;
     if (!judgeable(files[c.file], before[c.file])) continue;
     const now = valueAt(files[c.file], c.path);
     if (same(prior, now)) continue;

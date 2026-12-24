@@ -9,6 +9,9 @@
 //! the composition's elements (kind, start, length) with the diagnostics, as JSON, and draws nothing; `--items` prints
 //! each frame's display list, one line a frame, and draws nothing (to compare two sources that should draw the same).
 //!
+//! `--lang <language>` draws a source's words as its project's `locales/<language>.json` translates them, and those it
+//! has no translation of as written.
+//!
 //! A text draws only with the faces it is given: the ones listed, or for a source the stage's and the project's own
 //! (`<media>/fonts/fonts.css`, ops/project-fonts.ts), so it draws the same on every computer and on the web
 //! (docs/decisions/web.md section 8). `--device-fonts` also looks a family up among the device's own fonts, as
@@ -84,7 +87,7 @@
 //! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
 //! `--media-backend ffmpeg|avfoundation`.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::scene::{Frame, Item};
@@ -92,6 +95,8 @@ use moga_gpu::{FaceInfo, Painter, encode, format};
 
 /// What `--page-cache` may hold unless `--page-cache-budget` says: as ops/disk-budget.ts PAGE_FRAME_BUDGET.
 const PAGE_BUDGET: u64 = 1 << 30;
+/// How often an encode says how far it is (`MOGA_PROGRESS`).
+const PROGRESS: Duration = Duration::from_millis(250);
 
 /// A face as engine/fonts.ts lists it: its file, its @font-face family and unicode-range.
 #[derive(serde::Deserialize)]
@@ -318,6 +323,8 @@ fn run() -> Result<(), String> {
     let mut view = None::<moga_gpu::ocio::Program>;
     // html/unexact: draw the frames again in reverse order and fail on any that differs
     let mut unexact = false;
+    // the language its words are drawn in: the project's locales/<lang>.json
+    let mut lang = None::<String>;
     // <Html> frames kept on disk (outside/cache.rs): the folder, and the bytes it may hold
     let (mut page_cache, mut page_budget) = (None::<String>, PAGE_BUDGET);
     while let Some(a) = args.next() {
@@ -378,6 +385,7 @@ fn run() -> Result<(), String> {
             "--view" => view = Some(view_program(&args.next().ok_or("--view <json>")?)?),
             "--outside" => outside = args.next(),
             "--unexact" => unexact = true,
+            "--lang" => lang = Some(args.next().ok_or("--lang <language>")?),
             "--page-cache" => page_cache = args.next(),
             "--page-cache-budget" => {
                 page_budget = args
@@ -422,7 +430,7 @@ fn run() -> Result<(), String> {
     let mut pending = None;
     let mut list: Vec<Line> = if let Some(src) = &source {
         let t = Instant::now();
-        let mut compiled = format::compile_files(&format::entry_path(src), &|p| {
+        let mut compiled = format::compile_in(&format::entry_path(src), lang.as_deref(), &|p| {
             std::fs::read_to_string(p).ok()
         });
         compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
@@ -1029,6 +1037,8 @@ impl Export {
         let lead = (s.fps * 0.5).round().max(1.0) as usize;
         let t1 = Instant::now();
         let mut first = None;
+        // asked for by ops/engine-run.ts: how far it is, on stderr, at most every PROGRESS
+        let mut said = std::env::var_os("MOGA_PROGRESS").map(|_| Instant::now());
         // per frame, milliseconds: painting (with the wait for its clips' frames), then drawing
         let mut times = Vec::with_capacity(count);
         for (i, &(n, frame)) in frames.iter().enumerate() {
@@ -1046,6 +1056,10 @@ impl Export {
             encoder
                 .frame(&gpu.device, &gpu.queue, &working, n - base)
                 .map_err(|e| lost_at(n, e))?;
+            if let Some(at) = said.as_mut().filter(|at| at.elapsed() >= PROGRESS) {
+                eprintln!("moga-gpu: encoded {}", i + 1);
+                *at = Instant::now();
+            }
         }
         let last = frames.last().map_or(0, |f| f.0);
         encoder

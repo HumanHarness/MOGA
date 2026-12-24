@@ -9,9 +9,12 @@ on:
 concurrency:
   group: moga-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# Only pushes save the big caches; a pull request restores its base branch's. GitHub keeps 10 GB for the repository and
+# deletes what was read longest ago: copies that only one pull request can read pushed out the UAT deploy's (#2645).
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read }
     outputs:
       ci: ${{ steps.paths.outputs.ci }}
       engine: ${{ steps.paths.outputs.engine }}
@@ -27,12 +30,16 @@ jobs:
         with: { node-version: 26, package-manager-cache: false }
       # For a PR, HEAD is the tested merge commit, so its first parent is the base it is tested on. The event's
       # base.sha is the base when the PR was pushed: GitHub makes the merge again when another PR lands while the
-      # run waits, and that older base is then outside the shallow clone. A push may span several commits; if its
-      # old tip is outside the clone (or was force-pushed away), changes.ts selects every check.
+      # run waits, and that older base is then outside the shallow clone. A push is compared with the last green commit
+      # of its branch (scripts/ci-base.ts). Without a base, changes.ts selects every check.
       - id: paths
         env:
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
-        run: node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$BASE" ] || BASE=$(node scripts/ci-base.ts)
+          echo "Compared with ${BASE:-nothing}"
+          node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
   # Only the installations need this cache. Rust builds and CEF can start as soon
   # as the changed paths are known, including on a cold format Wasm cache.
   format-wasm:
@@ -63,13 +70,10 @@ jobs:
         group: [other-1, other-2, monkey]
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with: { node-version: 26, cache: pnpm }
-      - uses: ./.github/actions/format-wasm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm
       # ffprobe reads a linked video (the key monkey links a real one), and the encode tests need ffmpeg
-      - run: sh scripts/ci-apt.sh --no-install-recommends ffmpeg
+      - uses: ./.github/actions/apt
+        with: { packages: ffmpeg }
       # the noise monkey and the packs' baked components draw in Chromium: the headless shell, cached as below
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -104,11 +108,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with: { node-version: 26, cache: pnpm }
-      - uses: ./.github/actions/format-wasm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm
       # The Hub's engine bundles the operations with the web shims (hub/engine/build.ts): a Node import a shim lacks fails
       # here, not in Deploy UAT
       - run: pnpm hub:engine
@@ -142,12 +142,14 @@ jobs:
         with:
           workspaces: engine
           key: ${{ matrix.target }}
+          save-if: ${{ github.event_name == 'push' }}
       - if: matrix.target == 'wasm'
         uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
       - if: matrix.target == 'native'
-        run: sh scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev pkg-config
+        uses: ./.github/actions/apt
+        with: { packages: libfontconfig1-dev pkg-config }
       - if: matrix.target == 'native'
         run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
@@ -177,20 +179,18 @@ jobs:
         with:
           workspaces: engine
           key: ${{ matrix.target }}
+          save-if: ${{ github.event_name == 'push' }}
       - if: matrix.target == 'wasm'
         uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
       - if: matrix.target == 'native'
-        run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config
+        uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
       # The tests read the stage's faces from the packages.
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with: { node-version: 26, cache: pnpm }
-      - uses: ./.github/actions/format-wasm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm
       - if: matrix.target == 'native'
-        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --test lone_opacity --test blur_scale --test frame_limits --test displace --manifest-path engine/Cargo.toml
+        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --test lone_opacity --test blur_scale --test frame_limits --test displace --test noise --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
         run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
         env:
@@ -214,12 +214,9 @@ jobs:
         with:
           name: engine-wasm
           path: engine/pkg
-      - run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers ffmpeg
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with: { node-version: 26, cache: pnpm }
-      - uses: ./.github/actions/format-wasm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
+      - uses: ./.github/actions/pnpm
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
@@ -325,20 +322,25 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with: { node-version: 26, cache: pnpm }
-      - uses: ./.github/actions/format-wasm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm
       - run: rustup show active-toolchain || rustup toolchain install
         working-directory: engine/format
-      - uses: actions/cache@v6
+      - id: rust
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry
             engine/target
           key: format-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'engine/format/rust-toolchain.toml') }}
+          restore-keys: ${{ github.event_name != 'push' && format('format-{0}-', runner.os) || '' }}
       - run: pnpm test:format
+      - if: github.event_name == 'push' && steps.rust.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: ${{ steps.rust.outputs.cache-primary-key }}
   # Sync only needs Node, Java and the pinned TLC jar. Start before the
   # package install and format Wasm cache that other models need.
   sync:
@@ -383,18 +385,15 @@ jobs:
     name: formal (${{ matrix.group.name }})
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with: { node-version: 26, cache: pnpm }
-      - uses: ./.github/actions/format-wasm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm
       - uses: actions/cache@v6
         with:
           path: ~/.cache/moga-tla
           key: tla-${{ hashFiles('formal/tlc.mjs') }}
       # bake-cache renders a monkey project's frames: Chromium's headless shell and ffmpeg, as the check job
       - if: ${{ matrix.group.name == 'bake-cache' }}
-        run: sh scripts/ci-apt.sh --no-install-recommends ffmpeg
+        uses: ./.github/actions/apt
+        with: { packages: ffmpeg }
       - if: ${{ matrix.group.name == 'bake-cache' }}
         id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -419,22 +418,38 @@ jobs:
       CEF_PATH: ${{ github.workspace }}/.cache/cef
     steps:
       - uses: actions/checkout@v7
-      - run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev ffmpeg
-      - uses: actions/cache@v6
+      - uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
+      - id: cef
+        uses: actions/cache/restore@v6
         with:
           path: .cache/cef
           key: cef-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
           restore-keys: cef-${{ runner.os }}-
-      - uses: actions/cache@v6
+      - id: rust
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry
             engine/target
           key: cef-target-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
+          restore-keys: ${{ github.event_name != 'push' && format('cef-target-{0}-', runner.os) || '' }}
       # Compile the binaries and integration test together so Cargo resolves the
       # dev dependencies once and can reuse the release objects for the test run.
       - run: cargo build --release --features cef --bins --test outside_cef --manifest-path engine/Cargo.toml
       - run: cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
+      - if: github.event_name == 'push' && steps.cef.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/cef
+          key: ${{ steps.cef.outputs.cache-primary-key }}
+      - if: github.event_name == 'push' && steps.rust.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: ${{ steps.rust.outputs.cache-primary-key }}
   # moga-native, the Studio's own Rust: its types as NSH checks them, and its native stage's tests. Each is on a runner
   # of its own beside ui-perf, which they held up by six minutes when the three ran one after another.
   studio-native:
@@ -448,11 +463,7 @@ jobs:
         part: [check, stage]
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with: { node-version: 26, cache: pnpm }
-      - uses: ./.github/actions/format-wasm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm
       - run: rustup show active-toolchain || rustup toolchain install
       # its dependencies, built once per lockfile. A PR reads what the branch it merges into saved, and saves none itself
       - uses: Swatinem/rust-cache@v2
@@ -460,20 +471,28 @@ jobs:
           workspaces: studio/ext/moga-native
           key: ${{ matrix.part }}
           save-if: ${{ github.event_name == 'push' }}
-      # its font and sound crates need fontconfig and ALSA (Wayland is opened at run time); some stage tests draw, on lavapipe
-      - run: sh scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers
+      # its font and sound crates need fontconfig and ALSA (Wayland is opened at run time); some stage tests draw, on
+      # lavapipe; setup-nsh.ts needs clang and llvm, and would ask Ubuntu's archive for them itself
+      - uses: ./.github/actions/apt
+        with: { packages: libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers clang llvm }
       # moga-native's lockfile names every crate it builds (engine/ adds them too): checked before nsh check, which
       # builds without --locked and writes the missing ones in
       - if: matrix.part == 'check'
         run: cargo metadata --locked --format-version 1 --manifest-path studio/ext/moga-native/Cargo.toml > /dev/null
       # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
-      - if: matrix.part == 'check'
-        uses: actions/cache@v6
+      - id: nsh
+        if: matrix.part == 'check'
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/moga-nsh
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
       - if: matrix.part == 'check'
         run: node scripts/setup-nsh.ts
+      - if: matrix.part == 'check' && github.event_name == 'push' && steps.nsh.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/moga-nsh
+          key: ${{ steps.nsh.outputs.cache-primary-key }}
       # the Studio's types as NSH checks them (TypeScript 7, with its generated declarations): the root tsc does not
       # see the Studio's code. It checks moga-native too
       - name: nsh check (Studio)
@@ -492,17 +511,22 @@ jobs:
     timeout-minutes: 45 # the first run of an NSH revision builds its CLI and web runtime (scripts/setup-nsh.ts); later runs restore them
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with: { node-version: 26, cache: pnpm }
-      - uses: ./.github/actions/format-wasm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm
       # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
-      - uses: actions/cache@v6
+      - id: nsh
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/moga-nsh
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      # what setup-nsh.ts needs, and would ask Ubuntu's archive for itself
+      - uses: ./.github/actions/apt
+        with: { packages: clang llvm }
       - run: node scripts/setup-nsh.ts
+      - if: github.event_name == 'push' && steps.nsh.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/moga-nsh
+          key: ${{ steps.nsh.outputs.cache-primary-key }}
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
@@ -516,13 +540,22 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
-      - uses: actions/cache@v6
+      - id: rust
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry
             engine/target
           key: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: ${{ github.event_name != 'push' && format('engine-wasm-{0}-', runner.os) || '' }}
       - run: node scripts/engine-wasm.ts
+      - if: github.event_name == 'push' && steps.rust.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: ${{ steps.rust.outputs.cache-primary-key }}
       - run: pnpm web:build
       - run: pnpm ui:budget
       - if: '!cancelled()'

@@ -261,6 +261,8 @@ function Canvas(props: {
   // the press's number with the frame's arbiter (frame-gesture.ts): 0 once a camera drag took it, or once it was ended
   // from outside (another composition to the front, Escape), when the rest of it (moves, the release) does nothing
   let pressed = 0;
+  // where the pointer last was with no button down, on the canvas: where a right press began, until it is carried on
+  let rightAt: { x: number; y: number } | null = null;
   const clearPress = () => {
     drawing = false;
     transforming = false;
@@ -389,9 +391,16 @@ function Canvas(props: {
           frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
           if (cameraMiddle(e, k(), props.width)) return hover.leave();
           if (props.zoom?.middle(e)) return hover.leave();
-          // a right press may open its menu only when let go: it is about what is outlined
-          if (e.pressedButton === 'right' || from()) return;
-          if (e.pressedButton) return hover.leave();
+          if (from()) return;
+          // a right press may open its menu only when let go: it is about what is outlined, which stays for a hand that
+          // shakes and follows a press carried on to something else
+          if (e.pressedButton === 'right') {
+            if (rightAt && Math.hypot(m.position.x - rightAt.x, m.position.y - rightAt.y) < DRAG_SLOP) return;
+            rightAt = null; // carried on: what is under it from here is what the menu is about
+          } else {
+            rightAt = m.position;
+            if (e.pressedButton) return hover.leave();
+          }
           // playing, nothing is outlined: only where the pointer is, for when it stops
           if (playing()) return hover.rest(m.position.x, m.position.y);
           noteFrame(e.pagePosition, e.position, k());

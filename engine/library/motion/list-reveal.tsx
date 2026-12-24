@@ -11,8 +11,8 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":7.5}};
 export const params = {
-  items: { type: 'list', default: ['Place one element', 'Key what it exposes', 'Tweak it from feedback'], group: 'Text' },
-  title: { type: 'string', default: '', group: 'Text' },
+  items: { type: 'list', default: ['Place one element', 'Key what it exposes', 'Tweak it from feedback'], group: 'Text', translate: true },
+  title: { type: 'string', default: '', group: 'Text', translate: true },
   marker: { type: 'string', default: 'dot', group: 'Look' },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
   pace: { type: 'number', default: 0, min: 0, group: 'Timing' },

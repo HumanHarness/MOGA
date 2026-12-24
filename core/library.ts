@@ -59,7 +59,7 @@ export const SORT_INPUT = {
   },
 } as const;
 
-/** url: the Git remote it was cloned from (into the MOGA home), when it came from one. */
+/** A folder of source on this computer. */
 export type Codebase = { name: string; path: string };
 /** What a codebase holds, for a person and for the agent: how many files, and the ones that carry the look. */
 export type CodebaseSummary = Codebase & { missing?: boolean; branch?: string; files: number; tokens: string[]; components: number; styles: number };
@@ -179,6 +179,9 @@ export type Example = {
   asset?: string;
   /** A reference video's path in the project (media/ref.mov); with from/to, t and region: which part of it. */
   reference?: string;
+  /** The id of the media file `on` or `reference` names (library/media.json), kept with it: the note stays on the file
+   * when another device moves it at the same time (ops/note-file.ts). */
+  file?: string;
   /** A track is every layer of a composition that shows the same asset (or the same inline layer id). */
   track?: string;
   layer?: string;

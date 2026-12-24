@@ -99,3 +99,35 @@ fn multiply_works_on_the_working_space_primaries() {
         "the primaries change a multiply"
     );
 }
+
+#[test]
+fn multiply_over_nothing_leaves_the_layer_as_it_is() {
+    // inside a picture of its own: over nothing on the left, over an opaque box on the right
+    let film = |blend: &str| {
+        draw(
+            Working::BT709,
+            json!([
+                {"kind":"push","matrix":[1,0,0,1,0,0],"opacity":0.999},
+                {"kind":"box","place":{"x":48,"y":16},"w":32,"h":32,"fill":"#80ff40"},
+                {"kind":"push","matrix":[1,0,0,1,0,0],"blend":blend},
+                {"kind":"box","place":{"x":32,"y":16},"w":64,"h":32,"fill":"#ff8050"},
+                {"kind":"pop"},
+                {"kind":"pop"}
+            ]),
+        )
+    };
+    let (normal, multiply) = (film("normal"), film("multiply"));
+    let close = |x| {
+        at(&normal, x, 16)
+            .iter()
+            .zip(at(&multiply, x, 16))
+            .all(|(a, b)| a.abs_diff(b) <= 1)
+    };
+    assert!(
+        close(16),
+        "{:?} {:?}",
+        at(&normal, 16, 16),
+        at(&multiply, 16, 16)
+    );
+    assert!(!close(48), "over the box it multiplies");
+}

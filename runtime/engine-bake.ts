@@ -38,12 +38,18 @@ export type Baker = {
 
 type Size = { width: number; height: number };
 
+/** How a preview draws a frame, as the engine's requests say it: at a share of the composition's pixels (all when left
+ * out), and without motion blur. */
+export type Quality = { scale?: number; still?: true };
+
 export function baker(
   ask: (req: Ask, bytes?: Uint8Array, current?: () => boolean) => Promise<Answered>,
   exactly: (req: Ask, signal: AbortSignal) => Promise<Answered>,
   base: string,
   version = '',
   pages?: Pick<ReturnType<typeof pageFrames>, 'tell' | 'refresh' | 'same' | 'refuses'> | null,
+  /** The preview's picked quality: a frame is baked at it, under a name of its own, and only one at it is shown. */
+  quality: () => Quality = () => ({}),
 ): Baker {
   const url = (p: string) => new URL(p, base).href;
   /** Frames counted and frames skipped or late, by second. */
@@ -67,12 +73,14 @@ export function baker(
       .then((r) => r.json() as Promise<{ stamp?: string }>)
       .then((j) => j.stamp ?? '')
       .catch(() => ''));
+  // as the engine sizes a frame drawn at a scale (engine/src/protocol.rs `draw_at`)
+  const pixels = (n: number) => Math.max(1, Math.round(n * (quality().scale ?? 1)));
   const sizeNow = async () => {
     if (size) return size;
     const run = gen;
     const meta = (await ask({ op: 'meta' })).answer as Size | null;
     if (run !== gen) return null;
-    return (size = meta ? { width: Math.round(meta.width), height: Math.round(meta.height) } : null);
+    return (size = meta ? { width: pixels(meta.width), height: pixels(meta.height) } : null);
   };
   const fileOf = (key: string) =>
     fetched.get(key) ??
@@ -116,7 +124,7 @@ export function baker(
         if (keys.has(frame)) continue;
         const at: At = { frame, rate };
         const named = async () =>
-          (await ask({ op: 'key', at, stamp: s })).answer as { key?: string; pages?: Record<string, string>; unhashed?: string[] } | null;
+          (await ask({ op: 'key', at, stamp: s, ...quality() })).answer as { key?: string; pages?: Record<string, string>; unhashed?: string[] } | null;
         let a = await named();
         if (run !== gen) return;
         if (a?.unhashed && pages) {
@@ -139,7 +147,7 @@ export function baker(
         fetched.delete(key);
         if (run !== gen) return;
         reading = new AbortController();
-        const read = await exactly({ op: 'pixels', at }, reading.signal);
+        const read = await exactly({ op: 'pixels', at, ...quality() }, reading.signal);
         if (run !== gen) return;
         reading = undefined;
         const got = read.answer as { width?: number; error?: string; pages?: { owed: boolean }[] } | null;

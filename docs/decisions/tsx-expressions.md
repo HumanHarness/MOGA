@@ -99,7 +99,19 @@ The subset only parses, it never runs, so every element and wire is found static
 - One element is one layer or one node, with an id (lint adds a missing one).
 - An effect is a child of what it changes, never a sibling wired to it ([layers and nodes](#layers-and-nodes)).
 - `const` names, functions of one's own and `map` over written data (tiers 1 to 3) are inlined or unrolled when
-  compiling; nothing else holds a value.
+  compiling; nothing else holds a value. A top-level `const` of a written value (keys, a `{ keys, loop }` object, a
+  colour, a number) may be named by any attribute that takes it (`opacity={fade}`): it is read where it is written,
+  so every element naming it shares one definition and a key edited on any of them is written back into the const,
+  in the preview and when saved (`core/tsx-shared.ts`; `setAttr` writes a new written value into the const, a formula
+  or a removal stays the element's own). A part that leaves the definition owns the keys: a split's second part, a
+  packed layer, a saved preset, a copy pasted into another file (which takes none of the source's shared consts), a
+  head trim, a held frame and a new speed write them out first. Only a `const` declaring that one name, without a type
+  and with no comment inside its value, is shared; another form named by an attribute is refused (`shared-form`), as
+  an editor could not write it back without touching the rest of the statement. The reader decides which statements
+  these are (engine/format `parse::shared_form`, `TsxTop.shared`) and the editor takes them from it, so the two cannot
+  read a form differently. A local name (a parameter, a component's
+  `const`, a `map`'s index) hides the file's const of the same name, and lint fixes a shared value once (decided
+  December 2026, #2035).
 - No spread attributes, computed element names or `cond && <X />`: an element shown or not says so with `when={…}`
   (tier 1), so the switch is visible in the graph too.
 - An expression is pure: it reads `t`, `p`, parameters and references only.
@@ -239,7 +251,9 @@ a stack of layers, as in After Effects; what changes a layer is written inside i
 - **The eye is `show={false}`**: computed, not put in the picture.
 - **Mattes.** A layer's own vector mask (`mask`) is applied before its effects; its track matte (`matte={ref("logo")}`,
   any other layer of the same composition) after its effects and transform, in the composition's space, as in After
-  Effects. Connecting a matte in the Studio turns off its source's eye. This is the one reference to another layer's
+  Effects. `matteMode` reads the source's alpha (the default), its light (`luma`) or where it is not drawn (`inverse`).
+  `ref` names the nearest layer of its id: in the same folder, then outward. A source that is `off` still mattes; one outside its time lets nothing through. Connecting a matte in the Studio turns
+  off its source's eye. This is the one reference to another layer's
   picture.
 - **An effect's side input is a reference** (`<Displace map={ref("grain")} />`, `grain` a node above it): the node
   it names is fed to it, never drawn alone.

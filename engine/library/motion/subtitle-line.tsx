@@ -6,7 +6,7 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":3}};
 export const params = {
-  text: { type: 'string', default: 'Place one element.', group: 'Text' },
+  text: { type: 'string', default: 'Place one element.', group: 'Text', translate: true },
   size: { type: 'number', default: 40, group: 'Look' },
   edge: { type: 'string', default: 'bottom', group: 'Look' },
   lift: { type: 'number', default: 0, group: 'Look' },

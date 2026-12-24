@@ -52,6 +52,25 @@ test('the relay frames asks for the page server and hands back its answers whole
   }
 });
 
+test('a page server that says nothing is ended, and the next ask starts another', async () => {
+  // stuck on what it is told to be, answering late even once it is told to end
+  const stuck =
+    `${STAND_IN.replace('if (ask.stop) process.exit(3);', "if (ask.stop) { process.on('SIGTERM', () => {}); setTimeout(() => process.exit(0), 400); }")}`.replace(
+      'setTimeout(() => process.stdout.write(out.subarray(5)), 5);',
+      'setTimeout(() => process.stdout.write(out.subarray(5)), ask.stop ? 300 : 5);',
+    );
+  const s = pageServer(process.execPath, ['-e', stuck], process.cwd(), undefined, 200);
+  try {
+    // its process starts within the limit or not: only the ask after the stuck one matters
+    const first = s.ask({ stop: true, pages: [{ key: 'old.html#0' }] });
+    const next = s.ask({ pages: [{ key: 'c.html#0' }] }).catch(() => s.ask({ pages: [{ key: 'c.html#0' }] }));
+    await assert.rejects(first, /did not answer in 0\.2 s/);
+    assert.deepEqual(read(await next).json.pages, ['c.html#0']);
+  } finally {
+    await s.close();
+  }
+});
+
 test('a framed message is its JSON and its bytes, each after its length', () => {
   const b = frame({ error: 'x' }, new Uint8Array([1, 2]));
   assert.deepEqual(read(b).json, { error: 'x' });

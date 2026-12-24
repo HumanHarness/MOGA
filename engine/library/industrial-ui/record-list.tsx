@@ -7,17 +7,17 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":3.5}};
 export const params = {
-  label: { type: 'string', default: '// RECORDS 记录', group: 'Text' },
+  label: { type: 'string', default: '// RECORDS 记录', group: 'Text', translate: true },
   from: { type: 'number', default: 2600, group: 'Counter' },
   to: { type: 'number', default: 2780, group: 'Counter' },
   counterText: { type: 'string', default: '00{}', group: 'Counter' },
   tags: { type: 'list', default: ['No.024', 'No.023', 'No.022', 'No.021'], group: 'Text' },
   dates: { type: 'list', default: ['2026.10.17', '2026.10.10', '2026.10.08', '2026.09.29'], group: 'Text' },
-  names: { type: 'list', default: ['仓储节点的布线记录', '第二阶段的设备清单', '夜班巡检路线的调整', '写给新成员的工具说明'], group: 'Text' },
+  names: { type: 'list', default: ['仓储节点的布线记录', '第二阶段的设备清单', '夜班巡检路线的调整', '写给新成员的工具说明'], group: 'Text', translate: true },
   counts: { type: 'list', default: ['6,380 字', '9,102 字', '4,577 字', '3,214 字'], group: 'Text' },
   current: { type: 'number', default: 0, group: 'Look' },
-  tlabels: { type: 'list', default: ['RECORDS', 'WORDS', 'DAYS', 'DONE'], group: 'Totals' },
-  tunits: { type: 'list', default: ['篇', '字', '天', '%'], group: 'Totals' },
+  tlabels: { type: 'list', default: ['RECORDS', 'WORDS', 'DAYS', 'DONE'], group: 'Totals', translate: true },
+  tunits: { type: 'list', default: ['篇', '字', '天', '%'], group: 'Totals', translate: true },
   tfinal: { type: 'list', default: ['24', '48,210', '214', '63'], group: 'Totals' },
   tv0: { type: 'number', default: 24, group: 'Totals' },
   tv1: { type: 'number', default: 48210, group: 'Totals' },

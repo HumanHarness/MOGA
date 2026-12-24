@@ -19,7 +19,11 @@ export type TsxEl = {
   tail?: string[];
 };
 /** A statement other than the default export (an import, `export const params`, `export const meta`), by key. */
-export type TsxTop = { id: string; src: string; lead?: string[] };
+/** A top-level statement. `shared`, set by the reader (engine/format `parse::shared_form`), is the shared value a
+ * `const` declares: its name, its value's place in `src` (UTF-16, [start, end)) and canonical source, or why an
+ * attribute naming it is refused. */
+export type TsxTop = { id: string; src: string; lead?: string[]; shared?: TsxShared };
+export type TsxShared = { name: string; at?: [number, number]; value?: string; why?: string };
 /** Which lines of a file write one element of its tree (from 1, both ends written on): its path of ids from the root,
  * its tag, UTF-8 byte span [start, end), and each attribute's lines by name, `id` too (ops/tsx-parse.ts tsxLines; the Studio's code panel). */
 export type TsxLines = {
@@ -37,6 +41,8 @@ export type TsxLines = {
  * answers (a component). */
 export type Input = {
   type: 'number' | 'boolean' | 'color' | 'string' | 'layout' | 'list';
+  /** its words are read by a person, so drawn in the language asked (`locales/<lang>.json`) */
+  translate?: boolean;
   default?: string | number | boolean;
   group?: string;
   min?: number;
@@ -68,6 +74,20 @@ export type TsxTree = {
   /** comment lines after the last statement */
   end?: string[];
 };
+
+/** A tree as sync compares and sends it: what the file says, without what the reader works out from it (`TsxTop.shared`,
+ * a shared value's place and canonical text). A copy that does not work it out (an older MOGA) would drop it on every
+ * edit and another add it back, and editing a const would send its place and value besides its text. */
+export function synced(tree: TsxTree): TsxTree {
+  if (!tree.tops.some((t) => t.shared)) return tree;
+  return {
+    ...tree,
+    tops: tree.tops.map((t) => {
+      const { shared, ...rest } = t;
+      return shared ? rest : t;
+    }),
+  };
+}
 
 export const isTree = (v: unknown): v is TsxTree => typeof v === 'object' && v !== null && (v as { $tsx?: unknown }).$tsx === 1;
 /** Which files are read as trees (ops/sync-kinds.ts names them for live sync). */
@@ -150,11 +170,23 @@ function printEl(e: TsxEl, ind: string, out: string[]) {
   out.push(`${ind}</${e.tag}>`);
 }
 
-/** The file's bytes: the same tree always prints the same. */
+/** A statement that is one string and nothing else (`'use client';`), spaces and comments before its `;` allowed. */
+const ALONE = /^(?:"(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*')(?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*;?$/;
+
+/** The file's bytes: the same tree always prints the same. Strings that lead the file stay above the imports, as a tool
+ * reads one as a directive only before every other statement; the same string after an import stays after it. */
 export function printTree(t: TsxTree): string {
   const out: string[] = [];
-  const imports = t.tops.filter((x) => x.id.startsWith('import:'));
-  const others = t.tops.filter((x) => !x.id.startsWith('import:'));
+  const first = t.tops.findIndex((x) => !ALONE.test(x.src));
+  const led = first < 0 ? t.tops.length : first;
+  const rest = t.tops.slice(led);
+  const imports = rest.filter((x) => x.id.startsWith('import:'));
+  const others = rest.filter((x) => !x.id.startsWith('import:'));
+  for (const x of t.tops.slice(0, led)) {
+    if (out.length) out.push('');
+    out.push(...jsComments(x.lead), x.src);
+  }
+  if (led && imports.length) out.push('');
   for (const x of imports) out.push(...jsComments(x.lead), x.src);
   for (const x of others) {
     if (out.length) out.push('');

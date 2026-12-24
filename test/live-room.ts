@@ -7,7 +7,8 @@ import path from 'node:path';
 import { ACCESS_ENDED, projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { forProject, joinedAs, LOG, RoomCore, type FromRoom, type RoomStore, type Seen, type ToRoom } from '../hub/room.ts';
-import type { Applied, Files, Kept } from '../core/sync-patch.ts';
+import { readOnly, type Applied, type Files, type Kept } from '../core/sync-patch.ts';
+import { forReader } from '../hub/room-seat.ts';
 let virtual = false;
 /** Runs this test file on a clock of its own: setTimeout, setInterval and Date move only when the file ticks, so a
  * wait of live sync's (a retry, a look for stamps, an answer's deadline) takes no real time, and a settle costs what
@@ -33,6 +34,7 @@ export async function settle() {
 export async function ticking<T>(p: Promise<T>): Promise<T> {
   let done = false;
   const out = p.finally(() => (done = true));
+  out.catch(() => {}); // the caller hears of it below, once the clock has stopped moving
   while (!done) await tick();
   return out;
 }
@@ -224,10 +226,15 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
               return x.length ? x.every((y) => !!y.read) : undefined;
             };
             const me = sockets.get(id)!;
-            const out = await core.receive(m.t === 'hello' ? id : name, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d), {
+            // as Room.handle: a socket that only views says only what a reader may
+            const said = me.read && m.t !== 'hello' ? forReader(m) : m;
+            if (said === null) return;
+            if (said === 'refuse') return void deliver(me.s, { t: 'error', error: readOnly(1), code: 'read' });
+            const out = await core.receive(m.t === 'hello' ? id : name, who, said, (d) => [...sockets.values()].some((x) => x.joined && x.device === d), {
               device: me.device,
               proc: me.proc,
               reads,
+              reader: !!me.read,
             });
             if (m.t === 'hello') name = me.name = joinedAs(out) ?? id;
             if (m.t === 'hello') joins.push(...out.map((o) => o.msg.t));

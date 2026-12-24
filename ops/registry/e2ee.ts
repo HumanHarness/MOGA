@@ -81,7 +81,7 @@ export const E2EE_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Turn end-to-end encryption on or off for this project's files in the cloud. On, its media (live sync) and every file of a cloud save but moga.json go to MOGA Hub encrypted with this device's key (e2ee_setup first), so the Hub and anyone who runs it cannot read them; media already in the cloud is sent again encrypted. Only devices holding that key (e2ee_unlock) open or save it, and a public link cannot show its media. The project's documents still sync readable to the Hub. Kept in moga.json (e2ee).",
+      "Turn end-to-end encryption on or off for this project's files in the cloud. On, its media (live sync) and every file of a cloud save but moga.json go to MOGA Hub encrypted with this device's key (e2ee_setup first), so the Hub and anyone who runs it cannot read them; media already in the cloud is sent again encrypted. Only devices holding that key (e2ee_unlock) open or save it, and a public link cannot show its media. What the Hub can still read: compositions, chats and feedback, file names and paths, and each media file's size and fingerprint (sha256). Kept in moga.json (e2ee).",
     input: { type: 'object', required: ['on'], properties: { on: { type: 'boolean' } } },
     run: (ctx, i) =>
       exclusive(ctx.project, () => {

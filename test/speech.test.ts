@@ -11,6 +11,7 @@ import { createContext } from '../ops/context.ts';
 import { SPEECH_FILES, SPEECH_MODEL, speechBytesMissing, speechDir, speechFile } from '../ops/speech/files.ts';
 import { RATE, fbank } from '../ops/speech/fbank.ts';
 import { segmentsOf } from '../ops/speech/vad.ts';
+import { leveled } from '../ops/speech/level.ts';
 import { wordsOf } from '../ops/speech/words.ts';
 import { EventEmitter } from 'node:events';
 import type { Worker } from 'node:worker_threads';
@@ -409,4 +410,31 @@ test('a model file whose bytes are not the pinned ones is never kept', async (t)
   await assert.rejects(speechFile(SPEECH_FILES.tokens));
   assert.equal(await speechBytesMissing(), before);
   assert.equal(fs.existsSync(path.join(speechDir(), SPEECH_FILES.tokens.name)), false);
+});
+
+test('quiet speech is raised and loud speech left as it is, the same however the sound is read, with nothing moved in time (#2444)', async () => {
+  // 2 s of a tone at −46 dBFS between silences, then, well apart, 2 s at −6 dBFS
+  const tone = (s: number, amp: number) => Float32Array.from({ length: s * RATE }, (_, i) => amp * Math.sin(i / 7));
+  const silence = (s: number) => new Float32Array(s * RATE);
+  const parts = [silence(1), tone(2, 0.005), silence(6), tone(2, 0.5), silence(1)];
+  const whole = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  parts.reduce((at, p) => (whole.set(p, at), at + p.length), 0);
+  const read = async (size: number) => {
+    async function* sound() {
+      for (let at = 0; at < whole.length; at += size) yield whole.slice(at, at + size);
+    }
+    const out: number[] = [];
+    for await (const c of leveled(sound(), RATE)) out.push(...c);
+    return Float32Array.from(out);
+  };
+  const a = await read(3001);
+  assert.deepEqual(await read(16_000), a, 'the passes read it in different chunks and hear the same sound');
+  assert.equal(a.length, whole.length);
+  const peak = (x: Float32Array, from: number, to: number) => x.subarray(from * RATE, to * RATE).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  assert.ok(peak(a, 1, 3) > 10 * peak(whole, 1, 3), 'the quiet tone is raised');
+  assert.ok(peak(a, 1, 3) < 0.5, 'and stays below the loud one');
+  assert.deepEqual(a.subarray(9.5 * RATE, 11 * RATE), whole.subarray(9.5 * RATE, 11 * RATE), 'the loud tone is as it was');
+  assert.ok(peak(a, 0, 1) === 0 && peak(a, 3.1, 9) === 0, 'silence stays silent');
+  // scaled, never shifted or flipped: each raised sample has its own sign and is the original times a smooth gain
+  for (let i = RATE; i < 3 * RATE; i++) if (whole[i] !== 0) assert.ok(a[i]! / whole[i]! >= 1);
 });

@@ -4,6 +4,7 @@ import { changedRules } from '../ops/tsx-rules.ts';
 // One server can work on any of the person's projects: it starts on the one it was given (--project, or the folder it
 // runs in), else the one opened last, and use_project (or open_project / new_project) moves it to another. So an
 // agent set up once, anywhere, can pick a project, make one, and import into it.
+import { noteCaches } from '../ops/cache-sweep.ts';
 import { keepSynced } from '../ops/cloud-sync.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -96,6 +97,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     if (ctx && path.resolve(dir) === ctx.project.dir) return ctx;
     // a project an outside agent opens is converted to TSX; a chat's own tool server leaves that to moga serve
     const next: Context = { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) };
+    noteCaches(dir);
     await ctx?.renderer.close();
     ctx = next;
     return ctx;
@@ -470,6 +472,7 @@ function startDir(projectDir?: string): string | null {
 export async function serveStdio(projectDir?: string, by?: Context['by'], lintAtEnd = false) {
   const dir = startDir(projectDir);
   const start: Context | null = dir ? { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) } : null;
+  if (dir) noteCaches(dir);
   const { server, current } = createMcpServer(start, { by, lintAtEnd });
   await server.connect(new StdioServerTransport());
   // an outside agent's MOGA keeps its project synced (auto sync); a chat's own tool server leaves that to moga serve

@@ -108,6 +108,18 @@ export function pickFiles(from: Files, files: Iterable<string>, on: Change[] = [
   return out;
 }
 
+/** The files picked from `from` (next, by their names in `files`) with every other file these changes name: one put
+ * under another name here is a change to its entry in the media table too, which nothing else may have changed. A file
+ * named in `files` and not in `next` is one the project does not have, and is removed from disk. */
+export function widen(next: Files, files: Set<string>, from: Files, changes: Change[]): Files {
+  for (const { file } of changes) {
+    if (files.has(file)) continue;
+    files.add(file);
+    if (from[file] !== undefined) next[file] = structuredClone(from[file]);
+  }
+  return next;
+}
+
 // A broken local branch must not prevent opening or syncing the rest of the project. Keep the room's
 // version untouched and report the failure in live_sync_status. An explicit cloud_save still fails.
 export class LiveBranches {

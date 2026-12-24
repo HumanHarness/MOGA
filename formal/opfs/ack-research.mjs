@@ -92,7 +92,11 @@ async function tab({ worker = false, limit } = {}) {
     touched,
     remember: (p) => trace.push('remember ' + p),
     tell: (ps) => trace.push(...ps.map((p) => 'tell ' + p)),
-    fs: { existsSync: (p) => memory.has(p), statSync: () => ({ isDirectory: () => false }), readFileSync: (p) => memory.get(p) },
+    fs: {
+      existsSync: (p) => memory.has(p),
+      statSync: (p) => memory.get(p) && { isFile: () => true, isDirectory: () => false, size: memory.get(p).length },
+      readFileSync: (p, as) => (as ? memory.get(p).toString(as) : memory.get(p)),
+    },
   });
   const { local, flush } = api;
   const changed = () => void flush(false);

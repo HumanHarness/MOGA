@@ -8,6 +8,7 @@ import path from 'node:path';
 import { refused } from '../../core/error-code.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree, type TsxEdit } from '../../core/tsx-edits.ts';
+import { resolvedSource, sharedOf } from '../../core/tsx-shared.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { Context } from '../context.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
@@ -15,11 +16,8 @@ import { readTsx, tsxCompositions, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
 import { ok } from './tsx-elements.ts';
 import { checked } from './tsx-ops.ts';
-import { LAYER_SWITCHES, switchOf } from '../../core/tsx-tracks.ts';
+import { OWN, switchOf } from '../../core/tsx-tracks.ts';
 
-/** What a text keeps as its own: its words, its clock, its name, its switches and the layer it is parented to. The rest
- * is its look. */
-const OWN = new Set<string>(['text', 'start', 'duration', 'speed', 'offset', 'time', 'name', 'parent', ...LAYER_SWITCHES]);
 const SCOPES = ['elements', 'track', 'tracks', 'project'] as const;
 type Scope = (typeof SCOPES)[number];
 
@@ -62,13 +60,20 @@ function targets(tree: TsxTree, scope: Scope, source: { path: string[] }, named:
 }
 
 /** The edits that make the text at `to` look like `from`: each of the look's attributes it is given set (or taken away
- * where the source has none). */
-function lookEdits(from: TsxEl, to: TsxEl, toPath: string[], attrs: string[] | undefined): TsxEdit[] {
+ * where the source has none). A shared value the source names (`opacity={fade}`) stays shared in its own file and is
+ * written out in another, whose const of that name is another value. One the target names is let go first: setting it
+ * would write the const, and so change texts outside the scope. */
+function lookEdits(source: { tree: TsxTree; el: TsxEl }, target: { tree: TsxTree; el: TsxEl }, toPath: string[], attrs: string[] | undefined): TsxEdit[] {
+  const { el: from } = source;
+  const { el: to } = target;
   const names = attrs ?? [...new Set([...Object.keys(from.attrs), ...Object.keys(to.attrs)])].filter((a) => !OWN.has(a));
   const element = toPath.join('/');
   return names.flatMap((attr) => {
-    const value = from.attrs[attr] ?? null;
-    return (to.attrs[attr] ?? null) === value ? [] : [{ edit: 'attr' as const, element, attr, value }];
+    const drawn = resolvedSource(source.tree, from.attrs[attr]);
+    if (resolvedSource(target.tree, to.attrs[attr]) === drawn) return [];
+    const value = (source.tree === target.tree ? from.attrs[attr] : drawn) ?? null;
+    const set = { edit: 'attr' as const, element, attr, value };
+    return value !== null && sharedOf(target.tree, to.attrs[attr]) ? [{ ...set, value: null }, set] : [set];
   });
 }
 
@@ -108,7 +113,7 @@ async function applyLook(ctx: Context, i: In) {
     const shut = all.filter((p) => locked(t, p));
     if (scope === 'elements' && shut.length) throw new Error(`\`${shut[0]!.join('/')}\` is locked: unlock it first`);
     const paths = all.filter((p) => !shut.includes(p));
-    const edits = paths.flatMap((p) => lookEdits(source, at(t, p), p, attrs));
+    const edits = paths.flatMap((p) => lookEdits({ tree, el: source }, { tree: t, el: at(t, p) }, p, attrs));
     const changed = new Set(edits.map((e) => (e as { element: string }).element)).size;
     return { file, tree: t, edits, texts: paths.length, changed, locked: shut.map((p) => p.at(-1)!) };
   });

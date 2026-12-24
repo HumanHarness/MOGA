@@ -3,6 +3,7 @@ import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import { base, inAppStage, rpc, WEB, type Region } from '../api';
+import { timelineName } from './history-list';
 import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
 import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
 import type { LoadStep, LoadTrace } from './stage-trace';
@@ -17,6 +18,7 @@ import {
   fetchStageHtml,
   loadRevision,
   loadWhat,
+  namedTsx,
   nativeStageShown,
   refusedByEngine,
   remountStage,
@@ -603,6 +605,7 @@ scopeEffect(() => {
     ? null
     : JSON.stringify([
         composition(),
+        namedTsx(),
         asset(),
         reference(),
         reference() && mediaColour(reference())?.id,
@@ -633,7 +636,7 @@ scopeEffect(() => {
   if (ready()) post({ type: 'volume', volume: heardVolume() });
 });
 scopeEffect(() => {
-  if (!ready() || (composition() && timeline()?.composition !== composition())) return;
+  if (!ready() || (composition() && timelineName(timeline()) !== composition())) return;
   post({
     type: 'solo',
     ...looking(),

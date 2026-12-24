@@ -6,16 +6,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-struct Rig {
-    device: wgpu::Device,
+pub(super) struct Rig {
+    pub(super) device: wgpu::Device,
     queue: wgpu::Queue,
-    stage: Stage,
+    pub(super) stage: Stage,
     size: u32,
     woken: Arc<AtomicBool>,
 }
 
 impl Rig {
-    fn new(size: u32, seconds: i64) -> Self {
+    pub(super) fn new(size: u32, seconds: i64) -> Self {
+        Self::showing(
+            size,
+            seconds,
+            r#"<Rect id="r" w={(t) => 8 + 8 * t} h={24} fill="red"/>"#,
+        )
+    }
+
+    pub(super) fn showing(size: u32, seconds: i64, layers: &str) -> Self {
         let instance = wgpu::Instance::default();
         let (_, device, queue) =
             pollster::block_on(moga_gpu::gpu::device(&instance, None)).unwrap();
@@ -29,7 +37,7 @@ impl Rig {
         );
         let mut session = Session::new(false);
         session.comp = format::compile(&format!(
-            r##"export default <Composition id="film" width={{{size}}} height={{{size}}} fps={{30}} duration={{{seconds}}}><Rect id="r" w={{(t) => 8 + 8 * t}} h={{24}} fill="red"/></Composition>;"##
+            r##"export default <Composition id="film" width={{{size}}} height={{{size}}} fps={{30}} duration={{{seconds}}}>{layers}</Composition>;"##
         ))
         .comp;
         stage.shown = Some(Loaded {
@@ -69,7 +77,7 @@ impl Rig {
         }
     }
 
-    fn draw(&mut self) {
+    pub(super) fn draw(&mut self) {
         let size = wgpu::Extent3d {
             width: self.size,
             height: self.size,
@@ -169,7 +177,7 @@ fn a_preview_that_gave_back_the_frame_it_rests_on_fills_again_by_itself() {
     rig.host("it never filled", |s| frames(s) >= 20);
     assert!(!rig.stage.filled_up);
     let rests_on = |s: &Stage| {
-        let place = place_of(0, (64, 64), s.placed, s.seen_n);
+        let place = place_of(0, Sizes::whole((64, 64)), s.placed, s.seen_n);
         open(&s.shelf).frames.as_ref().unwrap().holds_place(place)
     };
     assert!(rests_on(&rig.stage));
