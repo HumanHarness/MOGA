@@ -2,7 +2,7 @@
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { holdsPlace, reservePlace, tryFor, wantMemory } from './memory-ledger.ts';
-import { holdMemory, needOf } from './memory-pool.ts';
+import { holdMemory, needOf, nextTry, unanswered } from './memory-pool.ts';
 import {
   spawn,
   spawnSync,
@@ -13,7 +13,6 @@ import {
   type SpawnSyncReturns,
 } from 'node:child_process';
 import os from 'node:os';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { hasConsole, neverThrottled, onFastCores } from './power-throttling.ts';
 
 // Proxy, waveform, clip still and speech jobs already budget their decoders.
@@ -40,7 +39,7 @@ const placeOf = (cmd: string) => (/ffprobe(\.exe)?$/i.test(cmd) ? 'ffprobe' : 'f
 const costOf = (cmd: string) => (placeOf(cmd) === 'ffprobe' ? PROBE_MIB : FFMPEG_MIB);
 /** The job's own place, room in the pool, or the device's one place past it (ops/memory-ledger.ts PLACES): a machine
  * whose pool is smaller than one ffmpeg, or short of free memory, still encodes and reads, one at a time. */
-function tryReserve(cmd: string, background = false): (() => void) | undefined {
+function tryReserve(cmd: string, background = false, waits = true): (() => void) | undefined {
   const job = covered.getStore();
   if (job?.active && !job.busy) {
     job.busy = true;
@@ -52,11 +51,14 @@ function tryReserve(cmd: string, background = false): (() => void) | undefined {
   const place = placeOf(cmd);
   const cost = costOf(cmd);
   // refused both, the caller asks the other processes for as long as it waits (reserveSoon, reserveNow)
-  return holdMemory(cost / 1024, { ask: false }) ?? reservePlace(background ? 'background' : place, cost);
+  const held = holdMemory(cost / 1024, { ask: false, now: !waits });
+  // the next try finds the broker's answer
+  if (held || unanswered()) return held;
+  return reservePlace(background ? 'background' : place, cost);
 }
 const refused = (cmd: string) => new FfmpegMemoryError(cmd, 'Not enough memory to start media work. Try again after another job finishes.');
 function reserve(cmd: string) {
-  const release = tryReserve(cmd);
+  const release = tryReserve(cmd, false, false);
   if (!release) throw refused(cmd);
   return release;
 }
@@ -70,7 +72,7 @@ async function reserveSoon(cmd: string, ms: number, signal?: AbortSignal, backgr
   const enough = wantMemory(need);
   try {
     for (;;) {
-      await sleep(Math.min(askAgain(), Math.max(1, until - Date.now())), undefined, { signal }).catch(() => signal?.throwIfAborted());
+      await nextTry(Math.min(askAgain(), Math.max(1, until - Date.now())), signal);
       const release = tryFor(need, () => tryReserve(cmd, background));
       if (release) return release;
       if (Date.now() >= until) throw refused(cmd);
@@ -87,7 +89,7 @@ function reserveNow(cmd: string) {
   let enough: (() => void) | undefined;
   try {
     for (;;) {
-      const release = tryFor(need, () => tryReserve(cmd));
+      const release = tryFor(need, () => tryReserve(cmd, false, false));
       if (release) return release;
       if (holdsPlace(placeOf(cmd)) || Date.now() >= until) throw refused(cmd);
       enough ??= wantMemory(need);

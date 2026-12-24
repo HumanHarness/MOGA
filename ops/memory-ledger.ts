@@ -29,7 +29,7 @@ export const WINDOW = 'window';
 const dir = () => path.join(home(), 'memory');
 const own = () => path.join(dir(), `${process.pid}.json`);
 
-const alive = (pid: number) => {
+export const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -58,6 +58,18 @@ function withdraw(file: string) {
   } catch {
     // Keep counting it conservatively. Exit retries, then another process can reclaim it.
   }
+}
+
+/** Says in the files that `mib` is held, for the processes that know no broker; answers how to take it back. Unlike
+ * claimMiB it asks nobody: the broker has lent it. */
+export function claimLent(mib: number): () => void {
+  let file: string;
+  try {
+    file = publish(mib);
+  } catch {
+    return () => {};
+  }
+  return () => withdraw(file);
 }
 
 /** How often one admission reads the account again because it moved while it was read. Another process borrowing or
@@ -192,6 +204,20 @@ export function grantedMiB(): number | undefined {
   } catch {
     return fs.existsSync(dir()) ? undefined : countedMiB(others());
   }
+}
+
+/** What each process that lives holds by its file, in MiB, by pid, as a pool counts it (countedMiB); undefined while they
+ * move it faster than it can be read. For the broker (ops/broker/process.ts). */
+export function heldByPid(): Map<number, number> | undefined {
+  let all: Holding[];
+  try {
+    all = settled();
+  } catch {
+    if (fs.existsSync(dir())) return;
+    all = [];
+  }
+  const pids = new Set(all.map((h) => h.pid));
+  return new Map([...pids].map((pid) => [pid, countedMiB(all.filter((h) => h.pid === pid))]));
 }
 
 /** What `holdings` take from this process's pool, in MiB: what each holds less what it holds for later (it gives that
@@ -405,8 +431,11 @@ function reservation(mib: number, file?: string) {
 
 const mine = { mib: 0, cores: 0, what: 'node' };
 let written = '';
+/** Told each time what this process holds has changed (ops/memory-pool.ts tells the broker). */
+export const holding = { changed: () => {} };
 let exiting = false;
 function say(): void {
+  holding.changed();
   const mib = mine.mib + reserved;
   const covered = [...active].map((f) => path.basename(f));
   const text = mib > 0 || mine.cores > 0 ? JSON.stringify({ ...mine, mib, covered, cores: mine.cores || undefined }) : '';
