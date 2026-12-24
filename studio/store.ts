@@ -533,8 +533,7 @@ export async function opened() {
       if (!opening.of(w)()) throw e;
     }
 }
-/** Shows the conversation `read` answers, unless another is asked for (or the project is left) meanwhile. The list goes
- * when it was open as this was asked for (`listed`); opened since, it stays. */
+/** Shows what `read` answers unless another is asked for meanwhile; closes the list if it was open then (`listed`). */
 async function showChatOf(read: Promise<Chat>, id?: string, listed = sessionsOpen()) {
   const w = here();
   const mine = { id, read };
