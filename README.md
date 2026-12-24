@@ -31,7 +31,7 @@
 
 Every marketing video starts from scratch. You explain the same things again ("the cards bounce too much", "that lands too early"), the agent fixes this one, and the next video makes the same mistake.
 
-MOGA treats a video like code. A video is a JSON document, rendering is a pure function, and every capability is an operation an agent can call. When you say what's off, MOGA keeps it as a test case, turns it into a lint rule, and checks every later video against it. **Code has lint. Now taste does too.**
+MOGA treats a video like code. A video is a text document, rendering is a pure function, and every capability is an operation an agent can call. When you say what's off, MOGA keeps it as a test case, turns it into a lint rule, and checks every later video against it. **Code has lint. Now taste does too.**
 
 ## Download
 
@@ -114,7 +114,7 @@ A note with a verdict ("cards bounce too much, like a toy") is a case of your ta
 
 ## Why it holds up
 
-- **The video is a document.** Compositions and assets are JSON files. Colours, corners and springs are design tokens (M3 Expressive's), so a video can't drift off its design system.
+- **The video is a document.** Compositions are TSX files and reusable assets are JSON. Colours, corners and springs are design tokens (M3 Expressive's), so a video can't drift off its design system.
 - **Frame-exact and headless.** Every frame renders the same way on a laptop or in CI, with no display and no GPU.
 - **Lint for motion.** Data rules and render rules check every sampled frame, in light and dark: too fast, never settles, text too small, outside the safe area, low contrast, overlapping layout, a pointer that misses its button.
 - **Taste is measured.** Good and bad marks are regression cases. A bad example that comes back unchanged is an error, not a judgement call. Copying a reference? `compare` reports when each element arrives and lands against it.
@@ -123,23 +123,38 @@ A note with a verdict ("cards bounce too much, like a toy") is a case of your ta
 
 ## How MOGA compares
 
-Most video tools now let an agent in. The difference is what happens after: whether the agent can see the frames it made, and whether a note you give once keeps being checked. From each vendor's public docs, release notes and press, checked on 2026-12-19.
+Most video tools now let an agent in. The difference is what happens after: whether the agent can see the frames it made, and whether a note you give once keeps being checked. From each vendor's documentation, release notes and announcements, checked on 2026-12-24.
 
-| Tool                 | Official agent access | Agent can see rendered frames | Project is diffable text | Notes become checks |
-| -------------------- | :-------------------: | :---------------------------: | :----------------------: | :-----------------: |
-| MOGA                 |           ✓           |               ✓               |            ✓             |          ✓          |
-| Caddis 1.1.3         |           ✓           |               ✓               |            –             |          –          |
-| DaVinci Resolve 21.1 |           ✓           |               ◐               |            –             |          –          |
-| After Effects 26.5   |           ◐           |               ◐               |            –             |          –          |
-| Premiere Pro         |           ◐           |               –               |            –             |          –          |
-| CapCut               |           ◐           |               –               |            ◐             |          –          |
-| ChatCut              |           ✓           |               ◐               |            –             |          –          |
-| OpusClip             |           ✓           |               –               |            ◐             |          –          |
-| Descript             |           ✓           |               –               |            –             |          –          |
+| Tool                        | Official agent access | Agent can see rendered frames | Project is diffable text | Notes become checks |
+| --------------------------- | :-------------------: | :---------------------------: | :----------------------: | :-----------------: |
+| MOGA                        |           ✓           |               ✓               |            ✓             |          ✓          |
+| Caddis 1.1.3                |           ✓           |               ✓               |            –             |          –          |
+| DaVinci Resolve Studio 21.2 |           ✓           |               ✓               |            –             |          –          |
+| After Effects 27.0          |           ◐           |               ◐               |            ◐             |          –          |
+| Premiere 27.0               |           ◐           |               ◐               |            –             |          –          |
+| CapCut / JianYing           |           ✓           |               –               |            ◐             |          –          |
+| ChatCut                     |           ✓           |               ◐               |            –             |          –          |
+| OpusClip                    |           ✓           |               –               |            ◐             |          –          |
+| Descript                    |           ✓           |               –               |            –             |          –          |
 
-✓ yes · ◐ partly or with conditions · – no public mention (not the same as "no")
+✓ yes · ◐ partly or with conditions · – not offered, or we found no public mention
 
-Others are ahead in places: Caddis has 130-odd nodes and writes its own shaders, Resolve and Premiere are full editors with multitrack, colour and audio, OpusClip cuts long videos into shorts, and Descript edits by transcript. Each cell's note and source, with EffectCraft and FilmCraft too, is on [trymoga.app/en/compare](https://trymoga.app/en/compare). If a cell is wrong or out of date, [open an issue](https://github.com/HumanHarness/MOGA/issues/new).
+<details>
+<summary>What each mark rests on</summary>
+
+- **MOGA**: the CLI and MCP server give an agent every operation. `look` returns frames as images, a composition is a TSX file, and an accepted note becomes a rule in `TASTE.md` that `moga lint` and `moga ci` check.
+- **Caddis**: a [local MCP server](https://docs.caddis.app/editor/agent-access), off by default, edits the open project and renders any frame for the agent. The docs do not describe the project file.
+- **DaVinci Resolve**: AI assistants connect [since 21.1](https://www.cined.com/davinci-resolve-21-1-released-ai-assistant-integration-via-mcp-individual-hdr-trims-and-python-scripting-moves-to-studio/), in the paid Studio edition, and can [export frames since 21.2](https://www.newsshooter.com/2026/11/04/blackmagic-design-davinci-resolve-21-2/).
+- **After Effects**: a built-in AI Assistant, which Adobe still lists as beta, [captures a single frame when it needs one](https://www.cined.com/adobe-after-effects-ai-assistant-enters-public-beta-whole-project-scope-expression-rigs-and-project-cleanup/). Access for outside agents is [due in private beta in early 2027](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools). A project can be saved as an [XML copy](https://helpx.adobe.com/after-effects/desktop/work-with-projects/after-effects-projects/projects.html) (`.aepx`); the main format is binary.
+- **Premiere**: a built-in AI Assistant in beta, and the [same early 2027 plan](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools) for outside agents. Until then, a [community server](https://github.com/Yavinesh2025/mcp-premiere-pro) can show an agent the frame.
+- **CapCut / JianYing**: JianYing, the Chinese edition, has an [official local MCP server](https://jianying.com/jianying-pc-mcp.md); CapCut has a [plugin for Codex](https://www.capcut.com/tools/capcut-x-codex). Drafts are JSON, but [encrypted in JianYing since 6.0](https://voyager.so/blog/capcut-mcp).
+- **ChatCut**: a [local MCP server](https://chatcut.io/docs/external-agents-and-mcp) in the desktop app. Its [own agent reads frames](https://chatcut.io/blog/best-video-editing-mcp-servers); the docs do not say whether outside agents can.
+- **OpusClip**: an [official MCP server](https://www.opus.pro/mcp) that reads and writes a clip's edit as JSON. OpusClip says [the agent cannot see the picture](https://www.opus.pro/blog/opusclip-mcp-tools-reference).
+- **Descript**: an [official MCP server](https://help.descript.com/api-and-mcp/mcp) that hands edits to its own agent, Underlord. Search results carry [thumbnails](https://feedback.descript.com/changelog), but the docs mention no way to see an edited frame.
+
+</details>
+
+Others are ahead in places: Caddis has more than 180 nodes, Resolve and Premiere are full editors with multitrack, colour and audio, OpusClip cuts long videos into shorts, and Descript edits by transcript. If a mark is wrong or out of date, [open an issue](https://github.com/HumanHarness/MOGA/issues/new).
 
 ## The Studio
 

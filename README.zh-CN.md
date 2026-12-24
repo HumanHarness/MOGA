@@ -31,7 +31,7 @@
 
 每条宣传视频都从零开始。同样的话要说一遍又一遍（「卡片弹得太厉害」「这里落得太早」），AI 这条改好了，下一条又犯同样的错。
 
-MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数，每个能力都是 Agent 能调用的操作。你说一句哪里不好，MOGA 就把它存成测试用例、提炼成 lint 规则，之后的每条视频都要过这条规则。**代码有 lint，现在品味也有了。**
+MOGA 把视频当代码：一条视频是一份文本文档，渲染是纯函数，每个能力都是 Agent 能调用的操作。你说一句哪里不好，MOGA 就把它存成测试用例、提炼成 lint 规则，之后的每条视频都要过这条规则。**代码有 lint，现在品味也有了。**
 
 ## 下载
 
@@ -114,7 +114,7 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 
 ## 为什么靠得住
 
-- **视频是文档。** 合成和素材都是 JSON 文件；颜色、圆角、弹簧都是设计 token（M3 Expressive），视频不会偏离设计系统。
+- **视频是文档。** 合成是 TSX 文件，可复用的素材是 JSON；颜色、圆角、弹簧都是设计 token（M3 Expressive），视频不会偏离设计系统。
 - **逐帧精确、无头运行。** 笔记本上和 CI 里渲染出来的每一帧都一样，不需要显示器和 GPU。
 - **给动效的 lint。** 数据级和渲染级规则逐帧检查，浅色深色都查：太快、没站稳、字太小、出安全区、对比度不足、布局重叠、指针没点中按钮。
 - **品味是量出来的。** 好和不好的标记都是回归用例：标过「不好」的东西原样回来，就是错误而不是见仁见智。仿一条参考片？`compare` 会告诉你每个元素比参考片早到还是晚到、落得稳不稳。
@@ -123,23 +123,38 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 
 ## 横向对比
 
-现在大多数视频工具都能让 Agent 接进来，差别在接进来之后：Agent 能不能看到自己做出的画面，你说过一次的意见能不能一直被检查。按各家官网、文档、更新日志和报道整理，截至 2026-12-19。
+现在大多数视频工具都能让 Agent 接进来，差别在接进来之后：Agent 能不能看到自己做出的画面，你说过一次的意见能不能一直被检查。按各家的文档、更新日志和公告整理，核对日期 2026-12-24。
 
-| 工具                 | 官方 Agent 接入 | Agent 能看到渲染出的帧 | 工程是可 diff 的文本 | 意见变成每次都跑的检查 |
-| -------------------- | :-------------: | :--------------------: | :------------------: | :--------------------: |
-| MOGA                 |        ✓        |           ✓            |          ✓           |           ✓            |
-| Caddis 1.1.3         |        ✓        |           ✓            |          –           |           –            |
-| DaVinci Resolve 21.1 |        ✓        |           ◐            |          –           |           –            |
-| After Effects 26.5   |        ◐        |           ◐            |          –           |           –            |
-| Premiere Pro         |        ◐        |           –            |          –           |           –            |
-| CapCut / 剪映        |        ◐        |           –            |          ◐           |           –            |
-| ChatCut              |        ✓        |           ◐            |          –           |           –            |
-| OpusClip             |        ✓        |           –            |          ◐           |           –            |
-| Descript             |        ✓        |           –            |          –           |           –            |
+| 工具                        | 官方 Agent 接入 | Agent 能看到渲染出的帧 | 工程是可 diff 的文本 | 意见变成每次都跑的检查 |
+| --------------------------- | :-------------: | :--------------------: | :------------------: | :--------------------: |
+| MOGA                        |        ✓        |           ✓            |          ✓           |           ✓            |
+| Caddis 1.1.3                |        ✓        |           ✓            |          –           |           –            |
+| DaVinci Resolve Studio 21.2 |        ✓        |           ✓            |          –           |           –            |
+| After Effects 27.0          |        ◐        |           ◐            |          ◐           |           –            |
+| Premiere 27.0               |        ◐        |           ◐            |          –           |           –            |
+| 剪映 / CapCut               |        ✓        |           –            |          ◐           |           –            |
+| ChatCut                     |        ✓        |           ◐            |          –           |           –            |
+| OpusClip                    |        ✓        |           –            |          ◐           |           –            |
+| Descript                    |        ✓        |           –            |          –           |           –            |
 
-✓ 有 · ◐ 部分或有条件 · – 公开资料未提及（不等于“没有”）
+✓ 有 · ◐ 部分或有条件 · – 不提供，或公开资料里没找到
 
-也有别家更强的地方：Caddis 有 130 多个节点，还能自己写着色器；达芬奇和 Premiere 是完整的剪辑软件，多轨、调色、混音都有；OpusClip 擅长把长视频切成短片；Descript 能用文字稿剪口播。每一格的说明和来源，以及 EffectCraft、FilmCraft 的对比，见 [trymoga.app/compare](https://trymoga.app/compare)。发现哪格写错或过时了，欢迎[开 issue](https://github.com/HumanHarness/MOGA/issues/new)。
+<details>
+<summary>每个标记的依据</summary>
+
+- **MOGA**：Agent 通过 CLI 和 MCP server 能调用每个操作。`look` 把画面作为图片返回，合成是 TSX 文件，你接受的意见会写成 `TASTE.md` 里的规则，由 `moga lint` 和 `moga ci` 检查。
+- **Caddis**：[本地 MCP server](https://docs.caddis.app/editor/agent-access) 默认关闭，打开后能改当前工程，并渲染任意一帧给 Agent 看。文档没有说明工程文件的格式。
+- **DaVinci Resolve**：[21.1 起](https://www.cined.com/davinci-resolve-21-1-released-ai-assistant-integration-via-mcp-individual-hdr-trims-and-python-scripting-moves-to-studio/)可以接入 AI 助手，仅限付费的 Studio 版；[21.2 起](https://www.newsshooter.com/2026/11/04/blackmagic-design-davinci-resolve-21-2/) AI 助手能导出画面帧。
+- **After Effects**：内置的 AI Assistant（Adobe 仍标为 beta）[需要时会截取单帧](https://www.cined.com/adobe-after-effects-ai-assistant-enters-public-beta-whole-project-scope-expression-rigs-and-project-cleanup/)。外部 Agent 的接入[计划 2027 年初私测](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools)。工程能另存一份 [XML 副本](https://helpx.adobe.com/after-effects/desktop/work-with-projects/after-effects-projects/projects.html)（`.aepx`），主格式是二进制。
+- **Premiere**：内置的 AI Assistant 还是 beta，外部 Agent 的接入[同样计划 2027 年初私测](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools)。在那之前，[社区的 MCP server](https://github.com/Yavinesh2025/mcp-premiere-pro) 能把画面交给 Agent 看。
+- **剪映 / CapCut**：剪映有[官方本地 MCP server](https://jianying.com/jianying-pc-mcp.md)，CapCut 有[给 Codex 用的插件](https://www.capcut.com/tools/capcut-x-codex)。草稿是 JSON，但[剪映 6.0 起加密](https://voyager.so/blog/capcut-mcp)。
+- **ChatCut**：桌面版自带[本地 MCP server](https://chatcut.io/docs/external-agents-and-mcp)。它[自己的 Agent 能读画面帧](https://chatcut.io/blog/best-video-editing-mcp-servers)，文档没有说外部 Agent 能不能看到。
+- **OpusClip**：[官方 MCP server](https://www.opus.pro/mcp) 能以 JSON 读写一个片段的剪辑。OpusClip 写明 [Agent 看不到画面](https://www.opus.pro/blog/opusclip-mcp-tools-reference)。
+- **Descript**：[官方 MCP server](https://help.descript.com/api-and-mcp/mcp) 把剪辑交给它自己的 Agent（Underlord）做。搜索结果带[缩略图](https://feedback.descript.com/changelog)，但文档没有提到怎样看剪辑后的画面。
+
+</details>
+
+也有别家更强的地方：Caddis 有 180 多个节点；达芬奇和 Premiere 是完整的剪辑软件，多轨、调色、混音都有；OpusClip 擅长把长视频切成短片；Descript 能用文字稿剪口播。发现哪个标记写错或过时了，欢迎[开 issue](https://github.com/HumanHarness/MOGA/issues/new)。
 
 ## Studio
 
@@ -471,7 +486,7 @@ MOGA 已收录在 Glama，可以在那里浏览它的工具、查看质量评分
 moga.json                 { name, tokens }
 TASTE.md                  项目的风格、动效预设和学到的规则
 assets/<name>.json        可复用元素：type、props、动效、preview
-compositions/<name>.json  时间线：scenes → layers（"use": "<asset>"）→ 动效；notes
+compositions/<name>.tsx   TSX 格式的合成：元素、时间和关键帧（JSON 工程在 MOGA 打开时自动转换）
 library/                  标记过的例子：好的拿来复用，不好的当回归用例
 golden/                   CI 的基准帧
 ```
