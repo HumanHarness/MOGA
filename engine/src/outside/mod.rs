@@ -93,7 +93,8 @@ pub fn page_state(request: &Request) -> serde_json::Value {
 }
 
 /// Bumped when what a kept page frame holds changes meaning, so older frames are never read as newer ones.
-const FRAME_VERSION: &str = "moga-page-frame-1";
+/// 2: Windows draws WebGL on the GPU, which rounds differently than SwiftShader did (#2527).
+pub(crate) const FRAME_VERSION: &str = "moga-page-frame-2";
 /// The `cef` this engine draws pages with, as engine/Cargo.toml pins it: another Chromium may draw the same page
 /// otherwise. Said by every build, as the engine that names a frame may be one without CEF.
 const RENDERER: &str = "158.1.1";
