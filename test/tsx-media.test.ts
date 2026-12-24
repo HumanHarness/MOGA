@@ -15,9 +15,14 @@ import { tmpProject } from './helpers.ts';
 import { FORMAT } from '../core/format-version.ts';
 import { seeded } from './large-project.ts';
 
+// the Hub's engine writes each call's project here, not at the worker's own root
+process.env.MOGA_ENGINE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-engine-'));
 const ctx = createContext(tmpProject());
 const { dir } = ctx.project;
-after(() => ctx.renderer.close());
+after(() => {
+  fs.rmSync(process.env.MOGA_ENGINE_ROOT!, { recursive: true, force: true });
+  return ctx.renderer.close();
+});
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const bring = (name: string) => run('import_file', { name, data: Buffer.from(name).toString('base64') });
 
