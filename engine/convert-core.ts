@@ -777,8 +777,13 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
               ...(p?.['x-m3e-text'] || p?.items?.['x-m3e-text'] ? { translate: true as const } : {}),
             };
     }
-    // on the desktop the page is given MOGA's own sheets when it is drawn (runtime/component-host.ts)
-    const styles = o.pageStyles ?? [];
+    // MOGA's own sheets, as if they were in the project: no file is there, and whichever MOGA draws the page reads its
+    // own, known by the end of these paths (engine/src/outside/mod.rs OwnSheets)
+    const faces = { roboto: [400, 500, 600, 700, 800], 'noto-sans-sc': [400, 500, 600, 700, 800], 'noto-serif': [400, 500], 'jetbrains-mono': [400, 500] };
+    const styles = o.pageStyles ?? [
+      ...Object.entries(faces).flatMap(([family, weights]) => weights.map((w) => `../../node_modules/@fontsource/${family}/${w}.css`)),
+      '../../runtime/m3e.css',
+    ];
     const config = { tag, props, theme, tokens: c.tokens, project: path.relative(into, path.resolve(dir)) + '/' };
     const page = `<!doctype html>
 <!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts --live-components -->

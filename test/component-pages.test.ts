@@ -165,13 +165,19 @@ drawn("a converted project moved to another folder still draws its own component
   const moved = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-moved-')), 'a', 'deeper', 'folder');
   fs.mkdirSync(path.dirname(moved), { recursive: true });
   fs.renameSync(dir, moved);
-  const local = createContext(moved);
-  try {
-    const [still] = (await registry.run('still', { composition: 'faces', t: [0] }, local)) as { file: string }[];
-    const p = PNG.sync.read(fs.readFileSync(path.join(moved, still!.file)));
-    const middle = (Math.floor(p.height / 2) * p.width + Math.floor(p.width / 2)) * 4;
-    assert.deepEqual([...p.data.subarray(middle, middle + 3)], [0, 255, 0]);
-  } finally {
-    await local.renderer.close();
+  const page = path.join(moved, 'pages/has-face/index.html');
+  const written = fs.readFileSync(page, 'utf8');
+  // and one converted earlier, whose links lead to the MOGA of another computer
+  for (const html of [written, written.replaceAll('"../../', '"../../../../../../gone/moga/')]) {
+    fs.writeFileSync(page, html);
+    const local = createContext(moved);
+    try {
+      const [still] = (await registry.run('still', { composition: 'faces', t: [0] }, local)) as { file: string }[];
+      const p = PNG.sync.read(fs.readFileSync(path.join(moved, still!.file)));
+      const middle = (Math.floor(p.height / 2) * p.width + Math.floor(p.width / 2)) * 4;
+      assert.deepEqual([...p.data.subarray(middle, middle + 3)], [0, 255, 0]);
+    } finally {
+      await local.renderer.close();
+    }
   }
 });
