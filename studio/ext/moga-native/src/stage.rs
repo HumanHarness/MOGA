@@ -941,6 +941,8 @@ pub struct Stage {
     paused_read: PausedRead,
     /// fills that kept nothing since the preview began to rest: past [`FILL_TRIES`] it stops filling
     fill_failures: u32,
+    /// the places whose frames the GPU refused as they were filled since then: the fill passes over them
+    unfillable: std::collections::HashSet<u128>,
     /// it stopped because the cache was full: it goes on once the budget grows ([`Ticker::grown`])
     filled_up: bool,
     /// the composition whose seconds `heavy` counts
@@ -2163,6 +2165,7 @@ impl GpuRenderer for Stage {
         }
         if !resting {
             self.rested = None;
+            self.unfillable.clear();
         }
         if !self.playback.playing() && shelf.frames.as_ref().is_some_and(FrameCache::reading_back) {
             // The reader wakes the view after posting its result.
@@ -2184,7 +2187,14 @@ impl GpuRenderer for Stage {
             // and once no clip is moving to another file, which wakes the draw through the same arrivals as a fill's
             let moving = (session.painter.media.as_ref()).is_some_and(|m| m.moving());
             let next = (!moving && held(cache, film))
-                .then(|| self.heavy.to_fill(film, fps, ends, |f| held(cache, f)))
+                .then(|| {
+                    self.heavy.to_fill(film, fps, ends, |f| {
+                        held(cache, f)
+                            || self
+                                .unfillable
+                                .contains(&cache.place_key(place_of(f, sizes, placed, seen)))
+                    })
+                })
                 .flatten();
             if let Some(f) = next {
                 let due = rested + Duration::from_secs_f64(REST);
@@ -2215,6 +2225,14 @@ impl GpuRenderer for Stage {
                         self.fill_failures = FILL_TRIES;
                     } else if kept {
                         self.fill_failures = 0;
+                        if let Some(waker) = &self.waker {
+                            waker.wake();
+                        }
+                    } else if gpu.refused_frame().is_some() {
+                        // that frame alone is too much for the GPU: more memory would not help it, and the others
+                        // are filled
+                        let place = place_of(f, sizes, placed, seen);
+                        self.unfillable.insert(cache.place_key(place));
                         if let Some(waker) = &self.waker {
                             waker.wake();
                         }
