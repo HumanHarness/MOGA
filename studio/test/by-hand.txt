@@ -80,6 +80,7 @@ studio/test/element-delete.test.tsx
 studio/test/element-peek.test.tsx
 studio/test/element-revert.test.tsx
 studio/test/error-words.test.tsx
+studio/test/export-any-frame.test.tsx
 studio/test/export-files-window.test.tsx
 studio/test/export-frame.test.tsx
 studio/test/export-layer.test.tsx

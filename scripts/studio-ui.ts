@@ -13,8 +13,10 @@ import path from 'node:path';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const LIST = 'studio/test/ci.txt';
-/** A file still at work after this hangs: it is ended and fails. The longest takes about a minute. */
+/** A file still at work after this hangs: it is ended and fails. The longest takes about two minutes. */
 const LIMIT_MS = 5 * 60_000;
+/** The first file also builds moga-native and its headless runner, which takes 8 minutes on CI with nothing cached. */
+const BUILDING_MS = 25 * 60_000;
 
 /** More than there are cores: a test waits for most of its time (a drag's end, a cover, an answer that must not come). */
 const AT_ONCE = Math.ceil(os.availableParallelism() * 1.5);
@@ -83,7 +85,7 @@ async function serve(project: string, at: string, model: string) {
   });
 }
 
-async function run(file: string, demo: string, scratch: string, model: string): Promise<boolean> {
+async function run(file: string, demo: string, scratch: string, model: string, most: number): Promise<boolean> {
   const at = fs.mkdtempSync(path.join(scratch, 'file-'));
   const start = Date.now();
   let out = '';
@@ -99,9 +101,9 @@ async function run(file: string, demo: string, scratch: string, model: string): 
     });
     for (const s of [p.stdout, p.stderr]) s.on('data', (d) => (out += d));
     const limit = setTimeout(() => {
-      out += `\nended after ${LIMIT_MS / 1000} s\n`;
+      out += `\nended after ${most / 1000} s\n`;
       p.kill('SIGKILL');
-    }, LIMIT_MS);
+    }, most);
     code = await ended(p);
     clearTimeout(limit);
   } finally {
@@ -130,13 +132,13 @@ if (import.meta.main) {
     await (await serve(demo, scratch, model.url)).stop();
     const left = [...files];
     const failed: string[] = [];
-    const next = async () => {
+    const next = async (most = LIMIT_MS) => {
       const f = left.shift();
-      if (f && !(await run(f, demo, scratch, model.url))) failed.push(f);
+      if (f && !(await run(f, demo, scratch, model.url, most))) failed.push(f);
       return !!f;
     };
     // moga-native is built once, by the first file, and not by each at the same time
-    await next();
+    await next(BUILDING_MS);
     const worker = async () => {
       while (await next());
     };
