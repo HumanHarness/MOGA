@@ -458,6 +458,8 @@ pub(crate) struct Pages {
     failed: Option<String>,
     /// it did not answer, and is left alone until then
     resting: Option<Instant>,
+    /// what counts the memory the pages hold: the process's
+    ledger: std::sync::Arc<Ledger>,
     /// what the last ask ahead of the playhead took of the ledger
     ahead_bytes: u64,
     /// the still frame last asked for, and how many times
@@ -532,6 +534,7 @@ impl Pages {
             attempts: 0,
             failed: None,
             resting: None,
+            ledger: Ledger::shared(),
             ahead_bytes: 0,
             still: (i64::MIN, 0),
             said: HashSet::new(),
@@ -633,7 +636,7 @@ impl Pages {
         }
         // the clips come first: the farthest pages give their room back, asked for again once there is some. The
         // next frame's stays, as it is what the person is about to see.
-        let ledger = Ledger::shared();
+        let ledger = self.ledger.clone();
         while !ledger.room_beside(Class::Ahead, 0) {
             let last = |s: &Stream| s.ahead.last_key_value().map(|(&f, _)| f);
             let Some(far) = (self.streams.values_mut())
@@ -718,7 +721,7 @@ impl Pages {
 
     /// Whether `bytes` more may be held for film frames past the next.
     fn room_ahead(&self, bytes: u64) -> bool {
-        let ledger = Ledger::shared();
+        let ledger = self.ledger.clone();
         let used: u64 = (self.streams.values())
             .flat_map(|s| s.ahead.values())
             .map(|r| r.demand._charge.bytes())
@@ -774,7 +777,7 @@ impl Pages {
         if !self.available() || origin.is_empty() || wanted.is_empty() {
             return;
         }
-        let ledger = Ledger::shared();
+        let ledger = self.ledger.clone();
         let class = if idle { Class::Later } else { Class::Now };
         if !idle {
             if self.still.0 != film {
@@ -832,7 +835,7 @@ impl Pages {
             return;
         }
         self.waiting = None;
-        let ledger = Ledger::shared();
+        let ledger = self.ledger.clone();
         let mut demands = vec![];
         let mut ahead_bytes = 0;
         for (film, wanted) in asks {
@@ -875,7 +878,7 @@ impl Pages {
             film,
             idle,
             persistent,
-            _charge: Ledger::shared().charge(class, size_of(&wanted).unwrap_or(0)),
+            _charge: self.ledger.charge(class, size_of(&wanted).unwrap_or(0)),
             wanted,
         }
     }
@@ -1555,6 +1558,8 @@ mod tests {
 
     fn served() -> (Pages, Server) {
         let mut pages = Pages::new(None).unwrap();
+        // its own: the tests that run beside this one count in the process's
+        pages.ledger = std::sync::Arc::new(Ledger::new(Ledger::shared().budget()));
         let (asks, asked) = channel();
         let (answer, answers) = channel();
         pages.asks = asks;
@@ -1703,9 +1708,8 @@ mod tests {
 
     #[test]
     fn what_a_page_held_is_given_back_once_the_playhead_leaves_it() {
-        let ledger = Ledger::shared();
-        let before = ledger.used();
         let (mut pages, server) = served();
+        let ledger = pages.ledger.clone();
         for playing in [false, true] {
             pages.follow(90, playing);
             if playing {
@@ -1713,16 +1717,16 @@ mod tests {
             } else {
                 pages.want("o", layout(90, 2), 90, false, true);
             }
-            assert_eq!(ledger.used() - before, 16);
+            assert_eq!(ledger.used(), 16);
             let (_, demand, _) = server.asked.try_recv().unwrap();
             server.give(demand, |_| Some(true));
             pages.take(playing, &mut vec![]);
             pages.follow(90, playing);
             assert!(pages.install(&mut Handed::default(), 90, &layout(90, 2), false));
             // the frame shown is not asked for again
-            assert_eq!(ledger.used() - before, 16);
+            assert_eq!(ledger.used(), 16);
             pages.follow(120, playing);
-            assert_eq!(ledger.used(), before, "playing {playing}");
+            assert_eq!(ledger.used(), 0, "playing {playing}");
         }
     }
 
@@ -1796,8 +1800,6 @@ mod tests {
     /// formal/page-cache/Sequence.tla and Apart.tla model the same.
     #[test]
     fn random_playing_seeking_and_answers_never_take_a_frame_that_is_not_whole() {
-        let ledger = Ledger::shared();
-        let before = ledger.used();
         const ENDS: i64 = 40;
         let (mut wholes, mut lates, mut fails, mut drops, mut apart) = (0, 0, 0, 0, 0);
         for seed in 0..400u64 {
@@ -1809,6 +1811,7 @@ mod tests {
                 (s >> 20) % n
             };
             let (mut pages, server) = served();
+            let ledger = pages.ledger.clone();
             bind_both(&mut pages);
             let plan = two_sources(5..30);
             let mut out: Option<Vec<Demand>> = None;
@@ -1927,7 +1930,7 @@ mod tests {
             drop(out);
             pages.cancel();
             pages.take(false, &mut vec![]);
-            assert_eq!(ledger.used(), before, "seed {seed}");
+            assert_eq!(ledger.used(), 0, "seed {seed}");
         }
         assert!(
             wholes > 1000 && lates > 500 && fails > 500 && drops > 100 && apart > 1000,
