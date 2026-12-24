@@ -5,13 +5,15 @@
 //! The budget is meant to be the preview's share of MOGA's one memory account (the person's cap in Settings, else half
 //! the machine: `ops/memory.ts`), which the process owning that account hands this one (#2102,
 //! `docs/decisions/resources.md`) through [`Ledger::set_budget`]. Until then, and in a player with no Studio around
-//! it (`moga-play`, a standalone export), it is [`DEFAULT_BUDGET`].
+//! it (`moga-play`, which says what it holds all the same: [`device::Device::alone`]; a standalone export), it is
+//! [`DEFAULT_BUDGET`].
 //!
 //! Each charge has a priority [`Class`]. Past the budget, holders of the lowest class holding anything give back
 //! first ([`Ledger::sheds`]); a higher class never waits on a lower one.
 //!
 //! A frame is counted at its decoded size wherever it lives (its pixels, a staging buffer, a decoder's surface), from
-//! the moment it is decoded until the last hold on it goes ([`Charge`] travels with the picture). The budget bounds
+//! the moment it is decoded until the last hold on it goes ([`Charge`] travels with the picture). A texture kept for
+//! later has a second limit, the figure the system gives this process on its GPU ([`video`]). The budget bounds
 //! what is read ahead; what is held past it (frames still ahead after a jump back) is shed.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,9 +23,17 @@ use std::sync::{Arc, OnceLock};
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod device;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod video;
+
 /// The budget of a ledger nobody sized: what the video readers held ahead before there was a ledger.
 // sched: ahead via ledger
 pub const DEFAULT_BUDGET: u64 = 1 << 30;
+
+/// The part of a budget the caches leave to the clips' read-ahead: readers count what the caches hold as room and take
+/// it before the caches give it back at the next draw, which took a full cache 56–64 MiB past a 1 GiB budget
+/// (BEAR-PC).
+pub const HEADROOM: u64 = 8;
 
 /// How pressing what a charge holds is, most first (`docs/decisions/resources.md`, priority classes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -68,8 +78,40 @@ pub struct Ledger {
     peak: AtomicU64,
     /// room set aside for one frame of each reader playing ([`Ledger::set_aside`])
     aside: AtomicU64,
+    /// the textures kept for later, and what the GPU leaves them
+    textures: Textures,
     #[cfg(not(target_arch = "wasm32"))]
     waiting: std::sync::Mutex<Vec<std::sync::Weak<RoomWake>>>,
+}
+
+/// The textures of a ledger, a part of what its classes hold: kept for later, so they can go when the GPU runs short.
+#[derive(Debug)]
+struct Textures {
+    held: AtomicU64,
+    /// all that was let go since [`video::look`] last took it: some of it may be in use on the GPU yet
+    gone: AtomicU64,
+    /// the most of them the system's figure leaves room for ([`video::look`])
+    allowed: AtomicU64,
+    /// the most of them after the device refused one ([`Ledger::refused`])
+    cap: AtomicU64,
+}
+
+impl Default for Textures {
+    fn default() -> Self {
+        Self {
+            held: AtomicU64::new(0),
+            gone: AtomicU64::new(0),
+            allowed: AtomicU64::new(u64::MAX),
+            cap: AtomicU64::new(u64::MAX),
+        }
+    }
+}
+
+impl Textures {
+    fn most(&self) -> u64 {
+        let cap = self.cap.load(Ordering::Relaxed);
+        self.allowed.load(Ordering::Relaxed).min(cap)
+    }
 }
 
 impl Default for Ledger {
@@ -87,6 +129,7 @@ impl Ledger {
             by_class: Default::default(),
             peak: AtomicU64::new(0),
             aside: AtomicU64::new(0),
+            textures: Textures::default(),
             #[cfg(not(target_arch = "wasm32"))]
             waiting: Default::default(),
         }
@@ -153,6 +196,35 @@ impl Ledger {
 
     pub fn budget(&self) -> u64 {
         self.budget.load(Ordering::Relaxed)
+    }
+
+    /// What the caches of textures fill the ledger to: [`HEADROOM`] short of its budget, and with no more textures than
+    /// the GPU leaves them.
+    pub fn fills_to(&self) -> u64 {
+        self.fills_beside(self.used().saturating_sub(self.textures()))
+    }
+
+    /// [`Ledger::fills_to`] with `others` held beside the textures.
+    fn fills_beside(&self, others: u64) -> u64 {
+        let budget = self.budget();
+        (budget - budget / HEADROOM).min(others.saturating_add(self.textures.most()))
+    }
+
+    /// Bytes of textures held.
+    pub fn textures(&self) -> u64 {
+        self.textures.held.load(Ordering::Relaxed)
+    }
+
+    /// Whether more textures are held than the GPU leaves room for.
+    pub fn textures_over(&self) -> bool {
+        self.textures() > self.textures.most()
+    }
+
+    /// The device had no memory for a texture: what is kept of them is halved, whatever the system's figure says, and
+    /// grows back a little with every [`video::look`]. Without it the next frame would ask for the same again.
+    pub fn refused(&self) {
+        let half = self.textures() / 2;
+        self.textures.cap.fetch_min(half, Ordering::Relaxed);
     }
 
     /// Charges made beyond the current allowance stay separate until their own drop.
@@ -234,7 +306,47 @@ impl Ledger {
             class,
             uncovered,
             bytes,
+            texture: false,
         }
+    }
+
+    /// Counts a texture of `bytes` kept for later as `class`, until the charge is dropped.
+    pub fn charge_texture(self: &Arc<Self>, class: Class, bytes: u64) -> Charge {
+        self.textures.held.fetch_add(bytes, Ordering::Relaxed);
+        let mut charge = self.charge(class, bytes);
+        charge.texture = true;
+        charge
+    }
+}
+
+/// A cache of textures that found no room for one more frame, waiting until the limits leave it that. Only the limit
+/// that holds it back counts, and small steps add up: the figure the system gives moves a little all the time, and a
+/// preview at rest must not be drawn for that.
+#[derive(Clone, Copy, Debug)]
+pub struct Full {
+    /// held beside the textures when it was full
+    others: u64,
+    /// the least it could fill to since
+    least: u64,
+    frame: u64,
+}
+
+impl Full {
+    /// Taken before the frame of `frame` bytes is tried, so that no growth after it is missed.
+    pub fn new(ledger: &Ledger, frame: u64) -> Self {
+        let others = ledger.used().saturating_sub(ledger.textures());
+        Self {
+            others,
+            least: ledger.fills_beside(others),
+            frame,
+        }
+    }
+
+    /// Whether one more frame fits than at the least so far.
+    pub fn grew(&mut self, ledger: &Ledger) -> bool {
+        let now = ledger.fills_beside(self.others);
+        self.least = self.least.min(now);
+        now - self.least >= self.frame.max(1)
     }
 }
 
@@ -259,6 +371,7 @@ pub struct Charge {
     class: Class,
     uncovered: u64,
     bytes: u64,
+    texture: bool,
 }
 
 impl Charge {
@@ -274,6 +387,11 @@ impl Drop for Charge {
             .fetch_sub(self.uncovered, Ordering::Relaxed);
         self.ledger.by_class[self.class as usize].fetch_sub(self.bytes, Ordering::Relaxed);
         self.ledger.used.fetch_sub(self.bytes, Ordering::Relaxed);
+        if self.texture {
+            let textures = &self.ledger.textures;
+            textures.gone.fetch_add(self.bytes, Ordering::Relaxed);
+            textures.held.fetch_sub(self.bytes, Ordering::Relaxed);
+        }
         self.ledger.released();
     }
 }

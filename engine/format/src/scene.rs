@@ -17,6 +17,10 @@ pub struct Frame {
     /// The project's language (BCP 47): which face a character falls back to, and its forms.
     #[serde(default)]
     pub lang: Option<String>,
+    /// Its pixels are a display's code values already (a baked frame shown again): it leaves through no display
+    /// view, which would run on them a second time.
+    #[serde(default)]
+    pub codes: bool,
     pub items: Vec<Item>,
 }
 

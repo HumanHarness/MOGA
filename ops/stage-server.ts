@@ -204,8 +204,11 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
   // a sound's samples, decoded once on disk and read by range as it plays (ops/sound-conform.ts); &meta: how many
   if (u.pathname === '/sound') {
     const root = path.resolve(project.dir);
-    const f = path.resolve(root, (u.searchParams.get('src') || '').replace(/^\//, ''));
-    if (!f.startsWith(root + path.sep) || !fs.existsSync(f)) return (res.writeHead(404).end('not found'), true);
+    // a linked video by its absolute path, as /footage; anything else is in the project
+    const raw = u.searchParams.get('src') || '';
+    const linked = path.isAbsolute(raw) && (project.config.references ?? []).some((r) => path.resolve(project.dir, r) === path.resolve(raw));
+    const f = linked ? path.resolve(raw) : path.resolve(root, raw.replace(/^\//, ''));
+    if (!(linked || f.startsWith(root + path.sep)) || !fs.existsSync(f)) return (res.writeHead(404).end('not found'), true);
     // &denoise=<model>:<reduce>: with its noise taken out (ops/denoise.ts), as a <Denoise> first in it asks. Until that
     // is worked out (a job, ops/denoise-job.ts) the sound is played as recorded, which is as long, frame for frame, and
     // says so (x-moga-denoise: making), so a player that keeps what it read asks again later

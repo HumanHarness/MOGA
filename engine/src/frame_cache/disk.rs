@@ -892,7 +892,7 @@ impl Disk {
         let mut free = ledger.budget().saturating_sub(ledger.used());
         if let Some(gives) = gives {
             let held = ledger.used().saturating_sub(ledger.below(Class::Later));
-            free = free.min((super::limit(ledger) + gives).saturating_sub(held));
+            free = free.min((ledger.fills_to() + gives).saturating_sub(held));
         }
         let bytes = raw.saturating_mul(3).saturating_add(512).min(free);
         (bytes >= raw.saturating_mul(2)

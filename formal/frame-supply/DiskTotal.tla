@@ -116,6 +116,16 @@ Choose(s, p) ==
   /\ state' = [state EXCEPT ![s] = "sweeping"]
   /\ UNCHANGED <<on, part, used, other, crossed, hurt>>
 
+(* A person empties one project's caches, or all: a sweep down to nothing of what they named. *)
+Empty(s, named) ==
+  /\ state[s] = "idle"
+  /\ ~Locks \/ holder = "none"
+  /\ LET go == {f \in on \ used : Of[f] \in named}
+     IN go # {} /\ plan' = [plan EXCEPT ![s] = go]
+  /\ holder' = IF Locks THEN s ELSE holder
+  /\ state' = [state EXCEPT ![s] = "sweeping"]
+  /\ UNCHANGED <<on, part, used, other, crossed, hurt>>
+
 LetGo(s, f) ==
   /\ state[s] = "sweeping" /\ f \in plan[s]
   /\ plan' = [plan EXCEPT ![s] = @ \ {f}]
@@ -148,7 +158,7 @@ Next ==
   \/ \E f \in Files : Write(f) \/ Publish(f) \/ LeftBehind(f) \/ Read(f) \/ Rest(f)
   \/ Others \/ Break
   \/ \E s \in Sweepers : Finish(s) \/ Die(s)
-       \/ (\E p \in Projects : Choose(s, p)) \/ (\E f \in Files : LetGo(s, f))
+       \/ (\E p \in Projects : Choose(s, p) \/ Empty(s, {p})) \/ Empty(s, Projects) \/ (\E f \in Files : LetGo(s, f))
 
 Fair ==
   /\ WF_vars(Break)
