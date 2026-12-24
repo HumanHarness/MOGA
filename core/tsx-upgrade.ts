@@ -4,23 +4,11 @@
 // - 1.0 → 2.0 (tsx-migrate.ts, #1815): every layer has a time of its own;
 // - 2.0 → 3.0 (tsx-folders.ts, #1847): a `<Group>` is a folder of the timeline, what it did is on layers and in files.
 
+import { formatOf, major } from './format-version.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
 import { foldersOnly, type Where } from './tsx-folders.ts';
 import { joinGroups } from './tsx-join.ts';
 import { migrateTree } from './tsx-migrate.ts';
-
-/** The format a project is written in when moga.json says none (tsx-format.md#versions). */
-export const FIRST_FORMAT = '1.0';
-/** The format this MOGA writes. */
-export const FORMAT = '3.0';
-
-/** The format a project's moga.json (or a source package's `engine`) says its files are written in. */
-export const formatOf = (said: unknown): string => (typeof said === 'string' ? said : FIRST_FORMAT);
-
-const major = (format: string) => Number(format.split('.')[0]);
-
-/** Whether files that say this format are to be written in today's. */
-export const behind = (said: unknown): boolean => major(formatOf(said)) < major(FORMAT);
 
 /** A file of a project or a package: its path in it, and its tree. */
 export type TsxFile = { path: string; tree: TsxTree };

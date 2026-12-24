@@ -4,7 +4,7 @@ import { mock } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ACCESS_ENDED, projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
+import { ACCESS_ENDED, projectDependency, sourceGroups, supportOf } from '../ops/sync-kinds.ts';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { forProject, joinedAs, LOG, RoomCore, type FromRoom, type RoomStore, type Seen, type ToRoom } from '../hub/room.ts';
 import type { Applied, Files, Kept } from '../core/sync-patch.ts';
@@ -99,6 +99,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
       keys?: boolean;
       projectFiles?: boolean;
       projectSources?: boolean;
+      reads?: string;
       /** its copy's name in the room, the process its hello named, and whether it only views (Room's `read`) */
       name?: string;
       proc?: string;
@@ -215,8 +216,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
             if (m.t === 'hello') {
               sockets.get(id)!.device = m.device?.id;
               sockets.get(id)!.proc = m.proc;
-              sockets.get(id)!.projectFiles = m.projectFiles === true;
-              sockets.get(id)!.projectSources = m.projectSources === true;
+              Object.assign(sockets.get(id)!, { reads: undefined }, supportOf(m));
             }
             // a copy from before (old: its hello leaves out keys) hears what it can apply, as Room sends it
             if (m.t === 'hello') sockets.get(id)!.keys = m.keys === true && !old;
@@ -234,7 +234,8 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
             if (m.t === 'hello') joins.push(...out.map((o) => o.msg.t));
             if (m.t === 'hello' && !out.some((o) => o.msg.t === 'error')) sockets.get(id)!.joined = true;
             for (const { to, msg, legacy } of out) {
-              const targets = to === 'all' ? [...sockets.values()].filter((x) => x.joined) : [sockets.get(id)!];
+              // a socket that closed while the room worked hears nothing
+              const targets = [...sockets].filter(([k, x]) => (to === 'all' ? x.joined : k === id)).map(([, x]) => x);
               for (const t of targets) {
                 let say = t.keys || !legacy ? msg : legacy;
                 // a room from before, to a copy from before: it never said keys

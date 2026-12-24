@@ -109,12 +109,13 @@ export class Dropped {
   }
 
   /** Applies this copy's edits (mine) to the files about to be written here (next); those that have no place there are
-   * counted, and the files they were made in kept aside as they are on disk now, at the room's revision `rev`. */
-  apply(next: Files, mine: Change[], rev: number): void {
+   * counted, and the files they were made in kept aside as they are on disk now, at the room's revision `rev`; aside:
+   * those files, when an edit is in another one than it was made in (live-format.ts). */
+  apply(next: Files, mine: Change[], rev: number, aside?: string[]): void {
     const applied = applyAll(next, mine);
     if (applied.length === mine.length) return;
     this.n += mine.length - applied.length;
-    this.keep(short(mine, applied), rev);
+    this.keep(aside ?? short(mine, applied), rev);
   }
 
   /** This copy's edits (a send the room refused, measured again) at the place a move it retries puts them (retryMove);

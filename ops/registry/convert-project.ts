@@ -19,12 +19,15 @@ import { compileTsx } from '../tsx-compile.ts';
 import { convertComposition, convertible, type Bake } from '../../engine/convert-core.ts';
 import { nodeHost } from '../../engine/convert-host.ts';
 import { createContext } from '../context.ts';
-import { feedbackShape, idOfPath, pathOf, type FeedbackShape, type Look, type Target } from '../../core/feedback-targets.ts';
+import { feedbackShape, idOfPath, pathOf, type FeedbackShape, type Look } from '../../core/feedback-targets.ts';
 import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { behind, formatOf, FORMAT, upgrade, type Upgraded } from '../../core/tsx-upgrade.ts';
+import { behind, formatOf, FORMAT } from '../../core/format-version.ts';
+import { movedLayers, movedTarget, upgradeProject } from '../../core/project-format.ts';
+import { formatFile, type Files } from '../../core/sync-patch.ts';
+import { upgrade } from '../../core/tsx-upgrade.ts';
 import { forgetMemos } from '../memo.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
@@ -51,33 +54,6 @@ export function formatBehind(dir: string): boolean {
   return behind(config.format);
 }
 
-/** A note's target where the file it was in is in today's format: its path, and what it is there. */
-function movedTarget(g: Target, now: Upgraded, rel: string): Target {
-  const to = (p: string) => {
-    const [home, ...ids] = p.split('/');
-    const at = now.moved(rel, ids);
-    return { path: [home, ...at.ids].join('/'), tag: at.tag };
-  };
-  if ('element' in g) {
-    const { path: element, tag } = to(g.element);
-    return { ...g, element, ...(tag && g.kind ? { kind: tag } : {}) };
-  }
-  return 'keys' in g ? { ...g, keys: to(g.keys).path } : 'node' in g ? { ...g, node: to(g.node).path } : g;
-}
-
-/** The element a note was said on (`layer`, `layers`), named by its path once it is in a file its composition places. */
-function movedLayers(record: Record<string, unknown>, now: Upgraded, rel: string): Record<string, unknown> {
-  const to = (id: unknown) => {
-    if (typeof id !== 'string') return id;
-    const at = now.moved(rel, id.split('/'));
-    return at.file === rel ? id : at.ids.join('/');
-  };
-  return {
-    ...(record.layer !== undefined ? { layer: to(record.layer) } : {}),
-    ...(Array.isArray(record.layers) ? { layers: record.layers.map(to) } : {}),
-  };
-}
-
 /** Every .tsx under a folder of the project, from the project. */
 function tsxUnder(dir: string, sub: string): string[] {
   const root = path.join(dir, sub);
@@ -86,50 +62,24 @@ function tsxUnder(dir: string, sub: string): string[] {
 }
 
 /**
- * The project's TSX files (its compositions, its components and the source packages in packages/) moved to today's format, and the
- * notes on them pointing at the paths their elements have now; then moga.json says today's format. A file that does
- * not parse is left as it is, and said. Nothing is written when the project says today's format already.
+ * The project's TSX files (its compositions, its components and the source packages in packages/) moved to today's
+ * format, and the notes on them pointing at the paths their elements have now; then moga.json says today's format
+ * (core/project-format.ts). Nothing is written when the project says today's format already, or a newer one.
  */
 function migrateFormat(dir: string, write: (rel: string, data: string) => void, out: Converted): void {
-  const file = path.join(dir, 'moga.json');
-  const config = JSON.parse(fs.readFileSync(file, 'utf8')) as { format?: unknown };
-  if (config.format === FORMAT) return;
-  const from = formatOf(config.format);
-  const files: string[] = [];
-  if (behind(from)) {
-    const read = new Map<string, ReturnType<typeof parseTsx>>();
-    const all = ['compositions', 'components', 'packages'].flatMap((sub) => tsxUnder(dir, sub));
-    for (const rel of all) {
-      try {
-        read.set(rel, parseTsx(fs.readFileSync(path.join(dir, rel), 'utf8')));
-      } catch (e) {
-        out.notes.push(`${rel} does not parse, so it is left in format ${from}: ${(e as Error).message}`);
-      }
-    }
-    const now = upgrade(
-      [...read].map(([p, tree]) => ({ path: p, tree })),
-      from,
-      all,
-    );
-    out.notes.push(...now.notes);
-    for (const { path: rel, tree } of now.files) {
-      if (JSON.stringify(tree) === JSON.stringify(read.get(rel))) continue;
-      write(rel, printTree(tree));
-      files.push(rel);
-    }
-    // a note names its elements by path, which goes where they went
-    const notesDir = path.join(dir, 'library/examples');
-    for (const n of files.length && fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : []) {
-      const record = JSON.parse(fs.readFileSync(path.join(notesDir, n), 'utf8')) as { composition?: string; targets?: Record<string, unknown>[] };
-      const rel = `compositions/${record.composition}.tsx`;
-      if (!files.includes(rel) || !Array.isArray(record.targets)) continue;
-      const targets = record.targets.map((g) => movedTarget(g as Target, now, rel));
-      const said = { ...record, ...movedLayers(record, now, rel), targets };
-      if (JSON.stringify(said) !== JSON.stringify(record)) write(`library/examples/${n}`, JSON.stringify(said, null, 2) + '\n');
-    }
-  }
-  write('moga.json', JSON.stringify({ ...config, format: FORMAT }, null, 2) + '\n');
-  out.migrated = { from, to: FORMAT, files };
+  const read = (rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
+  const config = JSON.parse(read('moga.json')) as { format?: unknown };
+  if (!behind(config.format)) return;
+  const files: Files = { 'moga.json': config };
+  for (const rel of ['compositions', 'components', 'packages'].flatMap((sub) => tsxUnder(dir, sub))) files[rel] = read(rel);
+  const notesDir = path.join(dir, 'library/examples');
+  for (const n of fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : [])
+    files[`library/examples/${n}`] = JSON.parse(read(`library/examples/${n}`));
+  const now = upgradeProject(files);
+  out.notes.push(...now.notes);
+  for (const rel of now.changed) write(rel, formatFile(rel, now.files[rel]));
+  write('moga.json', JSON.stringify(now.files['moga.json'], null, 2) + '\n');
+  out.migrated = { from: formatOf(config.format), to: FORMAT, files: now.changed.filter((f) => f.endsWith('.tsx')) };
 }
 
 /** A file's tree; undefined for one that does not parse (two siblings with one id), which the engine's check names. */

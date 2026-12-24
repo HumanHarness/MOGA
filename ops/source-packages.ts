@@ -14,7 +14,8 @@ import { folderFiles, type PackageRecord } from './packages.ts';
 import type { Project } from './project.ts';
 
 // the format version source packages are written in today (moga.json "format")
-import { behind, FORMAT, upgrade, type TsxFile } from '../core/tsx-upgrade.ts';
+import { behind, FORMAT } from '../core/format-version.ts';
+import { upgrade, type TsxFile } from '../core/tsx-upgrade.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
 import { jsonText, sortedKeys } from '../core/json-tables.ts';

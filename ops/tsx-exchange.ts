@@ -17,7 +17,8 @@ import { metaOf, withMeta } from './tsx-meta.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { hasParts, partsFolder, tsxFiles } from './tsx-files.ts';
 import { writeFileAtomic } from './write-atomic.ts';
-import { behind, FORMAT, upgrade } from '../core/tsx-upgrade.ts';
+import { behind, FORMAT } from '../core/format-version.ts';
+import { upgrade } from '../core/tsx-upgrade.ts';
 import type { ImportResult, TsxExchange } from './exchange.ts';
 
 const fileOf = (name: string) => `compositions/${name}.tsx`;

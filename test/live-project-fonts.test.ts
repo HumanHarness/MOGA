@@ -208,7 +208,7 @@ test('a newer tool panel does not prevent an older bound snapshot from supplying
 
 test('an already-connected old client is stopped before it hears a font addition', async (t) => {
   const { room, join } = setup(t);
-  const a = await join(project(config));
+  const a = await join(project({ ...config, 'moga.json': { name: 'Test', format: '2.0' } }));
   const old = room.connect('good');
   t.after(() => old.close());
   const received: unknown[] = [];

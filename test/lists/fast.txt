@@ -473,6 +473,7 @@ test/studio-log.test.ts
 test/switch-sweep.test.ts
 test/sync-collections.test.ts
 test/sync-coverage.test.ts
+test/sync-formats.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
 test/tab-range.test.ts

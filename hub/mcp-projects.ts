@@ -19,6 +19,7 @@ import { call as hubCall, TOOLS as HUB_TOOLS, VERSIONS, type Route } from './mcp
 import { challenge, MCP_CHATGPT, MCP_PROJECTS } from './oauth.ts';
 import { liveMeta } from './room-meta.ts';
 import { may, whoIs } from './who.ts';
+import { FORMAT, projectFormat } from '../core/format-version.ts';
 import { placeLinks, WEB_APP } from '../core/place-link.ts';
 import { diffFiles, formatFile, isBytes, type Change, type Files, type Origin } from '../core/sync-patch.ts';
 import { loadEngine } from './engine.ts';
@@ -333,11 +334,15 @@ const FROM = (op: string, input: unknown): Origin => ({
 });
 
 /** Sends changes to a project's room, as the person; what the room said. */
-async function applyTo(env: Env, who: Who, id: string, changes: Change[], from: Origin): Promise<Applies> {
+async function applyTo(env: Env, who: Who, p: { id: string; rev: number; files: Files }, changes: Change[], from: Origin): Promise<Applies> {
   const r = await env
-    .ROOMS!.get(env.ROOMS!.idFromName(id))
+    .ROOMS!.get(env.ROOMS!.idFromName(p.id))
     .fetch(
-      new Request('https://room/apply', { method: 'POST', body: JSON.stringify({ who, changes, from }), headers: { 'content-type': 'application/json' } }),
+      new Request('https://room/apply', {
+        method: 'POST',
+        body: JSON.stringify({ who, changes, from, made: { format: projectFormat(p.files), rev: p.rev } }),
+        headers: { 'content-type': 'application/json' },
+      }),
     );
   return r.ok ? ((await r.json()) as Applies) : { error: `the project's room answered ${r.status}` };
 }
@@ -354,7 +359,7 @@ async function operate(env: Env, who: Who, id: unknown, op: string, input: unkno
     );
   const { result, changes } = await e.runOn(p.files, op, input, 'mcp');
   if (!changes.length) return data(result ?? { ok: true });
-  const r = await applyTo(env, who, p.id, changes, FROM(op, input));
+  const r = await applyTo(env, who, p, changes, FROM(op, input));
   if ('error' in r) return text(`${op} ran, but the project's room refused its change: ${r.error}`, true);
   return data({ ...(result && typeof result === 'object' && !Array.isArray(result) ? result : { result }), rev: r.rev });
 }
@@ -386,7 +391,7 @@ async function firstSave(token: string, id: string, name: string, files: Files, 
   const r = await route(`/v1/projects/${id}/snapshots`, {
     method: 'POST',
     headers: { ...auth, 'content-type': 'application/json' },
-    body: JSON.stringify({ manifest, projectFiles: true, projectSources: true, base: null }),
+    body: JSON.stringify({ manifest, projectFiles: true, projectSources: true, reads: FORMAT, base: null }),
   });
   return r.ok ? null : `its first save was refused (${r.status}): ${((await r.json().catch(() => ({}))) as { error?: string }).error ?? ''}`;
 }
@@ -405,7 +410,7 @@ async function create(env: Env, who: Who, token: string, a: Record<string, unkno
   // saved first: the Hub lists a project at its first save, and lets one go that has none a day after it was made
   // (docs/decisions/sync.md#create); then its room holds the same files, for every copy that joins
   const saved = await firstSave(token, b.id, name, files, route);
-  const done = await applyTo(env, who, b.id, diffFiles({}, files), FROM('new_project', { message: `new project ${name}` }));
+  const done = await applyTo(env, who, { id: b.id, rev: 0, files: {} }, diffFiles({}, files), FROM('new_project', { message: `new project ${name}` }));
   if ('error' in done) return text(`The project ${b.id} was made, but its files were not: ${done.error}`, true);
   const links = placeLinks({ project: b.id }, appOf(env));
   return data({

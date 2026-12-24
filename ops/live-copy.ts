@@ -25,6 +25,8 @@ import { besideThese, expecting, known, moveHere, Overlays } from './live-beside
 import { landedAs, markFresh, type Names } from '../core/sync-beside.ts';
 import { overlap, Overs } from './live-over.ts';
 import { ANSWER_MS } from './live-answer.ts';
+import { before, meet, stands, wholly } from './live-format.ts';
+import { formatAfter, projectFormat } from '../core/format-version.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles, widen } from './live-files.ts';
 import { uploadChanges } from './live-upload.ts';
@@ -64,7 +66,9 @@ export class LiveSync {
   private session?: LiveSession;
   private needState = false;
   private dropped = new Dropped(() => this.dir);
-  /** TSX files: held while they do not parse, canonical bytes (live-tsx.ts) */ private readonly tsx = new TsxFiles();
+  /** TSX files: held while they do not parse, canonical bytes (live-tsx.ts) */ private readonly tsx = new TsxFiles((f, n) =>
+    this.dropped.count(n, [f], this.rev),
+  );
   /** values overwritten one way or the other (sync.md#offline) */ private overs = new Overs();
   /** Bytes files on their way here: the room's pointer for each, which reading the file answers meanwhile (so a file
    * not yet here is never taken for one removed here). */
@@ -286,6 +290,7 @@ export class LiveSync {
       const theirs = run === undefined || !ready.length ? undefined : (this.o.theirs?.(run, ready) ?? new Set<string>());
       if (theirs?.size) ready = ready.filter((f) => theirs.has(f));
       else if (this.asks.fencing()) return;
+      ready = wholly(shadow, this.dirty, ready, (f) => this.read(f));
       if (!ready.length) return;
       const local = this.read(ready);
       const edits = markFresh(diffFiles(shadow, local, ready, { keys: this.keys }), known(shadow));
@@ -302,7 +307,7 @@ export class LiveSync {
     if (!out.changes.length || this.link.s !== 'idle') return;
     const refactor = !out.undo && out.tsx?.into !== undefined ? { rev: out.tsx.rev, into: out.tsx.into, from: out.from } : undefined;
     // the run's lease, as it is while this change is measured (a lease ends only in this copy's turn of messages)
-    const flight = await this.kept.next(out.changes, refactor, theirs?.size ? undefined : this.asks.lease());
+    const flight = await this.kept.next(out.changes, { format: projectFormat(shadow), rev: this.rev }, refactor, theirs?.size ? undefined : this.asks.lease());
     // the socket dropped meanwhile: never sent (the kept record says so: the room never applied that number)
     const s = this.session?.socket;
     if (this.link.s !== 'idle' || !s) return;
@@ -314,7 +319,16 @@ export class LiveSync {
       this.writes.sent(seen); // pending again only once written again, a write since the read included
       const over = this.overs.take(out.changes, this.shadow!);
       const seed = this.base && !Object.keys(this.shadow!).length ? { seed: true as const } : {};
-      this.send({ t: 'change', seq: flight.seq, ...out, ...seed, over: over.length ? over : undefined, settle: this.overs.settle(), lease: flight.lease });
+      this.send({
+        t: 'change',
+        seq: flight.seq,
+        made: flight.made,
+        ...out,
+        ...seed,
+        over: over.length ? over : undefined,
+        settle: this.overs.settle(),
+        lease: flight.lease,
+      });
     };
     if (!out.changes.some((c) => 'value' in c && isBytes(c.value) && this.o.media)) return send();
     // a file's bytes go up to the Hub first, so no copy ever hears of a file it cannot fetch
@@ -449,7 +463,8 @@ export class LiveSync {
       if (l.s === 'offline' || l.s === 'error') return;
       const { flight, forgot, inState, onWay, retry } = fateOf(l, m);
       const landing = this.overlays.of(flight, this.shadow);
-      const sent = inState || onWay ? landing : [];
+      // one the room will not take as it is (its project is in another format now) is measured again with the rest
+      const sent = inState || (onWay && stands(flight!, m.files, m.rev)) ? landing : [];
       if (inState) for (const c of sent) this.snapshot.pending.delete(c.file);
       let took = false;
       await this.lock(() => {
@@ -474,24 +489,28 @@ export class LiveSync {
         } else {
           // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now; a change
           // on its way the room never applied is measured again from disk, so its files are changed here
-          if (!inState && !onWay) this.writes.touch(landing.map((c) => c.file));
+          if (sent !== landing) this.writes.touch(landing.map((c) => c.file));
           this.writes.touch(this.looked()); // a write no operation said it made is a change here
           const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
           const files = new Set([...here, ...Object.keys(this.shadow), ...Object.keys(m.files)]);
           const base = pickFiles(this.shadow!, here, sent);
           const local = this.read(here, true, (f) => base[f] === this.shadow?.[f] && m.files[f] !== base[f]);
-          const theirs = diffFiles(this.shadow, m.files, files);
+          let theirs = diffFiles(this.shadow, m.files, files);
           const was = known(this.shadow, sent);
+          const project = this.shadow;
           this.shadow = m.files;
           const { overlay, names } = this.overlays.onTop(sent, onWay ? flight : undefined, m.files, this.dirty);
-          const next = this.dropped.under(widen(pickFiles(m.files, files), files, m.files, overlay), flight?.seq ?? 0, this.undo, onWay ? overlay : [], m.rev);
-          const edits = this.dropped.moved(this.undo, base, m.files, this.tsx.measure(base, local, here, next, sent), retry, this.rev);
+          let next = this.dropped.under(widen(pickFiles(m.files, files), files, m.files, overlay), flight?.seq ?? 0, this.undo, onWay ? overlay : [], m.rev);
+          let edits = this.tsx.measure(base, local, here, next, sent);
+          const met = this.meet({ was: project, base, local, now: m.files, next, edits, files });
+          if (met) ({ edits, theirs, next } = met);
+          else edits = this.dropped.moved(this.undo, base, m.files, edits, retry, this.rev);
           const { mine, moved } = besideThese(this.dir, edits, was, names, m.files, next, sent);
           expecting(this.dir, theirs, m.files);
           if (moved) this.renamed(l, [...overlay, ...mine]);
           this.overs.note(overlap(this.undo.ordinary(mine), theirs, undefined));
           // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, counted, its file kept aside
-          this.dropped.apply(widen(next, files, m.files, mine), mine, m.rev);
+          this.dropped.apply(widen(next, files, m.files, mine), mine, m.rev, met?.aside);
           this.writeLocal(files, next, true, undefined, theirs, lost);
         }
         this.rev = m.rev;
@@ -607,7 +626,11 @@ export class LiveSync {
     await this.lock(() => {
       if (this.link !== l) return;
       took = true;
-      const sent = this.overlays.of(flight, shadow);
+      const onWay = this.overlays.of(flight, shadow);
+      // one the room will not take after this (it changes the format, or this copy's change does) is measured again
+      const lands = !flight || answered || stands(flight, { 'moga.json': { format: formatAfter(shadow, m.changes) } }, m.rev);
+      const sent = lands ? onWay : [];
+      if (!lands) this.writes.touch(onWay.map((c) => c.file));
       const was = known(shadow, sent, m.changes);
       const { reversed, lost } = this.undo.heard(this.rev, answered ? sent : [], flight?.changes, answered ? m.skipped : undefined);
       this.writes.touch(this.looked()); // else a write no operation said it made is overwritten
@@ -618,34 +641,46 @@ export class LiveSync {
       const local = this.read(here, true, (f) => base[f] === shadow[f] && m.changes.some((c) => c.file === f));
       if (m.by !== this.you) this.overs.heard(m.over, this.o.device, m.from?.device, shadow);
       else if (answered) this.overs.answered(m.over, shadow);
+      const project = before(shadow, m.changes, local);
       applyAll(shadow, m.changes, { published: true });
       this.rev = m.rev;
       this.overs.applied(m, this.o.device);
-      const next = pickFiles(this.shadow!, files);
+      let next = pickFiles(this.shadow!, files);
       let [names, overlay]: [Names, Change[]] = [answered ? landedAs(sent, shadow) : new Map(), []];
       if (answered) {
         if (flight?.lease) this.asks.landed(flight.lease, m);
         for (const c of sent) this.snapshot.pending.delete(c.file);
         this.link = move(this.link, l.s === 'catching' ? { s: 'catching' } : { s: 'idle' });
         this.dropped.answered(m, lost);
-      } else if (flight) {
+      } else if (flight && lands) {
         ({ overlay, names } = this.overlays.onTop(m.moved ? followMove(sent, m, this.undo.ordinary(sent)) : sent, flight, shadow, this.dirty));
         this.dropped.under(widen(next, files, shadow, overlay), flight.seq, this.undo, overlay, m.rev);
       }
-      const localEdits = this.dropped.moved(this.undo, base, shadow, this.tsx.measure(base, local, here, next, sent), retry, this.rev);
+      const measured = this.tsx.measure(base, local, here, next, sent);
+      const met = project && this.meet({ was: project, base, local, now: shadow, next, edits: measured, files });
+      if (met) next = met.next;
+      const localEdits = met?.edits ?? this.dropped.moved(this.undo, base, shadow, measured, retry, this.rev);
       const edits = m.moved ? followMove(localEdits, m, this.undo.ordinary(localEdits)) : localEdits;
       const { mine, moved } = besideThese(this.dir, edits, was, names, shadow, next, answered ? sent : overlay);
       if (!answered) expecting(this.dir, m.changes, shadow);
       if (moved) this.renamed(l, [...overlay, ...mine]);
-      if (m.by !== this.you) this.overs.note(overlap(this.undo.ordinary(mine), m.changes, m.from?.device));
-      this.dropped.apply(widen(next, files, shadow, mine), mine, m.rev);
+      const theirs = met?.theirs ?? m.changes;
+      if (m.by !== this.you) this.overs.note(overlap(this.undo.ordinary(mine), theirs, m.from?.device));
+      this.dropped.apply(widen(next, files, shadow, mine), mine, m.rev, met?.aside);
       // An answer dropping a reversal can restore a peer's value hidden by the pending write. Record it as remote.
       const peer = m.by !== this.you;
-      this.writeLocal(files, next, peer || moved || (reversed && !!m.dropped), peer ? m.from : undefined, peer ? m.changes : []);
+      this.writeLocal(files, next, peer || moved || (reversed && !!m.dropped), peer ? m.from : undefined, peer ? theirs : []);
       // changed here again since its change on its way: still changed, that change may yet land over it (Room.tla Noticed)
       for (const f of this.dirty) if (same(shadow[f], next[f]) && !mine.some((c) => c.file === f) && !this.unread.held(f)) this.writes.agree(f);
     });
     return took;
+  }
+
+  /** What changed here in the project's format (live-format.ts), its files changed here from now on. */
+  private meet(s: Omit<Parameters<typeof meet>[0], 'paths' | 'read'>) {
+    const met = meet({ ...s, paths: this.localPaths(), read: (files) => this.read(files) });
+    if (met) this.writes.touch(met.edits.map((c) => c.file));
+    return met;
   }
 
   /** This copy's files are under other names (changes): changed here, and an upload under the old ones is let go. */
