@@ -9,6 +9,7 @@ import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
 import type { GraphFile } from '../../core/node-places.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
+import { shareTree } from '../../core/tree-share.ts';
 import type { TextConversion } from '../../core/text-convert.ts';
 
 /** One edit of one layer's nodes, or (layer null) of the notes and sections written straight in the composition, as
@@ -117,13 +118,13 @@ export const CLOSED: TsxState = {
 export const shownPhase = (s: TsxState): 'closed' | 'reading' | 'ready' | 'writing' | 'failed' =>
   s.phase === 'ready' && (s.queue.length || (s.flight && !s.flight.read)) ? 'writing' : s.phase;
 
-/** The text and tree taken from an answer: the revision goes up when the text is not the one held. An answer that says
- * what is held already (one write is heard from its own refresh and from the file's change, so it is read twice) keeps
- * the tree held, and nothing worked out from it is worked out again. The same text can still come with another tree: its
- * imports' definitions are of other files. */
+/** The text and tree taken from an answer: the revision goes up when the text is not the one held. The parts of the tree
+ * that say what is held already stay the objects held (core/tree-share.ts), so a row of an element nobody changed works
+ * nothing out again; one write is heard from its own refresh and from the file's change, and the second read, which
+ * changes nothing, keeps the whole tree. */
 const took = (s: TsxState, tree: TsxTree, text: string, places: GraphFile | null | undefined): TsxState => ({
   ...s,
-  tree: s.tree && text === s.text && JSON.stringify(tree) === JSON.stringify(s.tree) ? s.tree : tree,
+  tree: shareTree(s.tree, tree),
   text,
   places: places === undefined ? s.places : places,
   phase: 'ready',

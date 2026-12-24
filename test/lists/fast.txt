@@ -505,6 +505,7 @@ test/track-clip-keys.test.ts
 test/trail.test.ts
 test/transcribe-ops.test.ts
 test/transitions.test.ts
+test/tree-share.test.ts
 test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
