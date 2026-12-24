@@ -702,9 +702,11 @@ taken out, and an ASS or SSA file's look (styles and override tags: fonts, colou
 karaoke) is not read: its animation is per-line commands, not keyframes, and half a conversion would look wrong. The
 answer's `left_out` says each of these, so a file is never said to have come in whole. A subtitle file beside a video
 or sound (same folder and name, as a player looks for one: `talk.srt` or `talk.zh.vtt` beside `talk.mp4`) is what that
-file says when it has no transcript (`ops/transcripts.ts` `subtitleBeside`): `transcribe` answers its lines at once
+file says when it has no transcript (`ops/transcripts.ts` `besideCues`; an empty file, or one that does not read, counts as
+none, so the recording is transcribed as usual): `transcribe` answers its lines at once
 (`by: subtitles`) and transcribes only with `replace`, `transcript` reads them with their times (a line is one entry,
-as the file gives no finer times), the library marks the file as written down, and `add_captions` without `subtitles`
+as the file gives no finer times), the library marks the file as written down (one pass over
+`media/`, each file looked up once in its folder's table of subtitle names, as it runs on every listing), and `add_captions` without `subtitles`
 captions it from those lines, as written, following the cut. `export_captions` writes a
 captions track (or group) back out as `.srt` or `.vtt` to upload beside the film; a round trip gives the same texts and
 frames.

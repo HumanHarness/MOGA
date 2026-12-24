@@ -14,7 +14,7 @@ import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { TranscriptWord } from '../../core/transcript.ts';
 import { idOf } from '../media-ids.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
-import { readTranscript, subtitleBeside } from '../transcripts.ts';
+import { besideCues, readTranscript } from '../transcripts.ts';
 import { readSubtitles, subtitleCues, writeSubtitles, type SubtitleCue, type SubtitleRead } from '../subtitles.ts';
 import { captionsIn, startOf } from '../../core/tsx-captions.ts';
 import { compileTsx } from '../tsx-compile.ts';
@@ -185,8 +185,8 @@ export const CAPTION_OPERATIONS: Operation[] = [
             const rel = src.replace(/^\//, '');
             const id = idOf(dir, path.resolve(dir, rel));
             const words = id ? readTranscript(dir, id)?.words : undefined;
-            const beside = words ? null : subtitleBeside(dir, rel);
-            said.set(src, words ? { words } : beside ? { cues: readSubtitles(dir, beside).cues } : null);
+            const beside = words ? null : besideCues(dir, rel);
+            said.set(src, words ? { words } : beside ? { cues: beside.cues } : null);
           }
           const missing = [...said].flatMap(([src, words]) => (words ? [] : [src.replace(/^\//, '')]));
           if (missing.length && (asked || missing.length === said.size))

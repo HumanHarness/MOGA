@@ -172,3 +172,41 @@ test('a recording with a subtitle file beside it is captioned and read from that
   await p.run('add_captions', { from: 'voice' });
   assert.deepEqual(p.lines(), [['One "two"', 0.5, 1.5]]);
 });
+
+test('an empty or unreadable subtitle file beside a recording counts as none, and a readable one next to it answers', async () => {
+  const p = subtitled('talk.srt', '');
+  fs.writeFileSync(path.join(p.dir, 'media', 'talk.zh.vtt'), Buffer.from([0xff, 0x00, 0xfe, 0x01, 0x7f]));
+  // nothing to read: no lines, and captions ask for a transcription
+  assert.equal(await p.run('transcript', { media: 'media/talk.mp4' }), null);
+  await assert.rejects(p.run('add_captions', { from: 'voice' }), /no transcript yet/);
+  // a readable one beside it answers instead
+  fs.writeFileSync(path.join(p.dir, 'media', 'talk.en.srt'), SRT);
+  const read = await p.run('transcript', { media: 'media/talk.mp4' });
+  assert.equal(read.file, 'media/talk.en.srt');
+});
+
+test('an empty subtitle file beside a recording does not mark it as written down', () => {
+  const p = subtitled('talk.srt', '');
+  assert.ok(!transcribedPaths(p.dir).has('media/talk.mp4'));
+});
+
+test('marking what is written down in a large folder grows with the files, not with their square', () => {
+  const p = project();
+  const time = (n: number) => {
+    const at = path.join(p.dir, 'media', `big${n}`);
+    fs.mkdirSync(at, { recursive: true });
+    for (let k = 0; k < n; k++) fs.writeFileSync(path.join(at, `clip${k}.mp4`), '');
+    fs.writeFileSync(path.join(at, 'clip0.srt'), SRT);
+    transcribedPaths(p.dir);
+    const t0 = performance.now();
+    const marked = transcribedPaths(p.dir);
+    const t = performance.now() - t0;
+    assert.ok(marked.has(`media/big${n}/clip0.mp4`) && !marked.has(`media/big${n}/clip1.mp4`));
+    fs.rmSync(at, { recursive: true });
+    return t;
+  };
+  const small = Math.min(time(1500), time(1500));
+  const large = Math.min(time(6000), time(6000));
+  // four times the files: well under the sixteen times a search per file would take
+  assert.ok(large < small * 8 + 20, `${small.toFixed(1)} ms → ${large.toFixed(1)} ms`);
+});
