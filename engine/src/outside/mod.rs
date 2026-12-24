@@ -95,6 +95,9 @@ pub fn page_state(request: &Request) -> serde_json::Value {
 /// Bumped when what a kept page frame holds changes meaning, so older frames are never read as newer ones.
 /// 2: Windows draws WebGL on the GPU, which rounds differently than SwiftShader did (#2527).
 pub(crate) const FRAME_VERSION: &str = "moga-page-frame-2";
+/// The `cef` this engine draws pages with, as engine/Cargo.toml pins it: another Chromium may draw the same page
+/// otherwise. Said by every build, as the engine that names a frame may be one without CEF.
+const RENDERER: &str = "158.1.1";
 
 /// Whether a page's frames may be kept: not a page on the web (an http(s) src), whose content can change without
 /// MOGA knowing, nor one in the project's own out/ (a component's page made for one picture), whose files the folder
@@ -107,10 +110,46 @@ pub fn kept(src: &str) -> bool {
         .any(|p| src.trim_start_matches("./").starts_with(p))
 }
 
+/// Whether what is at this address never changes: a published version of a package, at a host that never changes one.
+/// It is written in the page's own files, so their hash says what it is. The same rule as `fixedAddress` in
+/// runtime/page-files.ts (fixture/outside/addresses.json holds both to it).
+pub fn fixed_address(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let version = |v: &str| {
+        let v = v.split(['-', '+']).next().unwrap_or("");
+        let parts: Vec<_> = v.split('.').collect();
+        parts.len() == 3
+            && (parts.iter()).all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    // name@version or @scope/name@version, then its file
+    let package = |path: &str| {
+        let path = path.split(['?', '#']).next().unwrap_or("");
+        let path = match path.strip_prefix('@') {
+            Some(scoped) => scoped.split_once('/').map_or("", |(_, name)| name),
+            None => path,
+        };
+        let name = path.split('/').next().unwrap_or("");
+        name.split_once('@')
+            .is_some_and(|(name, v)| !name.is_empty() && version(v))
+    };
+    if let Some(path) = rest.strip_prefix("cdn.jsdelivr.net/npm/") {
+        return package(path);
+    }
+    if let Some(path) = rest.strip_prefix("unpkg.com/") {
+        return package(path);
+    }
+    if let Some(path) = rest.strip_prefix("cdnjs.cloudflare.com/ajax/libs/") {
+        return path.split('/').nth(1).is_some_and(version);
+    }
+    false
+}
+
 /// The name a page's frame is kept under (out/baked/pages/<name>.rgba.z; docs/decisions/gpu-engine.md, "Html frames
 /// kept"): an XXH3-128 over what decides its pixels. `folder` is the hash of every file in the page's own folder
 /// ([`folder_hash`] over them); then its src, CSS size, scale, frame rate, frame, length, its parameters at that
-/// frame, the clock shim, and whether it is an export's frame or a preview's. The same on every host: the desktop's
+/// frame, the browser that draws them, the clock shim, and whether it is an export's frame or a preview's. The same on every host: the desktop's
 /// kept frames (cache.rs) and those an engine with pages handed in keeps through its host (handed.rs) are one store.
 pub fn frame_name(request: &Request, folder: u128, export: bool) -> String {
     use xxhash_rust::xxh3::Xxh3Default;
@@ -119,6 +158,7 @@ pub fn frame_name(request: &Request, folder: u128, export: bool) -> String {
     let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
     let mut h = Xxh3Default::new();
     h.update(FRAME_VERSION.as_bytes());
+    h.update(RENDERER.as_bytes());
     h.update(SHIM.as_bytes());
     h.update(&folder.to_le_bytes());
     h.update(request.src.as_bytes());
@@ -273,6 +313,13 @@ pub trait OutsideRenderer {
         let _ = src;
     }
 
+    /// What the page `src`, as it is open now, was seen doing that its clock does not reach (it loads from the network,
+    /// it starts a worker): its frames may be others the next time they are drawn.
+    fn live(&self, src: &str) -> Option<String> {
+        let _ = src;
+        None
+    }
+
     /// Whether every frame kept since this was last asked is on disk now, waiting for its writing. False when none are
     /// kept there.
     fn saved(&mut self) -> bool {
@@ -306,6 +353,24 @@ mod tests {
         held(1);
         drop(other);
         held(0);
+    }
+
+    #[test]
+    fn page_frames_are_named_by_the_browser_the_engine_is_built_with() {
+        let pinned = format!("cef = {{ version = \"={RENDERER}\"");
+        assert!(
+            include_str!("../../Cargo.toml").contains(&pinned),
+            "engine/Cargo.toml pins another cef: change RENDERER with it, or old pictures are shown for the new one's"
+        );
+    }
+
+    #[test]
+    fn an_address_that_never_changes_is_told_from_one_that_may() {
+        let cases: std::collections::BTreeMap<String, bool> =
+            serde_json::from_str(include_str!("../../fixture/outside/addresses.json")).unwrap();
+        for (url, fixed) in cases {
+            assert_eq!(fixed_address(&url), fixed, "{url}");
+        }
     }
 
     #[test]
