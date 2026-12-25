@@ -11,7 +11,11 @@
   // uploaded as a module of its own that the Worker imports on the first edit, so no other request loads it
   "build": { "command": "pnpm run hub:engine" },
   "find_additional_modules": true,
-  "rules": [{ "type": "ESModule", "globs": ["engine/dist/engine.mjs"], "fallthrough": false }],
+  "rules": [
+    { "type": "ESModule", "globs": ["engine/dist/engine.mjs"], "fallthrough": false },
+    // the TSX format and its compiler: a Worker may not compile Wasm while it runs
+    { "type": "CompiledWasm", "globs": ["engine/dist/*.wasm"], "fallthrough": false },
+  ],
   "d1_databases": [{ "binding": "DB", "database_name": "moga-hub", "database_id": "a5731dc9-7f89-473d-8128-cfefaea18faf", "migrations_dir": "migrations" }],
   // MOGA's own email to its staff (billing-amount.ts), sent free to an address verified in Cloudflare Email Routing: STAFF_EMAIL,
   // a Worker secret

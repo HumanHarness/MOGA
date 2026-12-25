@@ -1,8 +1,8 @@
 // The moga-format Wasm with the compiler and OpenColorIO (engine/format/dist/full, features `compile` and `ocio`):
 // what ops/tsx-compile.ts compiles TSX compositions with and ops/colour-config.ts reads colour configurations with.
 // It (3.6 MB) is read from its file on the first call, so what only reads, prints and syncs (ops/format-load.ts) never
-// loads it. The web version fetches it as its own chunk then (web/src/node/format-full.ts), and the Hub's Worker leaves
-// it out (hub/engine/build.ts swaps in hub/engine/format-full.ts).
+// loads it. The web version fetches it as its own chunk then (web/src/node/format-full.ts), and the Hub's Worker has
+// it as a module of its own (hub/engine/format-full.ts).
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 

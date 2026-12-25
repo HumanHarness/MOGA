@@ -15,6 +15,8 @@ import { Renderer } from '../../ops/render.ts';
 import { openChats } from '../../ops/open-chats.ts';
 import { AGENT_OPS } from '../../agent/toolset.ts';
 import { diffFiles, formatFile, isBytes, parseFile, type Change, type Files } from '../../core/sync-patch.ts';
+import type { TsxTree } from '../../core/tsx-tree.ts';
+import { parseTsx } from '../../ops/tsx-parse.ts';
 import { syncedNow } from '../../ops/sync-kinds.ts';
 import type { Context } from '../../ops/context.ts';
 import { leftInCloud } from '../../ops/media-away.ts';
@@ -157,6 +159,14 @@ export function runOn(files: Files, op: string, input: unknown, client = 'mcp'):
       .finally(back);
     return { result, changes: diffFiles(before, readFiles(dir)) };
   });
+}
+
+export function treeOf(text: string): TsxTree | undefined {
+  try {
+    return parseTsx(text);
+  } catch {
+    return undefined;
+  }
 }
 
 /** A new project's files, as new_project makes them on a computer: moga.json and its main composition. */
