@@ -1,6 +1,7 @@
 import { INTERPRETATION_IDS } from './colour-interpretations.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
 import { valueOf, type Value } from './tsx-values.ts';
+import { pageValuesOf } from './page-values.ts';
 import { resolvedSource } from './tsx-shared.ts';
 
 import type { Input } from './tsx-tree.ts';
@@ -181,7 +182,10 @@ export function trackKind(tree: TsxTree, el: TsxEl, attr: string, src: string) {
     (['Video', 'Audio'].includes(el.tag) && attr === 'pitch')
   )
     return 'choice';
+  const declared = pageValuesOf(tree, el)?.[attr]?.type;
+  if (declared) return declared;
   if (v.kind === 'number' || (v.kind === 'keys' && v.numeric)) return 'number';
+  if (attr.startsWith('param:') && v.kind === 'text') return 'text';
   if (colorNames.includes(attr) || (((el.tag === 'Shader' && /^u[A-Z]/.test(attr)) || attr.startsWith('param:')) && v.kind !== 'switch')) return 'color';
   return;
 }

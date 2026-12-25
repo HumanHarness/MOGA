@@ -431,7 +431,7 @@ export async function tsxElementParams(
       };
     });
   await withEffectTable(el.tag, params);
-  withPageParams(ctx.project.dir, el, params);
+  withPageParams(tree, el, params);
   const now = i.t === undefined ? undefined : await read(start + i.t);
   const top = tree.root[0]?.children;
   const layered = canSwitchDepth(el) && top?.includes(el);

@@ -60,10 +60,17 @@ export type Definition = {
 };
 export type Definitions = Record<string, Definition>;
 
+/** A value an `<Html>` page lets a person tune, as its `application/moga+json` block declares it (core/page-values.ts). */
+export type PageValue = { type: 'number' | 'color' | 'text'; label: string; default?: number | string; min?: number; max?: number; group?: string };
+/** A page's values, by attribute. */
+export type PageValues = Record<string, PageValue>;
+
 export type TsxTree = {
   $tsx: 1;
   definitions?: Definitions;
   importErrors?: Record<string, string>;
+  /** What the pages its `<Html>` elements show declare may be tuned, by the source of `src` (core/page-values.ts). */
+  pages?: Record<string, PageValues>;
   tops: TsxTop[];
   form: 'value' | 'fn';
   /** a component written `export default function Name() { … }`: its name */
