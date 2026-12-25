@@ -398,6 +398,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-draw.ts`
   - `ops/engine-run.ts`
   - `ops/tsx-target.ts`
+  - `ops/tsx-alone.ts`
   - `ops/cef.ts`
   - `ops/engine-history.ts`
   - `ops/engine-preview.ts`
@@ -669,6 +670,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-exchange.ts`
   - `ops/tsx-meta.ts`
   - `core/tsx-meta.ts`
+  - `core/literal.ts`
   - `ops/tsx-list.ts`
   - `ops/tsx-components.ts`
   - `ops/tsx-nodes.ts`

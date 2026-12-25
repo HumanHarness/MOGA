@@ -107,12 +107,13 @@ fn mastering_display() -> Vec<u8> {
 }
 
 /// Core Video's pixel format for a layout.
-fn pixel_format(l: Layout) -> u32 {
-    match l {
+fn pixel_format(l: Layout) -> Result<u32, String> {
+    Ok(match l {
         Layout::Nv12 => kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
         Layout::P010 => kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
         Layout::P210 => kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange,
-    }
+        Layout::Rgba16 => return Err("VideoToolbox is given no transparency here".into()),
+    })
 }
 
 /// VideoToolbox's `Quality` (0 to 1) for an x264 CRF: the one whose VMAF equals libx264's at that CRF. Fitted on a Mac
@@ -361,6 +362,7 @@ impl VideoToolbox {
             Codec::H264 => kCMVideoCodecType_H264,
             Codec::Hevc => kCMVideoCodecType_HEVC,
             Codec::ProRes => kCMVideoCodecType_AppleProRes422HQ,
+            Codec::Vp9 => return Err("VideoToolbox has no VP9 encoder".into()),
         };
         // SAFETY: Core Foundation and VideoToolbox statics are immutable; every pointer handed over is valid for the call
         let session = unsafe {
@@ -375,7 +377,7 @@ impl VideoToolbox {
                 &[CFBoolean::new(true).as_ref()],
             );
             let attrs = apple_surface::shareable_attributes(
-                pixel_format(layout),
+                pixel_format(layout)?,
                 s.width as usize,
                 s.height as usize,
             );
@@ -460,7 +462,7 @@ impl VideoToolbox {
                     device,
                     s.width as usize,
                     s.height as usize,
-                    pixel_format(layout),
+                    pixel_format(layout)?,
                     usage,
                 )
                 .ok_or("no IOSurface-backed pixel buffer on this device (is wgpu on Metal?)")?;
@@ -688,6 +690,7 @@ impl Backend for VideoToolbox {
                 Codec::Hevc if self.s.layout() == Ok(Layout::P010) => "HEVC Main 10",
                 Codec::Hevc => "HEVC",
                 Codec::ProRes => "ProRes 422 HQ",
+                Codec::Vp9 => "VP9",
             }
         )
     }
@@ -698,7 +701,7 @@ impl Backend for VideoToolbox {
         let t = &self.ring[i].1;
         Ok(Planes {
             y: t[0].create_view(&Default::default()),
-            uv: t[1].create_view(&Default::default()),
+            uv: Some(t[1].create_view(&Default::default())),
         })
     }
 
