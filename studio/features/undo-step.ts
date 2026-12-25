@@ -21,10 +21,12 @@ export async function step(name: 'undo' | 'redo') {
     const r = await stepHistory(name, w);
     if (!current()) return;
     await w.run(() => {
-      // An element tab can read from the parameter cache when the timeline
-      // only includes its children. Invalidate that cache before the reload.
+      // The composition is asked for first: the picture waits for it, and the server answers one request at a time.
+      // The values kept of an element (its motion path, its tab) are out of date from the same turn: the rows are read
+      // only after the first answer, so they carry the new version.
+      const loaded = loadProject();
       paramWrites.update((n) => n + 1);
-      return loadProject();
+      return loaded;
     });
     // the window may have gone to another project while the rows were read: it says nothing of this one's
     if (!current()) return;
