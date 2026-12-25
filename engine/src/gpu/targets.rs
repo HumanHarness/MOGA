@@ -419,8 +419,7 @@ mod tests {
         let (prims, tally) = Painter::new(false).paint(&comp.frame(0.0));
         assert_eq!(tally.items, 60);
         assert!(prims.missing.is_empty());
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut gpu = Renderer::new(device, queue);
         gpu.set_layer_batching(false);
         gpu.observe(true);
@@ -460,8 +459,7 @@ mod tests {
 
     #[test]
     fn cropped_layers_match_the_same_drawing_on_full_frame_targets() {
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut gpu = Renderer::new(device, queue);
         let mut painter = Painter::new(false);
         let push = json!({"kind":"push","matrix":[1,0,0,1,0,0],"opacity":0.8});

@@ -186,12 +186,11 @@ impl App {
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
         #[cfg(all(windows, feature = "cef"))]
         paint_guard::install(&window);
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let instance = gpu::instance();
         let surface = instance
             .create_surface(window.clone())
             .map_err(|e| e.to_string())?;
-        let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, Some(&surface)))?;
+        let (adapter, device, queue) = pollster::block_on(gpu::device(Some(&surface)))?;
         let caps = surface.get_capabilities(&adapter);
         // with --hdr, a 16-bit float surface the system takes as extended linear sRGB; else a non-sRGB format: the
         // engine writes sRGB-encoded values itself

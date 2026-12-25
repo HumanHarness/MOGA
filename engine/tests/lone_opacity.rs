@@ -17,9 +17,7 @@ fn draw_as(n: usize, shape: impl Fn(usize) -> String, laid: bool) -> (Vec<u8>, u
     );
     let out = compile(&src);
     assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     gpu.observe(true);
     let mut painter = Painter::new(false);

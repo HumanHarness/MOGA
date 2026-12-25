@@ -22,9 +22,7 @@ fn composition_and_layer_blends_have_separate_vocabularies() {
 
 #[test]
 fn the_composition_blends_its_contents_and_the_parent_blends_the_result() {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     painter
@@ -115,8 +113,7 @@ fn the_composition_blends_its_contents_and_the_parent_blends_the_result() {
 
 #[test]
 fn layer_modes_read_the_backdrop_in_the_parent_space() {
-    let instance = wgpu::Instance::default();
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     let mut draw = |src: String, time| {
@@ -271,8 +268,7 @@ fn reference(mode: &str, b: [f64; 3], s: [f64; 3]) -> [f64; 3] {
 /// in sRGB here so the reference is the arithmetic on the written colours.
 #[test]
 fn the_compositing_modes_match_their_reference() {
-    let instance = wgpu::Instance::default();
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     let (b, s) = ([0x99, 0x4d, 0x33], [0x40, 0x80, 0xc0]);

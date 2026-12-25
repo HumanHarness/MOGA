@@ -108,9 +108,7 @@ fn the_same_offset_turns_a_shape_or_trim_without_growing_it() {
 
 #[test]
 fn reverse_stroke_pixels_match_an_explicitly_reversed_path() {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     let mut draw = |attrs: &str| {

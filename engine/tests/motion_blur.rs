@@ -84,9 +84,7 @@ fn one_projected_trail_or_none_when_camera_tracks_the_particle() {
 
 #[test]
 fn shutter_pixels_are_sharp_at_rest_and_follow_screen_travel() {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     let mut draw = |f: Frame| {

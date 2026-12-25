@@ -5,8 +5,7 @@ use serde_json::{Value, json};
 // Run consecutive frames before switching strategies so texture reuse and observation resets are exercised.
 // Only root siblings can batch in these cases. Each absorbed sibling saves a clear and a full-frame load.
 fn compare(cases: &[(&str, Frame, usize)]) {
-    let instance = wgpu::Instance::default();
-    let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     gpu.observe(true);
     let mut painter = Painter::new(false);

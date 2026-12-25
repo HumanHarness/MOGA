@@ -133,7 +133,7 @@ pub async fn create_engine(
     };
     // the adapter is chosen before the canvas is given a context: a WebGPU context taken on a fallback adapter
     // could not be swapped for the 2D one it then needs (a browser's adapters all present to its canvases)
-    let (adapter, device, queue) = gpu::device(&instance, None).await.map_err(js)?;
+    let (adapter, device, queue) = gpu::open(&instance, None).await.map_err(js)?;
     if let Some(on_lost) = on_lost {
         device.set_device_lost_callback(move |reason, why| {
             // let go of by this engine's own end
