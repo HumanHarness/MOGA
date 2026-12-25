@@ -524,14 +524,13 @@ jobs:
       - run: node scripts/engine-package.ts
       - run: node scripts/npm-package.ts --no-studio --check
   docker:
-    needs: changes
+    needs: [changes, format-wasm]
     if: ${{ !cancelled() && needs.changes.outputs.packages == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 26, package-manager-cache: false }
+      - uses: ./.github/actions/pnpm # for the check's own script
       - run: docker build -t moga .
       - run: node scripts/docker-check.ts moga
   # moga-native, the Studio's own Rust: its types as NSH checks them, and its native stage's tests. Each is on a runner
