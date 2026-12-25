@@ -50,7 +50,7 @@ drawn yet; they will be textures.
 
 ### Fonts
 
-The engine draws with the faces the stage loads, read from the stylesheets `runtime/stage.html` links: fontsource's
+The engine draws with the faces the stage loads, read from the stylesheets `runtime/stage.html` lists: fontsource's
 Roboto, Noto Sans SC, Noto Serif and JetBrains Mono, and Google Sans Flex from `runtime/m3e.css`. Each `@font-face` is
 registered with its family, weight, style and unicode-range (`engine/fonts.ts`, Fontique's overrides), so a family
 made of subsets is composed as a browser composes it, and only the subsets the frames use are loaded, as
@@ -228,12 +228,11 @@ manages 21 fps) and at WebKit's 72 fps requestAnimationFrame cap (5.58 ms; the D
 per frame is about twice the native CPU time (2.6 ms); caching segments that do not change between frames and Wasm
 SIMD are where to take it next.
 
-### The Studio's preview through the engine (plan, being built)
+### The Studio's preview through the engine (built)
 
-The preview is a web view of `runtime/stage.html` today, spoken to in messages (`studio/features/preview-stage.ts`:
-`load`, `frame`, `play`, `tune`, `follow` …; it answers `hello`, `loaded`, `time`, `boxes`, `hit` …). The engine's
-preview is a second page that speaks the same messages, so the Studio, the web version and the phone app keep one
-preview and choose the page:
+The preview is spoken to in messages (`studio/features/preview-stage.ts`:
+`load`, `frame`, `play`, `tune`, `follow` …; it answers `hello`, `loaded`, `time`, `boxes`, `hit` …). The desktop
+draws natively; the web version and the phone app open one page:
 
 1. **`runtime/engine-stage.html`**: the Wasm build over WebGPU, in the same web view. It asks MOGA for the
    composition's engine source (`/api/engine-source?composition=…`: the converted TSX and every file it imports, by
@@ -400,7 +399,7 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **One element's frames, on their own**, as a clip's frames are, not baked into the film's seconds: an edit to
     anything else in the composition keeps them.
   - **Named by what decides the pixels**: every file in the page's folder (by content; hidden files, `node_modules`
-    and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
+    and `out/` left out) and the web domains the project lets its pages read from, its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
     clock shim, the version of CEF, MOGA's own style sheets (`runtime/m3e.css` and the versions of the faces it
     ships, which a page may read without holding them), and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
     A page that reads a file from outside its own folder is drawn and not kept: that file could change without a new
@@ -1098,7 +1097,11 @@ bundle did (decided by the owner, 2026-12-13):
   preview, the Hub serving a source package's `.tsx` files as they are (no esbuild build, `hub/worker.ts` stage); where
   a browser has no WebGPU, the covers or a short clip the engine rendered. HTML material keeps its web view.
 - **The npm packages**: `moga-studio` (CLI and MCP) carries the engine and the official `engine/library/` so a TSX
-  project renders offline; `@moga/player` plays a source package's components through the engine's Wasm build in a web
+  project renders offline. The engine is a package per platform (`moga-studio-<platform>-<arch>`, the desktop release's
+  own `moga-gpu` and `moga-denoise`, `scripts/engine-package.ts`) that `moga-studio` names as optional at its own
+  version, so npm brings one, checks it as any package, and nothing is fetched at first use; CEF alone is, for `<Html>`
+  layers (`ops/cef.ts`), being 140 to 440 MB. The Docker image builds the same packages from source for its own
+  architecture and draws with Mesa's driver. `@moga/player` plays a source package's components through the engine's Wasm build in a web
   page, React, Remotion and HyperFrames, as it plays 0.x components today; the shadcn items (`/r/`, `motioncn`) install a
   source package's `.tsx` with that player.
 

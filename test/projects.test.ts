@@ -467,8 +467,8 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     });
 
     // a composition the project lacks is an answer (404), which the compare tells apart from a failure to load
-    assert.equal((await fetch(`${base}/p/${e.id}/api/stage?composition=nope`)).status, 404);
-    assert.equal((await fetch(`${base}/p/${e.id}/runtime/stage.html`)).status, 200);
+    assert.equal((await fetch(`${base}/p/${e.id}/api/engine-source?composition=nope`)).status, 404);
+    assert.equal((await fetch(`${base}/p/${e.id}/runtime/engine-stage.html`)).status, 200);
     // a render named in Chinese, with a space, downloads by its name (not the app's index.html)
     fs.mkdirSync(ctx.outDir, { recursive: true });
     fs.writeFileSync(path.join(ctx.outDir, '样例 工程.moga'), 'zip');

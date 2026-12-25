@@ -5,7 +5,7 @@ description: Model-check that the Studio's preview always gets its stage page ru
 
 # Verify the stage's hello
 
-The preview shows a composition through a stage page in a web view (`runtime/stage.html`). That page says hello only once its frame has loaded: NSH's web view hands it the message port on the frame's load event. So one request of the frame that never finishes keeps the page silent, and the Studio has to start the page again (`retry`). A page can also stop after its hello: its process ends, or a load never finishes (a font or a picture that never arrives). Beside it, the background queue (`studio/background.ts`) draws library covers, each on a stage of its own.
+The preview shows a composition through a stage page in a web view (`runtime/engine-stage.html`). That page says hello only once its frame has loaded: NSH's web view hands it the message port on the frame's load event. So one request of the frame that never finishes keeps the page silent, and the Studio has to start the page again (`retry`). A page can also stop after its hello: its process ends, or a load never finishes (a font or a picture that never arrives). Beside it, the background queue (`studio/background.ts`) draws library covers, each on a stage of its own.
 
 **Properties:**
 1. **EventuallyReady.** In the end, the preview, while it is on screen, shows what it is asked to show. This holds as long as a stage page does not stall or stop for good every time it is started. If it breaks, the preview sits on 预览加载中 forever, as on app.trymoga.app in Edge on Windows (the diagnosis reads `stage page: fetched, never said hello`).
@@ -20,8 +20,6 @@ The preview shows a composition through a stage page in a web view (`runtime/sta
 - an edit (a new load);
 - the watchdog (or, in the older configs, the hello timer) firing;
 - covers starting and ending.
-
-The same runner checks `formal/stage/StagePageKind.tla`: the web view ends on the page of the kind shown (the engine's for a TSX tab, the DOM stage's otherwise) when the pages' HTML answers in any order; `StaleKind.cfg` takes an answer for a kind no longer shown and waits for good.
 
 The runner also checks `StageHtml.tla` at each mount. `WrongMount` exposes cached HTML under another address, `LateHtml` accepts the first A after A → B → A, and `RetryHtml` lets a restart microtask replace a newer response. Run `node --test test/stage-html.test.ts` for the Studio page effect, hello, retry and release paths with controlled responses and a fixed seed. It supplies the window and scheduling bindings and needs no web build.
 
@@ -93,7 +91,7 @@ By default this replays the late-open path that `PR574` finds. It opens the tab 
 | --- | --- |
 | `Fetch` | `preview-stage.ts` resets hello on address changes. `stage-page.ts` fetches the page and exposes only HTML for the current address. The accepted response starts the watchdog. |
 | `Mount`, `Unmount`, `Release` | `StageView` (`studio/features/stage-view.tsx`) (`attachStage`, `releaseStage` on cleanup), `detachStage` and `phone-stage.tsx`; `view` is the web view in the page, `mounted` is `st().web` |
-| `PageStarts`, `PageStalls`, `PageDies`, `Hello` | the frame's load (NSH hands over the port), `runtime/host.ts` `reply({ type: 'hello' })`, and `onMessage` hello (`load()`). Only a hello from the kind of page `stagePage` asks for counts (the engine's says `engine: true`), and `load()` sends nothing before it: `Answer` needs `hello` |
+| `PageStarts`, `PageStalls`, `PageDies`, `Hello` | the frame's load (NSH hands over the port), `runtime/engine-stage.ts` `reply({ type: 'hello' })`, and `onMessage` hello (`load()`). A hello counts only once the current address's page has been fetched, and `load()` sends nothing before it: `Answer` needs `hello` |
 | `Answer`, `Edit`, `KeepFrame` | `onMessage` loaded for the newest `seq` (`restarts = 0`), and the effect on `revision()` that calls `reload()`: the same target already drawn loads again over its frame (`ready` stays, `refreshing`), anything else covers it (`send` sets `sentSeq`, `sentAt`) |
 | `Watchdog`, `Owes`, `TooQuiet`, `Grow`, `ResetAtHello` | the watchdog effect (`WATCH_MS`, `HELLO_MS`, `helloWait`, `owed`, `heardAt`), `retry()` |
 | `TimerFires`, `Cap`, `ArmOnMount` | the hello timer the watchdog replaced (older configs only) |

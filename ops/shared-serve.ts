@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { parseServe, sameServe, serves, speaks, type ServeInfo } from '../core/serve-info.ts';
+import { parseServe, sameServe, SERVE_ANSWER_MS, serveArgs, serves, speaks, type ServeInfo } from '../core/serve-info.ts';
 import { home } from './home.ts';
 import { holdFile } from './process-lock.ts';
 import { writeFileAtomic } from './write-atomic.ts';
@@ -18,8 +18,6 @@ import { writeFileAtomic } from './write-atomic.ts';
 const file = (name: string) => path.join(home(), 'serve', name);
 const infoFile = () => file('serve.json');
 const logFile = () => file('serve.log');
-/** How long a serve that lives is waited for before the caller is told that it does not answer. */
-const ANSWER_MS = 60_000;
 
 export type Held = {
   publish(info: ServeInfo): void;
@@ -70,7 +68,8 @@ export function askServe(method: 'GET' | 'POST', url: string, body?: object, tim
 async function answering(): Promise<ServeInfo | null> {
   try {
     const info = parseServe(fs.readFileSync(infoFile(), 'utf8'));
-    if (!info) return null;
+    // a dead one's address is not asked: Windows takes two seconds to say that nothing listens there
+    if (!info || !alive(info.pid)) return null;
     const said = parseServe((await askServe('GET', `${info.url}/api/serve`)).text);
     return said && sameServe(said, info) ? said : null;
   } catch {
@@ -99,7 +98,7 @@ export async function findServe(version: string | null, waiting: (jobs: number) 
         throw new Error(`MOGA ${there.version} is running here and MOGA ${version} cannot work with it: update this one, or quit the other first`);
       await pause(500);
     } else if (noneLives()) return null;
-    else if (Date.now() - heard > ANSWER_MS) throw new Error(`the MOGA running in ${home()} does not answer`);
+    else if (Date.now() - heard > SERVE_ANSWER_MS) throw new Error(`the MOGA running in ${home()} does not answer`);
     // one that is starting has not written its file yet, one that is leaving has taken its file away
     else await pause(100);
   }
@@ -109,8 +108,9 @@ const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    // one that this program may not signal lives
+    return (e as { code?: string }).code === 'EPERM';
   }
 };
 
@@ -124,12 +124,6 @@ export async function takeOrFind(version: string, waiting?: (jobs: number) => vo
     if (held) return { held };
   }
 }
-
-/** Node's options for a serve that a program starts: V8's young generation at half its default limit. It grows to three
- * times the limit in a burst of work (a project opening) and keeps that, nearly empty, until V8 collects at idle, 10 to
- * 30 s later. A serve lives all day and leaves the heavy work to other processes: with half it holds less after such a
- * burst and opens and renders in the same time; with a quarter it opens more slowly (measured in #2526). */
-const SERVE_NODE = ['--max-semi-space-size=8'];
 
 /** Starts `node <args>` as a process of its own, which outlives this one and holds nothing of it, and answers its pid. */
 async function startAlone(args: string[]): Promise<number> {
@@ -180,11 +174,11 @@ export async function wantServe(version: string | null, waiting?: (jobs: number)
     if (there) return { ...there, ours: false };
     fs.mkdirSync(home(), { recursive: true });
     const since = Date.now();
-    const pid = await startAlone([...SERVE_NODE, process.argv[1]!, 'serve', '--leave-when-idle']);
+    const pid = await startAlone(serveArgs(process.argv[1]!));
     while (alive(pid)) {
       const up = await answering();
       if (up) return { ...up, ours: up.pid === pid };
-      if (Date.now() - since > ANSWER_MS) throw new Error(lastWords(since) || 'MOGA did not answer within a minute');
+      if (Date.now() - since > SERVE_ANSWER_MS) throw new Error(lastWords(since) || 'MOGA did not answer within a minute');
       await pause(50);
     }
     // it ended: another program's took the lock first, or it could not start, which it says. One that says nothing was

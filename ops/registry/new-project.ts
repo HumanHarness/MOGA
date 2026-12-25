@@ -21,6 +21,8 @@ import { thumbOf } from '../thumb.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import { sendCover } from '../cloud.ts';
 import { colourAt } from '../media-ids.ts';
+import { mayWrite } from '../live-sync.ts';
+import { changePageDomains, pageDomainsSeen } from '../page-domains.ts';
 import { stopTurnsIn, workingIn } from '../../agent/working.ts';
 
 /** Before a project is deleted, moved or taken off the list: refused for the project an agent's own turn works in, which
@@ -153,8 +155,29 @@ export const project_settings = rpcOperation('project_settings', {
   },
 });
 
+/** The web domains the project's `<Html>` pages may read files from (page-domains.ts). */
+export const page_domains = rpcOperation('page_domains', {
+  writes: true,
+  idempotent: true,
+  fr: 'FR1',
+  description:
+    "The web domains the <Html> pages of the project this call runs in may read files from, kept in its moga.json (pageDomains). A page reads its project's own files and https files at these domains only; anything else fails and names the domain. add and remove take domains (cdn.example.com, or an https address there); a subdomain is a domain of its own. Add one only when the person trusts it: whoever opens the project is shown the list. Without either, says what they are. Returns { domains, unseen (those not shown to the person on this device yet) }.",
+  run: async (ctx, i) => {
+    if (i.add?.length || i.remove?.length) mayWrite(ctx.project);
+    return changePageDomains(ctx.project, i);
+  },
+});
+export const page_domains_seen = rpcOperation('page_domains_seen', {
+  writes: true,
+  idempotent: true,
+  fr: 'FR1',
+  description:
+    "Remember on this device that the person was shown these domains the project's pages may read from (page_domains), so the Studio does not show them again. The project does not change. Returns what page_domains returns.",
+  run: async (ctx, i) => pageDomainsSeen(ctx.project.dir, i.domains),
+});
+
 /** The ones that work on the project the call runs in, so they wait for one to be picked. */
-export const IN_PROJECT = [project_cover, set_cover, project_settings];
+export const IN_PROJECT = [project_cover, set_cover, project_settings, page_domains, page_domains_seen];
 
 export const PROJECT_OPERATIONS: Operation[] = [
   rpcOperation('new_project', {
@@ -230,4 +253,6 @@ export const PROJECT_OPERATIONS: Operation[] = [
   project_cover,
   set_cover,
   project_settings,
+  page_domains,
+  page_domains_seen,
 ];

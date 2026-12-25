@@ -1,4 +1,4 @@
-// hub_search, hub_items, hub_info, hub_hot_tags, market_preview, hub_favorites, hub_favorite and hub_unfavorite over
+// hub_search, hub_items, hub_info, hub_hot_tags, hub_favorites, hub_favorite and hub_unfavorite over
 // HTTP and the Studio's Hono client, the calls the Marketplace, a package's page, the start screen's 发现项目 and ♡
 // make: what this project has of a package follows the project in the request URL, favorites are the account's,
 // refusals keep their messages, and input the schema does not take is refused before anything is sent. Against the
@@ -100,17 +100,6 @@ test('the Marketplace searches, opens, previews and keeps favorites through HTTP
     assert.ok(hot.ok && Array.isArray(hot.result.tags));
     assert.match(await refused(requestOperation(base, 'hub_info', { name: 'nowhere-pkg' })), /nowhere-pkg|no such package/);
 
-    // a composition previewed before importing it: nothing comes into the project
-    const had = ctx.project.list('compositions');
-    const preview = await (await requestOperation(base, 'market_preview', { name: 'score-reel', item: 'composition:score-reel' })).json();
-    assert.ok(preview.ok);
-    assert.deepEqual([preview.result.kind, preview.result.doc.meta?.title], ['composition', 'Score reel']);
-    assert.deepEqual(ctx.project.list('compositions'), had);
-    assert.equal(
-      await refused(requestOperation(base, 'market_preview', { name: 'score-reel', item: 'nope' })),
-      'item is component:<tag> or composition:<name>, not "nope"',
-    );
-
     // favorites are the account's
     assert.equal(await refused(requestOperation(base, 'hub_favorites', {})), 'favorites need an account: sign in first (hub_sign_in)');
     process.env.MOGA_HUB_TOKEN = ANA;
@@ -128,7 +117,6 @@ test('the Marketplace searches, opens, previews and keeps favorites through HTTP
     assert.match(await refused(plain(base, 'hub_search', { sort: 'best' })), /sort/);
     assert.match(await refused(plain(base, 'hub_items', { kind: 'media', type: 'gif' })), /type/);
     assert.match(await refused(plain(base, 'hub_hot_tags', { limit: 51 })), /limit/);
-    assert.match(await refused(plain(base, 'market_preview', { name: 'score-reel' })), /item/);
     assert.match(await refused(plain(base, 'hub_favorite', {})), /name/);
   } finally {
     delete process.env.MOGA_HUB_TOKEN;

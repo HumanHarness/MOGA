@@ -80,6 +80,18 @@ check(here, 'FrameDisk', EXPECT, [
       LateTakes: 'KeptIsNamed violated',
     },
   },
+  {
+    module: 'ReadFrom',
+    expect: {
+      ReadFrom: 'pass',
+      // the original's frames and the proxy's under one name: the film opened again shows the other picture
+      SameName: 'FoundIsTold violated',
+      // kept though a clip was read from another file than told: the wrong picture under that name
+      KeepsHalfMoved: 'FoundIsTold violated',
+      // the film's clips told once and never again: nothing is kept after they moved
+      ToldOnce: 'temporal violated',
+    },
+  },
   { module: 'FrameWrite', expect: { FrameWrite: 'pass', EarlyPoll: 'CallbackObserved violated', FalseAck: 'Retryable violated' } },
   {
     module: 'ViewRemoval',

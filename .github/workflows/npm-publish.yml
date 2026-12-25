@@ -1,7 +1,8 @@
 # Publishes the npm package (`npx -y moga-studio mcp`, scripts/npm-package.ts) and lists it on the official MCP Registry
-# as io.github.HumanHarness/moga (server.json). Run by hand from the Actions tab once a release's version is in
+# as io.github.HumanHarness/moga (server.json), after its engine: a package per platform (scripts/engine-package.ts) that
+# `studio-release.ts upload` put in the GitHub release of the same version, so run this once that is published. Run by hand from the Actions tab once a release's version is in
 # studio/nsh.json and server.json. It runs in the npm-release environment, whose secret NPM_TOKEN (a granular token that
-# may publish `moga-studio`) npm needs; the MCP Registry signs in with this workflow's GitHub OIDC token, which proves the humanharness namespace.
+# may publish `moga-studio` and its engines, `moga-studio-<platform>-<arch>`) npm needs; the MCP Registry signs in with this workflow's GitHub OIDC token, which proves the humanharness namespace.
 name: Publish to npm and the MCP Registry
 
 on:
@@ -35,11 +36,28 @@ jobs:
           path: ~/.cache/moga-nsh
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
       - run: node scripts/setup-nsh.ts
+      - uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1 }
+      # the engines of this version, every platform's: without one, MOGA installs there and draws nothing (#2879)
+      - run: |
+          v=$(node -p "require('./studio/nsh.json').version")
+          mkdir -p out/npm-engines
+          gh release download "v$v" --dir out/npm-engines --pattern "moga-studio-*-$v.tgz"
+          for p in darwin-arm64 darwin-x64 linux-x64 win32-x64; do test -f "out/npm-engines/moga-studio-$p-$v.tgz"; done
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: pnpm npm:package --check
       # a version already on npm is not published again, so a run that failed after it (the MCP Registry, say) can be
       # run again as it is
+      # The engines go first, so nobody installs a MOGA whose engine is not there yet. They were built on the release's own
+      # machines, so they carry no provenance: that would say this workflow built them.
       - run: |
           v=$(node -p "require('./out/npm/package.json').version")
+          for f in out/npm-engines/*.tgz; do
+            name=$(basename "$f" "-$v.tgz")
+            if npm view "$name@$v" version >/dev/null 2>&1; then echo "$name@$v is on npm already"; continue; fi
+            npm publish "./$f" --access public
+          done
           if npm view "moga-studio@$v" version >/dev/null 2>&1; then echo "moga-studio@$v is on npm already"; exit 0; fi
           npm publish ./out/npm --access public --provenance # ./: a bare out/npm reads as a GitHub repository
         env:

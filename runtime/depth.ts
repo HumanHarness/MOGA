@@ -13,7 +13,7 @@ import { cssBlur, drawn } from './transitions.ts';
 /** The stacking order of an element in front (props.front): over every depth, under the frame's fixed ones. */
 const FRONT = 10_000_000;
 /** Each element placed in a depth space: the camera, its depth and the frame it was last projected with, so the
- * transform box can tell where its x and y land on the frame (box-frame.ts). */
+ * transform box can tell where its x and y land on the frame. */
 export const depthOf = new WeakMap<HTMLElement, { cam: Cam; z: number; W: number; H: number }>();
 export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string, any>, cam: Cam, W: number, H: number): number {
   // an element on the frame (fixed) is drawn over the whole space, ordered among the others on the frame by its z

@@ -18,9 +18,9 @@ function fragment(file, start, end, prefix = '', suffix = '') {
   assert.ok(a >= 0 && b > a, file);
   return stripTypeScriptTypes(prefix + text.slice(a, b) + suffix);
 }
-/** A phone's app: neither the web version nor a desktop. */
-const PHONE = { WEB: false };
-const body = fragment('studio/features/market-stage.tsx', '  let web: WebViewRef', '  const meta =');
+/** A phone's app: the engine's page, from the app's own files. */
+const PHONE = { WEB: false, stageSrc: () => 'app/engine-stage.html' };
+const body = fragment('studio/features/market-stage.tsx', '  let web: WebViewRef', '  const aspect =');
 const item = { package: { name: '@moga/backgrounds' }, kind: 'layer', name: 'dot-field' };
 function mount(i = item, native = false, detail = {}, frames = {}) {
   const cleanup = [],
@@ -61,7 +61,7 @@ function mount(i = item, native = false, detail = {}, frames = {}) {
       body +
       `
     web = view;
-    return { ready, phase, completed, failed, content, message, own, doc, idle: () => drawing === undefined && pending === undefined };
+    return { ready, phase, completed, failed, content, message, own, idle: () => drawing === undefined && pending === undefined };
   })()`,
     {
       view: { postMessage: (data) => posts.push(JSON.parse(data)) },
@@ -74,10 +74,9 @@ function mount(i = item, native = false, detail = {}, frames = {}) {
       readLayer,
       splashDone,
       WEB: !native,
+      paged: !native,
+      stageSrc: () => null,
       ...frames,
-      native: () => native,
-      html: signal('stage'),
-      rpc: () => new Promise((resolve, reject) => asks.push((error) => (error ? reject(error) : resolve({ doc: {}, tokens: {} })))),
       props: { i, ...detail },
       base: () => '',
       here: () => ({ run: (fn) => fn() }),
@@ -103,19 +102,11 @@ function mount(i = item, native = false, detail = {}, frames = {}) {
         .forEach((fn) => fn()),
   };
 }
-test('web, phone and native routing', () => {
+test('every kind of item is asked of the engine by its package and name', () => {
   for (const kind of ['component', 'composition', 'layer']) {
-    const i = { ...item, kind };
-    for (const [web, native] of [
-      [true, false],
-      [false, true],
-      [false, false],
-    ]) {
-      const route = marketStageTarget(i, web, native);
-      assert.equal(route.engine, native || web);
-      assert.equal(route.page, web ? 'engine-stage' : 'stage');
-      assert.equal(route.target.item, (kind === 'layer' ? 'component' : kind) + ':' + i.name);
-    }
+    const { item: asked, package: from } = marketStageTarget({ ...item, kind });
+    assert.equal(asked, (kind === 'layer' ? 'component' : kind) + ':' + item.name);
+    assert.equal(from, item.package.name);
   }
 });
 const ops = [
@@ -445,27 +436,28 @@ test('same name in another package has independent replies and disposal', async 
   b.dispose();
 });
 
-test('desktop and phone documents keep untagged frames', async () => {
-  for (const native of [true, false]) {
-    const s = mount({ ...item, kind: 'component' }, native, {}, native ? {} : PHONE);
-    s.send({ type: 'hello' });
-    if (!native) {
-      s.asks[0]();
-      await new Promise((resolve) => setImmediate(resolve));
-    }
-    s.send({ type: 'loaded', seq: native ? 1 : undefined });
-    assert.deepEqual(s.posts.at(-1), { type: 'frame', t: 0 });
-    s.send({ type: 'error', message: 'failed' });
-    s.send({ type: 'loaded' });
-    assert.equal(s.timers.size, 0);
-    s.dispose();
-    assert.equal(s.timers.size, 0);
-  }
-  const old = mount({ ...item, kind: 'component' }, false, {}, PHONE);
-  old.dispose();
-  old.asks[0]();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(old.doc(), null);
+test('the desktop engine asks nothing of the page and has one frame out at a time without a tag', () => {
+  const s = mount(item, true);
+  assert.equal(s.asks.length, 0);
+  s.send({ type: 'hello' });
+  s.send({ type: 'loaded', seq: 1 });
+  assert.deepEqual(s.posts.at(-1), { type: 'frame', t: 0 });
+  s.send({ type: 'error', message: 'failed' });
+  s.send({ type: 'loaded' });
+  assert.equal(s.timers.size, 0);
+  s.dispose();
+  assert.equal(s.timers.size, 0);
+});
+test("the phone app plays the engine's page from its own files, its frames tagged as the web's", () => {
+  const s = mount(item, false, {}, PHONE);
+  assert.equal(s.asks.length, 0);
+  assert.equal(s.content(), 'in-app');
+  s.send({ type: 'hello' });
+  s.send({ type: 'loaded', seq: 1 });
+  const frame = s.posts.at(-1);
+  assert.deepEqual([frame.type, frame.seq, frame.request], ['frame', 1, 1]);
+  s.dispose();
+  assert.equal(s.timers.size, 0);
 });
 
 const stage = 'runtime/engine-stage.ts';
@@ -512,7 +504,7 @@ test('Saira bytes reach the engine, absent package fonts never fetch from a proj
   assert.deepEqual(calls, [fs.readFileSync(path.join(root, 'saira.woff2'))]);
 });
 test('Home and an open project forward the same package query under their own base', async () => {
-  const bridge = fragment('studio/features/stage-asks.ts', 'const kept', '/**\n * The media for a stage').replace('export function', 'function');
+  const bridge = fragment('studio/features/stage-asks.ts', 'const kept').replace('export function', 'function');
   for (const prefix of ['', '/p/open']) {
     let url;
     const ask = runInNewContext(bridge + 'answerAsk', {
@@ -524,7 +516,7 @@ test('Home and an open project forward the same package query under their own ba
       base64: (b) => Buffer.from(b).toString('base64'),
     });
     const source = runInNewContext(fragment(stage, 'async function source(', '/** Compiles the files') + 'source', {
-      shown: { ...marketStageTarget(item, true, false).target, theme: 'dark' },
+      shown: { ...marketStageTarget(item), theme: 'dark' },
       URLSearchParams,
       fetch: (u) => new Promise((resolve) => ask({ id: 1, url: u.slice(3) }, (m) => resolve(new Response(Buffer.from(m.data, 'base64'))))),
     });

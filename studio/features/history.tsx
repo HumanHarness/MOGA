@@ -207,7 +207,7 @@ export async function restoreIn(s: Scope, commit: string, before = false) {
     {
       commit,
       before,
-      ...(s.element ? { composition: s.composition, element: s.element } : { paths: [`compositions/${s.composition}.json`] }),
+      ...(s.element ? { composition: s.composition, element: s.element } : { paths: [`compositions/${s.composition}.tsx`] }),
     },
     w,
   );

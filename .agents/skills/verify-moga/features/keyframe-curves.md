@@ -56,4 +56,4 @@ Run `studio/test/curve.test.tsx` on the Web target against a throwaway project w
 
 ## Live code parameter commits
 
-`node scripts/tests.ts render test/stage-load.test.ts` drives the preview's real stage protocol and the `set_param` HTTP operation. A live tune and its persisted keyframe should keep the same code iframe, and the tuned and saved pixels should match. Structural changes must release the old code listener; a slower stage load cannot take the view after a newer load is received. Check the content ownership model with `pnpm verify:stage`.
+While a value is dragged, the preview shows it without writing the file; on release it is saved with the same look. Structural changes must release the old code listener; a slower stage load cannot take the view after a newer load is received. Check the content ownership model with `pnpm verify:stage`.

@@ -5,6 +5,15 @@
 /** The versions of the protocol between a program and the shared serve that this MOGA speaks. */
 export const SERVE_PROTOCOLS = [1];
 
+/** What Node is given to be a serve that a program starts, from MOGA's file `js`. V8's young generation is at half its
+ * default limit: it grows to three times the limit in a burst of work (a project opening) and keeps that, nearly empty,
+ * until V8 collects at idle, 10 to 30 s later. A serve lives all day and leaves the heavy work to other processes: with
+ * half it holds less after such a burst and opens and renders in the same time; with a quarter it opens more slowly
+ * (measured in #2526). */
+export const serveArgs = (js: string) => ['--max-semi-space-size=8', js, 'serve', '--leave-when-idle'];
+/** How long a serve that lives is waited for before a person is told that it does not answer. */
+export const SERVE_ANSWER_MS = 60_000;
+
 /** The key at the front of a path of the serve's. */
 export const SERVE_KEY = /^\/k\/([0-9a-f]{32})(?=[/?]|$)/;
 /** An address of the serve's as it may be written down: without its key. */

@@ -29,7 +29,7 @@ export function stepOf(span: number): number {
 }
 
 /** The index of the first of `sorted` at or after `t`. */
-function after(sorted: readonly number[], t: number): number {
+export function after(sorted: readonly number[], t: number): number {
   let lo = 0;
   let hi = sorted.length;
   while (lo < hi) {
@@ -69,6 +69,32 @@ export function askedFor(f: FileLadder, mid: number, span: number): Asked {
   const point = Math.min(last, Math.round(Math.max(0, mid) / g) * g);
   const k = f.keys?.length ? nearest(f.keys, point, span / 2) : undefined;
   return k !== undefined ? { t: k, key: true } : { t: point, key: false };
+}
+
+/** The most stills one ask carries: ops/clip-stills.ts makes at most that many before it lets other work go first. */
+export const BATCH = 12;
+
+/** The key frame a grid point at `t` is decoded from: the index of the last of `keys` at or before it, or -1 when the
+ * file's key frames are not known (each grid point is then decoded on its own). */
+export function keyBefore(keys: readonly number[] | undefined, t: number): number {
+  return keys?.length ? after(keys, t + 1e-9) - 1 : -1;
+}
+
+/**
+ * The next ask out of what is owed (most pressing first): its key frames, which decode alone, when any are owed; else
+ * the grid points decoded from the same key frame as the first owed, which one decoder pass reads together
+ * (ops/clip-stills.ts). Never both, so an answer waits on one kind of work: a few key frames, or one pass from a key
+ * frame, not grid points spread over the whole view. At most BATCH, in the order owed.
+ */
+export function nextAsk(owed: readonly Asked[], f: FileLadder): Asked[] {
+  const seen = new Set<number>();
+  const list = owed.filter((a) => !seen.has(a.t) && seen.add(a.t));
+  const keys = list.filter((a) => a.key);
+  if (keys.length) return keys.slice(0, BATCH);
+  const first = list[0];
+  if (!first) return [];
+  const from = keyBefore(f.keys, first.t);
+  return (from < 0 ? [first] : list.filter((a) => keyBefore(f.keys, a.t) === from)).slice(0, BATCH);
 }
 
 /** A slot of a clip's bar: where it is drawn (px from the bar's left), and the time of the file it asks for. */

@@ -9,7 +9,6 @@ import { createHandler } from '../../server/http.ts';
 import { onClosed, projectById } from '../../ops/projects.ts';
 import { footage, ready } from './media.ts';
 import { bakedFile, serveBaked } from './serve-baked.ts';
-import { inlineCode, mediaPaths } from './inline.ts';
 import fs, { written } from './node/fs.ts';
 import { storePreviewFrame } from './preview-frame.ts';
 import { ensureProject, flush, local, unloadedProjects } from './store.ts';
@@ -232,44 +231,6 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
         res.writeHead(404, { 'content-type': 'text/plain' });
         res.end('not a file of the project');
       }
-      return;
-    }
-    if (u.pathname === '/api/stage' && u.searchParams.get('inline')) {
-      // for the phone app's preview, whose stage cannot ask for media itself (studio/features/preview-stage.ts)
-      const p = o.ctx().project;
-      const lang = u.searchParams.get('lang') || undefined;
-      const asset = u.searchParams.get('asset');
-      try {
-        const composition = u.searchParams.get('composition') || '';
-        const doc = asset ? p.assetDoc(asset, lang) : p.stageDoc(composition, lang);
-        // what live sync left in the cloud comes first (the frame cannot ask for it later)
-        void Promise.all(mediaPaths(doc).map((rel) => liveBring(o.projectDir, rel))).finally(() => {
-          res.writeHead(200, { 'content-type': 'application/json' });
-          // the media named, each with its stamp, for the app to hand the frame as files (blob: URLs there, read from
-          // storage as they play)
-          let inlined = false;
-          const shown = inlineCode(doc, o.projectDir, () => (inlined = true));
-          const media = Object.fromEntries(
-            mediaPaths(shown).flatMap((rel) => {
-              const st = fs.statSync(path.join(o.projectDir, rel), { throwIfNoEntry: false });
-              return st?.isFile() ? [[rel, `${st.size}-${Math.round(st.mtimeMs)}`]] : [];
-            }),
-          );
-          res.end(JSON.stringify({ doc: shown, tokens: asset ? p.tokens() : p.tokensFor(composition), media, ...(inlined ? { bakeDoc: doc } : {}) }));
-        });
-      } catch (e) {
-        // an answer, not a hang: the preview says it cannot open
-        res.writeHead(404, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: (e as Error).message }));
-      }
-      return;
-    }
-    if (u.pathname === '/api/media-stamp') {
-      // a file's stamp (size and time), so the app hands the stage's frame its bytes only when they changed
-      const f = path.resolve(o.projectDir, u.searchParams.get('path') || '');
-      const st = f.startsWith(o.projectDir + path.sep) ? fs.statSync(f, { throwIfNoEntry: false }) : undefined;
-      res.writeHead(st?.isFile() ? 200 : 404, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(st?.isFile() ? { stamp: `${st.size}-${Math.round(st.mtimeMs)}` } : { error: 'no such file' }));
       return;
     }
     if (u.pathname === '/api/events') {

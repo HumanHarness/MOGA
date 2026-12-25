@@ -168,7 +168,7 @@ function glPass(width: number, height: number): Pass | null {
     mix = 0,
     curveKey = '',
     cubeNow: Cube | null = null;
-  // A host scales the stage to fit its view (runtime/host.ts): the pass then grades as many pixels as the preview shows,
+  // A host scales the stage to fit its view: the pass then grades as many pixels as the preview shows,
   // not the composition's. A render shows the stage at its own size, so it grades every pixel.
   const stage = canvas.ownerDocument.getElementById('stage');
   const fit = () => {

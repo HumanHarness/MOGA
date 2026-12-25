@@ -3,7 +3,9 @@
 //
 // - 1.0 → 2.0 (tsx-migrate.ts, #1815): every layer has a time of its own;
 // - 2.0 → 3.0 (tsx-folders.ts, #1847): a `<Group>` is a folder of the timeline, what it did is on layers and in files;
-// - 3.0 → 4.0 (tsx-point-text.ts, #2063): a `<Text>` without a width stands by the edge its `align` names.
+// - 3.0 → 4.0 (tsx-point-text.ts, #2063): a `<Text>` without a width stands by the edge its `align` names;
+// - 4.0 → 5.0 (page-domains-named.ts, #2521): moga.json names the domains the project's pages read from; the files are
+//   as they were (project-format.ts).
 
 import { FORMAT, formatOf, major } from './format-version.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';

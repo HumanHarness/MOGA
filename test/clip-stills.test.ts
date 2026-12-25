@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
-import { askedFor, LADDER_BASE, ladderOf, slotsOf, stepOf, type FileLadder } from '../core/clip-stills.ts';
-import { clipStills, clipStrip, stillArgs, stillSource, stripsDir } from '../ops/clip-stills.ts';
+import { askedFor, LADDER_BASE, ladderOf, nextAsk, slotsOf, stepOf, type FileLadder } from '../core/clip-stills.ts';
+import { clipStills, clipStrip, passArgs, stillArgs, stillSource, stripsDir } from '../ops/clip-stills.ts';
 import { createContext } from '../ops/context.ts';
 import { makeProxy } from '../ops/proxy.ts';
 import { tmpProject } from './helpers.ts';
@@ -167,6 +167,129 @@ test('stills come from key frames alone, the same frame an exact decode gives, a
     again.map((s) => fs.statSync(s.file).ino),
     stamps,
   );
+});
+
+test('an ask is key frames alone while any are owed, else the grid points one key frame leads to (#2920)', () => {
+  const owed = [
+    { t: 5.5, key: false },
+    { t: 4, key: true },
+    { t: 4.75, key: false },
+    { t: 9, key: false },
+    { t: 8, key: true },
+    { t: 5.25, key: false },
+  ];
+  assert.deepEqual(nextAsk(owed, file), [
+    { t: 4, key: true },
+    { t: 8, key: true },
+  ]);
+  // with the key frames made, the most pressing grid point and those decoded from its key frame, in the order owed
+  const rest = owed.filter((a) => !a.key);
+  assert.deepEqual(nextAsk(rest, file), [
+    { t: 5.5, key: false },
+    { t: 4.75, key: false },
+    { t: 5.25, key: false },
+  ]);
+  // key frames not known: one at a time
+  assert.deepEqual(nextAsk(rest, { duration: 20 }), [{ t: 5.5, key: false }]);
+});
+
+test('grid points after one key frame decoded in one pass are the stills each decodes alone (#2920)', async () => {
+  const dir = project();
+  const f = path.join(dir, 'media', 'clip.mp4');
+  // past a key frame, the next frame along, and the last before the next key frame
+  const times = [4.25, 4.25 + 1 / 24, 5.9];
+  const pass = execFileSync('ffmpeg', passArgs({ file: f }, times, 128, 72, undefined), { stdio: ['ignore', 'pipe', 'ignore'] });
+  const size = 128 * 72 * 3;
+  assert.equal(pass.length, times.length * size);
+  for (const [i, t] of times.entries()) {
+    const alone = raw(stillArgs(f, { t, key: false }, 128, 72, undefined));
+    assert.ok(pass.subarray(i * size, (i + 1) * size).equals(alone), `the still at ${t} s differs from one decoded alone`);
+  }
+  // and clip_stills makes them so, the same as asked one by one
+  const out = path.join(dir, 'out');
+  const one = path.join(dir, 'one');
+  const asked = times.map((t) => ({ t, key: false }));
+  const together = await clipStills(dir, out, 'media/clip.mp4', asked, 56);
+  const alone = [];
+  for (const a of asked) alone.push(...(await clipStills(dir, one, 'media/clip.mp4', [a], 56)));
+  assert.deepEqual(
+    together.map((s) => fs.readFileSync(s.file)),
+    alone.map((s) => fs.readFileSync(s.file)),
+  );
+});
+
+test('a frame held past several grid points gives each of them its still in one pass, as each decodes alone (#2920)', async () => {
+  // a screen recording's pause: 30 fps on average about 24, with no frame between 2.02 and 3.48 s and one key frame
+  const dir = tmpProject();
+  const f = path.join(dir, 'media', 'held.mp4');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=320x180:rate=30',
+    '-t',
+    '8',
+    '-vf',
+    "select='not(between(t\\,2.02\\,3.48))'",
+    '-fps_mode',
+    'vfr',
+    '-c:v',
+    'libx264',
+    '-g',
+    '600',
+    '-pix_fmt',
+    'yuv420p',
+    f,
+  ]);
+  const asked = [1.75, 2.25, 2.75, 3.25, 3.75, 4.25, 4.75].map((t) => ({ t, key: false }));
+  const together = await clipStills(dir, path.join(dir, 'out'), 'media/held.mp4', asked, 56);
+  const alone = [];
+  for (const a of asked) alone.push(...(await clipStills(dir, path.join(dir, 'one'), 'media/held.mp4', [a], 56)));
+  assert.equal(together.length, asked.length);
+  for (const [i, s] of together.entries())
+    assert.ok(fs.readFileSync(s.file).equals(fs.readFileSync(alone[i]!.file)), `the still at ${s.t} s differs from one decoded alone`);
+});
+
+test('grid points of a file on a coarse clock get the frame each decodes alone, in one pass (#2920)', async () => {
+  // a clock of 1/25 s: `-ss` rounds a time to its nearest tick, so the frame it keeps can lie before the time
+  const dir = tmpProject();
+  const f = path.join(dir, 'media', 'c25.mp4');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=s=320x180:r=25:d=8',
+    '-c:v',
+    'libx264',
+    '-bf',
+    '2',
+    '-g',
+    '600',
+    '-pix_fmt',
+    'yuv420p',
+    '-video_track_timescale',
+    '25',
+    f,
+  ]);
+  for (const [k, times] of [
+    [1.25, 1.5, 1.75, 2],
+    [1.375, 1.625, 1.875, 2.125],
+    [1.125, 1.25, 1.375, 1.5, 1.625],
+  ].entries()) {
+    const asked = times.map((t) => ({ t, key: false }));
+    const together = await clipStills(dir, path.join(dir, `out${k}`), 'media/c25.mp4', asked, 56);
+    const alone = [];
+    for (const a of asked) alone.push(...(await clipStills(dir, path.join(dir, `one${k}`), 'media/c25.mp4', [a], 56)));
+    assert.equal(together.length, asked.length);
+    for (const [i, s] of together.entries())
+      assert.ok(fs.readFileSync(s.file).equals(fs.readFileSync(alone[i]!.file)), `the still at ${s.t} s differs from one decoded alone`);
+  }
 });
 
 test('a ready proxy is decoded in place of the file, exactly at the asked time', async (t) => {

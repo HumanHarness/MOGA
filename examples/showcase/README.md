@@ -5,7 +5,7 @@ glows and film grain, viewfinder marks, a camera that pushes in, a prompt that t
 the button. The Studio's demo project (`scripts/studio-seed.ts`) starts from the plain teaser and has the agent apply
 this one, so history and the change review show a real before and after.
 
-- `teaser.json`: the composition (same scenes and layer names as the plain teaser).
+- `compositions/`: the film, `teaser.tsx` and the files its groups are in (same scenes and layer names as the plain teaser).
 - `textures/`: grain, vignette and glow images, made for MOGA (ours).
 - `media.json`: the footage. It is not in the repository: Mixkit's free licence lets a video use the clips but not
   pass the files on, so `node scripts/showcase.ts <project>` fetches and cuts them into the project's `media/`

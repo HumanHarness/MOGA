@@ -13,7 +13,7 @@ import { upgrade } from '../core/tsx-upgrade.ts';
 import { applyFor } from '../hub/room-apply.ts';
 import { UPGRADE } from '../ops/sync-kinds.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { file, member, type Member } from './collaboration-member.ts';
+import { file, member, memoryMedia, type Member } from './collaboration-member.ts';
 import { schedules } from './collaboration-seeds.ts';
 import { memoryRoom, settle, ticking, virtualClock } from './live-room.ts';
 
@@ -148,6 +148,30 @@ test('two copies that both convert one project end with one conversion', async (
     for (const m of members) await convert(m);
     await agreed(room, members, from);
     assert.equal(format(room), FORMAT);
+  }
+});
+
+test('the domains one copy found in the pages stay in the project when others bring edits made in the old format', async (t) => {
+  const files = projectIn('4.0');
+  files[file] = (files[file] as string).replace('</Composition>', '<Html id="page" src="pages/one.html" w={9} h={9} /></Composition>');
+  files['pages/one.html'] = '<img src="https://cdn.example.com/a.png">';
+  for (const first of [0, 1]) {
+    // a copy takes pages only when it can take pictures and fonts too
+    const room = memoryRoom('owner', undefined, 'org_team');
+    const media = memoryMedia();
+    const members = [member(t, room, 'A', structuredClone(files), { media })];
+    await settle();
+    members.push(member(t, room, 'B', false, { media }));
+    await settle();
+    const [a, b] = [members[first]!, members[1 - first]!];
+    a.hold(true);
+    b.hold(true);
+    await convert(a);
+    await fill(b, 'bare', '#abcdef');
+    a.hold(false);
+    await agreed(room, members, `${first}`);
+    assert.equal(attr(room, 'bare'), '"#abcdef"');
+    assert.deepEqual((room.saved.files['moga.json'] as { pageDomains?: string[] }).pageDomains, ['cdn.example.com']);
   }
 });
 

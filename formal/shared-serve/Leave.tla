@@ -10,7 +10,10 @@
 (* A serve takes the lock, writes the file, answers, and leaves when it    *)
 (* has no request, or dies. A program reads the file and asks the serve in *)
 (* it. When that one does not answer and the lock is free, it starts       *)
-(* another; when the lock is held it looks again.                          *)
+(* another; when the lock is held it looks again. The desktop app on       *)
+(* Windows starts its first without a look at the lock (Direct,            *)
+(* studio/features/engine.ts `startDirectly`): a serve that finds the lock *)
+(* held ends, and the app then goes on like the others.                    *)
 (*                                                                         *)
 (* The promises:                                                           *)
 (*  1. Never two serves that hold themselves to be the home's (OneServe).  *)
@@ -28,10 +31,10 @@
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Crashes, Leaves, OneStep, LockLast
+CONSTANTS Crashes, Leaves, OneStep, LockLast, Direct
 
 C == {"a", "b"}
-Max == 2 * (Crashes + Leaves + 1)
+Max == 2 * (Crashes + Leaves + 1) + Cardinality(Direct)
 S == 1..Max
 
 VARIABLES phase, lock, file, next, at, on, taken, crashed, leaves, dropped
@@ -76,11 +79,11 @@ Ask(c) ==
   /\ taken' = [taken EXCEPT ![file] = @ \cup {c}]
   /\ UNCHANGED <<phase, lock, file, next, crashed, leaves, dropped>>
 
-(* None answers and the lock is free: the program starts one. *)
+(* None answers and the lock is free, or a direct start does not ask: the program starts one. *)
 Start(c) ==
   /\ at[c] = "look"
   /\ file = 0 \/ ~Answers(file)
-  /\ lock = 0
+  /\ lock = 0 \/ (c \in Direct /\ on[c] = 0)
   /\ next <= Max
   \* one it started is still on its way: it waits for that
   /\ on[c] \in S => phase[on[c]] \notin {"starting", "holds"}

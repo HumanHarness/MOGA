@@ -3,7 +3,6 @@
 // and the Studio's Hono client share, and what each answers (copies of ops/hub.ts, ops/media-meta.ts and
 // ops/market-preview.ts; test/market-rpc.types.ts keeps them the same).
 import type { HubCard } from './account-rpc.ts';
-import type { Doc } from './types.ts';
 
 /** ops/hub.ts's HUB_SORTS: how the Hub can order a search. */
 export const HUB_SORTS = ['updated', 'new', 'hot', 'rising', 'downloads', 'favorites'] as const;
@@ -84,14 +83,6 @@ export const marketInputs = {
       limit: { type: 'integer', minimum: 1, maximum: 50, default: 12 },
     },
   },
-  market_preview: {
-    type: 'object',
-    required: ['name', 'item'],
-    properties: {
-      name: { type: 'string', description: 'The package, e.g. @moga/transitions' },
-      item: { type: 'string', description: 'component:<tag> or composition:<name>' },
-    },
-  },
 } as const;
 
 /** Who made a media file and where it came from. */
@@ -135,9 +126,6 @@ export type HubFavorite = {
 };
 /** What this project has of a package: under which tag, at which version. */
 export type Imported = { tag: string; version: string };
-/** ops/market-preview.ts's MarketStage: a stage document and its tokens, before anything is imported. */
-export type MarketStage = { kind: 'component' | 'composition'; name: string; doc: Doc; tokens: unknown; duration?: number };
-
 export type MarketResults = {
   hub_favorite: { name: string; favorited: boolean; favorites: number };
   hub_favorites: { favorites: HubFavorite[] };
@@ -146,5 +134,4 @@ export type MarketResults = {
   hub_search: { packages: (HubCard & { imported?: Imported })[] };
   hub_items: { items: (HubItem & { import: string; imported?: boolean })[] };
   hub_hot_tags: { tags: { tag: string; packages: number; downloads: number }[] };
-  market_preview: MarketStage;
 };

@@ -1,8 +1,8 @@
 // A film of everything at once, rendered and then measured: live-looking footage whose sound is a beep on each white
 // flash, the same footage again later and quieter, a muted copy, a video with no sound at all, a picture, background
-// music, two sound effects, a component and elements in motion. The render's sound must hold each beep within a frame
+// music, two sound effects and elements in motion. The render's sound must hold each beep within a frame
 // of its flash and of where the composition puts it, at its own level over the music, the effects at their times,
-// nothing from the muted copy, and the silent video must not stop the mix. Needs Chromium and ffmpeg.
+// nothing from the muted copy, and the silent video must not stop the mix. Needs the engine and ffmpeg.
 import { after } from 'node:test';
 import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
@@ -53,44 +53,27 @@ ff('-f', 'lavfi', '-i', 'testsrc=s=320x180:d=1', '-frames:v', '1', path.join(med
 ff('-f', 'lavfi', '-i', `aevalsrc='0.5*sin(2*PI*220*t)':s=${RATE}:d=7`, path.join(media, 'bgm.wav'));
 ff('-f', 'lavfi', '-i', `aevalsrc='0.8*sin(2*PI*3000*t)':s=${RATE}:d=0.04`, path.join(media, 'click.wav'));
 
-const box = { x: 160, y: 90, w: 320, h: 180 };
-const film = {
-  version: 2,
-  meta: { width: 320, height: 180, fps: FPS, theme: 'light', duration: 6 },
-  elements: [
-    { id: 'bgm', type: 'audio', props: { src: '/media/bgm.wav', volume: 0.3 } },
-    // shot 1: the footage from 0.2 s in, so its marks fall at 0.3, 1.3 and 2.3 s
-    {
-      id: 'shot1',
-      type: 'composition',
-      start: 0,
-      end: 3,
-      elements: [
-        { id: 'talk', type: 'video', props: { src: '/media/talk.mp4', in: 0.2, ...box } },
-        // a muted copy under it, its marks at 0.6 and 1.6 s: never heard
-        { id: 'muted', type: 'video', start: 0.1, end: 2, props: { src: '/media/talk.mp4', muted: true, ...box, w: 80, h: 45, x: 60, y: 40 } },
-        { id: 'title', type: 'text', props: { text: '原声', x: 160, y: 150, fontSize: 28, color: '#ffffff' }, motion: [{ use: 'pop', at: 0.2 }] },
-      ],
-    },
-    // a video with no sound of its own, across the cut
-    { id: 'nosound', type: 'video', start: 2, end: 4, props: { src: '/media/silent.mp4', ...box, w: 120, h: 68, x: 250, y: 40 } },
-    // shot 2: a picture, the footage again at half volume from 0.2 s into its element (marks at 4.2 and 5.2 s), a chip
-    {
-      id: 'shot2',
-      type: 'composition',
-      start: 3,
-      end: 6,
-      elements: [
-        { id: 'photo', type: 'image', props: { src: '/media/photo.png', ...box }, anim: [{ prop: 'scale', from: 1, to: 1.1, at: 0, dur: 3, ease: 'linear' }] },
-        { id: 'talk2', type: 'video', start: 0.5, props: { src: '/media/talk.mp4', start: 0.2, volume: 0.5, ...box, w: 160, h: 90 } },
-        { id: 'chip', type: 'component', props: { tag: 'm3e-chip', x: 160, y: 160, attrs: { label: 'SFX' } }, motion: [{ use: 'pop', at: 0.1 }] },
-      ],
-    },
-    { id: 'click1', type: 'audio', start: 4.6, props: { src: '/media/click.wav' } },
-    { id: 'click2', type: 'audio', start: 5.4, props: { src: '/media/click.wav' } },
-  ],
-};
-fs.writeFileSync(path.join(dir, 'compositions', 'mixed.json'), JSON.stringify(film));
+fs.writeFileSync(
+  path.join(dir, 'compositions', 'mixed.tsx'),
+  `export default (
+  <Composition id="mixed" width={320} height={180} fps={${FPS}} duration={6}>
+    <Audio id="bgm" src="media/bgm.wav" volume={0.3} />
+    {/* the footage from 0.2 s in, so its marks fall at 0.3, 1.3 and 2.3 s */}
+    <Video id="talk" src="media/talk.mp4" offset={0.2} duration={3} x={160} y={90} w={320} h={180} />
+    {/* a muted copy over it, its marks at 0.6 and 1.6 s: never heard */}
+    <Video id="muted" src="media/talk.mp4" muted={true} start={0.1} duration={1.9} x={60} y={40} w={80} h={45} />
+    <Text id="title" text="原声" size={28} color="#ffffff" align="center" x={160} y={150} duration={3} scale={[{at: 0.2, value: 0}, {at: 0.8, value: 1}]} />
+    {/* a video with no sound of its own, across the cut */}
+    <Video id="nosound" src="media/silent.mp4" start={2} duration={2} x={250} y={40} w={120} h={68} />
+    {/* a picture, and the footage again at half volume from 0.2 s into its element (marks at 4.2 and 5.2 s) */}
+    <Image id="photo" src="media/photo.png" start={3} duration={3} x={160} y={90} w={320} h={180} />
+    <Video id="talk2" src="media/talk.mp4" start={3.5} duration={2.5} time={(t) => max(0, t - 0.2)} volume={0.5} x={160} y={90} w={160} h={90} />
+    <Audio id="click1" src="media/click.wav" start={4.6} />
+    <Audio id="click2" src="media/click.wav" start={5.4} />
+  </Composition>
+);
+`,
+);
 
 /** The render's sound, one channel at RATE. */
 function samples(file: string): Float32Array {
@@ -125,24 +108,11 @@ function onsets(levels: number[], over: number): { t: number; peak: number }[] {
 const luma = (file: string, n: number) =>
   execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `select=eq(n\\,${n}),scale=1:1,format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'])[0]!;
 
-test('a film of footage with sound, music, effects, pictures and components renders each sound where it belongs', async (t) => {
-  const lint = await run('lint', { composition: 'mixed', render: false });
+test('a film of footage with sound, music, effects and pictures renders each sound where it belongs', async (t) => {
+  const lint = await run('lint', { composition: 'mixed' });
   assert.deepEqual(
     lint.issues.filter((i: any) => i.severity === 'error'),
     [],
-  );
-  // the sound track the Studio plays and the render mixes: the footage's own sound beside the audio elements
-  const c = ctx.project.compiled({ composition: 'mixed' });
-  assert.deepEqual(
-    c.meta.sounds!.map((s) => [s.id, +(s.at ?? 0).toFixed(3), s.in ?? 0, !!s.video]),
-    [
-      ['bgm', 0, 0, false],
-      ['talk', 0, 0.2, true],
-      ['nosound', 2, 0, true],
-      ['talk2', 3.7, 0, true],
-      ['click1', 4.6, 0, false],
-      ['click2', 5.4, 0, false],
-    ],
   );
   await run('render', { composition: 'mixed' });
   const out = path.join(dir, 'out', 'mixed.mp4');
@@ -184,78 +154,4 @@ test('a film of footage with sound, music, effects, pictures and components rend
   ])
     assert.ok(Math.abs(level(a!, b!) - 0.15) < 0.02, `music at ${a}–${b} s: ${level(a!, b!).toFixed(3)}`);
   t.diagnostic(`music ${[0.5, 3, 5.5].map((a) => level(a, a + 0.4).toFixed(3)).join(', ')}`);
-});
-
-test('the preview plays the same sounds on one clock: the footage, the music and the effects, nothing from the muted copy or the silent video', async (t) => {
-  const { createStageHandler, listen } = await import('../ops/stage-server.ts');
-  const { chromium } = await import('playwright');
-  const server = await listen(createStageHandler(ctx.project), 0);
-  // sound plays without a click first, as in the Studio (the press of Play is the app's, not the page's)
-  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-  try {
-    const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
-    // everything the stage sends to the speakers is also recorded, with the context time of each block
-    await page.addInitScript(() => {
-      const w = window as any;
-      w.heardBlocks = [] as { at: number; x: number[] }[];
-      const taps = new WeakMap<BaseAudioContext, AudioNode>();
-      const connect = AudioNode.prototype.connect as (...a: unknown[]) => unknown;
-      AudioNode.prototype.connect = function (this: AudioNode, to: unknown, ...rest: unknown[]) {
-        const ctx = this.context as AudioContext;
-        if (to === ctx.destination && !taps.has(ctx)) {
-          const rec = ctx.createScriptProcessor(4096, 2, 1);
-          rec.onaudioprocess = (e) => {
-            const l = e.inputBuffer.getChannelData(0);
-            w.heardBlocks.push({ at: e.playbackTime, x: Array.from(l) });
-          };
-          const mute = ctx.createGain();
-          mute.gain.value = 0;
-          connect.call(rec, mute);
-          connect.call(mute, ctx.destination);
-          taps.set(ctx, rec);
-        }
-        if (to === ctx.destination) connect.call(this, taps.get(ctx));
-        return connect.call(this, to, ...rest);
-      } as typeof AudioNode.prototype.connect;
-    });
-    await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html`);
-    await page.evaluate(
-      () =>
-        new Promise<void>((done) => {
-          (window as any).nsh = { postMessage: (m: string) => JSON.parse(m).type === 'loaded' && done() };
-          postMessage(JSON.stringify({ type: 'load', composition: 'mixed' }), '*');
-        }),
-    );
-    // played from 1 s to its end
-    await page.evaluate(() => new Promise<void>((done) => window.MOGA.play(1, (t) => t === null && done())));
-    const blocks = (await page.evaluate(() => (window as any).heardBlocks)) as { at: number; x: number[] }[];
-    const start = blocks[0]!.at;
-    const x = new Float32Array(Math.round((blocks.at(-1)!.at - start) * RATE) + 4096);
-    for (const b of blocks) x.set(b.x, Math.round((b.at - start) * RATE));
-    // a real-time recording has no fixed start, so the sounds are timed against each other: from the first beep
-    assert.ok(
-      band(x, 220).some((v) => v > 0.1),
-      'the music is heard',
-    );
-    // a real-time recording can drop a block inside a beep: rises closer than 0.1 s are one sound
-    const one = (ts: number[]) => ts.filter((v, i) => i === 0 || v - ts[i - 1]! > 0.1);
-    const rises = one(onsets(band(x, 1000), 0.03).map((b) => b.t));
-    const t0 = rises[0] ?? 0;
-    const beeps = rises.map((v) => +(v - t0).toFixed(2));
-    const clicks = one(onsets(band(x, 3000), 0.03).map((k) => k.t)).map((v) => +(v - t0).toFixed(2));
-    t.diagnostic(`from the first beep: beeps at ${beeps.join(', ')} s; clicks at ${clicks.join(', ')} s`);
-    // from 1 s: shot 1's marks at 1.3 and 2.3 s, shot 2's at 4.2 and 5.2 s; the effects at 4.6 and 5.4 s (all from 1.3 s)
-    const want = [0, 1, 2.9, 3.9];
-    // (levels are measured on the render: a real-time recording drops blocks)
-    assert.equal(beeps.length, want.length, `beeps at ${beeps.join(', ')}`);
-    beeps.forEach((b, i) => assert.ok(Math.abs(b - want[i]!) <= 1 / FPS, `beep ${i} at ${b} s, wanted ${want[i]} s`));
-    assert.deepEqual(
-      clicks.map((k, i) => Math.abs(k - [3.3, 4.1][i]!) <= 1 / FPS),
-      [true, true],
-      `clicks at ${clicks.join(', ')}`,
-    );
-  } finally {
-    await browser.close();
-    server.close();
-  }
 });

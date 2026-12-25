@@ -68,7 +68,7 @@ objc2-core-media = { version = "0.3", default-features = false, features = ["std
 objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 windows = { version = "0.101", features = [
   "Win32_Media_MediaFoundation",
   "Win32_System_Com",
@@ -83,6 +83,8 @@ windows = { version = "0.101", features = [
 [dev-dependencies]
 # the camera view's WGSL parsed and validated as wgpu 31 does (src/camera/mod.rs tests)
 naga = { version = "31", features = ["wgsl-in"] }
+# a proxy named as ops/proxy-variants.ts names it (src/stage/read_from.rs)
+sha2 = "0.10"
 
 # NSH from the project's own fork (HumanHarness/nsh) at the revision the Studio is built with, for builds of this crate
 # alone (`cargo check` here, the cloud, editors); the nsh CLI's workspace patches these to its own checkout instead.

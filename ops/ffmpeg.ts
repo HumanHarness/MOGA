@@ -1,4 +1,4 @@
-// ffmpeg, which encoding and reading footage need beyond MOGA's npm packages (Chromium: ops/chromium.ts). Installed
+// ffmpeg, which encoding and reading footage need beyond MOGA's npm packages. Installed
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { holdsPlace, reservePlace, tryFor, wantMemory, type Place } from './memory-ledger.ts';
@@ -297,6 +297,8 @@ type RunOptions = {
   background?: boolean;
   /** what it reads from its stdin (pipe:0) */
   input?: Uint8Array;
+  /** hears each line of its log; a line it answers true for is its own, not part of a failure's message */
+  log?: (line: string) => boolean;
 };
 
 /** runFfmpeg, its stdout as the bytes it wrote (a picture, samples). */
@@ -388,7 +390,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
     } else if (time && Number(time[1]) > lastTime) {
       moved();
       lastTime = Number(time[1]);
-    } else if (s && !/^\w+=/.test(s)) err = (err + s + '\n').slice(-ERR_KEEP);
+    } else if (s && !/^\w+=/.test(s) && !o.log?.(s)) err = (err + s + '\n').slice(-ERR_KEEP);
   };
   p.stderr!.setEncoding('utf8').on('data', (d: string) => {
     const lines = (partial + d).split(/\r?\n/);

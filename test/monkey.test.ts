@@ -3,7 +3,7 @@
 // After every operation the frame keys must be what a cold project computes for the same files, and the same files
 // must always give the same keys (so undo and redo return the keys of the revision they restore). Cold means no value
 // this process kept (ops/memo.ts), so a value kept past a change of what it was made from shows too. Keys equal to a
-// cold project's can still both miss an input; test/monkey-pixels.test.ts checks them against rendered pixels.
+// cold project's can still both miss an input.
 import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';

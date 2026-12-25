@@ -5,7 +5,7 @@ import { commits, hash, head } from '../history.ts';
 import { readOrNull } from '../history-aside.ts';
 import type { Operation } from '../operation.ts';
 import type { Project } from '../project.ts';
-import { tsxFiles } from '../tsx-files.ts';
+import { partsFolder, tsxFiles } from '../tsx-files.ts';
 
 const isComposition = (path: string) => /^compositions\/.+\.tsx$/.test(path);
 
@@ -13,20 +13,28 @@ const isComposition = (path: string) => /^compositions\/.+\.tsx$/.test(path);
 type Lives = { ids: Map<string, string>; ended: Map<string, string> };
 const cached = new WeakMap<Commit, Lives>();
 
-/** The files a change adds take their origins. A file moved keeps its own: an explicit rename can rewrite the root id.
- * Any other starts a life of its path, named by what ended the last one there and never by the commit that adds it: a
- * file written outside MOGA is read before any commit has it, and is the same composition once one does. */
+/** The film among these files: the one the others are parts of (ops/tsx-files.ts). */
+const filmOf = (files: Change[]) => files.find((x) => files.every((y) => y === x || y.path.startsWith(`${partsFolder(x.path)}/`)));
+
+/** The files a change adds take their origins. A file moved keeps its own, and a film's parts keep theirs with it: an
+ * explicit rename can rewrite the root id. Any other starts a life of its path, named by what ended the last one there
+ * and never by the commit that adds it: a file written outside MOGA is read before any commit has it, and is the same
+ * composition once one does. */
 function apply({ ids, ended }: Lives, changes: Change[], op: string | null, commit: string | null) {
   const removed = changes.filter((x) => isComposition(x.path) && x.after === null);
   const added = changes.filter((x) => isComposition(x.path) && x.before === null);
   const started = (path: string) => (ended.get(path) ?? 'start') + ':' + path;
-  const from = removed.length === 1 && added.length === 1 ? removed[0] : undefined;
-  const moved = from && (op === 'rename' || from.before === added[0]?.after) ? (ids.get(from.path) ?? started(from.path)) : undefined;
+  const from = filmOf(removed);
+  const to = filmOf(added);
+  const moved = new Map<string, string>();
+  if (from && to && (op === 'rename' || (removed.length === 1 && added.length === 1 && from.before === to.after)))
+    for (const { path } of removed)
+      moved.set(path === from.path ? to.path : partsFolder(to.path) + path.slice(partsFolder(from.path).length), ids.get(path) ?? started(path));
   for (const x of removed) {
     ids.delete(x.path);
     if (commit) ended.set(x.path, commit);
   }
-  for (const x of added) ids.set(x.path, moved ?? started(x.path));
+  for (const x of added) ids.set(x.path, moved.get(x.path) ?? started(x.path));
 }
 
 /** The compositions of this copy's history, as its last commit has them. */
@@ -63,14 +71,10 @@ export function tsxOrigin(project: Project, file: string) {
   return origins(project).get(file) ?? 'start:' + file;
 }
 
-export function tsxOrigins(project: Project, names: string[]) {
+/** The origin of every file in TSX by its path: the compositions' and their parts', which open in tabs of their own too. */
+export function tsxOrigins(project: Project) {
   const ids = origins(project);
-  return Object.fromEntries(
-    names.map((name) => {
-      const file = 'compositions/' + name + '.tsx';
-      return [file, ids.get(file) ?? 'start:' + file];
-    }),
-  );
+  return Object.fromEntries(tsxFiles(project.dir).map((file) => [file, ids.get(file) ?? 'start:' + file]));
 }
 
 const edits = new Set([

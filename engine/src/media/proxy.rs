@@ -202,6 +202,29 @@ pub(super) fn select(
             pin: None,
         })
     };
+    choose(project, path, original, |proxy| {
+        let decoder = open(&proxy.file).ok()?;
+        (decoder.timing().times.len() == proxy.timing.times.len()).then(|| Opened {
+            decoder,
+            timing: proxy.timing,
+            file: proxy.file,
+            pin: Some(proxy.reader),
+        })
+    })
+}
+
+/// The file [`select`] opens for a clip of `project`, if what it tries first opens.
+pub(super) fn chosen(project: &Path, path: &Path) -> PathBuf {
+    let own = || Ok(path.to_owned());
+    choose(Some(project), path, own, |proxy| Some(proxy.file)).unwrap_or_else(|_| path.to_owned())
+}
+
+fn choose<T>(
+    project: Option<&Path>,
+    path: &Path,
+    original: impl Fn() -> Result<T, Error>,
+    open: impl Fn(Proxy) -> Option<T>,
+) -> Result<T, Error> {
     let Some(project) = project.filter(|p| !path.starts_with(p.join("out"))) else {
         return original();
     };
@@ -235,16 +258,8 @@ pub(super) fn select(
                 Err(e) => failed = Some(e),
             }
         }
-        let Ok(decoder) = open(&proxy.file) else {
-            continue;
-        };
-        if decoder.timing().times.len() == proxy.timing.times.len() {
-            return Ok(Opened {
-                decoder,
-                timing: proxy.timing,
-                file: proxy.file,
-                pin: Some(proxy.reader),
-            });
+        if let Some(opened) = open(proxy) {
+            return Ok(opened);
         }
     }
     failed.map_or_else(original, Err)
@@ -440,6 +455,101 @@ mod tests {
         assert!(rest(&mut m));
         assert_eq!(first(&mut m, src), 1);
         drop(m);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Proxies made, deleted and chosen, originals looked at, clips closed and opened, plays and rests in random orders,
+    /// two elements drawing one file: a draw that read as told shows the picture of the file it was told, which a kept
+    /// frame is named by, and once all is still the next draw does (#2898).
+    #[test]
+    fn a_whole_draw_shows_the_file_told_before_it() {
+        let root = std::env::temp_dir().join(format!("moga-proxy-told-{}", std::process::id()));
+        for seed in 1..=40u64 {
+            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut random = |n: u64| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x % n
+            };
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(&root).unwrap();
+            let src = "told.mp4";
+            fs::write(root.join(src), [0]).unwrap();
+            let key = fingerprint(&root.join(src)).unwrap();
+            let open = || {
+                let read = super::super::files_read(&root, [src]);
+                Media::new(Box::new(Files), &root)
+                    .pace(Pace::Live)
+                    .told(read)
+            };
+            let first = |told: Option<String>| match told {
+                None => 1,
+                Some(proxy) if proxy.ends_with("-720-h264.proxy") => 101,
+                Some(proxy) if proxy.ends_with("-540-h264.proxy") => 111,
+                Some(proxy) => panic!("{proxy}"),
+            };
+            let mut m = open();
+            let mut whole = 0;
+            let draw = |m: &mut Media, elements: &[&str]| {
+                let told = first(m.file_read(src));
+                m.next_frame();
+                let told_now = first(m.file_read(src));
+                assert!(told == told_now || m.read_anew());
+                let shown: Vec<u8> = (elements.iter())
+                    .map(|e| m.still_for(src, e, 1, 4.).unwrap().pixels[0])
+                    .collect();
+                let as_told = m.read_as_told();
+                if as_told {
+                    assert!(
+                        shown.iter().all(|&p| p == told_now),
+                        "seed {seed}: {shown:?}, {told_now}"
+                    );
+                }
+                as_told
+            };
+            for _ in 0..60 {
+                match random(8) {
+                    0 => {
+                        let (size, value) = [(720, 100), (540, 110)][random(2) as usize];
+                        publish(&root, &key, size, "h264", "libx264", value, true);
+                        if random(3) > 0 {
+                            m.proxies_changed(Some(src));
+                        }
+                    }
+                    1 => {
+                        let mode = ["auto", "original", "proxy"][random(3) as usize];
+                        let size = [540, 720][random(2) as usize];
+                        fs::create_dir_all(root.join("out/footage")).unwrap();
+                        let chosen = serde_json::json!({"mode":mode,"size":size,"format":"h264"});
+                        fs::write(root.join("out/footage/preview.json"), chosen.to_string())
+                            .unwrap();
+                        m.proxies_changed(None);
+                    }
+                    2 => m.preview_original(src, random(2) == 0),
+                    3 => m.play(),
+                    4 => m = open(),
+                    5 => drop(m.rest(true)),
+                    _ => {
+                        let elements: &[&str] =
+                            [&["a"][..], &["b"], &["a", "b"]][random(3) as usize];
+                        whole += usize::from(draw(&mut m, elements));
+                    }
+                }
+            }
+            assert!(whole > 0, "seed {seed}");
+            // told of what is there, and at rest
+            m.proxies_changed(None);
+            for turn in 0.. {
+                let done = draw(&mut m, &["a", "b"]);
+                m.rest(true);
+                if done && !m.moving() {
+                    break;
+                }
+                assert!(turn < 1000, "seed {seed}: never whole");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
         fs::remove_dir_all(root).unwrap();
     }
 }

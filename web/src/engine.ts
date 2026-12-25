@@ -5,8 +5,8 @@
 //   ← { id, head: [status, headers] }, { id, chunk }…, { id, end: true }    chunk as base64
 //   → { id, close: true }                                  the app stopped listening (an event stream it left)
 //   ← { ready: true, ms } once MOGA has started, or { failed: message }
-// The stage is a web view of its own on this origin (/p/<id>/runtime/stage.html): what it asks for (/api/stage, the
-// media) goes through the service worker (sw.ts) to this page, as the web version's stage reaches its tab.
+// The stage is a web view of its own on this origin (/engine-stage), which asks the app for the files it reads
+// (studio/in-app.ts inAppStage).
 // A model on the local network (a plain-http address) is called by the app, as this https page's web view refuses one
 // (app-net.ts): the app says it can with { can: ['net'] } once this page is ready, and answers each { net: id, … }.
 // MOGA runs in a worker of this page, as in the web version's tab (engine-host.ts): a large media file is read from

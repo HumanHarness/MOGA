@@ -30,7 +30,7 @@ const MACHINE = new Set(
     'render export_html look still preview sheet reference_frame jobs cancel bake ci upload_part clip_height import_media import_url fetch_media ' +
     'add_media replace_media trim_media transcribe describe_media hub_import hub_install cloud_open cloud_save cloud_pull export_project pack_project new_project open_project use_project ' +
     // a frame drawn, or a file made in out/ for this computer
-    'market_preview compare check_examples pack_folder layer_dependencies folder_bundle pack_layer pack_component pack_project_package pack_media ' +
+    'compare check_examples pack_folder layer_dependencies folder_bundle pack_layer pack_component pack_project_package pack_media ' +
     // this computer: its folders, its Studio, its cloud sync, its downloads; media bytes, which stay in the cloud here
     'import_file import_package link_codebase show_in_studio doctor link downloads cloud_sync cloud_sync_status cloud_projects cloud_delete ' +
     'missing_media relink_media refetch_media relink_reference ' +
@@ -143,13 +143,19 @@ function contextIn(dir: string, client: string): Context {
 
 export type Ran = { result: unknown; changes: Change[] };
 
+/** The pages of a project in the cloud, as text: all but their pictures and fonts are. */
+const pagesOf = (files: Files) => ({
+  paths: Object.keys(files),
+  read: (f: string) => (typeof files[f] === 'string' ? files[f] : undefined),
+});
+
 /** A project as an operation here takes it: its TSX in today's format, as opening it on a computer writes it
  * (ops/registry/convert-project.ts). One still in JSON stays so; one of a newer format is not for this version. */
 function inToday(files: Files): Files {
   const said = projectFormat(files);
   if (major(said) > major(FORMAT))
     throw new Error(`this project is in format ${said}, newer than this version of MOGA reads (${FORMAT}): open it in MOGA's newest version`);
-  return behind(said) && Object.keys(files).some((f) => f.endsWith('.tsx')) ? upgradeProject(files).files : files;
+  return behind(said) && Object.keys(files).some((f) => f.endsWith('.tsx')) ? upgradeProject(files, [], pagesOf(files)).files : files;
 }
 
 /** Runs one operation on a project's files; what it answered, and what it changed in them. A change to a project of an

@@ -5,7 +5,6 @@ test/page-chance.test.ts
 test/page-late-monkey.test.ts
 test/page-self-draw.test.ts
 test/web-bake-cold.test.ts
-test/web-bench-playback.test.ts
 test/web-boot.test.ts
 test/web-convert-open.test.ts
 test/web-market-device.test.ts

@@ -492,6 +492,17 @@ preview.html_failed:
   fr: "Un calque HTML n'a pas pu être dessiné, l'aperçu le laisse de côté : %{error}"
   pt: 'Não foi possível desenhar uma camada HTML, então a pré-visualização a deixa de fora: %{error}'
 
+preview.html_domain:
+  en: 'An HTML layer reads from %{domain}, which this project does not allow yet. If you trust it, add it in Project settings'
+  zh: 'HTML 图层要从 %{domain} 读取文件，这个工程还没有允许。信得过的话，在工程设置里添加它'
+  zh-Hant: 'HTML 圖層要從 %{domain} 讀取檔案，這個專案還沒有允許。信得過的話，在專案設定裡新增它'
+  ja: 'HTML レイヤーが %{domain} から読み込もうとしましたが、このプロジェクトではまだ許可されていません。信頼できる場合は、プロジェクト設定で追加してください'
+  ko: 'HTML 레이어가 %{domain}에서 읽으려 하지만 이 프로젝트에서 아직 허용되지 않았습니다. 신뢰한다면 프로젝트 설정에서 추가하세요'
+  es: 'Una capa HTML lee de %{domain}, que este proyecto aún no permite. Si confías en él, añádelo en Ajustes del proyecto'
+  de: 'Eine HTML-Ebene liest von %{domain}, was dieses Projekt noch nicht erlaubt. Wenn du der Domain vertraust, füge sie in den Projekteinstellungen hinzu'
+  fr: "Un calque HTML lit depuis %{domain}, que ce projet n'autorise pas encore. Si vous lui faites confiance, ajoutez-le dans les Réglages du projet"
+  pt: 'Uma camada HTML lê de %{domain}, que este projeto ainda não permite. Se você confia nele, adicione-o em Ajustes do projeto'
+
 preview.html_missing:
   en: "Missing from the project: %{files}. The HTML layer %{page} is shown without this. Add what's missing or change its path"
   zh: '工程里没有 %{files}，HTML 图层 %{page} 先不带这些内容显示。请补上文件或改正路径'
@@ -1843,16 +1854,6 @@ preview.motion_item.full:
   de: 'Wird wie im Export gezeichnet.'
   fr: "Dessiné comme à l'export."
   pt: 'Desenhado como na exportação.'
-preview.motion_item.fast:
-  en: 'Leaves the streak off layers that fill the frame, so heavy shots play and bake faster.'
-  zh: '铺满画面的图层不加拖影，重镜头播放和烘焙都更快。'
-  zh-Hant: '鋪滿畫面的圖層不加拖影，重鏡頭播放和烘焙都更快。'
-  ja: '画面を覆うレイヤーには流れを付けず、重いショットの再生と焼き込みが速くなります。'
-  ko: '화면을 채우는 레이어에는 잔상을 넣지 않아 무거운 장면의 재생과 베이크가 빨라집니다.'
-  es: 'Sin estela en las capas que llenan el cuadro: las tomas pesadas se reproducen y hornean más rápido.'
-  de: 'Ohne Schliere bei bildfüllenden Ebenen: schwere Szenen laufen und backen schneller.'
-  fr: 'Pas de traînée sur les calques plein cadre : les plans lourds se lisent et se précalculent plus vite.'
-  pt: 'Sem rastro nas camadas que ocupam o quadro: cenas pesadas rodam e pré-renderizam mais rápido.'
 preview.motion_item.off:
   en: 'Draws no motion blur.'
   zh: '不画运动模糊。'
@@ -1883,16 +1884,6 @@ preview.motion.full:
   de: 'Voll'
   fr: 'Complet'
   pt: 'Completo'
-preview.motion.fast:
-  en: 'Fast'
-  zh: '快速'
-  zh-Hant: '快速'
-  ja: '高速'
-  ko: '빠르게'
-  es: 'Rápido'
-  de: 'Schnell'
-  fr: 'Rapide'
-  pt: 'Rápido'
 preview.motion.off:
   en: 'Off'
   zh: '关'

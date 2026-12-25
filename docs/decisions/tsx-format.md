@@ -371,7 +371,7 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
 
 ## Versions
 
-- **`moga.json` says which version of the format the project is written in**: `"format": "4.0"` (a project that says
+- **`moga.json` says which version of the format the project is written in**: `"format": "5.0"` (a project that says
   none is in 1.0, written before the version was recorded). A package's manifest says the same for what it carries
   (`engine`). A project, a bundle or a source package of an earlier major is written in today's as it comes in:
   opened (`convert_project`, once, one change of the history), copied from (`import_item`) or imported.
@@ -393,7 +393,8 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   (`core/tsx-folders.ts`: a `<Group>` is a timeline folder only, and what one placed, faded, clipped, masked or timed
   says so itself where it is one layer that can, or is in a file of its own, #1847) → TSX 4.0
   (`core/tsx-point-text.ts`: a `<Text>` without `w` stands by the edge its `align` names, #2063; checked by drawing,
-  `test/tsx-point-text-frames.test.ts`) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
+  `test/tsx-point-text-frames.test.ts`) → TSX 5.0 (`core/page-domains-named.ts`: `moga.json` names the web domains
+  the project's pages read from, #2521; the files stay as they are) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
   - **its space**: the dimensions of what its input format can hold, generated from that format's own table of
     props and kinds (for JSON, `core/props.ts`, `engine/space.ts`), so a prop the format gains is a dimension the
     check covers (a test fails until it has a value that shows);

@@ -19,7 +19,7 @@ Import the bundle (`hub_import @moga/kinetic-type`, or `import_package` of `out/
 ```
 node scripts/official-package.ts kinetic-type [project…]       # pack, and import into each project named
 node cli/moga.ts look showcase --project examples/kinetic-type --from 32 --to 38 --grid 3x3
-MOGA_JSON_STAGE=1 node cli/moga.ts ci --project examples/kinetic-type             # golden frames, light and dark
+node cli/moga.ts ci --project examples/kinetic-type             # golden frames, light and dark
 node --test test/kinetic-type.test.ts
 ```
 

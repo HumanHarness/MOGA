@@ -69,17 +69,9 @@ export class RenderError extends Error {}
 
 export class Renderer extends EventEmitter {
   readonly project: Project;
-  readonly baseUrl = '';
-  /** No page laid out by the browser to measure (page): lint checks the data alone (ops/verify.ts). */
-  readonly noPages = true;
-  constructor(project: Project, _o: { baseUrl?: string } = {}) {
+  constructor(project: Project) {
     super();
     this.project = project;
-  }
-  /** A page laid out by the browser, which some checks read (lint's render checks, elements_at, profile): the tab has
-   * none, as the engine draws every composition. */
-  page(_target: Target, _theme?: Theme): Promise<never> {
-    return Promise.reject(new Error('this reads the page of a composition in JSON, which the web version does not draw'));
   }
   /** Drawn by the engine (web/src/engine-draw.ts EngineRenderer). */
   stills(_target: Target, _frames: number[], _o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Promise<Still[]> {
@@ -93,7 +85,6 @@ export class Renderer extends EventEmitter {
   ): Promise<string> {
     return mediaStill(file, out, o);
   }
-  async release(_page: never): Promise<void> {}
   run<A>(task: Task<A>): Promise<A> {
     return task();
   }

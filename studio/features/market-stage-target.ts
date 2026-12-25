@@ -1,11 +1,8 @@
-// The engine draws every item: natively on a desktop, in its page on the web. The phone app's stage receives a stage
-// document from market_preview.
-export function marketStageTarget(i: { kind: string; name: string; package: { name: string } }, web: boolean, native: boolean) {
-  const layer = i.kind === 'layer';
-  const item = `${layer ? 'component' : i.kind}:${i.name}`;
-  const page = web ? 'engine-stage' : 'stage';
-  return { page, engine: native || page === 'engine-stage', target: { package: i.package.name, item } };
-}
+// The engine draws every item: natively on a desktop, on its page in the web version and the phone app.
+export const marketStageTarget = (i: { kind: string; name: string; package: { name: string } }) => ({
+  package: i.package.name,
+  item: `${i.kind === 'layer' ? 'component' : i.kind}:${i.name}`,
+});
 
 // Only the tab's verified, public layer responses can outlive a preview. Keep the
 // same number of recent entries as the package preview cache. The URL includes

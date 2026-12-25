@@ -32,8 +32,8 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
   const to: Record<string, string> = { ...kept };
   for (const [f, text] of Object.entries(moved)) to[f] = hash(Buffer.from(text));
   const now = treeNow(p).tree;
-  // a composition's parts the conversion wrote come with it
-  const parts = (o.paths ?? []).filter(isTsxPath).flatMap((f) => Object.keys(moved).filter((m) => m.startsWith(`${partsFolder(f)}/`)));
+  // a composition is its file and its parts: they go back together
+  const parts = (o.paths ?? []).filter(isTsxPath).flatMap((f) => Object.keys({ ...now, ...to }).filter((m) => m.startsWith(`${partsFolder(f)}/`)));
   const files = [...new Set(o.paths ? [...o.paths, ...parts] : [...Object.keys(now), ...Object.keys(to)])];
   const done: string[] = [];
   for (const f of files) if (f.startsWith('pages/') && !pagePath(p, f)) throw new Error(`cannot restore page: ${f}`);

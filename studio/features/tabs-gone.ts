@@ -7,6 +7,9 @@ import { compositionOf, tabComposition } from './history-list.ts';
 /** A tab or a pin: what kind of thing it opens, and which (store.ts Tab). */
 type Item = { kind: string; name: string };
 
+/** What the project has, as `info` says it. */
+type Has = { compositions: { name: string }[]; assets: string[]; tsxOrigins?: Record<string, string> };
+
 /** Something the project no longer has. */
 export type Gone = { kind: 'composition' | 'asset' | 'reference'; name: string };
 
@@ -21,8 +24,10 @@ export function shows(t: Item, g: Gone) {
 export const showsAny = (t: Item, gone: Gone[]) => gone.some((g) => shows(t, g));
 
 /** The compositions and assets the open tabs (or pins) show that the project no longer lists. */
-export function missing(open: Item[], has: { compositions: { name: string }[]; assets: string[] }): Gone[] {
+export function missing(open: Item[], has: Has): Gone[] {
   const comps = new Set(has.compositions.map((c) => c.name));
+  // a part of a composition is listed by its file alone
+  for (const path of Object.keys(has.tsxOrigins ?? {})) comps.add(compositionOf(path)!);
   const assets = new Set(has.assets);
   const out = new Map<string, Gone>();
   for (const t of open) {
@@ -94,7 +99,7 @@ export function navigationStart(item: Tracked, hasOrigins: boolean) {
 
 /** Resolve all items against one snapshot before moving any of them. A path may already
  * belong to a different composition by the time a window reconnects. */
-export function destinations(has: { compositions: { name: string }[]; assets: string[]; tsxOrigins?: Record<string, string> }, commits: Commit[]) {
+export function destinations(has: Has, commits: Commit[]) {
   const paths = new Map(Object.entries(has.tsxOrigins ?? {}).map(([path, id]) => [id, path]));
   return function destination<T extends Tracked>(item: T): T | null {
     if (item.kind === 'tsx' && item.origin && has.tsxOrigins) {

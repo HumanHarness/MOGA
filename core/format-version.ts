@@ -4,7 +4,7 @@
 /** The format a project is written in when moga.json says none (tsx-format.md#versions). */
 export const FIRST_FORMAT = '1.0';
 /** The format this MOGA writes. */
-export const FORMAT = '4.0';
+export const FORMAT = '5.0';
 
 /** The format a project's moga.json (or a source package's `engine`) says its files are written in. */
 export const formatOf = (said: unknown): string => (typeof said === 'string' ? said : FIRST_FORMAT);

@@ -1,6 +1,5 @@
 // Both Studio bridges without a window (test/preview-playback.test.ts): the preview and its native stage, run from their
 // source with what they import stood in for. The renderer supplies callbacks on a controlled clock.
-import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
@@ -77,10 +76,10 @@ export function studio() {
     rpc: async (name: string) => (asked.push(name), { budget: 6 }),
     base: () => '',
     noteStageFormat: noop,
-    refusedByEngine: (message: string) => assert.fail(message),
+    quietMenu: noop,
     stageFrame: noop,
+    stageHtml: () => 'page',
     stageNames: noop,
-    stagePage: () => 'engine-stage',
     loadWhat: () => ({ composition: composition() }),
     playing,
     playhead,
@@ -100,7 +99,6 @@ export function studio() {
     openGroup: noop,
     previewMotion: noop,
     previewScale: noop,
-    handsDoc: noop,
     soundPlays: noop,
     playFrom: noop,
     tick: noop,
