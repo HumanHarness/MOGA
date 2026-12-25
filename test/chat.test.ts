@@ -680,6 +680,19 @@ test('a question no one answers does not hold the turn: it goes on with the reco
   }
 });
 
+test('the list says a reply that points at things in words, without its tags', () => {
+  const chats = ctxRef.chats;
+  const { id } = chats.create('deepseek');
+  const file = path.join(ctxRef.project.dir, 'chats', `${id}.json`);
+  const text =
+    'Made <mention kind="composition" id="teaser-night"/> **dark** <mention kind="commit" id="my3e6450890112"/>, see <mention composition="teaser" kind="element" id="cta" />.';
+  fs.writeFileSync(file, JSON.stringify({ ...chats.get(id), messages: [{ id: 'm1', role: 'agent', text, at: new Date().toISOString(), status: 'done' }] }));
+  const { preview } = chats.list().find((c: any) => c.id === id);
+  assert.doesNotMatch(preview, /mention|kind=|my3e6450890112/);
+  assert.match(preview, /teaser-night dark .*cta/);
+  fs.rmSync(file);
+});
+
 test('a conversation file cut short (a crash mid-save) leaves the others listed, and a save replaces a file whole', () => {
   const chats = ctxRef.chats;
   const ok = chats.create('deepseek');
