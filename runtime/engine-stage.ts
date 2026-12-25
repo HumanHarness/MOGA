@@ -27,6 +27,7 @@ import { answered, askVia, viaApp } from './app-fetch.ts';
 import { addFonts, addSheet, type PackageFonts } from './stage-faces.ts';
 import { stageEngine } from './stage-engine-wasm.ts';
 import { reachedServer, served } from './footage.ts';
+import { stageRoot } from './stage-root.ts';
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -104,14 +105,14 @@ function applyView(m: Msg) {
 
 /** The project's root, where the page's ../ paths lead (the page is <root>/runtime/engine-stage.html). */
 let cacheSeq: number | undefined;
-const projectRoot = new URL('../', document.baseURI).href;
+const projectRoot = stageRoot();
 // A sandboxed srcdoc has no origin even with a local MOGA server drawing its HTML pages.
 if (new URL(document.baseURI).searchParams.get('served') === '1') reachedServer();
 /** The site's own files, fetched as they are even where the project is the site's root: the engine's build, the
  * shipped faces and the Studio's scripts. */
-const SITE = /^\/(engine|assets|@[a-z]+|node_modules|runtime\/[^/]+\.ts)\b/;
+const SITE = /^(engine|assets|@[a-z]+|node_modules|runtime\/[^/]+\.ts)\b/;
 /** Whether `url` names a file of the project, which a page that cannot reach MOGA asks the Studio for. */
-const ofProject = (url: URL) => url.href.startsWith(projectRoot) && !SITE.test(url.pathname);
+const ofProject = (url: URL) => url.href.startsWith(projectRoot) && !SITE.test(url.href.slice(projectRoot.length));
 
 // A page that cannot reach MOGA (the web version's sandboxed frame) asks the Studio for the project's files. Every
 // reader on this page fetches (the source and faces here, clips through mediabunny's UrlSource with ranges, sounds in

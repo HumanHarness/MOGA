@@ -330,6 +330,10 @@ test('a MOGA home that cannot be written still runs media work, counted in this 
   assert.equal(await runFfmpeg(probe, ['-e', 'process.stdout.write("ok")']), 'ok');
 });
 
+/** A program that says `out` and ends well, in ffprobe's place. */
+const says = (start: typeof import('node:child_process').spawn, out: string) =>
+  start(process.execPath, ['-e', `process.stdout.write(${JSON.stringify(out)})`], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+
 test('a refusal is not remembered as a file with no length, and finding media still lists the files', async (t) => {
   const { default: child } = await import('node:child_process');
   const { syncBuiltinESMExports } = await import('node:module');
@@ -342,18 +346,20 @@ test('a refusal is not remembered as a file with no length, and finding media st
   const video = path.join(dir, 'media', 'b.mp4');
   for (const f of [sound, video]) fs.writeFileSync(f, 'x');
   const out = '{"streams":[{"codec_type":"video","width":4,"height":2}],"format":{"duration":"2"}}';
+  const { spawn: start } = child;
   const sync = t.mock.method(child, 'spawnSync', () => ({ status: 0, stdout: out }));
+  const run = t.mock.method(child, 'spawn', () => says(start, out));
   syncBuiltinESMExports();
-  t.after(() => (sync.mock.restore(), syncBuiltinESMExports()));
+  t.after(() => (sync.mock.restore(), run.mock.restore(), syncBuiltinESMExports()));
   cap(t, UI_GIB);
   const busy = startFfmpeg('ffprobe', () => new ChildProcess());
   const rows = () => [{ kind: 'media', media: 'audio', name: 'media/a.wav', title: 'a' }] as unknown as Parameters<typeof sortRows>[0];
   assert.equal(fileLength(video), undefined);
-  const found = findMedia(path.join(dir, 'media'));
+  const found = await findMedia(path.join(dir, 'media'));
   assert.deepEqual(found.map((m) => m.name).sort(), ['a.wav', 'b.mp4']);
   assert.ok(found.every((m) => m.duration === undefined));
   busy.emit('close', 0);
-  assert.equal(findMedia(path.join(dir, 'media')).find((m) => m.name === 'b.mp4')?.duration, 2);
+  assert.equal((await findMedia(path.join(dir, 'media'))).find((m) => m.name === 'b.mp4')?.duration, 2);
   for (const f of [sound, video]) assert.equal(probeMedia(f).duration, 2);
   assert.equal(fileLength(video), 2);
   assert.equal((await sortRows(rows(), dir))[0]!.duration, 2);
@@ -476,9 +482,10 @@ test('a probe that was killed is not remembered as a file with no length or no s
   assert.equal(run.mock.callCount(), 1);
   assert.throws(() => probeMedia(file), /ended by SIGKILL/);
   assert.equal(fileLength(file), undefined);
-  assert.equal(hasSound(file), false);
+  assert.equal(await hasSound(file), false);
   answer = { status: 0, stdout: '{"format":{"duration":"2"}}' };
-  assert.equal(hasSound(file), true);
+  run.mock.mockImplementation(() => says(start, '0\n'));
+  assert.equal(await hasSound(file), true);
   assert.equal(probeMedia(file).duration, 2);
   assert.equal(fileLength(file), 2);
   assert.deepEqual(claims(), []);

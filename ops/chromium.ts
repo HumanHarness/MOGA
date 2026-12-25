@@ -1,7 +1,7 @@
 // Playwright's Chromium, which drew every frame before MOGA's engine and draws only what is still in JSON, where that is
 // turned on (`jsonDrawn`): the engine draws TSX, and its own Chromium (CEF, ops/cef.ts) their pages
 // (docs/decisions/processes.md#browser). Missing, the error names the command that downloads it.
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -71,7 +71,7 @@ export function installChromium(say: (line: string) => void = () => {}): Promise
   });
 }
 
-let installing = false;
+let installing: Promise<void> | undefined;
 /** Chromium launched by Playwright; missing, the error names the command that downloads it. */
 export async function launchChromium(options?: LaunchOptions): Promise<Browser> {
   const { chromium } = await import('playwright');
@@ -80,10 +80,8 @@ export async function launchChromium(options?: LaunchOptions): Promise<Browser> 
   } catch (e) {
     if (!/Executable doesn't exist/.test((e as Error).message)) throw e;
     // the desktop app's MOGA downloads it the first time, as its own Playwright would
-    if (process.env.MOGA_DESKTOP && !installing) {
-      installing = true;
-      const cli = playwrightCli();
-      execFileSync(process.execPath, [cli, 'install', 'chromium'], { stdio: 'inherit', timeout: 15 * 60_000 });
+    if (process.env.MOGA_DESKTOP) {
+      await (installing ??= installChromium((line) => console.error(line)).finally(() => (installing = undefined)));
       return chromium.launch(options);
     }
     throw new Error(

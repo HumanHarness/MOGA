@@ -11,10 +11,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createContext } from '../ops/context.ts';
 import { thisDevice } from '../ops/device.ts';
+import * as history from '../ops/history.ts';
+import { noted, noteWrite } from '../ops/history-note.ts';
+import { journal } from '../ops/history-recovery.ts';
 import { filmProject } from './helpers.ts';
 import { LiveSync } from '../ops/live-sync.ts';
 import { memoryRoom, project, settle } from './live-room.ts';
@@ -550,3 +555,34 @@ test("a power cut between an operation's rename and its commit: the new body was
   assert.ok(rename >= 0, calls.join('\n'));
   assert.ok(temp >= 0 && temp < rename, 'the temporary body is flushed before it replaces the file');
 });
+
+// What an agent's operation notes before each write (ops/history-note.ts) is not flushed, so a power cut can leave it, or
+// the content it names, damaged. Here the damage is made by hand after two files were written and nothing was committed.
+for (const [name, damage, back] of [
+  ['nothing damaged: both files are put back', () => {}, true],
+  [
+    'a line of the note damaged',
+    (_dir: string, note: string) => fs.writeFileSync(note, fs.readFileSync(note, 'utf8').replace(/^.{20}/, '\0'.repeat(20))),
+    false,
+  ],
+  ['a content it names gone', (dir: string, _note: string, kept: string) => fs.rmSync(path.join(dir, 'history', 'objects', kept)), false],
+  ['a content it names empty', (dir: string, _note: string, kept: string) => fs.writeFileSync(path.join(dir, 'history', 'objects', kept), ''), false],
+] as const)
+  test(`an agent's operation cut off between its writes, ${name}; the project can be changed again`, { timeout: 120_000 }, async () => {
+    const dir = setup();
+    const files = [C, 'compositions/d.tsx'];
+    fs.writeFileSync(path.join(dir, files[1]!), SOURCE.replaceAll('"c"', '"d"'));
+    const p = createContext(dir).project;
+    await history.exclusive(p, () => history.record(p, { author: { kind: 'person' }, op: 'edit', message: 'd' }));
+    const { id, tree } = history.head(p)!;
+    const was = files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+    const wrote = was.map((t) => t.replace('text="a"', 'text="b"'));
+    files.forEach((file, i) => {
+      noteWrite(dir, { call: 'lost', base: id, file, before: tree[file]!, body: createHash('sha256').update(wrote[i]!).digest('hex') });
+      fs.writeFileSync(path.join(dir, file), wrote[i]!);
+    });
+    damage(dir, journal(dir) + '.writes', tree[files[1]!]!);
+    const found = await history.exclusive(p, () => files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')));
+    assert.deepEqual(found, back ? was : wrote);
+    assert.ok(!noted(dir));
+  });

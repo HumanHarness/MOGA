@@ -1,0 +1,176 @@
+{
+  "machine": "bear-pc",
+  "at": "2026-12-25T17:38:06.078Z",
+  "cpus": "12th Gen Intel(R) Core(TM) i5-12600KF",
+  "cores": 16,
+  "platform": "win32",
+  "ffmpeg": "ffmpeg version N-113609-g66231e5871-20240211 Copyright (c) 2000-2024 the FFmpeg developers\r",
+  "footage": {
+    "files": [
+      "00-h264-1080-300s.mp4",
+      "01-hevc10-2160-300s.mp4",
+      "02-prores-720-300s.mov",
+      "03-h264-1080-300s.mp4",
+      "04-hevc10-2160-300s.mp4",
+      "05-prores-720-300s.mov",
+      "06-h264-1080-300s.mp4",
+      "07-hevc10-2160-300s.mp4",
+      "08-prores-720-300s.mov",
+      "09-h264-1080-300s.mp4",
+      "10-hevc10-2160-300s.mp4",
+      "11-prores-720-300s.mov"
+    ],
+    "minutes": 60,
+    "given": false
+  },
+  "lane": 1600,
+  "stillHeight": 112,
+  "views": [
+    {
+      "name": "60.0 min in view",
+      "perPx": 2.25,
+      "scroll": 0,
+      "shown": 24,
+      "asked": 24,
+      "made": 24,
+      "found": 0,
+      "firstMs": 451,
+      "allMs": 5284,
+      "cpuS": 28.2,
+      "missing": 0
+    },
+    {
+      "name": "30.0 min in view",
+      "perPx": 1.125,
+      "scroll": 266.66666666666674,
+      "shown": 21,
+      "asked": 21,
+      "made": 12,
+      "found": 9,
+      "firstMs": 364,
+      "allMs": 1533,
+      "cpuS": 9.5,
+      "missing": 0
+    },
+    {
+      "name": "15.0 min in view",
+      "perPx": 0.5625,
+      "scroll": 1333.3333333333335,
+      "shown": 20,
+      "asked": 20,
+      "made": 13,
+      "found": 7,
+      "firstMs": 297,
+      "allMs": 1541,
+      "cpuS": 9.1,
+      "missing": 0
+    },
+    {
+      "name": "7.5 min in view",
+      "perPx": 0.28125,
+      "scroll": 3466.666666666667,
+      "shown": 17,
+      "asked": 17,
+      "made": 8,
+      "found": 9,
+      "firstMs": 405,
+      "allMs": 1849,
+      "cpuS": 10,
+      "missing": 0
+    },
+    {
+      "name": "3.8 min in view",
+      "perPx": 0.140625,
+      "scroll": 7733.333333333334,
+      "shown": 18,
+      "asked": 18,
+      "made": 9,
+      "found": 9,
+      "firstMs": 426,
+      "allMs": 1836,
+      "cpuS": 11,
+      "missing": 0
+    },
+    {
+      "name": "112.5 s in view",
+      "perPx": 0.0703125,
+      "scroll": 16266.666666666668,
+      "shown": 17,
+      "asked": 17,
+      "made": 8,
+      "found": 9,
+      "firstMs": 350,
+      "allMs": 1769,
+      "cpuS": 10.3,
+      "missing": 0
+    },
+    {
+      "name": "56.3 s in view",
+      "perPx": 0.03515625,
+      "scroll": 33333.333333333336,
+      "shown": 17,
+      "asked": 17,
+      "made": 8,
+      "found": 9,
+      "firstMs": 506,
+      "allMs": 1946,
+      "cpuS": 12.4,
+      "missing": 0
+    },
+    {
+      "name": "28.1 s in view",
+      "perPx": 0.017578125,
+      "scroll": 67466.66666666667,
+      "shown": 18,
+      "asked": 18,
+      "made": 7,
+      "found": 11,
+      "firstMs": 269,
+      "allMs": 1681,
+      "cpuS": 9,
+      "missing": 0
+    },
+    {
+      "name": "14.1 s in view",
+      "perPx": 0.0087890625,
+      "scroll": 135733.33333333334,
+      "shown": 18,
+      "asked": 18,
+      "made": 8,
+      "found": 10,
+      "firstMs": 628,
+      "allMs": 3094,
+      "cpuS": 17.2,
+      "missing": 0
+    },
+    {
+      "name": "14.1 s in view, scrolled a lane",
+      "perPx": 0.0087890625,
+      "scroll": 137333.33333333334,
+      "shown": 16,
+      "asked": 16,
+      "made": 9,
+      "found": 7,
+      "firstMs": 3217,
+      "allMs": 5040,
+      "cpuS": 29.3,
+      "missing": 0
+    }
+  ],
+  "probe": {
+    "load": 14,
+    "ms": 15000,
+    "without": {
+      "wakes": 900,
+      "late": 0,
+      "worstMs": 15
+    },
+    "with": {
+      "wakes": 900,
+      "late": 0,
+      "worstMs": 16
+    },
+    "made": 51,
+    "viewsStarted": 4
+  }
+}

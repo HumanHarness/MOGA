@@ -111,6 +111,7 @@
         "ops/sound-decode.ts",
         "ops/denoise.ts",
         "ops/ffmpeg.ts",
+        "ops/run-beside.ts",
         "ops/openh264.ts",
         "ops/power-throttling.ts",
         "ops/codebases.ts",
@@ -348,6 +349,33 @@
           "id": "FR1.10",
           "fr": "Find a picture, clip, sound or part by what it shows, without looking at it again.",
           "dp": "DP1.10 Descriptions: words and timed marks an agent writes once it has seen a media file, component, motion preset, asset or composition, kept by ref with a fingerprint of what they describe (stale when it changes) and searched with the rest."
+        },
+        {
+          "id": "FR1.11",
+          "fr": "Know every change to a project, whoever made it and by what.",
+          "dp": "DP1.11 The watch: one look per open project, which the preview's events, the history and live sync are all given (docs/decisions/shared-serve.md#watch).",
+          "children": [
+            {
+              "id": "FR1.11.1",
+              "fr": "Take a change only when it is complete.",
+              "dp": "DP1.11.1 Settled: a file is taken once its stamp stands still, and shown only if it parses."
+            },
+            {
+              "id": "FR1.11.2",
+              "fr": "Show, keep, record and send the same content.",
+              "dp": "DP1.11.2 One reading: read once, recorded first, then handed on."
+            },
+            {
+              "id": "FR1.11.3",
+              "fr": "Name who changed it only when that is known.",
+              "dp": "DP1.11.3 Named or outside: an author is one MOGA saw write."
+            },
+            {
+              "id": "FR1.11.4",
+              "fr": "Never replace a change unseen.",
+              "dp": "DP1.11.4 Compare before replace: an operation writes only over what it read."
+            }
+          ]
         }
       ]
     },
@@ -390,6 +418,7 @@
         "runtime/engine-stage.ts",
         "runtime/engine-sound.ts",
         "runtime/engine-client.ts",
+        "runtime/stage-root.ts",
         "runtime/engine-serve.ts",
         "runtime/engine-bake.ts",
         "runtime/engine-page-bake.ts",
@@ -711,6 +740,38 @@
           "id": "FR6.2",
           "fr": "Let several people or agents change the same project independently from one recorded starting point and revisit any earlier result.",
           "dp": "DP6.2 Project branches: operations read a recorded tree with local changes by content hash. An edit advances one named head only if its expected version still holds."
+        },
+        {
+          "id": "FR6.6",
+          "fr": "Do every local actor's work on a device from one running state of each project.",
+          "dp": "DP6.6 The shared serve: one moga serve for a MOGA home, and moga mcp only forwards to it (docs/decisions/shared-serve.md).",
+          "children": [
+            {
+              "id": "FR6.6.1",
+              "fr": "Be there for whoever needs it, once, without anyone starting it.",
+              "dp": "DP6.6.1 Finding: a lock and an address in the MOGA home."
+            },
+            {
+              "id": "FR6.6.2",
+              "fr": "Keep each actor's place and name its own.",
+              "dp": "DP6.6.2 Sessions: a connection has its own project and author."
+            },
+            {
+              "id": "FR6.6.3",
+              "fr": "Lose no change that was answered, and make none twice, when the shared process is lost.",
+              "dp": "DP6.6.3 Calls by id: committed before answered, known to the history, and what a half made one wrote is put back."
+            },
+            {
+              "id": "FR6.6.4",
+              "fr": "Let only this person's programs in, and work with a program of another version.",
+              "dp": "DP6.6.4 The door: a channel only the user can open with a hello, and a key in the HTTP address."
+            },
+            {
+              "id": "FR6.6.5",
+              "fr": "Keep one actor's long work from delaying another's, or a person's hand.",
+              "dp": "DP6.6.5 Work beside: no program is waited for on the serving thread."
+            }
+          ]
         }
       ]
     },
@@ -873,6 +934,13 @@
         "ops/project-link.ts",
         "ops/cloud-sync.ts",
         "ops/sync-state.ts"
+      ],
+      "children": [
+        {
+          "id": "FR17.1",
+          "fr": "Keep a project in its room while anything on the device is working on it.",
+          "dp": "DP17.1 The serve is the copy, whoever started it: a project with a session on it is open, and an open project with live sync on is in its room (docs/decisions/shared-serve.md#sync)."
+        }
       ]
     },
     {
