@@ -148,7 +148,6 @@ studio/test/key-smooth.test.tsx
 studio/test/key-toggle.test.tsx
 studio/test/keys.test.tsx
 studio/test/labels-shots.test.tsx
-studio/test/launch-glide.test.tsx
 studio/test/launcher-discover.test.tsx
 studio/test/launcher-home.test.tsx
 studio/test/launcher.test.tsx
