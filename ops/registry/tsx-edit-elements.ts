@@ -10,7 +10,7 @@ import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
-import { valueOf, type Stop } from '../../core/tsx-values.ts';
+import { textSource, valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
@@ -87,8 +87,12 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
     const to = { front: last, forward: Math.min(last, k + 1), backward: Math.max(0, k - 1), back: 0 }[x.order];
     if (to !== k) tree = ok(editTree(tree, { edit: 'move', element: at, to: parent.join('/'), at: to }));
   }
-  if (x.name === null) throw new Error(`${x.element}: an element of a TSX composition is named by its id, which it keeps`);
-  if (x.name !== undefined && x.name !== f.el.id) tree = ok(editTree(tree, { edit: 'rename', element: at, to: x.name }));
+  // what people call it, any text, beside its id, which stays (null or an empty name takes it away)
+  if (x.name !== undefined) {
+    const shown = (x.name ?? '').replace(/\s+/g, ' ').trim();
+    const value = shown ? textSource(shown) : null;
+    if (f.el.attrs.displayName !== (value ?? undefined)) tree = ok(editTree(tree, { edit: 'attr', element: at, attr: 'displayName', value }));
+  }
   return tree;
 }
 
