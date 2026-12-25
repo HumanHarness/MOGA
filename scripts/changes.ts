@@ -100,6 +100,9 @@ const ENGINE = [
   /^core\/colour-luts\//,
   // the video tokens, compiled in (engine/format/src/eval/own_tokens.rs)
   /^tokens\/tokens\.json$/,
+  // MOGA's own sheets and faces, in the names of the pages' kept frames (engine/src/outside/mod.rs)
+  /^runtime\/m3e\.css$/,
+  /^pnpm-lock\.yaml$/,
   /^runtime\/engine-(?:serve|worker|client|media|pages)\.ts$/,
   /^rust-toolchain\.toml$/,
   /^\.github\/workflows\/ci\.yml$/,

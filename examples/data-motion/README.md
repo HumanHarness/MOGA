@@ -11,7 +11,7 @@ Six components that each turn one kind of figure into a moving moment, filed in 
 | `dumbbell-chart` | before and after per row: a hollow dot, a bar stretching to a filled one, the change in a chip         | `focus`          |
 | `unit-grid`      | a waffle of cells rippling in, the filled ones popping in reading order while the number counts        | `value`, `focus` |
 
-Data is written by hand (`"Q1: 12, Q2: 18"`, `"Render: 12 > 41"` for before and after). Colours are the scheme's roles, so light, dark and the project's seed all work. `compositions/showcase.json` plays every component, light and dark.
+Data is written by hand (`"Q1: 12, Q2: 18"`, `"Render: 12 > 41"` for before and after). Colours are the scheme's roles, so light, dark and the project's seed all work. `compositions/showcase.tsx` plays every component.
 
 ```
 node scripts/official-package.ts data-motion [project…]     # pack out/packages/moga-data-motion-<v>.mogapkg, import it into each project

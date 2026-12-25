@@ -126,6 +126,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/library-sort.ts`
   - `core/history.ts`
   - `ops/history.ts`
+  - `ops/history-steps.ts`
   - `ops/history-recovery.ts`
   - `ops/history-flush.ts`
   - `ops/history-files.ts`
@@ -204,6 +205,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sync-ask.ts`
   - `core/sync-index.ts`
   - `core/sync-beside.ts`
+  - `core/sync-names.ts`
   - `core/sync-format.ts`
   - `core/project-format.ts`
   - `core/sync-presence.ts`
@@ -218,6 +220,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-attr.ts`
   - `core/tsx-shared.ts`
   - `core/tsx-edits.ts`
+  - `core/media-names.ts`
   - `core/tsx-values.ts`
   - `core/camera-focus.ts`
   - `core/camera-follow.ts`
@@ -246,6 +249,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/node-places.ts`
   - `core/machine.ts`
   - `ops/media-used.ts`
+  - `ops/media-follow.ts`
+  - `ops/media-now.ts`
   - `ops/media-missing.ts`
   - `ops/open-link.ts`
   - `ops/review.ts`

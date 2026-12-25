@@ -2,7 +2,7 @@
 // compositions expect a different document and are never evaluated against a TSX syntax tree.
 import fs from 'node:fs';
 import path from 'node:path';
-import { Ajv } from 'ajv';
+import { Ajv, type ValidateFunction } from 'ajv';
 import type { Lint } from '../core/chat-rpc.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import { valueOf } from '../core/tsx-values.ts';
@@ -65,11 +65,13 @@ export const ruleSchema = {
     },
   },
 };
-const validate = schema.compile<{ rules: Rule[] }>(ruleSchema);
+// made on first use: at load it was a sixth of every start (#2788), and few starts read a rule
+let validate: ValidateFunction<{ rules: Rule[] }> | undefined;
 export const RULE_FILE = 'lint/rules.json';
 
 function parse(source: string): Rule[] {
   const value: unknown = JSON.parse(source);
+  validate ??= schema.compile<{ rules: Rule[] }>(ruleSchema);
   if (!validate(value)) throw Error(schema.errorsText(validate.errors));
   const seen = new Set<string>();
   for (const rule of value.rules) {

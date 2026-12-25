@@ -10,7 +10,7 @@ Five components for the ground a shot stands on and the texture over it, filed i
 | `halftone-dots` | a slanted screen of ink dots whose sizes follow a moving tone, like print                     | `level`, `clear`        |
 | `film-grain`    | grain that boils at 24 frames a second, a vignette and a faint flicker, over everything below | `amount`, `vignette`    |
 
-Each draws one WebGL fragment shader over its box. Every pixel is a function of time, the props and the scheme's colours (noise from a hash, never a random source), so a frame renders the same every time and in any order. `compositions/showcase.json` plays every component, light and dark.
+Each draws one WebGL fragment shader over its box. Every pixel is a function of time, the props and the scheme's colours (noise from a hash, never a random source), so a frame renders the same every time and in any order. `compositions/showcase.tsx` plays every component.
 
 ```
 node scripts/official-package.ts backgrounds [project…]   # pack out/packages/moga-backgrounds-<v>.mogapkg, import it into each project

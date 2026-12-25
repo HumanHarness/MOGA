@@ -81,7 +81,7 @@ export type ConvertOptions = {
   own?: TokenTree;
   /** values the Studio tuned and has not written, drawn in place of the element's own at every time */
   tune?: Record<string, Record<string, unknown>>;
-  /** The stylesheets a page links instead of the checkout's own: the web build's bundled ones. */
+  /** The stylesheets a page links itself: the web build's bundled ones. */
   pageStyles?: string[];
   /** groups of shapes written as they were before explicit layers (test/explicit-frames.test.ts) */
   groups?: boolean;
@@ -702,33 +702,20 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
               ...(p?.['x-m3e-text'] || p?.items?.['x-m3e-text'] ? { translate: true as const } : {}),
             };
     }
-    const repo = path.join(here, '..');
-    const rel = (f: string) => path.relative(into, path.join(repo, f));
-    const faces = [
-      'roboto/400',
-      'roboto/500',
-      'roboto/600',
-      'roboto/700',
-      'roboto/800',
-      'noto-sans-sc/400',
-      'noto-sans-sc/500',
-      'noto-sans-sc/600',
-      'noto-sans-sc/700',
-      'noto-sans-sc/800',
-      'noto-serif/400',
-      'noto-serif/500',
-      'jetbrains-mono/400',
-      'jetbrains-mono/500',
+    // MOGA's own sheets, as if they were in the project: no file is there, and whichever MOGA draws the page reads its
+    // own, known by the end of these paths (engine/src/outside/mod.rs OwnSheets)
+    const faces = { roboto: [400, 500, 600, 700, 800], 'noto-sans-sc': [400, 500, 600, 700, 800], 'noto-serif': [400, 500], 'jetbrains-mono': [400, 500] };
+    const styles = o.pageStyles ?? [
+      ...Object.entries(faces).flatMap(([family, weights]) => weights.map((w) => `../../node_modules/@fontsource/${family}/${w}.css`)),
+      '../../runtime/m3e.css',
     ];
-    const styles = o.pageStyles ?? [...faces.map((f) => rel(`node_modules/@fontsource/${f}.css`)), rel('runtime/m3e.css')];
     const config = { tag, props, theme, tokens: c.tokens, project: path.relative(into, path.resolve(dir)) + '/' };
     const page = `<!doctype html>
 <!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts -->
 <html>
   <head>
     <meta charset="utf-8" />
-${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&quot;')}" />`).join('\n')}
-    <style>
+${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&quot;')}" />\n`).join('')}    <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
       html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
       #stage { position: absolute; left: 0; top: 0; width: var(--moga-width, 100%); height: var(--moga-height, 100%); color: #000; font-family: Roboto, 'Noto Sans SC', 'Noto Color Emoji', sans-serif; }
@@ -1232,10 +1219,15 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
         w.line(d + 1, `<Ellipse id="iris" x={${num(W / 2)}} y={${num(H / 2)}} ${A('w', (n) => 2 * R * k(n))} ${A('h', (n) => 2 * R * k(n))} fill="#000" />`);
       if (inType === 'split') w.line(d + 1, `<Rect id="split" x={${num(W / 2)}} y={${num(H / 2)}} ${A('w', (n) => (W + 4) * k(n))} h={${H}} fill="#000" />`);
       if (inType === 'clock') {
-        // a ring as wide as its radius, swept from 12 o'clock: a wedge of the frame
+        // a ring as wide as its radius, swept from 12 o'clock: a wedge of the frame. The stage's hand turns evenly in
+        // a square stretched to the frame, so its angle on the frame is stretched with it
+        const hand = (n: number) => {
+          const a = 2 * Math.PI * k(n);
+          return k(n) >= 1 ? 1 : (Math.atan2(W * Math.sin(a), H * Math.cos(a)) / (2 * Math.PI) + 1) % 1;
+        };
         const r = R / 2;
         const ring = `M ${num(W / 2)} ${num(H / 2 - r)} A ${num(r)} ${num(r)} 0 1 1 ${num(W / 2)} ${num(H / 2 + r)} A ${num(r)} ${num(r)} 0 1 1 ${num(W / 2)} ${num(H / 2 - r)}`;
-        w.line(d + 1, `<Path id="hand" d=${attr_(ring)} stroke="#000" strokeWidth={${num(R)}} ${A('trimEnd', k, 1)} />`);
+        w.line(d + 1, `<Path id="hand" d=${attr_(ring)} stroke="#000" strokeWidth={${num(R)}} lineCap="butt" ${A('trimEnd', hand, 1)} />`);
       }
       if (inType === 'wipe') {
         // the edge at x (−10 % to 100 % of the width), solid to its left and fading over the next tenth
