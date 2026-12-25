@@ -163,6 +163,8 @@ const TURNS = {
   // the engine's turn goes to any coming cut: one that needs a long read from its key frame starts it behind the cuts
   // after it, and comes late (#1542)
   AnyCut: 'SoonestCut violated',
+  // a clip waits for the turn again only once it has handed its frame over: a later cut's clip has taken it (#1542)
+  LostPlace: 'ReadThrough violated',
 };
 
 check(here, 'FrameSupply', FRAMES, [

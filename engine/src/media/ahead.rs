@@ -85,6 +85,8 @@ struct Queue {
     cut: Option<Instant>,
     /// whether the decoder waiting for a turn is the video engine's
     engine: bool,
+    /// whether a worker counted in `waiting` kept its place as it gave its turn back ([`Wanted::stays`])
+    stays: bool,
     stop: bool,
 }
 
@@ -178,8 +180,23 @@ impl Wanted {
     fn joins(&self, taken: &mut Taken, engine: bool) {
         let mut q = self.queue.lock().unwrap();
         q.engine = engine;
-        q.waiting += 1;
-        taken.count(self.id(), &q, 1);
+        if !std::mem::take(&mut q.stays) {
+            q.waiting += 1;
+            taken.count(self.id(), &q, 1);
+        }
+    }
+
+    /// Its worker gives back the engine's turn for a coming cut and waits for the next one from now on, if that cut
+    /// has frames left to read: not only once it has handed its frame over, when another cut's clip has the turn.
+    fn stays(&self, taken: &mut Taken) {
+        let mut q = self.queue.lock().unwrap();
+        let now = q.wait();
+        if now.is_some_and(|w| w.due == Due::Coming) {
+            q.waits = now;
+            q.waiting += 1;
+            q.stays = true;
+            taken.count(self.id(), &q, 1);
+        }
     }
 
     /// One worker fewer waits for a turn: it has one, or nothing is wanted.
@@ -273,7 +290,8 @@ struct Wait {
 /// another whatever is asked of it, so eight 4K clips opened for a loop's start put eight frames before each one of the
 /// clip on screen, which came after 74 to 132 ms and not under 1 (BEAR-PC, #1542). One at a time, the clip on screen
 /// waits behind one of them at most. The cut that comes first goes first: a clip can need 60 frames decoded from a key
-/// frame for its cut, a third of a second of the engine, and behind those of later cuts it came late. In software each
+/// frame for its cut, a third of a second of the engine, and behind those of later cuts it came late. It keeps its
+/// place from one frame to the next, or a later cut's clip took the turn while it handed a frame over. In software each
 /// clip has cores of its own.
 ///
 /// One set is shared by
@@ -316,8 +334,8 @@ impl Taken {
     }
 }
 
-/// A turn to decode a frame, given back when dropped; whether it is the video engine's one for a coming cut.
-struct Turn<'a>(&'a Turns, bool);
+/// A turn to decode a frame, given back when dropped; whose it is, where it is the video engine's one for a coming cut.
+struct Turn<'a>(&'a Turns, Option<&'a Wanted>);
 
 impl Turns {
     /// Turns for `cap` frames decoding at once.
@@ -338,7 +356,7 @@ impl Turns {
 
     /// A turn for the frame `reader` wants most, by when that is due while it waits; `engine`: its decoder is the video
     /// engine's. None once it wants nothing.
-    fn take(&self, reader: &Wanted, engine: bool) -> Option<Turn<'_>> {
+    fn take<'a>(&'a self, reader: &'a Wanted, engine: bool) -> Option<Turn<'a>> {
         let mut s = self.state.lock().unwrap();
         reader.joins(&mut s, engine);
         loop {
@@ -362,7 +380,7 @@ impl Turns {
                 if s.turns < self.cap {
                     self.free.notify_all();
                 }
-                return Some(Turn(self, coming));
+                return Some(Turn(self, coming.then_some(reader)));
             }
             s = self.free.wait(s).unwrap();
         }
@@ -380,7 +398,10 @@ impl Drop for Turn<'_> {
     fn drop(&mut self) {
         let mut s = self.0.state.lock().unwrap();
         s.turns -= 1;
-        s.coming &= !self.1;
+        if let Some(reader) = self.1 {
+            s.coming = false;
+            reader.stays(&mut s);
+        }
         drop(s);
         self.0.free.notify_all();
     }
@@ -1346,6 +1367,8 @@ mod tests {
             let closed = random(5) as usize;
             rig.readers[closed].stop();
             rig.settled([Due::Coming; 4].into_iter());
+            // no clip that reads on
+            other.stop();
             drop(busy);
             let got: Vec<_> = (0..4)
                 .map(|_| rig.picks.recv_timeout(Duration::from_secs(20)).unwrap().0)
@@ -1359,6 +1382,49 @@ mod tests {
                 rig.turns.state.lock().unwrap().cuts.is_empty(),
                 "seed {seed}"
             );
+        }
+    }
+
+    /// #1542: a clip reading a coming cut's frames hands each over between two turns, and a later cut's clip does not get
+    /// the engine meanwhile. It does once the first has read them, or is closed.
+    #[test]
+    fn a_coming_cut_is_read_through_before_a_later_one() {
+        for closed in [false, true] {
+            let turns = Turns::new(4);
+            let start = Instant::now();
+            let clip = |after: u64| {
+                let ledger = Arc::new(Ledger::new(1 << 30));
+                let wanted = Wanted::new(Arc::default(), turns.clone(), ledger);
+                let mut q = wanted.queue.lock().unwrap();
+                q.frames = (0..4).collect();
+                q.cut = Some(start + Duration::from_secs(after));
+                drop(q);
+                wanted
+            };
+            let (first, later) = (clip(1), clip(2));
+            let turn = first.turns.take(&first, true).unwrap();
+            let (tell, got) = channel();
+            let worker = std::thread::spawn({
+                let later = later.clone();
+                move || {
+                    let _turn = later.turns.take(&later, true).unwrap();
+                    let _ = tell.send(());
+                }
+            });
+            first.take(false);
+            drop(turn);
+            for _ in 1..4 {
+                assert!(got.recv_timeout(Duration::from_millis(20)).is_err());
+                if closed {
+                    first.stop();
+                    break;
+                }
+                let turn = first.turns.take(&first, true).unwrap();
+                first.take(false);
+                drop(turn);
+            }
+            assert!(got.recv_timeout(Duration::from_secs(20)).is_ok());
+            worker.join().unwrap();
         }
     }
 

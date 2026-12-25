@@ -523,6 +523,8 @@ struct Request {
     when: crate::clock::Instant,
     /// the look ahead that saw it ([`Looks::count`]); None once a draw showed it
     look: Option<u64>,
+    /// when the cut it was seen for comes
+    cut: Option<crate::clock::Instant>,
 }
 
 /// The looks a player has taken ahead for coming cuts ([`Media::look_ahead`]).
@@ -536,10 +538,23 @@ struct Looks {
 impl Looks {
     /// Whether the clip a look saw may still be coming. A look takes one of the [`PREROLL_STEPS`] times ahead, in
     /// turn, so a clip is asked for again only once its time is looked at again, many draws later on a fast display
-    /// (#2778). Two rounds without it say its cut is gone; in one it can fall between two times.
-    fn expect(&self, look: u64, draw: u64) -> bool {
-        draw <= self.draw + 2 && self.count < look + 2 * PREROLL_STEPS as u64
+    /// (#2778). Two rounds without it say its cut is gone; in one it can fall between two times. Until its cut comes it
+    /// is not gone: a clip shorter than the half second between two times is seen by one, and by the next a while later.
+    fn expect(&self, request: &Request, draw: u64) -> bool {
+        let Some(look) = request.look else {
+            return false;
+        };
+        draw <= self.draw + 2
+            && (self.count < look + 2 * PREROLL_STEPS as u64
+                || request
+                    .cut
+                    .is_some_and(|cut| crate::clock::Instant::now() < cut))
     }
+}
+
+/// `lead` seconds from now, or none for a time gone by.
+fn ahead(lead: f64) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(lead.max(0.0))
 }
 
 /// A platform's decoders. Shared with the threads that decode ahead ([`Pace`]), each of which opens its own clip.
@@ -1603,7 +1618,7 @@ impl Media {
         // A clip drawn is asked for at every draw. One read ahead is kept from look to look, so a reader opened for a
         // cut is still there when the cut comes.
         let mut expired = Vec::new();
-        self.requested.retain(|key, Request { draw, when, look }| {
+        self.requested.retain(|key, request| {
             // cue() can pin a whole half-second before the clock starts. Protect that
             // window even if no further samples are made before the cut.
             let cued = self.clips.get(key).is_some_and(|c| {
@@ -1611,9 +1626,9 @@ impl Media {
                     Ok(Clip { last: None, decoder: Source::Ahead(r), .. }) if !r.pinned().is_empty()
                 )
             });
-            if self.frame <= *draw + 2
-                || look.is_some_and(|look| self.looks.expect(look, self.frame))
-                || (cued && when.elapsed().as_secs_f64() < 0.5)
+            if self.frame <= request.draw + 2
+                || self.looks.expect(request, self.frame)
+                || (cued && request.when.elapsed().as_secs_f64() < 0.5)
             {
                 return true;
             }
@@ -1662,6 +1677,7 @@ impl Media {
                 draw: self.frame,
                 when: crate::clock::Instant::now(),
                 look: None,
+                cut: None,
             },
         );
         true
@@ -1770,6 +1786,7 @@ impl Media {
         self.pin_start(src, element, k, fps, lead, false);
         if let Some(request) = self.requested.get_mut(&self.stream(src, element)) {
             request.look = Some(self.looks.count);
+            request.cut = Some(crate::clock::Instant::now() + ahead(lead));
         }
     }
 
@@ -1892,8 +1909,7 @@ impl Media {
             if !in_view {
                 r.ask(std::iter::empty());
             }
-            let lead = std::time::Duration::from_secs_f64(lead.max(0.0));
-            r.pin(frames, crate::clock::Instant::now() + lead);
+            r.pin(frames, crate::clock::Instant::now() + ahead(lead));
         }
     }
 
@@ -2706,6 +2722,41 @@ mod tests {
             // each cut once, then the four of the play begun again
             assert_eq!(freed.load(Ordering::SeqCst), CUTS as u64 + 4, "{hz} Hz");
         }
+    }
+
+    /// #1542: a clip of a quarter of a second is seen by one time ahead, and by the next a while later. Slow to open, it
+    /// had nothing pinned by then and was let go, opened again and let go again, until its cut came with nothing read.
+    #[test]
+    fn a_clip_seen_ahead_is_kept_until_its_cut() {
+        let backend = Freed {
+            ms: 0,
+            freed: Arc::default(),
+        };
+        let mut m = Media::new(Box::new(backend), "/").pace(Pace::Live);
+        m.next_frame();
+        m.look_ahead(true, true);
+        m.preroll_for("a.mp4", "coming", 20, 30.0, 60.0);
+        m.preroll_for("b.mp4", "gone by", 20, 30.0, 0.0);
+        let kept = |m: &Media| {
+            let mut of: Vec<_> = m.requested.keys().map(|k| k.element.clone()).collect();
+            of.sort();
+            of
+        };
+        assert_eq!(kept(&m), ["coming", "gone by"]);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while kept(&m).len() > 1 {
+            assert!(std::time::Instant::now() < until);
+            m.next_frame();
+            m.look_ahead(true, false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(kept(&m), ["coming"]);
+        // played from elsewhere
+        m.look_ahead(true, true);
+        for _ in 0..4 {
+            m.next_frame();
+        }
+        assert!(kept(&m).is_empty());
     }
 
     #[test]
