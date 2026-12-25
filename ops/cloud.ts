@@ -659,7 +659,7 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
     const cfg = path.join(dir, 'moga.json');
     const m = JSON.parse(fs.readFileSync(cfg, 'utf8'));
     m.from = { hub: hubUrl(), project: id, snapshot: sid, title: p.title, license: p.license, ...(p.publisher ? { publisher: p.publisher.name } : {}) };
-    fs.writeFileSync(cfg, JSON.stringify(m, null, 2) + '\n');
+    writeFileAtomic(cfg, JSON.stringify(m, null, 2) + '\n');
   }
   if (later.length)
     addLater(
