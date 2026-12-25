@@ -67,3 +67,28 @@ test('the rail says 未保存到本机 only for a write that lasts, or one refus
   await now('unsaved');
   await app.waitUntil(notSaved, { timeout: 1400 });
 }, 40000);
+
+// The window looks about once a second, so two looks in a row can each meet another edit's short write.
+test('short writes one after another are never said as one that lasts', async () => {
+  const status = { auto: true, signedIn: true, project: 'pj-told', snapshot: null, last: null, syncing: false };
+  const live = { room: 'pj-told', state: 'live', rev: 42 };
+  let since = 0;
+  const app = await open('./cloud-told-entry.tsx', {
+    platform: 'macos',
+    locale: 'zh-CN',
+    width: 1100,
+    height: 520,
+    network: {
+      // each look meets a new edit, on its way to storage and to the room
+      ['POST ' + project + 'ops/cloud_sync_status']: () => (
+        since++,
+        { body: { ok: true, result: { ...status, liveSync: { ...live, unconfirmed: ['compositions/main.tsx'], since }, local: { state: 'pending', since } } } }
+      ),
+      ['GET ' + project + 'events']: () => ({ body: `data: ${JSON.stringify({ file: STATUS_FILE })}\n\n`, delay: 300 }),
+    },
+  });
+  await app.waitFor('id:rail-cloud >> text:云端', { timeout: 5000 });
+  for (const end = Date.now() + 4000; Date.now() < end; await app.wait(100))
+    expect(app.texts().some((t) => t.startsWith('未保存') || t === '待确认' || t === '已同步')).toBe(false);
+  expect(since).toBeGreaterThan(2);
+}, 30000);

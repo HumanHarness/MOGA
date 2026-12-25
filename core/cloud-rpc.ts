@@ -108,6 +108,8 @@ export type LiveSyncStatus = {
   pending?: string[];
   /** files of the change sent with no answer from the room yet */
   unconfirmed?: string[];
+  /** when the wait those two say began (ms): the same until nothing waits */
+  since?: number;
   /** Interrupted ask files kept locally. Review names files with no proven writer. */
   fenced?: Fenced[];
   /** media changed here in an end-to-end encrypted project, waiting unsent for this device to hold its key */
@@ -134,12 +136,13 @@ export type LiveState = LiveSyncStatus | { state: 'off'; deleted?: string } | (L
  * this tab, so another tab of this site may still have it open, which writes it back (this tab cannot know). */
 export type LostProject = { name: string; room?: string; maybeOpen?: boolean };
 /** What of a project in a browser tab is in the browser's storage (web/src/local-copy.ts, #2046). stored: all of it;
- * pending: writes are still in progress in this tab; unsaved: storage refused some writes (full), so they are only in this tab: files (this project's, relative to it) and
+ * pending: writes are still in progress in this tab, since when (ms, the same until none is); unsaved: storage refused some writes (full), so they are only in this tab: files (this project's, relative to it) and
  * elsewhere (how many in other projects or the MOGA home); memory: the tab could not open browser storage at its start
  * (why: the error's name), and nothing it does is stored this visit. lost: projects the browser cleared since the last
  * visit or under the open tab. The desktop writes its files to disk as an operation runs, and says none of this. */
 export type LocalCopy = {
   state: 'stored' | 'pending' | 'unsaved' | 'memory';
+  since?: number;
   why?: string;
   files?: string[];
   elsewhere?: number;

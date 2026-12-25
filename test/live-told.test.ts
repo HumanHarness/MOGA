@@ -58,6 +58,7 @@ test('a run of edits is told at most once a second, and its end always', async (
   for (let i = 1; i < s.told.length; i++) assert.ok(s.told[i]! - s.told[i - 1]! >= 1000, `told again after ${s.told[i]! - s.told[i - 1]!} ms`);
   const now = s.sync.status();
   assert.equal(now.unconfirmed, undefined);
+  assert.equal(now.since, undefined, 'nothing waits any more');
   assert.deepEqual(
     [s.shown().state, s.shown().pending, s.shown().unconfirmed],
     [now.state, now.pending, now.unconfirmed],
