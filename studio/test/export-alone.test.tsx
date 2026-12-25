@@ -14,7 +14,7 @@ for (const theme of THEMES) {
     await app.film('street');
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-clip-v1/street', { timeout: 10000 });
-    await app.press('id:timeline-clip-v1/street');
+    await app.drag('id:timeline-clip-v1/street', { x: 0, y: 0 });
     await app.press('id:rail-exports');
     await app.waitFor('id:export-offer-layer', { timeout: 10000 });
     await shot('offer');
