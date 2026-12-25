@@ -5,6 +5,8 @@
 //   calls in it, started again. Today mcp/server.ts runs each call in the agent's own process.
 // - Leave.tla: that serve found by its file, started when none lives, and leaving when nobody uses it
 //   (ops/shared-serve.ts, server/shared-serve.ts, cli/serve.ts).
+// - Tray.tla: the app without a window: it stays for its exports and for what the serve is used for, and ends after
+//   (studio/features/last-window.ts).
 // - Watch.tla: a project file written without MOGA, and what the serve makes of it. Today server/http.ts (/api/events),
 //   ops/live-stamps.ts and ops/history.ts (around, settle) each look their own way.
 // TLC takes what the machine gives it; to hold it down, JAVA_TOOL_OPTIONS="-Xmx1g -XX:ActiveProcessorCount=2".
@@ -64,7 +66,17 @@ const LEAVE = {
   LockFirst: 'OneServe violated',
 };
 
+const TRAY = {
+  // the design, as built (step 6a)
+  Tray: 'pass',
+  // the videos and windows as they were before the serve answered: one asked for meanwhile goes with the app
+  TrayStale: 'NoneLost or NotUnderAWindow violated',
+  // a window that takes its exports with it, as it did before the tray
+  TrayTakes: 'NoneLost violated',
+};
+
 check(here, 'Serve', SERVE, [
   { module: 'Watch', expect: WATCH },
   { module: 'Leave', expect: LEAVE },
+  { module: 'Tray', expect: TRAY },
 ]);

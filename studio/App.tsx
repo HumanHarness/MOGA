@@ -28,7 +28,7 @@ import './features/inbox';
 import './features/timeline-panel';
 import './features/feedback-hub';
 import { PreviewPane } from './features/preview';
-import { installAppIcon } from './features/app-icon';
+import { closeWindow, installTray, quitApp } from './features/tray';
 import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { watchForNewBuild } from './features/web-update';
@@ -643,8 +643,8 @@ function FloatingPanel(props: { id: string; s: Win }) {
 function requestClose(s: Win | null) {
   finishSaves(s, (result) => {
     if (result === 'saved') {
-      if (!s) Application.quit();
-      else if (!s.closed) Window.get(s.win)?.close();
+      if (s) void closeWindow(s);
+      else void quitApp().then((quits) => quits || Application.cancelQuitRequest());
       return;
     }
     if (!s) Application.cancelQuitRequest();
@@ -697,6 +697,6 @@ mount(() => {
     Application.setQuitRequestOptions({ system: true });
     cleanup(Application.on('quitRequest', () => requestClose(null)));
   }
-  installAppIcon();
+  installTray();
   return <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>;
 });

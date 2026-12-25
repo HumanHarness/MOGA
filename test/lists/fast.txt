@@ -273,6 +273,7 @@ test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/large-project-sync.test.ts
+test/last-window-monkey.test.ts
 test/launch.test.ts
 test/layer-cst.test.ts
 test/layer-edits-monkey.test.ts

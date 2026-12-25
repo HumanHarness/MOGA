@@ -112,6 +112,8 @@ test('it leaves with the app once what the app left at work is done', async () =
   assert.equal(s.left(), '');
   s.at.jobs = 1;
   s.at.unsent = 1;
+  // what an app without a window stays for (studio/features/last-window.ts)
+  assert.deepEqual(await (await fetch(`${s.url}/api/serve/work`)).json(), { agents: 0, jobs: 1, unsent: 1 });
   app.destroy();
   events.destroy();
   await later();

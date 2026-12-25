@@ -5,6 +5,7 @@
   "build": 4,
   "icon": "art/app-icon.png",
   "schemes": ["moga"],
+  "singleInstance": true,
   "windows": { "removeOnUninstall": ["engine"] },
   "theme": "theme.json",
   "dependencies": {

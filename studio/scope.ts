@@ -25,7 +25,7 @@ export type Win = {
   /** Runs `fn` with this scope as the one scoped state reads and writes, for what `fn` does synchronously. */
   run<T>(fn: () => T): T;
 };
-type Slots = { scope: Win; values: unknown[]; saves: number };
+type Slots = { scope: Win; values: unknown[]; saves: number; work: number };
 
 /** The scope a window's components work in: given by its window (App.tsx). */
 export const ScopeContext = context<Win | null>(null);
@@ -44,6 +44,8 @@ const defs: ((s: Win) => unknown)[] = [];
 const setups: ((s: Win) => void)[] = [];
 let acting: Win | null = null;
 let last: Win | null = null;
+/** The last window closed: what late work finds itself in while the app has none (features/tray.tsx). */
+let gone: Win | null = null;
 let seq = 0;
 
 /** The scope this code runs in (see the top of this file). */
@@ -54,7 +56,7 @@ export function here(): Win {
   const focused = untracked(focusedProject);
   if (focused) return focused;
   if (last && !last.closed) return last;
-  return untracked(scopes)[0] ?? boot();
+  return untracked(scopes)[0] ?? gone ?? boot();
 }
 // before the first window opens (a module's own start): the first scope, made then
 const boot = () => newScope('main');
@@ -82,7 +84,7 @@ export function newScope(win: string): Win {
       }
     },
   };
-  const own: Slots = { scope: s, values: [], saves: 0 };
+  const own: Slots = { scope: s, values: [], saves: 0, work: 0 };
   slots.set(s.key, own);
   s.run(() => {
     fill(own);
@@ -131,15 +133,32 @@ export function retainForSave(s: Win) {
   if (!own || s.closed) throw new Error('The window has closed');
   own.saves++;
   return (written: boolean) => {
-    if (--own.saves === 0 && s.closed) slots.delete(s.key);
+    own.saves--;
+    release(own);
     for (const check of closing.values()) check(s, written);
   };
 }
 
-/** Stop effects and remove the window immediately. Release its state after the last save. */
+/** Keeps a window's state past its close for work that goes on without it (its exports), until the work ends. */
+export function retainForWork(s: Win) {
+  const own = slots.get(s.key);
+  if (!own) return () => {};
+  own.work++;
+  return () => {
+    own.work--;
+    release(own);
+  };
+}
+const release = (own: Slots) => {
+  if (own.scope.closed && !own.saves && !own.work) slots.delete(own.scope.key);
+};
+
+/** Stop effects and remove the window immediately. Release its state after its last save and its last work. */
 export function closeScope(s: Win) {
   s.closed = true;
-  if (!slots.get(s.key)?.saves) slots.delete(s.key);
+  const own = slots.get(s.key);
+  if (own) release(own);
+  gone = s;
   scopes.set(untracked(scopes).filter((x) => x !== s));
   if (last === s) last = null;
 }

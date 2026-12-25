@@ -2,9 +2,8 @@
 // theme colour and the appearance (light or dark); vivid follows the theme colour only; the rest are fixed looks.
 // The pictures are drawn by scripts/app-icons.ts; the Studio's own Rust (ext/moga-native, linked on macOS, Windows and Linux)
 // puts one on the Dock or the windows while MOGA runs. Elsewhere the setting is not offered.
-import { cleanup, effect, Image, platform, signal, Storage, Text, View, type ImageAsset } from 'nsh';
-import { Tray, Window, windows } from 'nsh/desktop';
-import { here } from '../scope';
+import { effect, Image, platform, signal, Storage, Text, View, type ImageAsset } from 'nsh';
+import { windows } from 'nsh/desktop';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { mode, scheme } from '../store';
@@ -66,22 +65,26 @@ export function iconFor(choice: AppIconChoice): string {
   return choice;
 }
 
+/** The picture of the icon as it is now (./tray.tsx). */
+export const iconPicture = () => PICTURES[iconFor(appIcon())]!;
+
 export function setAppIcon(choice: AppIconChoice) {
   appIcon.set(choice);
   void Storage.setItem('moga.app-icon', choice);
 }
 
-/** One icon for the application, shared by every project window. */
-export function installAppIcon() {
+/** One icon for the application, shared by every project window. `draw` draws what else shows it, and again as what it
+ * reads changes. */
+export function installAppIcon(draw: () => void) {
   const native = signal<typeof import('moga-native') | null | undefined>(undefined);
   void Promise.all([import('moga-native').catch(() => null), Storage.getItem('moga.app-icon').catch(() => null)]).then(([api, kept]) => {
     if (kept && (APP_ICONS as readonly string[]).includes(kept)) appIcon.set(kept as AppIconChoice);
     native.set(api);
   });
-  const focus = () => Window.get(here().win)?.focus();
   let shown: string | undefined;
   let projectWindows: string | undefined;
   effect(() => {
+    draw();
     const api = native();
     if (api === undefined) return;
     const id = iconFor(appIcon());
@@ -94,15 +97,11 @@ export function installAppIcon() {
         : '';
     if (id === shown && projects === projectWindows) return;
     projectWindows = projects;
-    if (platform.os === 'windows' && id !== shown) {
-      Tray.set({ icon: PICTURES[id], tooltip: 'MOGA', onClick: focus, menu: [{ label: 'MOGA', onSelect: focus }, { role: 'quit' }] });
-    }
     shown = id;
     void api?.AppIcon.set(id).then((ok) => {
       if (ok) appIconSupported.set(true);
     });
   });
-  if (platform.os === 'windows') cleanup(() => Tray.set(null));
 }
 
 const label = (choice: AppIconChoice) => tr(`settings.app_icon.${choice}`);
