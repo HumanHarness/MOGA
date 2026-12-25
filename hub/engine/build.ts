@@ -3,6 +3,7 @@
 // hub/engine/dist/engine.mjs: the operations bundled as MOGA in the browser bundles them (web/vite.config.ts: node:fs is a
 // file system in memory, render, chromium, ffmpeg and webp are the tab's), plus what a Worker needs apart:
 //   - every operation's input validator compiled now (Ajv standalone), since a Worker may not compile code at run time
+//   - the TSX format's Wasm as modules beside it, for the same reason
 //   - the repo files the operations read (tokens, styles, skills), put in the memory file system when it loads
 // wrangler runs it before it deploys or serves the Hub ("build" in hub/wrangler.jsonc).
 import fs from 'node:fs';
@@ -48,8 +49,6 @@ const swap: Record<string, string> = {
   [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'chromium.ts'),
   [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'ffmpeg.ts'),
   [path.join(repo, 'ops/webp.ts')]: path.join(web, 'webp.ts'),
-  // the engine's compiler (2.6 MB of Wasm) stays out of the Worker
-  [path.join(repo, 'ops/tsx-compile.ts')]: path.join(repo, 'hub/engine/tsx-compile.ts'),
   [path.join(repo, 'ops/format-load.ts')]: path.join(repo, 'hub/engine/format-load.ts'),
   [path.join(repo, 'ops/format-full.ts')]: path.join(repo, 'hub/engine/format-full.ts'),
 };
@@ -76,6 +75,13 @@ const r = await build({
         b.onResolve({ filter: /^ajv$/ }, () => ({ path: path.join(repo, 'hub/engine/ajv.ts') }));
         b.onResolve({ filter: /^moga-engine:repo-files$/ }, () => ({ path: path.join(out, 'repo-files.json') }));
         b.onResolve({ filter: /^moga-engine:validators$/ }, () => ({ path: path.join(out, 'validators.mjs') }));
+        // a Wasm module goes beside the bundle and stays an import, for Cloudflare to compile (format-load.ts)
+        b.onResolve({ filter: /\.wasm$/ }, (a) => {
+          const from = path.resolve(a.resolveDir, a.path);
+          const name = `${path.relative(path.join(repo, 'engine'), from).split(path.sep).join('-')}`;
+          fs.copyFileSync(from, path.join(out, name));
+          return { path: `./${name}`, external: true };
+        });
         b.onResolve({ filter: /\?raw$/ }, (a) => ({ path: path.resolve(a.resolveDir, a.path.replace(/\?raw$/, '')), namespace: 'raw' }));
         b.onLoad({ filter: /.*/, namespace: 'raw' }, (a) => ({ contents: fs.readFileSync(a.path, 'utf8'), loader: 'text' }));
         b.onResolve({ filter: /^\./ }, (a) => {
@@ -87,4 +93,8 @@ const r = await build({
   ],
 });
 const bytes = Object.values(r.metafile.outputs).reduce((n, o) => n + o.bytes, 0);
-console.log(`hub/engine/dist/engine.mjs: ${(bytes / 1e6).toFixed(1)} MB, ${OPERATIONS.length} operations`);
+const wasm = fs.readdirSync(out).filter((f) => f.endsWith('.wasm'));
+const beside = wasm.reduce((n, f) => n + fs.statSync(path.join(out, f)).size, 0);
+console.log(
+  `hub/engine/dist/engine.mjs: ${(bytes / 1e6).toFixed(1)} MB, ${OPERATIONS.length} operations; ${wasm.length} Wasm modules, ${(beside / 1e6).toFixed(1)} MB`,
+);
