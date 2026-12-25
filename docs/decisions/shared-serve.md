@@ -183,6 +183,8 @@ A serve can die, and a connection can close while both ends live. What holds:
    in the middle leaves some files written and no commit. The serve that starts next finds the note under the lock
    and puts them back, since the call was not answered and will be sent again (`PutBack.tla`;
    as built, [§12](#steps) step 5).
+   A power cut ends the agent too, and nobody makes its call again. So the note is not flushed, and one that is not
+   whole on the disk, or names a content that is not, is dropped with the files left as they are.
 
 **May `moga mcp` do the work itself when no serve can be had?** Today it always does. Options:
 
