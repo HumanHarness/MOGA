@@ -1054,6 +1054,12 @@ impl Pages {
         self.attempts = 0;
     }
 
+    /// The film's frames have other names now: those the fill was done with are owed under them.
+    pub(crate) fn walk_again(&mut self) {
+        self.cursor = None;
+        self.attempts = 0;
+    }
+
     /// Use precisely the versions that were included in the whole-frame key.
     pub(crate) fn bind(&mut self, folders: &HashMap<String, u128>) {
         self.cancel();
@@ -1082,8 +1088,7 @@ impl Pages {
         self.warming = None;
         self.playhead = i64::MAX;
         self.landed = true;
-        self.cursor = None;
-        self.attempts = 0;
+        self.walk_again();
         self.still = (i64::MIN, 0);
     }
 
@@ -2061,11 +2066,15 @@ mod tests {
         (origin, asked)
     }
 
-    /// A page server that gives every page asked for at its own frame, once `giving` is told which that is.
+    /// A page server that gives every page asked for at its own frame, once `giving` is told which that is. Of frames
+    /// kept on disk it has none.
     pub(crate) fn serving(mut giving: impl FnMut(i64) + Send + 'static) -> String {
         answering(move |asked| {
             let (mut pages, mut px) = (vec![], vec![]);
-            for w in asked["pages"].as_array().unwrap() {
+            let Some(asked) = asked["pages"].as_array() else {
+                return vec![];
+            };
+            for w in asked {
                 giving(w["frame"].as_i64().unwrap());
                 let len =
                     (w["width"].as_u64().unwrap() * w["height"].as_u64().unwrap() * 4) as usize;

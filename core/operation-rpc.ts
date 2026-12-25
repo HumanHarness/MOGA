@@ -13,6 +13,7 @@ import {
   type TimeStretch,
 } from './timeline-rpc.ts';
 import { projectCoverInputs, type ProjectCover, type SetCover } from './project-cover-rpc.ts';
+import type { PageDomains } from './page-domains.ts';
 import { projectColourInputs, type ProjectColourResults } from './project-colour-rpc.ts';
 import { fileImportInputs, type FileSource, type ImportedFile } from './file-import-rpc.ts';
 import { downloadInputs } from './download-rpc.ts';
@@ -320,6 +321,18 @@ export const rpcInputs = {
     type: 'object',
     properties: { name: { type: 'string', minLength: 1, maxLength: 80 }, about: { type: 'string', maxLength: 2000 } },
   },
+  page_domains: {
+    type: 'object',
+    properties: {
+      add: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1, maxLength: 253 }, description: 'Domains to let pages read from' },
+      remove: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1, maxLength: 253 }, description: 'Domains to take off the list' },
+    },
+  },
+  page_domains_seen: {
+    type: 'object',
+    required: ['domains'],
+    properties: { domains: { type: 'array', maxItems: 50, items: { type: 'string', maxLength: 253 }, description: 'The domains the person was shown' } },
+  },
   rename_project: {
     type: 'object',
     required: ['id', 'name'],
@@ -425,6 +438,8 @@ export type RpcResults = CurvePresetResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {
     project_settings: { name: string; about: string; lang: string; dir: string };
+    page_domains: PageDomains;
+    page_domains_seen: PageDomains;
     rename_project: ProjectEntry;
     new_project: ProjectEntry & { composition: string };
     open_pack: ProjectEntry & { later?: number };

@@ -11,6 +11,7 @@ import { here, perScope, scoped, scopedComputed } from '../scope';
 import { activeTab, asset, composition, info, previewRevision, tell, tsxOpen } from '../store';
 import { supportsNativePreview } from './preview-quality';
 import { base, inAppStage, WEB } from '../api';
+import { refusedDomain } from '../../core/page-domains.ts';
 
 /** The file of the composition in TSX in front (studio/features/tsx-open.ts), which the preview loads; null otherwise. */
 export const tsxShown = scopedComputed(() => (activeTab()?.kind === 'tsx' ? (tsxOpen()?.path ?? null) : null));
@@ -118,6 +119,12 @@ export function fetchStageHtml(onStart: () => void) {
   };
 }
 
+/** What opens the project's settings: their dialog says (project-settings.tsx), which itself reaches the stage. */
+let openSettings = () => {};
+export const settingsOpenedBy = (open: () => void) => {
+  openSettings = open;
+};
+
 /** The engine page's `unplayable`: a clip its browser cannot decode (HEVC where the system has no decoder), or an
  * `<Html>` page where it has no HTML-in-Canvas (`html`, web.md section 7a), is drawn without it, so the user is told
  * which and where it plays. False for any other message. */
@@ -126,6 +133,13 @@ export function unplayable(m: { type?: string; src?: string; message?: string; h
   note('warn', 'stage.unplayable', { data: { src: m.src ?? null, message: m.message ?? null, html: !!m.html, failed: !!m.failed } });
   // an <Html> page that could not be drawn here, or the page server that draws them (#1548): what went wrong, said
   const file = (m.src ?? '').split('/').pop() ?? '';
+  const domain = m.failed ? refusedDomain(m.message ?? '') : undefined;
+  if (domain) {
+    // where the domain is added, unless the project is a view of a public link, which nothing changes
+    const settings = untracked(info)?.view ? undefined : { label: tr('projects.settings_title'), run: () => openSettings() };
+    tell(tr('preview.html_domain', { domain }), settings, true);
+    return true;
+  }
   const text = m.missing?.length
     ? tr('preview.html_missing', { page: file, files: m.missing.join(', ') })
     : m.failed

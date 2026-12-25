@@ -1,9 +1,11 @@
 // A whole project's files in today's format (docs/decisions/tsx-format.md#versions): its TSX files (tsx-upgrade.ts), the
-// notes on them, whose targets name elements by path, and the format moga.json says. Pure, and the same for the same
+// notes on them, whose targets name elements by path, and the format moga.json says, with the domains its pages read from
+// (page-domains-named.ts). Pure, and the same for the same
 // files: opening an older project writes it (ops/registry/convert-project.ts), and two copies of one synced project,
 // one converted and one not, are compared after it (core/sync-format.ts).
 import type { Target } from './feedback-targets.ts';
 import { behind, FORMAT, projectFormat } from './format-version.ts';
+import { withDomains, type PageFiles } from './page-domains-named.ts';
 import { parseFile, type Files } from './sync-patch.ts';
 import { isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
 import { upgrade, type Upgraded } from './tsx-upgrade.ts';
@@ -52,8 +54,9 @@ export type ProjectUpgrade = {
 
 /** A project's files (their paths and what they hold: a tree or its text, a JSON value) in today's format. A file that
  * does not parse is left as it is, and said. Files that say today's format, or a newer one, are answered as given. beside:
- * its other files, named by path. */
-export function upgradeProject(files: Files, beside: Iterable<string> = []): ProjectUpgrade {
+ * its other files, named by path. pages: its files that its pages may be of; without them no domain is named, as where
+ * two copies are compared, each of which names its own when it is opened. */
+export function upgradeProject(files: Files, beside: Iterable<string> = [], pages?: PageFiles): ProjectUpgrade {
   const from = projectFormat(files);
   if (!behind(from)) return { files, changed: [], notes: [] };
   const out: Files = { ...files };
@@ -92,6 +95,7 @@ export function upgradeProject(files: Files, beside: Iterable<string> = []): Pro
     out[n] = said;
     changed.push(n);
   }
-  out[CONFIG] = { ...(files[CONFIG] as object | undefined), format: FORMAT };
+  const config = { ...(files[CONFIG] as object | undefined), format: FORMAT };
+  out[CONFIG] = pages ? withDomains(config, [...read.values()], pages) : config;
   return { files: out, changed, notes };
 }

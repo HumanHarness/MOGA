@@ -14,6 +14,7 @@
 // frames on every machine. The element's "param:<name>" props, keyframed and eased like any prop, reach the page at
 // each time as MOGA_CODE.params and seek's second argument: a move the page draws can keep MOGA's curves.
 import * as diag from './diag.ts';
+import { THREE_VERSION } from '../core/page-domains.ts';
 
 export type CodeDrive = 'seek' | 'adapter' | 'clock';
 export type CodeConfig = {
@@ -238,8 +239,7 @@ function shim(cfg: CodeConfig) {
   }
 }
 
-/** The three.js MOGA ships (package.json): a code layer imports "three" and "three/addons/…" with nothing to bring in. */
-export const THREE_VERSION = '0.187.0';
+export { THREE_VERSION };
 /** Where a page finds three.js: beside the stage on the desktop (ops/stage-server.ts serves MOGA's copy); the web's
  * stage frame has no address of its own, so it loads the same version from a CDN. */
 export function threeRoot(base: string): string {

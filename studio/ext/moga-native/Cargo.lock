@@ -2231,6 +2231,7 @@ dependencies = [
  "pollster",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "ureq",
  "windows 0.101.0",
  "windows-sys 0.101.0",

@@ -22,6 +22,7 @@ export const ASK = 5 * 60_000;
 export const PROJECT_WRITES = new Set([
   'rename_project',
   'project_settings',
+  'page_domains',
   'set_cover',
   'set_project_colour',
   'reset_project_colour',

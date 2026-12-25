@@ -2,7 +2,7 @@
   "name": "Industrial UI",
   "lang": "zh",
   "tokens": "tokens.json",
-  "format": "4.0",
+  "format": "5.0",
   "packages": {
     "@moga/industrial-ui": {
       "name": "@moga/industrial-ui",
