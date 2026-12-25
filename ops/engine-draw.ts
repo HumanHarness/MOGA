@@ -273,8 +273,16 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & 
   }
 }
 
+/** `f` as part of a job. Cancelled, it is over once `f` is: the engine it ran is gone and its unfinished file removed, so
+ * the next render of that file, whose unfinished file has the same name, does not lose it to this one's clean-up. */
 const attempt = <A>(f: (signal: AbortSignal) => Promise<A>) =>
-  Effect.tryPromise({ try: f, catch: (e) => new RenderError({ ...errorCode(e), message: (e as Error)?.message ?? String(e) }) });
+  Effect.callback<A, RenderError>((resume, signal) => {
+    const over = (async () => f(signal))().then(
+      (a) => resume(Effect.succeed(a)),
+      (e) => resume(Effect.fail(new RenderError({ ...errorCode(e), message: (e as Error)?.message ?? String(e) }))),
+    );
+    return Effect.promise(() => over);
+  });
 
 /** The renderer, with a TSX composition's stills and videos drawn by the engine. */
 export class EngineRenderer extends Renderer {
