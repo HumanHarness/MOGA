@@ -305,3 +305,8 @@ test("a search for a token finds a TSX composition's own background too", async 
   const hits: any[] = (await registry.run('search', { kind: 'element', q: '/\\.surface}/' }, film)) as any;
   assert.deepEqual(hits, [{ kind: 'element', composition: 'teaser', id: 'meta', path: '/teaser', matched: ['background: {md.sys.color.surface}'] }]);
 });
+
+test('a composition that is not there is refused with the TSX ones that are', async () => {
+  const film = createContext(filmProject());
+  await assert.rejects(registry.run('timeline', { composition: 'nope' }, film), /composition "nope" not found\. The compositions: teaser$/);
+});
