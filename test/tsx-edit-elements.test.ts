@@ -59,18 +59,24 @@ test('edit_elements writes props, keyframes and a window on the composition cloc
   assert.equal(root().children[1]!.children[0]!.attrs.x, '{200}');
 });
 
-test('edit_elements orders siblings (the last drawn on top) and renames by id', async () => {
+test('edit_elements orders siblings (the last drawn on top) and names one with any text, keeping its id', async () => {
   const { root, run } = project();
   await run({ elements: [{ element: 'ground', order: 'front' }] });
   assert.deepEqual(
     root().children.map((c) => c.id),
     ['card', 'ground'],
   );
-  await run({ elements: [{ element: 'label', order: 'back', name: 'caption' }] });
+  await run({ elements: [{ element: 'label', order: 'back', name: '  片头   字幕 ' }] });
+  const card = () => root().children[0]!;
   assert.deepEqual(
-    root().children[0]!.children.map((c) => c.id),
-    ['caption', 'plate'],
+    card().children.map((c) => [c.id, c.attrs.displayName]),
+    [
+      ['label', '"片头 字幕"'],
+      ['plate', undefined],
+    ],
   );
+  await run({ elements: [{ element: 'label', name: null }] });
+  assert.equal(card().children[0]!.attrs.displayName, undefined);
 });
 
 test('edit_elements refuses what only a JSON element has, and a window that ends first, writing nothing', async () => {
@@ -102,8 +108,12 @@ test('move_element, group_elements and ungroup_elements rearrange the tree', asy
     root().children.map((c) => c.id),
     ['label', 'ground', 'card'],
   );
-  const g = (await op('group_elements', { elements: ['ground', 'label'] })) as { group: string };
+  const g = (await op('group_elements', { elements: ['ground', 'label'], name: '背景 组' })) as { group: string };
   assert.deepEqual([g.group, root().children.map((c) => c.id)], ['group', ['group', 'card']]);
+  // its name is any text beside the id it is given; set_group renames it and keeps the id
+  assert.equal(root().children[0]!.attrs.displayName, '"背景 组"');
+  await op('set_group', { group: 'group', name: 'Backdrop', label: 'teal' });
+  assert.deepEqual([root().children[0]!.id, root().children[0]!.attrs.displayName, root().children[0]!.attrs.label], ['group', '"Backdrop"', '"teal"']);
   assert.deepEqual(
     root().children[0]!.children.map((c) => c.id),
     ['label', 'ground'],

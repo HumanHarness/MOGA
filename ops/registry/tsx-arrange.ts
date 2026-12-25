@@ -5,14 +5,13 @@
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { textSource } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { edit } from './tsx-edit-elements.ts';
 import { ok, tsxSetParam } from './tsx-elements.ts';
 import { fpsOf, seconds } from './tsx-timeline.ts';
 import { refused } from '../../core/error-code.ts';
-
-const ID = /^[A-Za-z][\w-]*$/;
 
 function found(tree: TsxTree, name: string) {
   const f = findElement(tree, name);
@@ -51,19 +50,38 @@ export function tsxGroupElements(ctx: Context, rel: string, i: { elements: strin
   if (fs.some((f) => f.path.slice(0, -1).join('/') !== parent.join('/'))) throw new Error('group_elements groups elements side by side, in the same parent');
   const list = children(tree, parent);
   const order = fs.map((f) => list.findIndex((c) => c.id === f.el.id)).sort((a, b) => a - b);
-  const id = i.name && ID.test(i.name) ? i.name : freeId('group', new Set(list.map((c) => c.id)));
-  tree = ok(editTree(tree, { edit: 'add', parent: parent.join('/'), element: { tag: 'Group', id }, at: order.at(-1)! + 1 }));
+  const id = freeId('group', new Set(list.map((c) => c.id)));
+  // its name, any text, beside the id it is given
+  const shown = i.name?.replace(/\s+/g, ' ').trim();
+  const attrs = shown ? { displayName: textSource(shown) } : undefined;
+  tree = ok(editTree(tree, { edit: 'add', parent: parent.join('/'), element: { tag: 'Group', id, ...(attrs ? { attrs } : {}) }, at: order.at(-1)! + 1 }));
   for (const k of order) tree = ok(editTree(tree, { edit: 'move', element: [...parent, list[k]!.id].join('/'), to: [...parent, id].join('/') }));
   writeTsxTree(ctx.project.dir, rel, tree);
   return { group: id, elements: order.map((k) => list[k]!.id) };
 }
 
-/** A group's children back where it was, in order. Refused for one whose row says something of them (off, muted). */
+/** A group layer's name (any text, beside its id) or label colour, as set_group sets a JSON one's. */
+export function tsxSetGroup(ctx: Context, rel: string, i: { group: string; name?: string; label?: string | null }) {
+  if (i.name === undefined && i.label === undefined) throw new Error('give a name or label to set');
+  let tree = readTsx(ctx.project.dir, rel).tree;
+  const g = found(tree, i.group);
+  if (g.el.tag !== 'Group') throw new Error(`\`${i.group}\` is a <${g.el.tag}>, not a <Group>`);
+  const at = g.path.join('/');
+  const shown = i.name?.replace(/\s+/g, ' ').trim();
+  if (shown === '') throw new Error('a group layer keeps a name');
+  if (shown) tree = ok(editTree(tree, { edit: 'attr', element: at, attr: 'displayName', value: textSource(shown) }));
+  if (i.label !== undefined) tree = ok(editTree(tree, { edit: 'attr', element: at, attr: 'label', value: i.label === null ? null : JSON.stringify(i.label) }));
+  writeTsxTree(ctx.project.dir, rel, tree);
+  return { group: g.el.id };
+}
+
+/** A group's children back where it was, in order. Refused for one whose row says something of them (off, muted); its name and
+ * label colour are for people and go with it. */
 export function tsxUngroupElements(ctx: Context, rel: string, i: { group: string }) {
   let tree = readTsx(ctx.project.dir, rel).tree;
   const g = found(tree, i.group);
   if (g.el.tag !== 'Group') throw new Error(`\`${i.group}\` is a <${g.el.tag}>, not a <Group>`);
-  const own = Object.keys(g.el.attrs);
+  const own = Object.keys(g.el.attrs).filter((k) => k !== 'displayName' && k !== 'label');
   if (own.length) throw new Error(`\`${i.group}\` sets ${own.join(', ')} for what it holds: take those away first`);
   const path = g.path.join('/');
   const parent = g.path.slice(0, -1);

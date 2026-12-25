@@ -4234,6 +4234,9 @@ const PLACE: &[Spec] = &[
     p("muted", Type::Bool, false, None),
     p("locked", Type::Bool, false, None),
     p("label", Type::String, false, None),
+    // what people call it, any text beside its id (docs/decisions/tsx-format.md#ids): for the timeline and the
+    // operations' answers, never drawn
+    p("displayName", Type::String, false, None),
 ];
 
 /// Whether this element or one in it is solo.
@@ -4647,6 +4650,8 @@ const TRACK: &[Spec] = &[
     p("locked", Type::Bool, false, None),
     p("sync", Type::Bool, false, None),
     p("label", Type::String, false, None),
+    // what people call it, any text beside its id; its number is still its place
+    p("displayName", Type::String, false, None),
     // its fader: what is heard of every sound on it, 1 as its clips have it (0 to 2, +6 dB at most), not keyed
     p("volume", Type::Number, false, Some((0.0, 2.0))),
 ];
@@ -7016,9 +7021,17 @@ impl Compiler<'_, '_> {
         self.out.diagnostics.push(d);
     }
 
-    /// A `<Group>` folds rows in the timeline and draws nothing of its own: it takes its id, its label and the switches.
+    /// A `<Group>` folds rows in the timeline and draws nothing of its own: it takes its id, its name, its label and the switches.
     fn folder(&mut self, el: &JSXElement, id: &str) {
-        const TAKES: [&str; 6] = ["id", "label", "off", "solo", "muted", "locked"];
+        const TAKES: [&str; 7] = [
+            "id",
+            "displayName",
+            "label",
+            "off",
+            "solo",
+            "muted",
+            "locked",
+        ];
         for a in &el.opening_element.attributes {
             let JSXAttributeItem::Attribute(a) = a else {
                 continue;

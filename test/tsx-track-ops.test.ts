@@ -544,20 +544,25 @@ test('paste_elements onto a track: refused over another, up to a free track, or 
   p.kept();
 });
 
-test('tracks are added, moved, set and deleted, and a locked or last one is kept', async () => {
+test('tracks are added, moved, set and deleted, and a locked or last one is kept; a name is any text beside the id', async () => {
   const p = project();
-  const added = (await p.run('add_track', { at: 1, name: 'broll' })) as { track: string; tracks: string[] };
-  assert.deepEqual(added, { track: 'broll', tracks: ['main', 'broll', 'titles', 'music', 'voice'] });
-  assert.deepEqual(await p.run('move_track', { track: 'voice', to: 0 }), { tracks: ['voice', 'main', 'broll', 'titles', 'music'] });
-  await p.run('set_track', { tracks: ['broll'], sync: false, label: 'teal', muted: true });
-  let broll = parseTsx(p.read()).root[0]!.children.find((t) => t.id === 'broll')!;
-  assert.deepEqual(broll.attrs, { label: '"teal"', muted: '{true}', sync: '{false}' });
-  await p.run('set_track', { tracks: ['broll'], sync: true, muted: false, label: null, name: 'cutaways' });
-  broll = parseTsx(p.read()).root[0]!.children.find((t) => t.id === 'cutaways')!;
-  assert.deepEqual(broll.attrs, {});
+  const added = (await p.run('add_track', { at: 1, name: 'B 卷 镜头' })) as { track: string; tracks: string[] };
+  const b = added.track;
+  assert.deepEqual(added.tracks, ['main', b, 'titles', 'music', 'voice']);
+  const track = (id: string) => parseTsx(p.read()).root[0]!.children.find((t) => t.id === id)!;
+  assert.equal(track(b).attrs.displayName, '"B 卷 镜头"');
+  assert.deepEqual(await p.run('move_track', { track: 'voice', to: 0 }), { tracks: ['voice', 'main', b, 'titles', 'music'] });
+  await p.run('set_track', { tracks: [b], sync: false, label: 'teal', muted: true });
+  assert.deepEqual(track(b).attrs, { displayName: '"B 卷 镜头"', label: '"teal"', muted: '{true}', sync: '{false}' });
+  // a new name keeps the id, and the row shows it
+  assert.deepEqual(await p.run('set_track', { tracks: [b], sync: true, muted: false, label: null, name: '空镜 "外景"' }), { tracks: [b] });
+  assert.deepEqual(track(b).attrs, { displayName: '{"空镜 \\"外景\\""}' });
+  const rows = (await p.run('timeline_rows', {})) as TimelineRows;
+  assert.equal(rows.rows.find((r) => r.id === b)!.name, '空镜 "外景"');
+  await p.run('set_track', { tracks: [b], name: '' });
+  assert.deepEqual(track(b).attrs, {});
   await p.refused('delete_track', { track: 'music' }, /locked/);
-  assert.deepEqual(await p.run('delete_track', { track: 'voice' }), { tracks: ['main', 'cutaways', 'titles', 'music'], removed: ['vo'] });
-  await p.refused('add_track', { name: '旁白' }, /called by its id/);
+  assert.deepEqual(await p.run('delete_track', { track: 'voice' }), { tracks: ['main', b, 'titles', 'music'], removed: ['vo'] });
 });
 
 test("a track's fader is written as its volume, read back on its row, and 1 takes it out", async () => {

@@ -188,7 +188,7 @@ export const timelineEditInputs = {
         minItems: 1,
         description: 'The layers (ids or names) to hold in one group layer, at the top level of a layer composition',
       },
-      name: { type: 'string', description: 'Its name (default: 组 1, 组 2…)' },
+      name: { type: 'string', description: 'Its name, any text (default: 组 1, 组 2…); a TSX group gets an id of its own beside it' },
     },
   },
   ungroup_elements: {
@@ -203,7 +203,7 @@ export const timelineEditInputs = {
       composition: editFields.composition,
       base: editFields.base,
       group: { type: 'string', description: 'The group layer (id)' },
-      name: { type: 'string', description: 'Its new name' },
+      name: { type: 'string', description: 'Its new name, any text (a TSX group keeps its id)' },
       label: { anyOf: [{ enum: [...LABELS] }, { type: 'null' }], description: 'Its label colour, one of the eight labels; null: the default' },
     },
   },
@@ -217,7 +217,7 @@ export const timelineEditInputs = {
       name: {
         type: 'string',
         description:
-          'One track: its name ("" takes it out, so it is called by its number); a TSX track is called by its id, so this renames it (letters, digits, - or _)',
+          'One track: its name, any text ("" takes it out, so it is called by its number); a TSX track keeps its id and writes this as its displayName',
       },
       off: { type: 'boolean', description: 'true: nothing on it is drawn or heard, in the preview, renders and exports alike' },
       solo: { type: 'boolean', description: 'true: while any track is solo, only what is on the solo tracks is drawn and heard' },
@@ -476,7 +476,7 @@ export const timelineEditInputs = {
         minimum: 0,
         description: 'Where it goes, counted from the bottom: 0 under every track, the number of tracks (the default) on top',
       },
-      name: { type: 'string', description: 'Its name (left out: called by its number)' },
+      name: { type: 'string', description: 'Its name, any text (left out: called by its number); a TSX track gets an id of its own beside it' },
     },
   },
   move_track: {
