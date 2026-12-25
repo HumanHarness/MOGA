@@ -45,6 +45,7 @@ studio/test/market-player.test.tsx
 studio/test/media-state-window.test.tsx
 studio/test/mention.test.tsx
 studio/test/missing-media-window.test.tsx
+studio/test/nested-effect.test.tsx
 studio/test/notify.test.tsx
 studio/test/operation-rpc.test.tsx
 studio/test/orchestration-settings-shots.test.tsx
