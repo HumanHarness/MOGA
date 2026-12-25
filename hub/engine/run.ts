@@ -17,6 +17,8 @@ import { AGENT_OPS } from '../../agent/toolset.ts';
 import { diffFiles, formatFile, isBytes, parseFile, type Change, type Files } from '../../core/sync-patch.ts';
 import { syncedNow } from '../../ops/sync-kinds.ts';
 import type { Context } from '../../ops/context.ts';
+import { leftInCloud } from '../../ops/media-away.ts';
+import { mediaTable } from '../../ops/media-ids.ts';
 import { moveFormat } from '../../ops/registry/convert-project.ts';
 
 /** What needs a machine of its own: a browser to draw a frame, ffmpeg, a download, a job that outlives the call. */
@@ -30,7 +32,7 @@ const MACHINE = new Set(
     'import_file import_package link_codebase show_in_studio doctor link downloads cloud_sync cloud_sync_status cloud_projects cloud_delete ' +
     'missing_media relink_media refetch_media relink_reference ' +
     // the Hub's own staff and a person's Hub account: the Hub's routes, not an operation on a project
-    'hub_hot_tags hub_items hub_info hub_request_public hub_creator hub_review hub_trust hub_users hub_plan hub_org_ending ' +
+    'hub_hot_tags hub_items hub_info hub_request_public hub_creator hub_review hub_trust hub_users hub_plan hub_org_ending hub_payments ' +
     // the project's version history: each call here starts from the room's files with none, so there is nothing to go back to
     'history undo redo revert restore snapshot'
   ).split(' '),
@@ -151,11 +153,15 @@ export function runOn(files: Files, op: string, input: unknown, client = 'mcp'):
     if (fs.existsSync(path.join(dir, 'moga.json'))) moveFormat(dir);
     before ??= readFiles(dir);
     const given = { ...HERE[op], ...(input && typeof input === 'object' ? input : {}) };
-    const result = await registry.run(op, given, contextIn(dir, client)).catch((e: Error) => {
-      throw NO_PAGE.test(e.message)
-        ? new Error(`${op} drew a frame for this, which needs MOGA in a browser: open_in_moga gives the link (lint: render false; timeline: without t)`)
-        : e;
-    });
+    const back = leftInCloud(dir, Object.fromEntries(Object.values(mediaTable(dir)).map((e) => [e.path, e.bytes])));
+    const result = await registry
+      .run(op, given, contextIn(dir, client))
+      .catch((e: Error) => {
+        throw NO_PAGE.test(e.message)
+          ? new Error(`${op} drew a frame for this, which needs MOGA in a browser: open_in_moga gives the link (lint: render false; timeline: without t)`)
+          : e;
+      })
+      .finally(back);
     return { result, changes: diffFiles(before, readFiles(dir)) };
   });
 }

@@ -9,4 +9,4 @@ The revisions are the monkey's (`test/monkey/catalogue.ts`): random operations t
 
 The distinct TLC states count the abstract interleavings after grouping equivalent observations. The pair count measures real keys and pictures before that reduction. Both invariants are safety properties. Extra invalidations are permitted. The finite fixture covers deterministic Code and Chromium SDR pictures. Arbitrary JavaScript histories, other render backends, hash collision resistance and unrestricted compositions require additional evidence.
 
-The normal desktop and browser bake regressions live in `test/bake-sparse.test.ts` and `test/web-stage-isolation.test.ts`. They compare encoded outputs and timestamps and exercise the production publication paths. `test/frame-key-render.test.ts` checks the dirty frames of longer animations and conservative camera-shutter invalidation.
+The normal desktop bake regressions live in `test/bake-sparse.test.ts`. They compare encoded outputs and timestamps and exercise the production publication path. `test/frame-key-render.test.ts` checks the dirty frames of longer animations and conservative camera-shutter invalidation.

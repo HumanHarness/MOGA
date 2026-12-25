@@ -46,7 +46,11 @@ export type TsxSummary = {
   composition: { id: string; width: number; height: number; fps: number; duration: number; elements: TsxElement[] } | null;
   diagnostics: TsxDiagnostic[];
   words?: TsxWords[];
+  files?: TsxFile[];
 };
+
+/** A file an element names (its src, or a grade's lut), as the source writes it (engine/format summary.rs `Named`). */
+export type TsxFile = { element: string; attr: string; name: string };
 
 /** Words a person reads as the source writes them (engine/format `Words`): a <Text>'s, or a parameter's that says
  * `translate: true`. path: `title/text`, `badge/label`, `params/label`; file: none for the composition's own;
@@ -67,6 +71,10 @@ export type TsxBox = {
   parent: number[];
   flat: boolean;
   visible: boolean;
+  /** drawn at all, on the frame or off it */
+  drawn: boolean;
+  /** it may paint outside `quad` (engine/format boxes.rs) */
+  spills?: boolean;
 };
 
 function files(dir: string, at: string, lang?: string) {

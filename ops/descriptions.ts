@@ -119,8 +119,10 @@ export function fingerprint(p: Project, ref: string): string {
       if (!a) throw coded('asset/missing', { name: id }, `no asset "${id}"`);
       return sha(JSON.stringify(a));
     }
-    case 'composition':
-      return sha(JSON.stringify(p.get('compositions', id)));
+    case 'composition': {
+      const f = path.join(p.dir, 'compositions', id + '.tsx');
+      return fs.existsSync(f) ? fileHash(f) : sha(JSON.stringify(p.get('compositions', id)));
+    }
   }
 }
 

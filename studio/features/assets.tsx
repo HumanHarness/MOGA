@@ -24,7 +24,7 @@ import { cite, citeAll, importRow, menuOf, open, openComing, opens } from './ass
 import { TagButton, taggable, tagLine } from './assets-tags';
 import { t as tr } from 'nsh/i18n';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows } from './assets-folders';
-import { codePath, linkCodebase, linking } from './assets-import';
+import { addFolder, codePath, linkCodebase, linking } from './assets-import';
 import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importPaths, importPicked, importPickedPhotos, incoming, type Job } from './imports';
 import { ClashDialog, importTokens } from './assets-tokens';
 import { liveComing } from './cloud-sync';
@@ -515,7 +515,7 @@ function Picked(props: { onHeight: (height: number) => void }) {
 function addVia(v: string) {
   if (v === 'photos') return void importPickedPhotos();
   if (v === 'files') return void importPicked();
-  if (v === 'folder') return linking.set(true);
+  if (v === 'folder') return void addFolder();
   if (v === 'project') scope.set('all');
   if (v === 'token') openTokens('color', { create: true });
 }

@@ -188,6 +188,10 @@ test('a project read by several listings at once keeps what each of them worked 
   x.save();
   const later = placeholders(out);
   assert.deepEqual([later.peek(files[0]!), later.peek(files[1]!)], [p, q]);
+  // the project moved: its files are the ones worked out already
+  const moved = path.join(tmp(), 'moved');
+  fs.renameSync(dir, moved);
+  assert.equal(placeholders(path.join(moved, 'out')).known(path.join(moved, 'media/a.mp4'))?.placeholder, p);
 });
 
 test('a listing for the Studio does not wait for placeholders, and says once when they are in', async () => {

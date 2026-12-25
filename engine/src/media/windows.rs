@@ -843,7 +843,7 @@ fn gpu_reading(path: &Path, interpretation: Option<Source>, extra: usize) -> OnG
     let Some(place) = places.take(extra) else {
         return OnGpu::NoPlace;
     };
-    match reading(path, interpretation, Some(g)) {
+    match super::cpu::raised(|| reading(path, interpretation, Some(g))) {
         Ok(r) if r.out != Out::Rgb32 => {
             // its size is known once the reader is: the frames it keeps against the adapter's budget
             let size = unsafe { r.reader.GetCurrentMediaType(STREAM) }
@@ -872,7 +872,7 @@ fn decoding(
     on_gpu: bool,
     overlap: bool,
 ) -> Result<(Reading, bool), Open> {
-    let software = || reading(path, interpretation, None);
+    let software = || super::cpu::raised(|| reading(path, interpretation, None));
     if !on_gpu {
         return Ok((software()?, false));
     }
@@ -1111,6 +1111,7 @@ fn open_video(
     let size = shown_size(&now, decode.out != Out::Rgb32)?;
     Ok(Box::new(Clip {
         reader: decode.reader,
+        fresh: true,
         path: path.clone(),
         start,
         timing,
@@ -1134,6 +1135,9 @@ fn open_video(
 
 struct Clip {
     reader: IMFSourceReader,
+    /// the reader has put out no frame yet: Windows' H.264 decoder binds the thread that asks for the first to one core
+    /// at a time, and a lowered thread may never get a core that another program keeps busy (#2606)
+    fresh: bool,
     path: PathBuf,
     /// its colour interpretation, kept for the readers it opens again
     interpretation: Option<Source>,
@@ -1236,6 +1240,7 @@ impl Clip {
         let now = unsafe { r.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
         self.size = shown_size(&now, r.out != Out::Rgb32)?;
         self.reader = r.reader;
+        self.fresh = true;
         self.out = r.out;
         self.colour = r.colour;
         self.turn = r.turn;
@@ -1262,6 +1267,7 @@ impl Clip {
         let now = unsafe { r.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
         self.size = shown_size(&now, r.out != Out::Rgb32)?;
         self.reader = r.reader;
+        self.fresh = true;
         self.out = r.out;
         self.colour = r.colour;
         self.turn = r.turn;
@@ -1283,18 +1289,23 @@ impl Clip {
         loop {
             self.stop.check()?;
             let (mut flags, mut ts, mut sample) = (0u32, 0i64, None::<IMFSample>);
-            unsafe {
-                self.reader
-                    .ReadSample(
-                        STREAM,
-                        0,
-                        None,
-                        Some(&mut flags),
-                        Some(&mut ts),
-                        Some(&mut sample),
-                    )
-                    .map_err(mf)?
+            let mut next = || unsafe {
+                self.reader.ReadSample(
+                    STREAM,
+                    0,
+                    None,
+                    Some(&mut flags),
+                    Some(&mut ts),
+                    Some(&mut sample),
+                )
             };
+            if self.fresh {
+                super::cpu::raised(next)
+            } else {
+                next()
+            }
+            .map_err(mf)?;
+            self.fresh &= sample.is_none();
             if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
                 let now = unsafe { self.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
                 self.size = shown_size(&now, self.out != Out::Rgb32)?;

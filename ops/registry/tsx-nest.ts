@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { findElement } from '../../core/tsx-attr.ts';
 import { timeEdit, windowOf } from '../../core/tsx-time.ts';
+import { valueOf } from '../../core/tsx-values.ts';
 import { printTree, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
@@ -25,7 +26,7 @@ import {
   unlocked,
 } from '../../core/tsx-tracks.ts';
 import { editTree } from '../../core/tsx-edits.ts';
-import { attrSource, ok } from './tsx-elements.ts';
+import { attrSource, byItsMiddle, ok } from './tsx-elements.ts';
 import { coded, refused } from '../../core/error-code.ts';
 
 const ID = /^[A-Za-z][\w-]*$/;
@@ -71,7 +72,8 @@ export function tsxNestElements(ctx: Context, rel: string, i: { elements: string
   const tag = tagOf(i.name);
   const id = i.id ?? i.name;
   if (root.children.some((c) => !ids.has(c.id) && c.id === id)) throw coded('element/taken', { id }, `"${id}" is taken in ${rel}: pass id`);
-  const shows: TsxEl = { id, tag, attrs: { start: attrSource(round(from)), duration: attrSource(round(to - from)) }, children: [] };
+  const centre = placedBy(root);
+  const shows: TsxEl = { id, tag, attrs: { start: attrSource(round(from)), duration: attrSource(round(to - from)), ...centre }, children: [] };
   const first = Math.min(...picked.map((p) => p.k));
   const children = root.children.flatMap((c, k) => (k === first ? [shows] : ids.has(c.id) ? [] : [c]));
   const src = `./${i.name}.tsx`;
@@ -83,6 +85,15 @@ export function tsxNestElements(ctx: Context, rel: string, i: { elements: string
   fs.writeFileSync(path.join(dir, out), printTree(inner));
   writeTsxTree(dir, rel, outer);
   return { composition: rel, element: id, nested: out, moved: [...ids], start: round(from), end: round(to) };
+}
+
+/** Where the element drawing the nested composition, which has the size of this one, is placed. */
+function placedBy(root: TsxEl): TsxEl['attrs'] {
+  const side = (a: string) => {
+    const v = valueOf(root.attrs[a] ?? '');
+    return v.kind === 'number' ? v.n : undefined;
+  };
+  return Object.fromEntries(Object.entries(byItsMiddle({ width: side('width'), height: side('height') })).map(([k, v]) => [k, attrSource(v)]));
 }
 
 /** The tag a composition is imported under: its name in PascalCase. */
@@ -175,10 +186,11 @@ function nestClips(ctx: Context, rel: string, tree: TsxTree, i: { elements: stri
   const src = `./${i.name}.tsx`;
   outer = { ...outer, tops: [...outer.tops, { id: `import:${src}`, src: `import ${tag} from "${src}";` }] };
   const start = round(from / fps);
+  const centre = placedBy(root);
   const w = editTree(outer, {
     edit: 'add',
     parent: `${root.id}/${onto}`,
-    element: { tag, id, attrs: { start: attrSource(start), duration: attrSource(seconds) } },
+    element: { tag, id, attrs: { start: attrSource(start), duration: attrSource(seconds), ...centre } },
   });
   outer = inOrder(ok(w));
   const overlap = overlapIn(outer);

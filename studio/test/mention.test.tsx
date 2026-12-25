@@ -17,7 +17,7 @@ for (const colorScheme of THEMES)
       colorScheme,
       storage: { 'moga.settings': ZH },
     });
-    await app.waitFor('id:composer', { timeout: 15000 });
+    await app.waitFor('id:messages', { timeout: 15000 });
     await app.wait(1500);
     await app.type('id:composer', '@反');
     await app.waitFor('id:suggestions', { timeout: 5000 });

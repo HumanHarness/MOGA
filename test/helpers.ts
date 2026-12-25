@@ -10,6 +10,15 @@ export function tmpProject(example = 'tobs') {
   return dir;
 }
 
+/** A throwaway copy of an example as it was in JSON (MOGA 0.x): its components, with the compositions and moga.json kept
+ * in test/fixtures/json-projects. For what reads or converts an old project. */
+export function jsonProject(example: string) {
+  const dir = tmpProject(example);
+  for (const f of ['compositions', 'packages', 'golden', 'moga.json']) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+  fs.cpSync(path.join(REPO, 'test/fixtures/json-projects', example), dir, { recursive: true });
+  return dir;
+}
+
 /** A complete 0.x definition for exercising package metadata before conversion. */
 export const legacyComponent = {
   code: 'export default class extends HTMLElement { renderAt(t, props) { this.textContent = props.label; } }',
@@ -22,4 +31,12 @@ export function seedComponent(dir: string, { tag, code, schema, file = 'componen
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, file), code);
   if (schema) fs.writeFileSync(path.join(folder, 'schema.json'), JSON.stringify(schema));
+}
+
+/** A throwaway copy of the test film (test/fixtures/film): one TSX composition, teaser, of four groups with named
+ * elements. For a test that is about something other than what a film shows. */
+export function filmProject() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-test-'));
+  fs.cpSync(path.join(REPO, 'test/fixtures/film'), dir, { recursive: true });
+  return dir;
 }

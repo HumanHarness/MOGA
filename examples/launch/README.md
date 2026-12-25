@@ -10,7 +10,7 @@ Five components for the beats of a launch film, filed in the library folder `lau
 | `name-reveal`    | a name landing like an airport board, each letter's reel stopping left to right, a rule and a tagline | `focus` |
 | `url-reveal`     | an address bar growing from a dot, the address typing in, a pointer clicking it, a kicker above       | `focus` |
 
-Colours are the scheme's roles, so light, dark and the project's seed all work; reels and flaps are the same every render. `compositions/showcase.json` plays every component, light and dark.
+Colours are the scheme's roles, so light, dark and the project's seed all work; reels and flaps are the same every render. `compositions/showcase.tsx` plays every component.
 
 ```
 node scripts/official-package.ts launch [project…]     # pack out/packages/moga-launch-<v>.mogapkg, import it into each project

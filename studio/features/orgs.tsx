@@ -16,7 +16,7 @@ import { rpc } from '../api';
 import { here, type Win } from '../scope';
 import { tell, tellError } from '../store';
 import { size } from './imports';
-import { OrgStateNote } from './org-billing';
+import { OrgStateNote, lapsed } from './org-billing';
 import { loadOrgs, myOrgs, type Org, type OrgRole } from './org-data';
 import { openTeamFlow } from './team-flow';
 import { TEAM_MONTH, TEAM_YEAR, SEAT_GB } from './team-offer';
@@ -180,7 +180,7 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
           <Button label={tr('orgs.invite_people')} icon="plus" disabled={o().taken >= o().seats || !!fullFrom()} onPress={invite} testID="org-invite" />
         ) : me()?.role === 'owner' && o().billing?.earlier ? (
           <Button label={tr('orgs.earlier_open')} icon="receipt" onPress={() => props.go('billing')} testID="org-earlier" />
-        ) : me()?.role === 'owner' && ((o().state === 'pending' && !o().payment_review) || o().state === 'suspended') ? (
+        ) : me()?.role === 'owner' && ((o().state === 'pending' && !o().payment_review) || o().state === 'suspended' || lapsed(o())) ? (
           <Button
             label={tr(o().state === 'pending' ? 'orgs.finish_buying' : 'orgs.pay_again')}
             icon="credit-card"

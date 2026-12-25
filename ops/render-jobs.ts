@@ -12,7 +12,8 @@ export type Progress = (done: number, total: number) => void;
 
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
 export type JobStage = 'queued' | 'probing' | 'encoding' | 'validating' | 'fetching' | 'transcribing';
-export type QueueReason = 'capacity' | 'memory' | 'cpu' | 'disk' | 'foreground' | 'software';
+/** What a job waits for. `background`: the web version's tab, which paints no `<Html>` layer until it is in front. */
+export type QueueReason = 'capacity' | 'memory' | 'cpu' | 'disk' | 'foreground' | 'software' | 'background';
 export type JobProgress = (done: number, total: number, stage?: JobStage, reason?: QueueReason) => void;
 export type Job = {
   code?: import('../core/error-code.ts').ErrorCode;

@@ -1,3 +1,9 @@
+import { placeTsxNotes } from '../feedback.ts';
+import { notesFor, unreadOn, withUnread } from '../inbox.ts';
+import { Library } from '../library.ts';
+import { repeatsIn } from './tsx-judge.ts';
+import { mediaFindings } from '../tsx-media.ts';
+import { labelFindings } from '../tsx-meta.ts';
 import { projectFindings } from '../tsx-rules.ts';
 import { attributes } from '../../core/tsx-properties.ts';
 import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
@@ -78,7 +84,7 @@ async function compiled(ctx: Context, rel: string) {
 
 /** Each element by id with its kind, parent, and start and end on the composition's clock where written as numbers;
  * one with no length of its own ends with its parent. */
-export function index(els: TsxElement[], duration: number) {
+function index(els: TsxElement[], duration: number) {
   const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
   // The compiler puts the picture an effect takes in a group of its own, and Glow and Shadow draw it twice. Index the
   // picture where that group stands, without the group. Only shared ids need their full path.
@@ -99,7 +105,7 @@ export function index(els: TsxElement[], duration: number) {
         continue;
       }
       const start = at + (el.start ?? 0);
-      const end = el.duration !== undefined ? start + el.duration : el.start === undefined ? until : undefined;
+      const end = el.duration !== undefined ? start + el.duration : until;
       if (ids.has(id)) shared.add(id);
       ids.add(id);
       entries.push({ id, parent, path, el, start, end });
@@ -243,7 +249,7 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
   }
   // an element alone: where it sits half-way through its time, so one call answers "where is it"
   const t = i.t ?? (whole ? +(((whole.tsx.start ?? 0) + (whole.tsx.end ?? c.duration)) / 2).toFixed(3) : undefined);
-  if (t === undefined) return overview(rel, c, by);
+  if (t === undefined) return overview(ctx, rel, c, by);
   const at = await drawn(ctx, rel, c, indexed, { ...i, t });
   if (whole) return { size, at, element: whole };
   return Array.isArray(at) ? at : { size, ...at };
@@ -263,7 +269,19 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
     ...(d.param ? { param: d.param } : {}),
     at: where(d),
   }));
+  issues.push(...mediaFindings(ctx.project.dir, s.files));
   if (lang) issues.push(...untranslated(ctx.project, s.words ?? [], lang));
+  // bad examples are failing test cases: what a person marked bad must not come back unchanged
+  for (const { example: e, element } of repeatsIn(ctx.project, rel))
+    issues.push({
+      rule: 'example/repeat',
+      severity: 'error',
+      message: `${element} is unchanged from bad example ${e.id}: ${e.note}`,
+      fix: `Change it so the problem is gone (get_example ${e.id} shows what was judged), or, if the judgement no longer holds, remove_example ${e.id}.`,
+      element,
+      example: e.id,
+    });
+  if (s.composition) issues.push(...labelFindings(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8'))));
   if (s.composition) issues.push(...(await projectFindings(ctx.project.dir, rel, !!input.render)));
   const reviews = issues.filter((i) => i.severity === 'review').length;
   return {
@@ -278,7 +296,13 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
 const nestedName = (file?: string) => /(?:^|\/)compositions\/([^/]+)\.tsx$/.exec(file ?? '')?.[1] ?? null;
 
 /** `timeline` without a time: the composition's format, and a track for each element with when it is on screen. */
-function overview(rel: string, c: { width: number; height: number; fps: number; duration: number }, by: ReturnType<typeof index>['by']): TimelineOverview {
+function overview(
+  ctx: Context,
+  rel: string,
+  c: { width: number; height: number; fps: number; duration: number },
+  by: ReturnType<typeof index>['by'],
+): TimelineOverview {
+  const name = nestedName(rel) ?? rel;
   return {
     composition: rel,
     asset: null,
@@ -290,13 +314,14 @@ function overview(rel: string, c: { width: number; height: number; fps: number; 
     tracks: [...by].map(([id, e]) => ({
       track: id,
       asset: null,
-      // a nested composition's track names it, so a double click on it on the frame opens it (studio feedback.ts openLayer)
+      // a nested composition's track names it, so the Studio draws it in that one's icon and colour
       composition: nestedName(e.composition),
       type: e.kind,
       parts: [{ in: e.in ?? '', element: id, start: e.start ?? 0, end: e.end ?? c.duration }],
     })),
-    examples: [],
-    notes: [],
+    examples: new Library(ctx.project).examples({ composition: name }).map(({ snapshot: _s, ...e }) => e),
+    // every piece of feedback, comments and marks alike, where it sits now
+    notes: withUnread(unreadOn(ctx, name), placeTsxNotes(ctx.project, name, notesFor(ctx, name))),
   };
 }
 

@@ -119,12 +119,26 @@ VideoToolbox writes the levels and the mastering display only in the sample entr
 SEI in the HEVC stream, so a player or remux that reads only the stream (to .ts, say) does not see them; x265's files
 carry both. Not yet run on Windows.
 
+<a id="alpha"></a>
+**A film can be written with its alpha (#2786)**, for laying it over other footage: `transparent: true`, a film with
+no background of its own, or one element (`alone`), as VP9 in a WebM or ProRes 4444 in a .mov. MP4 and HDR refuse it.
+The frame is drawn with no ground and blended in linear light as always. Colours leave the engine straight, not
+premultiplied: the encoder's shader divides by alpha while the values are linear, then writes the transfer curve
+(`encode/nv12.wgsl` `straight_fs`), so a half-transparent edge laid over any colour has no dark or light fringe. They go
+to ffmpeg as 16-bit RGBA, one plane, on every platform (libvpx-vp9, `prores_aw` profile 4), since no hardware encoder
+takes VP9 or alpha here. A crop is cut there too.
+
 **`render` takes it** as `encode.colour`: `sdr` (the default), `p3`, `pq` or `hlg`. Only the engine writes anything
 but `sdr`, so such a render is of a TSX composition and never falls back to Chromium: one still in JSON is refused
 with the advice to convert the project, a composition the engine cannot draw fails with the reason, and so do a transparent, scaled, `alone` or
 translated render. HDR needs `h265` or `prores` (H.264 is 8-bit on every hardware encoder; `p3` may be H.264), never
-`vp9`. ProRes goes through the engine route too (422 HQ; a clear ground is black there, as in an MP4) when it takes
-it. The web version refuses anything but `sdr`. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
+`vp9`. ProRes goes through the engine route too: 422 HQ, or 4444 with [alpha](#alpha). The web version writes
+`sdr` and `p3` in H.264 or H.265, and `pq` and `hlg` in H.265 where the browser encodes 10 bits (HEVC Main 10; no Chromium without a hardware encoder does, and the render is refused in words there): its
+engine is told the colour and the display view (`deliver` in the protocol) and reads back the same planes, 10-bit ones
+as 16-bit integer textures, since WebGPU has no 16-bit normalised ones everywhere. A web HDR10 film has the colour tags
+but no mastering display or content light level. Against the desktop's film: `p3` 46 dB with the same tags, a film
+through a view 46 dB, a still through it 65 dB (`test/web-engine-draw.test.ts`); no browser's Main 10 encoder has been
+run yet. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
 `p3` H.264 and `hlg` ProRes come out tagged as the table says, HDR10's mastering display in the HEVC stream, and keep
 the tags and SEI through the sound mixed in afterwards; an `sdr` render through the engine is byte-identical to
 before.
@@ -741,11 +755,16 @@ and runs its ops in a loop over a `switch`; there is no WGSL written per convers
   configuration, and `present_fs`, for a frame with a display view. A compiler inlines all of it into any shader that
   may call it, whatever the uniform says: on D3D12, whose compiled shaders are not kept from one start to the next, it
   was 1.8 s of the 2.6 s the renderer's shaders took DXC, on every start of every project (#2401). A project with a
-  configuration has `config_picture_fs` made on a thread of its own there as it opens (`Renderer::expect_colour_config`),
-  the view's present is made with the first frame that has one, and on D3D12 the pipelines every film may need are made
-  on a thread each (`gpu/pipelines.rs`). The one for the blend modes that read their backdrop is begun with those, but
-  only a frame that draws with it waits for it: DXC takes about 0.9 s over it on an i5-12600KF, against 0.5 s at most
-  for any other (2026-12-24, #2401).
+  configuration has `config_picture_fs` made on a thread of its own there and on Metal as it opens
+  (`Renderer::expect_colour_config`), the view's present is made with the first frame that has one, and on D3D12 the
+  pipelines every film may need are made on a thread each (`gpu/pipelines.rs`). The one for the blend modes that read
+  their backdrop is made only for a film that has one (`Comp::may_read_backdrop`), found as the film opens
+  (`Renderer::expect_blend_modes`), or once the Studio opens a menu of blend modes, on D3D12 and Metal, where a thread
+  of its own makes it (`Renderer::offer_blend_modes`; on Vulkan no thread may call the driver, `gpu/pipelines.rs`
+  `on_threads`, and the first frame with one makes it): DXC takes 0.4 to 1.2 s over it on an i5-12600KF, more than
+  over any other, and most films never draw with it (#2712). A frame that needs it sooner waits for it, so the first
+  such mode picked in a film that had none may hold the preview that long, once for each start of the app; no frame is
+  drawn without it.
 - **Unfiltered reads.** Tables are read with `textureLoad` and interpolated in the shader (linear 1D, trilinear or
   tetrahedral 3D, a binary search for an inverted 1D table), as the CPU does, so the result does not depend on a
   device's filtering precision and float textures need no filterable feature.

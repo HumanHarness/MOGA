@@ -8,6 +8,7 @@ import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { compileTsx, tsxBoxesAt } from '../ops/tsx-compile.ts';
 import type { Lint } from '../core/chat-rpc.ts';
 import type { PlacedFrame } from '../core/timeline-rpc.ts';
 
@@ -219,5 +220,49 @@ ${text('one', 1)}${text('two', 2)}${text('three', 5)}    </Track>
       [],
       name,
     );
+  }
+});
+
+test('a composition nested or added is scaled and turned about the middle of its frame, and its picture stays where it was until then', async () => {
+  for (const [source, name, elements] of [
+    [SOURCE, 'film', ['card', 'badge']],
+    [TRACKS, 'cut', ['s1', 's2']],
+  ] as const) {
+    const dir = tmpProject();
+    fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'compositions', `${name}.tsx`), source);
+    const ctx = createContext(dir);
+    const run = (op: string, i: Record<string, unknown>) => registry.run(op, i, ctx);
+    const { element } = (await run('nest_elements', { composition: name, elements, name: 'part' })) as { element: string };
+    const { width, height } = (await compileTsx(dir, `compositions/${name}.tsx`)).composition!;
+    /** where the middle and a corner of the nested composition's frame are drawn */
+    const seen = async (id: string) => {
+      const r = await tsxBoxesAt(dir, `compositions/${name}.tsx`, [2]);
+      assert.ok('frames' in r);
+      const [a, b, c, d, e, f] = r.frames[0]!.find((box) => box.within.length === 1 && box.within[0] === id)!.parent as [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+      ];
+      const at = (x: number, y: number) => [a * x + c * y + e, b * x + d * y + f].map(Math.round);
+      return { middle: at(width / 2, height / 2), corner: at(0, 0) };
+    };
+    const flat = await seen(element);
+    assert.deepEqual(flat, { middle: [width / 2, height / 2], corner: [0, 0] });
+    for (const [attr, value] of [
+      ['scale', '{0.6}'],
+      ['rotate', '{30}'],
+    ]) {
+      await run('set_tsx_attr', { path: `compositions/${name}.tsx`, element, attr, value });
+      const now = await seen(element);
+      assert.deepEqual(now.middle, flat.middle, `${name} ${attr}`);
+      assert.notDeepEqual(now.corner, flat.corner);
+    }
+    // one placed from the library too
+    const added = (await run('add_elements', { composition: name, items: [{ composition: 'part' }], start: 2 })) as { elements: { element: string }[] };
+    assert.deepEqual(await seen(added.elements[0]!.element), flat);
   }
 });

@@ -19,7 +19,7 @@ These eight components show a product the way launch films do: a screenshot on a
 | A label pointing at a feature                                   | `callout-note`  | `text`, target `tx, ty`, label `lx, ly`, `look`                         |
 | Dim everything but one thing                                    | `spot-light`    | `x, y, w, h` of the hole (key them to hop), `shape`, `dim`              |
 
-The screenshot is a project file (`import_file`, then `"src": "media:<id>"`), as wide as you like: it fills the screen's width and `scroll` moves it up in its own pixels, never past its end. Use the device's real aspect: a phone screenshot about 9 : 19.5, a laptop or browser one about 16 : 10. A design the project made itself (a page rendered to PNG) is better than a capture of someone else's product.
+The screenshot is a project file (`import_file`; its answer's `src`, such as `media/dashboard.png`, is what `src` takes), as wide as you like: it fills the screen's width and `scroll` moves it up in its own pixels, never past its end. Use the device's real aspect: a phone screenshot about 9 : 19.5, a laptop or browser one about 16 : 10. A design the project made itself (a page rendered to PNG) is better than a capture of someone else's product.
 
 ## Place it
 
@@ -39,7 +39,7 @@ The screenshot is a project file (`import_file`, then `"src": "media:<id>"`), as
     "y": 500,
     "w": 1600,
     "h": 940,
-    "attrs": { "device": "laptop", "src": "media:dashboard", "finish": "silver", "turn": -16 }
+    "attrs": { "device": "laptop", "src": "media/dashboard.png", "finish": "silver", "turn": -16 }
   },
   "anim": [{ "prop": "attr:turn", "from": -16, "to": 10, "at": 0.6, "dur": 4.6, "ease": "{md.sys.motion.spring.expressive.spatial.slow}" }]
 }

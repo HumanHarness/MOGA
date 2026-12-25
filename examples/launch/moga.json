@@ -1,1 +1,12 @@
-{ "name": "Launch", "lang": "en" }
+{
+  "name": "Launch",
+  "lang": "en",
+  "format": "3.0",
+  "packages": {
+    "@moga/launch": {
+      "name": "@moga/launch",
+      "version": "1.0.0",
+      "hash": "sha256-4abddf851a426aee2fb2af219a43b0535be50d74bf7fe8749920046164b0c83d"
+    }
+  }
+}

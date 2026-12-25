@@ -17,6 +17,7 @@ import { missingFiles, openMissing, refetch, relink } from './missing';
 import { startPublishFolder, startPublish, startPublishItems } from './publish';
 import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
+import { compositionTab } from './open-composition';
 import { allFolders, askRenameFolder, enter, moveFolder, moveRows, pickedRows, removeFolder } from './assets-folders';
 import { browse, importing, keyOf, picked, refOf, type Row } from './assets-library';
 import { tagging, taggable } from './assets-tags';
@@ -93,7 +94,7 @@ export function open(r: Row) {
   else if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.name);
     if (e?.reference) openPreview({ kind: 'reference', name: e.reference });
-    else if (e?.composition) openPreview({ kind: 'composition', name: e.composition });
+    else if (e?.composition) openPreview(compositionTab(e.composition));
     else if (e?.asset) openPreview({ kind: 'asset', name: e.asset });
     if (e && (e.t !== undefined || e.from !== undefined)) seek(e.t ?? e.from ?? 0);
   }

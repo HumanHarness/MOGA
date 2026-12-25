@@ -13,12 +13,13 @@ import { Segmented } from '../ui/tabs';
 import { Chip } from '../ui/chip';
 import { dialogBox } from '../ui/dialog';
 import { rpc } from '../api';
-import { composition, info, launching, loadProject, refresh, tell, timeline } from '../store';
+import { activeTab, info, launching, loadProject, refresh, shownComposition, tell, timeline, timelineComposition, tsxOpen } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { openComposition } from './open-composition';
 import { GuideLayer } from './guide';
-import { editJsonComposition } from './json-composition';
+import { valueOf } from '../../core/tsx-values.ts';
+import { tsxFormat } from './tsx-open';
 import { errorWords } from './error-words';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { exactFps } from '../../core/rate.ts';
@@ -119,7 +120,8 @@ export function openNewComposition() {
 }
 
 export function openFormat(mode: 'new' | 'edit') {
-  const tl = timeline();
+  // a composition in TSX has no timeline read for it: its root says its format
+  const tl = timeline() ?? tsxFormat();
   const cur = mode === 'edit' && tl ? `${tl.width}x${tl.height}` : '1920x1080';
   const rate = mode === 'edit' && tl ? String(tl.fps) : '30';
   name.set('');
@@ -138,13 +140,20 @@ export function openFormat(mode: 'new' | 'edit') {
   ground.set(CLEAR);
   hadGround.set(CLEAR);
   formatDialog.set(mode);
-  if (mode === 'edit' && composition()) {
-    const w = here();
-    void rpc('get_composition', { name: composition() }, w).then(
-      (d) => w.run(() => [ground, hadGround].forEach((x) => x.set(d.meta?.background || OLD_GROUND))),
-      () => {},
-    );
+  if (mode !== 'edit') return;
+  // a composition in TSX says its background on its root, as written
+  const root = activeTab()?.kind === 'tsx' ? tsxOpen()?.tree.root[0] : undefined;
+  if (root) {
+    const v = root.attrs.background === undefined ? null : valueOf(root.attrs.background);
+    const bg = v?.kind === 'text' ? v.text : v?.kind === 'color' ? v.color : OLD_GROUND;
+    return [ground, hadGround].forEach((x) => x.set(bg));
   }
+  if (!shownComposition()) return;
+  const win = here();
+  void rpc('get_composition', { name: shownComposition() }, win).then(
+    (d) => win.run(() => [ground, hadGround].forEach((x) => x.set(('meta' in d && d.meta?.background) || OLD_GROUND))),
+    () => {},
+  );
 }
 
 export function FormatDialog() {
@@ -177,7 +186,9 @@ export function FormatDialog() {
     const w = here();
     // what the dialog says now, in this window: the focus may move to another window while the requests run
     const made = name();
-    const comp = composition();
+    const shown = shownComposition();
+    // the timeline's operations take a composition in TSX by its file
+    const comp = timelineComposition();
     const bg = ground().trim();
     const duration = lengthOf(length())!;
     const lengthChanged = length().trim() !== hadLength().trim();
@@ -191,10 +202,13 @@ export function FormatDialog() {
         });
       } else {
         const had = hadGround();
-        await rpc('set_format', { composition: comp, width, height, fps: f, ...(lengthChanged ? { duration } : {}) }, w);
-        if (bg && bg !== had) await editJsonComposition(comp, (d) => void (d.meta = { ...d.meta, background: bg }), w);
+        await rpc(
+          'set_format',
+          { composition: comp, width, height, fps: f, ...(lengthChanged ? { duration } : {}), ...(bg && bg !== had ? { background: bg } : {}) },
+          w,
+        );
         await w.run(refresh);
-        w.run(() => tell(tr('format.changed', { name: comp, size: `${width}×${height}`, fps: String(f) })));
+        w.run(() => tell(tr('format.changed', { name: shown, size: `${width}×${height}`, fps: String(f) })));
       }
       w.run(() => formatDialog.set(null));
     } catch (e) {
@@ -213,7 +227,7 @@ export function FormatDialog() {
       testID="format-dialog"
     >
       <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
-        {formatDialog() === 'new' ? tr('format.new') : tr('format.title_of', { name: composition() })}
+        {formatDialog() === 'new' ? tr('format.new') : tr('format.title_of', { name: shownComposition() })}
       </Text>
       <Scroll class="shrink" contentClass="gap-(--space-5)" testID="format-body">
         {formatDialog() === 'new' ? (

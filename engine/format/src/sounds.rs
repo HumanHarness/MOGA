@@ -231,7 +231,8 @@ fn off(n: &Node) -> bool {
 
 fn walk(nodes: &[Node], clock: &Clock, heard: &[&str], out: &mut Track) {
     for n in nodes {
-        if off(n) {
+        // the copy of the picture a shadow or a glow draws under it is seen, not heard again
+        if off(n) || n.effect_pass {
             continue;
         }
         // all of what an element named holds is heard

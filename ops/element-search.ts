@@ -113,7 +113,10 @@ export function searchElements(project: Project, q: string, o: { composition?: s
 /** Tags whose children are the nodes or sound effects of one layer, not elements of their own. */
 const HOLDS_NODES = new Set(['Layer', 'Image', 'Video', 'Text', 'Audio']);
 
-/** The elements of a composition written in TSX that match, as for JSON: each attribute is a field ("text: Team of
+/** Each attribute as "name: value", a text without its quotes. */
+const fieldsOf = (attrs: Record<string, string>) => Object.entries(attrs).map(([k, v]) => `${k}: ${v.replace(/^"(.*)"$/s, '$1')}`);
+
+/** The elements of a composition written in TSX that match, and its own settings (its background, size) as `meta`, as for JSON: each attribute is a field ("text: Team of
  * Bots"), its path the ids from the composition down. A layer's nodes are not elements: the graph finds those. */
 function tsxHits(project: Project, composition: string, test: (s: string) => boolean): ElementHit[] {
   let w: TsxWhere | null;
@@ -127,24 +130,29 @@ function tsxHits(project: Project, composition: string, test: (s: string) => boo
   const tracks = root.attrs.timeline === '"tracks"';
   const all = tsxElements(w);
   const byRef = new Map(all.map((e) => [e.ref, e]));
-  return all.flatMap((e): ElementHit[] => {
+  const compositions = new Map(tsxNames(project).map((n) => [`compositions/${n}.tsx`, n]));
+  const set = fieldsOf(root.attrs).filter(test);
+  const settings: ElementHit[] = set.length ? [{ kind: 'element', composition, id: 'meta', path: `/${root.id}`, matched: set.map(cut) }] : [];
+  const hits = all.flatMap((e): ElementHit[] => {
     const up = byRef.get(e.ref.split('/').slice(0, -1).join('/'));
     if (up && HOLDS_NODES.has(up.tag)) return [];
     const f = findElement((e.in ?? w).tree, e.path.slice(1).join('/'));
     if ('why' in f) return [];
-    const fields = [`id: ${f.el.id}`, ...Object.entries(f.el.attrs).map(([k, v]) => `${k}: ${v.replace(/^"(.*)"$/s, '$1')}`)];
+    const fields = [`id: ${f.el.id}`, ...fieldsOf(f.el.attrs)];
     const own = fields.filter(test);
     if (!own.length) return [];
     const parent = e.ref.split('/').at(-2);
     const text = f.el.attrs.text?.replace(/^"(.*)"$/s, '$1');
     const label = f.el.attrs.label?.replace(/^"(.*)"$/s, '$1');
+    const shows = e.src && compositions.get(e.src);
     return [
       {
         kind: 'element',
         composition,
         id: e.in ? e.ref : e.name,
         ...(label ? { name: label } : {}),
-        type: e.tag.toLowerCase(),
+        // the composition it places: drawn with that one's icon and colour; a component's tag stays its type
+        ...(shows ? { type: 'composition', shows } : { type: e.tag.toLowerCase() }),
         path: `/${root.id}/${e.ref}`,
         ...(e.in ? { file: e.in.file } : {}),
         ...(parent && up?.tag !== 'Track' ? { in: parent } : {}),
@@ -156,4 +164,5 @@ function tsxHits(project: Project, composition: string, test: (s: string) => boo
       },
     ];
   });
+  return [...settings, ...hits];
 }

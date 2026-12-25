@@ -12,8 +12,46 @@
 //! little fast or slow (the sound card's) does not count. On a display whose refresh is no multiple of the film's
 //! rate, an even play still lands up to one refresh off it (30 fps at 144 Hz: frames 4 and 5 refreshes apart), so a
 //! spread of one refresh is the best a play can do; a frame that missed its refresh adds one more.
+//!
+//! A second line says where the play's draws came from, each source by itself ([`Sources`], #2378):
+//!
+//! `stage draws: 1740 from the frame cache, 60 drawn (60 kept, 0 given back), 120 layers reused,
+//! 2 layers drawn, disk 0 read and 58 written, 412 MiB held`
 
 use std::time::Instant;
+
+use moga_gpu::frame_cache::CacheStats;
+use moga_gpu::layer_cache::LayerStats;
+
+/// What the caches have done since they were made: two of these, at a play's start and its end, say where its draws
+/// came from.
+#[derive(Clone, Copy)]
+pub struct Sources {
+    pub frames: CacheStats,
+    pub layers: LayerStats,
+}
+
+impl Sources {
+    /// The line for what was drawn since `start`, with `held` bytes in the memory ledger now. A cache made anew
+    /// meanwhile counts from 0 again, so its share is at least 0.
+    pub fn since(&self, start: &Sources, held: u64) -> String {
+        let (f, f0, l, l0) = (&self.frames, &start.frames, &self.layers, &start.layers);
+        let n = |now: u64, then: u64| now.saturating_sub(then);
+        format!(
+            "stage draws: {} from the frame cache, {} drawn ({} kept, {} given back), {} layers reused, {} layers drawn, disk {} read \
+             and {} written, {} MiB held",
+            n(f.hits, f0.hits),
+            n(f.misses, f0.misses),
+            n(f.kept, f0.kept),
+            n(f.evicted, f0.evicted),
+            n(l.reused, l0.reused),
+            n(l.kept + l.unkept, l0.kept + l0.unkept),
+            n(f.disk.read, f0.disk.read),
+            n(f.disk.written, f0.disk.written),
+            held >> 20,
+        )
+    }
+}
 
 /// One play's tally.
 #[derive(Default)]

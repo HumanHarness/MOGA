@@ -7,8 +7,10 @@ import { LayerEffectAdd } from './layer-effect-add';
 import { EffectDropRow } from './effect-drop-cue';
 // Navigation and property disclosure are independent. Every editor reads the same file and draft.
 import { aloneElement, aloneId } from './alone';
+import { AloneHeader } from './alone-header';
+import { compositionIcon } from './labels';
 import { groupKey, opened, remember, reveal, toggle } from './tsx-opened';
-import { openLayer } from './open-layer';
+import { openLayer, sourceComposition } from './open-layer';
 import { secondPress } from './double-press';
 import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
@@ -25,6 +27,7 @@ import { viewOnlyNow } from './read-only';
 import { cleanup, type ScrollRef, type ViewRef, computed, List, Scroll, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
+import { oneDrawing } from '../../core/node-edits.ts';
 import { activeTab, playhead } from '../store';
 import { perScope, scopedComputed } from '../scope';
 import { Button, IconButton, RowSwitch } from '../ui/button';
@@ -405,6 +408,7 @@ function TsxRows() {
             }}
           />
         </If>
+        <AloneHeader />
         <Scroll
           ref={(r) => (state.view = r)}
           onScroll={(e) => (state.offset = e.offset.y)}
@@ -460,15 +464,19 @@ function LayerValues(props: { only?: boolean; layer: TsxEl; more: boolean }) {
 }
 
 function LayerRow(props: { layer: TsxEl }) {
-  const deep = () => inDepth(tsxState().tree, props.layer);
-  const keys = () => only(props.layer.id);
+  // asked by every row on every write: what they answer seldom changes, and only then does anything of the row (#1834)
+  const deep = computed(() => inDepth(tsxState().tree, props.layer));
+  const keyed = computed(() => count(props.layer.id));
+  const keys = computed(() => only(props.layer.id));
   const open = () => keys() || opened().has(props.layer.id);
-  const own = () =>
+  const own = computed(() =>
     keys()
-      ? params()?.params.some(
+      ? !!params()?.params.some(
           (x) => x.stops?.length && (x.owner === props.layer.id || (x.name.split('/').length === 2 && x.name.startsWith(props.layer.id + '/'))),
         )
-      : opened().has(groupKey(props.layer.id));
+      : opened().has(groupKey(props.layer.id)),
+  );
+  const source = computed(() => sourceComposition(props.layer.id));
   // a clip's sound effects are its rows as a layer's nodes are (sound-menu.ts)
   const sound = () => props.layer.tag === 'Audio' || props.layer.tag === 'Video';
   const nodes = () =>
@@ -488,18 +496,18 @@ function LayerRow(props: { layer: TsxEl }) {
     <EffectDropRow layer={props.layer} show={reveal}>
       <RightMenu items={menu}>
         <Row
-          icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
+          icon={props.layer.tag === 'Layer' ? 'layers' : source() ? compositionIcon(source()) : nodeIcon(props.layer)}
           tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
-          keys={count(props.layer.id)}
+          keys={keyed()}
           only={keys()}
           onKeys={() => showKeys(props.layer.id)}
-          properties={!!own()}
+          properties={own()}
           tools={
             <>
               <If when={sound() && composition() && !viewOnlyNow() && !keys()}>
                 <EffectAdd id={props.layer.id} />
               </If>
-              <If when={(props.layer.tag === 'Layer' || props.layer.tag === 'Text') && !viewOnlyNow() && !keys()}>
+              <If when={(props.layer.tag === 'Layer' || oneDrawing(props.layer, tsxOpen()?.tree)) && !viewOnlyNow() && !keys()}>
                 <LayerEffectAdd layer={props.layer} />
               </If>
               <If when={own() && !keys() && canSwitchDepth(props.layer)}>

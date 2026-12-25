@@ -5,7 +5,8 @@
 // without it.
 // nsh test --target web test/nearby.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts, with or without
 // --nested: the test opens the teaser itself rather than counting on it being the first composition).
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -22,17 +23,16 @@ const saved = {
   },
 };
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`the toolbar offers what is next to a pick, and adds it (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': JSON.stringify(saved) },
+      storage: { 'moga.settings': ZH, 'moga.layout.v2': JSON.stringify(saved) },
     });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.staged({ timeout: 20000 });
     await app.waitUntil(() => !app.shows('id:notice-text'), { timeout: 10000 });
     // no timeline: not on the rail, not in the layout
     expect(app.shows('id:rail-timeline')).toBe(false);
@@ -43,7 +43,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:palette-input', 'teaser');
     await app.waitFor('id:palette-row-composition:teaser', { timeout: 5000 });
     await app.press('id:palette-row-composition:teaser');
-    await app.waitFor('id:tab-composition-teaser', { timeout: 5000 });
+    await app.waitFor('id:tab-tsx-compositions/teaser.tsx', { timeout: 5000 });
     // its own timeline is in (its intro listed in the tab column), so a time set now is not reset by the load
     await app.waitFor('id:element-row-intro', { timeout: 20000 });
     await app.wait(1000);
@@ -103,10 +103,9 @@ test('附近 is reached and used with presses alone', async () => {
     locale: 'zh-CN',
     width: 1180,
     height: 820,
-    network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': JSON.stringify(saved) },
+    storage: { 'moga.settings': ZH, 'moga.layout.v2': JSON.stringify(saved) },
   });
-  await app.waitFor('id:stage-ready', { timeout: 20000 });
+  await app.staged({ timeout: 20000 });
   // the teaser, whichever composition the project opens on
   await app.keyboard.press('mod+k');
   await app.waitFor('id:palette', { timeout: 3000 });
@@ -132,17 +131,16 @@ test('附近 is reached and used with presses alone', async () => {
 
 // what is near a note is about the note's own time, not the playhead's: moved on to another scene, the cards stay the
 // ones its start offered (docs/decisions/studio.md#selection-model)
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`the cards stay on the note's start as the playhead moves away (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': JSON.stringify(saved) },
+      storage: { 'moga.settings': ZH, 'moga.layout.v2': JSON.stringify(saved) },
     });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.staged({ timeout: 20000 });
     await app.waitUntil(() => !app.shows('id:notice-text'), { timeout: 10000 });
     await app.keyboard.press('mod+k');
     await app.waitFor('id:palette', { timeout: 3000 });
