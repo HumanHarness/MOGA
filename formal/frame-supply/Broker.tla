@@ -13,8 +13,9 @@
 (*                                                                         *)
 (* The promises:                                                           *)
 (*  1. Never two brokers at once (OneBroker).                            *)
-(*  2. What is held is within the budget, plus the grant that was on its   *)
-(*     way when a broker died (NoOverLend).                                *)
+(*  2. What is held is within the budget (WithinBudget). The broker alone  *)
+(*     cannot promise it: a grant on its way when it died is known to      *)
+(*     nobody (NoOverLend, the budget and such a grant).                   *)
 (*  3. A broker never counts a client it is connected to for less than    *)
 (*     the client holds (BookCovers).                                      *)
 (*  4. Nor for more, but for the grant on its way to it: what it was told  *)
@@ -32,6 +33,8 @@
 (*  Hangup     a client whose connection closed is dropped from the book   *)
 (*  SaysBack   what a job returns is taken off the book, whichever broker  *)
 (*             lent it                                                     *)
+(*  Checked    a grant is held once the files leave room for it, and goes  *)
+(*             back when they do not                                       *)
 (*                                                                         *)
 (* Left out: time (the grace a new broker waits is "every living client   *)
 (* reconnected"), the broker leaving when idle (to a client it is a       *)
@@ -41,7 +44,7 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Budget, Crashes, Deaths,
-          OneLock, Rebuild, Fenced, YieldFirst, Offline, Hangup, SaysBack
+          OneLock, Rebuild, Fenced, YieldFirst, Offline, Hangup, SaysBack, Checked
 
 C == {"a", "b"}
 Need == [c \in C |-> IF c = "a" THEN Budget ELSE 2]
@@ -146,15 +149,24 @@ Grant(s, c) ==
   /\ msgs' = msgs \cup {[to |-> c, term |-> s]}
   /\ UNCHANGED <<term, live, phase, owe, conn, held, done, alive, crashed, died, woke>>
 
-(* A grant arrives: taken if it is from the broker connected to now. *)
+(* A grant arrives: taken if it is from the broker connected to now, and the  *)
+(* files, which those without a broker take by, leave room for it.          *)
 Receive(m) ==
   /\ m \in msgs
   /\ msgs' = msgs \ {m}
-  /\ IF alive[m.to] /\ (Fenced => m.term = conn[m.to]) /\ held[m.to] < Need[m.to]
+  /\ IF /\ alive[m.to]
+        /\ Fenced => m.term = conn[m.to]
+        /\ held[m.to] < Need[m.to]
+        /\ Checked => Tot(held) < Budget
        THEN /\ held' = [held EXCEPT ![m.to] = @ + 1]
             /\ done' = [done EXCEPT ![m.to] = (m.to = "b" /\ held[m.to] + 1 = Need[m.to]) \/ @]
-       ELSE UNCHANGED <<held, done>>
-  /\ UNCHANGED <<term, live, phase, book, owe, conn, alive, crashed, died, woke>>
+            /\ UNCHANGED book
+       ELSE /\ UNCHANGED <<held, done>>
+            /\ book' = IF /\ Checked /\ Tot(held) >= Budget
+                          /\ alive[m.to] /\ conn[m.to] = m.term /\ m.term \in live
+                          /\ book[m.term][m.to] > 0
+                         THEN [book EXCEPT ![m.term][m.to] = @ - 1] ELSE book
+  /\ UNCHANGED <<term, live, phase, owe, conn, alive, crashed, died, woke>>
 
 (* No room for a more pressing client: the broker asks frames back. *)
 Notify(s, c) ==
@@ -252,6 +264,8 @@ Fair ==
 Spec == Init /\ [][Next]_vars /\ Fair
 
 OneBroker == Cardinality(live) <= 1
+
+WithinBudget == Tot(held) <= Budget
 
 \* each broker that died may leave one grant that was on its way
 NoOverLend == Tot(held) <= Budget + crashed
