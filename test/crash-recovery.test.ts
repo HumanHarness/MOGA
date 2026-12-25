@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { thisDevice } from '../ops/device.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { LiveSync } from '../ops/live-sync.ts';
 import { memoryRoom, project, settle } from './live-room.ts';
 
@@ -52,7 +52,7 @@ function child(args: string[], env: Record<string, string> = {}) {
 
 /** A project with one TSX composition committed, as the Studio leaves it. */
 function setup() {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const input = path.join(dir, '..', path.basename(dir) + '-in.json');
   fs.writeFileSync(input, JSON.stringify({ name: 'c', tsx: SOURCE }));
   const made = child(['run', dir, 'put_composition', input]).out as Answer;
@@ -512,7 +512,7 @@ test('a power cut after a change answered: the file, its folder and the body are
 test("a project's first change: the bodies it starts from are in history's folder on the disk before the start commit", { timeout: 120_000 }, () => {
   // around stores the start's bodies before the operation runs, and record writes the start commit first: their folder
   // must be flushed before that line names them
-  const dir = tmpProject();
+  const dir = jsonProject();
   fs.rmSync(path.join(dir, 'history'), { recursive: true, force: true });
   const trace = path.join(dir, '..', path.basename(dir) + '-trace.txt');
   const answer = child(['run', dir, 'put_composition', writeInput(dir, { name: 'c', tsx: SOURCE })], { MOGA_FAULT_TRACE: trace }).out as Answer;

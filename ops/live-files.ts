@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { applyAll, formatFile, type Change, type Files, type FromRoom, type ProjectSupport } from '../core/sync-patch.ts';
 import { NAME, sourcePackageFile } from '../core/source-package-file.ts';
-import { sourceHash } from './source-packages.ts';
+import { copyHash, sourceHash } from './source-packages.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { logError } from '../core/log.ts';
 import { checkedPath, hash, materializeBranches, publish } from './branch-migrate.ts';
@@ -68,7 +68,7 @@ export class SnapshotJoin {
   base(dir: string, id: string, base: Files, state: Extract<FromRoom, { t: 'state' }>): Files {
     const { files: room, dependencies, sources } = state;
     this.upgrading = false;
-    type Config = { tokens?: string; packages?: Record<string, { hash: string }> };
+    type Config = { tokens?: string; packages?: Record<string, { hash: string; written?: string }> };
     const here = base['moga.json'] as Config | undefined;
     const there = room['moga.json'] as Config | undefined;
     if (!here || !there) return base;
@@ -76,9 +76,10 @@ export class SnapshotJoin {
     const present = new Set(Object.keys(room).map((f) => sourcePackageFile(f)?.name));
     const supply = new Set<string>();
     for (const [name, pkg] of Object.entries(here.packages ?? {})) {
-      if (dependencies || present.has(name) || !pkg?.hash || pkg.hash !== there.packages?.[name]?.hash) continue;
+      const theirs = there.packages?.[name];
+      if (dependencies || present.has(name) || !pkg?.hash || !theirs || copyHash(pkg) !== copyHash(theirs)) continue;
       if (!name.startsWith('@') || !NAME.test(name) || !liveFile(dir, 'packages/' + name)) continue;
-      if (sourceHash(dir, name) === pkg.hash) supply.add(name);
+      if (sourceHash(dir, name) === copyHash(pkg)) supply.add(name);
     }
     const out = { ...base };
     for (const rel of Object.keys(base)) {

@@ -15,7 +15,6 @@
 //   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--timeline-layers] [--units] [--subtitles] [--said]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { clipsSettled, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -24,14 +23,14 @@ import { showcase } from './showcase.ts';
 import { cut, mix, street, voice } from './studio-seed-cut.ts';
 import { idOf } from '../ops/media-ids.ts';
 import { transcriptPath } from '../core/transcript.ts';
+import { jsonProject } from '../test/helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const flag = process.argv.indexOf('--reference');
 const en = process.argv[process.argv.indexOf('--lang') + 1] === 'en' && process.argv.includes('--lang');
 /** The words in the seed's language: Chinese, or English with `--lang en`. */
 const L = (zh: string, english: string) => (en ? english : zh);
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-studio-'));
-fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+const dir = jsonProject();
 const ctx = createContext(dir);
 process.env.MOGA_JSON_STAGE ??= '1'; // the demo is still in JSON when its pictures are drawn; opening it converts it
 // Seed in order. Two overlapping feedback renders can leave no room for the next

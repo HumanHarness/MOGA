@@ -8,7 +8,7 @@ import { compile, duration, groupOf, layerOf, migrate, migrateDoc, migrateNote }
 import type { DocV1 } from '../core/types.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 const meta = { width: 1920, height: 1080, fps: 30 };
 
@@ -96,7 +96,7 @@ test('several scenes become nested compositions; clashing ids are renamed with w
 });
 
 test('a project on disk opens as version 2 and the first edit writes version 2', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   try {
     const file = path.join(ctx.project.dir, 'compositions', 'teaser.json');
     assert.ok(Array.isArray(JSON.parse(fs.readFileSync(file, 'utf8')).scenes), 'the example is still version 1 on disk');

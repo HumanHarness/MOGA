@@ -2,13 +2,13 @@
 // for a resumed Claude Code or Codex session as for an api transcript, in the form the first message asked for.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { filmProject, tmpProject } from './helpers.ts';
+import { filmProject, jsonProject } from './helpers.ts';
 
 let run: (name: string, input: Record<string, unknown>) => Promise<any>;
 before(async () => {
   const { registry } = await import('../ops/registry.ts');
   const { createContext } = await import('../ops/context.ts');
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   run = (name, input) => registry.run(name, input, ctx);
 });
 

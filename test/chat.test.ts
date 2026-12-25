@@ -7,7 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { REPO, tmpProject } from './helpers.ts';
+import { REPO, jsonProject } from './helpers.ts';
 
 const seen: any[] = [];
 let srv: http.Server;
@@ -53,7 +53,7 @@ before(async () => {
   delete process.env.NODE_USE_ENV_PROXY;
   const { registry } = await import('../ops/registry.ts');
   const { createContext } = await import('../ops/context.ts');
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   run = (name, input) => registry.run(name, input, ctx);
   ctxRef = ctx;
 });

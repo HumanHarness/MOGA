@@ -18,7 +18,8 @@ import { withoutTokens } from '../taste.ts';
 import { carried, collectText, saidIn } from '../../core/i18n.ts';
 import { sortedKeys } from '../../core/json-tables.ts';
 import type { Doc, TokenTree } from '../../core/types.ts';
-import { packSource, importSource } from '../source-packages.ts';
+import { packSource, importSource, rewriting } from '../source-packages.ts';
+import type { PackageRecord } from '../packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { convertComposition, convertible } from '../../engine/convert-core.ts';
 import { nodeHost } from '../../engine/convert-host.ts';
@@ -66,7 +67,7 @@ export function formatBehind(dir: string): boolean {
  */
 function migrateFormat(dir: string, write: (rel: string, data: string) => void, out: Converted): void {
   const read = (rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
-  const config = JSON.parse(read('moga.json')) as { format?: unknown };
+  const config = JSON.parse(read('moga.json')) as { format?: unknown; packages?: Record<string, PackageRecord> };
   // a project a newer MOGA wrote is drawn by rules this one does not know
   if (ahead(config.format)) throw new Error(newer(formatOf(config.format)));
   if (!behind(config.format)) return;
@@ -77,8 +78,9 @@ function migrateFormat(dir: string, write: (rel: string, data: string) => void, 
     files[`library/examples/${n}`] = JSON.parse(read(`library/examples/${n}`));
   const now = upgradeProject(files);
   out.notes.push(...now.notes);
+  const packages = rewriting(dir, config.packages);
   for (const rel of now.changed) write(rel, formatFile(rel, now.files[rel]));
-  write('moga.json', JSON.stringify(now.files['moga.json'], null, 2) + '\n');
+  write('moga.json', JSON.stringify({ ...(now.files['moga.json'] as object), ...(config.packages ? { packages: packages() } : {}) }, null, 2) + '\n');
   out.migrated = { from: formatOf(config.format), to: FORMAT, files: now.changed.filter((f) => f.endsWith('.tsx')) };
 }
 

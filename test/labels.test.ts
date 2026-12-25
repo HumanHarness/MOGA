@@ -12,10 +12,10 @@ import { COMPOSITION_ICONS, ITEM_LOOK, KIND_LABEL, LABELS, MEDIA_LOOK, NEUTRAL_T
 import { labelRows, type Labelled } from '../ops/labels.ts';
 import { metaOf, withMeta } from '../ops/tsx-meta.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { seedComponent, legacyComponent, tmpProject } from './helpers.ts';
+import { seedComponent, legacyComponent, jsonProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 after(() => ctx.renderer.close());
 

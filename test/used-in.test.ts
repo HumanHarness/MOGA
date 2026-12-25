@@ -11,11 +11,11 @@ import { createHandler, listen } from '../server/http.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { patchJson } from './patch-json.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 after(() => ctx.renderer.close());
 
@@ -63,7 +63,7 @@ test('a composition nested in several, and twice in one, lists each element; one
 });
 
 test('HTTP lists named instances and maps a loop to the nearest outer frame through the read-only operation', async (t) => {
-  const local = createContext(tmpProject());
+  const local = createContext(jsonProject());
   t.after(() => local.renderer.close());
   await registry.run('new_composition', { name: 'badge', duration: 2 }, local);
   await registry.run(

@@ -13,6 +13,7 @@ import { readProjectComponents } from '../ops/components.ts';
 import { REPO } from '../ops/project.ts';
 import { listProjects } from '../ops/projects.ts';
 import { registry } from '../ops/registry.ts';
+import { jsonProject, tmpProject } from './helpers.ts';
 import { SAMPLES, sampleProblems } from '../scripts/sample-package.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -35,7 +36,7 @@ for (const s of SAMPLES)
       shipped,
       'the opened copy has every component the sample has',
     );
-    assert.deepEqual(sampleProblems(ctx), []);
+    assert.deepEqual(await sampleProblems(ctx), []);
     // a fresh copy holds each component package as it was packed: nothing reads as changed here
     assert.deepEqual(
       ((await registry.run('list_packages', {}, ctx)) as { tag: string; modified: boolean }[]).filter((p) => p.modified).map((p) => p.tag),
@@ -47,11 +48,17 @@ for (const s of SAMPLES)
     assert.equal(((await registry.run('info', {}, ctx)) as { from?: { package: string } }).from?.package, s.name);
   });
 
+test('a sample whose component packages are gone is refused', async () => {
+  const copy = tmpProject('sample');
+  assert.deepEqual(await sampleProblems(createContext(copy)), []);
+  fs.rmSync(path.join(copy, 'packages'), { recursive: true });
+  assert.notDeepEqual(await sampleProblems(createContext(copy)), []);
+});
+
 test('a sample from before MOGA stopped shipping M3 Expressive has no components, and says so', async () => {
-  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-sample-old-'));
-  fs.cpSync(path.join(REPO, SAMPLES[0].dir), copy, { recursive: true, filter: (f) => !f.includes(`${path.sep}out`) && !f.includes(`${path.sep}golden`) });
+  const copy = jsonProject('sample');
   fs.rmSync(path.join(copy, 'components'), { recursive: true });
-  const problems = sampleProblems(createContext(copy));
+  const problems = await sampleProblems(createContext(copy));
   // MOGA made it, from no package: the Studio does not take it for the sample (studio/features/sample.ts)
   assert.equal(((await registry.run('info', {}, createContext(copy))) as { from?: unknown }).from, undefined);
   const logo = problems.find((p) => p.startsWith('el-logo-charge mark:'));

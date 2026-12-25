@@ -3,6 +3,11 @@
   "lang": "zh",
   "forbiddenNames": ["Studio", "MOGA Studio"],
   "packages": {
+    "@moga/m3e": {
+      "name": "@moga/m3e",
+      "version": "1.0.0",
+      "hash": "sha256-dfed4dea30653d753c87094f69c81aaecf33b1690b6b1cc3e8ccfbf85989c34c"
+    },
     "m3e-button": {
       "name": "@m3e/button",
       "version": "0.0.1",
@@ -38,5 +43,6 @@
       "version": "0.0.1",
       "hash": "sha256-45697d8d49be2fcbd5c25d79c8a6a30f8a8de0811f90cf5d2ebf6b666701f0ea"
     }
-  }
+  },
+  "format": "4.0"
 }

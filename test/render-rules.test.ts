@@ -9,11 +9,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { REPO, tmpProject } from './helpers.ts';
+import { REPO, jsonProject } from './helpers.ts';
 import * as history from '../ops/history.ts';
 import { patchJson } from './patch-json.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 // results are checked by value here, so they are typed loosely
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const probe = (f: string) => {
@@ -252,7 +252,7 @@ test('look: one time is that frame; a stretch is a grid with a caption band unde
   // through MCP the answer carries the picture (a project of its own: MOGA converts the one it opens to TSX and sets its JSON assets aside, so it looks at a composition)
   const client = new Client({ name: 't', version: '1' });
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', tmpProject()], env }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', jsonProject()], env }));
   try {
     const r = (await client.callTool({ name: 'look', arguments: { composition: 'teaser', t: 2 } })) as { content: { type: string; mimeType?: string }[] };
     assert.deepEqual(
