@@ -24,6 +24,7 @@
 
 use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
 use crate::colour::{Primaries, Source, Transfer};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -85,6 +86,9 @@ const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 /// Frames a clip on the GPU keeps in video memory: the decoder's own and the shared ones it hands over (a dozen: 150 MB
 /// at 4K), what its place stands for against the adapter's budget ([`super::places`]).
 const KEPT: u64 = 12;
+/// Frames a clip reading on to the one it wants has in the video engine at once ([`Clip::keep_short`]): one being decoded
+/// and one behind it, so the engine never waits for the clip.
+const QUEUED: usize = 2;
 
 pub struct MediaFoundation;
 
@@ -269,6 +273,23 @@ struct Fence {
 // the fence is on the multithread-protected device
 unsafe impl Send for Fence {}
 unsafe impl Sync for Fence {}
+
+impl Fence {
+    /// Has the GPU count on once it has done what `context` was given so far, and starts it. What it counts to.
+    ///
+    /// # Safety
+    /// The caller holds the device ([`Held`]) that `context` is of.
+    unsafe fn signal(&self, context: &ID3D11DeviceContext) -> Result<u64, Error> {
+        let signal = context.cast::<ID3D11DeviceContext4>().map_err(mf)?;
+        let value = self.last.fetch_add(1, Ordering::AcqRel) + 1;
+        // SAFETY: the fence is of the same device, which nobody else gives work meanwhile
+        unsafe {
+            signal.Signal(&self.fence, value).map_err(mf)?;
+            context.Flush();
+        }
+        Ok(value)
+    }
+}
 
 /// The decoders' device's [`Fence`], made once; None with no hardware device or one without fences (`ID3D11Device5`,
 /// Windows 10 1703).
@@ -1145,6 +1166,8 @@ fn open_video(
         ring: Vec::new(),
         split: None,
         done: None,
+        corner: None,
+        queued: VecDeque::new(),
         stop: super::Stop::default(),
     }))
 }
@@ -1183,8 +1206,12 @@ struct Clip {
     ring: Vec<Arc<Shared>>,
     /// where a frame is split into the planes it is handed over in
     split: Option<Split>,
-    /// set by the decoders' [`Fence`] once this clip's last split is done, for its thread to wait on
+    /// set by the decoders' [`Fence`] once what this clip waits for is done, for its thread to wait on
     done: Option<Event>,
+    /// a corner of each frame passed over is copied here, which the GPU can do only once the frame is decoded
+    corner: Option<(ID3D11Texture2D, DXGI_FORMAT)>,
+    /// what the decoders' [`Fence`] counts to as those copies are done, oldest first
+    queued: VecDeque<u64>,
     /// set once the reader decoding it went ([`Decoder::cancel_with`])
     stop: super::Stop,
 }
@@ -1342,10 +1369,72 @@ impl Clip {
             let shown = index_of(&self.timing.times, ts as f64 / TICKS - self.start);
             self.next = Some(shown + 1);
             if shown < index {
+                self.keep_short(&sample)?;
                 continue;
             }
+            // its frame is waited for as it is handed over, and those before it are done by then
+            self.queued.clear();
             return self.copy_out(&sample).map(Some);
         }
+    }
+
+    /// Waits until the video engine has no more than [`QUEUED`] frames of this clip to decode, `sample`'s the last.
+    ///
+    /// The source reader gives a frame as soon as its decoding is asked of the engine, so a clip reading on from a key
+    /// frame asked for some 19 frames in a millisecond, as many as the decoder has textures. The engine decodes in the
+    /// order asked, whichever clip a frame is of: the next frame of a clip on screen came after all of them, 110 ms
+    /// at 4K on an RTX 3090 (#1542).
+    fn keep_short(&mut self, sample: &IMFSample) -> Result<(), Error> {
+        let (Some((tex, slice)), Some(fence)) = (texture_of(sample), decoder_fence()) else {
+            return Ok(());
+        };
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { tex.GetDesc(&mut desc) };
+        let device = unsafe { tex.GetDevice() }.map_err(mf)?;
+        if self.corner.as_ref().is_none_or(|(_, f)| *f != desc.Format) {
+            let bind = D3D11_BIND_SHADER_RESOURCE.0 as u32;
+            let made = texture(&device, (2, 2), desc.Format, bind, false)?;
+            self.corner = Some((made, desc.Format));
+        }
+        let corner = &self.corner.as_ref().unwrap().0;
+        let area = D3D11_BOX {
+            left: 0,
+            top: 0,
+            front: 0,
+            right: 2,
+            bottom: 2,
+            back: 1,
+        };
+        // SAFETY: both textures are of the device whose context this is, and live through the call
+        let value = unsafe {
+            let context = device.GetImmediateContext().map_err(mf)?;
+            let _held = Held::new(&device)?;
+            context.CopySubresourceRegion(corner, 0, 0, 0, 0, &tex, slice, Some(&area));
+            fence.signal(&context)?
+        };
+        self.queued.push_back(value);
+        while self.queued.len() > QUEUED {
+            let first = self.queued.pop_front().unwrap();
+            self.wait_for(fence, first)?;
+        }
+        Ok(())
+    }
+
+    /// Waits, asleep and without holding the device the other clips' decoders share, until `fence` has counted to
+    /// `value`.
+    fn wait_for(&mut self, fence: &Fence, value: u64) -> Result<(), Error> {
+        // SAFETY: the event is this clip's own, waited for on its one thread, and closed with the clip
+        unsafe {
+            if self.done.is_none() {
+                self.done = Some(Event(
+                    CreateEventW(None, false, false, PCWSTR::null()).map_err(mf)?,
+                ));
+            }
+            let done = self.done.as_ref().unwrap().0;
+            fence.fence.SetEventOnCompletion(value, done).map_err(mf)?;
+            WaitForSingleObject(done, INFINITE);
+        }
+        Ok(())
     }
 
     /// The GPU's NV12 or P010 texture behind a sample, copied into one the CPU reads and mapped ([`map_copy`]). None
@@ -1400,9 +1489,8 @@ impl Clip {
             self.split = Some(Split::new(&device, (w, h))?);
         }
         let split = self.split.as_ref().unwrap();
-        unsafe {
+        let value = unsafe {
             let context = device.GetImmediateContext().map_err(mf)?;
-            let signal = context.cast::<ID3D11DeviceContext4>().map_err(mf)?;
             let area = D3D11_BOX {
                 left: 0,
                 top: 0,
@@ -1411,25 +1499,13 @@ impl Clip {
                 bottom: h,
                 back: 1,
             };
-            let value = {
-                let _held = Held::new(&device)?;
-                split.run(&context, &tex, slice, &area, shader, &shared);
-                let value = fence.last.fetch_add(1, Ordering::AcqRel) + 1;
-                signal.Signal(&fence.fence, value).map_err(mf)?;
-                context.Flush();
-                value
-            };
-            // the renderer's device sees the texture only once this device has written it: waited for here, on the
-            // clip's own thread, asleep, without holding the device the other clips' decoders share
-            if self.done.is_none() {
-                self.done = Some(Event(
-                    CreateEventW(None, false, false, windows::core::PCWSTR::null()).map_err(mf)?,
-                ));
-            }
-            let done = self.done.as_ref().unwrap().0;
-            fence.fence.SetEventOnCompletion(value, done).map_err(mf)?;
-            WaitForSingleObject(done, INFINITE);
-        }
+            let _held = Held::new(&device)?;
+            split.run(&context, &tex, slice, &area, shader, &shared);
+            fence.signal(&context)?
+        };
+        // the renderer's device sees the texture only once this device has written it: waited for here, on the clip's
+        // own thread
+        self.wait_for(fence, value)?;
         let mut p = Picture::new(self.size.0, self.size.1, layout, Vec::new(), self.turn);
         p.shared = Some(shared);
         p.opaque = true;
