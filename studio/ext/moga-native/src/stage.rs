@@ -8,7 +8,8 @@
 //! answer names the files, the runtime folder whose faces the stage uses and the project folder clips are opened
 //! from), each fetched and answered with `loaded` or `error`; `t`, the time shown while paused, in
 //! seconds; `plays`, how many plays the Studio asked, each starting the clock again from `t` (the same `t` too, so a
-//! play from where the last one started plays from there again); `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
+//! play from where the last one started plays from there again); `playing`; `held`, `t` is where a pause took the film as far as the Studio heard: the frame
+//! drawn last is held, and `shown` says which it is; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
 //! boxes each frame drawn while playing answers; `realTime`, the Studio's choice of how it plays, or null for the
 //! composition's own (real time for a track composition, exact for a layer composition: #1534); `blendModes`, true once
 //! the Studio opened a menu of blend modes, so the shader of those that read what is under them is made ahead (as it
@@ -1076,6 +1077,10 @@ pub struct Stage {
     /// A stopped play is opening its first frame. A seek during playback keeps its clock.
     starting: bool,
     requested_t: f64,
+    /// `t` is where a pause took the film as far as the Studio heard (`held`): the frame drawn last is held instead
+    held: bool,
+    /// the film frame drawn last by the play that runs or was stopped, until a pause held it
+    stopped: Option<i64>,
     /// the Studio's newest frame request, answered with `shown` once a frame is drawn for it
     request: Option<i64>,
     /// the film frame last drawn while playing, at the view's size, with what it drew: a display frame that falls in
@@ -1793,6 +1798,21 @@ impl Stage {
         Some(self.now(clock, events))
     }
 
+    /// A pause holds the frame drawn last, which the Studio may not have heard of when it asked: told an earlier one,
+    /// the picture went back to it (#2776). `shown` tells the Studio which it is.
+    fn hold(&mut self) {
+        if self.playback.playing() {
+            return;
+        }
+        if let Some(film) = self.stopped.take()
+            && self.held
+            && let Some(comp) = self.comp()
+        {
+            let t = film as f64 / comp.fps.max(1.0);
+            self.playback.seek(t);
+        }
+    }
+
     /// The time to draw: the paused time, or where playing has got to on the view's clock.
     fn now(&mut self, clock: Duration, events: &mut Vec<(&'static str, JsonValue)>) -> f64 {
         let duration = self.comp().map_or(0.0, |c| c.duration);
@@ -2039,6 +2059,13 @@ impl GpuRenderer for Stage {
                 self.playback.seek(self.requested_t);
                 self.last = None;
             }
+            "held" => {
+                self.held = value.and_then(JsonValue::as_bool).unwrap_or(false);
+                // asked for by hand, the time a pause was told is drawn, though it is the one told before
+                if !self.held && !self.playback.playing() {
+                    self.playback.seek(self.requested_t);
+                }
+            }
             // a play asked while playing (Home, a layer's stretch played over): from `t` again, its clips cued again
             "plays" => {
                 self.cancel_pages();
@@ -2049,6 +2076,7 @@ impl GpuRenderer for Stage {
                 }
                 self.playback.restart();
                 self.last = None;
+                self.stopped = None;
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
             "view" => {
@@ -2236,6 +2264,7 @@ impl GpuRenderer for Stage {
         {
             self.playback.follow(clock, heard);
         }
+        self.hold();
         let Some(t) = self.draw_time(clock, &mut events) else {
             clear(frame);
             for (name, data) in events {
@@ -2837,6 +2866,9 @@ impl GpuRenderer for Stage {
             .playback
             .playing()
             .then_some((film, sizes, self.placed, prims));
+        if self.last.is_some() {
+            self.stopped = Some(film);
+        }
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
         }
@@ -4207,6 +4239,55 @@ mod tests {
         stage.set_prop("load", None);
         assert!(!stage.animating() && !stage.playback.playing() && stage.speaker.is_none());
         assert!(stage.shown.is_none() && stage.loader.is_none() && stage.last.is_none());
+    }
+
+    /// A pause names the last frame the Studio heard of; the frame drawn since stays (#2776).
+    #[test]
+    fn a_pause_holds_the_frame_drawn_last_and_a_seek_is_drawn_as_asked() {
+        let mut session = Session::new(false);
+        session.comp = format::compile(r#"export default <Composition id="film" width={40} height={40} fps={30} duration={8}/>;"#).comp;
+        let mut stage = Stage {
+            shown: Some(Loaded {
+                config: false,
+                session,
+                rate: RateIn { num: 30, den: 1 },
+                tracks: true,
+            }),
+            ..Stage::default()
+        };
+        let mut events = vec![];
+        let mut drawn = |stage: &mut Stage| {
+            stage.hold();
+            (stage.now(Duration::ZERO, &mut events) * 30.0).round() as i64
+        };
+        for ahead in 0..3 {
+            stage.set_prop("playing", Some(&json!(true)));
+            // drawn while playing, told or not
+            stage.stopped = Some(60 + ahead);
+            // the pause, in the order its props are told
+            stage.set_prop("t", Some(&json!(2.0)));
+            stage.set_prop("playing", Some(&json!(false)));
+            stage.set_prop("held", Some(&json!(true)));
+            assert_eq!(drawn(&mut stage), 60 + ahead);
+            assert_eq!(drawn(&mut stage), 60 + ahead, "held at the next frame too");
+            // the time the pause named, asked for by hand: `t` is told already
+            stage.set_prop("held", Some(&json!(false)));
+            assert_eq!(drawn(&mut stage), 60);
+            // a seek that stops a play is drawn as asked
+            stage.set_prop("playing", Some(&json!(true)));
+            stage.stopped = Some(90);
+            stage.set_prop("t", Some(&json!(1.0)));
+            stage.set_prop("playing", Some(&json!(false)));
+            assert_eq!(drawn(&mut stage), 30);
+            // a play begun again and stopped before it drew has no frame of its own to hold
+            stage.set_prop("playing", Some(&json!(true)));
+            stage.stopped = Some(90);
+            stage.set_prop("plays", Some(&json!(ahead + 1)));
+            stage.set_prop("playing", Some(&json!(false)));
+            stage.set_prop("held", Some(&json!(true)));
+            assert_eq!(drawn(&mut stage), 30);
+            stage.set_prop("held", Some(&json!(false)));
+        }
     }
 
     #[test]
