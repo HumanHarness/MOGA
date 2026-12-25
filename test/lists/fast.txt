@@ -307,6 +307,7 @@ test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
 test/live-sync-weak.test.ts
 test/live-sync.test.ts
+test/live-turn-left.test.ts
 test/live-twin.test.ts
 test/live-undo-delivery.test.ts
 test/live-undo.test.ts
@@ -485,6 +486,7 @@ test/speech-crew-monkey.test.ts
 test/speech-job.test.ts
 test/speech.test.ts
 test/stage-asks-monkey.test.ts
+test/stage-clock.test.ts
 test/stage-fonts.test.ts
 test/stage-html.test.ts
 test/stage-look.test.ts

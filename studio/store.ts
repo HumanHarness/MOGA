@@ -344,11 +344,11 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
     references.set(rf);
     media.set(md);
   });
-  if (!target) return;
-  void loadVersions();
+  if (target) void loadVersions();
+  else if (!timelineComposition()) return; // a composition in TSX is linted by its file, as the timeline's operations take it
   // a reference is pixels, a sound sound: nothing to lint
   if (reference() || mediaFile()) return lint.set(null);
-  rpc('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
+  rpc('lint', { ...(target ?? { composition: timelineComposition() }), render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 
 const poster = perScope(() => ({ name: '' }));

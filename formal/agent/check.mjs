@@ -58,4 +58,13 @@ check(here, 'Agent', EXPECT, [
   { module: 'Handoff', expect: HANDOFF },
   { module: 'TurnPin', expect: TURN_PIN },
   { module: 'Takeover', expect: TAKEOVER },
+  {
+    module: 'Stream',
+    expect: {
+      Stream: 'pass',
+      StreamBefore: 'Ends violated', // Another copy's turn is shown as running until this one joins again (#2715).
+      StreamNoBeat: 'Steady violated', // A long tool writes nothing: its turn goes off the screen while it runs.
+      StreamAtOnce: 'Steady violated', // Dropped as soon as the room says its copy left: a short drop makes it blink.
+    },
+  },
 ]);
