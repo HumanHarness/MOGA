@@ -25,7 +25,7 @@ import part10 from '../engine/engine-10.tar.gz?url';
 import part11 from '../engine/engine-11.tar.gz?url';
 import sizeUrl from '../engine/engine-size.txt?url';
 import { note } from '../log';
-import { parseServe, sameServe, serves, withoutKey, type ServeInfo } from '../../core/serve-info.ts';
+import { parseServe, sameServe, SERVE_ANSWER_MS, serveArgs, serves, withoutKey, type ServeInfo } from '../../core/serve-info.ts';
 import { server, SERVED, WEB } from '../api';
 import { VERSION } from './changelog';
 import { engineReady, inApp } from '../in-app';
@@ -157,10 +157,16 @@ async function pruneEngines(keep: string) {
 }
 
 /** Has the unpacked engine start the home's serve, or find one that came up meanwhile, through the person's login shell;
- * answers whether it was started. The starter ends once the serve answers, and the serve goes on without it. */
-async function startServe(dir: string): Promise<{ url: string; started: boolean }> {
-  const args = [join(dir, 'moga', 'dist', 'moga.js'), 'serve', '--background'];
+ * answers whether it was started. `there`: one answers that this app cannot use, and is to hand over first. The starter
+ * ends once the serve answers, and the serve goes on without it. */
+async function startServe(dir: string, there: boolean): Promise<{ url: string; started: boolean }> {
+  const js = join(dir, 'moga', 'dist', 'moga.js');
   const { Outside } = await import('moga-native');
+  if (os === 'windows' && !there) {
+    const up = await startDirectly(dir, js);
+    if (up) return up;
+  }
+  const args = [js, 'serve', '--background'];
   const said = await (os === 'windows'
     ? Outside.run(nodeIn(dir), args)
     : Outside.run(os === 'macos' ? '/bin/zsh' : '/bin/bash', ['-lc', 'exec "$0" "$@"', nodeIn(dir), ...args]));
@@ -169,15 +175,29 @@ async function startServe(dir: string): Promise<{ url: string; started: boolean 
   return { url: up[2]!, started: up[1] === 'started' };
 }
 
+/** Starts the serve itself, without the starter in between, which costs about a second on Windows (#2788): there the
+ * app needs no shell for the person's PATH. Null when it ended before it answered: another program's serve came first,
+ * or it could not start. The starter tells the two apart. */
+async function startDirectly(dir: string, js: string): Promise<{ url: string; started: boolean } | null> {
+  const { Outside } = await import('moga-native');
+  const pid = await Outside.start(nodeIn(dir), serveArgs(js), join(homedir(), '.moga'));
+  for (const since = Date.now(); await Outside.lives(pid); await new Promise((r) => setTimeout(r, 50))) {
+    // only its own file is asked: a dead serve's, left behind when the computer was shut down, would hold each look up
+    const info = await written();
+    if (info?.pid === pid && (await answering(info))) return { url: info.url, started: true };
+    if (Date.now() - since > SERVE_ANSWER_MS) throw new Error('MOGA did not answer within a minute');
+  }
+  return null;
+}
+
 /** The serve's file could not be read when last looked at: said once, not at every look. */
 let unread = false;
-/** The serve that runs in this person's MOGA home, by the file it wrote and its own answer; `usable`: no older than the
- * app. Null when none answers. */
-async function running(): Promise<{ url: string; usable: boolean } | null> {
-  let info: ServeInfo | null;
+/** What the serve of this person's MOGA home wrote about itself, or a dead one left behind. */
+async function written(): Promise<ServeInfo | null> {
   try {
-    info = parseServe(await readFile(join(homedir(), '.moga', 'serve', 'serve.json'), 'utf8'));
+    const info = parseServe(await readFile(join(homedir(), '.moga', 'serve', 'serve.json'), 'utf8'));
     unread = false;
+    return info;
   } catch (e) {
     // no file: no serve runs here
     const was = unread;
@@ -185,14 +205,24 @@ async function running(): Promise<{ url: string; usable: boolean } | null> {
     if (unread && !was) note('error', 'studio.engine.unread', { msg: (e as Error).message });
     return null;
   }
-  if (!info) return null;
+}
+
+/** Whether the serve that wrote `info` answers. */
+async function answering(info: ServeInfo): Promise<boolean> {
   try {
     const said = parseServe(await (await fetch(`${info.url}/api/serve`)).text());
-    return said && sameServe(said, info) ? { url: said.url, usable: serves(said, VERSION) } : null;
+    return !!said && sameServe(said, info);
   } catch {
     // the one that wrote the file is gone
-    return null;
+    return false;
   }
+}
+
+/** The serve that runs in this person's MOGA home, by the file it wrote and its own answer; `usable`: no older than the
+ * app. Null when none answers. */
+async function running(): Promise<{ url: string; usable: boolean } | null> {
+  const info = await written();
+  return info && (await answering(info)) ? { url: info.url, usable: serves(info, VERSION) } : null;
 }
 
 let staying = '';
@@ -304,7 +334,7 @@ async function start(): Promise<boolean> {
     engineStep.set({ step: 'boot', value: null, first: engineStep().first });
     engineState.set('starting');
     if (there) engineStep.set({ step: 'handover', value: null, first: engineStep().first });
-    const { url, started } = await startServe(dir);
+    const { url, started } = await startServe(dir, !!there);
     note('info', 'studio.engine.started', { data: { dir, started, ms: Date.now() - engineSince() } });
     // after the start, so deleting never holds it up; a serve found running may run from one of them
     if (started) void pruneEngines(dir).catch((e: Error) => note('warn', 'studio.engine.pruned', { msg: e.message }));
