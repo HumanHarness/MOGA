@@ -28,11 +28,12 @@ import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { behind, formatOf, FORMAT } from '../../core/format-version.ts';
+import { ahead, behind, formatOf, FORMAT } from '../../core/format-version.ts';
 import { movedLayers, movedTarget, upgradeProject } from '../../core/project-format.ts';
 import { formatFile, type Files } from '../../core/sync-patch.ts';
 import { upgrade } from '../../core/tsx-upgrade.ts';
-import { remoteWrites } from '../live-sync.ts';
+import { formatFiles } from '../format-files.ts';
+import { readOnlyWhy, remoteWrites } from '../live-sync.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
@@ -59,13 +60,6 @@ export function formatBehind(dir: string): boolean {
   return behind(config.format);
 }
 
-/** Every .tsx under a folder of the project, from the project. */
-function tsxUnder(dir: string, sub: string): string[] {
-  const root = path.join(dir, sub);
-  if (!fs.existsSync(root)) return [];
-  return (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx')).map((f) => posix(path.join(sub, f)));
-}
-
 /**
  * The project's TSX files (its compositions, its components and the source packages in packages/) moved to today's
  * format, and the notes on them pointing at the paths their elements have now; then moga.json says today's format
@@ -74,9 +68,11 @@ function tsxUnder(dir: string, sub: string): string[] {
 function migrateFormat(dir: string, write: (rel: string, data: string) => void, out: Converted): void {
   const read = (rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
   const config = JSON.parse(read('moga.json')) as { format?: unknown; packages?: Record<string, PackageRecord> };
+  // a project a newer MOGA wrote is drawn by rules this one does not know
+  if (ahead(config.format)) throw new Error(newer(formatOf(config.format)));
   if (!behind(config.format)) return;
   const files: Files = { 'moga.json': config };
-  for (const rel of ['compositions', 'components', 'packages'].flatMap((sub) => tsxUnder(dir, sub))) files[rel] = read(rel);
+  for (const rel of formatFiles(dir)) files[rel] = read(rel);
   const notesDir = path.join(dir, 'library/examples');
   for (const n of fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : [])
     files[`library/examples/${n}`] = JSON.parse(read(`library/examples/${n}`));
@@ -294,7 +290,7 @@ export async function convertProject(
       notes.push({ rel: `library/examples/${n}`, record, shape: feedbackShape(record, looks.get(record.composition)) });
     }
     // the converter writes groups that place, fade and mask (format 2.0): today's leaves them folders
-    const there = [...tsxUnder(dir, 'compositions'), ...tsxUnder(dir, 'components')];
+    const there = formatFiles(dir);
     const now = upgrade(
       [...files].flatMap(([f, { text }]) => {
         const tree = treeOf(text);
@@ -441,6 +437,38 @@ const reopened = new Set<string>();
 remoteWrites.add((dir, files) => {
   if (files.some((f) => f === 'moga.json' || /^(?:compositions|assets)\/[^/]+\.json$/.test(f))) reopened.add(path.resolve(dir));
 });
+
+const newer = (format: string) => `this project is in format ${format}, newer than this MOGA reads (${FORMAT}): update MOGA to work on it`;
+
+/** Before a command reads or draws a project outside the Studio (the command line: render, look, lint and the rest): a
+ * project in an older format is moved to today's first, as opening it does, so nothing is drawn by rules it was not
+ * written for; one that may not be written here, or that a newer MOGA wrote, is refused with why. A project still in
+ * JSON is left to the commands that read it. */
+export async function formatFirst(
+  ctx: Context,
+  run: (name: string, input: unknown, ctx: Context) => Promise<unknown>,
+  said: (m: string) => void,
+): Promise<void> {
+  const dir = ctx.project.dir;
+  const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { format?: unknown };
+  const from = formatOf(config.format);
+  if (ahead(from)) throw new Error(newer(from));
+  if (!behind(from) || ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)))) return;
+  // a view of a public link cannot be moved on disk: what is read and drawn from it is moved in memory
+  // (ops/engine-preview.ts sourceFiles, ops/tsx-nodes.ts readTsx), so it shows as its owner will see it once moved
+  const ro = readOnlyWhy(dir);
+  if (ro && (config as { view?: unknown }).view) return said(`format ${from} read as ${FORMAT} in memory: this copy cannot be moved on disk (${ro.why})`);
+  if (ro)
+    throw new Error(
+      `this project is in format ${from}, which this MOGA (${FORMAT}) draws differently, and it cannot be moved to ${FORMAT} here (${ro.why}): its owner opens it once to move it`,
+    );
+  const r = (await run(
+    'convert_project',
+    {},
+    { ...ctx, opened: false, surface: undefined, by: undefined, client: undefined, session: undefined },
+  )) as Converted;
+  if (r.migrated?.files.length) said(`moved to format ${r.migrated.to} from ${r.migrated.from}: ${r.migrated.files.join(', ')}`);
+}
 
 /** Before the first operation on a project a program opened (Context.opened), and the next one after another copy
  * brought it JSON: a project still in JSON is converted once, through `run` (so it is one change of the history); one

@@ -1,7 +1,7 @@
 {
   "name": "Product UI",
   "lang": "en",
-  "format": "3.0",
+  "format": "4.0",
   "packages": {
     "@moga/product-ui": {
       "name": "@moga/product-ui",

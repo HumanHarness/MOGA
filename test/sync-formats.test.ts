@@ -8,7 +8,8 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { FORMAT } from '../core/format-version.ts';
 import { formatFile, isBytes, same, type Change, type Files, type FromRoom, type ToRoom } from '../core/sync-patch.ts';
-import { isTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
+import { isTree, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
+import { upgrade } from '../core/tsx-upgrade.ts';
 import { applyFor } from '../hub/room-apply.ts';
 import { UPGRADE } from '../ops/sync-kinds.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
@@ -19,11 +20,11 @@ import { memoryRoom, settle, ticking, virtualClock } from './live-room.ts';
 virtualClock();
 
 // what a conversion does to a group: `card` becomes a file its composition places, `pair` a layer beside the rest, and
-// `solo` leaves its one shape in its place
+// `solo` leaves its one shape in its place; and to a text without a width: `label` says it stands by its middle
 const film = `export default (
   <Composition id="main" width={320} height={180} fps={30} duration={4}>
     <Group id="card" x={40} opacity={0.5}>
-      <Text id="label" text="Hi" size={20} color="#ffffff" />
+      <Text id="label" text={"Hi\\nthere"} align="right" size={20} color="#ffffff" />
       <Rect id="plate" start={1} w={(t) => size("label").w + 9} h={20} fill="#111111" />
     </Group>
     <Group id="pair" opacity={0.5}>
@@ -39,6 +40,13 @@ const film = `export default (
 `;
 const shapes = ['label', 'plate', 'one', 'two', 'alone', 'bare'];
 type Room = ReturnType<typeof memoryRoom>;
+
+/** The film's project as an earlier MOGA wrote it in this format. */
+function projectIn(format: string): Files {
+  const { files } = upgrade([{ path: file, tree: parseTsx(film) }], '2.0', [], format);
+  return { 'moga.json': { name: 'Test', format, lang: 'zh' }, ...Object.fromEntries(files.map((f) => [f.path, printTree(f.tree)])) };
+}
+const EARLIER = ['2.0', '3.0'];
 
 /** Where an element is in a project's files: its file, its path of ids there, and what it says. */
 function find(files: Files, id: string): { file: string; at: string; el: TsxEl } | undefined {
@@ -92,7 +100,7 @@ const remove = (m: Member, id: string) =>
   );
 const convert = (m: Member) => run(m, 'convert_project');
 
-async function open(t: TestContext, names: string[], files: Files = { 'moga.json': { name: 'Test', format: '2.0', lang: 'zh' }, [file]: film }) {
+async function open(t: TestContext, names: string[], files: Files = projectIn('2.0')) {
   const room = memoryRoom('owner', undefined, 'org_team');
   const members = [member(t, room, names[0]!, files)];
   await settle();
@@ -127,16 +135,40 @@ async function agreed(room: Room, members: Member[], say = '') {
     (room.saved.files[f] as TsxTree).root.forEach(walk);
   }
   assert.deepEqual([...new Set(drawn)].sort(), drawn.sort(), `each element once; ${say}`);
+  // the text without a width says where it stands exactly when the project says the format that asks for it
+  if (attr(room, 'label', 'align')) assert.equal(attr(room, 'label', 'anchorX'), format(room) === FORMAT ? '"50%"' : undefined, say);
 }
 const attr = (room: Room, id: string, name = 'fill') => find(room.saved.files, id)?.el.attrs[name];
 const format = (room: Room) => (room.saved.files['moga.json'] as { format?: string }).format;
 
 test('two copies that both convert one project end with one conversion', async (t) => {
-  const { room, members } = await open(t, ['A', 'B']);
-  for (const m of members) m.hold(true);
-  for (const m of members) await convert(m);
-  await agreed(room, members);
-  assert.equal(format(room), FORMAT);
+  for (const from of EARLIER) {
+    const { room, members } = await open(t, ['A', 'B'], projectIn(from));
+    for (const m of members) m.hold(true);
+    for (const m of members) await convert(m);
+    await agreed(room, members, from);
+    assert.equal(format(room), FORMAT);
+  }
+});
+
+test('an alignment set in the format before stands by the middle, and one set in today’s by the edge, whoever comes first', async (t) => {
+  for (const first of ['old', 'new'] as const) {
+    const { room, members } = await open(t, ['A', 'B'], projectIn('3.0'));
+    const [a, b] = members as [Member, Member];
+    (first === 'old' ? b : a).hold(true);
+    await fill(a, 'label', 'left', 'align');
+    await settle();
+    await convert(b);
+    // written by today's rules: a text of its own, at its left edge
+    await run(b, 'edit_tsx', {
+      path: file,
+      edit: { edit: 'add', parent: 'main', element: { tag: 'Text', id: 'edge', attrs: { text: '"Edge"', align: '"left"' } } },
+    });
+    await settle();
+    await agreed(room, members, first);
+    assert.deepEqual([attr(room, 'label', 'align'), attr(room, 'label', 'anchorX')], ['"left"', '"50%"'], first);
+    assert.deepEqual([attr(room, 'edge', 'align'), attr(room, 'edge', 'anchorX')], ['"left"', undefined], first);
+  }
 });
 
 for (const id of ['plate', 'two', 'alone', 'bare'] as const) {
@@ -313,7 +345,7 @@ schedules(
   'edits, removals, conversions, lost answers and restarts of three copies',
   async (seed, random, t) => {
     const pick = <T>(xs: T[]) => xs[Math.floor(random() * xs.length)]!;
-    const { room, members } = await open(t, ['A', 'B', 'C']);
+    const { room, members } = await open(t, ['A', 'B', 'C'], projectIn(pick(EARLIER)));
     // each copy sets an attribute of its own, so what each element says at the end is its copy's last word
     const own = { A: 'fill', B: 'stroke', C: 'radius' } as Record<string, string>;
     const said = new Map<string, string>();

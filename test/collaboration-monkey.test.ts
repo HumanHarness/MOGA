@@ -1,6 +1,7 @@
 // #1566. Replay with COLLAB_SEED=7, stress with COLLAB_SEEDS=50 COLLAB_STEPS=60.
 // Each batch starts after the previous one was acknowledged. When authors race on the
 // same field we use the order of accepted messages, never the resulting value, as input.
+import { FORMAT } from '../core/format-version.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,7 +43,7 @@ for (let seed = first; seed < first + seeds; seed++) {
     const random = rng(seed);
     const pick = <T>(xs: T[]) => xs[Math.floor(random() * xs.length)];
     const join = (name: string, initial = false) => {
-      const dir = project(initial ? { 'moga.json': { name: 'Test', format: '3.0' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
+      const dir = project(initial ? { 'moga.json': { name: 'Test', format: FORMAT }, [file]: source } : { 'moga.json': { name: 'Empty' } });
       const ctx = createContext(dir);
       const p = ctx.project;
       const token = 'person:' + name;
