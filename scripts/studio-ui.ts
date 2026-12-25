@@ -43,27 +43,22 @@ const freePort = () =>
 const ended = (p: ChildProcess) =>
   new Promise<number | null>((resolve) => (p.exitCode !== null || p.signalCode ? resolve(p.exitCode) : p.once('exit', resolve)));
 
-/** `node <args>` answering on `port` of this machine, until `stop`; its output goes to `at`. */
-async function answering(args: string[], port: number, at: string, env: NodeJS.ProcessEnv = {}) {
+/** `node <args>`, until `stop`, once it says the address it answers at (`says` finds it in its output, kept in `at`). */
+async function answering(args: string[], says: RegExp, at: string, env: NodeJS.ProcessEnv = {}) {
   const log = fs.openSync(at, 'w');
   const p = spawn(process.execPath, args, {
     cwd: REPO,
     env: { ...process.env, MOGA_FILE_MANAGER: 'off', ...env },
     stdio: ['ignore', log, log],
   });
-  const url = `http://127.0.0.1:${port}`;
   const stop = async () => {
     p.kill();
     await ended(p);
     fs.closeSync(log);
   };
   const until = Date.now() + 60_000;
-  while (
-    !(await fetch(url).then(
-      () => true,
-      () => false,
-    ))
-  ) {
+  let url: string | undefined;
+  while (!(url = says.exec(fs.readFileSync(at, 'utf8'))?.[1])) {
     if (p.exitCode !== null || Date.now() > until) {
       await stop();
       throw new Error(`${args.slice(0, 2).join(' ')} did not start:\n${fs.readFileSync(at, 'utf8')}`);
@@ -80,7 +75,8 @@ const NO_KEYS = Object.fromEntries(PROVIDERS.flatMap((p) => (p.env ? [[p.env, ''
 async function serve(project: string, at: string, model: string) {
   const port = await freePort();
   const args = ['cli/moga.ts', 'serve', '--project', project, '--port', String(port)];
-  return answering(args, port, path.join(at, 'serve.log'), {
+  // its address has a key in it (docs/decisions/shared-serve.md#door)
+  return answering(args, /^MOGA → (http:\/\/\S+?)\/(?:\s|$)/m, path.join(at, 'serve.log'), {
     ...NO_KEYS,
     MOGA_HOME: path.join(at, 'home'),
     MOGA_HUB_URL: NOBODY,
@@ -89,13 +85,25 @@ async function serve(project: string, at: string, model: string) {
   });
 }
 
+/** Resolves once every picture and video of the project `url` serves has its placeholder. */
+async function drawn(url: string) {
+  for (const until = Date.now() + 120_000; ; await new Promise((r) => setTimeout(r, 200))) {
+    const r = await fetch(`${url}/api/ops/browse`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"deep":true}' });
+    const said = (await r.json()) as { result?: { items: { kind: string; name: string; media?: string; placeholder?: string }[] }; error?: unknown };
+    if (!said.result) throw new Error(`browse: ${JSON.stringify(said.error)}`);
+    const left = said.result.items.filter((i) => (i.kind === 'reference' || (i.kind === 'media' && i.media === 'image')) && !i.placeholder);
+    if (!left.length) return;
+    if (Date.now() > until) throw new Error(`no placeholder: ${left.map((i) => i.name).join(', ')}`);
+  }
+}
+
 async function run(file: string, demo: string, scratch: string, model: string, most: number): Promise<boolean> {
   const at = fs.mkdtempSync(path.join(scratch, 'file-'));
   const start = Date.now();
   let out = '';
   let code: number | null = null;
   const opens = /from '\.\/studio'/.test(fs.readFileSync(path.join(REPO, file), 'utf8'));
-  if (opens) fs.cpSync(demo, path.join(at, 'project'), { recursive: true });
+  if (opens) fs.cpSync(demo, path.join(at, 'project'), { recursive: true, preserveTimestamps: true });
   const served = opens ? await serve(path.join(at, 'project'), at, model) : undefined;
   try {
     const p = spawn('nsh', ['test', path.relative('studio', file)], {
@@ -131,9 +139,19 @@ if (import.meta.main) {
     });
     const demo = seeded.trim().split('\n').at(-1)!;
     const port = await freePort();
-    const model = await answering(['scripts/slow-model.ts', '--port', String(port), '--steps', '2'], port, path.join(scratch, 'model.log'));
-    // opened once, which converts it to TSX: each copy then opens at once
-    await (await serve(demo, scratch, model.url)).stop();
+    const model = await answering(
+      ['scripts/slow-model.ts', '--port', String(port), '--steps', '2'],
+      /^slow model on (http:\/\/\S+)\/v1$/m,
+      path.join(scratch, 'model.log'),
+    );
+    // opened once, which converts it to TSX, and its library read until every picture has its placeholder: each copy then
+    // opens at once, where it ran ffmpeg some twenty times, beside as many for every other test
+    const first = await serve(demo, scratch, model.url);
+    try {
+      await drawn(first.url);
+    } finally {
+      await first.stop();
+    }
     const left = [...files];
     const failed: string[] = [];
     const next = async (most = LIMIT_MS) => {

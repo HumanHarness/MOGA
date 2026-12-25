@@ -1,7 +1,7 @@
 // Export in the browser with the engine (docs/decisions/web.md, section 10, row 8): each frame is drawn by the engine
-// and converted on the GPU into the planes every export encodes (`planes`: BT.709 Y′CbCr, limited range, NV12, the
-// same pass as the desktop's, engine/src/encode/mod.rs `Convert`), then encoded by the browser's own encoder
-// (WebCodecs, H.264 or H.265) and written into an MP4 by Mediabunny. The frames read back wait for every clip frame and page
+// and converted on the GPU into the planes every export encodes (`planes`: Y′CbCr in the film's colour, limited range,
+// NV12, or 10-bit P010 in HDR, the same pass as the desktop's, engine/src/encode/mod.rs `Convert`), then encoded by the
+// browser's own encoder (WebCodecs, H.264 or H.265) and written into an MP4 by Mediabunny. The frames read back wait for every clip frame and page
 // they show, as `pixels` does (runtime/engine-serve.ts `exactly`), so frame n is always frame n. The film's sound is
 // mixed by the engine (`mix`, engine/src/mix.rs, the desktop's mixer) from the sounds this browser decodes
 // (`decodeSound`, handed in with `sound`), and encoded as AAC (Opus where the browser has no AAC) beside the picture.
@@ -11,7 +11,12 @@ import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/
 
 export type FilmCodec = 'h264' | 'h265';
 
+/** The colour a film leaves in (ops/encode.ts `Colour`): BT.709 SDR, Display P3, or HDR (PQ or HLG on BT.2020, 10-bit). */
+export type FilmColour = 'sdr' | 'p3' | 'pq' | 'hlg';
+
 export type FilmExport = {
+  /** the colour the engine was told to hand the planes over in (`deliver`), which the film is tagged with: sdr unless set */
+  colour?: FilmColour;
   /** H.264 unless set; H.265 only where this browser encodes it */
   codec?: FilmCodec;
   /** the film's frame rate, as `meta` answers it */
@@ -67,13 +72,41 @@ export type FilmExported = {
   sound?: Mixed;
 };
 
-/** BT.709 SDR, limited range: what the planes hold and the film is tagged with, as the desktop tags it. */
-const BT709: VideoColorSpaceInit = {
-  primaries: 'bt709',
-  transfer: 'bt709',
-  matrix: 'bt709',
-  fullRange: false,
+/** What the planes hold and the film is tagged with, as the desktop tags it (engine/src/colour.rs `h273`), limited range.
+ * TypeScript's DOM types do not list the HDR names yet. */
+const TAGS = {
+  sdr: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
+  p3: { primaries: 'smpte432', transfer: 'bt709', matrix: 'bt709', fullRange: false },
+  pq: { primaries: 'bt2020', transfer: 'pq', matrix: 'bt2020-ncl', fullRange: false },
+  hlg: { primaries: 'bt2020', transfer: 'hlg', matrix: 'bt2020-ncl', fullRange: false },
+} as unknown as Record<FilmColour, VideoColorSpaceInit>;
+
+/** HEVC Main 10 at a film's size and rate, as WebCodecs names it: Mediabunny names 8-bit Main. */
+export const main10 = (width: number, height: number, bitrate: number) => {
+  // the level's most luma samples a picture and most bits a second at Main tier (H.265 table A.8, A.9)
+  const levels = [
+    [123, 2_228_224, 20_000_000],
+    [150, 8_912_896, 25_000_000],
+    [153, 8_912_896, 40_000_000],
+  ] as const;
+  const level = levels.find(([, picture, bits]) => width * height <= picture && bitrate <= bits)?.[0] ?? 183;
+  return `hvc1.2.4.L${level}.B0`;
 };
+
+/** 10-bit planes as the engine reads them back (P010: 16-bit words, the value in the top 10 bits, Cb and Cr
+ * interleaved) as WebCodecs takes them: I420P10, the value in the low bits, each plane its own. */
+export function i420p10(p010: Uint8Array, width: number, height: number): Uint8Array {
+  const words = new Uint16Array(p010.buffer.slice(p010.byteOffset, p010.byteOffset + p010.byteLength));
+  const out = new Uint16Array(words.length);
+  const luma = width * height;
+  const chroma = luma / 4;
+  for (let i = 0; i < luma; i++) out[i] = words[i]! >> 6;
+  for (let i = 0; i < chroma; i++) {
+    out[luma + i] = words[luma + 2 * i]! >> 6;
+    out[luma + chroma + i] = words[luma + 2 * i + 1]! >> 6;
+  }
+  return new Uint8Array(out.buffer);
+}
 
 /** Mediabunny's high quality at this size and rate: 6 Mbps for 1080p30 in H.264, in proportion to the pixels a second;
  * H.265 needs 0.6 of it for the same picture. */
@@ -97,6 +130,9 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
   } = await load();
   const began = performance.now();
   const total = Math.max(0, o.to - o.from);
+  const colour = o.colour ?? 'sdr';
+  const hdr = colour === 'pq' || colour === 'hlg';
+  if (hdr && o.codec !== 'h265') throw new Error('HDR is 10-bit, which H.264 does not write: export it in H.265');
   const read = async (frame: number) => {
     // drawn at the film's size by the engine (one draw, on the GPU), not drawn whole and resized here
     const a = await ask({ op: 'planes', at: { frame, rate: o.rate }, ...(o.size && { size: [o.size.width, o.size.height] }) });
@@ -107,7 +143,7 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
       error?: string;
     };
     if (answer.error) throw new Error(answer.error);
-    if (!a.bytes || answer.layout !== 'nv12') throw new Error(`frame ${frame}: no planes read back`);
+    if (!a.bytes || answer.layout !== (hdr ? 'p010' : 'nv12')) throw new Error(`frame ${frame}: no planes read back`);
     if (o.size && (o.size.width !== answer.width || o.size.height !== answer.height))
       throw new Error(`frame ${frame} came ${answer.width}×${answer.height}, not ${o.size.width}×${o.size.height}`);
     return { width: answer.width, height: answer.height, bytes: a.bytes };
@@ -117,8 +153,11 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
   const film = o.codec ?? 'h264';
   const track = film === 'h265' ? ('hevc' as const) : ('avc' as const);
   const bitrate = o.bitrate ?? bitrateFor(width, height, o.rate, film);
-  if (!(await canEncodeVideo(track, { width, height, bitrate })))
-    throw new Error(`this browser cannot encode ${film === 'h265' ? 'H.265' : 'H.264'} at ${width}×${height}: export from the desktop app`);
+  const fullCodecString = hdr ? main10(width, height, bitrate) : undefined;
+  if (!(await canEncodeVideo(track, { width, height, bitrate, fullCodecString })))
+    throw new Error(
+      `this browser cannot encode ${hdr ? '10-bit H.265' : film === 'h265' ? 'H.265' : 'H.264'} at ${width}×${height}: export from the desktop app`,
+    );
   const target = new BufferTarget();
   const output = new Output({
     format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
@@ -131,6 +170,7 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
     bitrate: o.crf === undefined ? bitrate : new Quality({ quantizer: o.crf, bitrate }),
     keyFrameInterval: o.keyframe ?? 2,
     latencyMode: 'quality',
+    ...(fullCodecString && { fullCodecString }),
     onEncoderConfig: (c) => {
       codec = c.codec;
       rate = c.bitrateMode === 'quantizer' ? `quantizer ${o.crf}` : `${c.bitrateMode ?? 'variable'} ${c.bitrate} b/s`;
@@ -160,13 +200,13 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
       if (o.signal?.aborted) throw o.signal.reason ?? new Error('export stopped');
       const f = i === 0 ? first : await read(o.from + i);
       if (f.width !== width || f.height !== height) throw new Error(`frame ${o.from + i} is ${f.width}×${f.height}, not ${width}×${height}`);
-      const sample = new VideoSample(f.bytes, {
-        format: 'NV12',
+      const sample = new VideoSample(hdr ? i420p10(f.bytes, width, height) : f.bytes, {
+        format: hdr ? 'I420P10' : 'NV12',
         codedWidth: width,
         codedHeight: height,
         timestamp: i * step,
         duration: step,
-        colorSpace: BT709,
+        colorSpace: TAGS[colour],
       });
       try {
         await source.add(sample);

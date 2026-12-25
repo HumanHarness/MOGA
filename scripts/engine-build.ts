@@ -227,7 +227,7 @@ export function checkText(archive: string, plat: string, arch: string) {
     const exe = plat === 'win32' ? '.exe' : '';
     const node = path.join(dir, 'node', plat === 'win32' ? 'node.exe' : 'bin/node');
     const video = path.join(project, 'text.mp4');
-    const args = [path.join(dir, 'moga', 'dist', 'moga.js'), 'render', 'film', '--desktop', '--project', project, '--out', video];
+    const args = [path.join(dir, 'moga', 'dist', 'moga.js'), 'render', 'film', '--project', project, '--out', video];
     execFileSync(node, args, { cwd: project, stdio: 'inherit', env: { ...env, MOGA_HOME: path.join(dir, 'home') } });
     const read = ['-v', 'error', '-i', video, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'];
     const missing = blankHalves(execFileSync(path.join(dir, 'bin', `ffmpeg${exe}`), read), 640);

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sourcePackageFile } from '../core/source-package-file.ts';
 import { branchText, checkedPath, hash, type PackagePins } from './branch-migrate.ts';
+import { copyHash } from './source-packages.ts';
 import { contentHash, MAX_BYTES, MAX_FILES, VERSION } from './package-format.ts';
 
 function readPackage(dir: string, name: string) {
@@ -62,7 +63,7 @@ export function packageReader(dir: string, settings: string, source: PackageSour
       let copy = copies.get(name);
       if (!copy) {
         copy = readPackage(dir, name);
-        if (contentHash(copy.hashes) !== record.hash) throw new Error('Source package version does not match base: ' + name);
+        if (contentHash(copy.hashes) !== copyHash(record)) throw new Error('Source package version does not match base: ' + name);
         source.capture[name] = { hashes: copy.hashes, sources: [] };
         copies.set(name, copy);
       }
@@ -74,7 +75,7 @@ export function packageReader(dir: string, settings: string, source: PackageSour
     const pin = source.retained[name];
     if (!pin?.sources.includes(key)) throw new Error('Missing retained package source: ' + rel);
     if (!checked.has(name)) {
-      if (contentHash(pin.hashes) !== record.hash) throw new Error('Invalid retained package version: ' + name);
+      if (contentHash(pin.hashes) !== copyHash(record)) throw new Error('Invalid retained package version: ' + name);
       checked.add(name);
     }
     return branchText(dir, rel, pin.hashes[key]!);

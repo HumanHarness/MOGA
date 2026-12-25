@@ -62,15 +62,15 @@ web.export_no_prores:
   fr: "ProRes est encodé par l'app de bureau MOGA. Dans le navigateur, une vidéo transparente est un WebM (VP9)."
   pt: 'O ProRes é codificado pelo app desktop do MOGA. No navegador, um vídeo transparente é um WebM (VP9).'
 web.export_no_colour:
-  en: 'Display P3 and HDR (PQ, HLG) films are encoded by the MOGA desktop app. In the browser, a film is SDR (BT.709).'
-  zh: 'Display P3 和 HDR（PQ、HLG）成片由 MOGA 桌面版编码。在浏览器里，成片为 SDR（BT.709）。'
-  zh-Hant: 'Display P3 和 HDR（PQ、HLG）成片由 MOGA 桌面版編碼。在瀏覽器裡，成片為 SDR（BT.709）。'
-  ja: 'Display P3 と HDR（PQ、HLG）の動画は MOGA デスクトップ版でエンコードします。ブラウザでは SDR（BT.709）になります。'
-  ko: 'Display P3와 HDR(PQ, HLG) 영상은 MOGA 데스크톱 앱에서 인코딩합니다. 브라우저에서는 SDR(BT.709)로 저장됩니다.'
-  es: 'Los videos en Display P3 y HDR (PQ, HLG) los codifica la app de escritorio de MOGA. En el navegador, un video es SDR (BT.709).'
-  de: 'Videos in Display P3 und HDR (PQ, HLG) kodiert die MOGA-Desktop-App. Im Browser wird ein Video SDR (BT.709).'
-  fr: "Les vidéos Display P3 et HDR (PQ, HLG) sont encodées par l'app de bureau MOGA. Dans le navigateur, une vidéo est en SDR (BT.709)."
-  pt: 'Vídeos em Display P3 e HDR (PQ, HLG) são codificados pelo app desktop do MOGA. No navegador, um vídeo é SDR (BT.709).'
+  en: 'This browser cannot encode HDR, which is 10-bit H.265. Please export SDR or Display P3 here, or HDR from the MOGA desktop app.'
+  zh: '这个浏览器不能编码 HDR（10 位 H.265）。请在这里导出 SDR 或 Display P3，或用 MOGA 桌面版导出 HDR。'
+  zh-Hant: '這個瀏覽器不能編碼 HDR（10 位元 H.265）。請在這裡匯出 SDR 或 Display P3，或用 MOGA 桌面版匯出 HDR。'
+  ja: 'このブラウザは HDR（10 ビットの H.265）をエンコードできません。ここでは SDR か Display P3 で書き出すか、MOGA デスクトップ版で HDR を書き出してください。'
+  ko: '이 브라우저는 HDR(10비트 H.265)을 인코딩할 수 없습니다. 여기서는 SDR이나 Display P3로 내보내거나 MOGA 데스크톱 앱에서 HDR로 내보내세요.'
+  es: 'Este navegador no puede codificar HDR (H.265 de 10 bits). Exporta aquí en SDR o Display P3, o en HDR desde la app de escritorio de MOGA.'
+  de: 'Dieser Browser kann HDR (10-Bit-H.265) nicht kodieren. Exportiere hier SDR oder Display P3, oder HDR mit der MOGA-Desktop-App.'
+  fr: "Ce navigateur ne peut pas encoder en HDR (H.265 10 bits). Exportez ici en SDR ou en Display P3, ou en HDR depuis l'app de bureau MOGA."
+  pt: 'Este navegador não consegue codificar HDR (H.265 de 10 bits). Exporte aqui em SDR ou Display P3, ou em HDR pelo app desktop do MOGA.'
 web.export_cancelled:
   en: 'Export cancelled'
   zh: '已取消导出'
@@ -201,6 +201,16 @@ web.boot.browsers:
   de: 'Öffne MOGA in Chrome oder Edge, in Safari 26 oder neuer oder in Firefox 141 oder neuer unter Windows. Nutzt du bereits einen davon, schalte in den Einstellungen die Hardwarebeschleunigung ein.'
   fr: "Ouvrez MOGA dans Chrome ou Edge, dans Safari 26 ou plus récent, ou dans Firefox 141 ou plus récent sous Windows. Si vous utilisez déjà l'un d'eux, activez l'accélération matérielle dans ses réglages."
   pt: 'Abra o MOGA no Chrome ou no Edge, no Safari 26 ou mais recente, ou no Firefox 141 ou mais recente no Windows. Se já usa um deles, ative a aceleração de hardware nas configurações.'
+web.needs_folders:
+  en: 'Needs Chrome, Edge or the desktop app'
+  zh: '需要 Chrome、Edge 或桌面版'
+  zh-Hant: '需要 Chrome、Edge 或桌面版'
+  ja: 'Chrome、Edge またはデスクトップ版が必要'
+  ko: 'Chrome, Edge 또는 데스크톱 앱 필요'
+  es: 'Requiere Chrome, Edge o la app de escritorio'
+  de: 'Braucht Chrome, Edge oder die Desktop-App'
+  fr: "Nécessite Chrome, Edge ou l'app de bureau"
+  pt: 'Requer Chrome, Edge ou o app desktop'
 web.desktop_only:
   en: 'Needs the desktop app'
   zh: '需要桌面版'
@@ -251,3 +261,13 @@ web.export_sound_silent:
   de: 'In diesem Teil der Komposition ist kein Ton.'
   fr: 'Rien ne sonne dans cette partie de la composition.'
   pt: 'Nada soa nesta parte da composição.'
+web.tab_behind:
+  en: 'The MOGA tab is in the background, where the browser does not paint HTML layers. Bring the tab to the front and ask again.'
+  zh: 'MOGA 标签页在后台，浏览器这时不绘制 HTML 图层。请把标签页切到前台，再试一次。'
+  zh-Hant: 'MOGA 分頁在背景，瀏覽器這時不繪製 HTML 圖層。請把分頁切到前景，再試一次。'
+  ja: 'MOGA のタブがバックグラウンドにあるため、ブラウザは HTML レイヤーを描画しません。タブを前面に出して、もう一度お試しください。'
+  ko: 'MOGA 탭이 백그라운드에 있어 브라우저가 HTML 레이어를 그리지 않습니다. 탭을 앞으로 가져온 뒤 다시 시도하세요.'
+  es: 'La pestaña de MOGA está en segundo plano y ahí el navegador no dibuja las capas HTML. Ponla en primer plano e inténtalo de nuevo.'
+  de: 'Der MOGA-Tab ist im Hintergrund, dort zeichnet der Browser keine HTML-Ebenen. Hol den Tab nach vorn und versuche es erneut.'
+  fr: 'L’onglet MOGA est en arrière-plan, où le navigateur ne dessine pas les calques HTML. Mettez-le au premier plan et réessayez.'
+  pt: 'A aba do MOGA está em segundo plano, onde o navegador não desenha as camadas HTML. Traga a aba para a frente e tente de novo.'

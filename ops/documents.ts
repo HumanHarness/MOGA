@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
+import { writeFileAtomic } from './write-atomic.ts';
 
 export type Format = 'pdf' | 'docx' | 'text';
 /** A heading of the document: how deep it is (1 the top), its words, and its page when the document has pages. */
@@ -238,7 +239,7 @@ export async function importDocument(project: string, file: string, bytes: Uint8
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(kept, bytes);
   fs.writeFileSync(textFile(project, name), x.paged ? x.pages.map((p, k) => `<!-- page ${k + 1} -->\n${p}`).join('\n\n') + '\n' : x.pages[0] + '\n');
-  fs.writeFileSync(infoFile(project, name), JSON.stringify(info, null, 2) + '\n');
+  writeFileAtomic(infoFile(project, name), JSON.stringify(info, null, 2) + '\n');
   return info;
 }
 

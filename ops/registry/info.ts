@@ -1,10 +1,11 @@
 import { rpcOperation } from '../operation.ts';
 import { MG } from '../project.ts';
-import { notesOf } from '../feedback.ts';
+import { openNotes } from '../feedback.ts';
 import * as projects from '../projects.ts';
 import { labelsOf } from '../labels.ts';
 import { mediaLater } from '../media-later.ts';
 import { readOnlyWhy } from '../live-sync.ts';
+import { isTrackComposition } from '../../core/tracks.ts';
 import { tsxNames, tsxSummary } from '../tsx-list.ts';
 import * as history from '../history.ts';
 import { tsxOrigins } from './tsx-origin.ts';
@@ -15,6 +16,7 @@ export const projectInfo = rpcOperation('info', {
     'Project summary: name, about (project_settings) when it has one, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). historyHead identifies the version and tsxOrigins identifies TSX compositions across renames within this copy. A quick first look at a project; search lists every item in it.',
   run: (ctx) => {
     const names = tsxNames(ctx.project);
+    const open = openNotes(ctx.project);
     return {
       historyHead: history.head(ctx.project)?.id ?? null,
       tsxOrigins: tsxOrigins(ctx.project, names),
@@ -30,7 +32,7 @@ export const projectInfo = rpcOperation('info', {
           return {
             name: n,
             title: c.meta.title || n,
-            ...labelsOf(c.meta, c.doc),
+            ...labelsOf(c.meta, isTrackComposition(c.doc)),
             duration: MG.duration(c),
             elements: MG.layersOf(c).length,
             nested: c.groups.length - 1,
@@ -38,10 +40,10 @@ export const projectInfo = rpcOperation('info', {
             height: c.meta.height,
             fps: c.meta.fps,
             nests: MG.nestedNames(c.doc),
-            openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !x.mark).length,
+            openNotes: open.get(n) ?? 0,
           };
         })
-        .concat(names.map((n) => tsxSummary(ctx.project, n))),
+        .concat(names.map((n) => tsxSummary(ctx.project, n, open))),
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,

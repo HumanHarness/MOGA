@@ -19,8 +19,6 @@ import { layerCovers } from './source-covers.ts';
 import { setItemCover } from '../ops/hub-covers.ts';
 import { fit } from '../ops/item-covers.ts';
 
-process.env.MOGA_JSON_STAGE ??= '1'; // an example still in JSON renders its footage on the JSON stage
-
 /** cover: a picture in dir for the Hub card (hub_cover), in place of the first component's packed covers. renders:
  * media the pack carries that are made, not kept in Git: composition → the file under dir it renders to (rendered
  * before packing when the file is not there yet). */

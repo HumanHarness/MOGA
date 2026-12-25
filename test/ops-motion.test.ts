@@ -4,10 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { arrival, compareSeries, type FrameStats } from '../ops/compare.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 // results are checked by value here, so they are typed loosely
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 

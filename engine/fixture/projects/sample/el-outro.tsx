@@ -1,40 +1,301 @@
 // Converted by engine/convert.ts from examples/sample, composition "el-outro". Do not edit; edit the source and convert again.
-import ElFrameLong from "./el-frame-long.tsx";
-import Circle from "../../../library/m3e/circle.tsx";
-import SoftBurst from "../../../library/m3e/soft-burst.tsx";
+import ElOutroRec from "./el-outro/rec.tsx";
+import ElOutroMk from "./el-outro/mk.tsx";
 
 export default (
-  <Composition id="el-outro" width={1920} height={1080} fps={60} duration={12} background="transparent" seed="classic-blue" variant="tonal-spot">
-    <Group id="rec" x={960} y={540} scale={[{ at: 6.55, value: 1 }, { at: 6.95, value: 0.9, ease: "inOutCubic" }]} opacity={[{ at: 6.55, value: 1 }, { at: 6.95, value: 0, ease: "inOutSine" }]} duration={7} time={[{ at: 0, value: 0 }, { at: 6.983333, value: 6.983333 }]}>
-      <ElFrameLong id="c" x={-960} y={-540} />
-    </Group>
-    <Rect id="c0" x={[{ at: 7, value: 330 }, { at: 7.62, value: 599, ease: "inOutQuart" }]} y={[{ at: 0.7, value: 112 }, { at: 2.9, value: 100, ease: "inOutSine" }, { at: 5.1, value: 118, ease: "inOutSine" }, { at: 7, value: 118 }, { at: 7.62, value: 600, ease: "inOutQuart" }]} scale={[{ at: 0.7, value: 0 }, { at: 1.3, value: 1, ease: "outBack(1.4)" }]} motionBlur={360} w={204} h={68} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Text id="ct0" text="视频是文档" x={[{ at: 7, value: 330 }, { at: 7.62, value: 599, ease: "inOutQuart" }]} y={[{ at: 0.7, value: 112 }, { at: 2.9, value: 100, ease: "inOutSine" }, { at: 5.1, value: 118, ease: "inOutSine" }, { at: 7, value: 118 }, { at: 7.62, value: 600, ease: "inOutQuart" }]} opacity={[{ at: 0.766667, value: 0 }, { at: 1.266667, value: 1, ease: "out(2)" }]} motionBlur={360} size={28} weight={600} color="{md.sys.color.on-primary-container}" align="center" font="flex" />
-    <Rect id="c1" x={[{ at: 7.033333, value: 1590 }, { at: 7.653333, value: 809, ease: "inOutQuart" }]} y={[{ at: 0.916667, value: 96 }, { at: 3.116667, value: 84, ease: "inOutSine" }, { at: 5.316667, value: 102, ease: "inOutSine" }, { at: 7.033333, value: 102 }, { at: 7.653333, value: 600, ease: "inOutQuart" }]} scale={[{ at: 0.916667, value: 0 }, { at: 1.516667, value: 1, ease: "outBack(1.4)" }]} motionBlur={360} w={176} h={68} radius={9999} fill="{md.sys.color.secondary-container}"  />
-    <Text id="ct1" text="逐帧精确" x={[{ at: 7.033333, value: 1590 }, { at: 7.653333, value: 809, ease: "inOutQuart" }]} y={[{ at: 0.916667, value: 96 }, { at: 3.116667, value: 84, ease: "inOutSine" }, { at: 5.316667, value: 102, ease: "inOutSine" }, { at: 7.033333, value: 102 }, { at: 7.653333, value: 600, ease: "inOutQuart" }]} opacity={[{ at: 0.983333, value: 0 }, { at: 1.483333, value: 1, ease: "out(2)" }]} motionBlur={360} size={28} weight={600} color="{md.sys.color.on-secondary-container}" align="center" font="flex" />
-    <Rect id="c2" x={[{ at: 7.083333, value: 230 }, { at: 7.703333, value: 1030, ease: "inOutQuart" }]} y={[{ at: 1.133333, value: 400 }, { at: 3.333333, value: 388, ease: "inOutSine" }, { at: 5.533333, value: 406, ease: "inOutSine" }, { at: 7.083333, value: 406 }, { at: 7.703333, value: 600, ease: "inOutQuart" }]} scale={[{ at: 1.133333, value: 0 }, { at: 1.733333, value: 1, ease: "outBack(1.4)" }]} motionBlur={360} w={226} h={68} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Text id="ct2" text="给动效的 lint" x={[{ at: 7.083333, value: 230 }, { at: 7.703333, value: 1030, ease: "inOutQuart" }]} y={[{ at: 1.133333, value: 400 }, { at: 3.333333, value: 388, ease: "inOutSine" }, { at: 5.533333, value: 406, ease: "inOutSine" }, { at: 7.083333, value: 406 }, { at: 7.703333, value: 600, ease: "inOutQuart" }]} opacity={[{ at: 1.2, value: 0 }, { at: 1.7, value: 1, ease: "out(2)" }]} motionBlur={360} size={28} weight={600} color="{md.sys.color.on-tertiary-container}" align="center" font="flex" />
-    <Rect id="c3" x={[{ at: 7.116667, value: 1700 }, { at: 7.736667, value: 1293, ease: "inOutQuart" }]} y={[{ at: 1.366667, value: 360 }, { at: 3.566667, value: 348, ease: "inOutSine" }, { at: 5.766667, value: 366, ease: "inOutSine" }, { at: 7.116667, value: 366 }, { at: 7.736667, value: 600, ease: "inOutQuart" }]} scale={[{ at: 1.366667, value: 0 }, { at: 1.966667, value: 1, ease: "outBack(1.4)" }]} motionBlur={360} w={260} h={68} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Text id="ct3" text="品味是量出来的" x={[{ at: 7.116667, value: 1700 }, { at: 7.736667, value: 1293, ease: "inOutQuart" }]} y={[{ at: 1.366667, value: 360 }, { at: 3.566667, value: 348, ease: "inOutSine" }, { at: 5.766667, value: 366, ease: "inOutSine" }, { at: 7.116667, value: 366 }, { at: 7.736667, value: 600, ease: "inOutQuart" }]} opacity={[{ at: 1.416667, value: 0 }, { at: 1.916667, value: 1, ease: "out(2)" }]} motionBlur={360} size={28} weight={600} color="{md.sys.color.on-primary-container}" align="center" font="flex" />
-    <Rect id="c4" x={[{ at: 7.166667, value: 220 }, { at: 7.786667, value: 653.5, ease: "inOutQuart" }]} y={[{ at: 1.583333, value: 740 }, { at: 3.783333, value: 728, ease: "inOutSine" }, { at: 5.983333, value: 746, ease: "inOutSine" }, { at: 7.166667, value: 746 }, { at: 7.786667, value: 688, ease: "inOutQuart" }]} scale={[{ at: 1.583333, value: 0 }, { at: 2.183333, value: 1, ease: "outBack(1.4)" }]} motionBlur={360} w={232} h={68} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Text id="ct4" text="圈出来给反馈" x={[{ at: 7.166667, value: 220 }, { at: 7.786667, value: 653.5, ease: "inOutQuart" }]} y={[{ at: 1.583333, value: 740 }, { at: 3.783333, value: 728, ease: "inOutSine" }, { at: 5.983333, value: 746, ease: "inOutSine" }, { at: 7.166667, value: 746 }, { at: 7.786667, value: 688, ease: "inOutQuart" }]} opacity={[{ at: 1.633333, value: 0 }, { at: 2.133333, value: 1, ease: "out(2)" }]} motionBlur={360} size={28} weight={600} color="{md.sys.color.on-tertiary-container}" align="center" font="flex" />
-    <Rect id="c5" x={[{ at: 7.2, value: 1700 }, { at: 7.82, value: 877.5, ease: "inOutQuart" }]} y={[{ at: 1.8, value: 690 }, { at: 4, value: 678, ease: "inOutSine" }, { at: 6.2, value: 696, ease: "inOutSine" }, { at: 7.2, value: 696 }, { at: 7.82, value: 688, ease: "inOutQuart" }]} scale={[{ at: 1.8, value: 0 }, { at: 2.4, value: 1, ease: "outBack(1.4)" }]} motionBlur={360} w={176} h={68} radius={9999} fill="{md.sys.color.secondary-container}"  />
-    <Text id="ct5" text="前后对比" x={[{ at: 7.2, value: 1700 }, { at: 7.82, value: 877.5, ease: "inOutQuart" }]} y={[{ at: 1.8, value: 690 }, { at: 4, value: 678, ease: "inOutSine" }, { at: 6.2, value: 696, ease: "inOutSine" }, { at: 7.2, value: 696 }, { at: 7.82, value: 688, ease: "inOutQuart" }]} opacity={[{ at: 1.866667, value: 0 }, { at: 2.366667, value: 1, ease: "out(2)" }]} motionBlur={360} size={28} weight={600} color="{md.sys.color.on-secondary-container}" align="center" font="flex" />
-    <Rect id="c6" x={[{ at: 7.233333, value: 560 }, { at: 7.853333, value: 1100, ease: "inOutQuart" }]} y={[{ at: 2.016667, value: 990 }, { at: 4.216667, value: 978, ease: "inOutSine" }, { at: 6.416667, value: 996, ease: "inOutSine" }, { at: 7.233333, value: 996 }, { at: 7.853333, value: 688, ease: "inOutQuart" }]} scale={[{ at: 2.016667, value: 0 }, { at: 2.616667, value: 1, ease: "outBack(1.4)" }]} motionBlur={360} w={229} h={68} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Text id="ct6" text="CLI 和 MCP" x={[{ at: 7.233333, value: 560 }, { at: 7.853333, value: 1100, ease: "inOutQuart" }]} y={[{ at: 2.016667, value: 990 }, { at: 4.216667, value: 978, ease: "inOutSine" }, { at: 6.416667, value: 996, ease: "inOutSine" }, { at: 7.233333, value: 996 }, { at: 7.853333, value: 688, ease: "inOutQuart" }]} opacity={[{ at: 2.083333, value: 0 }, { at: 2.583333, value: 1, ease: "out(2)" }]} motionBlur={360} size={28} weight={600} color="{md.sys.color.on-primary-container}" align="center" font="flex" />
-    <Rect id="c7" x={[{ at: 7.283333, value: 1380 }, { at: 7.903333, value: 1308.5, ease: "inOutQuart" }]} y={[{ at: 2.233333, value: 1000 }, { at: 4.433333, value: 988, ease: "inOutSine" }, { at: 6.633333, value: 1006, ease: "inOutSine" }, { at: 7.283333, value: 1006 }, { at: 7.903333, value: 688, ease: "inOutQuart" }]} scale={[{ at: 2.233333, value: 0 }, { at: 2.833333, value: 1, ease: "outBack(1.4)" }]} motionBlur={360} w={148} h={68} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Text id="ct7" text="多语言" x={[{ at: 7.283333, value: 1380 }, { at: 7.903333, value: 1308.5, ease: "inOutQuart" }]} y={[{ at: 2.233333, value: 1000 }, { at: 4.433333, value: 988, ease: "inOutSine" }, { at: 6.633333, value: 1006, ease: "inOutSine" }, { at: 7.283333, value: 1006 }, { at: 7.903333, value: 688, ease: "inOutQuart" }]} opacity={[{ at: 2.3, value: 0 }, { at: 2.8, value: 1, ease: "out(2)" }]} motionBlur={360} size={28} weight={600} color="{md.sys.color.on-tertiary-container}" align="center" font="flex" />
-    <Rect id="tile" x={735} y={250} scale={[{ at: 7.35, value: 0.85 }, { at: 7.787, value: 1, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} opacity={[{ at: 7.35, value: 0 }, { at: 7.583, value: 1, spring: "{md.sys.motion.spring.expressive.effects.default}" }]} w={150} h={150} radius={38} fill="{md.sys.color.primary-container}"  />
-    <Group id="mk" x={735} y={250} scale={[{ at: 7.45, value: 0.6 }, { at: 8.05, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 7.45, value: 0 }, { at: 7.95, value: 1, ease: "out(2)" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 7.55, value: 0 }, { at: 7.566667, value: 0.0443 }, { at: 7.583333, value: 0.1487 }, { at: 7.6, value: 0.2802 }, { at: 7.616667, value: 0.4171 }, { at: 7.633333, value: 0.5461 }, { at: 7.65, value: 0.6598 }, { at: 7.666667, value: 0.7552 }, { at: 7.683333, value: 0.8319 }, { at: 7.7, value: 0.8912 }, { at: 7.716667, value: 0.9354 }, { at: 7.733333, value: 0.9669 }, { at: 7.75, value: 0.9883 }, { at: 7.766667, value: 1.002 }, { at: 7.783333, value: 1.01 }, { at: 7.8, value: 1.014 }, { at: 7.833333, value: 1.0146 }, { at: 7.966667, value: 1.0017 }, { at: 8.066667, value: 0.9998 }, { at: 11.983333, value: 1 }]} rotate={[{ at: 0, value: -60 }, { at: 7.55, value: -60 }, { at: 7.566667, value: -58.53 }, { at: 7.583333, value: -54.83 }, { at: 7.6, value: -49.76 }, { at: 7.616667, value: -43.99 }, { at: 7.633333, value: -38.01 }, { at: 7.65, value: -32.16 }, { at: 7.666667, value: -26.66 }, { at: 7.683333, value: -21.67 }, { at: 7.7, value: -17.24 }, { at: 7.716667, value: -13.41 }, { at: 7.733333, value: -10.17 }, { at: 7.75, value: -7.4727 }, { at: 7.766667, value: -5.2813 }, { at: 7.783333, value: -3.5351 }, { at: 7.8, value: -2.1746 }, { at: 7.816667, value: -1.1414 }, { at: 7.833333, value: -0.3802 }, { at: 7.85, value: 0.1594 }, { at: 7.866667, value: 0.5221 }, { at: 7.883333, value: 0.7468 }, { at: 7.9, value: 0.8665 }, { at: 7.933333, value: 0.8958 }, { at: 8.1, value: 0.164 }, { at: 8.166667, value: 0.037 }, { at: 8.266667, value: -0.0129 }, { at: 11.983333, value: 0 }]} scale={0.98} fill="#2b3b66">
-        <Circle id="from" />
-        <SoftBurst id="to" />
-      </Morph>
-    </Group>
-    <Text id="word" text="MOGA" x={1060} y={250} size={140} weight={800} color="{md.sys.color.on-surface}" align="center" font="flex" split="chars" stagger={0.06} unitOpacity={[{ at: 7.5, value: 0 }, { at: 7.9, value: 1, ease: "out(3)" }]} unitY={[{ at: 7.5, value: 24 }, { at: 7.9, value: 0, ease: "out(3)" }]} />
-    <Text id="made" text="在 MOGA，用嘴说、拿笔画，让创作跟上思路" x={960} y={450} size={64} weight={800} color="{md.sys.color.on-surface}" align="center" font="flex" split="chars" stagger={0.03} unitOpacity={[{ at: 7.9, value: 0 }, { at: 8.825, value: 1, spring: { stiffness: 100, damping: 1 } }]} unitY={[{ at: 7.9, value: 14 }, { at: 8.825, value: 0, spring: { stiffness: 100, damping: 1 } }]} unitBlur={[{ at: 7.9, value: 10 }, { at: 8.825, value: 0, spring: { stiffness: 100, damping: 1 } }]} />
-    <Rect id="cta" x={820} y={820} scale={[{ at: 8.6, value: 0 }, { at: 9.2, value: 1, ease: "outBack(1.4)" }]} w={340} h={88} radius={9999} fill="{md.sys.color.primary}"  />
-    <Text id="cta-t" text="加入 waitlist" x={820} y={820} opacity={[{ at: 8.666667, value: 0 }, { at: 9.166667, value: 1, ease: "out(2)" }]} size={34} weight={700} color="{md.sys.color.on-primary}" align="center" font="flex" />
-    <Text id="url" text="trymoga.app" x={1130} y={820} opacity={[{ at: 8.8, value: 0 }, { at: 9.3, value: 1, ease: "out(2)" }]} size={36} weight={700} color="{md.sys.color.primary}" align="center" font="flex" />
+  <Composition
+    id="el-outro"
+    background="transparent"
+    duration={12}
+    fps={60}
+    height={1080}
+    seed="classic-blue"
+    variant="tonal-spot"
+    width={1920}
+  >
+    <ElOutroRec
+      id="rec"
+      duration={7}
+      opacity={[{at: 6.55, value: 1}, {at: 6.95, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 6.55, value: 1}, {at: 6.95, value: 0.9, ease: "inOutCubic"}]}
+      time={[{at: 0, value: 0}, {at: 6.983333, value: 6.983333}]}
+      x={960}
+      y={540}
+    />
+    <Rect
+      id="c0"
+      fill="{md.sys.color.primary-container}"
+      h={68}
+      motionBlur={360}
+      radius={9999}
+      scale={[{at: 0.7, value: 0}, {at: 1.3, value: 1, ease: "outBack(1.4)"}]}
+      w={204}
+      x={[{at: 7, value: 330}, {at: 7.62, value: 599, ease: "inOutQuart"}]}
+      y={[{at: 0.7, value: 112}, {at: 2.9, value: 100, ease: "inOutSine"}, {at: 5.1, value: 118, ease: "inOutSine"}, {at: 7, value: 118}, {at: 7.62, value: 600, ease: "inOutQuart"}]}
+    />
+    <Text
+      id="ct0"
+      align="center"
+      color="{md.sys.color.on-primary-container}"
+      font="flex"
+      motionBlur={360}
+      opacity={[{at: 0.766667, value: 0}, {at: 1.266667, value: 1, ease: "out(2)"}]}
+      size={28}
+      text="视频是文档"
+      weight={600}
+      x={[{at: 7, value: 330}, {at: 7.62, value: 599, ease: "inOutQuart"}]}
+      y={[{at: 0.7, value: 112}, {at: 2.9, value: 100, ease: "inOutSine"}, {at: 5.1, value: 118, ease: "inOutSine"}, {at: 7, value: 118}, {at: 7.62, value: 600, ease: "inOutQuart"}]}
+    />
+    <Rect
+      id="c1"
+      fill="{md.sys.color.secondary-container}"
+      h={68}
+      motionBlur={360}
+      radius={9999}
+      scale={[{at: 0.916667, value: 0}, {at: 1.516667, value: 1, ease: "outBack(1.4)"}]}
+      w={176}
+      x={[{at: 7.033333, value: 1590}, {at: 7.653333, value: 809, ease: "inOutQuart"}]}
+      y={[{at: 0.916667, value: 96}, {at: 3.116667, value: 84, ease: "inOutSine"}, {at: 5.316667, value: 102, ease: "inOutSine"}, {at: 7.033333, value: 102}, {at: 7.653333, value: 600, ease: "inOutQuart"}]}
+    />
+    <Text
+      id="ct1"
+      align="center"
+      color="{md.sys.color.on-secondary-container}"
+      font="flex"
+      motionBlur={360}
+      opacity={[{at: 0.983333, value: 0}, {at: 1.483333, value: 1, ease: "out(2)"}]}
+      size={28}
+      text="逐帧精确"
+      weight={600}
+      x={[{at: 7.033333, value: 1590}, {at: 7.653333, value: 809, ease: "inOutQuart"}]}
+      y={[{at: 0.916667, value: 96}, {at: 3.116667, value: 84, ease: "inOutSine"}, {at: 5.316667, value: 102, ease: "inOutSine"}, {at: 7.033333, value: 102}, {at: 7.653333, value: 600, ease: "inOutQuart"}]}
+    />
+    <Rect
+      id="c2"
+      fill="{md.sys.color.tertiary-container}"
+      h={68}
+      motionBlur={360}
+      radius={9999}
+      scale={[{at: 1.133333, value: 0}, {at: 1.733333, value: 1, ease: "outBack(1.4)"}]}
+      w={226}
+      x={[{at: 7.083333, value: 230}, {at: 7.703333, value: 1030, ease: "inOutQuart"}]}
+      y={[{at: 1.133333, value: 400}, {at: 3.333333, value: 388, ease: "inOutSine"}, {at: 5.533333, value: 406, ease: "inOutSine"}, {at: 7.083333, value: 406}, {at: 7.703333, value: 600, ease: "inOutQuart"}]}
+    />
+    <Text
+      id="ct2"
+      align="center"
+      color="{md.sys.color.on-tertiary-container}"
+      font="flex"
+      motionBlur={360}
+      opacity={[{at: 1.2, value: 0}, {at: 1.7, value: 1, ease: "out(2)"}]}
+      size={28}
+      text="给动效的 lint"
+      weight={600}
+      x={[{at: 7.083333, value: 230}, {at: 7.703333, value: 1030, ease: "inOutQuart"}]}
+      y={[{at: 1.133333, value: 400}, {at: 3.333333, value: 388, ease: "inOutSine"}, {at: 5.533333, value: 406, ease: "inOutSine"}, {at: 7.083333, value: 406}, {at: 7.703333, value: 600, ease: "inOutQuart"}]}
+    />
+    <Rect
+      id="c3"
+      fill="{md.sys.color.primary-container}"
+      h={68}
+      motionBlur={360}
+      radius={9999}
+      scale={[{at: 1.366667, value: 0}, {at: 1.966667, value: 1, ease: "outBack(1.4)"}]}
+      w={260}
+      x={[{at: 7.116667, value: 1700}, {at: 7.736667, value: 1293, ease: "inOutQuart"}]}
+      y={[{at: 1.366667, value: 360}, {at: 3.566667, value: 348, ease: "inOutSine"}, {at: 5.766667, value: 366, ease: "inOutSine"}, {at: 7.116667, value: 366}, {at: 7.736667, value: 600, ease: "inOutQuart"}]}
+    />
+    <Text
+      id="ct3"
+      align="center"
+      color="{md.sys.color.on-primary-container}"
+      font="flex"
+      motionBlur={360}
+      opacity={[{at: 1.416667, value: 0}, {at: 1.916667, value: 1, ease: "out(2)"}]}
+      size={28}
+      text="品味是量出来的"
+      weight={600}
+      x={[{at: 7.116667, value: 1700}, {at: 7.736667, value: 1293, ease: "inOutQuart"}]}
+      y={[{at: 1.366667, value: 360}, {at: 3.566667, value: 348, ease: "inOutSine"}, {at: 5.766667, value: 366, ease: "inOutSine"}, {at: 7.116667, value: 366}, {at: 7.736667, value: 600, ease: "inOutQuart"}]}
+    />
+    <Rect
+      id="c4"
+      fill="{md.sys.color.tertiary-container}"
+      h={68}
+      motionBlur={360}
+      radius={9999}
+      scale={[{at: 1.583333, value: 0}, {at: 2.183333, value: 1, ease: "outBack(1.4)"}]}
+      w={232}
+      x={[{at: 7.166667, value: 220}, {at: 7.786667, value: 653.5, ease: "inOutQuart"}]}
+      y={[{at: 1.583333, value: 740}, {at: 3.783333, value: 728, ease: "inOutSine"}, {at: 5.983333, value: 746, ease: "inOutSine"}, {at: 7.166667, value: 746}, {at: 7.786667, value: 688, ease: "inOutQuart"}]}
+    />
+    <Text
+      id="ct4"
+      align="center"
+      color="{md.sys.color.on-tertiary-container}"
+      font="flex"
+      motionBlur={360}
+      opacity={[{at: 1.633333, value: 0}, {at: 2.133333, value: 1, ease: "out(2)"}]}
+      size={28}
+      text="圈出来给反馈"
+      weight={600}
+      x={[{at: 7.166667, value: 220}, {at: 7.786667, value: 653.5, ease: "inOutQuart"}]}
+      y={[{at: 1.583333, value: 740}, {at: 3.783333, value: 728, ease: "inOutSine"}, {at: 5.983333, value: 746, ease: "inOutSine"}, {at: 7.166667, value: 746}, {at: 7.786667, value: 688, ease: "inOutQuart"}]}
+    />
+    <Rect
+      id="c5"
+      fill="{md.sys.color.secondary-container}"
+      h={68}
+      motionBlur={360}
+      radius={9999}
+      scale={[{at: 1.8, value: 0}, {at: 2.4, value: 1, ease: "outBack(1.4)"}]}
+      w={176}
+      x={[{at: 7.2, value: 1700}, {at: 7.82, value: 877.5, ease: "inOutQuart"}]}
+      y={[{at: 1.8, value: 690}, {at: 4, value: 678, ease: "inOutSine"}, {at: 6.2, value: 696, ease: "inOutSine"}, {at: 7.2, value: 696}, {at: 7.82, value: 688, ease: "inOutQuart"}]}
+    />
+    <Text
+      id="ct5"
+      align="center"
+      color="{md.sys.color.on-secondary-container}"
+      font="flex"
+      motionBlur={360}
+      opacity={[{at: 1.866667, value: 0}, {at: 2.366667, value: 1, ease: "out(2)"}]}
+      size={28}
+      text="前后对比"
+      weight={600}
+      x={[{at: 7.2, value: 1700}, {at: 7.82, value: 877.5, ease: "inOutQuart"}]}
+      y={[{at: 1.8, value: 690}, {at: 4, value: 678, ease: "inOutSine"}, {at: 6.2, value: 696, ease: "inOutSine"}, {at: 7.2, value: 696}, {at: 7.82, value: 688, ease: "inOutQuart"}]}
+    />
+    <Rect
+      id="c6"
+      fill="{md.sys.color.primary-container}"
+      h={68}
+      motionBlur={360}
+      radius={9999}
+      scale={[{at: 2.016667, value: 0}, {at: 2.616667, value: 1, ease: "outBack(1.4)"}]}
+      w={229}
+      x={[{at: 7.233333, value: 560}, {at: 7.853333, value: 1100, ease: "inOutQuart"}]}
+      y={[{at: 2.016667, value: 990}, {at: 4.216667, value: 978, ease: "inOutSine"}, {at: 6.416667, value: 996, ease: "inOutSine"}, {at: 7.233333, value: 996}, {at: 7.853333, value: 688, ease: "inOutQuart"}]}
+    />
+    <Text
+      id="ct6"
+      align="center"
+      color="{md.sys.color.on-primary-container}"
+      font="flex"
+      motionBlur={360}
+      opacity={[{at: 2.083333, value: 0}, {at: 2.583333, value: 1, ease: "out(2)"}]}
+      size={28}
+      text="CLI 和 MCP"
+      weight={600}
+      x={[{at: 7.233333, value: 560}, {at: 7.853333, value: 1100, ease: "inOutQuart"}]}
+      y={[{at: 2.016667, value: 990}, {at: 4.216667, value: 978, ease: "inOutSine"}, {at: 6.416667, value: 996, ease: "inOutSine"}, {at: 7.233333, value: 996}, {at: 7.853333, value: 688, ease: "inOutQuart"}]}
+    />
+    <Rect
+      id="c7"
+      fill="{md.sys.color.tertiary-container}"
+      h={68}
+      motionBlur={360}
+      radius={9999}
+      scale={[{at: 2.233333, value: 0}, {at: 2.833333, value: 1, ease: "outBack(1.4)"}]}
+      w={148}
+      x={[{at: 7.283333, value: 1380}, {at: 7.903333, value: 1308.5, ease: "inOutQuart"}]}
+      y={[{at: 2.233333, value: 1000}, {at: 4.433333, value: 988, ease: "inOutSine"}, {at: 6.633333, value: 1006, ease: "inOutSine"}, {at: 7.283333, value: 1006}, {at: 7.903333, value: 688, ease: "inOutQuart"}]}
+    />
+    <Text
+      id="ct7"
+      align="center"
+      color="{md.sys.color.on-tertiary-container}"
+      font="flex"
+      motionBlur={360}
+      opacity={[{at: 2.3, value: 0}, {at: 2.8, value: 1, ease: "out(2)"}]}
+      size={28}
+      text="多语言"
+      weight={600}
+      x={[{at: 7.283333, value: 1380}, {at: 7.903333, value: 1308.5, ease: "inOutQuart"}]}
+      y={[{at: 2.233333, value: 1000}, {at: 4.433333, value: 988, ease: "inOutSine"}, {at: 6.633333, value: 1006, ease: "inOutSine"}, {at: 7.283333, value: 1006}, {at: 7.903333, value: 688, ease: "inOutQuart"}]}
+    />
+    <Rect
+      id="tile"
+      fill="{md.sys.color.primary-container}"
+      h={150}
+      opacity={[{at: 7.35, value: 0}, {at: 7.583, value: 1, spring: "{md.sys.motion.spring.expressive.effects.default}"}]}
+      radius={38}
+      scale={[{at: 7.35, value: 0.85}, {at: 7.787, value: 1, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      w={150}
+      x={735}
+      y={250}
+    />
+    <ElOutroMk
+      id="mk"
+      opacity={[{at: 7.45, value: 0}, {at: 7.95, value: 1, ease: "out(2)"}]}
+      scale={[{at: 7.45, value: 0.6}, {at: 8.05, value: 1, ease: "outBack(1.4)"}]}
+      x={735}
+      y={250}
+    />
+    <Text
+      id="word"
+      align="center"
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      size={140}
+      split="chars"
+      stagger={0.06}
+      text="MOGA"
+      unitOpacity={[{at: 7.5, value: 0}, {at: 7.9, value: 1, ease: "out(3)"}]}
+      unitY={[{at: 7.5, value: 24}, {at: 7.9, value: 0, ease: "out(3)"}]}
+      weight={800}
+      x={1060}
+      y={250}
+    />
+    <Text
+      id="made"
+      align="center"
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      size={64}
+      split="chars"
+      stagger={0.03}
+      text="在 MOGA，用嘴说、拿笔画，让创作跟上思路"
+      unitBlur={[{at: 7.9, value: 10}, {at: 8.825, value: 0, spring: {stiffness: 100, damping: 1}}]}
+      unitOpacity={[{at: 7.9, value: 0}, {at: 8.825, value: 1, spring: {stiffness: 100, damping: 1}}]}
+      unitY={[{at: 7.9, value: 14}, {at: 8.825, value: 0, spring: {stiffness: 100, damping: 1}}]}
+      weight={800}
+      x={960}
+      y={450}
+    />
+    <Rect
+      id="cta"
+      fill="{md.sys.color.primary}"
+      h={88}
+      radius={9999}
+      scale={[{at: 8.6, value: 0}, {at: 9.2, value: 1, ease: "outBack(1.4)"}]}
+      w={340}
+      x={820}
+      y={820}
+    />
+    <Text
+      id="cta-t"
+      align="center"
+      color="{md.sys.color.on-primary}"
+      font="flex"
+      opacity={[{at: 8.666667, value: 0}, {at: 9.166667, value: 1, ease: "out(2)"}]}
+      size={34}
+      text="加入 waitlist"
+      weight={700}
+      x={820}
+      y={820}
+    />
+    <Text
+      id="url"
+      align="center"
+      color="{md.sys.color.primary}"
+      font="flex"
+      opacity={[{at: 8.8, value: 0}, {at: 9.3, value: 1, ease: "out(2)"}]}
+      size={36}
+      text="trymoga.app"
+      weight={700}
+      x={1130}
+      y={820}
+    />
   </Composition>
 );

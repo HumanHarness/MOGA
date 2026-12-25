@@ -112,7 +112,7 @@ impl Node {
                 at.dy = 0.0;
             }
             if expose {
-                contents(&self.children, at, false, cx, items, None, false);
+                contents(&self.children, at, false, cx, items, None);
             } else {
                 for ch in &self.children {
                     if ch.drawn(at) {
@@ -130,6 +130,7 @@ impl Node {
 
 #[cfg(test)]
 mod tests {
+    use super::super::compile_parts as compile;
     use super::*;
 
     fn film(body: &str) -> Comp {
@@ -171,13 +172,13 @@ mod tests {
     fn stagger_delays_the_whole_window_and_preserves_copy_indices() {
         let comp = film(
             r##"
-            <Group id="g" start={0.5}>
+            <Part id="g" start={0.5}>
               <Repeat id="r" start={0.25} count={4} gap={0} stagger={0.1}>
                 <Rect id="tile" start={0.25} duration={0.5} x={(t,p)=>p.i}
                     y={{ keys:[{at:0,value:0},{at:0.25,value:10}], loop:"cycle" }}
                     w={t=>100+t} h={(t,p)=>p.n} fill="#fff"/>
               </Repeat>
-            </Group>"##,
+            </Part>"##,
         );
         let tiles = |t| {
             comp.frame(t)
@@ -259,13 +260,13 @@ mod tests {
     fn frame_literals_follow_each_copy_on_the_enclosing_clock() {
         let comp = film(
             r##"
-            <Group id="g" start="3f">
+            <Part id="g" start="3f">
               <Repeat id="r" start="6f" count={4} gap={0} stagger={0.1}>
                 <Rect id="tile" start="2f" duration="13f" fill="#fff"
                     y={{keys:[{at:"0f",value:0},{at:"6f",value:8,ease:"hold"}],loop:"cycle"}}
                     x={{keys:[{at:"0f",value:0},{at:"6f",value:8}],loop:"pingpong"}}/>
               </Repeat>
-            </Group>"##,
+            </Part>"##,
         );
         let tiles = |t| {
             comp.frame(t)

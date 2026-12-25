@@ -40,6 +40,7 @@ import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { dropFramesOfGoneNotes } from './note-frame-files.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
 import * as owner from './live-owner.ts';
+import { tellStatus } from './live-told.ts';
 import { coded } from '../core/error-code.ts';
 
 export { LiveSync, type Agreed, type CopyRecord, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
@@ -241,7 +242,8 @@ export const host: {
 };
 
 /** Who hears that what a file shows changed in a project (by its resolved folder) without the Studio seeing a write: a
- * chat whose reply another device is making, a media file on its way here or to the Hub. The Studio's event streams. */
+ * chat whose reply another device is making, a media file on its way here or to the Hub, the sync's status changed
+ * (STATUS_FILE, ops/live-told.ts). The Studio's event streams. */
 export const heard = new Set<(dir: string, file: string) => void>();
 
 const running = new Map<
@@ -373,7 +375,7 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
     ...(view ? { share: view.token } : {}),
     connect: (lifetime) => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room)), lifetime),
     media: host.media ? hubMedia(room, say, host.media === 'lazy', view?.token, dir) : undefined,
-    lock: (fn) => history.exclusiveAfter(dir, fn),
+    lock: (fn, reads) => history.exclusiveAfter(dir, fn, reads),
     holds: (rel) => held(rel) || !!looks?.watch.pending(rel),
     stamps: looks?.watch.stamps,
     device: thisDevice(),
@@ -418,7 +420,7 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
       offlineSince = offlineFrom(offlineSince, s.state, Date.now());
       const r = running.get(dir);
       if (r?.sync === sync && pauses(offlineSince, r.resumed, Date.now())) pause(dir);
-      return s.state === 'error' && isProjectDeleted(s.error) ? leftCloud(dir, room) : mediaMoved(dir, s);
+      return s.state === 'error' && isProjectDeleted(s.error) ? leftCloud(dir, room) : tellStatus(dir, s, (at, file) => heard.forEach((f) => f(at, file)));
     },
     onPresence: (by, list, device, fresh) => present?.heard(by, list, device, fresh),
   });
@@ -438,9 +440,6 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
   running.set(dir, { sync, unwatch, at: Date.now(), account: view ? undefined : session()?.user.id });
   return sync;
 }
-/** Files on their way, here, or up to the Hub from here or another device, said to the Studio at most once a second
- * each. */
-const told = new Map<string, number>();
 /** A folder's link to the cloud (ops/project-link.ts): local, joining, live, viewing, leaving or left. */
 export const linkState = (dir: string): LinkState => linkOf(dir, roomOf(dir), !!viewOf(dir));
 
@@ -493,16 +492,6 @@ export async function leaveCloud<T>(room: string, dirs: string[], remove: () => 
   }
   forgetRoom(room);
   return r;
-}
-
-function mediaMoved(dir: string, s: SyncStatus) {
-  const now = Date.now();
-  for (const file of [...Object.keys(s.incoming ?? {}), ...Object.keys(s.fetching ?? {}), ...(s.uploading ? [s.uploading.file] : [])]) {
-    const key = `${dir}\0${file}`;
-    if (now - (told.get(key) ?? 0) < 1000) continue;
-    told.set(key, now);
-    heard.forEach((f) => f(path.resolve(dir), file));
-  }
 }
 
 /** Gets a media file the project names that this copy left in the cloud (the web version, to play or export it);

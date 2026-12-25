@@ -32,6 +32,11 @@ pub trait Store: Send + Sync {
     }
     /// Keeps `bytes` as `name`, returning true only on a successful write.
     fn put(&self, name: &str, bytes: &[u8]) -> bool;
+    /// When the frame it let go of for room that was used last had been used: a store full of frames of now is not
+    /// worth filling further ([`Disk::crowded`]).
+    fn let_go(&self) -> Option<SystemTime> {
+        None
+    }
 }
 
 /// Frames kept in a folder, at most `budget` bytes of them: past it the frames used longest ago go, down to four
@@ -41,6 +46,7 @@ pub struct Folder {
     budget: u64,
     /// the bytes the folder holds, counted at the first write
     bytes: Mutex<Option<u64>>,
+    let_go: Mutex<Option<SystemTime>>,
 }
 
 impl Folder {
@@ -49,6 +55,7 @@ impl Folder {
             dir: dir.into(),
             budget,
             bytes: Mutex::new(None),
+            let_go: Mutex::new(None),
         }
     }
 }
@@ -93,10 +100,17 @@ impl Store for Folder {
         }
         *total = total.saturating_sub(previous) + bytes.len() as u64;
         if *total > self.budget {
-            *total = prune(&self.dir, (self.budget as f64 * LOW_WATER) as u64);
+            let (left, newest) = prune(&self.dir, (self.budget as f64 * LOW_WATER) as u64);
+            *total = left;
+            let mut let_go = self.let_go.lock().expect("folder let go");
+            *let_go = newest.max(*let_go);
             return path.is_file();
         }
         true
+    }
+
+    fn let_go(&self) -> Option<SystemTime> {
+        *self.let_go.lock().expect("folder let go")
     }
 }
 
@@ -358,6 +372,11 @@ pub(crate) struct Disk {
     /// what the cache would let go of for a frame read, as it last looked ([`Disk::grant`])
     pub gives: u64,
     pub stats: DiskStats,
+    store: Arc<dyn Store>,
+    /// since when the film has stood as it does ([`Disk::crowded`])
+    since: SystemTime,
+    /// the last write failed
+    refused: bool,
     // Keep last so the channels close before a synchronous drop waits for writes.
     workers: Workers,
     owner: Option<Arc<DiskSlot>>,
@@ -432,6 +451,7 @@ impl DiskSlot {
 
 impl Disk {
     pub fn new(store: Arc<dyn Store>, stamp: &str) -> Self {
+        let held = store.clone();
         let (writes, write_rx) = channel::<Job>();
         let (reads, read_rx) = channel::<(Read, Charge)>();
         let (loaded_tx, loaded) = channel::<Loaded>();
@@ -579,6 +599,9 @@ impl Disk {
             read_bytes,
             gives: 0,
             stats: DiskStats::default(),
+            store: held,
+            since: SystemTime::now(),
+            refused: false,
             workers: Workers { writer, reader },
             owner: None,
         }
@@ -592,6 +615,7 @@ impl Disk {
         if stamp != self.stamp {
             self.generation.fetch_add(1, Ordering::AcqRel);
             self.stamp = stamp.to_owned();
+            self.stands();
             self.cancel();
             self.retry.clear();
         }
@@ -968,6 +992,18 @@ impl Disk {
         (looked && !self.active.contains_key(&file)).then_some(false)
     }
 
+    /// The film stands differently from now on.
+    pub fn stands(&mut self) {
+        self.since = SystemTime::now();
+        self.refused = false;
+    }
+
+    /// Whether the store has no more room for this film: it let go of a frame used since the film has stood as it does,
+    /// or did not take the last one. Another frame filled would only take the place of one as useful.
+    pub fn crowded(&self) -> bool {
+        self.refused || self.store.let_go().is_some_and(|used| used >= self.since)
+    }
+
     pub fn confirmed(&self, key: u128, size: (u32, u32, wgpu::TextureFormat)) -> bool {
         self.written
             .contains(&name(key, &self.stamp, size.0, size.1, size.2))
@@ -992,6 +1028,7 @@ impl Disk {
 
     fn finish(&mut self, (name, kept): (String, bool)) -> bool {
         self.writing.remove(&name);
+        self.refused = !kept;
         if kept {
             self.stats.written += 1;
             self.mark_written(name);

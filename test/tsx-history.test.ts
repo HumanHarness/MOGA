@@ -13,8 +13,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import * as history from '../ops/history.ts';
+import { restore } from '../ops/history-restore.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { tsxBoxesAt } from '../ops/tsx-compile.ts';
 import { printTree } from '../core/tsx-tree.ts';
@@ -23,7 +24,7 @@ import { anchor, pathAttrs } from '../core/pen.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const REPO = path.resolve(import.meta.dirname, '..');
-const dir = tmpProject();
+const dir = jsonProject();
 fs.mkdirSync(path.join(dir, 'compositions/shots'), { recursive: true });
 fs.copyFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), path.join(dir, 'compositions/layers.tsx'));
 fs.copyFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), path.join(dir, 'compositions/shots/two.tsx'));
@@ -226,7 +227,7 @@ test('edits of a JSON and a TSX composition in turn undo one by one, the last fi
 });
 
 test('add_code records the page and composition together, including a later edit to just the page', async (t) => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const c = createContext(dir);
   t.after(() => c.renderer.close());
   const source = path.join(dir, 'compositions/film.tsx');
@@ -253,7 +254,7 @@ test('add_code records the page and composition together, including a later edit
 });
 
 test('history leaves hidden files, subfolders and symbolic links out of pages', { skip: process.platform === 'win32' }, (t) => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   t.after(() => c.renderer.close());
   const pages = path.join(c.project.dir, 'pages');
   fs.mkdirSync(path.join(pages, 'nested'), { recursive: true });
@@ -265,11 +266,11 @@ test('history leaves hidden files, subfolders and symbolic links out of pages', 
   fs.renameSync(pages, pages + '-away');
   fs.symlinkSync(pages + '-away', pages);
   assert.deepEqual(list(), []);
-  assert.throws(() => history.restore(c.project, id), /cannot restore page/);
+  assert.throws(() => restore(c.project, id), /cannot restore page/);
 });
 
 test('a later remote change to the same TSX attribute, or a broken source, is never overwritten', async (t) => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   t.after(() => c.renderer.close());
   const source = path.join(c.project.dir, 'compositions/layers.tsx');
   fs.copyFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), source);
@@ -293,7 +294,7 @@ test('a later remote change to the same TSX attribute, or a broken source, is ne
 });
 
 test('a refused graph replacement leaves the chain, positions and undo cursor intact', async (t) => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const ctx = createContext(dir);
   t.after(() => ctx.renderer.close());
   const file = path.join(dir, 'compositions/layers.tsx');
@@ -349,7 +350,7 @@ test('CLI and HTTP save the same splice, and the operation stays outside the MCP
     at: { 'title-glow': { x: 350, y: 20 } },
   };
   const save = () => {
-    const dir = tmpProject();
+    const dir = jsonProject();
     fs.copyFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), path.join(dir, input.path));
     return dir;
   };

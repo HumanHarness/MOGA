@@ -747,6 +747,9 @@ In a room, a change sent before it is named reaches the other copies as made out
   of work (`SERVE_NODE`, #2526). The serve gets no output of its starter's to hold, or whoever reads the app's would
   wait for the serve to end; it writes `<home>/serve/serve.log` itself once it has the lock, so those that lost it leave
   the log alone.
+  In a package the starter reads only what that takes (`cli/packaged.ts`): loading all of MOGA twice, once to look and
+  once to serve, was most of the wait (#2788). The serve itself runs from the code V8 compiled last time, kept in
+  `<home>/compiled/<build>` for the last three builds (`cli/compiled.ts`); any of it can be deleted at any time.
 - **A `moga serve` typed in a terminal** is the home's serve if there is none, runs in that terminal and stays until it is
   stopped: a person is using it. With one running, it opens its project there, prints the address, and ends.
 - **The app** says it is there by a stream it holds open (`GET /api/serve/app`), not by a message when it quits: the

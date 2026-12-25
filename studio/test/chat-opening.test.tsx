@@ -72,3 +72,75 @@ test('a new conversation is about the composition on show, a TSX one too', async
   await app.press('id:answer-last');
   await app.waitFor('text:about teaser', { timeout: 3000 });
 });
+
+test('the @ list stays while the conversation typed into comes', async () => {
+  const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+  await app.press('id:load');
+  await app.type('id:composer', 'see @ct');
+  // the list's own rows, asked last, are there before the conversation is
+  for (let i = 0; i < 4 && !app.shows('id:suggestions'); i++) await app.press('id:answer-last');
+  await app.waitFor('id:suggestions', { timeout: 3000 });
+  for (let i = 0; i < 8 && !app.shows('text:shown a'); i++) await app.press('id:answer-first');
+  await app.waitFor('text:shown a', { timeout: 3000 });
+  await app.wait(500);
+  expect(app.shows('id:suggestions')).toBe(true);
+});
+
+for (const seed of SEEDS)
+  test(`the list opened while a conversation is on its way stays open, and closes for one picked with it open (seed ${seed})`, async () => {
+    const next = random(seed);
+    const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+    const held = () => app.texts().find((t) => t.startsWith('held '))!;
+    const steps: string[] = ['load'];
+    let listed = false;
+    await app.press('id:load');
+    for (let i = 0; i < 16; i++) {
+      const step = ['list', 'list', 'answer-first', 'answer-last', 'new', 'open-a', 'open-b'][Math.floor(next() * 7)]!;
+      if (step === 'list' && app.shows('id:session-list')) continue;
+      steps.push(step);
+      await app.press(step === 'list' ? 'id:sessions' : `id:${step}`);
+      if (!step.startsWith('answer')) listed = step === 'list';
+    }
+    for (let i = 0; i < 80 && held() !== 'held 0'; i++) await app.press('id:answer-first');
+    expect(held()).toBe('held 0');
+    if (app.shows('id:session-list') !== listed) throw new Error(`the list is ${listed ? 'closed' : 'open'}: ${JSON.stringify({ seed, steps })}`);
+  }, 60000);
+
+test('the list opened while the project opens its last conversation stays open', async () => {
+  const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+  await app.press('id:load');
+  await app.press('id:sessions');
+  for (let i = 0; i < 20 && !app.texts().includes('held 0'); i++) await app.press('id:answer-first');
+  expect(app.texts()).toContain('shown a');
+  expect(app.shows('id:session-list')).toBe(true);
+});
+
+test('what goes into the composer in the same turn as a conversation comes is kept', async () => {
+  const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+  const settle = async () => {
+    for (let i = 0; i < 20 && !app.texts().includes('held 0'); i++) await app.press('id:answer-first');
+  };
+  // before the project's last conversation is known: it comes along
+  await app.press('id:at-open-a');
+  await settle();
+  expect(app.value('id:composer')).toBe('@');
+  // from one conversation to another: it stays with the first
+  await app.press('id:open-b');
+  await settle();
+  await app.press('id:at-open-a');
+  await settle();
+  expect(app.value('id:composer')).toBe('@');
+  await app.press('id:open-b');
+  await settle();
+  expect(app.value('id:composer')).toBe('@');
+});
+
+test('the list says there is no conversation only once they are read', async () => {
+  const app = await open('./chat-opening-entry.tsx', { platform: 'macos', width: 900, height: 700, locale: 'zh-CN' });
+  await app.press('id:load');
+  await app.press('id:sessions');
+  await app.waitFor('id:sessions-loading');
+  expect(app.shows('text:还没有对话')).toBe(false);
+  for (let i = 0; i < 6 && app.shows('id:sessions-loading'); i++) await app.press('id:answer-first');
+  await app.waitFor('id:session-a', { timeout: 3000 });
+});

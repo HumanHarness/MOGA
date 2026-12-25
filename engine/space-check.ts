@@ -226,7 +226,7 @@ export async function check(batches: { ctx: Context; cases: Case[] }[], o: { kee
       const b = named[at++]!;
       // a folder named compositions: the engine's compiler reads a composition only from one
       const out = path.join(dir, 'out/space', b.name, 'compositions');
-      const r = await run([CONVERT, dir, b.name, '--out', out, '--live-components', '--theme', b.ctx.theme]);
+      const r = await run([CONVERT, dir, b.name, '--out', out, '--theme', b.ctx.theme]);
       if (r.code) {
         failed.push({
           batch: b.name,
@@ -397,7 +397,7 @@ export async function pixels(
         fs.writeFileSync(path.join(dir, 'compositions', `${name}.json`), JSON.stringify(doc));
         const ns = [0, 15, 29];
         const conv = path.join(dir, 'out/conv', name);
-        const c = await run([CONVERT, dir, name, '--out', conv, '--live-components']);
+        const c = await run([CONVERT, dir, name, '--out', conv]);
         if (c.code) {
           rows.push({
             kind,

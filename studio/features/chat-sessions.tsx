@@ -8,8 +8,11 @@ import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
 import { afterYes } from '../ui/ask';
 import { RightMenu, type MenuEntries } from '../ui/menu';
+import { UNREAD } from '../keep-same';
+import { RowSkeleton } from '../ui/skeleton';
 import { Dot, Empty } from '../ui/surface';
 import { chat, chats, deleteChat, renameChat, sessionsOpen, watchSessions, defaultEngine, engines, newChat, openChat } from '../store';
+import type { ChatSummary } from '../api';
 import { t as tr } from 'nsh/i18n';
 import { ENGINE_NAME } from './chat-message';
 import { modeLabel, nested, NewOrchestrator, titleOf } from './assignments';
@@ -117,53 +120,62 @@ export function Sessions() {
     <View class="flex-1 gap-(--space-3) px-(--space-4) pb-(--space-4)">
       <TextField value={query()} onChange={query.set} label={tr('chat.search')} placeholder={tr('chat.search')} icon="search" testID="session-search" />
       <Scroll class="flex-1" contentClass="gap-(--space-2)" testID="session-list">
-        <If when={shown().length} else={<Empty icon="chat-spark" title={tr('chat.none')} body={tr('chat.none_body')} />}>
-          {shown().map((c) => (
-            <RightMenu items={() => sessionMenu(c, () => startRename(c))} testID={`session-menu-${c.id}`}>
-              <View
-                class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${c.parent ? 'ml-(--space-6)' : ''} ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
-                testID={`session-${c.id}`}
-              >
-                <Press
-                  onPress={() => openChat(c.id)}
-                  class="flex-1 flex-row items-start gap-(--space-4) py-(--space-3) pl-(--space-4)"
-                  accessibilityLabel={tr('chat.open', { title: titleOf(c.title) })}
+        <If
+          when={shown().length}
+          else={
+            <If when={chats() !== UNREAD} else={<RowSkeleton testID="sessions-loading" />}>
+              <Empty icon="chat-spark" title={tr('chat.none')} body={tr('chat.none_body')} />
+            </If>
+          }
+        >
+          <Each of={shown()} key={(c: ChatSummary) => c.id}>
+            {(c: () => ChatSummary) => (
+              <RightMenu items={() => sessionMenu(c(), () => startRename(c()))} testID={`session-menu-${c().id}`}>
+                <View
+                  class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${c().parent ? 'ml-(--space-6)' : ''} ${c().id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
+                  testID={`session-${c().id}`}
                 >
-                  <View class="pt-(--space-2)">
-                    <Dot tone={c.status === 'running' ? 'primary' : c.status === 'error' ? 'bad' : 'muted'} />
-                  </View>
-                  <View class="flex-1 gap-(--space-1)">
-                    <If
-                      when={renaming() === c.id}
-                      else={
-                        <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-                          {titleOf(c.title)}
-                        </Text>
-                      }
-                    >
-                      <TextField
-                        value={title()}
-                        onChange={title.set}
-                        autoFocus
-                        onSubmit={async () => {
-                          await renameChat(c.id, title());
-                          renaming.set(null);
-                        }}
-                        label={tr('chat.name')}
-                        testID="session-title"
-                      />
-                    </If>
-                    <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                      {c.status === 'running' ? tr('chat.answering') : c.preview || tr('chat.no_messages')}
-                    </Text>
-                    <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${c.orchestrator ? tr('chat.orchestrator') : c.parent ? modeLabel(c.mode) + (c.resolved ? ' · ' + tr('chat.resolved') : '') : (ENGINE_NAME[c.engine] ?? c.engine)} · ${tr('chat.count', { n: c.count })} · ${ago(c.last)}`}</Text>
-                  </View>
-                </Press>
-                <IconButton icon="type" label={tr('chat.rename', { title: titleOf(c.title) })} size="sm" onPress={() => startRename(c)} />
-                <IconButton icon="trash" label={tr('chat.delete', { title: titleOf(c.title) })} size="sm" onPress={() => deleteChat(c.id)} />
-              </View>
-            </RightMenu>
-          ))}
+                  <Press
+                    onPress={() => openChat(c().id)}
+                    class="flex-1 flex-row items-start gap-(--space-4) py-(--space-3) pl-(--space-4)"
+                    accessibilityLabel={tr('chat.open', { title: titleOf(c().title) })}
+                  >
+                    <View class="pt-(--space-2)">
+                      <Dot tone={c().status === 'running' ? 'primary' : c().status === 'error' ? 'bad' : 'muted'} />
+                    </View>
+                    <View class="flex-1 gap-(--space-1)">
+                      <If
+                        when={renaming() === c().id}
+                        else={
+                          <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                            {titleOf(c().title)}
+                          </Text>
+                        }
+                      >
+                        <TextField
+                          value={title()}
+                          onChange={title.set}
+                          autoFocus
+                          onSubmit={async () => {
+                            await renameChat(c().id, title());
+                            renaming.set(null);
+                          }}
+                          label={tr('chat.name')}
+                          testID="session-title"
+                        />
+                      </If>
+                      <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                        {c().status === 'running' ? tr('chat.answering') : c().preview || tr('chat.no_messages')}
+                      </Text>
+                      <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${c().orchestrator ? tr('chat.orchestrator') : c().parent ? modeLabel(c().mode) + (c().resolved ? ' · ' + tr('chat.resolved') : '') : (ENGINE_NAME[c().engine] ?? c().engine)} · ${tr('chat.count', { n: c().count })} · ${ago(c().last)}`}</Text>
+                    </View>
+                  </Press>
+                  <IconButton icon="type" label={tr('chat.rename', { title: titleOf(c().title) })} size="sm" onPress={() => startRename(c())} />
+                  <IconButton icon="trash" label={tr('chat.delete', { title: titleOf(c().title) })} size="sm" onPress={() => deleteChat(c().id)} />
+                </View>
+              </RightMenu>
+            )}
+          </Each>
         </If>
       </Scroll>
     </View>

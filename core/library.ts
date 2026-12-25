@@ -246,6 +246,14 @@ export type Example = {
   time?: FeedbackTime;
 };
 
+/** What a judged example keeps of a composition in TSX: its file, it and those of the project it imports by their paths,
+ * and for an element its id. */
+export type TsxSnapshot = { file: string; files: Record<string, string>; element?: string; from?: number; to?: number };
+export const isTsxSnapshot = (s: unknown): s is TsxSnapshot => {
+  const t = s as TsxSnapshot | null | undefined;
+  return typeof t?.file === 'string' && typeof t.files === 'object';
+};
+
 export type JudgedExample = Example & { verdict: Verdict };
 export type ListedExample = Example & { address: string; gone?: true };
 export type ExampleSummary = Omit<ListedExample, 'snapshot'>;

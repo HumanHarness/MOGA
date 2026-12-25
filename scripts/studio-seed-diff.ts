@@ -2,17 +2,13 @@
 // one agent commit, moves an entrance later (sub), cuts an element short (url), restyles one (logo) and adds one
 // (badge), so the bar lights changed, removed, changed and added stretches. Prints the project's folder.
 //   node scripts/studio-seed-diff.ts   then   node scripts/studio-bench.ts --project <dir> --port 8790
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { findElement } from '../core/core.ts';
 import type { Doc, Layer } from '../core/types.ts';
+import { jsonProject } from '../test/helpers.ts';
 
-const REPO = path.resolve(import.meta.dirname, '..');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-studio-'));
-fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+const dir = jsonProject();
 const ctx = createContext(dir);
 const agent = { ...createContext(dir), surface: 'mcp' as const };
 await registry.run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 150 } }, ctx);

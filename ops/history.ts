@@ -37,6 +37,8 @@ import { flushFiles, foldersAbove, syncFolder, writeDurable } from './history-fl
 import { keeps, pagePath, sweepTemps, tracked } from './history-files.ts';
 import { ChangedMeanwhile, dropAside, putAsideBack, readOrNull, setAside, type Before } from './history-aside.ts';
 import { current, fieldsOf } from './history-fields.ts';
+import { MIGRATIONS, MOVES } from './history-steps.ts';
+import { textNow, withNamesNow } from './media-now.ts';
 import { breakIfLeft, lockTiming, newOwner, ownerOf } from './history-lock.ts';
 export { lockTiming } from './history-lock.ts';
 export { tracked } from './history-files.ts';
@@ -95,7 +97,7 @@ function putObject(p: Pick<Project, 'dir'>, h: string, b: Buffer): boolean {
 }
 
 export const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
-function treeNow(p: Project) {
+export function treeNow(p: Project) {
   const tree: Record<string, string> = {};
   const bodies = new Map<string, Buffer>();
   for (const f of tracked(p)) {
@@ -356,11 +358,12 @@ export async function recoverIfPending(dir: string) {
 /** `exclusiveDir` for work that only follows changes (live sync): a timer or a callback set while a change ran carries
  * that change's hold on the lock, and would run inside it, seeing its files half written. This waits for the change to
  * end instead, and what it writes is not kept as that change's (around's beforeReplace). */
-export function exclusiveAfter<T>(projectDir: string, fn: () => T | Promise<T>): Promise<T> {
-  return holding.exit(() => beforeReplace.exit(() => exclusiveDir(projectDir, fn)));
+export function exclusiveAfter<T>(projectDir: string, fn: () => T | Promise<T>, reads = false): Promise<T> {
+  return holding.exit(() => beforeReplace.exit(() => exclusiveDir(projectDir, fn, reads)));
 }
-/** `exclusive` by the project's folder, for a write that has no Project at hand (an agent's own file tools). */
-export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<T>): Promise<T> {
+/** `exclusive` by the project's folder, for a write that has no Project at hand (an agent's own file tools). reads: fn
+ * writes nothing, so its end is no news: a live copy that heard its own read would read again without end (#2739). */
+export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<T>, reads = false): Promise<T> {
   if (holding.getStore() === projectDir) return fn();
   const dir = path.join(projectDir, 'history');
   const lock = path.join(dir, 'lock');
@@ -388,6 +391,7 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   }, lockTiming.beatMs);
   // the tab's timers are numbers, with no unref
   beat.unref?.();
+  const recovers = hasPending(projectDir);
   try {
     recoverPlan(projectDir, () => head({ dir: projectDir }));
     recoverWrites(projectDir, head({ dir: projectDir })?.id ?? null);
@@ -399,7 +403,7 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
     // holder's now, and removing it would let a third change in beside that one
     if (ownerOf(lock)?.token === me.token) fs.rmSync(lock, { recursive: true, force: true });
     // every change ends here, whichever process made it: live sync looks at the files now (ops/write-signal.ts)
-    signalWrite(projectDir);
+    if (!reads || recovers) signalWrite(projectDir);
   }
 }
 
@@ -606,41 +610,9 @@ function object(p: Project, h: string, file: string): unknown {
   return v;
 }
 
-/** Makes the files match a commit (all tracked files, or only `paths`). The caller records it as a commit. */
-export function restore(p: Project, id: string, o: { before?: boolean; paths?: string[] } = {}) {
-  const c = get(p, id);
-  const to = o.before ? (c.parent ? get(p, c.parent).tree : {}) : c.tree;
-  const now = treeNow(p).tree;
-  const files = o.paths ?? [...new Set([...Object.keys(now), ...Object.keys(to)])];
-  const done: string[] = [];
-  for (const f of files) if (f.startsWith('pages/') && !pagePath(p, f)) throw new Error(`cannot restore page: ${f}`);
-  for (const f of files) {
-    if (now[f] === to[f]) continue;
-    const abs = path.join(p.dir, f);
-    if (to[f]) {
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      // comments outlive versions: a composition goes back, its notes (threads, reviews, what is kept) stay as they are
-      // (a side that does not parse, written so without MOGA, has none to keep and is put back as it was)
-      const both =
-        f.startsWith('compositions/') && f.endsWith('.json') && now[f] ? [objFile(p, to[f]), abs].map((x) => parseFile(f, fs.readFileSync(x, 'utf8'))) : [];
-      if (both.length && both.every((v) => v && typeof v === 'object')) {
-        const [doc, { notes }] = both as [object, { notes?: unknown }];
-        fs.writeFileSync(abs, JSON.stringify({ ...doc, ...(notes ? { notes } : {}) }, null, 2) + '\n');
-      } else fs.copyFileSync(objFile(p, to[f]), abs);
-    } else fs.rmSync(abs, { force: true });
-    done.push(f);
-  }
-  return { to: o.before ? c.parent : c.id, files: done };
-}
-
 // The original change names the step. Each time it crosses the stacks, only what actually changed crosses with it.
 type RemoteChange = Change | { path: string; field: NonNullable<Commit['superseded']>[number] };
 type Step = { original: Commit; latest: Commit; since: number };
-
-/** MOGA's own migrations of a project's files (JSON to TSX, inline compositions to files): a floor for undo, as the
- * project's start is. Undoing one put the old format back, which the Studio migrated again, and a few quick undos took
- * the project back to JSON (#1804). */
-const MIGRATIONS = new Set(['convert_project', 'separate_compositions']);
 
 function replay(p: Project) {
   const device = thisDevice().id;
@@ -665,7 +637,7 @@ function replay(p: Project) {
       // the project's files are a new format from here on: nothing before can come back, nor the migration itself
       done.length = 0;
       undone.length = 0;
-    } else if (c.op !== 'start' && c.changes.length) {
+    } else if (c.op !== 'start' && !MOVES.has(c.op) && c.changes.length) {
       done.push({ original: c, latest: c, since });
       undone.length = 0;
     }
@@ -694,11 +666,21 @@ function overlaps(a: Patch, b: Patch | NonNullable<Commit['superseded']>[number]
 function inverse(p: Project, ch: Change, later: RemoteChange[]): string | Buffer | null | undefined {
   const file = ch.path;
   const now = head(p)!.tree[file] ?? null;
-  if (!later.length && now === ch.after) return ch.before ? fs.readFileSync(objFile(p, ch.before)) : null;
+  if (!later.length && now === ch.after) return ch.before ? textNow(p.dir, file, fs.readFileSync(objFile(p, ch.before))) : null;
+  // a file added, and only its names changed since, by a move of what it names
+  if (
+    !later.length &&
+    now &&
+    !ch.before &&
+    ch.after &&
+    isTsxPath(file) &&
+    fs.readFileSync(objFile(p, now)).equals(Buffer.from(textNow(p.dir, file, fs.readFileSync(objFile(p, ch.after)))))
+  )
+    return null;
   // A file added, removed, replaced, or no longer readable as a document cannot go back whole over another edit.
   if (!now || !ch.before || !ch.after || !(file.endsWith('.json') || isTsxPath(file))) return;
   const read = (h: string, migrateOld = false) => {
-    const v = parseFile(file, fs.readFileSync(objFile(p, h), 'utf8'));
+    const v = withNamesNow(p.dir, parseFile(file, fs.readFileSync(objFile(p, h), 'utf8')));
     if (isTsxPath(file) ? !isTree(v) : typeof v === 'string') return undefined;
     return migrateOld ? current(file, v) : v;
   };
@@ -729,8 +711,8 @@ function inverse(p: Project, ch: Change, later: RemoteChange[]): string | Buffer
   const files = { [file]: structuredClone(here) };
   applyAll(files, patches);
   if (same(files[file], here)) return;
-  const text = formatFile(file, files[file]);
-  if (same(parseFile(file, text), files[file])) return text;
+  const back = formatFile(file, files[file]);
+  if (same(parseFile(file, back), files[file])) return back;
 }
 
 /** Work out every file before writing any. The preview and the operation skip the same superseded steps. */

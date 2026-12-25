@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import type { Page, Worker } from 'playwright';
-import { probeMedia, sampleChunks, samplesOf, soundClip, stillOf, stripOf } from '../ops/media-read.ts';
+import { pictureGrey, probeMedia, sampleChunks, samplesOf, soundClip, stillOf, stripOf, videoGreys } from '../ops/media-read.ts';
 import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -233,6 +233,22 @@ test('the tab reads pictures, videos and sounds as the desktop does, and its ope
   const stripDesk = await stripOf(path.join(media, 'clip.webm'), sprite);
   const stripDb = psnr(stripTab, stripDesk);
   assert.ok(stripDb >= 30, `strip: ${stripDb.toFixed(1)} dB`);
+
+  // the small grey pictures compare measures: the same frames and the same part of them, fewer where the video ends
+  const apart = (a: Uint8Array, b: Uint8Array) => a.reduce((sum, v, k) => sum + Math.abs(v - b[k]!), 0) / a.length;
+  const greys = { width: 160, height: 90, region: [0.25, 0.1, 0.5, 0.6] as [number, number, number, number] };
+  const greyPic = (await inTab(w, 'pictureGrey', at('pic.jpg'), greys)) as Uint8Array;
+  const picApart = apart(greyPic, await pictureGrey(path.join(media, 'pic.jpg'), greys));
+  assert.ok(picApart < 4, `a picture in grey is ${picApart.toFixed(1)} levels from the desktop's`);
+  const stretch = { ...greys, from: 3, frames: 40, fps: 30 };
+  const deskGreys = await videoGreys(path.join(media, 'clip.webm'), stretch);
+  const tabGreys = ((await inTab(w, 'videoGreys', at('clip.webm'), stretch)) as Record<string, number>[]).map((g) => Uint8Array.from(Object.values(g)));
+  assert.ok(deskGreys.length < 40 && Math.abs(tabGreys.length - deskGreys.length) <= 1, `${tabGreys.length} frames here, ${deskGreys.length} on the desktop`);
+  for (const k of [0, 7, 20]) {
+    const same = apart(tabGreys[k]!, deskGreys[k]!);
+    const later = apart(tabGreys[k]!, deskGreys[k + 3]!);
+    assert.ok(same < 4 && same < later / 2, `frame ${k}: ${same.toFixed(1)} levels from the desktop's, ${later.toFixed(1)} from one 3 later`);
+  }
 
   // the waveform's samples: mono at 8 kHz, as long, and the same shape
   const desk = await samplesOf(path.join(media, 'tone.wav'), { rate: 8000, channels: 1 });

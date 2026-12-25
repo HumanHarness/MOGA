@@ -12,6 +12,7 @@ import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
 import { composition } from '../store';
 import { colorOf, tokenTitle } from './choices';
+import { choicesOpened } from './preview-stage';
 import { fixedDrafts, holdFixed, setFixed } from './held-layers';
 import type { Fixed } from './tsx-layers';
 
@@ -74,6 +75,7 @@ function FixedField(props: { fixed: Fixed; now: string | boolean | null }) {
         value={props.now as string | null}
         placeholder={mixed()}
         onChange={set}
+        onOpen={() => choicesOpened(f().attr)}
         testID={`tsx-layers-${f().attr}-choice`}
       />
     );

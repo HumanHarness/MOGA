@@ -96,7 +96,7 @@ export function Toolbar(props: { still: () => boolean }) {
           compact: { width: 142, render: () => <PreviewTools on={picking()} compact /> },
         },
         { leading: true, pinned: true, priority: 19, when: () => viewable() && seeing() !== 'camera', render: () => <ViewpointChip /> },
-        { leading: true, priority: 2, when: () => !!composition() && uses().length > 0, render: () => <UsedIn /> },
+        { leading: true, priority: 2, when: () => uses().length > 0, render: () => <UsedIn /> },
         { leading: true, priority: 12, when: () => ready() && (failed() || refreshSlow()), render: () => <StageRefresh /> },
         {
           leading: true,
@@ -111,7 +111,7 @@ export function Toolbar(props: { still: () => boolean }) {
         { priority: 10, when: () => !!activeSource()?.colour, render: () => <HoldOriginal /> },
         { priority: 9, when: () => !!activeSource(), render: () => <ColourPicker /> },
         { priority: 7, when: () => !!comparing(), render: () => <CompareScope /> },
-        { priority: 5, when: () => !!composition() && !still() && !!lint(), render: () => <CheckCount /> },
+        { priority: 5, when: () => !!shownComposition() && !still() && !!lint(), render: () => <CheckCount /> },
         { priority: 6, when: canExport, render: () => <ExportProgress /> },
         {
           priority: 16,

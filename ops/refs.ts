@@ -202,7 +202,7 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
       return one({ title: c.title || id, summary: brief(c.description) });
     }
     case 'codebase': {
-      const c = codebases(p.config).find((x) => x.name === id);
+      const c = codebases(p).find((x) => x.name === id);
       if (!c) throw new Error(`no codebase "${id}"`);
       return one({ title: id, summary: c.path });
     }
@@ -385,7 +385,7 @@ export async function open(ctx: RefScope, ref: string, max = 4000): Promise<RefB
         return { title: c.title, description: c.description, properties: c.properties };
       }
       case 'codebase':
-        return summarize(codebases(p.config).find((x) => x.name === b.id)!);
+        return summarize(codebases(p).find((x) => x.name === b.id)!);
       case 'document': {
         const [name, page] = b.id.split('#p');
         return page ? readDocument(p.dir, name, { pages: page }) : cardOf(p.dir, name);

@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { thisDevice } from '../ops/device.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { LiveSync } from '../ops/live-sync.ts';
 import { memoryRoom, project, settle } from './live-room.ts';
 
@@ -52,7 +52,7 @@ function child(args: string[], env: Record<string, string> = {}) {
 
 /** A project with one TSX composition committed, as the Studio leaves it. */
 function setup() {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const input = path.join(dir, '..', path.basename(dir) + '-in.json');
   fs.writeFileSync(input, JSON.stringify({ name: 'c', tsx: SOURCE }));
   const made = child(['run', dir, 'put_composition', input]).out as Answer;
@@ -301,6 +301,31 @@ test('a full disk or a kill while an asset is written leaves the asset whole', {
   }
 });
 
+// what MOGA keeps of a project beside its compositions is written whole too: beside its place, then renamed over it
+const KEPT = [
+  ['tokens.json', { brand: { ink: { $type: 'color', $value: '#123456' } } }, 'put_token', { ref: '{brand.red}', type: 'color', value: '#d93025' }],
+  ['descriptions.json', {}, 'describe', { ref: 'composition:teaser', text: 'x'.repeat(200) }],
+  ['library/folders.json', {}, 'make_folder', { folder: '片头' }],
+  ['moga.json', null, 'clip_height', { height: 480 }],
+] as const;
+for (const [file, first, op, input] of KEPT)
+  test(`a full disk or a kill while ${file} is written leaves it whole`, { timeout: 120_000 }, () => {
+    for (const action of ['ENOSPC', 'kill'] as const) {
+      const dir = setup();
+      const at = path.join(dir, file);
+      fs.mkdirSync(path.dirname(at), { recursive: true });
+      if (first) fs.writeFileSync(at, JSON.stringify(first));
+      const was = fs.readFileSync(at, 'utf8');
+      const match = `${file.replaceAll('.', String.raw`\.`)}(\\..*\\.tmp)?$`;
+      const r = crash(dir, op, input, { call: 'writeFileSync', match, action, keep: 0.4 });
+      assert.equal(r.text(file), was, `${action}: ${file} is as it was`);
+      if (action === 'ENOSPC') {
+        assert.equal(r.answer?.code, 'ENOSPC');
+        assert.deepEqual(r.look.left, []);
+      } else assert.ok(r.killed);
+    }
+  });
+
 function writeInput(dir: string, input: object) {
   const file = path.join(dir, '..', path.basename(dir) + `-${Math.random().toString(36).slice(2)}.json`);
   fs.writeFileSync(file, JSON.stringify(input));
@@ -487,7 +512,7 @@ test('a power cut after a change answered: the file, its folder and the body are
 test("a project's first change: the bodies it starts from are in history's folder on the disk before the start commit", { timeout: 120_000 }, () => {
   // around stores the start's bodies before the operation runs, and record writes the start commit first: their folder
   // must be flushed before that line names them
-  const dir = tmpProject();
+  const dir = jsonProject();
   fs.rmSync(path.join(dir, 'history'), { recursive: true, force: true });
   const trace = path.join(dir, '..', path.basename(dir) + '-trace.txt');
   const answer = child(['run', dir, 'put_composition', writeInput(dir, { name: 'c', tsx: SOURCE })], { MOGA_FAULT_TRACE: trace }).out as Answer;

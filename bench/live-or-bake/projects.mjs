@@ -195,6 +195,9 @@ const SCENARIOS = {
 export function makeProject(dir, scenario) {
   if (scenario === 'moga-promo') {
     fs.cpSync(path.join(repo, 'examples/sample'), dir, { recursive: true });
+    // as it was in JSON, which this bench's scenarios are written in
+    fs.rmSync(path.join(dir, 'compositions'), { recursive: true });
+    fs.cpSync(path.join(repo, 'test/fixtures/json-projects/sample'), dir, { recursive: true });
     return JSON.parse(fs.readFileSync(path.join(dir, 'compositions/moga-promo.json'), 'utf8'));
   }
   if (scenario === 'heavy-ladder') {

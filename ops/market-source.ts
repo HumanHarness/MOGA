@@ -8,7 +8,8 @@ import { folderFiles } from './packages.ts';
 import { sourceDir } from './source-packages.ts';
 import path from 'node:path';
 import { packageCompositions } from './registry/package-compositions.ts';
-import { enginePreview, sourceFiles, type EngineFiles } from './engine-preview.ts';
+import { sourceFiles, type EngineFiles } from './engine-preview.ts';
+import { convertProject } from './registry/convert-project.ts';
 import { info } from './hub.ts';
 import { previewProject } from './market-preview.ts';
 
@@ -52,5 +53,8 @@ export async function marketSource(
       deviceHtml: pkg.kind === 'source' && pkg.name === '@moga/product-ui' && what === 'device-3d' ? marketDevice(dir) : undefined,
       fonts: pkg.kind === 'source' ? marketFonts(dir, pkg.name) : undefined,
     };
-  return { source: await enginePreview(dir, composition, p.compiled({ composition }), theme), dir };
+  // a composition still in JSON is converted in its throwaway project, as the project a person makes of it is when opened
+  const file = path.join(dir, 'compositions', `${composition}.tsx`);
+  if (!fs.existsSync(file)) await convertProject({ project: p }, { theme: theme === 'dark' ? 'dark' : 'light' });
+  return { source: sourceFiles(file), dir };
 }

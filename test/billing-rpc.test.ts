@@ -127,6 +127,7 @@ const env: Env = {
   WAFFO_TEST_STORE_ID: STORE,
   WAFFO_TEST_WEBHOOK_PUBLIC_KEY: webhookKeys.publicKey,
   WAFFO_TEST_PRODUCTS: JSON.stringify(PRODUCTS),
+  WAFFO_ORG_CHECKOUT: 'on',
 };
 const hub = await serve(env);
 process.env.MOGA_HUB_URL = hub.url;

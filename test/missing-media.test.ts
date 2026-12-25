@@ -31,10 +31,10 @@ test('a file gone from where it was is missing, with where it is used, until it 
     composition: {
       meta: { duration: 2 },
       elements: [
-        { id: 'a', type: 'image', props: { src: cup.src, w: 100, h: 100 } },
-        { id: 'b', type: 'image', props: { src: tea.src, w: 100, h: 100 } },
-        { id: 'c', type: 'image', props: { src: cup.src, x: 200, w: 100, h: 100 } },
-        { id: 'bed', type: 'audio', props: { src: hum.src } },
+        { id: 'a', type: 'image', props: { src: `media:${cup.id}`, w: 100, h: 100 } },
+        { id: 'b', type: 'image', props: { src: `media:${tea.id}`, w: 100, h: 100 } },
+        { id: 'c', type: 'image', props: { src: `media:${cup.id}`, x: 200, w: 100, h: 100 } },
+        { id: 'bed', type: 'audio', props: { src: `media:${hum.id}` } },
       ],
     },
   });
@@ -47,8 +47,8 @@ test('a file gone from where it was is missing, with where it is used, until it 
   assert.deepEqual(
     gone.map((m: any) => [m.src, m.path, m.kind, m.uses]),
     [
-      [cup.src, 'media/cup.webp', 'image', [{ composition: 'drinks', elements: ['a', 'c'] }]],
-      [tea.src, 'media/tea.webp', 'image', [{ composition: 'drinks', elements: ['b'] }]],
+      [`media:${cup.id}`, 'media/cup.webp', 'image', [{ composition: 'drinks', elements: ['a', 'c'] }]],
+      [`media:${tea.id}`, 'media/tea.webp', 'image', [{ composition: 'drinks', elements: ['b'] }]],
     ],
   );
   const lint = await run('lint', { composition: 'drinks', render: false });
@@ -58,15 +58,15 @@ test('a file gone from where it was is missing, with where it is used, until it 
   );
 
   // relinked to a file of another kind: refused
-  await assert.rejects(run('relink_media', { media: cup.src, data: b64('x'), name: 'cup.mp3' }), /a picture/);
+  await assert.rejects(run('relink_media', { media: `media:${cup.id}`, data: b64('x'), name: 'cup.mp3' }), /a picture/);
   // relinked by its bytes (what the Studio sends): beside where it was, under its own name, the id kept
-  const r = await run('relink_media', { media: cup.src, data: b64('a new cup'), name: 'mug.webp' });
-  assert.deepEqual(r, { src: cup.src, id: cup.id, path: 'media/mug.webp', name: 'mug.webp', also: [] });
+  const r = await run('relink_media', { media: `media:${cup.id}`, data: b64('a new cup'), name: 'mug.webp' });
+  assert.deepEqual(r, { src: `media:${cup.id}`, id: cup.id, path: 'media/mug.webp', name: 'mug.webp', also: [] });
   assert.equal((ctx.project.stageDoc('drinks') as any).elements[0].props.src, '/media/mug.webp');
-  assert.equal((await run('get_composition', { name: 'drinks' })).elements[0].props.src, cup.src);
+  assert.equal((await run('get_composition', { name: 'drinks' })).elements[0].props.src, `media:${cup.id}`);
   assert.deepEqual(
     (await run('missing_media', {})).map((m: any) => m.src),
-    [tea.src],
+    [`media:${tea.id}`],
   );
 
   // relinked by path: the other missing files of that folder come back with it
@@ -76,16 +76,16 @@ test('a file gone from where it was is missing, with where it is used, until it 
   fs.rmSync(path.join(dir, 'media/hum.mp3'));
   const t = await run('relink_media', { media: 'tea.webp', path: path.join(found, 'tea.webp') });
   assert.equal(t.path, 'media/tea.webp');
-  assert.deepEqual(t.also, [{ src: hum.src, id: hum.id, path: 'media/hum.mp3' }]);
+  assert.deepEqual(t.also, [{ src: `media:${hum.id}`, id: hum.id, path: 'media/hum.mp3' }]);
   assert.equal(fs.readFileSync(path.join(dir, 'media/hum.mp3'), 'utf8'), 'hum again');
   assert.deepEqual(await run('missing_media', {}), []);
   const after = await run('lint', { composition: 'drinks', render: false });
   assert.ok(!after.issues.some((x: any) => x.rule === 'media/missing'));
 
   // a file that is there is not one to relink, and one with no Hub package behind it cannot be downloaded again
-  await assert.rejects(run('relink_media', { media: cup.src, data: b64('x'), name: 'x.webp' }), /not a missing file/);
+  await assert.rejects(run('relink_media', { media: `media:${cup.id}`, data: b64('x'), name: 'x.webp' }), /not a missing file/);
   fs.rmSync(path.join(dir, 'media/mug.webp'));
-  await assert.rejects(run('refetch_media', { media: cup.src }), /did not come from MOGA Hub/);
+  await assert.rejects(run('refetch_media', { media: `media:${cup.id}` }), /did not come from MOGA Hub/);
 });
 
 test('a file named by an old path, gone, is relinked and named by its new id', async () => {

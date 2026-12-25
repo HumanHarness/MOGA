@@ -1,6 +1,6 @@
 // An edit_tsx or move_element can relocate an element with a single operation. Other
 // combinations of removal and creation are separate identities, even with identical contents.
-import { BORN, same, valueAt, type Applied, type Change, type Files, type Origin, type ToRoom } from './sync-patch.ts';
+import { BORN, same, unborn, valueAt, type Applied, type Change, type Files, type Origin, type ToRoom } from './sync-patch.ts';
 import { isTree, isTsxPath } from './tsx-tree.ts';
 
 type Write = Extract<ToRoom, { t: 'change' }>;
@@ -10,7 +10,11 @@ const element = (v: unknown): v is Record<string, unknown> =>
 
 function pair(changes: Change[], from: Origin | undefined) {
   const op = Array.isArray(from?.commits) && from.commits.length === 1 && from.commits[0]?.op;
-  if (op !== 'edit_tsx' && op !== 'move_element') return;
+  if (op === 'edit_tsx' || op === 'move_element') return relocation(changes);
+}
+
+/** The removal and the creation these changes are, when they can be one relocation. */
+function relocation(changes: Change[]) {
   const items = changes.filter((c) => isTsxPath(c.file) && elementPath(c.path));
   if (items.length !== 2) return;
   const remove = items.find((c) => 'del' in c);
@@ -50,14 +54,27 @@ export function tsxIntent(files: Files, rev: number, changes: Change[], from: Or
   return { rev };
 }
 
-// Only edits to the relocated element's own attributes follow it. Its old path on its
-// own is insufficient. Its birth stamp must also match every step of the chain.
+/** The elements these changes only remove, each with its birth stamp: not half of a relocation of their own. */
+function removals(changes: Change[]) {
+  const all = changes.filter((c) => 'del' in c && c.born !== undefined && isTsxPath(c.file) && elementPath(c.path));
+  return new Set(all.length && !relocation(changes) ? all : []);
+}
+
+// Only edits to the relocated element's own attributes and removals of it, or of what is inside it, follow it.
+// Its old path on its own is insufficient. Its birth stamp must also match every step of the chain (what is inside
+// keeps its own stamp, checked where the removal is applied).
 export function followMove(changes: Change[], event: Applied, ordinary = changes) {
   if (!event.moved) return changes;
   const p = pair(event.changes, event.from);
   if (!p) return changes;
   const { remove, add } = p;
+  const gone = removals(changes);
   return changes.map((c) => {
+    if (gone.has(c) && c.file === remove.file && ordinary.includes(c) && same(c.path.slice(0, remove.path.length), remove.path)) {
+      const inside = c.path.slice(remove.path.length);
+      if (inside.length) return { ...c, path: [...add.path, ...inside] };
+      return 'born' in c && c.born === remove.born ? { ...c, path: add.path, born: event.rev } : c;
+    }
     if (
       c.file !== remove.file ||
       !('born' in c) ||
@@ -70,6 +87,39 @@ export function followMove(changes: Change[], event: Applied, ordinary = changes
       return c;
     return { ...c, path: [...add.path, ...c.path.slice(-2)], born: event.rev };
   });
+}
+
+export type Removal = { change: Change; element: Record<string, unknown> };
+
+/** The elements these changes remove, as they are in these files. */
+export function removing(files: Files, changes: Change[]): Removal[] {
+  return [...removals(changes)].flatMap((change) => {
+    const at = valueAt(files[change.file], change.path);
+    return element(at) && 'born' in change && at[BORN] === change.born ? [{ change, element: structuredClone(at) }] : [];
+  });
+}
+
+/** Those of them another copy put somewhere else after revision rev (in a new group, or by a move this copy only
+ * hears of as the project after it), so the removal has nothing to remove and the element is still there. It is known
+ * by its id, or, renamed, by all else it has. changes: the removals that did not follow a move; files: the project now. */
+export function escaped(files: Files, was: Removal[], changes: Change[], rev: number): Change[] {
+  const out: Change[] = [];
+  for (const { change, element: old } of was) {
+    if (!changes.includes(change)) continue;
+    const there = valueAt(files[change.file], change.path);
+    if (element(there) && there[BORN] === old[BORN]) continue;
+    const like = unborn({ ...old, id: '' });
+    // a moved subtree's top is born at the move, what is inside it keeps its stamps
+    const holds = (list: unknown, fresh: boolean): boolean =>
+      Array.isArray(list) &&
+      list.some((x) => {
+        if (!element(x)) return false;
+        const since = fresh || (x[BORN] as number) > rev;
+        return (since && (x.id === old.id || same(unborn({ ...x, id: '' }), like))) || holds(x.children, since);
+      });
+    if (Object.values(files).some((f) => isTree(f) && holds(f.root, false))) out.push(change);
+  }
+  return out;
 }
 
 export type Refactor = { rev: number; into: number; from?: Origin };
@@ -141,12 +191,13 @@ export async function relocate(
   if (m.undo || m.seed || at === undefined || !Number.isSafeInteger(at) || at < 1 || at > rev) return { changes };
   const into = m.tsx?.into;
   if (into !== undefined) return projectMove(files, changes, { rev: at, into, from: m.from }, rev + 1);
+  const gone = removals(changes);
   if (
     at === rev ||
     rev - at > limit ||
     !changes.some((c) => {
-      if (!isTsxPath(c.file) || !('born' in c) || !c.born || c.path.at(-2) !== 'attrs') return false;
-      const now = valueAt(files[c.file], c.path.slice(0, -2));
+      if (!isTsxPath(c.file) || !('born' in c) || !c.born || (!gone.has(c) && c.path.at(-2) !== 'attrs')) return false;
+      const now = valueAt(files[c.file], gone.has(c) ? c.path : c.path.slice(0, -2));
       return !element(now) || now[BORN] !== c.born;
     })
   )

@@ -176,8 +176,8 @@ async function engineMix(
 /** A film's mix (mixFilm's WAVE) encoded as AAC at `kbps` beside the picture an encoder wrote without it, in place and
  * cut at the film's end (`len` seconds): for a bitrate the encoder's own AAC does not take (Media Foundation's stops at
  * 192 kbps). */
-export async function muxFilmSound(video: string, wav: string, kbps: number, len: number): Promise<void> {
-  await mux(video, ['-i', wav], ['-map', '0:v', '-map', '1:a', ...endAt(len)], audioArgs('aac', kbps));
+export async function muxFilmSound(video: string, wav: string, kbps: number, len: number, codec: 'aac' | 'pcm' = 'aac'): Promise<void> {
+  await mux(video, ['-i', wav], ['-map', '0:v', '-map', '1:a', ...endAt(len)], audioArgs(codec, kbps));
 }
 
 /** Ends the sound at `len` seconds, to the sample. */

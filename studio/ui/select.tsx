@@ -30,6 +30,8 @@ export function Picker(props: {
   value: string | null;
   placeholder?: string;
   onChange: (value: string) => void;
+  /** Its list opened: what picking one of its items needs can be got ready. */
+  onOpen?: () => void;
   label: string;
   outlined?: boolean;
   grow?: boolean;
@@ -112,6 +114,7 @@ export function Picker(props: {
           value={props.value}
           placeholder={props.placeholder}
           onChange={({ value }) => value != null && props.onChange(value)}
+          onOpenChange={({ open }) => open && props.onOpen?.()}
           accessibilityLabel={props.label}
           testID={props.testID}
           align={props.align}
@@ -135,7 +138,14 @@ export function Picker(props: {
       }
     >
       <View class={props.grow ? 'min-w-0 flex-1' : undefined}>
-        <Press onPress={() => sheetOpen.set(true)} accessibilityLabel={props.label} testID={props.testID}>
+        <Press
+          onPress={() => {
+            sheetOpen.set(true);
+            props.onOpen?.();
+          }}
+          accessibilityLabel={props.label}
+          testID={props.testID}
+        >
           {trigger}
         </Press>
         <Sheet

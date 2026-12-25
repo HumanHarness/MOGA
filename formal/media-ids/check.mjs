@@ -47,5 +47,15 @@ check(
         RoomOnly: 'Both violated', // a copy measures its change again on what it hears, and says the wrong thing then
       },
     },
+    {
+      module: 'Names', // elements naming files by path while two devices move them (core/sync-names.ts)
+      expect: {
+        Names: 'pass',
+        NamesPathOnly: 'Shows violated', // a change says a path alone: by the time it lands another file, or none, is there
+        NamesStay: 'Shows violated', // what the project said already keeps the old path when a move lands
+        NamesRoomOnly: 'Shows violated', // a copy shows what it hears by the old path beside its own move, and its next change takes that for its own
+        NamesText: 'Shows violated', // an element given another file at the path it named is no change by its text
+      },
+    },
   ],
 );

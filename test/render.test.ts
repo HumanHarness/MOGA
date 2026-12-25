@@ -10,10 +10,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { REPO, tmpProject } from './helpers.ts';
+import { REPO, jsonProject } from './helpers.ts';
 import { patchJson } from './patch-json.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 // results are checked by value here, so they are typed loosely
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const probe = (f: string) => {
@@ -37,7 +37,7 @@ const probe = (f: string) => {
 after(() => ctx.renderer.close());
 
 test('MCP returns rendered frames as images', async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
     new StdioClientTransport({

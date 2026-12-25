@@ -18,6 +18,17 @@ check(
     { module: 'ExactDraw', expect: { ExactDraw: 'pass', Deferred: 'WholeFrames violated' } },
     { module: 'Sequence', expect: { Sequence: 'pass', WrongEpoch: 'Exact violated', OnePage: 'Exact violated' } },
     { module: 'Apart', expect: { Apart: 'pass', Together: 'OnTime violated' } },
+    {
+      module: 'Steps',
+      expect: {
+        Steps: 'pass',
+        StepsOne: 'OnTime violated',
+        StepsAll: 'Moves violated',
+        StepsAgain: 'Forward violated',
+        StepsLate: 'Exact violated',
+        StepsDeaf: 'Stops violated',
+      },
+    },
     { module: 'LateHash', expect: { LateHash: 'pass', Trusted: 'NamedRight violated', Forgotten: 'temporal violated' } },
     { module: 'PageTargets', expect: { PageTargets: 'pass', MarkerOnly: 'RightPicture violated' } },
   ],

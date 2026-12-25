@@ -52,8 +52,8 @@ export async function relay(req: Request): Promise<Response> {
 }
 
 /**
- * The pages the Studio puts in frames or web views of its own: the stage (runtime/stage.html, in the Studio's sandboxed
- * web views and the tab's render frames), the engine's stage (runtime/engine-stage.html, the web Studio's preview) and
+ * The pages the Studio puts in frames or web views of its own: the stage (runtime/stage.html, the phone app's
+ * preview), the engine's stage (runtime/engine-stage.html, the web Studio's preview, comparisons and Market items) and
  * the phone app's engine page. Cloudflare's Web Analytics adds its beacon to
  * every HTML page it serves; in these it counted each frame as a visit and, from a sandboxed frame (origin null),
  * failed its report on CORS. `no-transform` tells Cloudflare to leave the page as it is; the Studio's own page keeps

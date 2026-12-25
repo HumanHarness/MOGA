@@ -18,7 +18,6 @@ import { CLASSES, type MemoryClass } from './memory-classes.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from './broker/client.ts';
 import {
-  claimLent,
   claimMiB,
   countedMiB,
   grantedMiB,
@@ -46,13 +45,15 @@ function hold(n: number, cls: MemoryClass) {
   holdingNow((held += n));
 }
 
+const poolMiB = () => mib(memoryBudget() - UI_GIB);
 /** The device's account while a serve runs (docs/decisions/frame-supply.md#broker): what is taken here is asked of it,
- * and the claims in files only tell the processes that know no broker. Without one, claims decide (claimMiB). */
+ * and what it lends is held once the claims in files leave room for it too: a process without the broker takes by them
+ * alone (claimMiB). */
 const broker = new Client({
   // a page past the pool kept for later is in no class but the reservations
   holds: () => Object.fromEntries(CLASSES.map((c) => [c, Math.max(0, byClass[c] + (c === 'asked' ? reservedMiB() : 0))])),
   give: (cls, need) => giveBack((c) => c === cls, need),
-  claim: claimLent,
+  claim: (n, kept) => claimMiB(n, poolMiB() - held - reservedMiB() - kept),
 });
 holding.changed = () => broker.changed();
 /** How the last thing refused stood with the broker: 0 while it has not answered, else for how many ms it has said to
@@ -109,7 +110,7 @@ function tryTake(n: number, cls: MemoryClass, budget = memoryBudget(), { now = f
   if (n === 0) return () => {};
   if (broker.on() && !now) return borrow(n, cls);
   const pool = mib(budget - UI_GIB);
-  const room = pool - held - reservedMiB();
+  const room = pool - held - reservedMiB() - broker.kept();
   if (n + countedMiB(others()) + aheadMiB(rank(cls), pool) > room) return;
   // the window makes room for a claim it sees, before the claim is settled
   if (quiet && n + (grantedMiB() ?? Infinity) > room) return;

@@ -9,6 +9,10 @@ export { THEMES } from './pictures';
 export type Studio = App & {
   /** The composition is on the preview: drawn, where a platform draws it. */
   staged(options?: { timeout?: number }): Promise<void>;
+  /** Opens composition `name` from the palette, in its tab. */
+  film(name: string): Promise<void>;
+  /** Right-clicks `on` and picks `label` in the menu that opens: the system's on a desktop, else the page's. */
+  choose(on: string, label: string): Promise<void>;
 };
 
 const STORED = {
@@ -30,6 +34,22 @@ export async function open(entry: string, options: Parameters<typeof openApp>[1]
     await saved(async () => (bytes = (await shoot(path)) as Uint8Array<ArrayBuffer>));
     return bytes;
   };
-  app.staged = async (o) => app.waitFor((await saved(() => shoot())) ? 'id:stage-ready' : 'id:stage', o);
+  // with no window nothing draws: there the clock says the composition has come, where the stage is there before it
+  app.staged = async (o) => app.waitFor((await saved(() => shoot())) ? 'id:stage-ready' : 'id:clock', o);
+  app.film = async (name) => {
+    await app.keyboard.press('mod+k');
+    await app.type('id:palette-input', name);
+    await app.waitFor(`id:palette-row-composition:${name}`, { timeout: 5000 });
+    await app.press(`id:palette-row-composition:${name}`);
+    await app.waitFor(`id:tab-tsx-compositions/${name}.tsx`, { timeout: 5000 });
+  };
+  app.choose = async (on, label) => {
+    // the pointer is over what it presses, which some menus go by (a clip's)
+    await app.hover(on);
+    await app.rightClick(on);
+    await app.waitUntil(() => app.menu() !== null || app.shows(`text:${label}`), { timeout: 5000 });
+    if (app.menu()) await app.chooseMenuItem(label);
+    else await app.press(`text:${label}`);
+  };
   return app;
 }

@@ -46,7 +46,11 @@ export type TsxSummary = {
   composition: { id: string; width: number; height: number; fps: number; duration: number; elements: TsxElement[] } | null;
   diagnostics: TsxDiagnostic[];
   words?: TsxWords[];
+  files?: TsxFile[];
 };
+
+/** A file an element names (its src, or a grade's lut), as the source writes it (engine/format summary.rs `Named`). */
+export type TsxFile = { element: string; attr: string; name: string };
 
 /** Words a person reads as the source writes them (engine/format `Words`): a <Text>'s, or a parameter's that says
  * `translate: true`. path: `title/text`, `badge/label`, `params/label`; file: none for the composition's own;
@@ -67,6 +71,10 @@ export type TsxBox = {
   parent: number[];
   flat: boolean;
   visible: boolean;
+  /** drawn at all, on the frame or off it */
+  drawn: boolean;
+  /** it may paint outside `quad` (engine/format boxes.rs) */
+  spills?: boolean;
 };
 
 function files(dir: string, at: string, lang?: string) {
@@ -75,7 +83,25 @@ function files(dir: string, at: string, lang?: string) {
   const rel = at.split(path.sep).join('/');
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
-  return sourceFiles(file, undefined, lang);
+  const got = sourceFiles(file, undefined, lang);
+  Object.assign(got.files, pagesOf(dir, got.files));
+  return got;
+}
+
+/** The pages the <Html> elements of `files` name, which the compiler checks them against (engine/format `page_check`):
+ * their parameters, and what a page loads or runs that would differ from render to render. */
+function pagesOf(dir: string, files: Record<string, string>): Record<string, string> {
+  const pages: Record<string, string> = {};
+  for (const text of Object.values(files)) {
+    if (!text.includes('<Html')) continue;
+    for (const [, src] of text.matchAll(/\ssrc=["']([^"':]+)["']/g)) {
+      const at = path.resolve(dir, src!);
+      if (path.relative(dir, at).startsWith('..')) continue;
+      const page = at.endsWith('.html') ? at : path.join(at, 'index.html');
+      if (fs.existsSync(page)) pages[page.split(path.sep).join('/')] ??= fs.readFileSync(page, 'utf8');
+    }
+  }
+  return pages;
 }
 
 /** The composition at `rel` compiled with the files it imports. Pass proposed source to check an edit before writing it,

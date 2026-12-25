@@ -468,11 +468,11 @@ impl OutsideRenderer for Cached {
         Ok(got)
     }
 
-    fn pump(&mut self, budget: Duration, due: Option<&[Request]>) {
+    fn pump(&mut self, budget: Duration, first: bool) {
         if std::mem::take(&mut self.asked)
             && let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner)
         {
-            inner.pump(budget, due);
+            inner.pump(budget, first);
         }
     }
 
@@ -594,7 +594,7 @@ fn write_frames(dir: &Path, budget: u64, take: mpsc::Receiver<Write>) {
         }
         bytes += data.len() as u64;
         if bytes > budget {
-            bytes = prune(dir, (budget as f64 * LOW_WATER) as u64);
+            bytes = prune(dir, (budget as f64 * LOW_WATER) as u64).0;
         }
     }
 }
@@ -621,20 +621,23 @@ pub(crate) fn folder_bytes(dir: &Path) -> u64 {
     frames(dir).iter().map(|f| f.1).sum()
 }
 
-/// Removes the frames used longest ago until the folder holds at most `to` bytes; the bytes it holds then.
-pub(crate) fn prune(dir: &Path, to: u64) -> u64 {
+/// Removes the frames used longest ago until the folder holds at most `to` bytes: the bytes it holds then, and when
+/// the last of the frames removed had been used.
+pub(crate) fn prune(dir: &Path, to: u64) -> (u64, Option<SystemTime>) {
     let mut all = frames(dir);
     all.sort_by_key(|f| f.2);
     let mut bytes: u64 = all.iter().map(|f| f.1).sum();
-    for (path, len, _) in all {
+    let mut newest = None;
+    for (path, len, used) in all {
         if bytes <= to {
             break;
         }
         if std::fs::remove_file(&path).is_ok() {
             bytes -= len;
+            newest = Some(used);
         }
     }
-    bytes
+    (bytes, newest)
 }
 
 #[cfg(test)]
@@ -810,7 +813,7 @@ mod tests {
             }
             if preview {
                 let before = cache.counts().get();
-                cache.pump(Duration::ZERO, None);
+                cache.pump(Duration::ZERO, false);
                 for (target, request, _) in &batch {
                     assert_eq!(cache.frame(request, target), Ok(Got::Fresh));
                 }
@@ -1067,7 +1070,7 @@ mod tests {
                 c.end_frame();
                 seen.push(read_back(&target));
             }
-            c.pump(Duration::ZERO, None);
+            c.pump(Duration::ZERO, false);
             assert_eq!(c.reloads(), 0);
             let counts = c.counts().get();
             assert_eq!(starts.get(), usize::from(counts.drawn > 0));
@@ -1119,7 +1122,7 @@ mod tests {
                 missed = true;
                 assert_eq!(result, Err("no browser".into()));
             }
-            failed.pump(Duration::ZERO, None);
+            failed.pump(Duration::ZERO, false);
             failed.end_frame();
             assert_eq!(attempts.get(), usize::from(missed));
         }
@@ -1307,9 +1310,9 @@ mod tests {
                 .set_modified(now - Duration::from_secs(age * 60))
                 .unwrap();
         }
-        assert_eq!(prune(&dir, 200), 200);
+        assert_eq!(prune(&dir, 200).0, 200);
         assert!(!dir.join(format!("0{SUFFIX}")).exists());
-        assert_eq!(prune(&dir, 100), 100);
+        assert_eq!(prune(&dir, 100).0, 100);
         assert!(dir.join(format!("1{SUFFIX}")).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

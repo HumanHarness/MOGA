@@ -7,11 +7,11 @@ import path from 'node:path';
 import { MG } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import * as history from '../ops/history.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 after(() => ctx.renderer.close());
 const size = () => MG.findElement(ctx.project.get('compositions', 'teaser'), 'logo')!.el.props?.fontSize;
@@ -59,7 +59,7 @@ test('after a change outside MOGA, undo_state says what undo and redo will do: t
 });
 
 test("with live sync, undo takes back only this copy's change: another device's later change to the same file stays", async () => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   const go = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, c);
   const at = () => MG.findElement(c.project.get('compositions', 'teaser'), 'logo')!.el.props?.fontSize;
   const was = at();
@@ -86,7 +86,7 @@ test("with live sync, undo takes back only this copy's change: another device's 
 });
 
 test('undo skips a superseded edit even when the remote value matches an older local edit', async (t) => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   t.after(() => c.renderer.close());
   const go = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, c);
   const setSize = (fontSize: number) => go('set_props', { composition: 'teaser', element: 'logo', props: { fontSize } });
@@ -106,7 +106,7 @@ test('undo skips a superseded edit even when the remote value matches an older l
 });
 
 test("undo and redo skip superseded steps and move only what each actually changed, including a local agent's edit", async (t) => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   t.after(() => c.renderer.close());
   const p = c.project;
   const file = path.join(p.dir, 'locales/undo.json');
@@ -143,7 +143,7 @@ test("undo and redo skip superseded steps and move only what each actually chang
 });
 
 test('a file changed, removed or recreated elsewhere survives undo of an earlier local change', async (t) => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   t.after(() => c.renderer.close());
   const p = c.project;
   const files = ['made', 'removed', 'recreated', 'invalid'].map((s) => path.join(p.dir, 'assets', s + '.json'));
@@ -170,7 +170,7 @@ test('a file changed, removed or recreated elsewhere survives undo of an earlier
 });
 
 test('undo prepares every file before replacing any, including when a directory is no longer available', async (t) => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   t.after(() => c.renderer.close());
   const p = c.project;
   const first = path.join(p.dir, 'TASTE.md');
@@ -192,7 +192,7 @@ test('undo prepares every file before replacing any, including when a directory 
 });
 
 test('a remote property change survives undo and redo of a local reorder', (t) => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   t.after(() => c.renderer.close());
   const p = c.project;
   const file = path.join(p.dir, 'assets/order.json');
@@ -216,7 +216,7 @@ test('a remote property change survives undo and redo of a local reorder', (t) =
 });
 
 test("undo stops at MOGA's own migration: the project is never taken back to JSON", async () => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   after(() => c.renderer.close());
   const go = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, c);
   await go('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 210 } });

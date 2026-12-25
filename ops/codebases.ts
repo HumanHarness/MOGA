@@ -1,12 +1,19 @@
 // Codebases (DP1.3): the product's own source, linked where it is on disk (moga.json "codebases", never copied), so a
 // video can be built from the product's real components and design tokens instead of a look-alike. A person links a
 // folder once; then @ reaches any file or folder in it, and the agent reads what it needs with its own file tools.
+// A browser gives a page the files of the folder a person picks, not where it is: there the source is copied into the
+// project's own .moga/code/, which stays on this device (never synced, packed or in the history) and goes with the
+// project; picking the folder again brings the copy up to date.
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { builtFolder, COPY_FILE_MAX, COPY_MAX, hiddenName, MAX_FILES, sourcePath } from '../core/codebase-files.ts';
 import type { Codebase, CodebaseSummary } from '../core/library.ts';
-import { spawnSync } from 'node:child_process';
+import type { Project } from './project.ts';
 import { runBeside } from './run-beside.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 export type { Codebase, CodebaseSummary } from '../core/library.ts';
 /** What a file is for, as far as a video is concerned: the product's look (tokens, styles), its parts (components), or other code. */
 export type CodeRole = 'tokens' | 'component' | 'style' | 'code' | 'doc';
@@ -14,40 +21,8 @@ export type CodeRole = 'tokens' | 'component' | 'style' | 'code' | 'doc';
 export type CodeFile = { codebase: string; path: string; role: CodeRole; bytes: number; folder?: boolean; files?: number };
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-/** Folders that hold what was built or installed, not what was written. */
-const SKIP = new Set([
-  'node_modules',
-  '.git',
-  '.hg',
-  '.svn',
-  'dist',
-  'build',
-  'out',
-  '.next',
-  '.nuxt',
-  '.turbo',
-  '.cache',
-  '.expo',
-  'coverage',
-  'Pods',
-  'DerivedData',
-  '.gradle',
-  'target',
-  '__pycache__',
-  '.venv',
-  'venv',
-]);
-const CODE = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro',
-  '.css', '.scss', '.sass', '.less', '.styl',
-  '.html', '.json', '.yaml', '.yml', '.toml',
-  '.swift', '.kt', '.java', '.dart', '.py', '.go', '.rs', '.rb', '.php', '.cs', '.m', '.mm', '.h', '.c', '.cc', '.cpp',
-  '.md', '.mdx', '.svg',
-]); // prettier-ignore
 const STYLE = new Set(['.css', '.scss', '.sass', '.less', '.styl']);
 const UI = new Set(['.tsx', '.jsx', '.vue', '.svelte', '.astro', '.swift', '.kt', '.dart']);
-/** Files past this many are not listed: a link is for a product's source, not a disk. */
-const MAX_FILES = 50_000;
 export function roleOf(rel: string): CodeRole {
   const base = path.basename(rel);
   const ext = path.extname(base).toLowerCase();
@@ -63,8 +38,9 @@ export function roleOf(rel: string): CodeRole {
   return 'code';
 }
 
-export function codebases(cfg: { codebases?: Codebase[] }): Codebase[] {
-  return cfg.codebases ?? [];
+/** A project's codebases, each with where its folder is on this computer. */
+export function codebases(p: Project): Codebase[] {
+  return ((p.config.codebases ?? []) as Codebase[]).map((c) => ({ ...c, path: path.resolve(p.dir, c.path) }));
 }
 
 export function checkCodebaseName(n: string) {
@@ -121,10 +97,10 @@ function listing(dir: string, git: string | undefined): { path: string; bytes: n
       }
       for (const e of entries) {
         if (rels!.length >= MAX_FILES) return;
-        if (e.name.startsWith('.') && e.name !== '.storybook') continue;
+        if (hiddenName(e.name)) continue;
         const r = rel ? `${rel}/${e.name}` : e.name;
         if (e.isDirectory()) {
-          if (!SKIP.has(e.name)) walk(path.join(d, e.name), r);
+          if (!builtFolder(e.name)) walk(path.join(d, e.name), r);
         } else if (e.isFile()) rels!.push(r);
       }
     };
@@ -133,8 +109,7 @@ function listing(dir: string, git: string | undefined): { path: string; bytes: n
   const files: { path: string; bytes: number }[] = [];
   for (const r of rels) {
     if (files.length >= MAX_FILES) break;
-    if (!CODE.has(path.extname(r).toLowerCase())) continue;
-    if (r.split('/').some((p) => SKIP.has(p))) continue;
+    if (!sourcePath(r)) continue;
     let bytes = 0;
     try {
       bytes = fs.statSync(path.join(dir, r)).size;
@@ -254,3 +229,110 @@ const fuzzy = (s: string, w: string) => {
   for (const ch of s) if (ch === w[k]) k++;
   return k === w.length;
 };
+
+/** Where the copies of picked folders are kept, in the project. */
+export const COPIES = '.moga/code';
+const isCopy = (at: string) => at.startsWith(COPIES + '/');
+
+/** Writes the project's codebases, in moga.json and in the open project. */
+function save(p: Project, all: Codebase[]) {
+  const f = path.join(p.dir, 'moga.json');
+  const { codebases: _, ...cfg } = JSON.parse(fs.readFileSync(f, 'utf8'));
+  writeFileAtomic(f, JSON.stringify(all.length ? { ...cfg, codebases: all } : cfg, null, 2) + '\n');
+  p.config.codebases = all.length ? all : undefined;
+}
+const saved = (p: Project): Codebase[] => JSON.parse(fs.readFileSync(path.join(p.dir, 'moga.json'), 'utf8')).codebases ?? [];
+
+/** What link_codebase takes: a folder where it is, or its source files sent whole (from a browser). */
+export type CodebaseLink = { path?: string; name?: string; files?: { path: string; data: string }[] };
+
+export async function linkCodebase(p: Project, i: CodebaseLink): Promise<CodebaseSummary> {
+  if ((i.path === undefined) === (i.files === undefined)) throw new Error("link_codebase takes a folder's path, or its files");
+  return i.files ? copyCodebase(p, i.files, i.name) : linkFolder(p, i.path!, i.name);
+}
+
+function linkFolder(p: Project, at: string, called?: string): Promise<CodebaseSummary> {
+  if (!path.isAbsolute(at)) throw new Error('link a codebase by its absolute path');
+  const dir = path.resolve(at);
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${at}" is not a folder`);
+  const all = saved(p);
+  const same = all.find((c) => path.resolve(p.dir, c.path) === dir);
+  if (same) return summarize({ ...same, path: dir });
+  const taken = all.map((c) => c.name);
+  const name = called ?? nameFor(dir, taken);
+  checkCodebaseName(name);
+  if (taken.includes(name)) throw new Error(`a codebase is called "${name}" already: pick another name`);
+  const cb: Codebase = { name, path: dir };
+  save(p, [...all, cb]);
+  return summarize(cb);
+}
+
+/** The copy a picked folder was brought in as before: one of its name that shares at least half its files. A browser says
+ * only a folder's name, and two products may both be called web. */
+function copiedBefore(p: Project, all: Codebase[], picked: string, files: { path: string }[]): Codebase | undefined {
+  const stem = nameFor(picked, []);
+  const now = new Set(files.map((f) => f.path));
+  return all.find((c) => {
+    if (!isCopy(c.path) || !(c.name === stem || (c.name.startsWith(stem + '-') && /^\d+$/.test(c.name.slice(stem.length + 1))))) return false;
+    const was = sourceFilesNow(path.resolve(p.dir, c.path));
+    return was.filter((f) => now.has(f.path)).length * 2 >= was.length;
+  });
+}
+
+/** The source files of a picked folder, copied into the project's own .moga/code. The same folder picked again takes the
+ * place of the copy before it: the new one is whole on disk before moga.json names it. */
+function copyCodebase(p: Project, files: { path: string; data: string }[], picked = 'code'): Promise<CodebaseSummary> {
+  const all = saved(p);
+  const before = copiedBefore(p, all, picked, files);
+  const name =
+    before?.name ??
+    nameFor(
+      picked,
+      all.map((c) => c.name),
+    );
+  if (files.length > MAX_FILES) throw new Error(`the folder holds more than ${MAX_FILES} source files: pick the folder of the app itself`);
+  const bytes = files.map((f) => {
+    const parts = f.path.split('/');
+    if (f.path.includes('\\') || parts.some((s) => !s || s === '..' || hiddenName(s)) || !sourcePath(f.path))
+      throw new Error(`${f.path} is not a source file inside its folder`);
+    const data = Buffer.from(f.data, 'base64');
+    if (data.length > COPY_FILE_MAX) throw new Error(`${f.path} is larger than ${COPY_FILE_MAX >> 20} MB: it is not source`);
+    return data;
+  });
+  if (bytes.reduce((n, b) => n + b.length, 0) > COPY_MAX)
+    throw new Error(`the folder holds more than ${COPY_MAX >> 20} MB of source: pick the folder of the app itself`);
+  const at = `${COPIES}/${crypto.randomUUID().slice(0, 8)}/${name}`;
+  const dir = path.join(p.dir, ...at.split('/'));
+  try {
+    files.forEach((f, k) => {
+      const out = path.join(dir, ...f.path.split('/'));
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out, bytes[k]!);
+    });
+    const cb: Codebase = { name, path: at };
+    save(p, before ? all.map((c) => (c === before ? cb : c)) : [...all, cb]);
+  } catch (e) {
+    removeCopy(p, at);
+    throw e;
+  }
+  if (before) removeCopy(p, before.path);
+  return summarize({ name, path: dir });
+}
+
+/** Stops using a codebase. A folder linked where it is stays as it is; a copy made of a picked folder goes. */
+export function unlinkCodebase(p: Project, name: string) {
+  const all = saved(p);
+  const gone = all.find((c) => c.name === name);
+  if (!gone) throw new Error(`no codebase "${name}" (list_codebases)`);
+  save(
+    p,
+    all.filter((c) => c !== gone),
+  );
+  removeCopy(p, gone.path);
+}
+
+/** Takes away a copy this module made: the folder of its own that holds it, never anything else moga.json may name. */
+function removeCopy(p: Project, at: string) {
+  const id = /^\.moga\/code\/([0-9a-f]{8})\/[A-Za-z0-9_-]+$/.exec(at)?.[1];
+  if (id) fs.rmSync(path.join(p.dir, ...COPIES.split('/'), id), { recursive: true, force: true });
+}

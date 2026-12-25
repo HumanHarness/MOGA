@@ -28,39 +28,49 @@ export type Said = {
   path: string;
   lines: SaidLine[];
   from: 'transcript' | 'subtitle' | 'caption';
-  /** of what its lines say and when, not of the file's time: the web version writes its files again on every visit */
-  hash: string;
 };
-
-/** A hash of lines, what the search index keeps them by (search-index.ts Source). */
-const hashOf = (lines: SaidLine[]) =>
-  crypto
-    .createHash('sha1')
-    .update(lines.map((l) => `${l.start} ${l.end} ${l.text}`).join('\n'))
-    .digest('hex');
 
 /** As wide as a caption line at most (a CJK character 1, a Latin letter 0.5): one thing said, read at a glance. */
 const WIDE = 18;
 /** Raised when how a source's lines are worked out changes (WIDE, captionLines), so the search index takes them again. */
 const LINES = '1';
-const cache = new Map<string, { stamp: string; said: Said }>();
 
-/** The lines said in one file: its transcript's, or a subtitle file's own; null when it has none. */
-export function saidIn(dir: string, media: string): Said | null {
+/** Where one file's lines are written: its transcript, or the subtitle file itself, as it is on disk now. `lines` and
+ * `hash` are worked out once each, when first asked for. */
+type SaidFile = { media: string; path: string; from: 'transcript' | 'subtitle'; lines: () => SaidLine[] | null; hash: () => string };
+const files = new Map<string, { stamp: string; file: SaidFile }>();
+function saidFile(dir: string, media: string): SaidFile | null {
   const at = pathOf(dir, media);
   if (!at) return null;
   const subtitle = SUBTITLE.includes(path.extname(at).toLowerCase());
-  const st = fs.statSync(path.join(dir, subtitle ? at : transcriptPath(media)), { throwIfNoEntry: false });
+  const written = path.join(dir, subtitle ? at : transcriptPath(media));
+  const st = fs.statSync(written, { throwIfNoEntry: false });
   if (!st) return null;
   const key = `${dir}\0${media}`;
   const stamp = `${st.mtimeMs}:${st.size}:${at}`;
-  const had = cache.get(key);
-  if (had?.stamp === stamp) return had.said;
-  const lines = subtitle ? subtitleLines(dir, at) : transcriptLines(dir, media);
-  if (!lines) return null;
-  const said: Said = { media, path: at, lines, from: subtitle ? 'subtitle' : 'transcript', hash: hashOf(lines) };
-  cache.set(key, { stamp, said });
-  return said;
+  const had = files.get(key);
+  if (had?.stamp === stamp) return had.file;
+  const file: SaidFile = {
+    media,
+    path: at,
+    from: subtitle ? 'subtitle' : 'transcript',
+    lines: once(() => (subtitle ? subtitleLines(dir, at) : transcriptLines(dir, media))),
+    hash: once(() => crypto.createHash('sha1').update(fs.readFileSync(written)).digest('hex')),
+  };
+  files.set(key, { stamp, file });
+  return file;
+}
+
+function once<T>(f: () => T): () => T {
+  let had: { v: T } | undefined;
+  return () => (had ??= { v: f() }).v;
+}
+
+/** The lines said in one file: its transcript's, or a subtitle file's own; null when it has none. */
+export function saidIn(dir: string, media: string): Said | null {
+  const f = saidFile(dir, media);
+  const lines = f?.lines();
+  return f && lines ? { media, path: f.path, lines, from: f.from } : null;
 }
 
 function transcriptLines(dir: string, media: string): SaidLine[] | null {
@@ -81,12 +91,12 @@ function subtitleLines(dir: string, at: string): SaidLine[] | null {
   }
 }
 
-/** The lines of every transcript the project holds, and of every subtitle file it has taken in (has an id for). */
-export function allSaid(dir: string): Said[] {
+/** Every transcript the project holds, and every subtitle file it has taken in (has an id for). */
+function saidFiles(dir: string): SaidFile[] {
   const at = path.join(dir, path.dirname(transcriptPath('x')));
   const ids = fs.existsSync(at) ? fs.readdirSync(at).map((f) => path.basename(f, '.json')) : [];
   const subtitles = Object.entries(mediaTable(dir)).flatMap(([id, e]) => (SUBTITLE.includes(path.extname(e.path).toLowerCase()) ? [id] : []));
-  return [...new Set([...ids.filter((id) => MEDIA_ID.test(id)), ...subtitles])].flatMap((id) => saidIn(dir, id) ?? []);
+  return [...new Set([...ids.filter((id) => MEDIA_ID.test(id)), ...subtitles])].flatMap((id) => saidFile(dir, id) ?? []);
 }
 
 const round = (s: number) => Math.round(s * 10) / 10;
@@ -144,7 +154,7 @@ export function captionsSaid(dir: string, name: string): Said[] {
     const tree = parseTsx(fs.readFileSync(path.join(dir, rel), 'utf8'));
     said = captionHolders(tree).map((h) => {
       const lines = h.lines.map((l) => ({ text: l.text, start: round(l.start), end: round(l.end) }));
-      return { media: `${name}/${h.path}`, path: rel, lines, from: 'caption' as const, hash: hashOf(lines) };
+      return { media: `${name}/${h.path}`, path: rel, lines, from: 'caption' as const };
     });
   } catch (e) {
     if (!(e instanceof TsxError)) throw e;
@@ -157,28 +167,55 @@ export function captionsSaid(dir: string, name: string): Said[] {
 
 /** Each line said in a transcribed file or a subtitle file, a moment of its own (media:<id>@<from>-<to>), and each caption
  * of the compositions named (address <name>@<from>s-<to>s, opened as composition:<name>/<track>@<from>-<to>), only for words:
- * a file holds hundreds of them. One source a file (or a composition's track), stamped by a hash of its lines, so the
- * search index passes over one that did not change, on the desktop and on every visit of the web version alike (search-index.ts Source). Made once each time its source is read,
- * not again on every search. */
-const saidHit = new WeakMap<Said, Hit[]>();
+ * a file holds hundreds of them. One source a file (or a composition's track), so the search index passes over one that
+ * did not change, on the desktop and on every visit of the web version alike (search-index.ts Source). A file's stamp is
+ * a hash of its bytes (not its time: the web version writes its files again on every visit), so a file the index has is
+ * not read into lines at all: 120,000 lines took 0.4 s of the first search after a reload to be read, hashed and found
+ * the same. */
 export function saidSources(dir: string, compositions: string[] = []): HitSource[] {
-  const captions = compositions.flatMap((n) => captionsSaid(dir, n));
-  return [...allSaid(dir), ...captions].map((s) => {
-    let out = saidHit.get(s);
-    if (!out) {
-      const name = s.from === 'caption' ? s.media.replace('/', ' · ') : path.basename(s.path);
-      out = s.lines.map((l) => {
-        const id = momentId(s.media, l);
-        // a caption sits in its composition (<name>@<from>s-<to>s, the range form search filters by); opened by its id
-        const address = s.from === 'caption' ? `${s.media.split('/')[0]}@${l.start.toFixed(1)}s-${l.end.toFixed(1)}s` : `media:${id}`;
-        // where it is, for whoever opens it there (the Studio's search): the file or the composition, and its seconds
-        const moment = { from: s.from, file: s.from === 'caption' ? s.media.split('/')[0]! : s.path, start: l.start, end: l.end };
-        return { kind: 'said', id, title: l.text, address, detail: `${name} · ${clock(l.start)}–${clock(l.end)}`, moment };
-      });
-      saidHit.set(s, out);
-    }
-    return { source: `said:${s.from}:${s.media}`, stamp: `${LINES}:${s.hash}`, hits: out };
-  });
+  return [
+    ...saidFiles(dir).map((f) => sourceOf(f, f, path.basename(f.path), `${path.extname(f.path).toLowerCase()}:${f.hash()}`, () => f.lines() ?? [])),
+    ...compositions
+      .flatMap((n) => captionsSaid(dir, n))
+      .map((s) => {
+        const said = JSON.stringify(s.lines.map((l) => [l.start, l.end, l.text]));
+        return sourceOf(s, s, s.media.replace('/', ' · '), crypto.createHash('sha1').update(said).digest('hex'), () => s.lines);
+      }),
+  ];
+}
+
+/** The hits made of a file's lines or a track's captions so far, by key: the same hit for the same line each search. */
+const saidHits = new WeakMap<object, Map<string, Hit>>();
+function sourceOf(of: object, s: Pick<Said, 'media' | 'path' | 'from'>, name: string, hash: string, lines: () => SaidLine[]): HitSource {
+  const hits = saidHits.get(of) ?? new Map<string, Hit>();
+  saidHits.set(of, hits);
+  const caption = s.from === 'caption';
+  const make = (id: string, start: number, end: number, title: string): Hit => {
+    // a caption sits in its composition (<name>@<from>s-<to>s, the range form search filters by); opened by its id
+    const address = caption ? `${s.media.split('/')[0]}@${start.toFixed(1)}s-${end.toFixed(1)}s` : `media:${id}`;
+    // where it is, for whoever opens it there (the Studio's search): the file or the composition, and its seconds
+    const moment = { from: s.from, file: caption ? s.media.split('/')[0]! : s.path, start, end };
+    return { kind: 'said', id, title, address, detail: `${name} · ${clock(start)}–${clock(end)}`, moment };
+  };
+  return {
+    source: `said:${s.from}:${s.media}`,
+    stamp: `${LINES}:${hash}`,
+    hits: () => lines().map((l) => make(momentId(s.media, l), l.start, l.end, l.text)),
+    // its seconds are in its id, and its words are what it was indexed by; two lines said in the same seconds (two
+    // languages in one file) are one moment, with the words of both
+    hit: (key, fields) => {
+      const had = hits.get(key);
+      if (had) return had;
+      const id = key.slice('said:'.length);
+      const [start, end] = id
+        .slice(id.lastIndexOf('@') + 1)
+        .split('-')
+        .map(Number) as [number, number];
+      const hit = make(id, start, end, fields.join(' '));
+      hits.set(key, hit);
+      return hit;
+    },
+  };
 }
 
 /** A moment heard in a composition: the composition, the clip whose sound plays it, and the seconds on its clock. */

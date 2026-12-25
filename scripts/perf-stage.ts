@@ -4,11 +4,11 @@
 // one row per WINDOW seconds of the film and a total, and writes them as JSON. Same numbers the Studio's probe keeps.
 //   node scripts/perf-stage.ts [--example sample] [--composition moga-promo] [--play 60] [--out out/perf-stage.json]
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
+import { jsonProject } from '../test/helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const arg = (k: string, d: string) => {
@@ -23,8 +23,7 @@ const out = path.resolve(REPO, arg('--out', 'out/perf-stage.json'));
 
 type Tally = { type: 'perf'; t: number; frames: number; painted: number; still: number; layers: number };
 
-const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-perf-stage-'));
-fs.cpSync(path.join(REPO, 'examples', example), copy, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+const copy = jsonProject(example);
 const srv = await listen(createStageHandler(createContext(copy).project), 0);
 // CHROMIUM: a Chromium of another Playwright version than this repo's
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});

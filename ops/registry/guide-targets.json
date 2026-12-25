@@ -463,13 +463,13 @@
       "panel": "preview",
       "en": {
         "title": "Tabs",
-        "what": "Open compositions, assets or references in tabs, and close them."
+        "what": "Open compositions, assets or references in tabs, close them, and open the source of a placed composition."
       },
       "zh": {
         "title": "标签页",
-        "what": "在标签页里打开合成、素材或参考，关闭标签页。"
+        "what": "在标签页里打开合成、素材或参考，关闭标签页，打开嵌套合成的源合成。"
       },
-      "controls": ["open-tab", "tab-strip", "close-*-*"]
+      "controls": ["open-tab", "tab-strip", "close-*-*", "alone-source"]
     },
     {
       "id": "preview-elements",
@@ -1642,6 +1642,13 @@
         "zh": "对齐改动段"
       },
       "file": "studio/features/compare.tsx"
+    },
+    {
+      "id": "alone-header",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/alone-header.tsx"
     },
     {
       "id": "app-icon-*",
@@ -10414,6 +10421,13 @@
       "features": ["chat-sessions"]
     },
     {
+      "id": "sessions-loading",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "RowSkeleton",
+      "file": "studio/features/chat-sessions.tsx"
+    },
+    {
       "id": "settings",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -11778,6 +11792,13 @@
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/timeline-tools.tsx"
+    },
+    {
+      "id": "timeline-wave-**",
+      "panel": null,
+      "panels": ["preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/timeline-wave.tsx"
     },
     {
       "id": "token-*",
@@ -15061,6 +15082,35 @@
       "file": "studio/features/history-popover.tsx"
     },
     {
+      "id": "alone-sound",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/alone-sound.tsx"
+    },
+    {
+      "id": "alone-sound-playhead",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/alone-sound.tsx"
+    },
+    {
+      "id": "alone-source",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Open its source composition",
+        "zh": "打开源合成"
+      },
+      "file": "studio/features/tabs.tsx",
+      "features": ["preview-tabs"]
+    },
+    {
+      "id": "alone-wave",
+      "panel": "preview",
+      "kind": "WholeWave",
+      "file": "studio/features/alone-sound.tsx"
+    },
+    {
       "id": "branch-pick",
       "panel": "preview",
       "kind": "Button",
@@ -16147,8 +16197,8 @@
       "panel": "preview",
       "kind": "View",
       "label": {
-        "en": "Close %{name}",
-        "zh": "关闭 %{name}"
+        "en": "Open its source composition",
+        "zh": "打开源合成"
       },
       "file": "studio/features/tabs.tsx"
     },
@@ -17111,12 +17161,6 @@
       "panel": "timeline",
       "kind": "Press",
       "file": "studio/features/timeline-track-volume.tsx"
-    },
-    {
-      "id": "timeline-wave-**",
-      "panel": "timeline",
-      "kind": "View",
-      "file": "studio/features/timeline-wave.tsx"
     },
     {
       "id": "timeline-words-*",

@@ -8,7 +8,8 @@ import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks
 import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
 import type { LoadStep, LoadTrace } from './stage-trace';
 export type { LoadStep, LoadTrace } from './stage-trace';
-import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
+import { activeTab, asset, composition, duration, lang, mode, playhead, playing, reference, tell, tellError, timeline } from '../store';
+import { frameRate } from './frame-rate';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
 import { noteStageFormat } from './preview-format';
@@ -99,6 +100,11 @@ const HEAD_MS = 1000 / 15;
 // compare mode has stages of its own (features/compare.tsx); this one is not on screen then
 export const post = (m: object) => {
   if (!untracked(comparing)) st().web?.postMessage(JSON.stringify(m));
+};
+/** A menu of a layer's `attr` opened. One of blend modes: the preview makes the shader of those that read what is under
+ * them now, which it does not have for a film with none of them, so the one picked is drawn sooner (#2712). */
+export const choicesOpened = (attr: string) => {
+  if (attr === 'blend') post({ type: 'blend-modes' });
 };
 /** Between Studio redraws the stage can already be several frames ahead. A moved playhead takes precedence. */
 function heldTime() {
@@ -327,6 +333,9 @@ function reload() {
 // per fetch was spent on the start screen and a project opened later was never started again, two tries and then none
 // left the preview loading for good, and a 30 s ceiling cut a page slower than that every time. The count goes back to
 // 0 only once the page draws: reset at its hello, a load slower than the wait would be cut over and over.
+// A desktop has no page (stage-page.ts `nativeStageShown`): its preview is drawn in this process, says hello at once and
+// owes its answer only while its renderer is made, which other programs can keep from a core for a minute. A restart
+// mends nothing there and drops the renderer half made (#2770), so it is not watched.
 // formal/stage/StageHello.tla checks these rules (verify-stage-hello skill).
 export const HELLO_MS = 8000;
 const WATCH_MS = 1000;
@@ -340,7 +349,7 @@ export function owed(): 'hello' | 'load' | null {
   return t && own.sentSeq === t.seq && (!untracked(ready) || untracked(refreshing)) && !t.error ? 'load' : null;
 }
 scopeEffect(function watchStage() {
-  if (!stageHtml()) return;
+  if (nativeStageShown() || !stageHtml()) return;
   const w = here();
   const own = st();
   const t = setInterval(
@@ -659,7 +668,7 @@ scopeEffect(() => {
 });
 
 /** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */
-const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : (timeline()?.fps ?? 30))));
+const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : frameRate())));
 
 // play in real time from the playhead: a composition on the stage's own clock, frame-exact; a reference video in its own
 // <video> (the stage reports each frame); a sound in the app (sound-frame.tsx); compare mode stepped from here

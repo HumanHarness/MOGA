@@ -165,7 +165,7 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'a11y/contrast': { sev: 'warn', doc: 'Text contrast against what is behind it is below 4.5:1.' },
   'i18n/missing': { sev: 'warn', doc: 'A readable string has no translation in the language being checked; it falls back to the source language.' },
   'media/missing': { sev: 'error', doc: 'An element shows a file that is gone from where it was: relink_media it, or refetch_media.' },
-  'media/unknown': { sev: 'error', doc: 'An element names a file by an id ("media:<id>") the project does not have, so it shows nothing.' },
+  'media/unknown': { sev: 'error', doc: 'An element names a file by an id ("media:<id>") the project does not have, or in TSX, which takes its path.' },
 
   'example/repeat': { sev: 'error', doc: 'An element a person marked as a bad example is back, unchanged.' },
   'adjustment/code-beneath': {

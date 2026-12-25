@@ -5,7 +5,8 @@
 // picks nothing. The web target has no finger to hold still: peek.test.tsx holds one on the headless iPad.
 // Pictures, light and dark, at a desktop's and an iPad's size, land in out/studio-nsh/element-peek-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/element-peek.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 // the demo's own colours (elements-entry.tsx draws with them)
 import C from './fixtures/peek-colors.json';
 
@@ -33,29 +34,26 @@ const SIZES = [
 ] as const;
 
 for (const size of SIZES)
-  for (const colorScheme of ['light', 'dark'] as const)
+  for (const colorScheme of THEMES)
     test(`colour dots and outlines before a press (${size.name}, ${colorScheme})`, async () => {
       const app = await open('./elements-entry.tsx', {
         locale: 'zh-CN',
         width: size.width,
         height: size.height,
         colorScheme,
-        network: 'live',
         storage: {
-          'moga.ask-analytics': 'off',
           'moga.settings': ZH,
-          'moga.launcher': 'off',
           'moga.tabs': JSON.stringify({ width: 240 }),
           ...size.layout,
         },
       });
       const shot = (what: string) => app.screenshot(out(`element-peek-${what}-${size.name}-${colorScheme}`));
-      await app.waitFor('id:stage-ready', { timeout: 30000 });
+      await app.staged({ timeout: 30000 });
       await app.drag('id:rail-chat', { x: 0, y: 0 });
       await app.keyboard.press('f6');
       // the project is shared with the other tests: the demo composition goes again whatever happens
       try {
-        await app.waitFor('id:tab-composition-list-demo', { timeout: 15000 });
+        await app.waitFor('id:tab-tsx-compositions/list-demo.tsx', { timeout: 15000 });
         await app.waitFor('id:element-colors-demo-swatch', { timeout: 10000 });
         await app.wait(1500);
 
@@ -121,13 +119,13 @@ for (const size of SIZES)
 
         // a nested composition's tab, hovered, outlines it where the composition in front draws it
         await app.press('id:element-open-demo-shot');
-        await app.waitFor('id:tab-composition-teaser-slash', { timeout: 5000 });
-        await app.press('id:tab-handle-composition-list-demo');
+        await app.waitFor('id:tab-tsx-compositions/teaser-slash.tsx', { timeout: 5000 });
+        await app.press('id:tab-handle-tsx-compositions/list-demo.tsx');
         await app.waitFor('id:element-row-demo-shot', { timeout: 5000 });
         await app.wait(1500);
         await app.hover('id:element-list-toggle');
         await app.waitUntil(() => !app.shows('id:hovered-box'), { timeout: 3000 });
-        await app.hover('id:tab-handle-composition-teaser-slash');
+        await app.hover('id:tab-handle-tsx-compositions/teaser-slash.tsx');
         await app.waitFor('id:hovered-box', { timeout: 3000 });
         expect(app.shows('id:selection-toolbar')).toBe(false);
         await shot('tab-hover');

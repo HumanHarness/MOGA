@@ -11,7 +11,7 @@ import path from 'node:path';
 import { Effect } from 'effect';
 import { holdCores, shareOf } from './cores.ts';
 import { errorCode } from '../core/error-code.ts';
-import { audioCodecOf, audioCodecRefusal, ENCODE_DEFAULTS } from './encode.ts';
+import { ALPHA_CODECS, audioCodecOf, audioCodecRefusal, ENCODE_DEFAULTS, videoExt, type Crop } from './encode.ts';
 import { runEngine, type Ran } from './engine-run.ts';
 import { ENGINE_MEMORY_UPGRADE, engineCommand, engineEncodeArgs, engineMemoryArgs, hasPages } from './engine-render.ts';
 import { projectWorking } from './project-working.ts';
@@ -140,6 +140,15 @@ export async function engineStills(
   }
 }
 
+/** A part of the film in the pixels it is drawn at, grown to even ones: nothing of it is cut, and 4:2:0 keeps its
+ * colours in place. */
+function cropAt(c: Crop, scale: number, size: { w: number; h: number }): Crop {
+  const down = (n: number, max: number) => Math.min(max - 2, Math.max(0, Math.floor((n * scale) / 2) * 2));
+  const up = (n: number, max: number) => Math.min(max, Math.ceil((n * scale) / 2) * 2);
+  const [x, y] = [down(c.x, size.w), down(c.y, size.h)];
+  return { x, y, w: Math.max(2, up(c.x + c.w, size.w) - x), h: Math.max(2, up(c.y + c.h, size.h) - y) };
+}
+
 /** The bitrates Media Foundation's AAC encoder takes (engine/src/encode/windows.rs aac_bytes). */
 const MF_AAC_KBPS = [96, 128, 160, 192];
 
@@ -160,7 +169,8 @@ export async function engineSoundOf(dir: string, rel: string) {
   return { sounds: await heard(dir, f.sounds), master: f.master, fps: f.fps, frames: f.frames };
 }
 
-/** A video of a TSX composition's range, drawn and encoded by the engine (H.264 or H.265 MP4). */
+/** A video of a TSX composition's range, drawn and encoded by the engine: an H.264 or H.265 MP4, a VP9 WebM or a
+ * ProRes .mov, the last two with the film's transparency when `alpha` asks for it. */
 export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & { lang?: string }, signal?: AbortSignal): Promise<VideoResult> {
   const t0 = Date.now();
   const file = path.join(dir, rel);
@@ -169,11 +179,11 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & 
   const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
   const e = o.encode ?? {};
   const codec = e.codec ?? d.codec;
-  if (codec !== 'h264' && codec !== 'h265') throw new Error(`the engine writes H.264 or H.265: ${codec} is not one of them yet`);
   const refused = audioCodecRefusal(e.audioCodec, codec);
   if (refused) throw new Error(refused);
-  if (path.extname(o.out).toLowerCase() !== '.mp4') throw new Error('the engine writes MP4: name out <name>.mp4');
-  if (o.alpha || o.crop) throw new Error('transparency and crops are not drawn by the engine yet');
+  const ext = `.${videoExt(codec)}`;
+  if (path.extname(o.out).toLowerCase() !== ext) throw new Error(`a ${codec} video is a ${ext} file: name out <name>${ext}`);
+  if (o.alpha && !ALPHA_CODECS.includes(codec)) throw new Error(`${codec} keeps no transparency: use ${ALPHA_CODECS.join(' or ')}`);
   // Drawn at the film's size, not drawn whole and resized after: one draw, one encode (moga-gpu --size). Even sides,
   // as 4:2:0 wants.
   const scale = o.scale ?? 1;
@@ -181,21 +191,25 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & 
     scale === 1
       ? { w: f.width, h: f.height }
       : { w: Math.max(2, Math.round((f.width * scale) / 2) * 2), h: Math.max(2, Math.round((f.height * scale) / 2) * 2) };
+  const crop = o.crop && cropAt(o.crop, scale, size);
   // written beside its name and moved there once whole, as render.ts does
-  const partial = path.join(path.dirname(o.out), `.${path.basename(o.out, '.mp4')}.${process.pid}.engine.mp4`);
+  const partial = path.join(path.dirname(o.out), `.${path.basename(o.out, ext)}.${process.pid}.engine${ext}`);
   const total = range.toFrame - range.fromFrame;
   const kbps = e.audio ?? d.audio;
   fs.mkdirSync(path.dirname(o.out), { recursive: true });
   // The sound is mixed first and handed to the same encoder and muxer as the picture (moga-gpu --sound): AAC by
   // AVAssetWriter, Media Foundation's sink writer or ffmpeg, cut at the film's last frame. No pass after the encode.
-  // A film asked for without sound (audioCodec none) gets no track.
-  const sounds = audioCodecOf(codec, e) === 'none' ? [] : await heard(dir, f.sounds, signal);
+  // A film asked for without sound (audioCodec none) gets no track, nor does one element by itself.
+  const audio = audioCodecOf(codec, e);
+  const sounds = audio === 'none' || o.solo ? [] : await heard(dir, f.sounds, signal);
   const mix = sounds.length ? await mixFilm(dir, sounds, range.fromFrame / f.fps, total / f.fps, kbps, f.master) : undefined;
   // a software encoder runs on the export's share of the cores, not libx264's 1.5 a core (ops/cores.ts)
   const cores = holdCores(shareOf());
   // Media Foundation's AAC encoder takes 96, 128, 160 or 192 kbps only: any other rate is not snapped to one of them
   // but encoded by ffmpeg beside the hardware's picture (its video copied, not encoded again)
-  const after = mix && process.platform === 'win32' && !MF_AAC_KBPS.includes(kbps);
+  const byMf = process.platform === 'win32' && (codec === 'h264' || codec === 'h265');
+  // The engine's encoders write AAC beside ProRes: PCM is put there after, the picture copied
+  const after = mix && (audio === 'pcm' || (byMf && !MF_AAC_KBPS.includes(kbps)));
   let muxer: FfmpegJob | undefined;
   try {
     // taken before the picture is drawn: refused then, it costs nothing, and refused after, the whole film
@@ -220,6 +234,9 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & 
         ...(mix && !after ? ['--sound', mix.file, '--audio-bitrate', String(kbps)] : []),
         ...langArgs(o.lang),
         ...engineEncodeArgs(e, o.fast),
+        ...(o.alpha ? ['--no-ground', '--alpha'] : []),
+        ...(o.solo ? ['--solo', o.solo] : []),
+        ...(crop ? ['--crop', [crop.x, crop.y, crop.w, crop.h].join(',')] : []),
         ...workingArgs(dir),
         ...viewArgs(o.view),
       ],
@@ -232,14 +249,14 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & 
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
     if (r.code || !m) throw new Error(`moga-gpu could not encode: ${lastLine(r)}`);
     if (Number(m[1]) !== total) throw new Error(`moga-gpu wrote ${m[1]} frames, not ${total}`);
-    if (after) await muxer!.run(() => muxFilmSound(partial, mix.file, kbps, total / f.fps));
+    if (after) await muxer!.run(() => muxFilmSound(partial, mix.file, kbps, total / f.fps, audio === 'pcm' ? 'pcm' : 'aac'));
     const sound = soundReport(mix?.mixed);
     fs.renameSync(partial, o.out);
     o.onFrame?.(total, total);
     return {
       out: o.out,
-      width: size.w,
-      height: size.h,
+      width: crop?.w ?? size.w,
+      height: crop?.h ?? size.h,
       fromFrame: range.fromFrame,
       toFrame: range.toFrame,
       frames: total,
@@ -256,8 +273,16 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & 
   }
 }
 
+/** `f` as part of a job. Cancelled, it is over once `f` is: the engine it ran is gone and its unfinished file removed, so
+ * the next render of that file, whose unfinished file has the same name, does not lose it to this one's clean-up. */
 const attempt = <A>(f: (signal: AbortSignal) => Promise<A>) =>
-  Effect.tryPromise({ try: f, catch: (e) => new RenderError({ ...errorCode(e), message: (e as Error)?.message ?? String(e) }) });
+  Effect.callback<A, RenderError>((resume, signal) => {
+    const over = (async () => f(signal))().then(
+      (a) => resume(Effect.succeed(a)),
+      (e) => resume(Effect.fail(new RenderError({ ...errorCode(e), message: (e as Error)?.message ?? String(e) }))),
+    );
+    return Effect.promise(() => over);
+  });
 
 /** The renderer, with a TSX composition's stills and videos drawn by the engine. */
 export class EngineRenderer extends Renderer {
