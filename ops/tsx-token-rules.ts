@@ -9,7 +9,7 @@ import type { TsxEl } from '../core/tsx-tree.ts';
 import { numberOf } from '../core/tsx-time.ts';
 import type { Project } from './project.ts';
 import { readOwn } from './tokens.ts';
-import { parseTsx } from './tsx-parse.ts';
+import { parseTsx, TsxError } from './tsx-parse.ts';
 import { partsFolder, tsxFiles } from './tsx-files.ts';
 
 /** The attributes that hold a size a design system names. */
@@ -42,6 +42,13 @@ export function sizeFindings(p: Project, rel: string): Lint['issues'] {
     el.children.forEach(visit);
   };
   const parts = tsxFiles(p.dir).filter((f) => f.startsWith(`${partsFolder(rel)}/`));
-  for (const f of [rel, ...parts]) parseTsx(fs.readFileSync(path.join(p.dir, f), 'utf8')).root.forEach(visit);
+  for (const f of [rel, ...parts]) {
+    try {
+      parseTsx(fs.readFileSync(path.join(p.dir, f), 'utf8')).root.forEach(visit);
+    } catch (e) {
+      // a part that is a component with parameters has no tree of its own; what is wrong in a file the compiler says
+      if (!(e instanceof TsxError)) throw e;
+    }
+  }
   return out;
 }
