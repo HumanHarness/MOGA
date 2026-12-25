@@ -244,7 +244,9 @@ impl WebEngine {
 
     async fn step(&mut self, request: &str, bytes: Option<&[u8]>) -> Result<Answer, String> {
         let req: Request = serde_json::from_str(request).map_err(|e| format!("request: {e}"))?;
-        match self.session.answer(req, bytes)? {
+        let step = self.session.answer(req, bytes)?;
+        self.session.leave(&mut self.gpu, &step);
+        match step {
             Step::Done(v) => Ok(answer(v)),
             Step::Data(v, bytes) => Ok(Answer {
                 json: v.to_string(),
@@ -269,7 +271,7 @@ impl WebEngine {
                 )
                 .await?;
                 let mut json = self.session.read_back(w, h);
-                json["layout"] = "nv12".into();
+                json["layout"] = self.session.layout().into();
                 Ok(Answer {
                     json: json.to_string(),
                     bytes: Some(px),

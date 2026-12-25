@@ -134,7 +134,7 @@ export type LiveSyncOptions = {
   /** Aborted as soon as this socket is detached, even before a close handshake completes. */
   connect: (lifetime: AbortSignal) => Socket;
   /** Runs fn while no other operation changes the project (history.exclusiveDir); tests run it at once. */
-  lock?: <T>(fn: () => T) => Promise<T>;
+  lock?: <T>(fn: () => T, reads?: boolean) => Promise<T>;
   /** Where the change about to be sent came from (this device, the commits it carries); asked inside the lock, once
    * per message sent. files: the change's files when it carries only some of what changed here (an ask's run and the
    * person's own edits go apart): only the commits that touched them. */

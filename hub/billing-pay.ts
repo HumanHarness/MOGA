@@ -5,20 +5,22 @@
 //   POST /v1/billing/test/change { plan, interval }              their subscription to another plan
 //   POST /v1/billing/test/cancel                                 it renews no more
 //   POST /v1/billing/test/portal                                 a link into Waffo's customer portal
-//   POST /v1/webhooks/waffo/test                                 billing.ts receiveTestWebhook
+//   POST /v1/webhooks/waffo/test                                 billing-webhook.ts receiveTestWebhook
 // An organization's checkout is openOrgCheckout, from its routes (orgs.ts). Test-only: 503 unless WAFFO_TEST_MODE.
 import { profileOf } from './people.ts';
 import { fail, json, now, type Env, type Who } from './base.ts';
-import { orgAsk, orgEventAsk, planAsk, type OrgProfile, type PaidPlan } from './space.ts';
-import { renews } from './org-pay.ts';
+import { orgAsk, orgEventAsk, planAsk, type BillingInterval, type OrgProfile, type PaidPlan } from './space.ts';
+import { lapsed, renews } from './org-pay.ts';
 import { whoIs } from './who.ts';
-import { liveBillingRoute } from './billing-live.ts';
+import { liveBillingRoute, on } from './billing-live.ts';
+import { receiveTestWebhook } from './billing-webhook.ts';
+import { paymentsRoute } from './billing-review.ts';
 import { dodoBillingRoute } from './billing-dodo.ts';
 import { orgStateOf, type OrgState } from './org-life.ts';
 import {
-  CANCEL_PATH,
   PERSONAL_OFFERS,
   PREPAID_MONTHS,
+  cancelOrder,
   checkoutConfig,
   hasActiveLivePlan,
   lookOf,
@@ -27,7 +29,6 @@ import {
   periodUsd,
   prepaidUsd,
   prorateUsd,
-  receiveTestWebhook,
   skuKey,
   testAllowedFor,
   waffo,
@@ -167,32 +168,23 @@ async function changeTestPlan(req: Request, env: Env): Promise<Response> {
   );
 }
 
-/** Cancels a subscription order at Waffo: it renews no more and ends with its paid period, or at once when a charge
- * failed (Waffo's canceling, then canceled by its webhook). No refund. `over`: Waffo says it has ended already. Waffo
- * refuses to cancel one twice, so when it refuses, or says nothing of the order, it is asked how the order stands:
- * asking again is safe, and finds out what a lost webhook would have said. */
-export async function cancelOrder(env: Env, orderId: string): Promise<{ ok: true; over: boolean } | { ok: false; status: number; message: string }> {
-  const cfg = checkoutConfig(env);
-  if (!cfg) return { ok: false, status: 503, message: 'test billing is not set up on this hub' };
-  const r = await waffo<{ status?: string }>(cfg, CANCEL_PATH, { orderId });
-  let status = r.ok ? r.data.status : undefined;
-  if (!status) {
-    const query = 'query($id: String!) { subscriptionOrder(id: $id) { status } }';
-    const q = await waffo<{ subscriptionOrder?: { status?: string } | null }>(cfg, '/v1/graphql', { query, variables: { id: orderId } });
-    status = q.ok ? q.data.subscriptionOrder?.status : undefined;
-  }
-  if (status === 'canceled' || status === 'closed' || status === 'expired') return { ok: true, over: true };
-  return r.ok || status === 'canceling' ? { ok: true, over: false } : r;
-}
-
 /** POST /v1/orgs/<id>/cancel (orgs.ts): its subscription renews no more. One whose charge failed keeps the organization
  * from being paid for another way until Waffo says it is over; asked again, this finds out. */
 export async function cancelOrg(env: Env, id: string, org: OrgProfile): Promise<Response> {
   const sub = org.sub;
   // the webhook said so since the owner last looked
-  if (sub?.pay === 'subscription' && sub.status === 'canceled' && orgStateOf(org) === 'suspended')
+  if (sub?.pay === 'subscription' && sub.status === 'canceled' && (orgStateOf(org) === 'suspended' || lapsed(org)))
     return json({ id, canceling: false, until: sub.periodEnd }, 200, 'no-store');
   if (!sub?.orderId || !renews(sub)) return fail(409, 'it has no renewing subscription to cancel');
+  // a change of seats that waits for the next period would go on charging in its place
+  for (const order of await changesWaiting(env, id, sub.orderId)) {
+    const c = await cancelOrder(env, order);
+    if (!c.ok)
+      return fail(c.status === 503 ? 503 : 502, `the change of seats that waits for the next period was not canceled (${c.message}); try again in a minute`);
+    await env.DB.prepare("UPDATE billing_test_checkouts SET status = 'canceled', updated_at = ? WHERE order_id = ? AND status = 'pending'")
+      .bind(now(), order)
+      .run();
+  }
   const r = await cancelOrder(env, sub.orderId);
   if (!r.ok)
     return fail(
@@ -257,6 +249,25 @@ async function testPortal(req: Request, env: Env): Promise<Response> {
 /** What an organization's owner may buy for it now (orgs.ts, org-life.ts): its seats, by subscription or prepaid. */
 export type OrgBuy = { pay?: unknown; interval?: unknown; months?: unknown; seats?: unknown } & CheckoutBody;
 
+/** The orders that changes of this order opened and MOGA has not heard take effect. */
+async function changesWaiting(env: Env, org: string, order: string): Promise<string[]> {
+  const { results } = await env.DB.prepare(
+    "SELECT order_id AS id FROM billing_test_checkouts WHERE org_id = ? AND origin_order_id = ? AND kind = 'change' AND status = 'pending' AND order_id IS NOT NULL AND order_id != origin_order_id",
+  )
+    .bind(org, order)
+    .all<{ id: string }>();
+  return results.map((r) => r.id);
+}
+
+/** The Team product a change of seats moves an order to. Waffo refuses to change an order to the product it has, so
+ * where a second product of the same price is set up, a change goes to the one the order does not have. */
+async function otherTeam(env: Env, extra: CheckoutConfig['products']['extra'], interval: BillingInterval, order: string) {
+  const [one, two] = [extra[`team_${interval}`], extra[`team_${interval}_2`]];
+  if (!one || !two) return one;
+  const has = await env.DB.prepare('SELECT product_id FROM billing_test_checkouts WHERE order_id = ?').bind(order).first<{ product_id: string }>();
+  return has?.product_id === one ? two : one;
+}
+
 /** Whether a payment for the organization came and waits for a person, or for the next delivery when it never opened. */
 export async function paymentHeld(env: Env, id: string, state: OrgState): Promise<boolean> {
   const { results } = await env.DB.prepare(
@@ -268,17 +279,20 @@ export async function paymentHeld(env: Env, id: string, state: OrgState): Promis
 }
 
 /** Opens the checkout that pays for an organization's seats, as its state allows (org-life.ts):
- *   unpaid or suspended   nothing while its earlier subscription may still charge (renews); else
+ *   unpaid, suspended, or in the days after a failed charge ended its subscription (lapsed)
+ *                         nothing while its earlier subscription may still charge (renews); else
  *                         a subscription { pay: 'subscription', interval, seats } or a prepaid period { pay: 'prepaid',
  *                         months, seats }; seats at least those taken (members and open invitations), and 1
  *   paid by subscription  { seats }: more now (Waffo charges the difference for what is left), fewer from the next
  *                         period; never below those taken
  *   paid by prepaid       { months, seats? } another period from its end (seats at least those taken), or { seats }
  *                         more: the added seats for the days left
- * One way at a time: a prepaid period is not sold beside a running subscription, nor the other way round. */
+ * One way at a time: a prepaid period is not sold beside a running subscription, nor the other way round. Nothing is
+ * sold unless WAFFO_ORG_CHECKOUT is on. */
 export async function openOrgCheckout(env: Env, who: Who, org: { id: string; profile: OrgProfile; taken: number }, body: OrgBuy): Promise<Response> {
   const cfg = checkoutConfig(env);
-  if (!cfg || !env.SPACES) return fail(503, 'payments are not open on this hub yet; MOGA activates organizations by hand meanwhile');
+  if (!cfg || !env.SPACES || !on(env.WAFFO_ORG_CHECKOUT?.trim()))
+    return fail(503, 'payments are not open on this hub yet; MOGA activates organizations by hand meanwhile');
   if (!testAllowedFor(env, who.id)) return fail(403, 'test billing is not enabled for this account');
   const email = (await profileOf(env, who.id))?.email ?? null;
   const look = lookOf(body);
@@ -292,7 +306,7 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
   if (seats !== null && seats < least)
     return fail(409, `${org.taken} seats are taken (members and open invitations); withdraw an invitation or free a seat first`);
   const base = { user: who.id, email, org: org.id, plan: 'team' as const, originOrderId: sub?.orderId ?? undefined };
-  const fresh = state === 'pending' || state === 'suspended';
+  const fresh = state === 'pending' || state === 'suspended' || lapsed(org.profile, t);
   if (fresh) {
     // it stopped because a charge failed, and Waffo may still take it: paid for twice, it would work once
     if (renews(sub))
@@ -332,7 +346,9 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
       return fail(409, 'this organization renews by itself; cancel it and buy a prepaid period once it ends');
     if (seats === null || seats === sub.seats) return fail(400, `seats: how many it should have (now ${sub.seats})`);
     if (!sub.orderId) return fail(409, 'its subscription has no order to change yet; try again in a minute');
-    const productId = cfg.products.extra[`team_${sub.interval}`];
+    if ((await changesWaiting(env, org.id, sub.orderId)).length)
+      return fail(409, 'a change of seats is on its way already; change them again once it takes effect, at the latest when the next period starts');
+    const productId = await otherTeam(env, cfg.products.extra, sub.interval, sub.orderId);
     if (!productId) return fail(503, 'Team subscriptions are not set up on this hub');
     const more = seats > sub.seats;
     return openCheckout(
@@ -350,7 +366,13 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
         ...(sub.periodEnd ? { quote: { base: sub.seats, until: sub.periodEnd } } : {}),
         changeTiming: more ? 'immediate' : 'next_period',
         ...(more && sub.periodEnd
-          ? { changeAmountUsd: prorateUsd((offer('team')[sub.interval].usd / (sub.interval === 'yearly' ? 12 : 1)) * (seats - sub.seats), sub.periodEnd, t) }
+          ? {
+              // a month of 31 days, or a year, never costs more than its own price
+              changeAmountUsd: Math.min(
+                periodUsd('team', sub.interval, seats - sub.seats),
+                prorateUsd((offer('team')[sub.interval].usd / (sub.interval === 'yearly' ? 12 : 1)) * (seats - sub.seats), sub.periodEnd, t),
+              ),
+            }
           : {}),
       },
       look,
@@ -412,6 +434,7 @@ export async function billingRoute(req: Request, env: Env, u: URL): Promise<Resp
   if (u.pathname === '/v1/billing/test/change') return changeTestPlan(req, env);
   if (u.pathname === '/v1/billing/test/cancel') return cancelTestPlan(req, env);
   if (u.pathname === '/v1/billing/test/portal') return testPortal(req, env);
+  if (u.pathname === '/v1/admin/payments') return paymentsRoute(req, env);
   if (u.pathname === '/v1/webhooks/waffo/test') return receiveTestWebhook(req, env);
   return null;
 }

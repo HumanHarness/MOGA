@@ -18,7 +18,7 @@ import { canTestCheckout, testAllowedFor, testBillingEnabled } from './billing.t
 import { liveCheckoutOpen } from './billing-live.ts';
 import { dodoCheckoutOpen } from './billing-dodo.ts';
 import { orgAsk, planAsk, type OrgProfile, type BillingInterval, type PlanRecord, type PrepaidRecord, type SubscriptionRecord } from './space.ts';
-import { currentSeats, renews } from './org-pay.ts';
+import { currentSeats, lapsed, renews } from './org-pay.ts';
 import { whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { GRACE_DAYS, ORG_ALLOWS, orgStateOf, moveOrg, personStateOf } from './org-life.ts';
@@ -297,9 +297,11 @@ export async function planRoute(req: Request, env: Env, u: URL): Promise<Respons
     const bad = orgPlanFault({ plan: plan === undefined ? had.plan : plan, seats: b.seats, until: b.until });
     if (bad) return fail(400, bad);
     // what its owner pays for has its own end: MOGA may add to it, not end it
-    const pays = !!had.sub && !had.gift && (from === 'active' || from === 'canceling' || from === 'past_due');
+    const pays = !!had.sub && !had.gift && !lapsed(had) && (from === 'active' || from === 'canceling' || from === 'past_due');
     if (b.until && pays) return fail(409, 'its owner pays for it, so it ends with what they paid for; until is for one MOGA gives');
     if (b.until !== undefined && !plan && from !== 'active' && !had.gift) return fail(400, 'until goes with a plan: give plan too');
+    // more may be added to the seats paid for, never fewer (theirs to change: hub_org_checkout)
+    if (pays && b.seats !== undefined && b.seats < had.sub!.seats) return fail(409, `its owner pays for ${had.sub!.seats} seats: it cannot have fewer`);
     // it stopped because a charge failed, and Waffo may still take it: nobody would then get what they paid for
     if (from === 'suspended' && (plan || b.until) && renews(had.sub))
       return fail(

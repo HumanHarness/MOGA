@@ -10,6 +10,8 @@ import { t as tr } from 'nsh/i18n';
 import { rpc, server, WEB, type ProjectEntry } from '../api';
 import { base64 } from '../file-url';
 import { powershell } from './engine';
+import { pickInPage } from './picked-folder.ts';
+import { builtFolder, COPY_FILE_MAX, COPY_MAX, hiddenName, MAX_FILES, sourcePath } from '../../core/codebase-files.ts';
 import { COLOUR_CONFIG_EXT } from '../../core/project-colour.ts';
 
 /** What picking gave: the project opened, nothing (the person cancelled), or no picker here (type the path). */
@@ -144,30 +146,6 @@ const psString = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 // ---------------------------------------------------------------- web
 
-/** A file of the folder picked: where it is in the folder (`/` between parts) and its bytes. */
-type Entry = { rel: string; file: File };
-type DirHandle = { kind: 'directory'; name: string; values(): AsyncIterable<DirHandle | FileHandle> };
-type FileHandle = { kind: 'file'; name: string; getFile(): Promise<File> };
-type InputEl = {
-  type: string;
-  multiple: boolean;
-  webkitdirectory: boolean;
-  style: { display: string };
-  files: ArrayLike<File & { webkitRelativePath: string }> | null;
-  addEventListener(e: string, f: () => void, o?: object): void;
-  click(): void;
-  remove(): void;
-};
-type PageWindow = {
-  showDirectoryPicker?: (o?: object) => Promise<DirHandle>;
-  document: { createElement(t: 'input'): InputEl; body: { appendChild(n: unknown): void } };
-};
-
-/** What a project folder holds that a copy leaves out: renders and caches (made again where it opens), and what tools
- * keep beside it. */
-const SKIP = new Set(['out', '.git', 'node_modules', '.DS_Store', 'Thumbs.db']);
-const kept = (rel: string) => !rel.split('/').some((p) => SKIP.has(p));
-
 async function pickInBrowser(): Promise<FolderPick> {
   const picked = await pickInPage('moga-project');
   if (!picked) return null;
@@ -177,14 +155,6 @@ async function pickInBrowser(): Promise<FolderPick> {
   for (const f of files) zip[f.rel] = new Uint8Array(await f.file.arrayBuffer());
   // pictures, video and sound are compressed already: stored, not squeezed again
   return rpc('open_pack', { data: base64(zipSync(zip, { level: 0 })) });
-}
-
-/** A folder picked in the browser, every file read: its name and its files. `id` lets the browser start where the
- * same kind of pick last ended. */
-function pickInPage(id: string): Promise<{ name: string; files: Entry[] } | null> {
-  // NSH runs the Studio in a frame of the page: the page asks
-  const page = ((globalThis as { top?: PageWindow | null }).top ?? globalThis) as unknown as PageWindow;
-  return page.showDirectoryPicker ? viaHandle(page.showDirectoryPicker, id) : viaInput(page);
 }
 
 /** A colour configuration's folder picked in the browser (the project settings' 色彩管理): its name and the files a
@@ -198,53 +168,16 @@ export async function pickConfigInBrowser(): Promise<{ name: string; files: { pa
   return { name: picked.name, files };
 }
 
-async function viaHandle(pick: NonNullable<PageWindow['showDirectoryPicker']>, id: string): Promise<{ name: string; files: Entry[] } | null> {
-  let root: DirHandle;
-  try {
-    root = await pick({ id, mode: 'read' });
-  } catch (e) {
-    if ((e as Error).name === 'AbortError') return null;
-    throw e;
-  }
-  const out: Entry[] = [];
-  const walk = async (d: DirHandle, at: string) => {
-    for await (const h of d.values()) {
-      const rel = at ? `${at}/${h.name}` : h.name;
-      if (!kept(rel)) continue;
-      if (h.kind === 'directory') await walk(h, rel);
-      else out.push({ rel, file: await h.getFile() });
-    }
-  };
-  await walk(root, '');
-  return { name: root.name, files: out };
-}
-
-/** Browsers without showDirectoryPicker (Firefox, Safari) pick a folder with a folder input: every file comes with
- * its path under the folder picked. */
-function viaInput(page: PageWindow): Promise<{ name: string; files: Entry[] } | null> {
-  return new Promise((done) => {
-    const input = page.document.createElement('input');
-    input.type = 'file';
-    input.multiple = true;
-    input.webkitdirectory = true;
-    input.style.display = 'none';
-    page.document.body.appendChild(input);
-    const finish = (v: { name: string; files: Entry[] } | null) => {
-      input.remove();
-      done(v);
-    };
-    input.addEventListener('cancel', () => finish(null), { once: true });
-    input.addEventListener(
-      'change',
-      () => {
-        const all = Array.from(input.files ?? []);
-        if (!all.length) return finish(null);
-        // `film/compositions/a.json`: the folder picked is the first part
-        const entries = all.map((file) => ({ rel: file.webkitRelativePath.split('/').slice(1).join('/'), file })).filter((f) => f.rel && kept(f.rel));
-        finish({ name: all[0].webkitRelativePath.split('/')[0], files: entries });
-      },
-      { once: true },
-    );
-    input.click();
-  });
+/** The source of a product's folder picked in the browser: its name and the files someone wrote (core/codebase-files.ts),
+ * with their bytes, to send as link_codebase's files. Throws in words when there is no source, or too much of it. */
+export async function pickSourceInBrowser(): Promise<{ name: string; files: { path: string; data: string }[] } | null> {
+  const picked = await pickInPage('moga-source', (name) => !hiddenName(name) && !builtFolder(name));
+  if (!picked) return null;
+  const source = picked.files.filter((f) => sourcePath(f.rel) && f.file.size <= COPY_FILE_MAX);
+  if (!source.length) throw new Error(tr('library.code_source_none', { name: picked.name }));
+  if (source.length > MAX_FILES || source.reduce((n, f) => n + f.file.size, 0) > COPY_MAX)
+    throw new Error(tr('library.code_source_large', { name: picked.name, mb: COPY_MAX >> 20 }));
+  const files = [];
+  for (const f of source) files.push({ path: f.rel, data: base64(new Uint8Array(await f.file.arrayBuffer())) });
+  return { name: picked.name, files };
 }

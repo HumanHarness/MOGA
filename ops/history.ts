@@ -354,11 +354,12 @@ export async function recoverIfPending(dir: string) {
 /** `exclusiveDir` for work that only follows changes (live sync): a timer or a callback set while a change ran carries
  * that change's hold on the lock, and would run inside it, seeing its files half written. This waits for the change to
  * end instead, and what it writes is not kept as that change's (around's beforeReplace). */
-export function exclusiveAfter<T>(projectDir: string, fn: () => T | Promise<T>): Promise<T> {
-  return holding.exit(() => beforeReplace.exit(() => exclusiveDir(projectDir, fn)));
+export function exclusiveAfter<T>(projectDir: string, fn: () => T | Promise<T>, reads = false): Promise<T> {
+  return holding.exit(() => beforeReplace.exit(() => exclusiveDir(projectDir, fn, reads)));
 }
-/** `exclusive` by the project's folder, for a write that has no Project at hand (an agent's own file tools). */
-export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<T>): Promise<T> {
+/** `exclusive` by the project's folder, for a write that has no Project at hand (an agent's own file tools). reads: fn
+ * writes nothing, so its end is no news: a live copy that heard its own read would read again without end (#2739). */
+export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<T>, reads = false): Promise<T> {
   if (holding.getStore() === projectDir) return fn();
   const dir = path.join(projectDir, 'history');
   const lock = path.join(dir, 'lock');
@@ -386,6 +387,7 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   }, lockTiming.beatMs);
   // the tab's timers are numbers, with no unref
   beat.unref?.();
+  const recovers = hasPending(projectDir);
   try {
     recoverPlan(projectDir, () => head({ dir: projectDir }));
     sweepTemps(projectDir);
@@ -396,7 +398,7 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
     // holder's now, and removing it would let a third change in beside that one
     if (ownerOf(lock)?.token === me.token) fs.rmSync(lock, { recursive: true, force: true });
     // every change ends here, whichever process made it: live sync looks at the files now (ops/write-signal.ts)
-    signalWrite(projectDir);
+    if (!reads || recovers) signalWrite(projectDir);
   }
 }
 

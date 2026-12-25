@@ -178,6 +178,26 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'hub_payments',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'The payments that reached MOGA and wait for a person (a person who runs the Hub, signed in as themselves: hub_me staff). With nothing, lists them, oldest first: id, org or user, order, kind, seats, since, news (what came and why it waits: news the Hub could not take, an amount that is off, a refund or a dispute; empty: paid, and nothing it could be given to) and retrying (the provider may still deliver it again, so leave it). With id and note, marks one as looked at, once it was refunded or given by hand: it moves no money and changes no plan, and the Hub records who did it and the note. Settle one only when the person asked for it.',
+    input: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'From the list' },
+        note: { type: 'string', description: 'What was done about it, 1 to 500 characters' },
+      },
+    },
+    positional: ['id', 'note'],
+    run: (_ctx, i) => {
+      if ((i.id === undefined) !== (i.note === undefined)) throw new Error('give id and note together, or neither to list');
+      return review.payments(i.id ? { id: i.id, note: i.note } : undefined);
+    },
+  },
+  {
     name: 'hub_org_give',
     writes: true,
     openWorld: true,

@@ -8,8 +8,9 @@ import { rpc, projectId, WEB } from '../api';
 import { parsePlace } from '../../core/place-link.ts';
 import { base64 } from '../file-url';
 import { exportFile } from './export-files';
-import { deliverExport } from './export-delivery';
+import { deliverExport, exportSuccess, fileName, writtenBytes } from './export-delivery';
 import { exportDestination } from './folder';
+import { pickToWrite, writeProjectFolder } from './picked-folder.ts';
 import { launching, loadProject, switchProject, tell, tellError } from '../store';
 import { finishSignIn, linkedCloud, openCloud, signInAway } from './cloud-link';
 import { restoreHome } from './home-nav';
@@ -34,6 +35,7 @@ export async function goTo(id: string) {
 export async function exportProject() {
   const w = here();
   try {
+    if (WEB) return await copyInBrowser();
     const dest = await exportDestination();
     if (!dest) return;
     const e = await rpc('export_project', dest, w);
@@ -43,6 +45,18 @@ export async function exportProject() {
       tellError((e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : errorWords(e), e),
     );
   }
+}
+
+/** The same from a tab: the person picks the folder in the browser, and the project's files are written into it. */
+async function copyInBrowser() {
+  const w = here();
+  const into = await pickToWrite();
+  if (!into) return;
+  const { file } = await rpc('pack_project', {}, w);
+  const name = fileName(file).replace(/\.moga$/, '');
+  const pack = new Uint8Array(await (await w.run(() => writtenBytes(file))).arrayBuffer());
+  if (!(await writeProjectFolder(into, name, pack))) throw new Error(tr('projects.copy_exists', { name, dir: into.name }));
+  w.run(() => exportSuccess.set({ text: tr('projects.copied_to', { name, dir: into.name }) }));
 }
 
 /** The Project menu and Exports panel write the same project package. */

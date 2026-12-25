@@ -1,5 +1,5 @@
 // Composition-level operations on a TSX composition (compositions/<name>.tsx), step 4 batch 3: get_composition reads
-// it (the file as written and its tree, or one element), set_format changes its size and frame rate, delete_composition
+// it (the file as written and its tree, or one element), set_format changes its size, frame rate and background, delete_composition
 // removes it with what was made from it, refused while another composition draws it; rename gives it a new name,
 // and what imports it follows. Part of the operation registry
 // (DP6).
@@ -34,7 +34,7 @@ export function tsxGetComposition(ctx: Context, rel: string, i: { name: string; 
 export function tsxSetFormat(
   ctx: Context,
   rel: string,
-  i: { format?: string; orientation?: string; width?: number; height?: number; fps?: number; duration?: number | string },
+  i: { format?: string; orientation?: string; width?: number; height?: number; fps?: number; duration?: number | string; background?: string },
 ) {
   let tree = readTsx(ctx.project.dir, rel).tree;
   const root = tree.root[0]!;
@@ -47,7 +47,8 @@ export function tsxSetFormat(
   const fps = i.fps ?? num('fps', 30);
   // a duration in frames counts them at the new rate
   const meta = { width: size.width, height: size.height, fps, ...(i.duration !== undefined ? { duration: durationSeconds(i.duration, fps) } : {}) };
-  for (const [attr, v] of Object.entries(meta)) tree = ok(editTree(tree, { edit: 'attr', element: root.id, attr, value: attrSource(v) }));
+  for (const [attr, v] of Object.entries({ ...meta, ...(i.background ? { background: i.background } : {}) }))
+    tree = ok(editTree(tree, { edit: 'attr', element: root.id, attr, value: attrSource(v) }));
   writeTsxTree(ctx.project.dir, rel, tree);
   return { composition: nameOf(rel), meta: { duration: num('duration', 0), ...meta } };
 }

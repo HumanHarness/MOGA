@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { hashFile } from './cloud.ts';
 import path from 'node:path';
 import { applyAll, same, type Change, type Files } from '../core/sync-patch.ts';
-import { projectMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
+import { escaped, projectMove, removing, retryMove, type Removal, type Retry } from '../core/tsx-refactor.ts';
 import type { LiveUndo } from './live-undo.ts';
 import { checkedPath } from './branch-migrate.ts';
 import { KeepFailed } from './live-keep-error.ts';
@@ -116,6 +116,30 @@ export class Dropped {
     if (applied.length === mine.length) return;
     this.n += mine.length - applied.length;
     this.keep(aside ?? short(mine, applied), rev);
+  }
+
+  /** The elements this copy's own changes (a reversal aside) remove, as they are in these files. */
+  removing(files: Files, changes: Change[], undo: LiveUndo): Removal[] {
+    return removing(files, undo.ordinary(changes));
+  }
+
+  /** This copy's removals (was) of elements another copy put somewhere else since revision rev (escaped): they remove
+   * nothing, and the element is back here with this write, so they are counted and their files kept aside. */
+  escaped(was: Removal[], changes: Change[], files: Files, since: number, rev: number): void {
+    this.back(escaped(files, was, changes, since), rev);
+  }
+
+  /** The room took this copy's change on its way (landed, where its overlay has it): an element it removes that is
+   * still in the room's project (files) was moved too long ago for the room to follow (relocate), so it is back here. */
+  stayed(landed: Change[], files: Files, rev: number, undo: LiveUndo): void {
+    this.back(
+      this.removing(files, landed, undo).map((r) => r.change),
+      rev,
+    );
+  }
+
+  private back(removals: Change[], rev: number): void {
+    this.count(removals.length, [...new Set(removals.map((c) => c.file))], rev);
   }
 
   /** This copy's edits (a send the room refused, measured again) at the place a move it retries puts them (retryMove);
