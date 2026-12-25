@@ -1,6 +1,6 @@
 # MOGA
 
-Agent-first motion graphics. Claude Code, Codex or any MCP client writes a composition as JSON, lints it in light and dark, looks at the frames it rendered and makes an MP4, all headless. One operation registry drives the MCP server, the CLI and the Studio, so an agent can do anything a person can.
+Agent-first motion graphics. Claude Code, Codex or any MCP client writes a composition as TSX, lints it in light and dark, looks at the frames it rendered and makes an MP4, all headless. One operation registry drives the MCP server, the CLI and the Studio, so an agent can do anything a person can.
 
 Source, the desktop Studio and the full guide: [github.com/humanharness/moga](https://github.com/humanharness/moga) · [中文](https://github.com/humanharness/moga/blob/main/README.zh-CN.md)
 
@@ -34,16 +34,13 @@ One server works across projects: `new_project`, `list_projects`, `use_project` 
 
 ## What it needs once
 
-`npx -y moga-studio doctor` checks all of it and prints the command for anything missing; `npx -y moga-studio doctor --fix` downloads Chromium for you. Agents call the same check as the `doctor` tool, and `moga serve` shows it on the Studio's start screen.
+`npx -y moga-studio doctor` checks all of it, draws one small frame to see that the engine works, and prints the command for anything missing. Agents call the same check as the `doctor` tool, and `moga serve` shows it on the Studio's start screen.
 
 - **Node.js 26 or newer.**
-- **Chromium for Playwright.** MOGA renders every frame in a headless Chromium. The first render tells you if it is missing; download it once with:
-
-  ```bash
-  npx -y playwright@1.66.0 install chromium
-  ```
-
+- **A graphics driver**, or on Linux without a GPU (a server, a container) Mesa's, which draws on the processor: `sudo apt install mesa-vulkan-drivers libfontconfig1`. MOGA draws with its own engine, which npm installs for your platform as an optional package: macOS (Apple silicon and Intel), Windows x64 and Linux x64 (Ubuntu 24.04, Debian 13 or newer). On another platform, use the [Docker image](https://github.com/humanharness/moga#use-it-from-claude-code-or-codex) or build the engine from source.
 - **ffmpeg** on your `PATH`, to encode MP4s, read video footage and compare against references: `brew install ffmpeg` (macOS), `sudo apt install ffmpeg` (Debian, Ubuntu) or `winget install ffmpeg` (Windows).
+
+A composition with `<Html>` layers also needs Chromium, 140 to 440 MB, which MOGA downloads the first time it draws one.
 
 ## The command line
 

@@ -26,6 +26,7 @@ import { setSource, type LoggedError } from '../core/log.ts';
 import { keepLogOnDisk } from '../ops/log-store.ts';
 import { nodeCheck } from '../ops/registry/setup.ts';
 import { convertOnOpen } from '../ops/registry/convert-project.ts';
+import { installedEngine, useEngine } from '../ops/engine-package.ts';
 import { startAnalytics } from '../ops/analytics.ts';
 
 type Schema = { type?: string | string[]; items?: Schema; enum?: string[]; description?: string };
@@ -127,14 +128,16 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
   if (path.basename(import.meta.dirname) === 'dist' && fs.existsSync(path.join(bin, `ffmpeg${exe}`))) {
     process.env.MOGA_DESKTOP = '1';
     process.env.PATH = [bin, process.env.PATH].join(path.delimiter);
-    // its engine, moga-gpu (scripts/engine-build.ts): on Linux and Windows the build with CEF is a program of its own,
-    // for <Html> pages, with the CEF the app carries beside bin/ (ops/cef.ts downloads one only if it is missing)
-    if (!process.env.MOGA_GPU && fs.existsSync(path.join(bin, `moga-gpu${exe}`))) process.env.MOGA_GPU = path.join(bin, `moga-gpu${exe}`);
-    if (!process.env.MOGA_GPU_PAGES && fs.existsSync(path.join(bin, `moga-gpu-cef${exe}`))) process.env.MOGA_GPU_PAGES = path.join(bin, `moga-gpu-cef${exe}`);
-    // and the program that takes a sound's noise out (ops/denoise.ts)
-    if (!process.env.MOGA_DENOISE && fs.existsSync(path.join(bin, `moga-denoise${exe}`))) process.env.MOGA_DENOISE = path.join(bin, `moga-denoise${exe}`);
+    // its engine (scripts/engine-build.ts), with the CEF the app carries beside bin/ (ops/cef.ts downloads one only if it
+    // is missing)
+    useEngine(bin);
     const cef = path.join(bin, '..', 'cef');
     if (!process.env.MOGA_CEF_PATH && fs.existsSync(path.join(cef, '.complete'))) process.env.MOGA_CEF_PATH = path.resolve(cef);
+  } else if (path.basename(import.meta.dirname) === 'dist') {
+    // installed with npm: the engine is this platform's own package beside MOGA's
+    const engine = installedEngine(import.meta.url);
+    if (engine) useEngine(engine);
+    process.env.MOGA_NPM = '1';
   }
   const project = typeof flags.project === 'string' ? flags.project : undefined;
   // one `moga serve` for a MOGA home (ops/shared-serve.ts): one that runs already is used, and an older one makes way

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import type { Loudness, SoundMaster } from '../core/sound-track.ts';
+import { engineMissing } from './engine-package.ts';
 import { engineBinary } from './engine-render.ts';
 import { hasSound } from './sound-mix.ts';
 import { RATE, conformSound } from './sound-conform.ts';
@@ -41,7 +42,7 @@ async function engineMix(
   ask: { master?: SoundMaster; normalize?: object },
   from = 0,
 ): Promise<Record<string, unknown>> {
-  if (!fs.existsSync(engineBinary())) throw new Error('measuring loudness needs the engine (moga-gpu) built: run cargo build --release in engine/');
+  if (!fs.existsSync(engineBinary())) throw new Error(engineMissing());
   const placed = [];
   for (const s of sounds) placed.push({ ...s, src: (await soundSamples(dir, srcFile(dir, s.src), s.effects)).file });
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-loudness-'));

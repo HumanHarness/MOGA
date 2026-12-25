@@ -1098,7 +1098,11 @@ bundle did (decided by the owner, 2026-12-13):
   preview, the Hub serving a source package's `.tsx` files as they are (no esbuild build, `hub/worker.ts` stage); where
   a browser has no WebGPU, the covers or a short clip the engine rendered. HTML material keeps its web view.
 - **The npm packages**: `moga-studio` (CLI and MCP) carries the engine and the official `engine/library/` so a TSX
-  project renders offline; `@moga/player` plays a source package's components through the engine's Wasm build in a web
+  project renders offline. The engine is a package per platform (`moga-studio-<platform>-<arch>`, the desktop release's
+  own `moga-gpu` and `moga-denoise`, `scripts/engine-package.ts`) that `moga-studio` names as optional at its own
+  version, so npm brings one, checks it as any package, and nothing is fetched at first use; CEF alone is, for `<Html>`
+  layers (`ops/cef.ts`), being 140 to 440 MB. The Docker image builds the same packages from source for its own
+  architecture and draws with Mesa's driver. `@moga/player` plays a source package's components through the engine's Wasm build in a web
   page, React, Remotion and HyperFrames, as it plays 0.x components today; the shadcn items (`/r/`, `motioncn`) install a
   source package's `.tsx` with that player.
 

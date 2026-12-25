@@ -10,7 +10,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cefArchive, cefEnv, cefFound, cefState, ensureCef, type CefState } from '../ops/cef.ts';
+import { cefArchive, cefEnv, cefFound, cefState, downloadsCef, ensureCef, type CefState } from '../ops/cef.ts';
 import { engineMemoryArgs, pageCacheArgs, pagesBinary } from '../ops/engine-render.ts';
 import { partReader } from '../ops/parts.ts';
 
@@ -206,10 +206,6 @@ export function releaseIdlePages(start: () => PageServer): PageServer {
 
 const servers = new Map<string, PageServer>();
 
-/** The desktop app's MOGA carries no CEF: it downloads it the first time a page is drawn (ops/cef.ts). A build from
- * source finds the CEF it was built with. */
-const downloadsCef = () => process.env.MOGA_DESKTOP === '1';
-
 /** The page server of the project in `dir`; undefined when no moga-gpu is built. */
 export function pagesFor(dir: string): PageServer | undefined {
   const key = path.resolve(dir);
@@ -229,7 +225,7 @@ export function pagesFor(dir: string): PageServer | undefined {
   return servers.get(key);
 }
 
-/** While the desktop app's CEF is still coming, what the preview is told instead of pages (and getting it started);
+/** While CEF is still coming, what the preview is told instead of pages (and getting it started);
  * undefined once it is there. A try that failed or was cancelled is told once, and the next ask starts another. */
 let told: CefState | undefined;
 export function pagesWaiting(): Buffer | undefined {

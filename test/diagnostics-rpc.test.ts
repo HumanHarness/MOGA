@@ -75,7 +75,7 @@ test('Settings › Diagnostics reads and packs the log, packs feedback and check
     assert.ok(doctor.ok);
     assert.deepEqual(
       doctor.result.checks.map((c) => c.id),
-      ['node', 'chromium', 'ffmpeg'],
+      ['node', 'chromium', 'engine', 'ffmpeg'],
     );
     assert.equal(
       doctor.result.ok,

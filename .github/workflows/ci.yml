@@ -24,6 +24,7 @@ jobs:
       sync: ${{ steps.paths.outputs.sync }}
       cef: ${{ steps.paths.outputs.cef }}
       linux-ffmpeg: ${{ steps.paths.outputs.linux-ffmpeg }}
+      packages: ${{ steps.paths.outputs.packages }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -502,6 +503,37 @@ jobs:
           cargo test --lib --features libav-static --manifest-path engine/Cargo.toml -- media::libav media::proxy encode::ffmpeg
       - run: node scripts/tests.ts render test/proxy-formats.test.ts
         env: { MOGA_FIXTURE_FFMPEG: /usr/bin/ffmpeg }
+  # What `npx moga-studio` and `docker build` give a person, installed away from the checkout: each draws a still and its
+  # text is looked for (#2879). Without the browser Studio, which needs NSH; npm-publish.yml checks the whole package.
+  npm-package:
+    needs: [changes, format-wasm]
+    if: ${{ !cancelled() && needs.changes.outputs.packages == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pnpm
+      - uses: ./.github/actions/apt
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config }
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+          save-if: ${{ github.event_name == 'push' }}
+      - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
+      - run: node scripts/engine-package.ts
+      - run: node scripts/npm-package.ts --no-studio --check
+  docker:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.packages == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, package-manager-cache: false }
+      - run: docker build -t moga .
+      - run: node scripts/docker-check.ts moga
   # moga-native, the Studio's own Rust: its types as NSH checks them, and its native stage's tests. Each is on a runner
   # of its own beside ui-perf, which they held up by six minutes when the three ran one after another.
   studio-native:

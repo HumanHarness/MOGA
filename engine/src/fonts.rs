@@ -106,7 +106,22 @@ pub(crate) fn unpacked(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
 /// The stylesheets the stage links, in its order. `runtime` is the runtime folder.
 pub fn stage_sheets(runtime: &Path) -> Result<Vec<PathBuf>, String> {
     let html = crate::files::read_to_string(&runtime.join("stage.html"))?;
-    Ok(links(&html).iter().map(|href| runtime.join(href)).collect())
+    Ok(links(&html)
+        .iter()
+        .map(|href| installed(runtime, href).unwrap_or_else(|| runtime.join(href)))
+        .collect())
+}
+
+/// A stylesheet of a package (`../node_modules/<package>/…`) that is not in MOGA's own `node_modules`. Installed with
+/// npm, MOGA is itself in a `node_modules`, and npm puts what it depends on beside it: looked for as Node finds a
+/// package, in each folder up from MOGA's (ops/stage-server.ts `fromModules` does the same for the browser).
+fn installed(runtime: &Path, href: &str) -> Option<PathBuf> {
+    let package = href.strip_prefix("../node_modules/")?;
+    runtime
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("node_modules").join(package))
+        .find(|sheet| sheet.exists())
 }
 
 /// The stylesheets read so far with the faces each declares. One is parsed again only when its file was written since,
@@ -364,6 +379,26 @@ pub fn unicode_ranges(css: &str) -> Vec<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    /// npm puts the fonts beside MOGA, not in it: without them every text comes out blank (#2879).
+    #[test]
+    fn stage_sheets_of_a_moga_installed_with_npm() {
+        let root = std::env::temp_dir().join(format!("moga-npm-sheets-{}", std::process::id()));
+        let runtime = root.join("node_modules/moga-studio/runtime");
+        let beside = root.join("node_modules/@fontsource/a/400.css");
+        let within = root.join("node_modules/moga-studio/node_modules/@fontsource/b/400.css");
+        for file in [&beside, &within, &runtime.join("stage.html")] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+        let link = |to: &str| format!(r#"<link rel="stylesheet" href="{to}" />"#);
+        let html = ["a", "b"].map(|n| link(&format!("../node_modules/@fontsource/{n}/400.css")));
+        let html = format!("{}\n{}", html.join("\n"), link("./m3e.css"));
+        std::fs::write(runtime.join("stage.html"), html).unwrap();
+        let found = super::stage_sheets(&runtime).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found, [beside, within, runtime.join("./m3e.css")]);
+    }
+
     /// Loads as a preview makes them, one after another with its files written in between: every load draws with what
     /// is on disk then, a font nothing wrote to is not read again while the film before still draws with it, and
     /// nothing is held once no film does.

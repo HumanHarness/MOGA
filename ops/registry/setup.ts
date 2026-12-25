@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromiumInstall, chromiumStatus, installChromium, jsonDrawn } from '../chromium.ts';
+import { engineStatus } from '../engine-check.ts';
 import { ffmpegStatus } from '../ffmpeg.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Check } from '../../core/diagnostics-rpc.ts';
@@ -44,6 +45,8 @@ export async function checks(): Promise<Check[]> {
   const node = nodeCheck();
   // only what is still in JSON is drawn by it, where that is turned on
   const chrome = jsonDrawn() ? await chromiumStatus() : undefined;
+  // the web version draws in the tab, with the engine it brings
+  const engine = process.versions?.node ? engineStatus() : undefined;
   const ff = ffmpegStatus();
   return [
     node,
@@ -55,6 +58,17 @@ export async function checks(): Promise<Check[]> {
             detail: chrome.ok && chrome.path ? `${chrome.detail} (${chrome.path})` : chrome.detail,
             need: "Playwright's Chromium draws what is still in JSON (MOGA_JSON_STAGE=1)",
             ...(chrome.ok ? {} : { fix: chromiumInstall(), fixable: true }),
+          },
+        ]
+      : []),
+    ...(engine
+      ? [
+          {
+            id: 'engine' as const,
+            ok: engine.ok,
+            detail: engine.detail,
+            need: "MOGA's engine draws every still and video",
+            ...(engine.fix ? { fix: engine.fix } : {}),
           },
         ]
       : []),
@@ -72,7 +86,7 @@ export const SETUP_OPERATIONS: Operation[] = [
   rpcOperation('doctor', {
     fr: 'FR4',
     description:
-      "Checks what MOGA needs beyond its npm packages: Node.js and ffmpeg with ffprobe (MP4s, footage); with MOGA_JSON_STAGE=1, also Playwright's Chromium, which draws what is still in JSON. Each check says whether it is met, what it found and, when not, `fix`: the command that meets it on this computer. fix=true downloads that Chromium itself (a few minutes, about 150 MB); ffmpeg's command may need an administrator, so run it yourself. Run it first when a render fails, or right after installing MOGA.",
+      "Checks what MOGA needs beyond its npm packages: Node.js, its engine drawing a frame (stills, videos), and ffmpeg with ffprobe (MP4s, footage); with MOGA_JSON_STAGE=1, also Playwright's Chromium, which draws what is still in JSON. Each check says whether it is met, what it found and, when not, `fix`: the command that meets it on this computer. fix=true downloads that Chromium itself (a few minutes, about 150 MB); ffmpeg's command may need an administrator, so run it yourself. Run it first when a render fails, or right after installing MOGA.",
     writes: true,
     idempotent: true,
     openWorld: true,
