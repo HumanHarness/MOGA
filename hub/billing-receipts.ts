@@ -22,7 +22,7 @@ export function amountOff(checkouts: CheckoutRow[], data: Record<string, unknown
   const quotes = checkouts.flatMap((c) => [c.price, c.change_price]).filter((p): p is string => !!p);
   if (!quotes.length || quotes.some((q) => readPayment(data, q).agrees)) return null;
   const { expected, charged } = readPayment(data, quotes[0]!).amounts;
-  const waits = (c: CheckoutRow) => c.kind === 'change' && c.status === 'pending' && c.order_id === data.orderId;
+  const waits = (c: CheckoutRow) => c.kind === 'change' && (c.status === 'pending' || c.status === 'canceled') && c.order_id === data.orderId;
   // what a change charges at once is named with its tax, whatever the seats cost
   const atOnce = checkouts.map((c) => c.change_price ?? (waits(c) ? '0.00' : null)).filter((p) => p !== null);
   if (data.currency === 'USD' && charged && atOnce.some((p) => Number(p) === Number(charged))) return null;
