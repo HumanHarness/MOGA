@@ -13,14 +13,14 @@ import { createContext, type Context } from '../ops/context.ts';
 import { hubUrl } from '../ops/hub.ts';
 import { withIds } from '../ops/inbox.ts';
 import { applyAll, diff } from '../core/sync-patch.ts';
-import { REPO, tmpProject } from './helpers.ts';
+import { REPO, jsonProject } from './helpers.ts';
 
 // a MOGA home of its own, signed in as one person
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 process.env.MOGA_HOME = home;
 fs.writeFileSync(path.join(home, 'hub.json'), JSON.stringify({ hub: hubUrl(), token: 't', user: { id: 'u-ana', name: 'Ana' } }));
 
-const dir = tmpProject();
+const dir = jsonProject();
 const ctx = createContext(dir);
 const person: Context = { ...ctx, surface: 'http' };
 const claude: Context = { ...ctx, surface: 'mcp', client: 'claude-code' };

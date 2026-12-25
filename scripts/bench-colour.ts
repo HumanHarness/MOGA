@@ -36,16 +36,19 @@ const tmp = path.parse(os.tmpdir()).root === path.parse(REPO).root ? os.tmpdir()
 fs.mkdirSync(tmp, { recursive: true });
 const work = fs.mkdtempSync(path.join(tmp, 'moga-bench-colour-'));
 
-// film.tsx at each size: its elements in a group scaled from the top left corner, so 4K draws the same picture
+// film.tsx at each size: its elements in a component scaled from the top left corner, so 4K draws the same picture
 const film = path.join(REPO, 'engine/fixture/source/film.tsx');
 function filmAt(height: number): string {
   let s = fs.readFileSync(film, 'utf8');
   const k = height / 1080;
   const lib = path.relative(work, path.join(REPO, 'engine/library')).split(path.sep).join('/');
   s = s.replaceAll("'../../library/", `'${lib}/`).replace('width={1920} height={1080}', `width={${1920 * k}} height={${1080 * k}}`);
+  const head = s.indexOf('export default');
   const open = s.indexOf('>', s.indexOf('<Composition')) + 1;
   const close = s.lastIndexOf('</Composition>');
-  s = `${s.slice(0, open)}\n<Group id="scaled" x={0} y={0} scale={${k}}>${s.slice(open, close)}</Group>\n${s.slice(close)}`;
+  const part = `film-${height}-elements.tsx`;
+  fs.writeFileSync(path.join(work, part), `${s.slice(0, head)}export default () => (\n<Group id="root">${s.slice(open, close)}</Group>\n);\n`);
+  s = `import Elements from './${part}';\n${s.slice(head, open)}\n<Elements id="scaled" x={0} y={0} scale={${k}} />\n${s.slice(close)}`;
   const file = path.join(work, `film-${height}.tsx`);
   fs.writeFileSync(file, s);
   return file;

@@ -549,6 +549,19 @@ impl FrameCache {
         }
     }
 
+    /// Whether the frames kept are written to disk as well.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn backed(&self) -> bool {
+        self.disk.is_some()
+    }
+
+    /// Whether a frame kept waits to be written: a host that fills frames lets it go first, or the next one filled
+    /// could take its place before the disk has it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn write_put_off(&self) -> bool {
+        self.disk.as_ref().is_some_and(|d| !d.retry.is_empty())
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     /// Whether frames asked for ([`FrameCache::want`]) are still being read from disk: a host that rests draws again
     /// once they are in, rather than draw (or fill) a frame the disk holds.
@@ -713,6 +726,7 @@ impl FrameCache {
         if let Some(d) = &mut self.disk {
             self.draws.clear();
             self.last_read = None;
+            d.stands();
             d.cancel();
             d.retry.clear();
         }
@@ -931,11 +945,14 @@ impl FrameCache {
         let worth = !prims.outside.is_empty() || self.worth_writing(place.map(|p| p.film));
         #[cfg(target_arch = "wasm32")]
         let worth = false;
+        // Resting, a frame filled ahead takes the place of one outside the playhead's window as well, once memory is
+        // full: the disk holds more of the film than memory does. Not once the disk is full of this film too.
+        #[cfg(not(target_arch = "wasm32"))]
+        let rotate = worth && (view.is_some() || self.disk.as_ref().is_some_and(|d| !d.crowded()));
+        #[cfg(target_arch = "wasm32")]
+        let rotate = worth;
         // a frame that will not be kept is drawn straight into the view: through a texture of the cache's, every
         // miss of 16 tracks of 4K in real time (one frame in 2,000 kept) cost about 4 ms more (BEAR-PC)
-        // A completed page sequence has a finite range. With disk backing it can
-        // rotate old frames outside the playhead window even while resting.
-        let rotate = worth && (view.is_some() || !prims.outside.is_empty());
         if !whole || !self.room(bytes, (width, height, format), rotate, 0) {
             if let Some(view) = view {
                 let size = (width, height);

@@ -1,1 +1,17 @@
-{ "name": "Project components", "lang": "en" }
+{
+  "name": "Project components",
+  "lang": "en",
+  "format": "3.0",
+  "packages": {
+    "@moga/components": {
+      "name": "@moga/components",
+      "version": "1.0.0",
+      "hash": "sha256-2fa219c30ce1380d634d8ad9758532d96629556be2c75185031f833b32930792"
+    },
+    "@moga/m3e": {
+      "name": "@moga/m3e",
+      "version": "1.0.0",
+      "hash": "sha256-dfed4dea30653d753c87094f69c81aaecf33b1690b6b1cc3e8ccfbf85989c34c"
+    }
+  }
+}

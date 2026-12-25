@@ -13,6 +13,16 @@ export const reveal = (path: string) => {
   return rpc('reveal', { path }, w).catch((e: Error) => w.run(() => tellError(errorWords(e), e)));
 };
 
+/** The bytes of what an operation wrote, on the web. */
+export async function writtenBytes(path: string): Promise<Blob> {
+  // Packages return an absolute path in the tab's project filesystem. Render and HTML return out/… .
+  const dir = info()?.dir;
+  const relative = dir && path.startsWith(dir + '/') ? path.slice(dir.length + 1) : path;
+  const res = await fetch(outUrl(relative));
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`.trim());
+  return res.blob();
+}
+
 /** The operation has finished writing. In a browser the download must also succeed before showing success. */
 export async function deliverExport(path: string, inline?: () => Blob) {
   const w = here();
@@ -21,14 +31,6 @@ export async function deliverExport(path: string, inline?: () => Blob) {
     return;
   }
   const name = fileName(path);
-  if (inline) saveFile(name, inline());
-  else {
-    // Packages return an absolute path in the tab's project filesystem. Render and HTML return out/… .
-    const dir = info()?.dir;
-    const relative = dir && path.startsWith(dir + '/') ? path.slice(dir.length + 1) : path;
-    const res = await fetch(outUrl(relative));
-    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`.trim());
-    saveFile(name, await res.blob());
-  }
+  saveFile(name, inline ? inline() : await writtenBytes(path));
   w.run(() => exportSuccess.set({ text: tr('export.downloaded', { file: name }) }));
 }

@@ -31,7 +31,8 @@ export type Change =
    * array of a TSX tree; when another item already has its id (another copy added one meanwhile), it goes in beside it
    * under a free id (`<id>-2`…) instead of over it (docs/decisions/tsx-format.md#recommend). fresh: the
    * files or folders it puts where nothing was; id: the media id whose file these bytes
-   * replace; moved: they are a file's as it was, moved here (core/sync-beside.ts). */
+   * replace; moved: they are a file's as it was, moved here (core/sync-beside.ts). names: the ids of the files a TSX
+   * file's value names, by the path it names them by (core/sync-names.ts). */
   | {
       file: string;
       path: Seg[];
@@ -44,6 +45,7 @@ export type Change =
       fresh?: string[];
       id?: string;
       moved?: true;
+      names?: Record<string, string>;
     }
   /** Removes the value at path (an empty path removes the file); empty: only when it is an array with nothing left in
    * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). of: the
@@ -709,13 +711,14 @@ function addedAt(files: Files, c: Change): string | undefined {
   return typeof x?.id === 'string' ? x.id : undefined;
 }
 
-/** The items these added (sent) that are under one id in `from` and another in `to` (formal/tsx/Tsx.tla, Hear). */
-export function movedAdds(from: Files, to: Files, sent: Change[]): Moved[] {
+/** The items these added (sent) that are under one id in `from` and another in `to` (formal/tsx/Tsx.tla, Hear). went:
+ * the same changes as they are in `to`, where a file they name is under another name (core/sync-names.ts). */
+export function movedAdds(from: Files, to: Files, sent: Change[], went: Change[] = sent): Moved[] {
   const out: Moved[] = [];
   for (const c of sent) {
     if (!('value' in c) || !c.add || !isObj(c.value)) continue;
     const a = addedAt(from, c);
-    const b = addedAt(to, c);
+    const b = addedAt(to, went.find((w) => w.file === c.file && 'add' in w && same(w.path, c.path)) ?? c);
     if (a && b && a !== b) out.push({ file: c.file, path: c.path.slice(0, -1), from: a, to: b, value: c.value });
   }
   return out;

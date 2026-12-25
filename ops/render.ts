@@ -24,7 +24,7 @@ import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
 import { mixSounds } from './sound-mix.ts';
 import { soundReport, type SoundReport } from '../core/sound-track.ts';
-import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, type Crop, type Encode } from './encode.ts';
+import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, stripFrames, type Crop, type Encode } from './encode.ts';
 import { checkGrading, JSON_NOT_DRAWN, jsonDrawn, launchChromium, letGo } from './chromium.ts';
 import { firstPageGiB, holdPages, holdPagesSoon, keepForLater, leasePages, retryForMemory } from './memory-lease.ts';
 import { memoryWanted } from './memory-ledger.ts';
@@ -88,6 +88,8 @@ export type VideoOptions = {
   alpha?: boolean;
   /** Only this part of the frame (composition pixels, before scale). */
   crop?: Crop;
+  /** Only this element and what it holds is drawn, where it stands in the film (the engine's, a TSX composition). */
+  solo?: string;
   /** drawn through a display and view (the engine's, a TSX composition) */
   view?: EngineView;
   onFrame?: Progress;
@@ -122,20 +124,19 @@ function mediaStamp(dir: string): string {
 
 export class Renderer extends JobRunner {
   project: Project;
+  /** Whether there is no browser page to measure (page): the web version's (web/src/render.ts). */
+  readonly noPages: boolean = false;
   baseUrl: string | null;
   private starting: Promise<Browser> | null = null;
   private launched: Browser | null = null;
   private server: Server | null = null;
 
   private detachProxies: () => void;
-  /** Draws what is in JSON though that is off (jsonDrawn): the converter's, for what the engine has no element for. */
-  private converts: boolean;
-  constructor(project: Project, { baseUrl, converts }: { baseUrl?: string; converts?: boolean } = {}) {
+  constructor(project: Project, { baseUrl }: { baseUrl?: string } = {}) {
     super();
     this.project = project;
     this.detachProxies = connectProxies(this, project.dir);
     this.baseUrl = baseUrl || null;
-    this.converts = !!converts;
   }
   // one launch even when parallel workers ask at once (a second launch would leak a Chromium)
   browser(): Promise<Browser> {
@@ -159,7 +160,7 @@ export class Renderer extends JobRunner {
   // the stage server the pages load from (a renderer given a base URL uses that one)
   private serving: Promise<string> | null = null;
   stage(): Promise<string> {
-    if (!this.converts && !jsonDrawn()) return Promise.reject(new Error(JSON_NOT_DRAWN));
+    if (!jsonDrawn()) return Promise.reject(new Error(JSON_NOT_DRAWN));
     this.serving ??= (async () => {
       if (!this.baseUrl) {
         this.server = await listen(createStageHandler(this.project));
@@ -584,11 +585,10 @@ export class Renderer extends JobRunner {
         Object.assign(out, { video: v.out, rendered: v.rendered, cached: v.cached });
       }
       if (o.strip) {
-        const n = Math.min(o.strip, o.range.frames);
-        const frames = [...new Set(Array.from({ length: n }, (_, k) => o.range.fromFrame + Math.round(((o.range.frames - 1) * k) / Math.max(1, n - 1))))];
+        const frames = stripFrames(o.range, o.strip);
         const files = yield* this.stillsE(target, frames, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
         out.strip = yield* Effect.tryPromise({
-          try: (signal) => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(n, 6), signal),
+          try: (signal) => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(frames.length, 6), signal),
           catch: (e) => new RenderError({ message: String(e) }),
         });
       }

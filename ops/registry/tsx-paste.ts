@@ -7,7 +7,7 @@
 import { planSlip } from '../../core/tsx-clip-edit.ts';
 import { protectDriven } from '../../core/tsx-mapping.ts';
 import { findElement, swapAt } from '../../core/tsx-attr.ts';
-import { windowOf } from '../../core/tsx-time.ts';
+import { isFolder, timeEdit, windowOf } from '../../core/tsx-time.ts';
 import { freeId, type TsxEl, type TsxTop, type TsxTree } from '../../core/tsx-tree.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { valueOf, type Stop } from '../../core/tsx-values.ts';
@@ -17,7 +17,7 @@ import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
 import { copyVersion } from './timeline-paste.ts';
-import { show } from '../history.ts';
+import { versionFile } from '../version-files.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { inlineShared, resolvedSource } from '../../core/tsx-shared.ts';
 import { checkLayerBase, fpsOf, nodeAttr } from './tsx-timeline.ts';
@@ -45,7 +45,7 @@ export function tsxPasteElements(
   const fromRel = i.from === undefined ? rel : tsxOf(ctx, { composition: i.from });
   if (!fromRel) throw new Error(FROM_TSX);
   const version = copyVersion(ctx.project, i.fromVersion);
-  const source = version ? parseTsx(show(ctx.project, version, fromRel) as string) : readTsx(dir, fromRel).tree;
+  const source = version ? parseTsx(versionFile(ctx.project, version, fromRel) as string) : readTsx(dir, fromRel).tree;
   let tree = !version && fromRel === rel ? source : readTsx(dir, rel).tree;
   const tracks = isTrackTree(tree);
   if (!tracks && (i.track !== undefined || i.overwrite || i.free || i.insert))
@@ -101,8 +101,13 @@ export function tsxPasteElements(
     tree = { ...tree, root: swapAt(tree.root, parent.split('/'), (e) => ({ ...e, children: [...e.children, copy] })) };
     const here = `${parent}/${copy.id}`;
     const start = Math.round((at + p.w.start - first) * fps) / fps;
-    tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'start', value: attrSource(start) }));
-    if (p.w.end - p.w.start !== Infinity) tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'duration', value: attrSource(p.w.end - p.w.start) }));
+    if (isFolder(copy)) {
+      if (start !== p.w.start) tree = ok(timeEdit(tree, { edit: 'move', elements: [here], by: start - p.w.start }));
+    } else {
+      tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'start', value: attrSource(start) }));
+      if (p.w.end - p.w.start !== Infinity)
+        tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'duration', value: attrSource(p.w.end - p.w.start) }));
+    }
     if (tracks && how) {
       const l = land(tree, id, onto[k]!, how);
       tree = l.tree;

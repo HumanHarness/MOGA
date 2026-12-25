@@ -4,7 +4,7 @@ use moga_gpu::memory::{Class, Ledger, device::Device};
 use nsh_gpu::GpuFrameParts;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub(super) struct Rig {
     pub(super) device: wgpu::Device,
@@ -61,7 +61,7 @@ impl Rig {
     }
 
     /// Draws once if the view was woken, as the host does; whether it was.
-    fn draw_if_woken(&mut self) -> bool {
+    pub(super) fn draw_if_woken(&mut self) -> bool {
         let woken = self.woken.swap(false, Ordering::SeqCst);
         if woken {
             self.draw();
@@ -122,7 +122,7 @@ impl Rig {
     }
 }
 
-fn frames(stage: &Stage) -> usize {
+pub(super) fn frames(stage: &Stage) -> usize {
     open(&stage.shelf)
         .frames
         .as_ref()

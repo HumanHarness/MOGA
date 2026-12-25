@@ -448,8 +448,10 @@ rows as they were.
 
 A nested composition opens the same way: a double press shows it **as it is placed here**, and its values are this
 placement's. The composition it places is another thing, edited for every use, so it opens by its own name:
-**打开源合成**, in the element's tab and in its menu (`open-layer.ts`). An edit of a placement never writes the file it
-places, nor the sound, video, page or component file an element shows (`test/placed-edits-monkey.test.ts`).
+**打开源合成**, an icon button on the row of its tab in front, and in the menus of the tab and of the element
+(`open-layer.ts`). Its icon is the element list's for a nested composition, not the tab's own again. Until 2026-12-25 it
+was a button with words over the tab's values, where it read as one of them. An edit of a placement never writes the
+file it places, nor the sound, video, page or component file an element shows (`test/placed-edits-monkey.test.ts`).
 
 An element deleted while its
 tab is open leaves the composition in that tab, and undoing the delete brings it back alone. What the stage shows is

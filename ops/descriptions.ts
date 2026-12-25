@@ -14,6 +14,7 @@ import { idOf, MEDIA_ID, MEDIA_REF, pathOf } from './media-ids.ts';
 import { normaliseTags, TAGS_PER_ITEM } from './tags.ts';
 import { coded } from '../core/error-code.ts';
 import { jsonText } from '../core/json-tables.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 export type { Description, Span } from '../core/library.ts';
 export const DESCRIBED_KINDS = ['media', 'component', 'preset', 'asset', 'composition'] as const;
@@ -119,8 +120,10 @@ export function fingerprint(p: Project, ref: string): string {
       if (!a) throw coded('asset/missing', { name: id }, `no asset "${id}"`);
       return sha(JSON.stringify(a));
     }
-    case 'composition':
-      return sha(JSON.stringify(p.get('compositions', id)));
+    case 'composition': {
+      const f = path.join(p.dir, 'compositions', id + '.tsx');
+      return fs.existsSync(f) ? fileHash(f) : sha(JSON.stringify(p.get('compositions', id)));
+    }
   }
 }
 
@@ -195,7 +198,7 @@ export function keepDescribedTags(p: Project, ref: string, keep: (tag: string) =
 
 function save(p: Project, all: Record<string, Description>) {
   if (!Object.keys(all).length) fs.rmSync(file(p), { force: true });
-  else fs.writeFileSync(file(p), jsonText('descriptions.json', all));
+  else writeFileAtomic(file(p), jsonText('descriptions.json', all));
 }
 
 /**

@@ -77,6 +77,47 @@ pub fn raised<R>(work: impl FnOnce() -> R) -> R {
     work()
 }
 
+/// Keeps Windows from throttling this process: the Studio, as it starts (#2770). Windows 11 takes a process whose window
+/// other windows cover for background work and queues all its threads, at whatever priority, on the efficiency cores.
+/// With other programs keeping those full, the threads had work and no core for up to half a minute at a time beside
+/// idle performance cores, and a project opened under another window took a minute instead of ten seconds. A person who
+/// opens a project, plays one or exports it and looks at something else meanwhile still waits for it. A thread with
+/// nothing to do costs no power either way. Nothing to do on another system.
+pub fn never_throttled() {
+    #[cfg(windows)]
+    // SAFETY: the pseudo handle of this process, always valid.
+    unsafe {
+        unthrottle(windows::Win32::System::Threading::GetCurrentProcess());
+    }
+}
+
+/// Takes a process off the system's execution speed throttling. One that Windows refuses runs on as it did.
+///
+/// # Safety
+/// `process` is an open handle that may set the process's information.
+#[cfg(windows)]
+unsafe fn unthrottle(process: windows::Win32::Foundation::HANDLE) {
+    use windows::Win32::System::Threading::{
+        PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation,
+    };
+    // the bit in the control mask and not in the state: the system never throttles the process's speed
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        StateMask: 0,
+    };
+    // SAFETY: the caller's handle; the state is a live local of the size passed.
+    let _ = unsafe {
+        SetProcessInformation(
+            process,
+            ProcessPowerThrottling,
+            (&raw const state).cast(),
+            size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        )
+    };
+}
+
 /// How far below the default a decoding thread or process runs on Linux and macOS (`nice`).
 #[cfg(unix)]
 const NICE: libc::c_int = 10;
@@ -104,31 +145,53 @@ pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::proces
     }
     let child = command.spawn()?;
     #[cfg(windows)]
-    // SAFETY: the child's handle, open while `child` lives; the state is a live local of the size passed.
+    // SAFETY: the child's handle, open while `child` lives.
     unsafe {
         use std::os::windows::io::AsRawHandle;
         use windows::Win32::Foundation::HANDLE;
-        use windows::Win32::System::Threading::{
-            PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-            PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessDefaultCpuSets,
-            SetProcessInformation,
-        };
+        use windows::Win32::System::Threading::SetProcessDefaultCpuSets;
         // its threads are libav's, out of reach of `lower`: the process as a whole opts out
-        let state = PROCESS_POWER_THROTTLING_STATE {
-            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-            StateMask: 0,
-        };
-        let _ = SetProcessInformation(
-            HANDLE(child.as_raw_handle()),
-            ProcessPowerThrottling,
-            (&raw const state).cast(),
-            size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
-        );
+        unthrottle(HANDLE(child.as_raw_handle()));
         let fast = cores::fast();
         if !fast.is_empty() {
             let _ = SetProcessDefaultCpuSets(HANDLE(child.as_raw_handle()), Some(fast));
         }
     }
     Ok(child)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    /// The process says for itself that it is not throttled, and leaves nothing for Windows to judge.
+    #[test]
+    fn this_process_is_never_throttled() {
+        use windows::Win32::System::Threading::{
+            GetCurrentProcess, GetProcessInformation, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
+            ProcessPowerThrottling,
+        };
+        super::never_throttled();
+        let mut state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ..Default::default()
+        };
+        // SAFETY: this process's pseudo handle; the state is a live local of the size passed.
+        unsafe {
+            GetProcessInformation(
+                GetCurrentProcess(),
+                ProcessPowerThrottling,
+                (&raw mut state).cast(),
+                size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+            )
+        }
+        .unwrap();
+        assert_ne!(
+            state.ControlMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            0
+        );
+        assert_eq!(
+            state.StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            0
+        );
+    }
 }

@@ -123,13 +123,14 @@ test('what a tab cannot run names real operations, fields and values, and the we
       for (const v of c.values ?? []) assert.ok(JSON.stringify(props[k]).includes(JSON.stringify(v)), `${name}.${k} has no value ${v}`);
     }
   }
-  assert.equal(webTool('preview', ops.get('preview')!.input), null);
+  assert.equal(webTool('reveal', ops.get('reveal')!.input), null);
+  for (const name of ['preview', 'compare']) assert.ok(webTool(name, ops.get(name)!.input), `${name} runs in a tab`);
   assert.equal(webTool('render', ops.get('render')!.input), null);
   assert.equal(webTool('export_html', ops.get('export_html')!.input), null);
   assert.match(webRefusal('export_html', {})!, /person's to do in the Studio/);
   const search = JSON.stringify(webTool('search', ops.get('search')!.input));
   assert.ok(!search.includes('"computer_file"') && search.includes('"composition"'));
-  assert.match(webRefusal('preview', {})!, /not available in MOGA's web version: .*look with from\/to/);
+  assert.match(webRefusal('link_reference', {})!, /not available in MOGA's web version: .*import_file/);
   assert.match(webRefusal('search', { kind: ['computer_file'] })!, /search with kind computer_file/);
   assert.equal(webRefusal('search', { kind: 'composition' }), undefined);
   assert.equal(webRefusal('look', { t: [1, 2] }), undefined);

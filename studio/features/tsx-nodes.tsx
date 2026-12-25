@@ -27,6 +27,7 @@ import { viewOnlyNow } from './read-only';
 import { cleanup, type ScrollRef, type ViewRef, computed, List, Scroll, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
+import { oneDrawing } from '../../core/node-edits.ts';
 import { activeTab, playhead } from '../store';
 import { perScope, scopedComputed } from '../scope';
 import { Button, IconButton, RowSwitch } from '../ui/button';
@@ -43,7 +44,7 @@ import { readMap } from '../../core/tsx-mapping.ts';
 import { rigControls } from '../../core/tsx-inputs.ts';
 import { RigField, showRig } from './rig-field';
 import { Field } from './tsx-field';
-import { valueOf } from '../../core/tsx-values.ts';
+import { displayNameOf, valueOf } from '../../core/tsx-values.ts';
 import { byName, focusParam, params, type Param } from './params';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
 import { CameraValues, showSection } from './camera-values';
@@ -506,7 +507,7 @@ function LayerRow(props: { layer: TsxEl }) {
               <If when={sound() && composition() && !viewOnlyNow() && !keys()}>
                 <EffectAdd id={props.layer.id} />
               </If>
-              <If when={(props.layer.tag === 'Layer' || props.layer.tag === 'Text') && !viewOnlyNow() && !keys()}>
+              <If when={(props.layer.tag === 'Layer' || oneDrawing(props.layer, tsxOpen()?.tree)) && !viewOnlyNow() && !keys()}>
                 <LayerEffectAdd layer={props.layer} />
               </If>
               <If when={own() && !keys() && canSwitchDepth(props.layer)}>
@@ -537,7 +538,7 @@ function LayerRow(props: { layer: TsxEl }) {
           }
           open={open()}
           picked={(tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id) || pickedLayers(tsxPick()).includes(props.layer.id)}
-          title={props.layer.id}
+          title={displayNameOf(props.layer) || props.layer.id}
           count={nodes().length}
           depth={0}
           onPress={(e) => {

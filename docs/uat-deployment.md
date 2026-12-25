@@ -106,7 +106,7 @@ Separate from Waffo Pancake Test Mode checkout, UAT staff in `WORKOS_STAGING_ADM
 
 ## Deployment Workflow (`.github/workflows/deploy-uat.yml`)
 
-Studio Web builds in a job without deployment credentials. That job pins the commit to deploy, verifies the pinned NSH release, and passes the built assets to the UAT deployment job.
+Studio Web builds in a job without deployment credentials. That job pins the commit to deploy, takes the packaged Studio and the Wasm that commit's push CI built (`ui-perf`'s `web-parts`, kept for a day), makes the site of them, and passes it to the UAT deployment job. When there are none, for an older commit or a push that left the Studio alone, it builds them itself, which takes about 15 minutes.
 
 - **Source branch:** UAT tracks `feature/wgpu`, the integration branch whose work UAT accepts. `main` holds the released line; deploying it would replace UAT with an older Hub and Studio, such as one that rejects TSX layer packages. GitHub runs `workflow_run` from the default branch's copy of the workflow, so `main` and `feature/wgpu` keep the same `deploy-uat.yml`.
 - **Automatic deploys:** Triggered via `workflow_run` after `moga-ci` completes with `conclusion == 'success'` on a trusted `push` to `feature/wgpu` (never `pull_request`, never forks). Checks out the exact `workflow_run.head_sha` that passed CI.

@@ -292,6 +292,11 @@ priority is the class of §2.1, per holding, not one figure per program.
    `counted`).
 6. **Each process still measures itself and listens to the system** (§2.4, F9). The broker is told what a client
    measures (`holds`) and lends against the larger of said and measured; it is not the backstop, the process is.
+7. **What is lent is held once the files leave room for it** (`LoanUnchecked`): the client publishes its claim, reads,
+   then holds, as a process without a broker does, and what does not fit goes back and is asked for again. A `lent`
+   on its way is known to nobody when its broker dies, and a broker's own reading of the files may be a moment old;
+   those without a broker take that room by the files. The broker decides who is served, the files that nothing is
+   held twice (#2823). The engine does this already: it publishes what it was lent and shrinks to what is left.
 
 **As built, first part** (#2102): the book (`ops/broker/book.ts`), its messages (`ops/broker/messages.ts`), the thread
 (`ops/broker/process.ts`) and its start in the serve (`ops/broker.ts`). Settled as it was written:

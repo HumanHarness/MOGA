@@ -6,10 +6,10 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { Library } from '../ops/library.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 function project() {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>, agent = false): Promise<any> =>
     registry.run(name, input, agent ? { ...ctx, surface: 'mcp' } : ctx);
   return { ctx, run };

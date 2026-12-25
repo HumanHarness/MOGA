@@ -41,12 +41,13 @@ export function runEngine(bin: string, args: string[], env: NodeJS.ProcessEnv, s
       else resolve({ code, out: without(out), err: without(err) });
     };
     const maybe = () => {
-      if (exit !== 0 || signal?.aborted || !ended(out) || !ended(err)) return;
+      // stopped, it is over once it has exited: nobody reads what its pipes still hold
+      if (exit === undefined || (!signal?.aborted && (exit !== 0 || !ended(out) || !ended(err)))) return;
       p.removeAllListeners('close');
       // let go of: what still holds the other ends keeps neither this run nor this process waiting
       p.stdout.destroy();
       p.stderr.destroy();
-      over(0);
+      over(exit);
     };
     // decoded across chunks: a character may be split between two
     p.stdout.setEncoding('utf8').on('data', (s: string) => {

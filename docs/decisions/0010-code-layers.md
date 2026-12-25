@@ -39,4 +39,5 @@ Project media is served with `access-control-allow-origin: *` so the sandboxed p
   precisely in the Inspector. A code layer is checked as a box (safe area, overlap) and by its own three rules.
 - Clock pages trade speed for freedom: parallel render workers each step their own copy (frames stay identical: a
   render on 1 worker and on 3 gives the same frames), and scrubbing back in the Studio replays from the layer start.
-- The web trial's export pictures the DOM (snapdom); a code layer's iframe is not captured there yet.
+- The web version draws a code layer as the engine's `<Html>` page, in its preview, stills and export
+  ([web.md](web.md) section 7a).

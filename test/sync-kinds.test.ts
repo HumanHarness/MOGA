@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { REPO, tmpProject } from './helpers.ts';
+import { REPO, jsonProject } from './helpers.ts';
 import { syncKind, syncedBytes, syncedNow } from '../ops/sync-kinds.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -28,7 +28,7 @@ test('every file of every example project is named by a row', () => {
 });
 
 test('every file operations write is named by a row', async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const ctx = createContext(dir);
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   await registry.run('import_file', { name: 'dot.png', data: png }, ctx);
@@ -101,7 +101,7 @@ test("a chat ask's result kept aside on its home (.moga/) never leaves the compu
   assert.ok(!syncedNow(rel) && !syncedBytes(rel), rel);
   assert.equal(leftOut(rel), true, 'an upload leaves it out');
   assert.equal(leftOut('.moga', true), true, 'and its folder');
-  const dir = tmpProject();
+  const dir = jsonProject();
   fs.mkdirSync(path.join(dir, '.moga/fenced/ask-1/chats'), { recursive: true });
   fs.writeFileSync(path.join(dir, rel), '{}');
   assert.equal(manifestOf(dir, 'kept-aside').manifest.files[rel], undefined, 'a private save leaves it out');

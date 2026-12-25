@@ -318,10 +318,10 @@ test('a removal follows a rename and then a move', async (t) => {
   assert.deepEqual([all, dropped], [['main', 'left', 'sibling', 'right', 'anchor'], undefined]);
 });
 test('a removal of what is inside a moved element removes it at its new place', async (t) => {
-  const { all, dropped } = await crossed(t, (a) => a.run('group_elements', together), removes('left/pair/box'), [
-    { edit: 'move', element: 'left/pair', to: 'right' },
+  const { all, dropped } = await crossed(t, (a) => a.run('group_elements', together), removes('left/group/box'), [
+    { edit: 'move', element: 'left/group', to: 'right' },
   ]);
-  assert.deepEqual([all, dropped], [['main', 'left', 'right', 'anchor', 'pair', 'sibling'], undefined]);
+  assert.deepEqual([all, dropped], [['main', 'left', 'right', 'anchor', 'group', 'sibling'], undefined]);
 });
 test('elements grouped here while another copy moved one of them are in the group once', async (t) => {
   const { all } = await crossed(t, null, (a) => a.run('group_elements', together), [actions.move]);

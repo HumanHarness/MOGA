@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { seedComponent, tmpProject } from './helpers.ts';
+import { seedComponent, jsonProject } from './helpers.ts';
 import { COMPONENT_ERRORS, isPositionAttr, paramGroupFinding, ungroupedParams } from '../core/component-lint.ts';
 import { lintDoc } from '../core/lint.ts';
 import { checkSchema } from '../ops/components.ts';
@@ -53,7 +53,7 @@ test('schemas name ungrouped params and reject a non-string group', () => {
 });
 
 test('lint names ungrouped params once per component, and a keyframed position attr as a part to make its own element', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   const schema = card(Array(7).fill(undefined));
   schema.properties.offsetX = { type: 'number', default: 0, 'x-m3e-animatable': true } as PropSchema;
@@ -88,7 +88,7 @@ test('lint names ungrouped params once per component, and a keyframed position a
 });
 
 test("the sample's m3e-shape keyframes its width, height and rotation, and is not a moving part", () => {
-  const ctx = createContext(tmpProject('sample'));
+  const ctx = createContext(jsonProject('sample'));
   const components = ctx.project.components();
   const names = ctx.project.list('compositions').filter((n) => /"attr:(width|height|rotation)"/.test(JSON.stringify(ctx.project.get('compositions', n))));
   assert.ok(names.length >= 3, names.join(', '));

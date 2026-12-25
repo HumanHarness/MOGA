@@ -1,6 +1,14 @@
-use moga_gpu::format::{Comp, compile};
+use moga_gpu::format::{Comp, Output, compile_files};
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::{Painter, protocol};
+
+#[path = "../format/src/format/testing.rs"]
+mod testing;
+
+/// The film, whose `<Part>`s are files of their own.
+fn compile(source: &str) -> Output {
+    testing::through(source, compile_files)
+}
 
 fn film(body: &str) -> Comp {
     let output = compile(&format!(
@@ -19,9 +27,9 @@ fn centre(comp: &Comp, frame: i64, id: &str) -> [f64; 2] {
 const CARDS: &str = r##"
 <Column id="cards" x={160} y={120} gap={8} transition={{duration:0.4, ease:"inOut"}}>
     <Rect id="a" w={80} h={40} fill="#f00"/>
-    <Group id="b" start={1} duration={1} w={80} h={40}>
+    <Part id="b" start={1} duration={1} w={80} h={40}>
         <Rect id="card" x={40} y={20} w={80} h={40} fill="#fff"/>
-    </Group>
+    </Part>
     <Rect id="c" w={80} h={40} fill="#0ff"/>
 </Column>"##;
 

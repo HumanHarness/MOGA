@@ -1,6 +1,7 @@
 // Values kept from files (ops/memo.ts): a computation that writes one of its own files, as reading a project brings
 // an old file up to date, keeps one value.
 import { test } from 'node:test';
+import { jsonProject } from './helpers.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -49,10 +50,7 @@ test('closing a project lets go what was read from its files, and keeps what ano
 });
 
 test('a project opened fresh compiles one composition, so its first bake is not told it changed', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-memo-sample-'));
-  const sample = path.resolve(import.meta.dirname, '..', 'examples', 'sample');
-  fs.cpSync(sample, dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
-  const ctx = createContext(dir);
+  const ctx = createContext(jsonProject('sample'));
   const c = ctx.project.compiled({ composition: 'moga-promo' });
   assert.equal(ctx.project.compiled({ composition: 'moga-promo' }), c);
 });

@@ -36,10 +36,6 @@ test('Chromium is asked for only where what is still in JSON is drawn', async ()
     } finally {
       await ctx.renderer.close();
     }
-    // the converter's own, which draws once what the engine has no element for
-    const bake = createContext(tmpProject(), { converts: true });
-    assert.match(await bake.renderer.stage(), /^http:/);
-    await bake.renderer.close();
   } finally {
     process.env.MOGA_JSON_STAGE = was;
   }

@@ -30,6 +30,7 @@ const whole = (text: string) => text.endsWith(');\n');
 /** A project with one commit behind it, and a watch on it stepped by hand. */
 async function open(t: TestContext, before?: (dir: string) => void) {
   const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'assets'));
   const p = new Project(dir);
   fs.writeFileSync(path.join(dir, SHOT), shot('one'));
   history.checkpoint(p);

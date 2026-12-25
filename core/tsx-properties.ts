@@ -58,7 +58,7 @@ export function attributes(n: TsxEl, tree?: TsxTree) {
     for (const name of ['exposure', 'contrast', 'temperature', 'tint', 'inputBlack', 'outputBlack', 'blur']) attrs[name] ??= '{0}';
     for (const name of ['saturation', 'inputWhite', 'outputWhite', 'gamma']) attrs[name] ??= '{1}';
   }
-  if ((n.tag === 'Group' || n.tag === 'Layer') && attrs.time === undefined) attrs.speed ??= '{1}';
+  if (n.tag === 'Layer' && attrs.time === undefined) attrs.speed ??= '{1}';
   if (n.tag === 'Audio' || n.tag === 'Video') {
     attrs.volume ??= '{1}';
     if (attrs.time === undefined) attrs.speed ??= '{1}';

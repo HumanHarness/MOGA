@@ -41,6 +41,7 @@ import {
 import { relocate } from '../core/tsx-refactor.ts';
 import { inDate } from '../core/format-version.ts';
 import { placed } from '../core/sync-beside.ts';
+import { movedNames } from '../core/sync-names.ts';
 
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
@@ -273,7 +274,8 @@ export class RoomCore {
   private async take(copy: string, who: Who, m: Extract<ToRoom, { t: 'change' }>, had: Seen | undefined, proc?: string): Promise<Out[]> {
     const rev = this.rev;
     m = { ...m, changes: placed(this.files, m.changes) };
-    const before = new Map(m.changes.map((c) => [c.file, c.file in this.files ? { v: structuredClone(this.files[c.file]) } : null]));
+    const names = stamp(movedNames(this.files, m.changes), rev + 1);
+    const before = new Map([...names, ...m.changes].map((c) => [c.file, c.file in this.files ? { v: structuredClone(this.files[c.file]) } : null]));
     const media = m.changes.some((c) => isBytes(this.files[c.file]) || ('value' in c && isBytes(c.value)));
     const chunks = media ? chunksOf(this.files) : null;
     let counted: [string[], string[]] | null = null;
@@ -284,6 +286,7 @@ export class RoomCore {
       const from = origin(m.from);
       const edits = await relocate(this.files, changes, { ...m, from }, rev, LOG, (n) => this.store.since(n));
       const stamped = stamp(edits.changes, rev + 1);
+      applyAll(this.files, names);
       const priors = stamped.map((c) => ({ c, prior: structuredClone(valueAt(this.files[c.file], c.path)) }));
       // the files before (relocate moves a change's path within its file, never to another file)
       const prior: Files = Object.fromEntries([...before].map(([f, b]) => [f, b?.v]));
@@ -304,7 +307,7 @@ export class RoomCore {
         if (!(await this.store.access.allowed(who))) throw new AccessEnded();
       }
       this.rev++;
-      const touched = new Set(applied.map((c) => c.file));
+      const touched = new Set([...names, ...applied].map((c) => c.file));
       const dropped = m.changes.length - applied.length;
       // what this change replaced that its copy had not seen, said and kept whoever sent it (room-kept.ts)
       const sent = movedOver(overs(m.over) ?? [], changes, edits.changes);
@@ -314,7 +317,7 @@ export class RoomCore {
         rev: this.rev,
         by: copy,
         seq: m.seq,
-        changes: applied,
+        changes: [...names, ...applied],
         ...(edits.moved && { moved: true }),
         ...(from ? { from } : {}),
         ...(dropped ? { dropped, ...(skipped.length && { skipped }), ...(nowhere.length && { nowhere }) } : {}),

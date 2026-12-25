@@ -1,7 +1,7 @@
 // The composition's sound track (meta.sounds) as compiling makes it: each audio element's sound, and each video
 // element's own sound (原声, docs/decisions/document-model.md#own-sound), with a keyframed volume sampled into its
-// level curve. The preview (runtime/sound.ts), the render (ops/sound-mix.ts) and the web export (web/src/audio-mix.ts)
-// mix this one list. Split from core.ts.
+// level curve. The preview (runtime/sound.ts), and the render (ops/sound-mix.ts)
+// mix this one list; the web export mixes the engine's own (web/src/engine-draw.ts). Split from core.ts.
 import type { CompiledLayer, CompiledSegment, Sound, Tokens, Value } from './types.ts';
 import { gainAt } from './types.ts';
 

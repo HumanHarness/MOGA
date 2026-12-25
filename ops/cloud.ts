@@ -205,7 +205,7 @@ export function scan(dir: string): { entries: Entry[]; outside: string[] } {
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as Record<string, unknown>;
   const refs = (config.references as string[] | undefined) ?? [];
   const bases = (config.codebases as { name: string; path: string }[] | undefined) ?? [];
-  const outside = [...refs.filter((r) => path.isAbsolute(r)), ...bases.map((b) => b.path)];
+  const outside = [...refs.filter((r) => path.isAbsolute(r)), ...bases.map((b) => (path.isAbsolute(b.path) ? b.path : b.name))];
   return { entries: entries.sort((a, b) => a.rel.localeCompare(b.rel)), outside };
 }
 
@@ -659,7 +659,7 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
     const cfg = path.join(dir, 'moga.json');
     const m = JSON.parse(fs.readFileSync(cfg, 'utf8'));
     m.from = { hub: hubUrl(), project: id, snapshot: sid, title: p.title, license: p.license, ...(p.publisher ? { publisher: p.publisher.name } : {}) };
-    fs.writeFileSync(cfg, JSON.stringify(m, null, 2) + '\n');
+    writeFileAtomic(cfg, JSON.stringify(m, null, 2) + '\n');
   }
   if (later.length)
     addLater(

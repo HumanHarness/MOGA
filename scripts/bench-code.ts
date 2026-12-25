@@ -9,19 +9,18 @@
 // and with the renderer, as `render --scene` does (cold, nothing cached): seconds and frames per second on 1 and
 // 3 workers, and the whole composition (the export) on 3.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
+import { jsonProject } from '../test/helpers.ts';
 
 process.env.MOGA_JSON_STAGE ??= '1'; // it measures the JSON stage
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const fresh = () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-code-'));
-  fs.cpSync(path.join(REPO, 'examples/code'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const dir = jsonProject('code');
   return dir;
 };
 const ctx = createContext(fresh());

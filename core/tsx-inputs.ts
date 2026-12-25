@@ -141,7 +141,6 @@ const fixed: Record<string, string[]> = {
   Html: ['offset'],
   Track: ['volume'],
   Text: ['weight', 'stagger', 'staggerSeed', 'lineHeight', 'unitOriginY'],
-  Group: ['offset'],
   Layer: ['offset'],
   Emitter: ['seed'],
   Repeat: ['stagger'],

@@ -15,6 +15,8 @@ import { Renderer } from '../../ops/render.ts';
 import { openChats } from '../../ops/open-chats.ts';
 import { AGENT_OPS } from '../../agent/toolset.ts';
 import { diffFiles, formatFile, isBytes, parseFile, type Change, type Files } from '../../core/sync-patch.ts';
+import { behind, FORMAT, major, projectFormat } from '../../core/format-version.ts';
+import { upgradeProject } from '../../core/project-format.ts';
 import { syncedNow } from '../../ops/sync-kinds.ts';
 import type { Context } from '../../ops/context.ts';
 import { leftInCloud } from '../../ops/media-away.ts';
@@ -139,12 +141,25 @@ function contextIn(dir: string, client: string): Context {
 
 export type Ran = { result: unknown; changes: Change[] };
 
-/** Runs one operation on a project's files; what it answered, and what it changed in them. */
+/** A project as an operation here takes it: its TSX in today's format, as opening it on a computer writes it
+ * (ops/registry/convert-project.ts). One still in JSON stays so; one of a newer format is not for this version. */
+function inToday(files: Files): Files {
+  const said = projectFormat(files);
+  if (major(said) > major(FORMAT))
+    throw new Error(`this project is in format ${said}, newer than this version of MOGA reads (${FORMAT}): open it in MOGA's newest version`);
+  return behind(said) && Object.keys(files).some((f) => f.endsWith('.tsx')) ? upgradeProject(files).files : files;
+}
+
+/** Runs one operation on a project's files; what it answered, and what it changed in them. A change to a project of an
+ * older format carries its conversion, in the same change; a read converts only what it reads. */
 export function runOn(files: Files, op: string, input: unknown, client = 'mcp'): Promise<Ran> {
   if (!runsHere(op)) throw new Error(`${op} needs MOGA on a computer or in the browser: open_in_moga gives the link`);
   return inFolder(async (dir) => {
-    writeFiles(dir, files);
+    const today = inToday(files);
+    const changes = !!OPS[op]!.mutates || !!OPS[op]!.writes;
+    writeFiles(dir, changes ? files : today);
     const before = readFiles(dir);
+    if (changes) writeFiles(dir, today);
     const given = { ...HERE[op], ...(input && typeof input === 'object' ? input : {}) };
     const back = leftInCloud(dir, Object.fromEntries(Object.values(mediaTable(dir)).map((e) => [e.path, e.bytes])));
     const result = await registry

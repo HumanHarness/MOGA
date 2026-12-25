@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { fitStops } from '../core/fit-keys.ts';
 import { sampler } from '../core/sampler.ts';
 import type { Stop } from '../core/params.ts';
@@ -88,7 +88,7 @@ test('a tolerance keeps as few as fit within it, and a run inside the keyframes 
 });
 
 test('set_param fit smooths a code element value in one change', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('new_composition', { name: 'c' });
   await run('add_code', {
@@ -163,7 +163,7 @@ test('set_param fit smooths a code element value in one change', async () => {
 });
 
 test('native video transform tracks share the editor and fit only the selected range', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_composition', {
     name: 'shot',
@@ -191,7 +191,7 @@ test('native video transform tracks share the editor and fit only the selected r
 });
 
 test('fit reaches audio volume and camera zoom without treating them as painted elements', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_composition', {
     name: 'shot',
@@ -216,7 +216,7 @@ test('fit reaches audio volume and camera zoom without treating them as painted 
 });
 
 test('a held range may be fitted, but explicit jumps and impossible tolerance leave the document untouched', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_composition', {
     name: 'shot',

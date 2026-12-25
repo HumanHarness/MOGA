@@ -36,6 +36,9 @@ export type Context = {
   /** Opened by a person's or an agent's program (the CLI, MCP, the Studio's server), not by a test or a script: a
    * project still in JSON is converted to TSX before its first operation (ops/registry/convert-project.ts). */
   opened?: boolean;
+  /** MOGA's own conversion of a project it opened (convertOnOpen): made in a view of a public link too, whose copy here
+   * is drawn in today's format like any other and never sends anything. */
+  converting?: boolean;
   /** The project's files are not all here yet (the web version reads only moga.json until an operation needs the rest):
    * whether it is still in JSON cannot be told, so convertOnOpen waits for a later operation. */
   unread?: () => boolean;
@@ -45,13 +48,13 @@ export type Context = {
   previewStyles?: () => Promise<string[]>;
 };
 
-export function createContext(dir?: string, { baseUrl, opened, converts }: { baseUrl?: string; opened?: boolean; converts?: boolean } = {}): Context {
+export function createContext(dir?: string, { baseUrl, opened }: { baseUrl?: string; opened?: boolean } = {}): Context {
   const root = dir ? path.resolve(dir) : findProject();
   if (!root) throw new Error('no moga.json found here or above; pass --project <dir>');
   const project = new Project(root);
   return {
     project,
-    renderer: new EngineRenderer(project, { baseUrl, converts }),
+    renderer: new EngineRenderer(project, { baseUrl }),
     chats: openChats(project),
     outDir: path.join(project.dir, 'out'),
     ...(opened ? { opened } : {}),

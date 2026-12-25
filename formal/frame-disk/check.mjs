@@ -53,6 +53,20 @@ check(here, 'FrameDisk', EXPECT, [
       GivenUpWrite: 'temporal violated',
     },
   },
+  {
+    module: 'FillAhead',
+    expect: {
+      FillAhead: 'pass',
+      // a disk that cannot hold the film
+      FillSmallDisk: 'pass',
+      // the next frame takes the place of one the disk does not have yet
+      FillEvictsUnwritten: 'NothingLost violated',
+      // the disk lets the nearest frames go for the furthest, at every rest again
+      FillBlind: 'NothingLost violated',
+      // a frame gone to disk is drawn again
+      FillDrawsAgain: 'temporal violated',
+    },
+  },
   { module: 'FrameWindow', expect: { FrameWindow: 'pass', FrozenWindow: 'Current violated', StaleUpload: 'Current violated', LostGrant: 'Bounded violated' } },
   { module: 'FrameWrite', expect: { FrameWrite: 'pass', EarlyPoll: 'CallbackObserved violated', FalseAck: 'Retryable violated' } },
   {

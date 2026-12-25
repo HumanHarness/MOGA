@@ -281,7 +281,12 @@ impl Playback {
         if !comp.has_clips() {
             return;
         }
-        if let Some(at) = self.ahead_due(t, comp.duration) {
+        let anew = self.read.iter().all(Option::is_none);
+        let due = self.ahead_due(t, comp.duration);
+        if let Some(media) = &mut painter.media {
+            media.look_ahead(due.is_some(), anew);
+        }
+        if let Some(at) = due {
             let soon = comp.clip_frame_lay(at, &mut *painter);
             painter.preroll_from(t, at, &soon, |p, s| comp.clip_frame_lay(s, &mut *p));
         }
@@ -490,15 +495,15 @@ mod tests {
             let src = format!(
                 r#"export default <Composition id="film" width={{640}} height={{360}} fps={{30}} duration={{8}}>
                 <Repeat id="stars" count={{100}} columns={{10}} gap={{10}}><Rect id="star" w={{2}} h={{2}}/></Repeat>
-                <Group id="shift" start={{1}} offset={{0.5}} speed={{2}} duration={{3}}>
+                <Part id="shift" start={{1}} offset={{0.5}} speed={{2}} duration={{3}}>
                   <Video id="inside" src="one.mp4" start={{0.5}} offset={{1}} speed={{0.5}} duration={{4}}/>
                   <Video id="hidden" src="hidden.mp4" when={{0}}/>
-                </Group>
+                </Part>
                 <Video id="second" src="two.mp4" start={{3}} duration={{3}}/>
                 {extra}
             </Composition>;"#
             );
-            let out = crate::format::compile(&src);
+            let out = crate::parts::compile(&src);
             assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
             let comp = out.comp.unwrap();
             let mut seed = 2284_u32;
