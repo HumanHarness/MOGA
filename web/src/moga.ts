@@ -65,7 +65,10 @@ local.marks = () =>
     .map((p) => described(p.dir, p.name));
 
 // search's index, in browser storage and shared by the tabs (search-db.ts): SQLite loads on the first search
-useIndexStore(webIndexStore());
+const indexes = webIndexStore();
+useIndexStore(indexes);
+/** The page is being left: search's files are let go for the page after it (search-db.ts). */
+export const leave = () => indexes.leave();
 
 /** Starts MOGA in the tab; `step` hears each part begin, for the loading tile's progress line. */
 export async function start(
