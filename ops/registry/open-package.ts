@@ -5,6 +5,7 @@ import { Project } from '../project.ts';
 import { home, initProject, openPack, openProject, type ProjectEntry } from '../projects.ts';
 import { packageCompositions } from './package-compositions.ts';
 import { importPackage } from '../packages.ts';
+import { convertItem } from './convert-project.ts';
 import { importBundle } from '../bundles.ts';
 import { importSource } from '../source-packages.ts';
 import { componentFolders, readAny } from '../package-format.ts';
@@ -45,13 +46,13 @@ async function openPackage(bytes: Uint8Array, o: OpenOptions = {}): Promise<Proj
     const later = items && hub ? Object.keys(remote) : [];
     if (items && later.length) {
       const rest = m.items.filter((i) => !later.some((rel) => rel === `media/${i.name}`));
-      if (rest.length) importBundle(p, bytes, { url: o.url, items: rest.map((i) => `${i.kind}:${i.name}`) });
+      if (rest.length) await importBundle(p, bytes, { url: o.url, items: rest.map((i) => `${i.kind}:${i.name}`), convert: convertItem(o.convertReady) });
       addLater(
         dir,
         later.map((rel) => ({ path: rel, size: remote[rel].size, from: { hub, package: m.hash, sha256: m.files[rel], chunks: remote[rel].chunks } })),
       );
     } else if (m.kind === 'source') importSource(p, bytes, { url: o.url });
-    else if (items) importBundle(p, bytes, { url: o.url });
+    else if (items) await importBundle(p, bytes, { url: o.url, convert: convertItem(o.convertReady) });
     else importPackage(p, bytes, { url: o.url });
     keepBuilds(dir, built);
     await packageCompositions(p, m);

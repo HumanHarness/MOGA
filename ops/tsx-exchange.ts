@@ -9,10 +9,11 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { tsxImports as imports } from './tsx-imports.ts';
-import { mediaNamed } from '../core/tsx-values.ts';
+import { mediaNamed, valueOf } from '../core/tsx-values.ts';
 import type { Origin } from '../core/types.ts';
 import { head } from './history.ts';
 import { idOf } from './projects.ts';
+import { folderFiles, setRecord, type PackageRecord } from './packages.ts';
 import type { Project } from './project.ts';
 import { metaOf, withMeta } from './tsx-meta.ts';
 import { parseTsx } from './tsx-parse.ts';
@@ -20,12 +21,15 @@ import { hasParts, partsFolder, tsxFiles } from './tsx-files.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { behind, FORMAT } from '../core/format-version.ts';
 import { upgrade } from '../core/tsx-upgrade.ts';
+import { sortedKeys } from '../core/json-tables.ts';
 import { tokensNamed } from '../core/own-tokens.ts';
 import { addTokens, flatRefs, kitTokens, tokensNeeded } from './token-carry.ts';
 import { MG } from './project.ts';
 import type { ImportResult, TsxExchange } from './exchange.ts';
 
 const fileOf = (name: string) => `compositions/${name}.tsx`;
+const COMPOSITION = /^compositions\/[^/]+\.tsx$/;
+const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n';
 const nameOf = (rel: string) => path.basename(rel, '.tsx');
 const posix = (p: string) => p.split(path.sep).join('/');
 
@@ -38,10 +42,39 @@ const read = (dir: string, rel: string): Read => ({
   tree: parseTsx(fs.readFileSync(path.join(dir, rel), 'utf8')),
 });
 
-/** A composition, the compositions it imports (each before what imports it), the other project files it imports, the
- * media files it names, and what it imports from outside the project. */
-function closure(dir: string, name: string) {
+/** The files of the pages a TSX file shows (<Html src>, a page or the folder of its index.html), and the media those
+ * pages name. A page in a folder of its own (pages/<name>/) comes with everything beside it: its styles and scripts. */
+function pagesNamed(dir: string, tree: TsxTree) {
+  const files = new Set<string>();
+  const media = new Set<string>();
+  const walk = (els: TsxTree['root']) => {
+    for (const el of els) {
+      walk(el.children);
+      const src = el.tag === 'Html' && el.attrs.src !== undefined ? valueOf(el.attrs.src) : null;
+      if (src?.kind !== 'text' || /^[a-z]+:/i.test(src.text)) continue;
+      const at = path.resolve(dir, src.text.replace(/^\//, ''));
+      const page = at.endsWith('.html') ? at : path.join(at, 'index.html');
+      const rel = posix(path.relative(dir, page));
+      if (rel.startsWith('../') || !fs.existsSync(page)) continue;
+      const folder = path.posix.dirname(rel);
+      const beside = folder.includes('/')
+        ? (fs.readdirSync(path.join(dir, folder), { recursive: true }) as string[]).map((f) => `${folder}/${posix(f)}`)
+        : [rel];
+      for (const f of beside) if (fs.statSync(path.join(dir, f)).isFile()) files.add(f);
+      for (const [m] of fs.readFileSync(page, 'utf8').matchAll(/\bmedia\/[^"'`()<>?#\\\n]+/g))
+        if (fs.statSync(path.join(dir, m), { throwIfNoEntry: false })?.isFile()) media.add(m);
+    }
+  };
+  walk(tree.root);
+  return { files, media };
+}
+
+/** A composition, the compositions it imports (each before what imports it), the other project files it imports and
+ * the pages it shows, the media files it names, and what it imports from outside the project. With `own`, the
+ * compositions it places are only named (`nested`). */
+function closure(dir: string, name: string, own = false) {
   const comps: Read[] = [];
+  const nested = new Set<string>();
   const files = new Set<string>();
   const outside = new Set<string>();
   const media = new Set<string>();
@@ -53,19 +86,31 @@ function closure(dir: string, name: string) {
     const r = read(dir, rel);
     for (const im of imports(dir, r)) {
       if (!im.inside) outside.add(im.abs);
+      else if (own && im.rel !== fileOf(name) && COMPOSITION.test(im.rel)) nested.add(nameOf(im.rel));
       else if (fs.statSync(im.abs, { throwIfNoEntry: false })?.isFile()) visit(im.rel, [...up, rel]);
       else files.add(im.rel);
     }
     for (const m of mediaNamed(r.tree.root)) media.add(m);
-    if (/^compositions\/[^/]+\.tsx$/.test(rel)) comps.push(r);
+    const pages = pagesNamed(dir, r.tree);
+    for (const f of pages.files) files.add(f);
+    for (const m of pages.media) media.add(m);
+    if (COMPOSITION.test(rel)) comps.push(r);
     else files.add(rel);
   };
   visit(fileOf(name), []);
-  return { comps, files: [...files], outside: [...outside], media: [...media] };
+  return { comps, files: [...files], outside: [...outside], media: [...media], nested: [...nested] };
 }
 
-/** A project file another file imports, with the folder it sits in when that is a component's (components/<tag>/). */
-const unitOf = (rel: string) => (/^components\/[^/]+\//.test(rel) ? rel.split('/').slice(0, 2).join('/') : rel);
+/** A project file another file imports or shows, with the folder it sits in when that is a component's, a page's or an
+ * installed package's (components/<tag>/, pages/<name>/, packages/@<scope>/<name>/): a package reads its own fonts and
+ * pages from there. */
+const unitOf = (rel: string) => /^(?:(?:components|pages)\/[^/]+|packages\/@[^/]+\/[^/]+)(?=\/)/.exec(rel)?.[0] ?? rel;
+
+/** The records of the packages among these units in moga.json (`packages`), by the name each is kept under. */
+const recordsOf = (p: Project, units: Iterable<string>): Record<string, PackageRecord> => {
+  const all = (p.config as { packages?: Record<string, PackageRecord> }).packages ?? {};
+  return Object.fromEntries([...units].map((u) => u.replace(/^(components|packages)\//, '')).flatMap((k) => (all[k] ? [[k, all[k]]] : [])));
+};
 
 function same(a: string, b: string): boolean {
   const sa = fs.statSync(a, { throwIfNoEntry: false }),
@@ -161,6 +206,36 @@ const tokensOf = (dir: string, files: string[]) => [
   ),
 ];
 
+/** The translations the project has of what these files say (their attributes' text and the strings in their code), by
+ * language. */
+function translationsOf(p: Project, files: string[]): Record<string, Record<string, string>> {
+  const said = new Set<string>();
+  const walk = (els: TsxTree['root']) => {
+    for (const el of els) {
+      for (const src of Object.values(el.attrs)) {
+        const v = valueOf(src);
+        if (v.kind === 'text') said.add(v.text);
+        else for (const [, text] of src.matchAll(STRING)) said.add(text!);
+      }
+      walk(el.children);
+    }
+  };
+  for (const f of files) {
+    if (!f.endsWith('.tsx') || !fs.existsSync(path.join(p.dir, f))) continue;
+    const { tree } = read(p.dir, f);
+    walk(tree.root);
+    for (const top of tree.tops) for (const [, text] of top.src.matchAll(STRING)) said.add(text!);
+  }
+  const out: Record<string, Record<string, string>> = {};
+  for (const lang of p.langs()) {
+    if (!fs.existsSync(p.localeFile(lang))) continue;
+    const mine = Object.entries(p.messages(lang)).filter(([source]) => said.has(source));
+    if (mine.length) out[lang] = Object.fromEntries(mine);
+  }
+  return out;
+}
+const STRING = /["']((?:[^"'\\\n]|\\.)*)["']/g;
+
 /** import_item of a TSX composition: copied from the project (or unpacked bundle) at `src` into `dst`. */
 export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: string; from?: Origin } = {}): ImportResult {
   if (path.resolve(src.dir) === path.resolve(dst.dir)) throw new Error(`"${name}" is in this project already`);
@@ -221,6 +296,7 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
     else if (!fs.existsSync(b)) {
       fs.mkdirSync(path.dirname(b), { recursive: true });
       fs.cpSync(a, b, { recursive: true });
+      for (const [k, rec] of Object.entries(recordsOf(src, [unit]))) setRecord(dst, k, rec);
       result.components.push(unit);
     } else if (!same(a, b)) result.warnings.push(`${unit} 这个工程里已有一个不同的版本，保留了这里的：画面可能和原来不一样`);
   }
@@ -242,6 +318,16 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
     }
   }
   write(dst.dir, writes);
+  for (const [lang, theirs] of Object.entries(translationsOf(src, [...written.map((r) => r.rel), ...files]))) {
+    if (lang === dst.sourceLang) continue;
+    const here = dst.messages(lang);
+    const add = Object.entries(theirs).filter(([source]) => !(source in here));
+    for (const [source, text] of Object.entries(theirs))
+      if (source in here && here[source] !== text) result.warnings.push(`${lang}「${source}」这里已有译文「${here[source]}」，保留了这里的`);
+    if (!add.length) continue;
+    dst.putMessages(lang, { ...here, ...Object.fromEntries(add) });
+    result.strings[lang] = add.length;
+  }
   // the project's own tokens it names: one not here comes with it, one here with another value stays as it is here
   const refs = tokensOf(src.dir, [...written.map((r) => r.rel), ...files]);
   const mine = MG.flattenTokens(dst.tokens());
@@ -281,23 +367,63 @@ export function tsxExportBundle(p: Project, name: string, out: string, copy: boo
   }
   const tokens = tokensNeeded(p, tokensOf(p.dir, [...comps.map((r) => r.rel), ...all]), kitTokens());
   const named = flatRefs(tokens);
-  const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n';
+  const packages = recordsOf(p, files.map(unitOf));
+  const said = translationsOf(p, [...comps.map((r) => r.rel), ...all]);
   write(out, [
-    ['moga.json', json({ name: p.name, lang: p.sourceLang, format: FORMAT, ...(named.length ? { tokens: 'tokens.json' } : {}) })],
+    [
+      'moga.json',
+      json({
+        name: p.name,
+        lang: p.sourceLang,
+        format: FORMAT,
+        ...(named.length ? { tokens: 'tokens.json' } : {}),
+        ...(Object.keys(packages).length ? { packages } : {}),
+      }),
+    ],
     ...(named.length ? [['tokens.json', json(tokens)] as [string, string]] : []),
+    ...Object.entries(said).map(([lang, m]): [string, string] => [`locales/${lang}.json`, json(sortedKeys(m))]),
     ['moga-bundle.json', json({ kind: 'compositions', name, from })],
   ]);
   return {
     bundle: out,
     files: comps.length + parts.length + (copy ? media.length - missing.length + files.length : 0),
-    components: files.map(unitOf),
+    components: [...new Set(files.map(unitOf))],
     media: media.filter((m) => !missing.includes(m)),
-    languages: [],
+    languages: Object.keys(said),
     presets: [],
     tokens: named,
     ...(outside.length ? { outside } : {}),
     ...(missing.length ? { missing } : {}),
   };
+}
+
+/** One composition on its own, as a Hub package carries it (ops/bundle-compositions.ts): its file and parts without where
+ * it was copied from, the components, packages and pages it uses, the project tokens it names and a moga.json that says
+ * its format, by path. The same composition gives the same bytes in the project it was made in and in one that
+ * imported it. The compositions it places (`nested`) and its media are items of their own. */
+function ownFiles(p: Project, name: string) {
+  const { comps, files: all, media, nested } = closure(p.dir, name, true);
+  const r = comps[0]!;
+  const parts = partsIn(all, r.rel);
+  const out: Record<string, Uint8Array> = {};
+  const text = (rel: string, s: string) => (out[rel] = new TextEncoder().encode(s));
+  const its = parts.map((f) => read(p.dir, f));
+  for (const [rel, s] of carried(p.dir, r, its, p.dir, r.rel, new Map(), undefined)) text(rel, s);
+  const units = new Set(all.filter((f) => !parts.includes(f)).map(unitOf));
+  for (const u of units) {
+    const at = path.join(p.dir, u);
+    const stat = fs.statSync(at, { throwIfNoEntry: false });
+    if (stat?.isDirectory()) for (const [f, b] of Object.entries(folderFiles(at))) out[`${u}/${f}`] = b;
+    else if (stat) out[u] = new Uint8Array(fs.readFileSync(at));
+  }
+  const tokens = tokensNeeded(p, tokensOf(p.dir, [r.rel, ...all]), kitTokens());
+  const hasTokens = flatRefs(tokens).length > 0;
+  if (hasTokens) text('tokens.json', json(tokens));
+  for (const [lang, m] of Object.entries(translationsOf(p, [r.rel, ...all]))) text(`locales/${lang}.json`, json(sortedKeys(m)));
+  const packages = recordsOf(p, units);
+  text('moga.json', json({ format: FORMAT, ...(hasTokens ? { tokens: 'tokens.json' } : {}), ...(Object.keys(packages).length ? { packages } : {}) }));
+  const { title, description } = metaOf(r.tree);
+  return { files: out, media, nested, said: { ...(title ? { title } : {}), ...(description ? { description } : {}) } };
 }
 
 /** Where a TSX composition was copied from. */
@@ -337,4 +463,5 @@ export const TSX_EXCHANGE: TsxExchange = {
   origin: tsxOrigin,
   follow: tsxFollow,
   pushBack: tsxPushBack,
+  own: ownFiles,
 };

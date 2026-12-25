@@ -198,6 +198,41 @@ test('preview loses the sampler when its package is missing and reads a replacem
   await preview(grainPng(98));
 });
 
+test('a copy and an exported bundle bring the pages the film shows, the whole package it draws with and the translations of its words', async () => {
+  const a = project({
+    'compositions/film.tsx': `import Note from "@film/notes/note.tsx";
+
+export default (
+  <Composition id="film" width={1280} height={720} fps={30} duration={4}>
+    <Html id="card" src="pages/card" x={640} y={360} w={400} h={200} />
+    <Note id="note" />
+  </Composition>
+);
+`,
+    'pages/card/index.html': '<!doctype html><img src="/media/in-page.png"><script src="card.js"></script>',
+    'pages/card/card.js': 'moga.onFrame(() => {});',
+    'media/in-page.png': 'picture',
+    'locales/ja.json': JSON.stringify({ hi: 'やあ', 'not in the film': '…' }),
+    'packages/@film/notes/note.tsx': 'export default () => <Text id="t" text="hi" x={640} y={600} />;\n',
+    'packages/@film/notes/fonts.css': '/* fonts */',
+  });
+  const config = path.join(a.project.dir, 'moga.json');
+  const record = { name: '@film/notes', version: '1.2.0', hash: 'sha256-0' };
+  fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(config, 'utf8')), packages: { '@film/notes': record } }));
+  const { id } = (await registry.run('open_project', { dir: a.project.dir }, a)) as { id: string };
+  const copied = project({});
+  await registry.run('import_item', { project: id, kind: 'composition', name: 'film', as: 'copy' }, copied);
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-out-'));
+  const { bundle } = (await registry.run('export_item', { kind: 'composition', name: 'film', to: out }, a)) as { bundle: string };
+  for (const dir of [copied.project.dir, bundle]) {
+    for (const f of ['pages/card/index.html', 'pages/card/card.js', 'media/in-page.png', 'packages/@film/notes/fonts.css'])
+      assert.ok(fs.existsSync(path.join(dir, f)), `${f} in ${dir}`);
+    const json = (f: string) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+    assert.deepEqual(json('moga.json').packages['@film/notes'], record);
+    assert.deepEqual(json('locales/ja.json'), { hi: 'やあ' }, 'the translations of its words');
+  }
+});
+
 test('a renamed nested composition keeps its package shader and only its own picture', async (t) => {
   const a = project({
     ...shaderFiles,

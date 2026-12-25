@@ -58,10 +58,18 @@ export type TsxExchange = {
   origin: (p: Project, name: string) => Origin | undefined;
   follow: (p: Project, name: string, v: string | undefined) => void;
   pushBack: (here: Project, origin: Project, name: string) => { project: string; name: string };
+  /** One composition on its own, as a Hub package carries it: its files by path, the media it names, the compositions it places,
+   * and the title and description it gives itself. */
+  own: (p: Project, name: string) => { files: Record<string, Uint8Array>; media: string[]; nested: string[]; said: { title?: string; description?: string } };
 };
 let tsx: TsxExchange | null = null;
 export const useTsxExchange = (x: TsxExchange) => {
   tsx = x;
+};
+/** How TSX compositions are copied, for ops/bundle-compositions.ts. */
+export const tsxExchange = (): TsxExchange => {
+  if (!tsx) throw new Error('TSX compositions cannot be copied before the operation registry is loaded');
+  return tsx;
 };
 const tsxIn = (kind: Kind, dir: string, name: string) => (kind === 'compositions' && tsx?.is(dir, name) ? tsx : null);
 

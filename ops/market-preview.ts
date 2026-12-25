@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { importSource } from './source-packages.ts';
 import { importPackage } from './packages.ts';
+import type { Convert } from './bundle-compositions.ts';
 import { importBundle } from './bundles.ts';
 import { download } from './download.ts';
 import { hubBuilds, hubUrl, info, prebuild } from './hub.ts';
@@ -35,17 +36,17 @@ type Preview = { p: Project; dir: string; composition: string };
 const pending = new Map<string, Promise<Preview>>();
 
 /** A component is converted once per theme. Keep it separate from a bundle composition of the same name. */
-export function previewProject(pkg: Package, item: string, theme: string | undefined, make: MakePreview): Promise<Preview> {
+export function previewProject(pkg: Package, item: string, theme: string | undefined, make: MakePreview, convert: Convert): Promise<Preview> {
   const variant = theme === 'dark' ? 'dark' : 'light';
   const key = JSON.stringify([cacheRoot(), pkg.name, pkg.hash, item, variant]);
   const started = pending.get(key);
   if (started) return started;
-  const result = prepare(pkg, item, variant, make).finally(() => pending.delete(key));
+  const result = prepare(pkg, item, variant, make, convert).finally(() => pending.delete(key));
   pending.set(key, result);
   return result;
 }
 
-async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make: MakePreview): Promise<Preview> {
+async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make: MakePreview, convert: Convert): Promise<Preview> {
   const component = item.startsWith('component:');
   const composition = item.slice(item.indexOf(':') + 1);
   if (component && !SOURCE_COMPONENT.test(composition) && !TAG.test(composition)) throw new Error('invalid component name');
@@ -60,7 +61,7 @@ async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make
   const now = new Date();
   fs.utimesSync(root, now, now);
   const p = new Project(dir);
-  const ready = fs.existsSync(path.join(dir, 'compositions', composition + '.tsx')) || (!component && p.list('compositions').includes(composition));
+  const ready = fs.existsSync(path.join(dir, 'compositions', composition + '.tsx'));
   if (!ready) {
     const bytes = await download(`${hubUrl()}/v1/blobs/${pkg.hash}?preview=1`, {
       label: `${pkg.name}@${pkg.version}`,
@@ -72,7 +73,7 @@ async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make
     if (manifest.hash !== pkg.hash || manifest.name !== pkg.name) throw new Error(`${pkg.name} came back as another version`);
     // where MOGA cannot bundle (the web version) a component in TypeScript draws from the Hub's build of it
     prebuild(bytes, await hubBuilds(hubUrl(), bytes));
-    if (manifest.kind === 'bundle') importBundle(p, bytes, { items: [item], replace: true, skipRemote: true });
+    if (manifest.kind === 'bundle') await importBundle(p, bytes, { items: [item], replace: true, skipRemote: true, convert });
     else if (manifest.kind === 'source' && component) importSource(p, bytes);
     else if (manifest.kind === 'component' && component) importPackage(p, bytes, { replace: true });
     else throw new Error(`${pkg.name} has no item ${item}`);

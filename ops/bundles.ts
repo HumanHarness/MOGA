@@ -2,7 +2,8 @@
 // to work together (a component kit with the skill that teaches it and the rules that keep it honest) travels as one.
 // The format is in package-format.ts (kind "bundle"). Packing takes what is filed in the folder and every folder below:
 // project components, the project's own skills, its code rules (lint/<id>.ts), the rules written in its TASTE.md and
-// its colour looks (.cube LUTs under media/luts/) and its own design tokens (each as tokens/<path>.json). Anything else filed there (compositions, other media, MOGA's own skills, rules its style brings) is left out and said so.
+// its colour looks (.cube LUTs under media/luts/), its own design tokens (each as tokens/<path>.json), its compositions
+// (ops/bundle-compositions.ts) and media. Anything else filed there (MOGA's own skills, rules its style brings) is left out and said so.
 // Importing puts each item where it lives (components/<tag>/, skills/<name>/, lint/<id>.ts, a rule in TASTE.md,
 // media/luts/<name>.cube, a token in the project's own tokens file), files
 // them in a library folder of the bundle's, and records the bundle in moga.json "bundles":
@@ -14,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TasteRule } from '../core/types.ts';
 import { componentsDir, moduleCode } from './components.ts';
-import { compositionFiles, compositionNeeds, needsInBundle, writeComposition } from './bundle-compositions.ts';
+import { compositionFiles, compositionNeeds, compositionSaid, inOrder, inTsx, needsInBundle, writeComposition, type Convert } from './bundle-compositions.ts';
 import { mediaTypeOf } from './media-meta.ts';
 import { keepMediaInfo } from './media-import.ts';
 import { mediaItem } from './media-info.ts';
@@ -124,7 +125,7 @@ export function contentsOf(p: Project, picked: Item[]): { items: { kind: BundleK
   const items: { kind: BundleKind; name: string }[] = [];
   const skipped: Skipped[] = [];
   const seen = new Set<string>();
-  // what a composition needs comes with it (its components, media, colour looks and nested compositions), named in
+  // what a composition needs comes with it (its media, colour looks and the compositions it places), named in
   // brought when it was not picked itself
   const brought: string[] = [];
   const queue = [...picked].sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
@@ -138,11 +139,11 @@ export function contentsOf(p: Project, picked: Item[]): { items: { kind: BundleK
         skipped.push({ ...it, why: 'its name: a package names compositions in Latin letters, digits, spaces, ".", "-" and "_" (rename it)' });
         continue;
       }
-      if (!p.list('compositions').includes(i.name)) {
-        skipped.push({ ...it, why: 'it is gone' });
+      const needs = compositionNeeds(p, i.name);
+      if (!needs) {
+        skipped.push({ ...it, why: p.list('compositions').includes(i.name) ? 'it is still in JSON: convert_project writes it in TSX' : 'it is gone' });
         continue;
       }
-      const needs = compositionNeeds(p, i.name);
       if (needs.unnamed.length) {
         skipped.push({ ...it, why: `its file name: ${needs.unnamed.join(', ')}, which it uses, cannot be named in a package (rename it with move_media)` });
         continue;
@@ -277,6 +278,7 @@ export async function packFolder(
   // a media item says what it is, so the Marketplace lists it with the media of its type; without ffmpeg, it does not
   const described = await Promise.all(
     tagged.map(async (i) => {
+      if (i.kind === 'composition') return { ...i, ...compositionSaid(p, i.name) };
       if (i.kind !== 'media') return i;
       try {
         return { ...(await mediaItem(p, i.name)), ...(i.tags ? { tags: i.tags } : {}), ...(i.described ? { described: i.described } : {}) };
@@ -352,6 +354,8 @@ export type BundleImport = {
   /** When only some items were asked for: the bundle's other items they name (a skill teaching a component, a rule
    * about one), left out: import them too when wanted. */
   related?: string[];
+  /** What may not look as it did where it was packed: a file it uses that this project has another version of. */
+  warnings?: string[];
   license: string;
 };
 
@@ -381,7 +385,7 @@ export function withNeeds(m: ItemsManifest, files: Files, picked: ItemRef[]): { 
   const chosen = new Map(picked.map((i) => [keyOf(i), i]));
   const required: string[] = [];
   for (let k = 0, queue = [...picked]; k < queue.length; k++) {
-    // a composition brings what it needs from the bundle: its components, media, colour looks and nested compositions
+    // a composition brings what it needs from the bundle: its media, colour looks and the compositions it places
     if (queue[k].kind === 'composition')
       for (const n of needsInBundle(files, queue[k].name)) {
         const it = m.items.find((x) => keyOf(x) === n);
@@ -406,13 +410,16 @@ export function withNeeds(m: ItemsManifest, files: Files, picked: ItemRef[]): { 
 }
 
 /** Imports a bundle: every item checked first, then each put where it lives and filed in the bundle's folder. */
-export function importBundle(
+export async function importBundle(
   p: Project,
   bytes: Uint8Array,
-  o: { replace?: boolean; url?: string; folder?: string; items?: string[]; skipRemote?: boolean } = {},
-): BundleImport {
-  const { manifest: m, files, remote } = readAny(bytes);
+  /** convert: writes a composition the bundle holds as JSON in TSX */
+  o: { replace?: boolean; url?: string; folder?: string; items?: string[]; skipRemote?: boolean; convert?: Convert } = {},
+): Promise<BundleImport> {
+  const { manifest: m, files: packed, remote } = readAny(bytes);
   if (m.kind !== 'bundle' && m.kind !== 'media') throw new Error('this package is one component; import it with import_package');
+  const compositions = m.items.filter((i) => i.kind === 'composition').map((i) => i.name);
+  const files = await inTsx(packed, compositions, o.convert);
   const rec = bundleRecords(p)[m.name];
   const out: BundleImport = {
     name: m.name,
@@ -465,6 +472,11 @@ export function importBundle(
     const word = (t: string) => new RegExp(`(^|[^a-z0-9-])${t}(?![a-z0-9-])`, 'g');
     const moved: Files = {};
     for (const [rel, b] of Object.entries(files)) {
+      // a composition brings its own copy of the components it uses
+      if (itemOfPath(rel)?.kind === 'composition') {
+        moved[rel] = b;
+        continue;
+      }
       let r = rel;
       let text = /\.(png|jpe?g|webp|gif|avif|woff2?|ttf|otf|cube|mp4|webm|mov|m4v|mp3|wav|m4a|aac|ogg|oga|flac|opus)$/i.test(rel)
         ? null
@@ -512,14 +524,17 @@ export function importBundle(
     throw new Error(
       `already here and the project's own (or changed since it was imported): ${conflicts.join(', ')}. Import with replace: true to overwrite them`,
     );
-  // compositions last: each is copied in once the components and media it uses are here
-  const last = (x: (typeof plan)[number]) => (x.item.kind === 'composition' ? 1 : 0);
+  // compositions last: each is copied in once the media it names and the compositions it places are here
+  const order = inOrder(files, compositions);
+  const last = (x: (typeof plan)[number]) => (x.item.kind === 'composition' ? 1 + order.indexOf(x.item.name) : 0);
+  const warnings: string[] = [];
   for (const x of [...plan].sort((a, b) => last(a) - last(b))) {
     out[x.state].push(keyOf(x.item));
     if (x.state === 'already') continue;
-    if (x.item.kind === 'composition') writeComposition(p, x.item.name, x.files, { package: m.name, version: m.version });
+    if (x.item.kind === 'composition') warnings.push(...(await writeComposition(p, x.item.name, x.files, { package: m.name, version: m.version })));
     else write(p, x.item, x.files);
   }
+  if (warnings.length) out.warnings = [...new Set(warnings)];
   for (const x of plan) if (x.item.kind === 'component') moduleCode(p.dir, x.item.name);
   // a media file keeps what it is, where it came from and its description
   keepMediaInfo(

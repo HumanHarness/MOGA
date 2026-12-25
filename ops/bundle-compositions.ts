@@ -1,138 +1,165 @@
-// A composition as a bundle item (kind "composition"): what export_item writes for it, laid out under
-// compositions/<name>/ in the bundle (its document, the assets it uses, the translations of its strings, the project
-// tokens and motion presets it names), while what it needs that a bundle carries as items of their own goes beside it
-// as those items: the project components it draws, the media files and colour looks it points at, and the
-// compositions nested in it. Importing one copies it into the project as import_item copies one from another project
-// (ops/exchange.ts copyInto), after its components and media are in place, under its own name.
+// A composition as a bundle item (kind "composition"), laid out under compositions/<name>/ in the bundle as a small
+// project of its own (ops/tsx-exchange.ts): its TSX and parts, the components, packages and pages it uses, the
+// project tokens it names. Its media files and colour looks and the compositions it places go beside it, as items of
+// their own. Importing one copies it into the project as import_item copies one from another project (ops/tsx-exchange.ts),
+// after its media and the compositions it places are in, under its own name.
+// A package published before compositions were TSX holds them as JSON: `inTsx` converts those before anything is written,
+// as an older project is converted when it is opened.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Doc } from '../core/types.ts';
-import { componentsUsed, copyInto, exportBundle, mediaIn, wholeDoc } from './exchange.ts';
-import { folderFiles } from './packages.ts';
+import { tsxReader } from '../core/tsx-reader.ts';
+import { mediaNamed } from '../core/tsx-values.ts';
+import { tsxExchange } from './exchange.ts';
 import { COMPOSITION_NAME, itemOfPath, type BundleKind } from './package-format.ts';
 import { Project as ProjectClass, type Project } from './project.ts';
+import { partsFolder } from './tsx-files.ts';
+import { tsxImports } from './tsx-imports.ts';
 
 type Files = Record<string, Uint8Array>;
 export const compositionBase = (name: string) => `compositions/${name}/`;
+const fileOf = (name: string) => `compositions/${name}.tsx`;
+const COMPOSITION = /^compositions\/([^/]+)\.tsx$/;
 
-/** What a composition needs that goes in a bundle as items of its own: the components it draws, the media files and
- * colour looks it points at (by their place under media/, as a bundle names them), the compositions nested in it, and
- * the media whose names a package cannot hold. */
-export function compositionNeeds(p: Project, name: string): { items: { kind: BundleKind; name: string }[]; unnamed: string[]; missing: string[] } {
-  const whole = wholeDoc(p, name);
-  const items: { kind: BundleKind; name: string }[] = componentsUsed(p, whole).map((tag) => ({ kind: 'component', name: tag }));
+/** What a composition needs that goes in a bundle as items of its own: the media files and colour looks it names (by
+ * their place under media/, as a bundle names them), the compositions it places, and the media whose names a package
+ * cannot hold. Null: there is no such composition. */
+export function compositionNeeds(p: Project, name: string): { items: { kind: BundleKind; name: string }[]; unnamed: string[]; missing: string[] } | null {
+  if (!tsxExchange().is(p.dir, name)) return null;
+  const { media, nested } = tsxExchange().own(p, name);
+  const items: { kind: BundleKind; name: string }[] = [];
   const unnamed: string[] = [];
   const missing: string[] = [];
-  for (const m of [...mediaIn(whole)].sort()) {
+  for (const m of [...media].sort()) {
+    const it = itemOfPath(m);
     if (!fs.existsSync(path.join(p.dir, m))) missing.push(m);
-    else {
-      const it = itemOfPath(m);
-      if (it && (it.kind === 'media' || it.kind === 'lut')) items.push(it);
-      else unnamed.push(m);
-    }
+    else if (it?.kind === 'media' || it?.kind === 'lut') items.push(it);
+    else unnamed.push(m);
   }
-  for (const c of nestedIn(whole)) if (c !== name && p.list('compositions').includes(c)) items.push({ kind: 'composition', name: c });
+  for (const c of nested) items.push({ kind: 'composition', name: c });
   return { items, unnamed, missing };
 }
 
-/** What a composition item needs from the bundle it is in, as "<kind>:<name>" keys: the components its document and
- * assets draw, the media and colour looks they point at, and the compositions nested in it. */
-export function needsInBundle(files: Files, name: string): string[] {
+/** The title and description a composition gives itself, for the package's listing. */
+export const compositionSaid = (p: Project, name: string) => tsxExchange().own(p, name).said;
+
+const text = (b: Uint8Array) => new TextDecoder().decode(b);
+/** A composition item's files by their path in its own folder. */
+const own = (files: Files, name: string): Files => {
   const base = compositionBase(name);
-  const docs = Object.entries(files)
-    .filter(([rel]) => rel.startsWith(base) && /^(compositions|assets)\/[^/]+\.json$/.test(rel.slice(base.length)))
-    .map(([, b]) => {
-      try {
-        return JSON.parse(new TextDecoder().decode(b)) as unknown;
-      } catch {
-        return null;
-      }
-    });
-  const out = new Set<string>();
-  const walk = (x: unknown) => {
-    if (Array.isArray(x)) x.forEach(walk);
-    else if (x && typeof x === 'object') {
-      const o = x as { type?: unknown; props?: { tag?: unknown; composition?: unknown } };
-      if (o.type === 'component' && typeof o.props?.tag === 'string') out.add(`component:${o.props.tag}`);
-      if (o.type === 'composition' && typeof o.props?.composition === 'string' && o.props.composition !== name) out.add(`composition:${o.props.composition}`);
-      Object.values(x).forEach(walk);
+  return Object.fromEntries(
+    Object.entries(files)
+      .filter(([rel]) => rel.startsWith(base))
+      .map(([rel, b]) => [rel.slice(base.length), b]),
+  );
+};
+
+/** The compositions an item's files place, and the media they name. */
+function named(files: Files): { nested: Set<string>; media: Set<string> } {
+  const nested = new Set<string>();
+  const media = new Set<string>();
+  for (const [rel, b] of Object.entries(files)) {
+    if (rel.endsWith('.html')) for (const [m] of text(b).matchAll(/\bmedia\/[^"'`()<>?#\\\n]+/g)) media.add(m);
+    if (!rel.endsWith('.tsx')) continue;
+    const tree = tsxReader().tree(text(b));
+    for (const m of mediaNamed(tree.root)) media.add(m);
+    for (const im of tsxImports('/', { rel, tree })) {
+      const c = COMPOSITION.exec(im.rel)?.[1];
+      if (c && !files[im.rel]) nested.add(c);
     }
-  };
-  docs.forEach(walk);
-  for (const m of mediaIn(docs)) {
+  }
+  return { nested, media };
+}
+
+/** What a composition item needs from the bundle it is in, as "<kind>:<name>" keys: the media and colour looks it names
+ * and the compositions it places. */
+export function needsInBundle(files: Files, name: string): string[] {
+  const { nested, media } = named(own(files, name));
+  const out = new Set([...nested].map((c) => `composition:${c}`));
+  for (const m of media) {
     const it = itemOfPath(m);
     if (it) out.add(`${it.kind}:${it.name}`);
   }
   return [...out].sort();
 }
 
-/** The other compositions a document places as elements (props.composition). */
-function nestedIn(v: unknown, out = new Set<string>()): Set<string> {
-  if (Array.isArray(v)) v.forEach((x) => nestedIn(x, out));
-  else if (v && typeof v === 'object') {
-    const o = v as { type?: unknown; props?: { composition?: unknown } };
-    if (o.type === 'composition' && typeof o.props?.composition === 'string') out.add(o.props.composition);
-    Object.values(v).forEach((x) => nestedIn(x, out));
-  }
-  return out;
-}
-
-/** A composition's files as a bundle holds them (empty: it is not here): export_item's folder without the media and
- * components (items of their own), and without where this copy came from, so the same composition always packs to the
- * same bytes, here and in a project that imported it. */
+/** A composition's files as a bundle holds them (empty: it is not here). */
 export function compositionFiles(dir: string, name: string): Files {
-  if (!COMPOSITION_NAME.test(name) || !fs.existsSync(path.join(dir, 'compositions', `${name}.json`))) return {};
-  const p = new ProjectClass(dir);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-composition-'));
-  try {
-    const { bundle } = exportBundle(p, 'compositions', name, tmp, false);
-    const out: Files = {};
-    const json = (v: unknown) => new TextEncoder().encode(JSON.stringify(v, null, 2) + '\n');
-    for (const [rel, b] of Object.entries(folderFiles(bundle))) {
-      let bytes = b;
-      if (rel === 'moga-bundle.json') bytes = json({ kind: 'compositions', name });
-      else if (rel === 'moga.json') {
-        const { packages: _p, ...rest } = JSON.parse(new TextDecoder().decode(b)) as Record<string, unknown>;
-        bytes = json(rest);
-      } else if (rel.startsWith('compositions/') || rel.startsWith('assets/')) {
-        const doc = JSON.parse(new TextDecoder().decode(b)) as { from?: unknown; meta?: { from?: unknown } };
-        delete doc.from;
-        if (doc.meta) delete doc.meta.from;
-        bytes = json(doc);
-      }
-      out[compositionBase(name) + rel] = bytes;
-    }
-    return out;
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  if (!COMPOSITION_NAME.test(name) || !tsxExchange().is(dir, name)) return {};
+  return Object.fromEntries(Object.entries(tsxExchange().own(new ProjectClass(dir), name).files).map(([rel, b]) => [compositionBase(name) + rel, b]));
 }
 
-/** Copies a composition item into the project under its own name (one there already is replaced: the import decided
- * it may be), its components and media already written as the bundle's other items. */
-export function writeComposition(p: Project, name: string, files: Files, from: { package: string; version: string }): void {
+/** `files` written into a new temp folder, for the time `use` takes. */
+async function unpacked<T>(files: Files, use: (dir: string) => T | Promise<T>): Promise<T> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-composition-'));
   try {
-    const base = compositionBase(name);
     for (const [rel, b] of Object.entries(files)) {
-      if (!rel.startsWith(base)) continue;
-      const f = path.join(tmp, ...rel.slice(base.length).split('/'));
+      const f = path.join(tmp, ...rel.split('/'));
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, b);
     }
-    // the media it points at are this project's now (written as the bundle's media items): the copy finds them there
-    const src = new ProjectClass(tmp);
-    for (const m of mediaIn(JSON.parse(fs.readFileSync(path.join(tmp, 'compositions', `${name}.json`), 'utf8')) as Doc)) {
-      const at = path.join(p.dir, m);
-      if (fs.existsSync(at)) {
-        fs.mkdirSync(path.dirname(path.join(tmp, m)), { recursive: true });
-        fs.copyFileSync(at, path.join(tmp, m));
-      }
-    }
-    if (p.list('compositions').includes(name)) p.remove('compositions', name);
-    copyInto(src, p, 'compositions', name, { from: { project: `package:${from.package}`, projectName: from.package, name, version: from.version } });
+    return await use(tmp);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** Writes composition `only` of a project in TSX (ops/registry/convert-project.ts convertItem). Given by the operations:
+ * the converter reaches back to the Hub through what it uses. */
+export type Convert = (project: Project, only: string) => Promise<unknown>;
+
+/** A bundle's files with the compositions it holds as JSON (published before they were TSX) in TSX, `names` being its
+ * compositions. Each is converted in a project of its own beside the bundle's components and media. */
+export async function inTsx(files: Files, names: string[], convert?: Convert): Promise<Files> {
+  const old = names.filter((n) => files[`${compositionBase(n)}compositions/${n}.json`]);
+  if (!old.length) return files;
+  if (!convert) throw new Error(`compositions ${old.join(', ')} are in JSON, and nothing here converts them`);
+  const out = Object.fromEntries(Object.entries(files).filter(([rel]) => !old.some((n) => rel.startsWith(compositionBase(n)))));
+  const beside = Object.fromEntries(Object.entries(files).filter(([rel]) => /^(components|media)\//.test(rel)));
+  for (const name of old) {
+    const item = own(files, name);
+    // the compositions it places, and theirs, to be placed in its TSX; each is converted as an item of its own
+    const placed = Object.assign({}, ...old.map((n) => docsOf(own(files, n)))) as Files;
+    const converted = await unpacked({ ...beside, ...placed, ...item }, async (dir) => {
+      const project = new ProjectClass(dir);
+      await convert(project, name);
+      return compositionFiles(dir, name);
+    });
+    Object.assign(out, converted);
+  }
+  return out;
+}
+const docsOf = (item: Files): Files => Object.fromEntries(Object.entries(item).filter(([rel]) => /^(compositions|assets)\/[^/]+\.json$/.test(rel)));
+
+/** The compositions among these items, those another places before it. */
+export function inOrder(files: Files, names: string[]): string[] {
+  const out: string[] = [];
+  const visit = (n: string, up: string[]) => {
+    if (out.includes(n) || up.includes(n)) return;
+    for (const c of named(own(files, n)).nested) if (names.includes(c)) visit(c, [...up, n]);
+    out.push(n);
+  };
+  for (const n of names) visit(n, []);
+  return out;
+}
+
+/** Copies a composition item into the project under its own name (one there already is replaced: the import decided
+ * it may be), its media and the compositions it places already written as the bundle's other items. Answers what may
+ * not look the same here. */
+export async function writeComposition(p: Project, name: string, files: Files, from: { package: string; version: string }): Promise<string[]> {
+  const item = own(files, name);
+  const { nested, media } = named(item);
+  return unpacked(item, (dir) => {
+    // what it places and names is this project's now: the copy finds it there
+    const here = [...media, ...[...nested].flatMap((n) => [fileOf(n), partsFolder(fileOf(n))])];
+    for (const rel of here) {
+      const at = path.join(p.dir, rel);
+      if (fs.existsSync(at) && !fs.existsSync(path.join(dir, rel))) fs.cpSync(at, path.join(dir, rel), { recursive: true });
+    }
+    fs.rmSync(path.join(p.dir, fileOf(name)), { force: true });
+    fs.rmSync(path.join(p.dir, partsFolder(fileOf(name))), { recursive: true, force: true });
+    return tsxExchange().copyInto(new ProjectClass(dir), p, name, {
+      from: { project: `package:${from.package}`, projectName: from.package, name, version: from.version },
+    }).warnings;
+  });
 }
