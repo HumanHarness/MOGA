@@ -5,9 +5,11 @@
 // back once every clip frame and page it shows has come (`pixels`), kept losslessly as MOG2 (`encode`) under its key
 // (`key`: what it draws, the project's files, `/api/baked-stamp`, and the folder of each `<Html>` page it shows; a page
 // with none, on the web, leaves the frame drawn every time), in out/baked/engine/ (ops/engine-baked.ts; OPFS
-// on the web). Playing a heavy second again, its baked frames are shown (`show`) in place of drawing them; one whose
+// on the web). Before that the frames of the film already there are looked up by their names, nearest the playhead
+// first, so what was baked before a reload, an edit or an undo is shown again without being played slowly first. Playing a heavy second again, its baked frames are shown (`show`) in place of drawing them; one whose
 // file is gone or damaged is drawn and baked again. A draw, a play or a new composition stops a bake where it is.
 import type { Answered, Ask } from './engine-media.ts';
+import { stretches } from './engine-page-bake.ts';
 import type { pageFrames } from './engine-page-frames.ts';
 import { atRoot } from './stage-root.ts';
 
@@ -21,6 +23,9 @@ const HEAVY = 0.1;
 const REST_MS = 600;
 /** Baked frames fetched ahead of the one playing. */
 const AHEAD = 4;
+/** Frames looked up in storage by one request, and those nearest the playhead looked up before anything is baked. */
+const LOOKUP = 60;
+const NEAR = 3600;
 
 export type Baker = {
   /** A frame playing was drawn: `skipped`, frames the clock passed over before it; `late`, its pages had not come. */
@@ -29,8 +34,9 @@ export type Baker = {
   show(at: At): Promise<boolean>;
   /** The preview rests at `frame` (paused, or a still drawn): heavy seconds are baked after a moment. */
   rest(frame: number, rate: Rate): void;
-  /** Anything that changes what frames draw (a load, a solo): what was known of the old one goes. */
-  forget(): void;
+  /** Anything that changes what frames draw (a load, a solo): what was known of the old one goes. `edited`: it is the
+   * same composition still, so the seconds that were heavy are taken to be. */
+  forget(edited?: boolean): void;
   /** A page's files changed: no frame known is shown again, and the heavy seconds are baked anew at the next rest. */
   renew(): void;
   /** Stops a bake going on. */
@@ -38,6 +44,8 @@ export type Baker = {
 };
 
 type Size = { width: number; height: number };
+/** A frame as the engine names it, and the `<Html>` pages it shows by their folder. */
+type Named = { key: string; pages: Record<string, string> };
 
 /** How a preview draws a frame, as the engine's requests say it: at a share of the composition's pixels (all when left
  * out), and without motion blur. */
@@ -51,6 +59,8 @@ export function baker(
   pages?: Pick<ReturnType<typeof pageFrames>, 'tell' | 'refresh' | 'same' | 'refuses'> | null,
   /** The preview's picked quality: a frame is baked at it, under a name of its own, and only one at it is shown. */
   quality: () => Quality = () => ({}),
+  /** Which of these names are in storage. */
+  keptOf: (names: string[]) => Promise<string[]> = async () => [],
 ): Baker {
   const url = (p: string) => atRoot(p, base);
   /** Frames counted and frames skipped or late, by second. */
@@ -58,11 +68,14 @@ export function baker(
   const heavy = new Set<number>();
   /** Each baked frame's key, by frame (this composition, these files). */
   const keys = new Map<number, string>();
+  /** Frames looked up and not in storage (this composition, these files). */
+  const absent = new Set<number>();
   /** Keys whose file was found damaged: baked again, whatever is there. */
   const damaged = new Set<string>();
   /** Files fetched ahead, by key. */
   const fetched = new Map<string, Promise<Uint8Array | null>>();
   let size: Size | null = null;
+  let length = 0;
   let stamp: Promise<string> | null = null;
   let stampWas = '';
   let gen = 0;
@@ -79,8 +92,9 @@ export function baker(
   const sizeNow = async () => {
     if (size) return size;
     const run = gen;
-    const meta = (await ask({ op: 'meta' })).answer as Size | null;
+    const meta = (await ask({ op: 'meta' })).answer as (Size & { frames?: number }) | null;
     if (run !== gen) return null;
+    length = meta?.frames ?? 0;
     return (size = meta ? { width: pixels(meta.width), height: pixels(meta.height) } : null);
   };
   const fileOf = (key: string) =>
@@ -101,9 +115,46 @@ export function baker(
     clearTimeout(timer);
   };
 
+  /** The name frame `at` is kept under; null for one that has none, or once `run` is over. */
+  async function nameOf(at: At, run: number): Promise<Named | null> {
+    const ask1 = async () =>
+      (await ask({ op: 'key', at, stamp: stampWas, ...quality() })).answer as { key?: string; pages?: Record<string, string>; unhashed?: string[] } | null;
+    let a = await ask1();
+    if (run === gen && a?.unhashed && pages) {
+      await pages.tell(a.unhashed);
+      if (run === gen) a = await ask1();
+    }
+    // a page nobody can hash, or that this browser cannot draw: the frame is never whole under a name of its own
+    const shows = a?.pages ?? {};
+    if (run !== gen || !a?.key || a.unhashed || Object.keys(shows).some((src) => pages?.refuses(src))) return null;
+    return { key: a.key, pages: shows };
+  }
+
+  /** Looks up which frames are in storage, nearest `from` first, at most `most` of them. */
+  async function find(from: number, rate: Rate, run: number, most: number) {
+    for (const [start, count] of stretches(from, length, LOOKUP)) {
+      if (most <= 0) return;
+      most -= count;
+      const names = new Map<number, string>();
+      for (let frame = start; frame < start + count; frame++) {
+        if (keys.has(frame) || absent.has(frame)) continue;
+        const named = await nameOf({ frame, rate }, run);
+        if (run !== gen) return;
+        if (named && !damaged.has(named.key)) names.set(frame, named.key);
+        else absent.add(frame);
+      }
+      if (!names.size) continue;
+      const kept = new Set(await keptOf([...new Set(names.values())]));
+      if (run !== gen) return;
+      for (const [frame, key] of names) {
+        if (kept.has(key)) keys.set(frame, key);
+        else absent.add(frame);
+      }
+    }
+  }
+
   async function bake(from: number, rate: Rate, run: number) {
     const fps = rate.num / rate.den;
-    const order = [...heavy].sort((a, b) => Math.abs(a - from / fps) - Math.abs(b - from / fps));
     // the project's files as they are now: a clip replaced since, and every key known before names an old frame
     stamp = null;
     const s = version + (await stampNow());
@@ -111,35 +162,26 @@ export function baker(
     if (run === gen) await pages?.refresh();
     if (run !== gen) return;
     if (s !== stampWas) {
-      keys.clear();
-      fetched.clear();
+      drop();
       stampWas = s;
     }
     const dims = await sizeNow();
     if (!dims) return;
+    await find(from, rate, run, NEAR);
+    if (run !== gen) return;
+    const order = [...heavy].sort((a, b) => Math.abs(a - from / fps) - Math.abs(b - from / fps));
     for (const second of order) {
       const first = Math.ceil(second * fps - 1e-9);
-      const end = Math.ceil((second + 1) * fps - 1e-9);
+      const end = Math.min(length, Math.ceil((second + 1) * fps - 1e-9));
       for (let frame = first; frame < end; frame++) {
         if (run !== gen) return;
         if (keys.has(frame)) continue;
         const at: At = { frame, rate };
-        const named = async () =>
-          (await ask({ op: 'key', at, stamp: s, ...quality() })).answer as { key?: string; pages?: Record<string, string>; unhashed?: string[] } | null;
-        let a = await named();
+        const named = await nameOf(at, run);
         if (run !== gen) return;
-        if (a?.unhashed && pages) {
-          await pages.tell(a.unhashed);
-          if (run !== gen) return;
-          a = await named();
-        }
-        if (run !== gen) return;
-        // a page nobody can hash, or that this browser cannot draw: the frame is never whole under a name of its own
-        const shows = a?.pages ?? {};
-        if (a?.unhashed || Object.keys(shows).some((src) => pages?.refuses(src))) continue;
-        const key = a?.key;
-        if (!key) return;
-        // baked before (another session, or a frame that draws as another)
+        if (!named) continue;
+        const { key, pages: shows } = named;
+        // baked since it was looked up (a frame that draws as another)
         if (!damaged.has(key) && (await fileOf(key))) {
           if (run !== gen) return;
           keys.set(frame, key);
@@ -168,7 +210,15 @@ export function baker(
         if (fetched.size > 4 * AHEAD) fetched.delete(fetched.keys().next().value!);
       }
     }
+    await find(from, rate, run, Infinity);
   }
+
+  /** What was known of the frames in storage goes. */
+  const drop = () => {
+    keys.clear();
+    absent.clear();
+    fetched.clear();
+  };
 
   return {
     played(frame, rate, skipped, late) {
@@ -207,16 +257,14 @@ export function baker(
     },
     rest(frame, rate) {
       stop();
-      if (!heavy.size) return;
       const run = gen;
       timer = setTimeout(() => void bake(frame, rate, run).catch(() => {}), REST_MS);
     },
-    forget() {
+    forget(edited = false) {
       stop();
       seconds.clear();
-      heavy.clear();
-      keys.clear();
-      fetched.clear();
+      if (!edited) heavy.clear();
+      drop();
       damaged.clear();
       size = null;
       stamp = null;
@@ -224,8 +272,7 @@ export function baker(
     },
     renew() {
       stop();
-      keys.clear();
-      fetched.clear();
+      drop();
     },
     stop,
   };

@@ -36,8 +36,6 @@ const host = nodeHost(dir, repo);
 const tune = values.tune ? JSON.parse(values.tune) : undefined;
 const { doc, tokens } = previewDocument(project.stageDoc(composition), project.tokensFor(composition), tune);
 const t0 = performance.now();
-/** the groups as the converter works them out, before the format's later steps */
-const groups = !!process.env.MOGA_CONVERT_GROUPS;
 const r = await convertComposition({
   compiled: convertible(doc, tokens),
   composition,
@@ -50,12 +48,11 @@ const r = await convertComposition({
   ...(values.theme ? { theme: values.theme } : {}),
   tune,
   ...(values.files ? { files: fwd(path.resolve(values.files)) } : {}),
-  groups,
 });
 fs.mkdirSync(out, { recursive: true });
 // the converter writes groups that place, fade and mask (format 2.0): today's leaves them folders
 const isFile = (f: string) => f.endsWith('.tsx') && path.dirname(f) === fwd(out);
-const read = groups ? [] : [...r.files].filter(([f]) => isFile(f)).map(([f, data]) => ({ path: f, tree: parseTsx(String(data)) }));
+const read = [...r.files].filter(([f]) => isFile(f)).map(([f, data]) => ({ path: f, tree: parseTsx(String(data)) }));
 for (const f of upgrade(read, '2.0').files) r.files.set(f.path, printTree(f.tree));
 for (const [f, data] of r.files) {
   fs.mkdirSync(path.dirname(f), { recursive: true });

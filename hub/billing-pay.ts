@@ -181,10 +181,11 @@ export async function cancelOrg(env: Env, id: string, org: OrgProfile): Promise<
     const c = await cancelOrder(env, order);
     if (!c.ok)
       return fail(c.status === 503 ? 503 : 502, `the change of seats that waits for the next period was not canceled (${c.message}); try again in a minute`);
-    // one paid for already still takes effect, and lasts until its period ends
+    // one paid for already still takes effect, and lasts until its period ends; fewer seats (no change_price) are not paid
+    // for: the payment told of them is the check of the card
     await env.DB.prepare(
-      `UPDATE billing_test_checkouts SET status = 'canceled', updated_at = ? WHERE order_id = ? AND status = 'pending' AND external_id NOT IN
-         (SELECT external_id FROM billing_test_events WHERE event_type = 'subscription.payment_succeeded' AND external_id IS NOT NULL)`,
+      `UPDATE billing_test_checkouts SET status = 'canceled', updated_at = ? WHERE order_id = ? AND status = 'pending' AND (change_price IS NULL OR external_id NOT IN
+         (SELECT external_id FROM billing_test_events WHERE event_type = 'subscription.payment_succeeded' AND external_id IS NOT NULL))`,
     )
       .bind(now(), order)
       .run();
@@ -196,16 +197,17 @@ export async function cancelOrg(env: Env, id: string, org: OrgProfile): Promise<
       `the payment provider did not cancel its subscription (${r.message}); it may still charge, so try again in a minute`,
     );
   const stopped = orgStateOf(org) === 'suspended' || sub.status === 'past_due';
-  if (r.over && stopped) {
-    const t = now();
-    await orgEventAsk(env, id, {
-      dedupKey: `asked:${sub.orderId}`,
-      eventType: 'subscription.canceled',
+  const t = now();
+  const orderId = sub.orderId;
+  const heard = (eventType: 'subscription.canceled' | 'subscription.canceling', dedupKey: string) =>
+    orgEventAsk(env, id, {
+      dedupKey,
+      eventType,
       kind: 'subscription',
       months: null,
       originOrderId: null,
       mode: sub.mode,
-      orderId: sub.orderId,
+      orderId,
       externalId: sub.externalId ?? '',
       seats: sub.seats,
       interval: sub.interval,
@@ -215,12 +217,17 @@ export async function cancelOrg(env: Env, id: string, org: OrgProfile): Promise<
       eventAt: sub.eventAt && sub.eventAt > t ? sub.eventAt : t,
       now: t,
     });
+  if (r.over && stopped) {
+    await heard('subscription.canceled', `asked:${sub.orderId}`);
     await env.DB.prepare("UPDATE billing_test_checkouts SET status = 'canceled', updated_at = ? WHERE order_id = ? AND status != 'review'")
       .bind(t, sub.orderId)
       .run();
   } else if (stopped)
     // news that came meanwhile knows better
-    await orgAsk(env, id, { op: 'org', expected: org, change: { sub: { ...sub, stopping: now() } } });
+    await orgAsk(env, id, { op: 'org', expected: org, change: { sub: { ...sub, stopping: t } } });
+  else if (await changeDropped(env, id, sub.orderId))
+    // Waffo was ending this order for the change already, so it says nothing of the cancel
+    await heard('subscription.canceling', `asked:canceling:${sub.orderId}:${t}`);
   // one that works waits for the webhook: a change of plan ends the old order too, and the new one's news is on its way
   return json({ id, canceling: !(r.over && stopped), until: sub.periodEnd }, 200, 'no-store');
 }
@@ -261,6 +268,17 @@ async function changesWaiting(env: Env, org: string, order: string): Promise<str
     .bind(org, order)
     .all<{ id: string }>();
   return results.map((r) => r.id);
+}
+
+/** Whether fewer seats that waited for this order's period to end were canceled, and no other change is on its way. */
+async function changeDropped(env: Env, org: string, order: string): Promise<boolean> {
+  const { results } = await env.DB.prepare(
+    `SELECT status, change_price AS price FROM billing_test_checkouts WHERE org_id = ? AND origin_order_id = ? AND kind = 'change'
+       AND status IN ('pending', 'canceled') AND order_id IS NOT NULL AND order_id != origin_order_id`,
+  )
+    .bind(org, order)
+    .all<{ status: string; price: string | null }>();
+  return results.some((c) => c.status === 'canceled' && c.price === null) && !results.some((c) => c.status === 'pending');
 }
 
 /** The Team product a change of seats moves an order to. Waffo refuses to change an order to the product it has, so

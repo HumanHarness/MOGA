@@ -143,14 +143,15 @@ function scan(now: number, admission: boolean): Holding[] {
       }
       continue;
     }
-    const pid = Number(/^(\d+)\.(?:json|want)$/.exec(name)?.[1]);
+    // `.json.part`: what the engine writes before it renames it to its `.json` (engine/src/memory/device.rs `write`)
+    const pid = Number(/^(\d+)\.(?:json(?:\.part)?|want)$/.exec(name)?.[1]);
     if (!pid || pid === process.pid) continue;
     const file = path.join(dir(), name);
     if (!alive(pid)) {
       withdraw(file);
       continue;
     }
-    if (name.endsWith('.want')) continue;
+    if (!name.endsWith('.json')) continue;
     try {
       const h = JSON.parse(fs.readFileSync(file, 'utf8')) as Holding;
       if (admission && (!Number.isSafeInteger(h.mib) || h.mib < 0 || !Number.isFinite(h.at))) throw Error('invalid holding');
