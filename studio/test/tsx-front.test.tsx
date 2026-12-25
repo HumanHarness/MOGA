@@ -1,6 +1,7 @@
 // A film in TSX in front has what the preview offers any composition: 批注 beside play, about the moment shown, whose words
 // can be kept as a good or a bad example; and the chip that says what is hidden, which shows it again.
 import { expect, test } from 'nsh/test';
+import { quiet } from './place';
 import { open } from './studio';
 import { openWords } from './words';
 
@@ -10,6 +11,7 @@ test('a film in TSX is commented on, judged, and told what of it is hidden', asy
   await app.film('street');
   await app.staged({ timeout: 30000 });
 
+  await quiet(app);
   await app.press('id:comment-frame');
   await openWords(app, 5000);
   await app.type('id:toolbar-draft', '节奏刚好');

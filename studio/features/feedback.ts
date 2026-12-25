@@ -209,12 +209,11 @@ export function pickTrack(track: string) {
   selection.set({ scope: 'track', track, ...(from !== undefined ? { from, to } : {}), label: tr('pick.track', { name: track }) });
 }
 export function pickComposition() {
-  const d = timeline()?.duration ?? 0;
   selection.set({
     scope: 'composition',
     from: 0,
-    to: d,
-    label: composition() ? tr('pick.composition', { name: noteComposition() }) : tr('pick.track', { name: asset() }),
+    to: clockEnd(),
+    label: noteComposition() ? tr('pick.composition', { name: noteComposition() }) : tr('pick.track', { name: asset() }),
   });
 }
 
