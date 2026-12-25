@@ -2209,6 +2209,8 @@ pub enum Value {
     },
     Marks(Arc<Vec<(String, String)>>),
     Pixels(f64),
+    /// a share of the element's own size: `anchorX="50%"` on a text
+    Share(f64),
     /// a spring by its stiffness and damping ratio (`followSpring={{ bounce: 0.2, duration: 0.6 }}`)
     Spring {
         k: f64,
@@ -2914,6 +2916,21 @@ fn laid_of(id: &str, field: usize) -> f64 {
     laid_as(id, of).map_or(0.0, |v| v[field])
 }
 
+/// A text's laid-out size as the frame being drawn measures it (its `Cx`), or estimated outside a frame.
+fn drawn_text_size(item: &Item) -> [f64; 2] {
+    let cx = CX.get();
+    if cx.is_null() {
+        return Cx {
+            paths: &PathCache::default(),
+            measure: None,
+        }
+        .text_size(item);
+    }
+    // SAFETY: as in `laid_of`
+    let cx = unsafe { &*(cx as *const Cx) };
+    cx.text_size(item)
+}
+
 /// `spanOf`: of the text `id` (before \u{1} in `key`), the box of the last of the runs after it (each looked for
 /// after the one before), field x, y, w or h.
 fn span_of(key: &str, field: usize) -> f64 {
@@ -3006,6 +3023,13 @@ impl Scope {
         NEAREST.with(|m| m.borrow_mut().clear());
         SCOPE.with(|s| s.borrow_mut().push((children.as_ptr(), children.len(), at)));
         Scope
+    }
+
+    /// The folders an element drawn in the depth around them is in (the innermost first): what it reads by id is still
+    /// looked for beside it first.
+    fn folders(folders: &[&Node], at: At) -> Vec<Scope> {
+        let outward = folders.iter().rev();
+        outward.map(|f| Scope::enter(&f.children, at)).collect()
     }
 }
 
@@ -8548,6 +8572,18 @@ impl Compiler<'_, '_> {
         {
             self.error("camera-orient-target", "a Camera cannot follow its path and aim at a target together; remove target for orient=\"path\", or remove orient to aim at the target", e.opening_element.span, id.as_deref(), Some("orient"), None);
         }
+        if kind != Some(Kind::Text)
+            && let Some(Param::Fixed(Value::Share(_))) = props.get("anchorX")
+        {
+            self.error(
+                "wrong-type",
+                "`anchorX` as a share of the width, such as \"50%\", is for a <Text>; elsewhere it is px from the left edge",
+                attr_span(e, "anchorX").unwrap_or(e.opening_element.span),
+                id.as_deref(),
+                Some("anchorX"),
+                None,
+            );
+        }
         if matches!(kind, Some(Kind::Row | Kind::Column))
             && let Some(anchor) = ["anchorX", "anchorY"]
                 .into_iter()
@@ -8693,6 +8729,18 @@ impl Compiler<'_, '_> {
             Type::Number if spec.name == "pathOffset" && v.trim().ends_with("px") => {
                 match v.trim().strip_suffix("px")?.trim().parse::<f64>() {
                     Ok(px) if px.is_finite() => Some(Param::Fixed(Value::Pixels(px))),
+                    _ => {
+                        self.type_error(span, spec, el, v);
+                        None
+                    }
+                }
+            }
+            // a point of the text's own box, whatever its words measure (`Node::anchor_along_x`)
+            Type::Number if spec.name == "anchorX" && v.trim().ends_with('%') => {
+                match v.trim().strip_suffix('%')?.trim().parse::<f64>() {
+                    Ok(share) if share.is_finite() => {
+                        Some(Param::Fixed(Value::Share(share / 100.0)))
+                    }
                     _ => {
                         self.type_error(span, spec, el, v);
                         None
@@ -14030,6 +14078,27 @@ impl Node {
             && self.children.iter().any(|c| c.in_front(inner))
     }
 
+    /// Whether it is a `<Group>` that only folds rows: it has no place, time, mask or blend of its own, so what it holds
+    /// is as much its container's. One that holds a camera, or an adjustment (which changes only what is beside it),
+    /// keeps that to itself.
+    fn folds(&self) -> bool {
+        self.kind == Kind::Group
+            && !self.whole
+            && !self.effect_pass
+            && !self.effect_picture
+            && !self.children.is_empty()
+            && self.matte.is_none()
+            && self.parent.is_none()
+            && self
+                .props
+                .keys()
+                .all(|k| *k == "when" || SWITCHES.contains(k))
+            && !self
+                .children
+                .iter()
+                .any(|c| c.kind == Kind::Camera || c.adjusts())
+    }
+
     /// The line in depth this element draws, if it is one or holds only one in a group that is not placed itself.
     fn line(&self, t: At) -> Option<(&Node, At)> {
         if self.kind == Kind::Path && self.points().is_some_and(|p| p.len() > 1) && !self.fixed() {
@@ -14547,9 +14616,10 @@ impl Node {
             scale: self.num("scale", t, 1.0),
             scale_x: self.num("scaleX", t, 1.0),
             scale_y: self.num("scaleY", t, 1.0),
-            anchor_x: self.prop("anchorX").map(|_| self.num("anchorX", t, 0.0)),
+            anchor_x: self.anchored_x().then(|| self.num("anchorX", t, 0.0)),
             anchor_y: self.prop("anchorY").map(|_| self.num("anchorY", t, 0.0)),
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
+            anchor_along_x: self.anchor_along_x(t),
         };
         let mut z = if self.screen_layer() {
             0.
@@ -14579,6 +14649,32 @@ impl Node {
         let (path, key) = self.geometry(t, paths);
         let place = self.path_place(self.place(t), &path, t);
         (path, key, crate::placed(&place, 0., 0.))
+    }
+
+    /// Whether its `anchorX` is given in px; one given as a share of the width is `anchor_along_x`'s.
+    fn anchored_x(&self) -> bool {
+        !matches!(
+            self.prop("anchorX"),
+            None | Some(Param::Fixed(Value::Share(_)))
+        )
+    }
+
+    /// Where along its width a box's `x` falls without an `anchorX` in px: its centre, except for a text whose
+    /// `anchorX` is a share of its width, and for a text without a `w` of its own, which is as wide as its words and
+    /// stands where its `align` says (left: its left edge at `x`, right: its right edge), as After Effects' point text,
+    /// SVG's text-anchor and a canvas's textAlign place a line.
+    fn anchor_along_x(&self, t: At) -> f64 {
+        if let Some(Param::Fixed(Value::Share(share))) = self.prop("anchorX") {
+            return *share;
+        }
+        if self.kind != Kind::Text || self.props.contains_key("w") {
+            return 0.5;
+        }
+        match self.str_at("align", t.t).as_deref() {
+            Some("left") => 0.0,
+            Some("right") => 1.0,
+            _ => 0.5,
+        }
     }
 
     /// Geometry is drawn in path coordinates. Convert an explicit box-relative anchor to that
@@ -14754,9 +14850,18 @@ impl Node {
                 else {
                     unreachable!()
                 };
+                // the outline is laid about its box's middle; the text stands by the point of its box its align
+                // names (`anchor_along_x`), so the outline is moved from the middle to that point as the text is
+                let along = place.anchor_x.is_none().then_some(place.anchor_along_x);
+                let shift = match (&on, along) {
+                    (None, Some(a)) if a != 0.5 => (0.5 - a) * drawn_text_size(&item)[0],
+                    _ => 0.0,
+                };
                 let m = match on {
                     Some(_) => kurbo::Affine::IDENTITY,
-                    None => crate::placed(&place, 0.0, 0.0),
+                    None => {
+                        crate::placed(&place, 0.0, 0.0) * kurbo::Affine::translate((shift, 0.0))
+                    }
                 };
                 let mut key = vec![
                     Kind::Outline as u64,
@@ -15283,8 +15388,13 @@ impl Node {
     /// sits where its points are).
     fn extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
         let (size, mut centre) = self.unanchored_extent(t, cx);
+        if !self.anchored_x() {
+            // a text stands by the point of its width its anchor or its align names
+            centre[0] += size[0] * (0.5 - self.anchor_along_x(t));
+        }
+        let given = [self.anchored_x(), self.prop("anchorY").is_some()];
         for (i, name) in ["anchorX", "anchorY"].iter().enumerate() {
-            if self.prop(name).is_some() {
+            if given[i] {
                 let anchor = self.num(name, t, 0.);
                 centre[i] = match self.kind {
                     Kind::Group | Kind::Repeat | Kind::Instances | Kind::Units => {
@@ -15310,11 +15420,15 @@ impl Node {
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
             Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
             // a text's units take the room the text does
+            // where the text's box is: about its x by the point its align or anchor names, as its units are drawn
             Kind::Units => match self.children.first().filter(|c| c.kind == Kind::Text) {
-                Some(src) => (
-                    cx.text_size(&src.text_item(src.place(t), t)),
-                    [src.num("x", t, 0.0), src.num("y", t, 0.0)],
-                ),
+                Some(src) => {
+                    let (size, [cx_, cy]) = src.extent(t, cx);
+                    (
+                        size,
+                        [src.num("x", t, 0.0) + cx_, src.num("y", t, 0.0) + cy],
+                    )
+                }
                 None => ([0.0, 0.0], [0.0, 0.0]),
             },
             // a group with a size of its own is that box from its origin; one without is as big as what it draws
@@ -15456,6 +15570,7 @@ impl Node {
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
                     m.push(crate::boxes::Mark {
+                        folded: false,
                         effect_pass: self.effect_pass,
                         id: self.id.clone(),
                         track: self.track.clone(),
@@ -15584,6 +15699,7 @@ impl Node {
                             anchor_x: Some(0.0),
                             anchor_y: Some(0.0),
                             opacity,
+                            anchor_along_x: 0.5,
                         },
                         path: Arc::new(path),
                         fill: Some(stroke.clone()),
@@ -15773,6 +15889,7 @@ impl Node {
                             anchor_x: None,
                             anchor_y: None,
                             opacity: 1.0,
+                            anchor_along_x: 0.5,
                         },
                         w,
                         h,
@@ -15802,10 +15919,7 @@ impl Node {
                 }
                 items.push(Item::Pop);
                 if anchored {
-                    return [
-                        place.anchor_x.unwrap_or(w / 2.),
-                        place.anchor_y.unwrap_or(h / 2.),
-                    ];
+                    return place.anchor(w, h);
                 }
             }
             Kind::Group => {
@@ -16012,10 +16126,8 @@ impl Node {
                 };
                 let [bw, bh] = cx.text_size(&item);
                 // the text box's top left, where its runs are measured from (a text is placed by its box's centre)
-                let (ox, oy) = (
-                    tp.x - tp.anchor_x.unwrap_or(bw / 2.0),
-                    tp.y - tp.anchor_y.unwrap_or(bh / 2.0),
-                );
+                let [ax, ay] = tp.anchor(bw, bh);
+                let (ox, oy) = (tp.x - ax, tp.y - ay);
                 let split = self.str("split").unwrap_or_else(|| "auto".into());
                 let runs = unit_runs(text, &split, |r| cx.span_box(&item, r));
                 let n = runs.len();
@@ -16475,6 +16587,28 @@ struct Whole {
     clips: bool,
 }
 
+/// A container's elements as its camera sees them: under a camera with perspective, a folder (`Node::folds`) gives way to
+/// what it holds, each with the folders it is in, the innermost first. A mask stays the one element it is.
+fn unfolded<'a>(
+    children: &'a [Node],
+    inner: At,
+    masked: bool,
+    within: &mut Vec<&'a Node>,
+    out: &mut Vec<(&'a Node, Vec<&'a Node>)>,
+) {
+    for (n, c) in children.iter().enumerate() {
+        if inner.cam.is_some() && !(masked && n == 0) && c.folds() {
+            if c.drawn(inner) {
+                within.insert(0, c);
+                unfolded(&c.children, inner, false, within, out);
+                within.remove(0);
+            }
+        } else {
+            out.push((c, within.clone()));
+        }
+    }
+}
+
 /// A container's elements at its own time: seen through its last camera (or the Studio's viewpoint, for the
 /// composition itself), ordered by depth, the first one the mask when it is masked.
 fn contents(
@@ -16548,10 +16682,16 @@ fn contents(
     // element in front comes after every depth and a fixed one after that, and a line in depth is ordered piece by
     // piece (unless this is the inside of one piece already being drawn)
     let entire = PIECE.with(|c| c.get()).is_none();
+    // what a folder holds stands in this depth, each element at its own: the folder is no one thing to place
+    let mut level: Vec<(&Node, Vec<&Node>)> = vec![];
+    unfolded(children, inner, masked, &mut vec![], &mut level);
     let mut order: Vec<(usize, &Node, Option<usize>)> = vec![];
     let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
     let mut any = false;
-    for (n, c) in children.iter().enumerate() {
+    for (n, (c, folders)) in level.iter().enumerate() {
+        let c = *c;
+        let whole = c;
+        let _folders = Scope::folders(folders, inner);
         if clips && !c.has_video() {
             continue;
         }
@@ -16579,10 +16719,7 @@ fn contents(
         };
         any |= class > 0;
         let key = |d: Option<f64>| (d.unwrap_or(0.0) * 100.0).round() as i64;
-        match c
-            .line(inner)
-            .filter(|_| deep && std::ptr::eq(c, &children[n]))
-        {
+        match c.line(inner).filter(|_| deep && std::ptr::eq(c, whole)) {
             Some((line, at)) => {
                 any = true;
                 for (p, d) in line.piece_depths(at).into_iter().enumerate() {
@@ -16593,7 +16730,7 @@ fn contents(
             None => {
                 let d = c.depth(inner);
                 any |= d.is_some();
-                order.push((n, &children[n], None));
+                order.push((n, whole, None));
                 keys.push((class, key(d), n, 0));
             }
         }
@@ -16665,6 +16802,8 @@ fn contents(
         items.push(Item::MaskEnd);
     }
     for (n, ch, piece) in order {
+        let from = items.len();
+        let _folders = Scope::folders(&level[n].1, inner);
         // a lens of its own: the container has no camera with perspective, and it is switched into depth (`view`)
         let unlensed = inner.cam.is_none();
         let inner = ch.view(inner, flat);
@@ -16736,6 +16875,7 @@ fn contents(
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
                     m.push(crate::boxes::Mark {
+                        folded: false,
                         effect_pass: ch.effect_pass,
                         id: ch.id.clone(),
                         track: ch.track.clone(),
@@ -17049,6 +17189,23 @@ fn contents(
             }
             items.push(steady::keep(key, sampled));
             mark(items);
+        }
+        // each folder it is in is picked, hidden and measured by what it holds, wherever that is drawn
+        if items.len() > from && !level[n].1.is_empty() {
+            MARKS.with(|m| {
+                if let Some(m) = m.borrow_mut().as_mut() {
+                    m.extend(level[n].1.iter().map(|folder| crate::boxes::Mark {
+                        effect_pass: false,
+                        id: folder.id.clone(),
+                        track: folder.track.clone(),
+                        start: from,
+                        end: items.len(),
+                        container: true,
+                        folded: true,
+                        anchor: [0.0; 2],
+                    }));
+                }
+            });
         }
     }
     if flat.is_some() {
@@ -20826,9 +20983,9 @@ export default (<Composition id="main" width={{400}} height={{300}} fps={{30}} d
     </Part>"##,
         );
         let alone = compile_items(
-            r##"<Group id="g">
+            r##"<Part id="g">
       <Rect id="r" x={400} y={200} z={200} w={10} h={10} fill="#000" />
-    </Group>"##,
+    </Part>"##,
         );
         assert_eq!(grouped, alone);
         // a flat layer looks the same

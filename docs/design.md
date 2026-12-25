@@ -248,6 +248,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-folders.ts`
   - `core/tsx-join.ts`
   - `core/tsx-migrate.ts`
+  - `ops/format-files.ts`
+  - `core/tsx-point-text.ts`
   - `core/tsx-upgrade.ts`
   - `core/format-version.ts`
   - `core/tsx-speed.ts`

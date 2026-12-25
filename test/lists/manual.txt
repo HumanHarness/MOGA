@@ -1,5 +1,4 @@
 # Tests run by hand, in no script: each says how at its top. One file per line, kept sorted.
-test/explicit-frames.test.ts
 test/live-sync-weak-scale.test.ts
 test/return-key-ipad.test.ts
 test/studio-composition-source.test.ts
@@ -11,3 +10,4 @@ test/studio-web-parity-monkey.test.ts
 test/studio-web-pick-monkey.test.ts
 test/studio-web-submenu-monkey.test.ts
 test/tsx-migrate-frames.test.ts
+test/tsx-point-text-frames.test.ts

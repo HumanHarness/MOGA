@@ -1,12 +1,11 @@
 // convert_project (ops/registry/convert-project.ts, issue #1327): a JSON project written as TSX once, the library's
 // components as packages, the JSON kept aside, undone as one change; one that would not compile changes nothing.
-import { FORMAT } from '../core/format-version.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { seedComponent, legacyComponent, REPO, jsonProject } from './helpers.ts';
+import { seedComponent, legacyComponent, jsonProject, REPO } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { MG } from '../ops/project.ts';
@@ -14,21 +13,25 @@ import { folderFiles } from '../ops/packages.ts';
 import { exampleHash, exampleHashes, nodeHost } from '../engine/convert-host.ts';
 import { convertComposition } from '../engine/convert-core.ts';
 import { compileTsx, compileTsxSources } from '../ops/tsx-compile.ts';
-import { sourceFiles } from '../ops/engine-preview.ts';
 import { versionSource } from '../ops/engine-history.ts';
 import { projectNow } from '../agent/project-now.ts';
 import { compositionNow } from '../agent/composition-index.ts';
 import { overview } from '../mcp/server.ts';
 import type { Converted } from '../ops/registry/convert-project.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { FORMAT } from '../core/format-version.ts';
+import { sourceFiles } from '../ops/engine-preview.ts';
 
 /** A conversion is gone back over from history, to just before it (restore); undo stops at it (ops/history.ts
  * MIGRATIONS). */
 async function revertConversion(ctx: Context) {
   await assert.rejects(registry.run('undo', {}, ctx), /nothing to undo/);
-  const h = (await registry.run('history', {}, ctx)) as { id: string; op: string }[];
+  const h = (await registry.run('history', {}, ctx)) as {
+    id: string;
+    op: string;
+  }[];
   await registry.run('restore', { commit: h.find((c) => c.op === 'convert_project')!.id, before: true }, ctx);
 }
-import { parseTsx } from '../ops/tsx-parse.ts';
 
 /** The files in a folder (a folder left empty is nothing to the history). */
 const ls = (dir: string, sub: string) => {
@@ -160,6 +163,23 @@ for (const kind of ['bundle', 'package']) {
   });
 }
 
+test('a nested composition that shares the depth around it becomes a folder, and one with its own space a layer', async () => {
+  const dir = jsonProject('components');
+  const shape = (id: string, z: number) => ({ id, type: 'shape', props: { x: 100, y: 100, w: 50, h: 50, z, fill: '#ffffff' } });
+  const nested = (id: string, more: object) => ({ id, type: 'composition', elements: [shape(`${id}-far`, -900), shape(`${id}-near`, -100)], ...more });
+  const doc = {
+    version: 2,
+    meta: { width: 640, height: 360, fps: 30, duration: 2 },
+    camera: { props: { lens: 900 } },
+    elements: [nested('shot', { space: 'shared' }), nested('card', {})],
+  };
+  fs.writeFileSync(path.join(dir, 'compositions/deep.json'), JSON.stringify(doc));
+  await registry.run('convert_project', {}, createContext(dir));
+  const text = fs.readFileSync(path.join(dir, 'compositions/deep.tsx'), 'utf8');
+  assert.match(text, /<Group id="shot"/);
+  assert.match(text, /<Layer id="card"/);
+});
+
 test('a directly translated tag also uses the edited project definition', async () => {
   const dir = jsonProject('tobs');
   const ctx = createContext(dir);
@@ -238,7 +258,12 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
   );
   assert.ok(s.composition);
   // listed where compositions are, with the title it had
-  const listed = (await registry.run('list_compositions', {}, ctx)) as { name: string; title: string; format?: string; fps: number }[];
+  const listed = (await registry.run('list_compositions', {}, ctx)) as {
+    name: string;
+    title: string;
+    format?: string;
+    fps: number;
+  }[];
   assert.deepEqual(
     listed.find((c) => c.name === 'showcase'),
     { ...listed.find((c) => c.name === 'showcase'), title: 'Launch', format: 'tsx', fps: 30 },
@@ -521,7 +546,7 @@ test('a project whose files are not read yet is not taken for one with nothing i
   // the web version reads only a project's moga.json until an operation needs the rest; the start screen's operations
   // come before that, and what they decided held for the whole visit (issue #2413)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-unread-'));
-  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'unread', format: '3.0', compositionFiles: true }));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'unread', format: FORMAT, compositionFiles: true }));
   let unread = true;
   const ctx: Context = { ...createContext(dir, { opened: true }), unread: () => unread };
   await registry.run('list_projects', {}, ctx);

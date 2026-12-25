@@ -17,6 +17,7 @@ import { PNG } from 'pngjs';
 import { beyondFolder } from '../core/tsx-folders.ts';
 import { printTree, type TsxEl } from '../core/tsx-tree.ts';
 import { engineBinary } from '../ops/engine-render.ts';
+import { pointText } from '../core/tsx-point-text.ts';
 import { tsxWorld } from '../core/tsx-world.ts';
 import { upgrade } from '../core/tsx-upgrade.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
@@ -99,7 +100,8 @@ function randomFilm(seed: number): string {
     const kind = r.of(['shape', 'shape', 'shape', 'label', 'units', 'repeat']);
     if (kind === 'label') {
       const label = named(ids, 'label');
-      return `<Text id="${label}" text="${r.of(['Ab', 'Wide', 'M'])}" size={${16 + r.up(16)}} ${at()} color=${colour()} /><Rect id="${named(ids, 'plate')}" w={(t) => size("${label}").w + 6} h={8} ${at()} fill=${colour()} />`;
+      const words = r.of(['"Ab"', '"Wide"', '"M"', '{"Two\\nlines"}']);
+      return `<Text id="${label}" text=${words} ${r.of(['', 'align="left"', 'align="right"'])} size={${16 + r.up(16)}} ${at()} color=${colour()} /><Rect id="${named(ids, 'plate')}" w={(t) => size("${label}").w + 6} h={8} ${at()} fill=${colour()} />`;
     }
     if (kind === 'units')
       return `<Units id="${named(ids, 'units')}" split=${r.of(['"chars"', '"words"'])}><Text id="said" text="Ab cd" size={${16 + r.up(16)}} ${at()} color=${colour()} /><Text id="unit" y={(t, p) => ${r.up(12)} * sin(t * 3 + p.i)} opacity={(t, p) => 1 - p.i / 9} /></Units>`;
@@ -159,7 +161,8 @@ test('random films of groups are drawn once their groups are folders, each eleme
       const left = (e: TsxEl): number => beyondFolder(e).length + e.children.reduce((k, c) => k + left(c), 0);
       groups += left(tree.root[0]!);
       for (const { tree: t } of r.files) assert.equal(left(t.root[0]!), 0, `seed ${seed}: ${printTree(t)}`);
-      fs.writeFileSync(before, printTree(tree));
+      // its texts as this engine stands them where they stood (test/tsx-point-text-frames.test.ts), its groups as written
+      fs.writeFileSync(before, printTree(pointText(tree)));
       for (const f of r.files) {
         fs.mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true });
         fs.writeFileSync(path.join(dir, f.path), printTree(f.tree));

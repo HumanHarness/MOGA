@@ -153,11 +153,20 @@ const DISK_TOTAL = {
 const TURNS = {
   // the design
   DecodeTurns: 'pass',
+  // the same with a turn to spare: what is held back is only a second coming cut's on the engine
+  SpareTurns: 'pass',
   // a decoder waits with what its clip needed when the wait began: one the playhead jumped to since stays behind every
   // clip on screen, and one that is closed waits for a turn before it ends
   FixedTurn: 'temporal',
   // the decoder moves its own wait once it runs again: a turn coming free before then goes by what was wanted before
   LateRank: 'SoonestFirst violated',
+  // coming cuts take every spare turn: a frame for the screen waits behind each of them on the video engine (#1542)
+  ComingTogether: 'OneAhead violated',
+  // the engine's turn goes to any coming cut: one that needs a long read from its key frame starts it behind the cuts
+  // after it, and comes late (#1542)
+  AnyCut: 'SoonestCut violated',
+  // a clip waits for the turn again only once it has handed its frame over: a later cut's clip has taken it (#1542)
+  LostPlace: 'ReadThrough violated',
 };
 
 check(here, 'FrameSupply', FRAMES, [

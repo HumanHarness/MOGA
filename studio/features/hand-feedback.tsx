@@ -69,31 +69,33 @@ export async function dropKept(id: string) {
 }
 
 /** One note in the list: its words, where and when (a press goes there), whether an agent read it, and what to do with it. */
-function Row(props: { n: Note; index: number; count: number; editing?: string | null; onEdit?: (n: Note) => void; onGone?: (ids: string[]) => void }) {
+function Row(props: { n: () => Note; index: number; count: number; editing?: string | null; onEdit?: (n: Note) => void; onGone?: (ids: string[]) => void }) {
   const n = props.n;
-  const read = () => state().read.includes(n.id);
+  // its keyed row is this note's for as long as it is shown
+  const { id } = n();
+  const read = () => state().read.includes(id);
   const said = () =>
-    n.held ? '' : ` · ${n.toChat ? tr('feedback.to_chat') : tr('feedback.outside')} ${read() ? tr('feedback.agent_read') : tr('feedback.agent_unread')}`;
+    n().held ? '' : ` · ${n().toChat ? tr('feedback.to_chat') : tr('feedback.outside')} ${read() ? tr('feedback.agent_read') : tr('feedback.agent_unread')}`;
   return (
     <ListRow
       index={props.index}
       count={props.count}
       icon="feedback-pin"
-      headline={n.text}
+      headline={n().text}
       // a picture or a text has no clock: no time, and a press opens the comment over it (its circled part drawn again)
-      supporting={`${n.layer ?? n.track ?? n.on?.slice(n.on.indexOf(':') + 1) ?? noteComposition()}${timeline() ? ` · ${span(n.t, n.to)}` : ''}${said()}`}
-      onPress={() => (timeline() ? seek(n.t) : noteFocused.set(n.id))}
+      supporting={`${n().layer ?? n().track ?? n().on?.slice(n().on!.indexOf(':') + 1) ?? noteComposition()}${timeline() ? ` · ${span(n().t, n().to)}` : ''}${said()}`}
+      onPress={() => (timeline() ? seek(n().t) : noteFocused.set(id))}
       trailing={
         <>
-          <If when={n.held}>
+          <If when={n().held}>
             <If when={props.onEdit}>
               <IconButton
                 icon="pencil-line"
                 label={tr('hub.edit_note')}
                 size="sm"
-                selected={props.editing === n.id}
-                onPress={() => props.onEdit!(n)}
-                testID={`batch-edit-${n.id}`}
+                selected={props.editing === id}
+                onPress={() => props.onEdit!(n())}
+                testID={`batch-edit-${id}`}
               />
             </If>
             <If when={chatOn()}>
@@ -102,10 +104,10 @@ function Row(props: { n: Note; index: number; count: number; editing?: string | 
                 label={tr('feedback.send_one_chat')}
                 size="sm"
                 onPress={() => {
-                  props.onGone?.([n.id]);
-                  void handFeedback('chat', [n.id]);
+                  props.onGone?.([id]);
+                  void handFeedback('chat', [id]);
                 }}
-                testID={`batch-chat-${n.id}`}
+                testID={`batch-chat-${id}`}
               />
             </If>
             <IconButton
@@ -113,10 +115,10 @@ function Row(props: { n: Note; index: number; count: number; editing?: string | 
               label={tr('feedback.send_one')}
               size="sm"
               onPress={() => {
-                props.onGone?.([n.id]);
-                void handFeedback('agents', [n.id]);
+                props.onGone?.([id]);
+                void handFeedback('agents', [id]);
               }}
-              testID={`batch-send-${n.id}`}
+              testID={`batch-send-${id}`}
             />
           </If>
           <IconButton
@@ -124,14 +126,14 @@ function Row(props: { n: Note; index: number; count: number; editing?: string | 
             label={tr('feedback.delete_note')}
             size="sm"
             onPress={() => {
-              props.onGone?.([n.id]);
-              void dropKept(n.id);
+              props.onGone?.([id]);
+              void dropKept(id);
             }}
-            testID={`batch-delete-${n.id}`}
+            testID={`batch-delete-${id}`}
           />
         </>
       }
-      testID={`batch-row-${n.id}`}
+      testID={`batch-row-${id}`}
     />
   );
 }
@@ -185,9 +187,13 @@ export function Batch(props: {
       />
       <Scroll class="shrink" contentClass="gap-(--space-1)" testID="batch-list">
         <If when={rows().length} else={<Text class="p-(--space-5) text-center text-muted-foreground">{tr('feedback.none_handed')}</Text>}>
-          {rows().map((n, i) => (
-            <Row n={n} index={i} count={rows().length} editing={props.editing} onEdit={props.onEdit} onGone={props.onGone} />
-          ))}
+          {/* keyed: the notes are read again whenever one changes (its frame kept, an agent reading it), and a row made
+              anew then would lose a press on it (#2764) */}
+          <Each of={rows()} key={(n: Note) => n.id}>
+            {(n: () => Note, i: () => number) => (
+              <Row n={n} index={i()} count={rows().length} editing={props.editing} onEdit={props.onEdit} onGone={props.onGone} />
+            )}
+          </Each>
         </If>
       </Scroll>
       <If when={shown() === 'kept' && held()}>

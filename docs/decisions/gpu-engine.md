@@ -356,8 +356,9 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   depth. It is read as tagged footage (sRGB or P3). Premultiplied alpha is undone in the page's own space, then the
   frame is decoded to linear light and blended like every layer ([colour](colour.md#blending)). What the page blended
   inside itself keeps the browser's look.
-- **Chromium is the first outside renderer.** One offscreen Chromium serves both preview and export, as OBS's browser
-  source does, driven by the engine's time.
+- **Chromium is the first outside renderer.** The same offscreen Chromium draws for preview and export, as OBS's browser
+  source does, driven by the engine's time, each in a process of its own
+  ([why](./processes.md#export-browser)).
   - Preview: each frame comes back as a GPU texture with no CPU copy: IOSurface on macOS, a shared D3D handle on
     Windows. Linux paints in software, headless, and each frame's pixels are uploaded.
   - Export: the same page at the same `t`, waited for. Its frames are kept as lossless frames (MOG2) by content
@@ -423,9 +424,9 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     (exports and stills) and `moga-gpu --pages … --page-cache` (the desktop's preview, server/pages.ts). An export
     fills it for the preview and for the next export.
   - **Measured** (2026-12-14, Linux, CEF painting in software, llvmpipe; engine/fixture/outside/film.tsx, 60 frames
-    at 1280×720): drawn 72 ms a frame, read back 51–56 ms, the same bytes; 80 KiB a frame on disk. CEF still starts
-    when every frame is kept. `outside_cef.rs` checks a second export reads all 30 frames back and an edit draws
-    them again.
+    at 1280×720): drawn 72 ms a frame, read back 51–56 ms, the same bytes; 80 KiB a frame on disk. CEF starts
+    at the first frame that is not kept, so not at all when every frame is. `outside_cef.rs` checks a second export
+    reads all 30 frames back and an edit draws them again.
   - **On the web** (Vain, 2026-12-15) the same frames, by the same names, in `out/baked/pages/` of the tab's OPFS
     copy, under its tab budget. The engine names each frame a page asks for (`wants[].names`, from
     `crate::outside::frame_name`) once the host has told it each page folder's hash (`pageFolders`;
