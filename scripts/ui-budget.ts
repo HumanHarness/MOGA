@@ -181,10 +181,11 @@ try {
   });
 
   // picked and left alone, once what the pick asked for is in (the cards' pictures, and their entrance): on WebKit
-  // they come later, and their arrival is not idle work
+  // they come later, and their arrival is not idle work. A picture still being drawn is not quiet: the cards are cut
+  // from the frame's still once it is answered, seconds later on a slow machine
   for (let quiet = 0, n = 0; quiet < 2 && n < 20; n++) {
     await page.waitForTimeout(500);
-    quiet = Object.keys(s.takeOps()).some((k) => EXPENSIVE.has(k)) ? 0 : quiet + 1;
+    quiet = [...Object.keys(s.takeOps()), ...s.openOps()].some((k) => EXPENSIVE.has(k)) ? 0 : quiet + 1;
   }
   await page.waitForTimeout(1000);
   s.takeOps();
