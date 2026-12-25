@@ -132,8 +132,13 @@ takes VP9 or alpha here. A crop is cut there too.
 but `sdr`, so such a render is of a TSX composition and never falls back to Chromium: one still in JSON is refused
 with the advice to convert the project, a composition the engine cannot draw fails with the reason, and so do a transparent, scaled, `alone` or
 translated render. HDR needs `h265` or `prores` (H.264 is 8-bit on every hardware encoder; `p3` may be H.264), never
-`vp9`. ProRes goes through the engine route too: 422 HQ, or 4444 with [alpha](#alpha). The web version refuses anything
-but `sdr`. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
+`vp9`. ProRes goes through the engine route too: 422 HQ, or 4444 with [alpha](#alpha). The web version writes
+`sdr` and `p3` in H.264 or H.265, and `pq` and `hlg` in H.265 where the browser encodes 10 bits (HEVC Main 10; no Chromium without a hardware encoder does, and the render is refused in words there): its
+engine is told the colour and the display view (`deliver` in the protocol) and reads back the same planes, 10-bit ones
+as 16-bit integer textures, since WebGPU has no 16-bit normalised ones everywhere. A web HDR10 film has the colour tags
+but no mastering display or content light level. Against the desktop's film: `p3` 46 dB with the same tags, a film
+through a view 46 dB, a still through it 65 dB (`test/web-engine-draw.test.ts`); no browser's Main 10 encoder has been
+run yet. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
 `p3` H.264 and `hlg` ProRes come out tagged as the table says, HDR10's mastering display in the HEVC stream, and keep
 the tags and SEI through the sound mixed in afterwards; an `sdr` render through the engine is byte-identical to
 before.

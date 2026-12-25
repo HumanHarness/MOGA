@@ -236,6 +236,15 @@ async function settle(ctx: Context, id: string, ms: number): Promise<Job> {
   return ctx.renderer.describe(id);
 }
 
+/** A job, with what it is paused for where that takes a person (the web version's web/src/tab-behind.ts). */
+const paused = (j: Job): NotedJob =>
+  j.reason === 'background'
+    ? {
+        ...j,
+        note: 'paused: the MOGA tab is in the background, where the browser does not paint <Html> layers. It goes on by itself once a person brings the tab to the front: ask them to. Do not start it again.',
+      }
+    : j;
+
 /** How long an MCP call waits for a render before handing back its job: clients give up on a call after a minute
  * (Claude Code's default), while the render goes on, and an agent that took that for a failure rendered again. */
 export const MCP_WAIT_MS = Number(process.env.MOGA_MCP_WAIT_MS) || 45_000;
@@ -247,6 +256,7 @@ export async function asJob<R = unknown>(ctx: Context, job: Job, ms = MCP_WAIT_M
   if (j.status === 'done') return j.result as R;
   if (j.status === 'failed') throw Object.assign(new Error(j.error), errorCode(j));
   if (j.status === 'cancelled') return j;
+  if (j.reason === 'background') return paused(j);
   return {
     ...j,
     note: `still running after ${Math.round(ms / 1000)} s, so it goes on in the background: jobs { job: "${j.id}", wait: true } waits for it (and answers with the result), cancel { job: "${j.id}" } stops it. Do not start it again.`,
@@ -266,9 +276,10 @@ export const JOB_OPERATIONS: Operation[] = [
       const id = i.job ?? i.id;
       if (!id) return ctx.renderer.list();
       if (i.cancel) return ctx.renderer.cancel(id);
-      if (!i.wait) return ctx.renderer.describe(id);
+      if (!i.wait) return paused(ctx.renderer.describe(id));
       if (ctx.surface !== 'mcp') return ctx.renderer.wait(id);
       const j = await settle(ctx, id, MCP_WAIT_MS);
+      if (j.reason === 'background') return paused(j);
       return j.status === 'running' ? { ...j, note: `still running after ${MCP_WAIT_MS / 1000} s: call jobs { job: "${id}", wait: true } again` } : j;
     },
   }),

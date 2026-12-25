@@ -4,6 +4,7 @@
 // Chromium with a stand-in Studio that writes a composition, frames the engine's page as the web view does, answers its
 // asks and loads the composition: the page says it loaded and draws it.
 import { test, after } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -358,9 +359,9 @@ test("the engine's page in a frame of no origin loads a composition through the 
 test('a Marketplace layer loads its source in the web engine without a component build', { timeout: 120_000 }, async () => {
   assert.ok(market.engine);
   for (const kind of ['component', 'composition']) {
-    const old = marketStageTarget({ kind, name: 'card', package: { name: 'cards' } }, true, false);
-    assert.equal(old.engine, false);
-    assert.equal(old.page, 'stage');
+    const other = marketStageTarget({ kind, name: 'card', package: { name: 'cards' } }, true, false);
+    assert.equal(other.engine, true, 'one renderer for every kind of item (#2236)');
+    assert.equal(other.page, 'engine-stage');
   }
   const { packSource } = await import('../ops/source-packages.ts');
   const name = '@demo/indicators';
@@ -413,5 +414,50 @@ export default () => <Rect id="pulse" w={[{at:0,value:40},{at:3,value:500}]} h={
   for (let i = 0; i < 50 && (await orange()) < 5 * start; i++) await page.waitForTimeout(100);
   assert.ok((await orange()) > 5 * start, 'the animated rectangle grew after seeking');
 
+  await page.close();
+});
+
+test('a video layer shows its picture in the preview, at the time the preview is at (#2565)', { timeout: 240_000 }, async () => {
+  // green for a second, then blue
+  const clip = path.join(tmp, 'clip.webm');
+  const colours = ['-f', 'lavfi', '-i', 'color=0x00c040:s=320x180:r=30:d=1', '-f', 'lavfi', '-i', 'color=0x2040ff:s=320x180:r=30:d=1'];
+  const made = spawnSync('ffmpeg', ['-v', 'error', '-y', ...colours, '-filter_complex', '[0][1]concat', '-c:v', 'libvpx-vp9', clip]);
+  assert.equal(made.status, 0, String(made.stderr));
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  await page.goto(base);
+  await page.waitForFunction(() => !!(globalThis as { standIn?: unknown }).standIn, null, { timeout: 90_000 });
+  const opened = (await page.evaluate(() => (globalThis as unknown as { standIn: Promise<Answer> }).standIn)) as Answer;
+  assert.ok(opened.ok, opened.error);
+  const put = (await page.evaluate(async (data) => {
+    const op = async (name: string, input: unknown) =>
+      (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
+    const got = await op('import_file', { name: 'clip.webm', data });
+    if (!got.ok) return got;
+    const elements = [{ id: 'clip', type: 'video', start: 0, end: 2, props: { src: 'media/clip.webm', x: 320, y: 180, w: 320, h: 180 } }];
+    const meta = { width: 640, height: 360, fps: 30, duration: 2, background: '#401010' };
+    const wrote = await op('put_composition', { name: 'film', composition: { version: 2, meta, elements } });
+    return wrote.ok ? op('convert_project', {}) : wrote;
+  }, fs.readFileSync(clip).toString('base64'))) as Answer;
+  assert.ok(put.ok, put.error);
+  const post = (m: object) => page.evaluate((m) => (globalThis as unknown as { post(m: object): void }).post(m), m);
+  await post({ type: 'load', tsx: 'compositions/film.tsx', theme: 'light', seq: 2 });
+  const { PNG } = await import('pngjs');
+  /** The picture's middle, once it is what `is` asks for or 20 s have gone. */
+  const middle = async (is: (c: number[]) => boolean) => {
+    let c: number[] = [];
+    for (let i = 0; i < 100 && !is(c); i++) {
+      if (i) await page.waitForTimeout(200);
+      const png = PNG.sync.read(await page.screenshot({ clip: { x: 0, y: 0, width: 640, height: 360 } }));
+      c = Array.from(png.data.subarray((180 * png.width + 320) * 4, (180 * png.width + 320) * 4 + 3));
+    }
+    return c;
+  };
+  const green = ([r, g, b]: number[]) => g! > 150 && r! < 80 && b! < 120;
+  const blue = ([r, g, b]: number[]) => b! > 200 && r! < 90 && g! < 120;
+  const first = await middle(green);
+  assert.ok(green(first), `the clip's first second: ${first}`);
+  await post({ type: 'frame', t: 1.5 });
+  const second = await middle(blue);
+  assert.ok(blue(second), `the clip's second second: ${second}`);
   await page.close();
 });

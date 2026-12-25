@@ -19,6 +19,8 @@ for (const colorScheme of THEMES)
     });
     await app.staged({ timeout: 20000 });
     await app.waitFor('id:composer-box');
+    // the server has answered what the Studio asks as it opens, so the @ list's rows come soon after they are asked for
+    await app.waitFor('id:messages', { timeout: 20000 });
     expect(app.shows('id:engine-pick')).toBe(true);
     await app.screenshot(out(`composer-${colorScheme}`));
     // @ from the button: the sign goes in, its list opens

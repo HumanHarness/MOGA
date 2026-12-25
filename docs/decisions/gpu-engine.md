@@ -217,7 +217,7 @@ buffer: a fifth storage buffer is past what downlevel devices promise.
 
 The engine runs in the browser as Wasm on WebGPU, which Chrome and Edge (113+), Safari 26 and Firefox (141+ on
 Windows, 145+ on Apple silicon macOS) ship. Chrome on Android needs Android 12 and a Qualcomm or ARM GPU. The engine uses
-storage buffers in its fragment shaders, so there is no WebGL fallback: a browser without WebGPU keeps the DOM stage. Native and web draw the
+storage buffers in its fragment shaders, so there is no WebGL fallback: a browser without WebGPU is told which ones have it. Native and web draw the
 same pixels because they run the same code, which the DOM stage never promised across WebKit and Chromium.
 
 The page compiles and samples the source in Wasm, as natively, and draws into the canvas's preferred format. On the
@@ -619,13 +619,14 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - CSS animations run on the page's thread (`--disable-threaded-animation`). On the compositor's, one could still move
     between the shim's pause and the paint: under load, frame 0 of the fixture drew its spinner turned 3°.
 
-- **Tried: old projects' own components drawn live instead of baked** (`engine/convert.ts --live-components`; the
-  default stays baked). The converter writes `components/<tag>/index.html` beside the film. The page holds the
+- **Old projects' own components are drawn live** (`engine/convert.ts`). Tried on 2026-12-14 beside baking them with
+  the DOM stage; since 2026-12-23 it is the only way, and nothing is baked (#2569). The converter writes `components/<tag>/index.html` beside the film. The page holds the
   component's module and `runtime/component-host.ts`, which calls `renderAt(t, props, ctx)` as the stage does. Each
   element becomes `<Html src="components/<tag>/index.html" w h param:…>` with no frames:
   - its props, typed at each frame as the stage types them, are keyed numbers (booleans as 0/1) and colours;
   - text, arrays and objects are written as JSON text;
-  - a prop that cannot be a parameter and changes keeps the element baked.
+  - text, an array or an object that changes, and a prop whose name is no identifier, go in one more parameter,
+    `param:__steps`: JSON text with each value and the second it starts at. The page takes the one of its frame.
 
   An export with many pages closes a page's browser once it has gone 30 frames unasked. 104 open browsers ran
   Chromium out of shared images. A/B on the Mac (2026-12-14, M2 Pro), against the stage's own stills:
@@ -990,7 +991,7 @@ drawn in several `<Step>`s, each reading the pictures of those before it ([nodes
 (39 s, 1920×1080, H.264) shows the same frames of the bench projects drawn two ways, side by side:
 
 - **Before** is the old stage's export (`moga render`, Chromium);
-- **After** is the wgpu engine: the project converted by `engine/convert.ts` (Kumomado with `--live-components`), then
+- **After** is the wgpu engine: the project converted by `engine/convert.ts` (Kumomado with its components live), then
   `moga-gpu --source … --encode`, with `--outside cef` for live Html pages.
 
 Each shot notes its PSNR on screen: After against Before over all the shot's frames, measured on the two exports

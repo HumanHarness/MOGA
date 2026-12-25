@@ -511,6 +511,32 @@ pub trait Frames: Send + Sync {
 /// Reserve at most one extra hardware session per interval while a cut overlaps.
 pub const PREROLL_STEPS: usize = 3;
 
+/// When a live clip was asked for last ([`Media::next_frame`] lets go of one nobody asks for any more).
+struct Request {
+    /// the draw it was asked for in
+    draw: u64,
+    when: crate::clock::Instant,
+    /// the look ahead that saw it ([`Looks::count`]); None once a draw showed it
+    look: Option<u64>,
+}
+
+/// The looks a player has taken ahead for coming cuts ([`Media::look_ahead`]).
+#[derive(Default)]
+struct Looks {
+    /// the draw it last read ahead in, whether a look was due or not: a player that pauses stops
+    draw: u64,
+    count: u64,
+}
+
+impl Looks {
+    /// Whether the clip a look saw may still be coming. A look takes one of the [`PREROLL_STEPS`] times ahead, in
+    /// turn, so a clip is asked for again only once its time is looked at again, many draws later on a fast display
+    /// (#2778). Two rounds without it say its cut is gone; in one it can fall between two times.
+    fn expect(&self, look: u64, draw: u64) -> bool {
+        draw <= self.draw + 2 && self.count < look + 2 * PREROLL_STEPS as u64
+    }
+}
+
 /// A platform's decoders. Shared with the threads that decode ahead ([`Pace`]), each of which opens its own clip.
 pub trait Backend: Send + Sync {
     fn name(&self) -> &'static str;
@@ -1036,7 +1062,8 @@ pub struct Media {
     opening: HashMap<Stream, std::sync::mpsc::Receiver<Result<ahead::Reader, Error>>>,
     /// clips moving to another file of theirs, as the preview rests ([`Media::rest`])
     moves: moving::Moves,
-    requested: HashMap<Stream, (u64, crate::clock::Instant)>,
+    requested: HashMap<Stream, Request>,
+    looks: Looks,
     retiring: Vec<std::thread::JoinHandle<()>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
     /// colour interpretations the host said ([`Media::interpret`], [`Media::interpret_id`]), by the file's path
@@ -1114,6 +1141,7 @@ impl Media {
             opening: HashMap::new(),
             moves: Default::default(),
             requested: HashMap::new(),
+            looks: Looks::default(),
             retiring: Vec::new(),
             frame: 0,
             pictures: HashMap::new(),
@@ -1567,10 +1595,10 @@ impl Media {
             return;
         }
         self.retiring.retain(|t| !t.is_finished());
-        // The player samples half a second ahead every other draw. Keep both draws, even
-        // when one takes a long time, so a reader opening for a cut cannot expire mid-open.
+        // A clip drawn is asked for at every draw. One read ahead is kept from look to look, so a reader opened for a
+        // cut is still there when the cut comes.
         let mut expired = Vec::new();
-        self.requested.retain(|key, (touched, when)| {
+        self.requested.retain(|key, Request { draw, when, look }| {
             // cue() can pin a whole half-second before the clock starts. Protect that
             // window even if no further samples are made before the cut.
             let cued = self.clips.get(key).is_some_and(|c| {
@@ -1578,7 +1606,10 @@ impl Media {
                     Ok(Clip { last: None, decoder: Source::Ahead(r), .. }) if !r.pinned().is_empty()
                 )
             });
-            if self.frame <= *touched + 2 || (cued && when.elapsed().as_secs_f64() < 0.5) {
+            if self.frame <= *draw + 2
+                || look.is_some_and(|look| self.looks.expect(look, self.frame))
+                || (cued && when.elapsed().as_secs_f64() < 0.5)
+            {
                 return true;
             }
             if let Some(rx) = self.opening.get(key) {
@@ -1620,9 +1651,27 @@ impl Media {
         {
             return false;
         }
-        self.requested
-            .insert(key.clone(), (self.frame, crate::clock::Instant::now()));
+        self.requested.insert(
+            key.clone(),
+            Request {
+                draw: self.frame,
+                when: crate::clock::Instant::now(),
+                look: None,
+            },
+        );
         true
+    }
+
+    /// A player reads ahead in this draw. `looks`: it looks at the next of its times ahead now, and prerolls the clips
+    /// seen there; `anew`: it plays from elsewhere, so what the looks before saw is not coming.
+    pub(crate) fn look_ahead(&mut self, looks: bool, anew: bool) {
+        self.looks.draw = self.frame;
+        self.looks.count += looks as u64;
+        if anew {
+            for request in self.requested.values_mut() {
+                request.look = None;
+            }
+        }
     }
 
     /// Whether the backend has a decoder place for the clip ([`Backend::has_room`]): in software only when a clip of
@@ -1713,6 +1762,9 @@ impl Media {
 
     pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64) {
         self.pin_start(src, element, k, fps, false);
+        if let Some(request) = self.requested.get_mut(&self.stream(src, element)) {
+            request.look = Some(self.looks.count);
+        }
     }
 
     /// The initial playhead is exact. Asking for its predecessor as well can
@@ -2577,6 +2629,76 @@ mod tests {
         assert!(m.clips.is_empty());
         drop(m);
         assert_eq!(freed.load(Ordering::SeqCst), 31);
+    }
+
+    /// #2778: a clip opened for a coming cut is kept from look to look until the cut, however many draws lie between, and
+    /// let go once no cut to it is coming: the film paused, or played on from elsewhere.
+    #[test]
+    fn a_clip_opened_for_a_cut_is_still_open_when_it_comes() {
+        const CUTS: usize = 8;
+        // eight clips of half a second each
+        let videos: String = (0..CUTS)
+            .map(|n| {
+                let start = n as f64 / 2.0;
+                format!(r#"<Video id="cut{n}" src="c{n}.mp4" start={{{start}}} duration={{0.5}}/>"#)
+            })
+            .collect();
+        let out = crate::format::compile(&format!(
+            r#"export default <Composition id="film" width={{64}} height={{36}} fps={{30}} duration={{4}}>{videos}</Composition>;"#
+        ));
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        // on displays of 30, 60, 120 and 240 Hz
+        for hz in [30, 60, 120, 240] {
+            let freed = Arc::new(AtomicU64::new(0));
+            let backend = Freed {
+                ms: 0,
+                freed: freed.clone(),
+            };
+            let mut p = crate::Painter::new(false);
+            p.media = Some(Media::new(Box::new(backend), "/").pace(Pace::Live));
+            let mut play = crate::playback::Playback::new();
+            play.set_playing(true);
+            let draw = |p: &mut crate::Painter, t: f64| {
+                p.media.as_mut().unwrap().next_frame();
+                let frame = comp.clip_frame_lay(t, p);
+                for item in &frame.items {
+                    if let crate::scene::Item::Video {
+                        src,
+                        id,
+                        still,
+                        fps,
+                        ..
+                    } = item
+                    {
+                        let m = p.media.as_mut().unwrap();
+                        m.still_for(src, id, *still, *fps).unwrap();
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            };
+            for n in 0..4 * hz {
+                let t = n as f64 / hz as f64;
+                draw(&mut p, t);
+                play.read_ahead(&mut p, &comp, t);
+            }
+            // paused in the first cut, with the next three read ahead
+            play.seek(0.0);
+            for n in 0..hz / 4 {
+                let t = n as f64 / hz as f64;
+                draw(&mut p, t);
+                play.read_ahead(&mut p, &comp, t);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            for _ in 0..4 {
+                draw(&mut p, 0.25);
+            }
+            let m = p.media.as_ref().unwrap();
+            assert_eq!(m.requested.len(), 1, "{hz} Hz: only the clip shown");
+            drop(p);
+            // each cut once, then the four of the play begun again
+            assert_eq!(freed.load(Ordering::SeqCst), CUTS as u64 + 4, "{hz} Hz");
+        }
     }
 
     #[test]
