@@ -464,6 +464,7 @@
         "ops/engine-draw.ts",
         "ops/engine-run.ts",
         "ops/tsx-target.ts",
+        "ops/tsx-alone.ts",
         "ops/cef.ts",
         "ops/engine-history.ts",
         "ops/engine-preview.ts",
