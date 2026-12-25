@@ -8,4 +8,5 @@ test/studio-missing-media.test.ts
 test/studio-preview-transform.test.ts
 test/studio-stage-page-switch.test.ts
 test/studio-web-parity-monkey.test.ts
+test/studio-web-submenu-monkey.test.ts
 test/tsx-migrate-frames.test.ts

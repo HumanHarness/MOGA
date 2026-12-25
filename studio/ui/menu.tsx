@@ -117,13 +117,16 @@ function Rows(props: { items: MenuEntries }) {
         'type' in m ? (
           <MenuSeparator class="h-(--space-2)" />
         ) : m.submenu ? (
+          // the trigger is a plain row: the Submenu makes a menu item of it. A MenuItem inside took the pointer for itself,
+          // so the submenu never opened, and a press chose it and closed the menu
           <Submenu
+            disabled={m.disabled}
             trigger={
-              <MenuRow disabled={m.disabled} class={ROW} testID={m.testID}>
+              <View class={`${ROW} ${m.disabled ? 'opacity-40' : ''}`} testID={m.testID}>
                 <Lead m={m} />
                 <Text class={`${WORD} text-foreground`}>{m.label}</Text>
                 <Icon name="chevron-right" size={16} tone="muted-foreground" />
-              </MenuRow>
+              </View>
             }
           >
             <Rows items={m.submenu} />

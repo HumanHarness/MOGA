@@ -6,7 +6,8 @@ import { inContent } from '../ui/zoom';
 import { scrubCursor } from '../ui/cursors';
 import { signal, Text, View } from 'nsh';
 import { Hint } from '../ui/button';
-import { timeline, duration } from '../store';
+import { duration } from '../store';
+import { frameRate } from './frame-rate';
 import { life, setEnd, span } from './feedback';
 import { t as tr } from 'nsh/i18n';
 import { bind } from '../scope';
@@ -24,7 +25,7 @@ export const GAP = 8;
 export function RangeBar(props: { compact?: boolean; fill?: boolean; id?: string } = {}) {
   const id = props.id ?? 'card-range';
   const width = signal(0);
-  const fps = () => timeline()?.fps || 30;
+  const fps = () => frameRate();
   const d = () => duration() || 1;
   // the whole film; compact, the stretch and as much again on either side, held still while an end is dragged
   const held = signal<{ lo: number; hi: number } | null>(null);

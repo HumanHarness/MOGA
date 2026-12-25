@@ -1,0 +1,35 @@
+# The engine's Wasm (engine/pkg), which the web version draws everything with (web/src/engine-draw.ts): its tests need
+# it in the site they build. Restored from the cache by the content of what it is built from, so one kept is this
+# revision's; built once per content otherwise, with the Rust of rust-toolchain.toml and wasm-bindgen at the version
+# engine/Cargo.lock names. Run after setup-node.
+name: engine-wasm
+description: Restore or build engine/pkg
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      run: |
+        # the crates' own files and the ones they include; the TypeScript beside them is not built in
+        echo "hash=$(git ls-files -s engine core/colour-interpretations.json skills/html-page rust-toolchain.toml scripts/engine-wasm.ts | grep -vE 'engine/.*\.(ts|md)$' | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+        echo "bindgen=$(grep -A1 '^name = "wasm-bindgen"$' engine/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: engine/pkg
+        key: engine-pkg-${{ steps.key.outputs.hash }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: rustup show active-toolchain || rustup toolchain install
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: taiki-e/install-action@v2
+      with: { tool: 'wasm-bindgen@${{ steps.key.outputs.bindgen }}' }
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: node scripts/engine-wasm.ts
+    # a pull request saves none: each branch's would push the others' out of the 10 GB the repository has
+    - if: steps.cache.outputs.cache-hit != 'true' && github.event_name == 'push'
+      uses: actions/cache/save@v6
+      with:
+        path: engine/pkg
+        key: engine-pkg-${{ steps.key.outputs.hash }}

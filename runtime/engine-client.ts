@@ -6,6 +6,7 @@ import { serveEngine, type Answered, type Ask, type DrawPages, type EngineOption
 import { pageFolder } from './engine-page-frames.ts';
 import { transfersPages, drawsPages, pageDrawer, pageUrl, type PageWanted } from './engine-pages.ts';
 import { threeFiles } from './page-files.ts';
+import { mogaSheets } from './stage-fonts.ts';
 
 export type { At, Meta, PlayEvent, Rate } from './engine-serve.ts';
 
@@ -56,7 +57,8 @@ export async function openEngine(
   };
   const folder = (src: string) =>
     /^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, engineOpts.root ?? new URL('/', document.baseURI).href, true);
-  const own = () => ({ folder, three: threeFiles(document.baseURI) });
+  const sheets = mogaSheets(new URL('./stage.html', document.baseURI).href);
+  const own = () => ({ folder, three: threeFiles(document.baseURI), sheets });
   const drawPages: DrawPages = async (pages, budget, shim, signal) => {
     if (!signal) {
       cancel();

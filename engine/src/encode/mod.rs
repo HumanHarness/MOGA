@@ -51,6 +51,8 @@ pub enum Codec {
     Hevc,
     /// ProRes 422 HQ, 10-bit 4:2:2, in a QuickTime .mov: for handing a film to an editor or a colourist
     ProRes,
+    /// VP9 in a WebM, 8-bit 4:2:0: for the web, and the one that keeps transparency there
+    Vp9,
 }
 
 impl Codec {
@@ -59,7 +61,8 @@ impl Codec {
             "h264" => Ok(Self::H264),
             "h265" | "hevc" => Ok(Self::Hevc),
             "prores" => Ok(Self::ProRes),
-            _ => Err(format!("unknown codec {s} (h264, h265, prores)")),
+            "vp9" => Ok(Self::Vp9),
+            _ => Err(format!("unknown codec {s} (h264, h265, prores, vp9)")),
         }
     }
 }
@@ -73,6 +76,8 @@ pub enum Layout {
     P010,
     /// 10-bit 4:2:2 in 16-bit words, CbCr at half width and full height: ProRes 422
     P210,
+    /// 16-bit straight RGBA in one plane, `y`: a film that keeps its transparency, which the encoder converts itself
+    Rgba16,
 }
 
 impl Layout {
@@ -80,15 +85,25 @@ impl Layout {
         match self {
             Self::Nv12 => 8,
             Self::P010 | Self::P210 => 10,
+            Self::Rgba16 => 16,
         }
     }
 
-    /// The formats of the Y and CbCr planes.
+    /// Bytes a pixel of the first plane.
+    pub fn pixel(self) -> u32 {
+        match self {
+            Self::Rgba16 => 8,
+            _ => self.bits().div_ceil(8),
+        }
+    }
+
+    /// The formats of the Y and CbCr planes ([`Self::Rgba16`] has the first alone: its [`Self::chroma`] is empty).
     pub fn formats(self) -> (wgpu::TextureFormat, wgpu::TextureFormat) {
         use wgpu::TextureFormat as F;
         match self {
             Self::Nv12 => (F::R8Unorm, F::Rg8Unorm),
             Self::P010 | Self::P210 => (F::R16Unorm, F::Rg16Unorm),
+            Self::Rgba16 => (F::Rgba16Uint, F::Rgba16Uint),
         }
     }
 
@@ -101,9 +116,10 @@ impl Layout {
     ) -> wgpu::TextureUsages {
         use wgpu::TextureUsages as U;
         let (y, uv) = self.formats();
-        if device
-            .features()
-            .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+        if self != Self::Rgba16
+            && device
+                .features()
+                .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
             && device.limits().max_storage_textures_per_shader_stage >= 2
             && [y, uv].into_iter().all(|format| {
                 let caps = adapter.get_texture_format_features(format);
@@ -123,6 +139,7 @@ impl Layout {
     pub fn chroma(self, w: u32, h: u32) -> (u32, u32) {
         match self {
             Self::P210 => (w / 2, h),
+            Self::Rgba16 => (0, 0),
             _ => (w / 2, h / 2),
         }
     }
@@ -133,6 +150,7 @@ impl Layout {
             Self::Nv12 => "nv12",
             Self::P010 => "p010le",
             Self::P210 => "p210le",
+            Self::Rgba16 => "rgba64le",
         }
     }
 }
@@ -184,6 +202,10 @@ pub struct Settings {
     /// Threads a software encoder runs on: the export's share of the device's cores (`ops/cores.ts`, #2103). None:
     /// the encoder's own choice (libx264's is 1.5 per core, past what the computer has beside anything else).
     pub threads: Option<u32>,
+    /// The film's transparency is kept, in a codec that can hold it (VP9, ProRes 4444).
+    pub alpha: bool,
+    /// The part of the frame written, in its pixels (x, y, width, height), each even: one element cut to its box.
+    pub crop: Option<[u32; 4]>,
 }
 
 impl Settings {
@@ -205,6 +227,8 @@ impl Settings {
             ten_bit: false,
             prioritize_speed: false,
             threads: None,
+            alpha: false,
+            crop: None,
         }
     }
 
@@ -214,6 +238,22 @@ impl Settings {
             return Err(
                 "a video is written in sRGB, Display P3, PQ or HLG, not extended linear".into(),
             );
+        }
+        if self.colour != Output::Srgb && self.codec == Codec::Vp9 {
+            return Err(
+                "VP9 is written in sRGB: write another colour as HEVC (h265) or ProRes".into(),
+            );
+        }
+        if self.alpha {
+            return match self.codec {
+                Codec::H264 | Codec::Hevc => {
+                    Err("H.264 and HEVC keep no transparency: write VP9 or ProRes".into())
+                }
+                _ if self.colour.is_hdr() => {
+                    Err("a film in PQ or HLG is written without transparency".into())
+                }
+                Codec::ProRes | Codec::Vp9 => Ok(Layout::Rgba16),
+            };
         }
         Ok(match self.codec {
             Codec::ProRes => Layout::P210,
@@ -225,6 +265,11 @@ impl Settings {
             }
             _ => Layout::Nv12,
         })
+    }
+
+    /// Whether a GPU's encoder may write it: none takes VP9 or transparency here, or a part of the frame.
+    fn on_hardware(&self) -> bool {
+        self.codec != Codec::Vp9 && !self.alpha && self.crop.is_none()
     }
 }
 
@@ -250,10 +295,10 @@ impl Prefer {
 }
 
 /// The two planes of the frame being encoded, on the engine's device, in [`Settings::layout`]'s formats and sizes: `y`
-/// at the frame's size, `uv` at half its width (and half its height, but for 4:2:2). Both support storage writes or both are render attachments.
+/// at the frame's size, `uv` at half its width (and half its height, but for 4:2:2), none for [`Layout::Rgba16`]. Both support storage writes or both are render attachments.
 pub struct Planes {
     pub y: wgpu::TextureView,
-    pub uv: wgpu::TextureView,
+    pub uv: Option<wgpu::TextureView>,
 }
 
 /// What a finished export says about itself.
@@ -297,7 +342,7 @@ pub fn open(
         ));
     }
     let layout = s.layout()?;
-    if layout.bits() > 8
+    if matches!(layout, Layout::P010 | Layout::P210)
         && !device.features().contains(
             wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
                 | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES,
@@ -305,8 +350,22 @@ pub fn open(
     {
         return Err("10-bit video needs 16-bit textures, which this GPU does not offer".into());
     }
+    if let Some([x, y, w, h]) = s.crop
+        && ([x, y, w, h].iter().any(|n| n % 2 != 0)
+            || w == 0
+            || h == 0
+            || x + w > s.width
+            || y + h > s.height)
+    {
+        return Err(format!(
+            "{w}×{h} at {x},{y}: a part of the frame has even sides and lies inside it"
+        ));
+    }
     let usage = layout.plane_usage(adapter, device);
-    if prefer != Prefer::Ffmpeg {
+    if prefer == Prefer::Hardware && !s.on_hardware() {
+        return Err("no GPU encodes VP9, transparency or a part of the frame here".into());
+    }
+    if prefer != Prefer::Ffmpeg && s.on_hardware() {
         #[cfg(target_vendor = "apple")]
         match apple::VideoToolbox::open(device, s, usage) {
             Ok(b) => return Ok(Box::new(b)),
@@ -344,8 +403,12 @@ pub struct Convert {
     compute: std::sync::OnceLock<wgpu::ComputePipeline>,
     compute_pq: std::sync::OnceLock<wgpu::ComputePipeline>,
     fragments: std::sync::OnceLock<[wgpu::RenderPipeline; 2]>,
+    straight: std::sync::OnceLock<wgpu::RenderPipeline>,
     params: wgpu::Buffer,
     pub planes: Layout,
+    /// 10-bit planes are written as whole 16-bit words: the device has no 16-bit normalised textures (a browser's)
+    words: bool,
+    pub colour: Output,
     /// the working space the frames it converts were drawn in
     pub working: crate::colour::Working,
     /// the frames are a display view's code values, converted to planes as they are
@@ -386,10 +449,26 @@ impl Convert {
             compute: Default::default(),
             compute_pq: Default::default(),
             fragments: Default::default(),
+            straight: Default::default(),
             params,
             planes,
+            words: matches!(planes, Layout::P010 | Layout::P210)
+                && !device
+                    .features()
+                    .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM),
+            colour,
             working: *working,
             encoded,
+        }
+    }
+
+    /// The formats of the Y and CbCr planes this device takes for [`Convert::planes`].
+    pub fn formats(&self) -> (wgpu::TextureFormat, wgpu::TextureFormat) {
+        use wgpu::TextureFormat as F;
+        if self.words {
+            (F::R16Uint, F::Rg16Uint)
+        } else {
+            self.planes.formats()
         }
     }
 
@@ -401,6 +480,7 @@ impl Convert {
             let (y, uv) = match self.planes {
                 Layout::Nv12 => ("r8unorm", "rg8unorm"),
                 Layout::P010 | Layout::P210 => ("r16unorm", "rg16unorm"),
+                Layout::Rgba16 => unreachable!("drawn, not written (Layout::plane_usage)"),
             };
             source.push_str(
                 &include_str!("planes.wgsl")
@@ -414,20 +494,24 @@ impl Convert {
         })
     }
 
-    fn fragments(&self, device: &wgpu::Device) -> [wgpu::RenderPipeline; 2] {
-        let shader = self.shader(device, false);
-        let pipeline = |fs: &str, format| {
+    fn fragment(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        fs: &str,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
+        {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fs),
                 layout: None,
                 vertex: wgpu::VertexState {
-                    module: &shader,
+                    module: shader,
                     entry_point: Some("full_vs"),
                     buffers: &[],
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
-                    module: &shader,
+                    module: shader,
                     entry_point: Some(fs),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
@@ -442,9 +526,52 @@ impl Convert {
                 multiview_mask: None,
                 cache: None,
             })
+        }
+    }
+
+    fn fragments(&self, device: &wgpu::Device) -> [wgpu::RenderPipeline; 2] {
+        let shader = self.shader(device, false);
+        let (yf, uvf) = self.formats();
+        let (y, uv) = if self.words {
+            ("y_words_fs", "uv_words_fs")
+        } else {
+            ("y_fs", "uv_fs")
         };
-        let (yf, uvf) = self.planes.formats();
-        [pipeline("y_fs", yf), pipeline("uv_fs", uvf)]
+        [(y, yf), (uv, uvf)].map(|(fs, f)| Self::fragment(device, &shader, fs, f))
+    }
+
+    /// `pipeline` drawn over the whole of `target`.
+    fn cover(
+        device: &wgpu::Device,
+        enc: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::RenderPipeline,
+        inputs: &[wgpu::BindGroupEntry],
+        target: &wgpu::TextureView,
+    ) {
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: inputs,
+        });
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     pub fn record(
@@ -476,7 +603,15 @@ impl Convert {
             binding: 1,
             resource: self.params.as_entire_binding(),
         };
-        let targets = [&planes.y, &planes.uv];
+        let Some(uv_plane) = &planes.uv else {
+            let pipeline = self.straight.get_or_init(|| {
+                let shader = self.shader(device, false);
+                Self::fragment(device, &shader, "straight_fs", self.planes.formats().0)
+            });
+            Self::cover(device, enc, pipeline, &[input, params], &planes.y);
+            return;
+        };
+        let targets = [&planes.y, uv_plane];
         if targets.iter().all(|v| {
             v.texture()
                 .usage()
@@ -497,7 +632,7 @@ impl Convert {
                     cache: None,
                 })
             });
-            let (y, uv) = (texture(2, &planes.y), texture(3, &planes.uv));
+            let (y, uv) = (texture(2, &planes.y), texture(3, uv_plane));
             let bind = |entries| {
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
@@ -516,7 +651,7 @@ impl Convert {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &group, &[]);
-            let size = planes.uv.texture().size();
+            let size = uv_plane.texture().size();
             pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
             if let Some(m) = meter {
                 m.frame(device, &mut pass, &view, &self.params, true);
@@ -527,30 +662,7 @@ impl Convert {
         let inputs = [input, params];
         let pipelines = self.fragments.get_or_init(|| self.fragments(device));
         for (target, pipeline) in targets.into_iter().zip(pipelines) {
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &pipeline.get_bind_group_layout(0),
-                entries: &inputs,
-            });
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &group, &[]);
-            pass.draw(0..3, 0..1);
+            Self::cover(device, enc, pipeline, &inputs, target);
         }
         if let Some(m) = meter {
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {

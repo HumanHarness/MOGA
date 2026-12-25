@@ -123,7 +123,6 @@ for (const kind of ['bundle', 'package']) {
         out: dir.replaceAll('\\', '/'),
         repo,
         from: 'tile',
-        live: true,
         host: { ...host, list: (folder) => (folder.startsWith(repo + '/examples/') ? null : host.list(folder)) },
       });
       assert.equal(
@@ -196,7 +195,6 @@ test("in the tab, where only the hashes of MOGA's example components come with t
     out: dir.replaceAll('\\', '/'),
     repo: repo.replaceAll('\\', '/'),
     from: 'shape',
-    live: true,
     host,
   });
   const text = [...converted.files.values()].filter((v) => typeof v === 'string').join('\n');

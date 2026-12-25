@@ -71,6 +71,8 @@ pub use moga_format::outside::ParamValue;
 /// The virtual clock and `window.moga`, run in each page before its scripts (docs/decisions/html-pages.md, sections 1
 /// and 3): by CEF ([`cef`]) and by a browser that draws pages itself with HTML-in-Canvas.
 pub const SHIM: &str = include_str!("shim.js");
+/// The version of MOGA's own style sheets (own_sheets.rs, by build.rs). They are in no page's folder.
+const OWN_SHEETS: &str = env!("MOGA_SHEETS");
 /// How long an export waits for a frame's promises before the page shows `LATE`.
 pub const PROMISE_LIMIT: Duration = Duration::from_secs(20);
 
@@ -237,19 +239,19 @@ pub fn fixed_address(url: &str) -> bool {
 /// The name a page's frame is kept under (out/baked/pages/<name>.rgba.z; docs/decisions/gpu-engine.md, "Html frames
 /// kept"): an XXH3-128 over what decides its pixels. `folder` is the hash of every file in the page's own folder
 /// ([`folder_hash`] over them); then its src, CSS size, scale, frame rate, frame, length, its parameters at that
-/// frame, the browser that draws them, the clock shim, and whether it is an export's frame or a preview's. The same on every host: the desktop's
-/// kept frames (cache.rs) and those an engine with pages handed in keeps through its host (handed.rs) are one store.
+/// frame, the browser that draws them, the clock shim, MOGA's own style sheets, and whether it is an export's frame or
+/// a preview's. The same on every host: the desktop's kept frames (cache.rs) and those an engine with pages handed in keeps through its host (handed.rs) are one store.
 pub fn frame_name(request: &Request, folder: u128, export: bool) -> String {
-    name(request, folder, export, false)
+    name(request, folder, export, false, OWN_SHEETS)
 }
 
 /// Native sequence previews include exact local seconds as read by the page.
 /// Web and export names retain their original encoding.
 pub fn preview_name(request: &Request, folder: u128) -> String {
-    name(request, folder, false, true)
+    name(request, folder, false, true, OWN_SHEETS)
 }
 
-fn name(request: &Request, folder: u128, export: bool, exact: bool) -> String {
+fn name(request: &Request, folder: u128, export: bool, exact: bool, sheets: &str) -> String {
     use xxhash_rust::xxh3::Xxh3Default;
     let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
     // the frame as the renderer takes it (cef.rs): the shim's clock steps by whole frames
@@ -262,6 +264,7 @@ fn name(request: &Request, folder: u128, export: bool, exact: bool) -> String {
     }
     h.update(RENDERER.as_bytes());
     h.update(SHIM.as_bytes());
+    h.update(sheets.as_bytes());
     h.update(&folder.to_le_bytes());
     h.update(request.src.as_bytes());
     h.update(&[0]);
@@ -403,10 +406,10 @@ pub trait OutsideRenderer {
 
     /// Lets the pages a preview asked for draw, together, for up to `budget`: until each has given its frame or the
     /// time is spent. A preview asks each page with no budget of its own, pumps, then asks again for what it got.
-    /// `due`, for a host that asks each page for a frame of its own: only until these have given theirs and one page
-    /// has, whichever, so that it is sent on to its next at once and a page that is ahead holds up none.
-    fn pump(&mut self, budget: Duration, due: Option<&[Request]>) {
-        let _ = (budget, due);
+    /// `first`, for a host that asks each page for a frame of its own: only until one page has given its frame, so
+    /// that it is sent on to its next at once and no page holds up another.
+    fn pump(&mut self, budget: Duration, first: bool) {
+        let _ = (budget, first);
     }
 
     /// A frame's pages have all been asked for: a renderer may let go of pages not asked for in a while.
@@ -657,8 +660,51 @@ export default (
 }
 
 #[cfg(test)]
+mod own_sheets;
+
+#[cfg(test)]
 mod names {
     use super::*;
+
+    /// A page converted from a component reads MOGA's tokens and faces, which are in no folder of its own: a frame
+    /// kept before they changed is not taken for the page as it is now, on the desktop or where pages are handed in.
+    #[test]
+    fn a_kept_frame_is_of_mogas_own_sheets_as_they_are() {
+        let request = Request {
+            src: "pages/card/index.html",
+            t: 0.5,
+            fps: 30.0,
+            css: [320, 180],
+            scale: 1.0,
+            params: &[],
+            duration: 2.0,
+            mode: Mode::Export,
+        };
+        let (tokens, lock) = (
+            include_str!("../../../runtime/m3e.css"),
+            include_str!("../../../pnpm-lock.yaml"),
+        );
+        assert_eq!(own_sheets::version(tokens, lock), OWN_SHEETS);
+        assert_eq!(
+            own_sheets::version(&tokens.replace('\n', "\r\n"), lock),
+            OWN_SHEETS
+        );
+        let recoloured = own_sheets::version(&tokens.replace("--md-sys", "--md-was"), lock);
+        let refaced = own_sheets::version(
+            tokens,
+            &lock.replace("fontsource/roboto@", "fontsource/roboto@1"),
+        );
+        for (export, exact) in [(true, false), (false, false), (false, true)] {
+            let now = match exact {
+                true => preview_name(&request, 7),
+                false => frame_name(&request, 7, export),
+            };
+            let with = |sheets: &str| name(&request, 7, export, exact, sheets);
+            assert_eq!(with(OWN_SHEETS), now);
+            assert_ne!(with(&recoloured), now);
+            assert_ne!(with(&refaced), now);
+        }
+    }
 
     /// The same files hash the same on every host: ops/page-frames.ts checks this value too.
     #[test]

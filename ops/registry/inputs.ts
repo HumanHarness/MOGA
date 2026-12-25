@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Range } from '../../core/types.ts';
 import { formatOf } from '../../core/tsx-tree.ts';
+import { valueOf } from '../../core/tsx-values.ts';
 import { tsxWorld } from '../../core/tsx-world.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { tsxTarget } from '../tsx-target.ts';
@@ -98,6 +99,22 @@ export const range = (ctx: Context, i: In): Range => {
 };
 /** The frame rate a composition or asset counts its frames at. */
 export const fpsOf = (ctx: Context, i: In) => tsxClock(ctx, i)?.fps ?? ctx.project.compiled(target(i)).meta.fps;
+/** The size a composition or asset is drawn at. */
+export function frameSize(ctx: Context, i: In): { width: number; height: number } {
+  const tsx = tsxClock(ctx, i);
+  return tsx ? formatOf(tsx.read(tsx.rel)!)! : ctx.project.compiled(target(i)).meta;
+}
+/** The colour scheme a composition draws its tokens in, as it names it. */
+export function schemeOf(ctx: Context, i: In): { seed?: string; variant?: string; theme?: string } | undefined {
+  const tsx = tsxClock(ctx, i);
+  if (!tsx) return ctx.project.stageDoc(i.composition).meta;
+  const attrs = tsx.read(tsx.rel)!.root[0]!.attrs;
+  const word = (k: string) => {
+    const v = attrs[k] === undefined ? undefined : valueOf(attrs[k]);
+    return v?.kind === 'text' ? v.text : undefined;
+  };
+  return { seed: word('seed'), variant: word('variant'), theme: word('theme') };
+}
 export const toFrame = (ctx: Context, i: In, t: number | string) => {
   const tsx = tsxClock(ctx, i);
   if (tsx) return Math.min(tsx.frames - 1, Math.round(MG.toFrames(t, tsx.fps)));

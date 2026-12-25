@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { stageTune } from '../studio/features/stage-tune.ts';
 
 // Run both Studio modules in one window. Supply the imported host bindings below and drive just the page effect.
-// The tab is in front before read_tsx returns, so tsxOpen stays empty throughout.
+// The web version has one page for every composition (#2236), so a project's own address is what tells pages apart.
 function studio(name: string) {
   const file = new URL('../studio/features/' + name + '.ts', import.meta.url);
   return stripTypeScriptTypes(readFileSync(file, 'utf8'))
@@ -22,10 +22,10 @@ function scoped<T>(value: T) {
     },
   });
 }
-function windowStage() {
+function windowStage(native = false) {
   const address = scoped('one');
   const base = Object.assign(address, { of: () => address });
-  const activeTab = scoped({ kind: 'ordinary', name: 'poster' });
+  const activeTab = scoped({ kind: 'tsx', name: 'poster' });
   const previewRevision = scoped(0);
   const tasks: (() => void)[] = [];
   const requests: { url: string; finish: (body: string) => void; fail: () => void }[] = [];
@@ -46,8 +46,9 @@ function windowStage() {
     base,
     activeTab,
     previewRevision,
-    WEB: true,
-    supportsNativePreview: false,
+    WEB: !native,
+    supportsNativePreview: native,
+    handsDoc: noop,
     enginePreview: noop,
     inAppStage: noop,
     stageTune,
@@ -95,23 +96,24 @@ function windowStage() {
     ready: ReturnType<typeof scoped<boolean>>;
   };
   let cleanup: ReturnType<Effect> = undefined;
-  function show(kind: string, project = 'one') {
+  function show(project: string) {
     cleanup?.();
-    activeTab.set({ kind, name: 'poster' });
     base.set(project);
     cleanup = effects.get('fetchStage')!();
     const request = requests.at(-1)!;
-    assert.equal(request.url, project + '/runtime/' + (kind === 'tsx' ? 'engine-stage' : 'stage') + '.html');
+    assert.equal(request.url, project + '/runtime/engine-stage.html');
     return request;
   }
+  /** A desktop's stage: there is no page to ask for. */
+  const open = () => void (cleanup = effects.get('fetchStage')!());
   function silence() {
     const stop = effects.get('watchStage')!();
     time += stage.HELLO_MS;
-    tick!();
+    tick?.();
     stop?.();
     assert.equal(tick, undefined);
   }
-  return { ...stage, show, tasks, requests, held, silence, previewRevision };
+  return { ...stage, open, show, tasks, requests, held, silence, previewRevision };
 }
 
 test('only a frame containing the write removes its overlay, including when two writes share a redraw', () => {
@@ -152,32 +154,32 @@ test('a failed refresh clears its overlays without waiting for a retry', () => {
   assert.equal(removed, 2);
 });
 
-test('the first TSX frame waits for engine HTML and switching back waits for DOM HTML', async () => {
+test('a project shown waits for its own page, and so does the one gone back to', async () => {
   const s = windowStage();
-  s.show('ordinary').finish('dom');
+  s.show('one').finish('first');
   await setImmediate();
-  assert.equal(s.stageHtml(), 'dom');
-  const engine = s.show('tsx');
+  assert.equal(s.stageHtml(), 'first');
+  const two = s.show('two');
   assert.equal(s.stageHtml(), '');
   s.onMessage('{"type":"hello"}');
   assert.equal(s.st().helloAt, 0);
-  engine.finish('engine');
+  two.finish('second');
   await setImmediate();
-  assert.equal(s.stageHtml(), 'engine');
-  const dom = s.show('ordinary');
+  assert.equal(s.stageHtml(), 'second');
+  const back = s.show('one');
   assert.equal(s.stageHtml(), '');
-  dom.finish('dom');
+  back.finish('first again');
   await setImmediate();
-  assert.equal(s.stageHtml(), 'dom');
+  assert.equal(s.stageHtml(), 'first again');
 });
 
 test('A to B to A ignores the first A failure after the second A succeeded', async () => {
   const s = windowStage();
-  const old = s.show('tsx');
-  const other = s.show('ordinary');
-  s.show('tsx').finish('current');
+  const old = s.show('one');
+  const other = s.show('two');
+  s.show('one').finish('current');
   await setImmediate();
-  other.finish('dom');
+  other.finish('other');
   old.fail();
   await setImmediate();
   assert.equal(s.stageHtml(), 'current');
@@ -185,12 +187,12 @@ test('A to B to A ignores the first A failure after the second A succeeded', asy
 
 test('same name in another project needs its own page and hello', async () => {
   const s = windowStage();
-  s.show('tsx').finish('one');
+  s.show('one').finish('one');
   await setImmediate();
   s.attachStage({});
   s.onMessage('{"type":"hello","engine":true}');
   assert.ok(s.st().helloAt);
-  const next = s.show('tsx', 'two');
+  const next = s.show('two');
   assert.equal(s.stageHtml(), '');
   assert.equal(s.st().helloAt, 0);
   next.finish('two');
@@ -200,7 +202,7 @@ test('same name in another project needs its own page and hello', async () => {
 
 test('silent restart yields to a newer answer and releasing a view never releases its successor', async () => {
   const s = windowStage();
-  s.show('ordinary').finish('dom');
+  s.show('one').finish('first');
   await setImmediate();
   const old = {},
     next = {};
@@ -211,17 +213,16 @@ test('silent restart yields to a newer answer and releasing a view never release
   assert.equal(s.stageHtml(), '');
   s.releaseStage(old);
   s.tasks.shift()!();
-  assert.equal(s.stageHtml(), 'dom');
+  assert.equal(s.stageHtml(), 'first');
   assert.equal(s.st().web, null);
   s.attachStage(old);
   s.retry();
-  const engine = s.show('tsx');
-  engine.finish('engine');
+  s.show('two').finish('second');
   await setImmediate();
   s.attachStage(next);
   s.releaseStage(old);
   s.tasks.shift()!();
-  assert.equal(s.stageHtml(), 'engine');
+  assert.equal(s.stageHtml(), 'second');
   assert.equal(s.st().web, next);
   s.ready.set(true);
   s.trace.set({ seq: 2 });
@@ -233,14 +234,27 @@ test('silent restart yields to a newer answer and releasing a view never release
   assert.equal(s.tasks.length, 0);
 });
 
-test('seeded tab, project, response, restart and release interleavings', async () => {
+test("a desktop's preview, drawn in the Studio's own process, is never started again however long it takes", () => {
+  const s = windowStage(true);
+  s.open();
+  const view = {};
+  s.attachStage(view);
+  s.trace.set({ seq: 1 });
+  for (let i = 0; i < 20; i++) s.silence();
+  assert.equal(s.stageHtml(), 'native');
+  assert.equal(s.tasks.length, 0, 'no restart is under way');
+  assert.equal(s.st().web, view);
+  assert.equal(s.held(), true, 'the covers still wait for it');
+});
+
+test('seeded project, response, restart and release interleavings', async () => {
   const s = windowStage();
   let seed = 2293;
   function pick(n: number) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return Math.floor((seed / 2 ** 32) * n);
   }
-  let current = s.show('tsx');
+  let current = s.show('one');
   let view: object | null = null;
   let latest = '';
   async function answer() {
@@ -253,10 +267,9 @@ test('seeded tab, project, response, restart and release interleavings', async (
   for (let step = 0; step < 500; step++) {
     switch (pick(6)) {
       case 0: {
-        const kind = pick(2) ? 'tsx' : 'ordinary';
-        const project = pick(2) ? 'one' : 'two';
-        if (current.url === project + '/runtime/' + (kind === 'tsx' ? 'engine-stage' : 'stage') + '.html') break;
-        current = s.show(kind, project);
+        const project = ['one', 'two', 'three'][pick(3)];
+        if (current.url.startsWith(project + '/')) break;
+        current = s.show(project);
         latest = '';
         break;
       }

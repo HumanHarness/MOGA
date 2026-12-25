@@ -14,11 +14,7 @@
 //
 // Everything outside is the host's: it reads the project's files and MOGA's own (engine/library, tokens), lists
 // folders, gives a component's page module and the host page's script, and imports a project component's helpers.
-// What the converter writes comes back as files by path; it writes nothing itself. A part it can only show as baked
-// frames comes back as a bake: the composition to draw and the folder its frames go in, which the host draws (the CLI
-// with `moga still`, the web version with its own stage). Paths are POSIX with forward slashes (engine/convert-path.ts).
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
+// What the converter writes comes back as files by path; it writes nothing itself. Paths are POSIX with forward slashes (engine/convert-path.ts).
 import { groundOf } from '../core/ground.ts';
 import { compile, duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import { fitNested, nestedSize } from '../core/fit.ts';
@@ -65,10 +61,6 @@ export type ConvertHost = {
   importModule(file: string): Promise<any>;
 };
 
-/** A part drawn as frames: `composition` (a JSON composition document) drawn frame 0 to frames − 1 into `into` as
- * f00000.png…, and a file `done` written there last, which says the folder is whole. */
-export type Bake = { composition: { meta: { width: number; height: number; fps: number } } & Record<string, unknown>; into: string; frames: number };
-
 export type ConvertOptions = {
   /** the composition, compiled by core with every switch on ([convertible]) */
   compiled: Compiled;
@@ -86,8 +78,6 @@ export type ConvertOptions = {
   theme?: string;
   /** values the Studio tuned and has not written, drawn in place of the element's own at every time */
   tune?: Record<string, Record<string, unknown>>;
-  /** a project's own components drawn live by the outside renderer, rather than baked */
-  live?: boolean;
   /** The stylesheets a page links itself: the web build's bundled ones. */
   pageStyles?: string[];
   /** groups of shapes written as they were before explicit layers (test/explicit-frames.test.ts) */
@@ -101,7 +91,6 @@ export type ConvertResult = {
   /** every file written, by its absolute path */
   files: Map<string, string | Uint8Array>;
   missing: { composition: string; id: string; why: string }[];
-  bakes: Bake[];
   /** the compositions written, the asked one last */
   written: string[];
   theme: string;
@@ -119,7 +108,6 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
   const path = { join, relative, basename, dirname, resolve: (...ps: string[]) => resolveFrom(o.cwd ?? '/', ...ps) };
   const here = path.join(o.repo, 'engine');
   const files = new Map<string, string | Uint8Array>();
-  const bakes: Bake[] = [];
   const text = new TextDecoder();
   /** A file as the converter left it, else as the host has it. */
   const bytesOf = (f: string): Uint8Array | null => {
@@ -496,93 +484,16 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     return rawElements.get(name)!.get(id);
   }
 
-  /** What the engine places itself (where, how large, turned, faded, blurred, in depth): left out of a baked picture. */
-  const PLACED = new Set([
-    'x',
-    'y',
-    'z',
-    'scale',
-    'scaleX',
-    'scaleY',
-    'rotate',
-    'rotateX',
-    'rotateY',
-    'rotateZ',
-    'opacity',
-    'blur',
-    'skewX',
-    'skewY',
-    'motionBlur',
-  ]);
-
   /**
-   * A project's own component, which the converter does not translate: an <Html> element the outside renderer draws
-   * (docs/decisions/gpu-engine.md#browser-content). For now its frames are baked by the stage, the component alone in its
-   * own box with only its own attributes moving, into out/baked/<hash>/ (kept: the same component, attributes and
-   * frames are not drawn twice); the engine places, fades and films the picture as it does any other.
-   */
-  function html(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: number, n1: number) {
-    if (o.live && liveHtml(w, l, depth, place, n0, n1)) return;
-    const raw = rawElement(w.name, l.id);
-    const props = (raw?.props ?? l.props) as Record<string, any>;
-    const W = Math.max(1, Math.round(Number(props.w) || 100)),
-      H = Math.max(1, Math.round(Number(props.h) || 100));
-    const frames = n1 - n0 + 1;
-    const fps = w.c.meta.fps;
-    // a box that grows (a shape that carries a cut grows into what it becomes) is baked on a canvas of its largest size,
-    // the component centred in it at each frame's size as the stage lays it out; the engine centres the canvas where the
-    // box's centre is. A box that keeps its size is baked as before, so its frames are not baked again.
-    let CW = W,
-      CH = H;
-    for (let n = n0; n <= n1; n++) {
-      const at = layerProps(l, n / fps - l.start, w.c, theme) as Record<string, unknown>;
-      CW = Math.max(CW, Math.ceil(Number(at.w) || 0));
-      CH = Math.max(CH, Math.ceil(Number(at.h) || 0));
-    }
-    const own = Object.fromEntries(Object.entries(props).filter(([k]) => !PLACED.has(k)));
-    const element = {
-      id: 'html',
-      type: l.type,
-      props: { ...own, x: CW / 2, y: CH / 2, w: W, h: H },
-      anim: ((raw?.anim ?? []) as { prop: string }[]).filter((a) => !PLACED.has(a.prop)),
-      start: '0f',
-      end: `${frames}f`,
-    };
-    const bake = { version: 2, meta: { width: CW, height: CH, fps, duration: frames / fps, background: 'transparent', theme }, elements: [element] };
-    // what the page is made of besides the element: a component's folder, a kept site's piece
-    const tag = String(props.tag);
-    const folder = l.type === 'component' ? path.join(dir, 'components', tag) : null;
-    const sources = folder
-      ? fs
-          .readdirSync(folder)
-          .sort()
-          .map((f) => {
-            const file = path.join(folder, f);
-            return fs.statSync(file).isFile() ? (fs.readFileSync(file) as Uint8Array) : new Uint8Array(0);
-          })
-      : l.type === 'html' && props.src && fs.existsSync(path.join(dir, String(props.src)))
-        ? [fs.readFileSync(path.join(dir, String(props.src))) as Uint8Array]
-        : [];
-    const h = sha256.create().update(new TextEncoder().encode(JSON.stringify(bake)));
-    for (const s of sources) h.update(s);
-    const hash = bytesToHex(h.digest()).slice(0, 16);
-    const into = path.join(path.resolve(dir), 'out/baked', hash);
-    if (!fs.existsSync(path.join(into, 'done'))) bakes.push({ composition: bake, into, frames });
-    w.line(
-      depth,
-      `<Html id=${attr_(l.id)} ${place.join(' ')} w={${CW}} h={${CH}}${folder ? ` src=${attr_(`components/${tag}`)}` : ''} frames=${attr_(path.relative(out, path.join(into, 'f{n}.png')))} />`,
-    );
-  }
-
-  /**
-   * A project's own component drawn live (`--live-components`): an <Html> page the outside renderer draws at export
-   * (docs/decisions/html-pages.md), no frames baked. The page is components/<tag>/index.html beside the converted film:
+   * A project's own component, which the converter does not translate: an <Html> page the outside renderer draws
+   * (docs/decisions/html-pages.md). The page is components/<tag>/index.html beside the converted film:
    * the component's module and runtime/component-host.ts, which draws it with renderAt as the stage does. Its props are
    * the element's `param:<name>` attributes, as the stage types them at each frame: a number or a boolean (0/1) keyed
-   * where it moves, a colour keyed or not, a string, an array or object as JSON. False (baked instead) when a prop the
-   * page cannot be given moves: a string or an array that changes, or a name that is not one.
+   * where it moves, a colour keyed or not, a string, an array or object as JSON. What no
+   * attribute can say (a text or an array that changes over time, a name that is not one) goes as `param:__steps`, JSON
+   * text: by prop, each value with the second it starts at, of which the page takes the one of its frame.
    */
-  function liveHtml(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: number, n1: number): boolean {
+  function component(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: number, n1: number) {
     const c = w.c,
       fps = c.meta.fps;
     const raw = rawElement(w.name, l.id);
@@ -599,6 +510,9 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     const keys = new Set<string>();
     for (let n = n0; n <= n1; n++) for (const k of Object.keys(P(n))) keys.add(k);
     const params: string[] = [];
+    const steps: Record<string, [number, unknown][]> = {};
+    // a template literal, so a `{` in it is not read as a token
+    const literal = (text: string) => `{\`${text.replace(/[\\`$]/g, (m) => '\\' + m)}\`}`;
     const t0 = n0 / fps;
     // the box's size, keyed where it moves (a shape that carries a cut grows into what it becomes): the page is laid
     // out at each frame's size, as the stage lays the component out in its box
@@ -609,27 +523,27 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     };
     const box = [attr('w', size('w', W), n0, n1, fps, t0) ?? `w={${W}}`, attr('h', size('h', H), n0, n1, fps, t0) ?? `h={${H}}`];
     for (const k of [...keys].sort()) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return false;
       const vs: unknown[] = [];
       for (let n = n0; n <= n1; n++) vs.push(P(n)[k]);
       const first = vs[0];
       const same = vs.every((v) => JSON.stringify(v) === JSON.stringify(first));
       if (same && JSON.stringify(first) === JSON.stringify(mine.defaults[k])) continue;
-      if (first === undefined || first === null) continue;
+      if (same && (first === undefined || first === null)) continue;
       const name = `param:${k}`;
-      if (vs.every((v) => typeof v === 'number' || typeof v === 'boolean')) {
+      const named = /^[A-Za-z_][A-Za-z0-9_]*$/.test(k);
+      if (named && vs.every((v) => typeof v === 'number' || typeof v === 'boolean')) {
         const a = attr(name, (n) => Number(P(n)[k]), n0, n1, fps, t0);
         if (a) params.push(a);
-      } else if (vs.every((v) => typeof v === 'string' && rgba(v))) {
+      } else if (named && vs.every((v) => typeof v === 'string' && rgba(v))) {
         const a = colorAttr(name, (n) => String(P(n)[k]), n0, n1, fps, t0);
         if (a) params.push(a);
-      } else if (!same) return false;
-      else {
-        // text, or JSON: a template literal, so a `{` in it is not read as a token
-        const text = typeof first === 'string' ? first : JSON.stringify(first);
-        params.push(`${name}={\`${text.replace(/[\\`$]/g, (m) => '\\' + m)}\`}`);
-      }
+      } else if (named && same) params.push(`${name}=${literal(typeof first === 'string' ? first : JSON.stringify(first))}`);
+      else
+        steps[k] = vs
+          .map((v, j): [number, unknown] => [Number((j / fps).toFixed(4)), v ?? null])
+          .filter(([, v], j) => !j || JSON.stringify(v) !== JSON.stringify(vs[j - 1] ?? null));
     }
+    if (Object.keys(steps).length) params.push(`param:__steps=${literal(JSON.stringify(steps))}`);
     const seed = Number(props0.seed);
     if (seed) params.push(`param:__seed={${seed}}`);
     try {
@@ -642,7 +556,6 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       throw new Error(`${w.name}/${l.id}: cannot preserve component <${tag}>: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
     w.line(depth, `<Html id=${attr_(l.id)} ${place.join(' ')} ${box.join(' ')} src=${attr_(`components/${tag}/index.html`)} ${params.join(' ')} />`);
-    return true;
   }
 
   /**
@@ -786,7 +699,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     ];
     const config = { tag, props, theme, tokens: c.tokens, project: path.relative(into, path.resolve(dir)) + '/' };
     const page = `<!doctype html>
-<!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts --live-components -->
+<!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts -->
 <html>
   <head>
     <meta charset="utf-8" />
@@ -1764,7 +1677,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
         break;
       }
       case 'component': {
-        if (useProjectSource(String(p0.tag))) html(w, l, depth, place, n0, n1);
+        if (useProjectSource(String(p0.tag))) component(w, l, depth, place, n0, n1);
         else if (p0.tag === 'm3e-shape') m3eShape(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'm3e-loading-indicator') loader(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
@@ -1810,8 +1723,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       }
       case 'code':
       case 'html':
-        if (o.live) page(w, l, depth, place, n0, n1, t0);
-        else html(w, l, depth, place, n0, n1);
+        page(w, l, depth, place, n0, n1, t0);
         break;
       default:
         why(`${l.type} element`);
@@ -2891,10 +2803,13 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
    * An <m3e-icon-button> from basics: its face a rounded Rect (the corner and colours toggled `selected` of the way,
    * squished by `pressed`), its border inside the face, and the Lucide icon's strokes as Paths in the middle.
    */
-  /** The project's own <m3e-icon-button> code (its sizes, colours and icons), when it has it. */
+  /** The code MOGA's <m3e-…> components share (their sizes, colours and icons): each carries a copy of its own, so a
+   * project with any one of them has it. */
   const iconButtonKit = await (async () => {
-    const lib = path.resolve(dir!, 'components/m3e-icon-button');
-    if (!fs.existsSync(path.join(lib, 'm3e.ts'))) return null;
+    const tags = (host.list(path.resolve(dir!, 'components')) ?? []).filter((e) => e.dir && e.name.startsWith('m3e-')).map((e) => e.name);
+    const tag = tags.sort().find((t) => isOfficial('sample', t) && fs.existsSync(path.resolve(dir!, 'components', t, 'm3e.ts')));
+    if (!tag) return null;
+    const lib = path.resolve(dir!, 'components', tag);
     const m3e = await host.importModule(path.join(lib, 'm3e.ts'));
     const icons = await host.importModule(path.join(lib, 'icons.ts'));
     return { m3e, ICONS: icons.ICONS, ALIASES: icons.ALIASES };
@@ -2906,7 +2821,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     const why = (s: string) => w.missing.push({ id: l.id, why: s });
     if (!iconButtonKit) return why('component <m3e-icon-button> (its files are not in the project)');
     const { m3e, ICONS, ALIASES } = iconButtonKit;
-    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+    const defaults = schemaDefaults('m3e-icon-button');
+    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
     const size = (String(a(n0, 'size') ?? 's') as string) in m3e.SIZES ? String(a(n0, 'size') ?? 's') : 's';
     const S = m3e.SIZES[size];
     const variant = String(a(n0, 'variant') ?? 'filled'),
@@ -2937,10 +2853,9 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       depth + 1,
       `<Rect id="face" w={${wd}} h={${S.h}} ${[radius, fill, border, border ? `strokeWidth={${S.outline}}` : ''].filter(Boolean).join(' ')} />`,
     );
-    const name = String(a(n0, 'icon') ?? '');
+    const name = String(a(n0, 'icon') ?? 'heart');
     const nodes = ICONS[name] ?? ICONS[ALIASES[name] ?? ''];
-    if (!nodes) why(`m3e-icon-button icon "${name}" not found`);
-    else {
+    if (nodes) {
       const fg = colorAttr('stroke', ends('fg'), n0, n1, fps, t0);
       const sw = S.icon >= 32 ? 2.25 : 2;
       w.line(depth + 1, `<Group id="icon" scale={${num(S.icon / 24)}}>`);
@@ -2954,11 +2869,12 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     w.line(depth, '</Group>');
   }
 
-  /** Lucide icon strokes as Paths in a `size` box from (x, y), in `stroke` (an attribute), as the kit's icon() draws them. */
+  /** Lucide icon strokes as Paths in a `size` box from (x, y), in `stroke` (an attribute), as the kit's icon() draws
+   * them: a name it does not have draws nothing. */
   function iconPaths(w: Writer, depth: number, id: string, name: string, x: number, y: number, size: number, stroke: string, why: (s: string) => void) {
     const { ICONS, ALIASES } = iconButtonKit!;
     const nodes = ICONS[name] ?? ICONS[ALIASES[name] ?? ''];
-    if (!nodes) return why(`icon "${name}" not found`);
+    if (!nodes) return;
     w.line(depth, `<Group id=${attr_(id)} x={${num(x)}} y={${num(y)}} scale={${num(size / 24)}}>`);
     (nodes as [string, Record<string, string>][]).forEach(([tag, at], i) => {
       const d = iconPath(tag, at);
@@ -2979,7 +2895,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       fps = c.meta.fps;
     const why = (s: string) => w.missing.push({ id: l.id, why: s });
     if (!iconButtonKit) return why('component <m3e-text-field> (its kit is not in the project)');
-    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+    const defaults = schemaDefaults('m3e-text-field');
+    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
     const clamp = (v: number) => Math.max(0, Math.min(1, v));
     const lerp = (x: number, y: number, k: number) => x + (y - x) * k;
     const filled = a(n0, 'variant') === 'filled';
@@ -3059,7 +2976,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       fps = c.meta.fps;
     const why = (s: string) => w.missing.push({ id: l.id, why: s });
     if (!iconButtonKit) return why('component <m3e-chip> (its kit is not in the project)');
-    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+    const defaults = schemaDefaults('m3e-chip');
+    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
     const clamp = (v: number) => Math.max(0, Math.min(1, v));
     const kind = String(a(n0, 'kind') ?? 'assist'),
       label = String(a(n0, 'label') ?? ''),
@@ -3131,7 +3049,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       fps = c.meta.fps;
     const why = (s: string) => w.missing.push({ id: l.id, why: s });
     if (!iconButtonKit) return why('component <m3e-list> (its kit is not in the project)');
-    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+    const defaults = schemaDefaults('m3e-list');
+    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
     const clamp = (v: number) => Math.max(0, Math.min(1, v));
     const lerp = (x: number, y: number, k: number) => x + (y - x) * k;
     const items = (
@@ -3275,7 +3194,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     const why = (s: string) => w.missing.push({ id: l.id, why: s });
     if (!iconButtonKit) return why('component <m3e-button> (its kit is not in the project)');
     const { m3e } = iconButtonKit;
-    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+    const defaults = schemaDefaults('m3e-button');
+    const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
     const size = String(a(n0, 'size') ?? 's') in m3e.SIZES ? String(a(n0, 'size') ?? 's') : 's';
     const S = m3e.SIZES[size];
     const variant = String(a(n0, 'variant') ?? 'filled'),
@@ -5173,7 +5093,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
 
   const report: ({ composition: string } & Missing)[] = [];
   convert(composition, top);
-  return { files, missing: report, bakes, written: [...written.keys()], theme };
+  return { files, missing: report, written: [...written.keys()], theme };
 
   /** Values tuned in the Studio drawn in place of the element's own, here and in every composition inside: the value
    * stands at every time, so the prop's own motion goes. */

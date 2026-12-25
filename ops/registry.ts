@@ -50,7 +50,7 @@ import { clipTimeline } from './registry/clip-timeline.ts';
 import { renamedArgs } from './registry/renamed-args.ts';
 import { checkedInput, unquoteJson } from './registry/coerce.ts';
 export { unquoteJson, validator, inputErrors } from './registry/coerce.ts';
-import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
+import { S, background, fpsOf, langSuffix, frameSize, needTarget, range, rel, schemeOf, stretch, target, toFrame } from './registry/inputs.ts';
 import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
@@ -59,11 +59,11 @@ import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
-import { check as lint, keyFrames, proveGuard } from './verify.ts';
+import { check as lint, keyFrames } from './verify.ts';
 import { CI } from './registry/ci.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, type Example } from './library.ts';
-import { codebases, checkCodebaseName, findCode, inside, nameFor, splitCodeId, summarize, type Codebase } from './codebases.ts';
+import { codebases, findCode, inside, linkCodebase, splitCodeId, summarize, unlinkCodebase } from './codebases.ts';
 import { notesOf, placeNotes } from './feedback.ts';
 import { opening } from './registry/feedback-recall.ts';
 import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
@@ -73,15 +73,16 @@ import { prepareProxy } from './proxy.ts';
 import { listMedia, mediaKind, probeReference, readReferences, referenceFile } from './references.ts';
 import { reveal } from './reveal.ts';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
-import { layerMoves, RULES } from '../core/lint.ts';
-import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
+import { layerMoves } from '../core/lint.ts';
+import { boundOf, listStyles, checkRule, writeRule } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
-import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
+import { compareSeries, measure, MEASURED, type FrameStats } from './compare.ts';
+import { pictureGrey, videoGreys, type Greys } from './media-read.ts';
 import type { Context } from './context.ts';
 import * as history from './history.ts';
 import { carried } from './feedback-carry.ts';
 import * as elementHistory from './element-history.ts';
-import { reminder } from './trail.ts';
+import { docNow, reminder } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
 import { labelRows, nestedOf, elementLayout } from './labels.ts';
@@ -109,6 +110,8 @@ import { ffmpegSync, ffmpeg, softwareH264 } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
+import { checkGuards, proveExample, repeatedExamples } from './registry/example-guard.ts';
+import { judgeTsx } from './registry/tsx-judge.ts';
 import { tsxRouted } from './registry/tsx-ops.ts';
 import { listStrings } from './registry/list-strings.ts';
 import { PICTURES } from './registry/still.ts';
@@ -444,12 +447,12 @@ export const CLIP_HEIGHTS = [480, 720, 1080] as const;
 const clipHeight = (ctx: Context) => ctx.project.config.clipHeight ?? 720;
 /** The render scale that makes a target's clip the project's clip height (its shorter side, so a vertical video too). */
 function clipScale(ctx: Context, tg: Target) {
-  const m = ctx.project.compiled(tg).meta;
+  const m = frameSize(ctx, tg);
   return Math.min(1, clipHeight(ctx) / Math.min(m.width, m.height));
 }
 /** Renders a stretch of a composition (or asset) as a short MP4 at the clip height, with a strip of frames if asked. */
 async function renderClip(ctx: Context, tg: Target, at: { from: number; to: number }, name: string, strip = 0) {
-  const rg = MG.frameRange(ctx.project.compiled(tg), { from: at.from, to: at.to });
+  const rg = range(ctx, { ...tg, from: at.from, to: at.to });
   return ctx.renderer.run(
     ctx.renderer.previewE(tg, { range: rg, scale: clipScale(ctx, tg), strip, video: true, outDir: path.join(ctx.outDir, 'tmp', 'clips'), name }),
   );
@@ -626,7 +629,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       "List design tokens (DTCG: the M3 Expressive set plus MOGA video additions and the project's own) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). own: the project sets it (put_token); uses: how many places in the compositions, assets and templates name it. Springs include their settle time in seconds.",
     positional: ['type'],
     run: (ctx, i) => {
-      const meta = i.composition ? ctx.project.stageDoc(i.composition).meta : undefined;
+      const meta = i.composition ? schemeOf(ctx, i) : undefined;
       const scheme = { seed: i.seed ?? meta?.seed, variant: i.variant ?? meta?.variant };
       const dark = meta?.theme === 'dark';
       const tree = ctx.project.tokens();
@@ -988,7 +991,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         };
       }
       if (i.kind === 'code') {
-        const { codebase, path: rel } = splitCodeId(codebases(ctx.project.config), i.name);
+        const { codebase, path: rel } = splitCodeId(codebases(ctx.project), i.name);
         const f = inside(codebase, rel);
         if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) throw new Error(`"${i.name}" is not a file`);
         if (fs.statSync(f).size > 256 * 1024) throw new Error(`"${i.name}" is over 256 KB: open it in an editor`);
@@ -1124,21 +1127,24 @@ export const OPERATIONS: Operation[] = tsxRouted([
       const { still, clip, element, elements, scope, ...rest } = i;
       if (rest.region && scope !== 'frame' && scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
       if (!rest.note) throw new Error('say what is good or bad: a note');
-      const e = lib.make({
-        ...rest,
-        scope: scope === 'element' ? 'layer' : scope,
-        ...(element !== undefined ? { layer: element } : {}),
-        ...(elements !== undefined ? { layers: elements } : {}),
-      });
+      const e = lib.make(
+        {
+          ...rest,
+          scope: scope === 'element' ? 'layer' : scope,
+          ...(element !== undefined ? { layer: element } : {}),
+          ...(elements !== undefined ? { layers: elements } : {}),
+        },
+        (m) => judgeTsx(ctx.project, m),
+      );
       if (still !== false && e.scope === 'reference') {
         const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
         e.still = rel(ctx, await referenceStill(ctx, e.reference!, t, lib.stillPath(e.id), { region: e.region }));
       } else if (still !== false) {
         const tg: Target = e.scope === 'asset' ? { asset: e.asset! } : { composition: e.composition! };
-        const c = ctx.project.compiled(tg);
-        const sc = e.scope === 'layer' && e.layer ? MG.groupOf(c, e.layer === 'main' ? '' : e.layer) : undefined;
-        const t = e.t ?? (e.from !== undefined ? ((e.from ?? 0) + (e.to ?? e.from)) / 2 : sc ? (sc.start + sc.end) / 2 : (c.frames - 1) / c.meta.fps);
-        const frame = Math.min(c.frames - 1, Math.round(t * c.meta.fps));
+        // what a whole element's frame shows is half-way through it; a composition's is its last
+        const rg = range(ctx, { ...tg, ...(e.scope === 'layer' && e.layer !== 'main' ? { element: e.layer } : {}) });
+        const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : rg.to);
+        const frame = e.t === undefined && e.from === undefined && e.scope === 'layer' ? Math.floor((rg.fromFrame + rg.toFrame) / 2) : toFrame(ctx, tg, t);
         const [f] = await ctx.renderer.stills(tg, [frame], { outDir: path.join(ctx.outDir, 'tmp', 'examples') });
         const out = lib.stillPath(e.id);
         fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -1528,52 +1534,27 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('link_codebase', {
     fr: 'FR1',
     description:
-      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path is a folder, linked where it is on disk (never copied). Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
+      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path is a folder, linked where it is on disk (never copied); files, the source of a folder sent whole from a browser, which cannot say where it is: a copy stays in the project on this device, and the same folder sent again replaces it. Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
     mutates: true,
     positional: ['path'],
-    run: (ctx, i) => {
-      if (!path.isAbsolute(i.path)) throw new Error('link a codebase by its absolute path');
-      const dir = path.resolve(i.path);
-      if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${i.path}" is not a folder`);
-      const f = path.join(ctx.project.dir, 'moga.json');
-      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
-      const all: Codebase[] = cfg.codebases ?? [];
-      const same = all.find((c) => path.resolve(c.path) === dir);
-      if (same) return summarize(same);
-      const taken = all.map((c) => c.name);
-      const name = i.name ?? nameFor(dir, taken);
-      checkCodebaseName(name);
-      if (taken.includes(name)) throw new Error(`a codebase is called "${name}" already: pick another name`);
-      const cb: Codebase = { name, path: dir };
-      cfg.codebases = [...all, cb];
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
-      ctx.project.config.codebases = cfg.codebases;
-      return summarize(cb);
-    },
+    run: (ctx, i) => linkCodebase(ctx.project, i),
   }),
   rpcOperation('list_codebases', {
     fr: 'FR1',
     description:
       'The product codebases linked to this project: name, folder, git branch, how many source files, the files that hold its design tokens, and how many components and styles it has. A codebase whose folder is gone says missing.',
-    run: (ctx) => codebases(ctx.project.config).map(summarize),
+    run: (ctx) => codebases(ctx.project).map(summarize),
   }),
   {
     name: 'unlink_codebase',
     destructive: true,
     fr: 'FR1',
-    description: 'Stop using a linked codebase. Its folder on disk is left alone.',
+    description: 'Stop using a linked codebase. Its folder on disk is left alone; a copy a browser made of a picked folder is deleted.',
     mutates: true,
     input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
     positional: ['name'],
     run: (ctx, i) => {
-      const f = path.join(ctx.project.dir, 'moga.json');
-      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
-      const all: Codebase[] = cfg.codebases ?? [];
-      if (!all.some((c) => c.name === i.name)) throw new Error(`no codebase "${i.name}" (list_codebases)`);
-      cfg.codebases = all.filter((c) => c.name !== i.name);
-      if (!cfg.codebases.length) delete cfg.codebases;
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
-      ctx.project.config.codebases = cfg.codebases;
+      unlinkCodebase(ctx.project, i.name);
       forget(ctx.project, { kind: 'codebase', name: i.name });
       return { unlinked: i.name };
     },
@@ -1590,12 +1571,12 @@ export const OPERATIONS: Operation[] = tsxRouted([
         (['image', 'video', 'audio'] as const).find((m) => m === type) ?? (/subtitle|caption/.test(type) ? ('subtitle' as const) : ('motion' as const));
       const folderOf = (kind: string, name: string) => where[`${kind}:${name}`] ?? '';
       const rows: Row[] = [];
-      const lib = new Library(ctx.project);
-      const ex = lib.examples();
+      const ex = new Library(ctx.project).examples();
       const count = (on: (e: Example) => boolean) => ({
         good: ex.filter((e) => on(e) && e.verdict === 'good').length,
         bad: ex.filter((e) => on(e) && e.verdict === 'bad').length,
       });
+      const judged = (name: string) => count((e) => e.composition === name);
       type Listed = { name: string; title?: string; duration: number; elements: number; nested: number };
       for (const c of (await registry.run('list_compositions', {}, ctx)) as Listed[]) {
         if ('format' in c) continue; // a TSX composition: a row of tsxRows below
@@ -1607,11 +1588,11 @@ export const OPERATIONS: Operation[] = tsxRouted([
           duration: c.duration,
           folder: folderOf('composition', c.name),
           tags: [],
-          ...count((e) => e.composition === c.name),
+          ...judged(c.name),
         });
         if (c.nested) rows.push(...inlineLibraryRows(ctx.project, c.name, folderOf('composition', c.name)));
       }
-      rows.push(...tsxRows(ctx.project.dir, (name) => folderOf('composition', name)));
+      rows.push(...tsxRows(ctx.project, (name) => folderOf('composition', name), judged));
       for (const a of (await registry.run('list_assets', {}, ctx)) as { name: string; type: string; description: string; good: string[]; bad: string[] }[])
         rows.push({
           kind: 'asset',
@@ -1669,7 +1650,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       // files elements show that are not there: first, where they were, marked, to relink or download again
       rows.unshift(...missingMedia(ctx.project).map((m) => missingRow(m, folderOf)));
       // the product's own source, linked where it is: @ reaches its files, the agent builds from its components and tokens
-      for (const c of codebases(ctx.project.config).map(summarize))
+      for (const c of codebases(ctx.project).map(summarize))
         rows.push({
           kind: 'codebase',
           name: c.name,
@@ -1770,7 +1751,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       for (const t of tokenRows(tokens.readOwn(ctx.project))) rows.push({ ...t, folder: folderOf('token', t.name) });
       // files and folders of the codebases, only when asked for by kind and searched for: what @ lists as it narrows
       if (i.kind?.includes('code') && (i.q ?? '').trim())
-        for (const f of findCode(codebases(ctx.project.config), { q: i.q, limit: 12 }))
+        for (const f of findCode(codebases(ctx.project), { q: i.q, limit: 12 }))
           rows.push({
             kind: 'code',
             name: `${f.codebase}/${f.path}`,
@@ -1908,23 +1889,11 @@ export const OPERATIONS: Operation[] = tsxRouted([
       const lib = new Library(ctx.project);
       const e = lib.example(i.id);
       if (e.verdict !== 'bad') throw new Error(`example ${e.id} is good; only bad examples are guarded`);
-      // a built-in rule, the project's taste rule (taste/<id>) or code rule (project/<id>); a bare id names the project's
-      const bare = String(i.rule).replace(/^(taste|project)\//, '');
-      const tasteRule = ctx.project.taste().rules.some((r) => r.id === bare);
-      const codeRule = CODE_RULE_ID.test(bare) && fs.existsSync(ruleFile(ctx.project, bare));
-      if (!RULES[i.rule]) {
-        if (!i.rule.startsWith('project/') && tasteRule) i.rule = `taste/${bare}`;
-        else if (!i.rule.startsWith('taste/') && codeRule) i.rule = `project/${bare}`;
-        else
-          throw new Error(
-            `unknown rule "${i.rule}". A lesson needs a rule first: add it (accept_rule for a taste rule, lint/<id>.ts and check_lint_rule for a code rule), then guard the example with it.`,
-          );
-      }
-      return { rule: i.rule as string, proof: await proveGuard(ctx, e, i.rule) };
+      return proveExample(ctx, e, i.rule);
     },
-    run: (ctx, i, { rule, proof }: { rule: string; proof: Awaited<ReturnType<typeof proveGuard>> }) => {
+    run: (ctx, i, proof: Awaited<ReturnType<typeof proveExample>>) => {
       const lib = new Library(ctx.project);
-      if (proof.caught) lib.save({ ...lib.example(i.id), guard: { rule, ...(i.how ? { how: i.how } : {}) } });
+      if (proof.caught) lib.save({ ...lib.example(i.id), guard: { rule: proof.rule, ...(i.how ? { how: i.how } : {}) } });
       return proof;
     },
   },
@@ -1936,17 +1905,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
     input: { type: 'object', properties: { composition: S.composition } },
     run: async (ctx, i) => {
       const bad = new Library(ctx.project).examples({ verdict: 'bad' });
-      const guarded = [];
-      for (const e of bad.filter((x) => x.guard)) {
-        const p = await proveGuard(ctx, e, e.guard!.rule);
-        guarded.push({ id: e.id, note: e.note, rule: e.guard!.rule, caught: p.caught });
-      }
-      const names = i.composition ? [i.composition] : ctx.project.list('compositions');
-      const repeated = [];
-      for (const n of names) {
-        const l = await lint(ctx, { composition: n, render: false });
-        repeated.push(...l.issues.filter((x) => x.rule === 'example/repeat').map((x) => ({ composition: n, example: x.example, layer: x.layer })));
-      }
+      const guarded = await checkGuards(ctx, bad);
+      const repeated = await repeatedExamples(ctx, i.composition);
       return {
         verdict: guarded.every((g) => g.caught) && !repeated.length ? 'pass' : 'fail',
         guarded,
@@ -2239,25 +2199,19 @@ export const OPERATIONS: Operation[] = tsxRouted([
       }
       if (!i.reference || i.ref_t === undefined || !i.dur) throw new Error('give example, or reference, ref_t and dur');
       i.t ??= i.ref_t;
-      const c = ctx.project.compiled(target(i));
-      const fps = c.meta.fps;
+      const fps = fpsOf(ctx, i);
       const first = toFrame(ctx, i, i.t);
-      const n = Math.min(Math.round(i.dur * fps), c.frames - first);
+      const n = Math.min(Math.round(i.dur * fps), range(ctx, { composition: i.composition }).frames - first);
       const ref = referenceFile(ctx.project.dir, i.reference);
-      const region = i.region as Region | undefined;
+      const greys: Greys = { ...MEASURED, region: i.region };
       const stills = await ctx.renderer.stills(
         target(i),
         Array.from({ length: n }, (_, k) => first + k),
         { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'compare-' + i.composition) },
       );
-      const r = compareSeries(
-        videoFrames(ref, i.ref_t, n, fps, region).map(measure),
-        imageFrames(
-          stills.map((s) => s.file),
-          region,
-        ).map(measure),
-        fps,
-      );
+      const candidate: FrameStats[] = [];
+      for (const s of stills) candidate.push(measure(await pictureGrey(s.file, greys)));
+      const r = compareSeries((await videoGreys(ref, { ...greys, from: i.ref_t, frames: n, fps })).map(measure), candidate, fps);
       return {
         ...(i.example ? { example: i.example, reference: i.reference, ref_t: i.ref_t, dur: i.dur, region: i.region } : {}),
         ...(i.rows ? r : { ...r, rows: undefined }),
@@ -2870,7 +2824,7 @@ export const registry = {
       checkChangeRefs(ctx, who);
       // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
       const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
-      const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
+      const before = comp ? docNow(ctx.project, comp) : null;
       return { i, who, comp, before };
     };
     const { i, who, comp, before } = locked ? await history.exclusive(ctx.project, read) : await read();
@@ -2884,7 +2838,7 @@ export const registry = {
       return carried(ctx.project, name, i, () => (op.keepsHistory ? run() : history.versioned(ctx.project, who, i.base, run)));
     };
     // the composition as the change left it is read in the same lock, before another process writes it again
-    const after = () => (comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null);
+    const after = () => (comp ? docNow(ctx.project, comp) : null);
     let [result, now] = locked
       ? await history.exclusive(ctx.project, async () => [await change(), after()] as const)
       : op.mutates
