@@ -101,6 +101,7 @@ test/convert-m3e.test.ts
 test/convert-monkey.test.ts
 test/convert-packaged.test.ts
 test/convert-pages.test.ts
+test/convert-formats.test.ts
 test/convert-project.test.ts
 test/convert-sound.test.ts
 test/convert-space.test.ts
