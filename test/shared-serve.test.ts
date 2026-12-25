@@ -91,6 +91,31 @@ test('serves started at once, none looked for first: one stays and the others en
   await until('it ends', () => stays.exitCode !== null || stays.signalCode !== null);
 });
 
+test('the address a dead serve left behind is not asked', async (t) => {
+  const asked: string[] = [];
+  const other = http.createServer((req, res) => (asked.push(req.url!), res.end()));
+  t.after(() => other.close());
+  await new Promise<void>((ok) => other.listen(0, '127.0.0.1', ok));
+  const gone = spawn(process.execPath, ['-e', '']);
+  await new Promise((ok) => gone.on('exit', ok));
+  const { port } = other.address() as { port: number };
+  const left: ServeInfo = {
+    pid: gone.pid!,
+    started: new Date().toISOString(),
+    url: `http://127.0.0.1:${port}/k/${'0'.repeat(32)}`,
+    channel: '',
+    version: '99.0.0',
+    protocols: [1],
+    from: '/',
+  };
+  fs.mkdirSync(path.join(HOME, 'serve'), { recursive: true });
+  fs.writeFileSync(path.join(HOME, 'serve', 'serve.json'), JSON.stringify(left));
+  assert.match(await moga('serve', '--background'), /^MOGA started/);
+  assert.deepEqual(asked, []);
+  process.kill(written().pid);
+  await until('the serve ends', () => !fs.existsSync(path.join(HOME, 'serve', 'serve.json')));
+});
+
 test('a program whose serve cannot start is told why, in one line', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-serve-'));
   // the list of projects cannot be read

@@ -757,6 +757,9 @@ In a room, a change sent before it is named reaches the other copies as made out
   needed for the person's PATH. It does not look at the lock first. A serve that finds the lock held ends, and the app
   then asks the starter, which finds the other one or says why none starts (`Direct` in `Leave.tla`). An older serve
   that has to hand over is the starter's from the beginning.
+  On an RTX 3090 computer the whole picture came after 1.97 s instead of 2.67 s (medians of five).
+  A serve that was killed, or went down with the computer, leaves its file. Its process is looked for before its address
+  is asked, because Windows takes two seconds to refuse a connection nobody listens for.
 - **A `moga serve` typed in a terminal** is the home's serve if there is none, runs in that terminal and stays until it is
   stopped: a person is using it. With one running, it opens its project there, prints the address, and ends.
 - **The app** says it is there by a stream it holds open (`GET /api/serve/app`), not by a message when it quits: the

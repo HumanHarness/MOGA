@@ -68,7 +68,8 @@ export function askServe(method: 'GET' | 'POST', url: string, body?: object, tim
 async function answering(): Promise<ServeInfo | null> {
   try {
     const info = parseServe(fs.readFileSync(infoFile(), 'utf8'));
-    if (!info) return null;
+    // a dead one's address is not asked: Windows takes two seconds to say that nothing listens there
+    if (!info || !alive(info.pid)) return null;
     const said = parseServe((await askServe('GET', `${info.url}/api/serve`)).text);
     return said && sameServe(said, info) ? said : null;
   } catch {
@@ -107,8 +108,9 @@ const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    // one that this program may not signal lives
+    return (e as { code?: string }).code === 'EPERM';
   }
 };
 

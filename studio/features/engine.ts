@@ -207,9 +207,12 @@ async function written(): Promise<ServeInfo | null> {
   }
 }
 
-/** Whether the serve that wrote `info` answers. */
+/** Whether the serve that wrote `info` answers. One that was killed, or went down with the computer, leaves its file, and
+ * Windows takes two seconds to say that nothing listens at the address in it (macOS and Linux say so at once): there its
+ * process is looked for first. */
 async function answering(info: ServeInfo): Promise<boolean> {
   try {
+    if (os === 'windows' && !(await (await import('moga-native')).Outside.lives(info.pid))) return false;
     const said = parseServe(await (await fetch(`${info.url}/api/serve`)).text());
     return !!said && sameServe(said, info);
   } catch {

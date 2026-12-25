@@ -43,7 +43,7 @@ mod alone {
     use std::{ffi::OsStr, os::windows::ffi::OsStrExt, ptr::null};
 
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, WAIT_TIMEOUT},
+        Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError, WAIT_TIMEOUT},
         System::Threading::{
             CREATE_NO_WINDOW, CreateProcessW, OpenProcess, PROCESS_INFORMATION,
             PROCESS_SYNCHRONIZE, STARTUPINFOW, WaitForSingleObject,
@@ -102,7 +102,8 @@ mod alone {
         unsafe {
             let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
             if process.is_null() {
-                return false;
+                // one started with more rights than the app's lives, and may not be opened
+                return GetLastError() == ERROR_ACCESS_DENIED;
             }
             let runs = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
             CloseHandle(process);
