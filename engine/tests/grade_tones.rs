@@ -162,3 +162,56 @@ fn tone_props_take_keys() {
     assert_eq!(at(0.), [255, 0, 0]);
     assert_eq!(at(1.), [0, 0, 0]);
 }
+
+/// A film's one colour, at the middle of the frame and in its corner: `inside` drawn on a ground.
+fn shown(ground: &str, inside: &str) -> [[u8; 4]; 2] {
+    let src = format!(
+        r##"export default (<Composition id="film" width={{32}} height={{8}} background="{ground}">{inside}</Composition>);"##
+    );
+    let out = compile(&src);
+    assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let mut gpu = Renderer::new(device, queue);
+    let mut painter = Painter::new(false);
+    let frame = out.comp.unwrap().frame(0.);
+    let bytes = pollster::block_on(protocol::read(&mut painter, &mut gpu, &frame, None))
+        .unwrap()
+        .2;
+    [(4 * 32 + 16) * 4, 0].map(|at| [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+#[test]
+fn an_adjustment_grades_the_ground_as_it_grades_a_shape_that_fills_the_frame() {
+    let fill = r##"<Rect id="fill" x={16} y={4} w={32} h={8} fill="#204060" />"##;
+    for adjustments in [
+        r#"<Grade id="g" exposure={1} saturation={0.5} />"#,
+        // the first adjustment changes the ground, the second what the first made of it
+        r#"<Grade id="g" exposure={1} /><Grade id="h" saturation={0} />"#,
+        r#"<Camera id="c" x={20} y={4} zoom={0.5} /><Grade id="g" exposure={1} />"#,
+    ] {
+        let filled = shown("#000", &format!("{fill}{}", adjustments));
+        let ground = shown("#204060", adjustments);
+        assert_eq!(ground[0], filled[0], "{adjustments}");
+        // to a dither's step
+        let [r, g, b, _] = ground[0];
+        assert!(
+            near(ground[1], [r, g, b], 1),
+            "the whole frame: {adjustments}"
+        );
+        assert_ne!(ground[0], [0x20, 0x40, 0x60, 0xff], "{adjustments}");
+    }
+    // one that changes nothing leaves it, and one over nothing at all draws nothing
+    assert_eq!(
+        shown("#204060", r#"<Grade id="g" />"#)[0],
+        [0x20, 0x40, 0x60, 0xff]
+    );
+    assert_eq!(
+        shown("transparent", r#"<Grade id="g" exposure={1} />"#)[0],
+        [0; 4]
+    );
+    // a ground that lets what is under it through is laid down once
+    let half = shown("#20406080", r#"<Grade id="g" saturation={0} />"#)[0];
+    assert!(half[3].abs_diff(0x80) <= 1, "{half:?}");
+}

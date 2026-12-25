@@ -1,416 +1,637 @@
 // Converted by engine/convert.ts from examples/sample, composition "x-rise". Do not edit; edit the source and convert again.
-import SoftBurst from "../../../library/m3e/soft-burst.tsx";
-import Sunny from "../../../library/m3e/sunny.tsx";
-import Cookie9 from "../../../library/m3e/cookie-9.tsx";
-import Cookie12 from "../../../library/m3e/cookie-12.tsx";
+import XRiseR0 from "./x-rise/r0.tsx";
+import XRiseR2 from "./x-rise/r2.tsx";
+import XRiseR7 from "./x-rise/r7.tsx";
+import XRiseR10 from "./x-rise/r10.tsx";
+import XRiseR11 from "./x-rise/r11.tsx";
+import XRiseR12 from "./x-rise/r12.tsx";
+import XRiseR13 from "./x-rise/r13.tsx";
+import XRiseR14 from "./x-rise/r14.tsx";
+import XRiseR15 from "./x-rise/r15.tsx";
+import XRiseR19 from "./x-rise/r19.tsx";
+import XRiseR20 from "./x-rise/r20.tsx";
+import XRiseR23 from "./x-rise/r23.tsx";
+import XRiseR25 from "./x-rise/r25.tsx";
+import XRiseR26 from "./x-rise/r26.tsx";
+import XRiseR27 from "./x-rise/r27.tsx";
+import XRiseR28 from "./x-rise/r28.tsx";
+import XRiseR32 from "./x-rise/r32.tsx";
+import XRiseR38 from "./x-rise/r38.tsx";
+import XRiseR40 from "./x-rise/r40.tsx";
+import XRiseR42 from "./x-rise/r42.tsx";
+import XRiseR43 from "./x-rise/r43.tsx";
+import XRiseR44 from "./x-rise/r44.tsx";
+import XRiseR45 from "./x-rise/r45.tsx";
+import XRiseR48 from "./x-rise/r48.tsx";
+import XRiseR50 from "./x-rise/r50.tsx";
+import XRiseR51 from "./x-rise/r51.tsx";
+import XRiseR53 from "./x-rise/r53.tsx";
+import XRiseR54 from "./x-rise/r54.tsx";
+import XRiseR58 from "./x-rise/r58.tsx";
+import XRiseR59 from "./x-rise/r59.tsx";
+import XRiseR63 from "./x-rise/r63.tsx";
+import XRiseR64 from "./x-rise/r64.tsx";
+import XRiseR67 from "./x-rise/r67.tsx";
+import XRiseR69 from "./x-rise/r69.tsx";
+import XRiseR71 from "./x-rise/r71.tsx";
+import XRiseR72 from "./x-rise/r72.tsx";
+import XRiseR73 from "./x-rise/r73.tsx";
+import XRiseR74 from "./x-rise/r74.tsx";
+import XRiseR76 from "./x-rise/r76.tsx";
+import XRiseR77 from "./x-rise/r77.tsx";
+import XRiseR80 from "./x-rise/r80.tsx";
+import XRiseR86 from "./x-rise/r86.tsx";
+import XRiseR87 from "./x-rise/r87.tsx";
+import XRiseR88 from "./x-rise/r88.tsx";
+import XRiseR89 from "./x-rise/r89.tsx";
+import XRiseR92 from "./x-rise/r92.tsx";
+import XRiseR94 from "./x-rise/r94.tsx";
+import XRiseR95 from "./x-rise/r95.tsx";
+import XRiseR96 from "./x-rise/r96.tsx";
+import XRiseR97 from "./x-rise/r97.tsx";
+import XRiseR98 from "./x-rise/r98.tsx";
+import XRiseR101 from "./x-rise/r101.tsx";
+import XRiseR102 from "./x-rise/r102.tsx";
+import XRiseR103 from "./x-rise/r103.tsx";
+import XRiseR104 from "./x-rise/r104.tsx";
+import XRiseR105 from "./x-rise/r105.tsx";
+import XRiseR106 from "./x-rise/r106.tsx";
+import XRiseR107 from "./x-rise/r107.tsx";
+import XRiseR108 from "./x-rise/r108.tsx";
 
 export default (
-  <Composition id="x-rise" width={1920} height={1080} fps={60} duration={3.4} background="transparent" seed="classic-blue" variant="tonal-spot">
-    <Rect id="body" x={960} y={[{ at: 0.2, value: 2370 }, { at: 2.8, value: -1290, ease: "inOutCubic" }]} w={2120} h={1200} fill="{md.sys.color.primary-container}"  />
-    <Group id="r0" x={-11} y={[{ at: 0.3, value: 1472 }, { at: 2.9, value: -2188, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0315 }, { at: 0.316667, value: -0.1714 }, { at: 0.4, value: -0.5026 }, { at: 0.483333, value: -1.005 }, { at: 0.583333, value: -1.8284 }, { at: 0.666667, value: -2.6922 }, { at: 0.766667, value: -3.9321 }, { at: 0.866667, value: -5.381 }, { at: 0.966667, value: -7.0229 }, { at: 1.083333, value: -9.1583 }, { at: 1.2, value: -11.5 }, { at: 1.316667, value: -14.01 }, { at: 1.433333, value: -16.66 }, { at: 1.9, value: -27.78 }, { at: 2.1, value: -32.35 }, { at: 2.216667, value: -34.85 }, { at: 2.316667, value: -36.84 }, { at: 2.416667, value: -38.69 }, { at: 2.5, value: -40.09 }, { at: 2.616667, value: -41.84 }, { at: 2.716667, value: -43.12 }, { at: 2.833333, value: -44.33 }, { at: 2.933333, value: -45.11 }, { at: 3.033333, value: -45.65 }, { at: 3.116667, value: -45.91 }, { at: 3.183333, value: -46 }, { at: 3.383333, value: -46 }]} scale={2.37} fill="#e9cdfd">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r1" x={130} y={[{ at: 0.216667, value: 1454 }, { at: 2.816667, value: -2206, ease: "inOutCubic" }]} w={293} h={293} radius={9999} fill="{md.sys.color.secondary-container}"  />
-    <Group id="r2" x={341} y={[{ at: 0.2, value: 1441 }, { at: 2.8, value: -2219, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0411 }, { at: 0.316667, value: 0.2236 }, { at: 0.4, value: 0.6556 }, { at: 0.483333, value: 1.3109 }, { at: 0.583333, value: 2.3849 }, { at: 0.666667, value: 3.5116 }, { at: 0.766667, value: 5.1289 }, { at: 0.866667, value: 7.0187 }, { at: 0.966667, value: 9.1602 }, { at: 1.083333, value: 11.95 }, { at: 1.2, value: 15 }, { at: 1.316667, value: 18.28 }, { at: 1.433333, value: 21.73 }, { at: 1.566667, value: 25.82 }, { at: 1.9, value: 36.24 }, { at: 2, value: 39.27 }, { at: 2.1, value: 42.2 }, { at: 2.216667, value: 45.45 }, { at: 2.316667, value: 48.05 }, { at: 2.416667, value: 50.46 }, { at: 2.5, value: 52.29 }, { at: 2.616667, value: 54.57 }, { at: 2.716667, value: 56.24 }, { at: 2.833333, value: 57.82 }, { at: 2.933333, value: 58.84 }, { at: 3.033333, value: 59.54 }, { at: 3.116667, value: 59.89 }, { at: 3.183333, value: 60 }, { at: 3.383333, value: 60 }]} scale={3.34} fill="#b0bff4">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r3" x={607} y={[{ at: 0.183333, value: 1449 }, { at: 2.783333, value: -2211, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: -17 }, { at: 2.8, value: -14, ease: "inOutSine" }]} w={514} h={212} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Rect id="r4" x={809} y={[{ at: 0.216667, value: 1467 }, { at: 2.816667, value: -2193, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 26 }, { at: 2.8, value: -37, ease: "inOutSine" }]} w={456} h={188} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Rect id="r5" x={996} y={[{ at: 0.316667, value: 1520 }, { at: 2.916667, value: -2140, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: -29 }, { at: 2.8, value: 26, ease: "inOutSine" }]} w={420} h={173} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Rect id="r6" x={1156} y={[{ at: 0.166667, value: 1493 }, { at: 2.766667, value: -2167, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 7 }, { at: 2.8, value: 39, ease: "inOutSine" }]} w={445} h={184} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Group id="r7" x={1310} y={[{ at: 0.166667, value: 1516 }, { at: 2.766667, value: -2144, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0541 }, { at: 0.316667, value: 0.2944 }, { at: 0.4, value: 0.8632 }, { at: 0.483333, value: 1.726 }, { at: 0.533333, value: 2.3821 }, { at: 0.583333, value: 3.1401 }, { at: 0.666667, value: 4.6236 }, { at: 0.766667, value: 6.753 }, { at: 0.866667, value: 9.2412 }, { at: 0.966667, value: 12.06 }, { at: 1.083333, value: 15.73 }, { at: 1.2, value: 19.75 }, { at: 1.316667, value: 24.07 }, { at: 1.433333, value: 28.61 }, { at: 1.566667, value: 34 }, { at: 1.9, value: 47.71 }, { at: 2, value: 51.71 }, { at: 2.1, value: 55.57 }, { at: 2.216667, value: 59.84 }, { at: 2.316667, value: 63.27 }, { at: 2.416667, value: 66.44 }, { at: 2.5, value: 68.85 }, { at: 2.566667, value: 70.63 }, { at: 2.616667, value: 71.86 }, { at: 2.716667, value: 74.05 }, { at: 2.783333, value: 75.3 }, { at: 2.833333, value: 76.12 }, { at: 2.883333, value: 76.85 }, { at: 2.933333, value: 77.47 }, { at: 2.983333, value: 77.99 }, { at: 3.033333, value: 78.4 }, { at: 3.116667, value: 78.85 }, { at: 3.183333, value: 78.99 }, { at: 3.383333, value: 79 }]} scale={3.16} fill="#4e5e8c">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r8" x={1571} y={[{ at: 0.266667, value: 1480 }, { at: 2.866667, value: -2180, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 30 }, { at: 2.8, value: -24, ease: "inOutSine" }]} w={525} h={217} radius={9999} fill="{md.sys.color.secondary-container}"  />
-    <Rect id="r9" x={1712} y={[{ at: 0.216667, value: 1485 }, { at: 2.816667, value: -2175, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 2 }, { at: 2.8, value: -97, ease: "inOutSine" }]} w={337} h={337} radius={101} fill="{md.sys.color.primary-container}"  />
-    <Group id="r10" x={2000} y={[{ at: 0.283333, value: 1463 }, { at: 2.883333, value: -2197, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0576 }, { at: 0.316667, value: 0.3131 }, { at: 0.4, value: 0.9178 }, { at: 0.483333, value: 1.8352 }, { at: 0.533333, value: 2.5329 }, { at: 0.583333, value: 3.3388 }, { at: 0.666667, value: 4.9162 }, { at: 0.766667, value: 7.1804 }, { at: 0.866667, value: 9.8261 }, { at: 0.966667, value: 12.82 }, { at: 1.016667, value: 14.45 }, { at: 1.083333, value: 16.72 }, { at: 1.2, value: 21 }, { at: 1.316667, value: 25.59 }, { at: 1.433333, value: 30.42 }, { at: 1.566667, value: 36.15 }, { at: 1.9, value: 50.73 }, { at: 2, value: 54.98 }, { at: 2.1, value: 59.08 }, { at: 2.216667, value: 63.63 }, { at: 2.316667, value: 67.28 }, { at: 2.416667, value: 70.64 }, { at: 2.5, value: 73.21 }, { at: 2.566667, value: 75.1 }, { at: 2.616667, value: 76.4 }, { at: 2.716667, value: 78.73 }, { at: 2.783333, value: 80.06 }, { at: 2.833333, value: 80.94 }, { at: 2.883333, value: 81.71 }, { at: 2.933333, value: 82.37 }, { at: 2.983333, value: 82.92 }, { at: 3.033333, value: 83.36 }, { at: 3.116667, value: 83.84 }, { at: 3.183333, value: 83.99 }, { at: 3.383333, value: 84 }]} scale={2.6} fill="#b0bff4">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r11" x={75} y={[{ at: 0.166667, value: 1683 }, { at: 2.766667, value: -1977, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0528 }, { at: 0.316667, value: 0.287 }, { at: 0.4, value: 0.8413 }, { at: 0.483333, value: 1.6823 }, { at: 0.583333, value: 3.0606 }, { at: 0.666667, value: 4.5065 }, { at: 0.766667, value: 6.5821 }, { at: 0.866667, value: 9.0073 }, { at: 0.966667, value: 11.76 }, { at: 1.083333, value: 15.33 }, { at: 1.2, value: 19.25 }, { at: 1.316667, value: 23.46 }, { at: 1.433333, value: 27.89 }, { at: 1.566667, value: 33.14 }, { at: 1.9, value: 46.5 }, { at: 2, value: 50.4 }, { at: 2.1, value: 54.16 }, { at: 2.216667, value: 58.33 }, { at: 2.316667, value: 61.67 }, { at: 2.416667, value: 64.76 }, { at: 2.5, value: 67.11 }, { at: 2.566667, value: 68.84 }, { at: 2.616667, value: 70.04 }, { at: 2.716667, value: 72.17 }, { at: 2.783333, value: 73.39 }, { at: 2.833333, value: 74.2 }, { at: 2.933333, value: 75.51 }, { at: 2.983333, value: 76.01 }, { at: 3.033333, value: 76.42 }, { at: 3.116667, value: 76.85 }, { at: 3.183333, value: 76.99 }, { at: 3.383333, value: 77 }]} scale={3.48} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r12" x={214} y={[{ at: 0.233333, value: 1693 }, { at: 2.833333, value: -1967, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0397 }, { at: 0.316667, value: 0.2162 }, { at: 0.4, value: 0.6337 }, { at: 0.483333, value: 1.2672 }, { at: 0.583333, value: 2.3054 }, { at: 0.666667, value: 3.3945 }, { at: 0.766667, value: 4.9579 }, { at: 0.866667, value: 6.7847 }, { at: 0.966667, value: 8.8549 }, { at: 1.083333, value: 11.55 }, { at: 1.2, value: 14.5 }, { at: 1.316667, value: 17.67 }, { at: 1.433333, value: 21.01 }, { at: 1.9, value: 35.03 }, { at: 2.1, value: 40.8 }, { at: 2.216667, value: 43.94 }, { at: 2.316667, value: 46.45 }, { at: 2.416667, value: 48.78 }, { at: 2.5, value: 50.55 }, { at: 2.616667, value: 52.76 }, { at: 2.716667, value: 54.36 }, { at: 2.833333, value: 55.89 }, { at: 2.933333, value: 56.88 }, { at: 3.033333, value: 57.56 }, { at: 3.116667, value: 57.89 }, { at: 3.183333, value: 58 }, { at: 3.383333, value: 58 }]} scale={3.17} fill="#b0bff4">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r13" x={453} y={[{ at: 0.2, value: 1673 }, { at: 2.8, value: -1987, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0541 }, { at: 0.316667, value: 0.2944 }, { at: 0.4, value: 0.8632 }, { at: 0.483333, value: 1.726 }, { at: 0.533333, value: 2.3821 }, { at: 0.583333, value: 3.1401 }, { at: 0.666667, value: 4.6236 }, { at: 0.766667, value: 6.753 }, { at: 0.866667, value: 9.2412 }, { at: 0.966667, value: 12.06 }, { at: 1.083333, value: 15.73 }, { at: 1.2, value: 19.75 }, { at: 1.316667, value: 24.07 }, { at: 1.433333, value: 28.61 }, { at: 1.566667, value: 34 }, { at: 1.9, value: 47.71 }, { at: 2, value: 51.71 }, { at: 2.1, value: 55.57 }, { at: 2.216667, value: 59.84 }, { at: 2.316667, value: 63.27 }, { at: 2.416667, value: 66.44 }, { at: 2.5, value: 68.85 }, { at: 2.566667, value: 70.63 }, { at: 2.616667, value: 71.86 }, { at: 2.716667, value: 74.05 }, { at: 2.783333, value: 75.3 }, { at: 2.833333, value: 76.12 }, { at: 2.883333, value: 76.85 }, { at: 2.933333, value: 77.47 }, { at: 2.983333, value: 77.99 }, { at: 3.033333, value: 78.4 }, { at: 3.116667, value: 78.85 }, { at: 3.183333, value: 78.99 }, { at: 3.383333, value: 79 }]} scale={2.53} fill="#e9cdfd">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r14" x={632} y={[{ at: 0.316667, value: 1648 }, { at: 2.916667, value: -2012, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0315 }, { at: 0.316667, value: -0.1714 }, { at: 0.4, value: -0.5026 }, { at: 0.483333, value: -1.005 }, { at: 0.583333, value: -1.8284 }, { at: 0.666667, value: -2.6922 }, { at: 0.766667, value: -3.9321 }, { at: 0.866667, value: -5.381 }, { at: 0.966667, value: -7.0229 }, { at: 1.083333, value: -9.1583 }, { at: 1.2, value: -11.5 }, { at: 1.316667, value: -14.01 }, { at: 1.433333, value: -16.66 }, { at: 1.9, value: -27.78 }, { at: 2.1, value: -32.35 }, { at: 2.216667, value: -34.85 }, { at: 2.316667, value: -36.84 }, { at: 2.416667, value: -38.69 }, { at: 2.5, value: -40.09 }, { at: 2.616667, value: -41.84 }, { at: 2.716667, value: -43.12 }, { at: 2.833333, value: -44.33 }, { at: 2.933333, value: -45.11 }, { at: 3.033333, value: -45.65 }, { at: 3.116667, value: -45.91 }, { at: 3.183333, value: -46 }, { at: 3.383333, value: -46 }]} scale={3.09} fill="#e9cdfd">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r15" x={820} y={[{ at: 0.2, value: 1714 }, { at: 2.8, value: -1946, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0493 }, { at: 0.316667, value: 0.2683 }, { at: 0.4, value: 0.7867 }, { at: 0.483333, value: 1.573 }, { at: 0.583333, value: 2.8618 }, { at: 0.666667, value: 4.2139 }, { at: 0.766667, value: 6.1546 }, { at: 0.866667, value: 8.4224 }, { at: 0.966667, value: 10.99 }, { at: 1.083333, value: 14.33 }, { at: 1.2, value: 18 }, { at: 1.316667, value: 21.93 }, { at: 1.433333, value: 26.08 }, { at: 1.566667, value: 30.99 }, { at: 1.9, value: 43.48 }, { at: 2, value: 47.12 }, { at: 2.1, value: 50.64 }, { at: 2.216667, value: 54.54 }, { at: 2.316667, value: 57.67 }, { at: 2.416667, value: 60.55 }, { at: 2.5, value: 62.75 }, { at: 2.566667, value: 64.37 }, { at: 2.616667, value: 65.49 }, { at: 2.716667, value: 67.49 }, { at: 2.783333, value: 68.63 }, { at: 2.833333, value: 69.38 }, { at: 2.933333, value: 70.61 }, { at: 3.033333, value: 71.45 }, { at: 3.116667, value: 71.86 }, { at: 3.183333, value: 71.99 }, { at: 3.383333, value: 72 }]} scale={2.38} fill="#b0bff4">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r16" x={1068} y={[{ at: 0.283333, value: 1691 }, { at: 2.883333, value: -1969, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: -22 }, { at: 2.8, value: 22, ease: "inOutSine" }]} w={357} h={147} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Rect id="r17" x={1303} y={[{ at: 0.166667, value: 1710 }, { at: 2.766667, value: -1950, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: -21 }, { at: 2.8, value: 29, ease: "inOutSine" }]} w={502} h={207} radius={9999} fill="{md.sys.color.secondary-container}"  />
-    <Rect id="r18" x={1417} y={[{ at: 0.3, value: 1691 }, { at: 2.9, value: -1969, ease: "inOutCubic" }]} w={346} h={346} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Group id="r19" x={1668} y={[{ at: 0.233333, value: 1700 }, { at: 2.833333, value: -1960, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: 0.0685 }, { at: 0.316667, value: 0.3727 }, { at: 0.4, value: 1.0926 }, { at: 0.483333, value: 2.1848 }, { at: 0.533333, value: 3.0154 }, { at: 0.583333, value: 3.9748 }, { at: 0.666667, value: 5.8526 }, { at: 0.716667, value: 7.1416 }, { at: 0.766667, value: 8.5481 }, { at: 0.816667, value: 10.07 }, { at: 0.866667, value: 11.7 }, { at: 0.916667, value: 13.43 }, { at: 0.966667, value: 15.27 }, { at: 1.016667, value: 17.2 }, { at: 1.083333, value: 19.91 }, { at: 1.133333, value: 22.04 }, { at: 1.2, value: 25 }, { at: 1.316667, value: 30.46 }, { at: 1.433333, value: 36.22 }, { at: 1.566667, value: 43.04 }, { at: 1.9, value: 60.4 }, { at: 2, value: 65.45 }, { at: 2.1, value: 70.34 }, { at: 2.216667, value: 75.75 }, { at: 2.316667, value: 80.09 }, { at: 2.416667, value: 84.1 }, { at: 2.5, value: 87.16 }, { at: 2.566667, value: 89.4 }, { at: 2.616667, value: 90.96 }, { at: 2.666667, value: 92.4 }, { at: 2.716667, value: 93.73 }, { at: 2.783333, value: 95.32 }, { at: 2.833333, value: 96.36 }, { at: 2.883333, value: 97.28 }, { at: 2.933333, value: 98.06 }, { at: 2.983333, value: 98.72 }, { at: 3.033333, value: 99.24 }, { at: 3.116667, value: 99.81 }, { at: 3.183333, value: 99.99 }, { at: 3.383333, value: 100 }]} scale={3.11} fill="#4e5e8c">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r20" x={1861} y={[{ at: 0.25, value: 1656 }, { at: 2.85, value: -2004, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0569 }, { at: 0.316667, value: 0.3093 }, { at: 0.4, value: 0.9069 }, { at: 0.483333, value: 1.8134 }, { at: 0.533333, value: 2.5028 }, { at: 0.583333, value: 3.299 }, { at: 0.666667, value: 4.8577 }, { at: 0.766667, value: 7.0949 }, { at: 0.866667, value: 9.7092 }, { at: 0.966667, value: 12.67 }, { at: 1.083333, value: 16.52 }, { at: 1.2, value: 20.75 }, { at: 1.316667, value: 25.28 }, { at: 1.433333, value: 30.06 }, { at: 1.566667, value: 35.72 }, { at: 1.9, value: 50.13 }, { at: 2, value: 54.32 }, { at: 2.1, value: 58.38 }, { at: 2.216667, value: 62.87 }, { at: 2.316667, value: 66.48 }, { at: 2.416667, value: 69.8 }, { at: 2.5, value: 72.34 }, { at: 2.566667, value: 74.2 }, { at: 2.616667, value: 75.49 }, { at: 2.716667, value: 77.8 }, { at: 2.783333, value: 79.11 }, { at: 2.833333, value: 79.98 }, { at: 2.883333, value: 80.74 }, { at: 2.933333, value: 81.39 }, { at: 2.983333, value: 81.94 }, { at: 3.033333, value: 82.37 }, { at: 3.116667, value: 82.84 }, { at: 3.183333, value: 82.99 }, { at: 3.383333, value: 83 }]} scale={2.75} fill="#b0bff4">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r21" x={2033} y={[{ at: 0.216667, value: 1649 }, { at: 2.816667, value: -2011, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 42 }, { at: 2.8, value: 115, ease: "inOutSine" }]} w={358} h={358} radius={107} fill="{md.sys.color.secondary-container}"  />
-    <Rect id="r22" x={-86} y={[{ at: 0.283333, value: 1875 }, { at: 2.883333, value: -1785, ease: "inOutCubic" }]} w={301} h={301} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Group id="r23" x={153} y={[{ at: 0.233333, value: 1858 }, { at: 2.833333, value: -1802, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0555 }, { at: 0.316667, value: 0.3019 }, { at: 0.4, value: 0.885 }, { at: 0.483333, value: 1.7697 }, { at: 0.533333, value: 2.4424 }, { at: 0.583333, value: 3.2196 }, { at: 0.666667, value: 4.7406 }, { at: 0.766667, value: 6.924 }, { at: 0.866667, value: 9.4752 }, { at: 0.966667, value: 12.37 }, { at: 1.083333, value: 16.13 }, { at: 1.2, value: 20.25 }, { at: 1.316667, value: 24.68 }, { at: 1.433333, value: 29.34 }, { at: 1.566667, value: 34.86 }, { at: 1.9, value: 48.92 }, { at: 2, value: 53.02 }, { at: 2.1, value: 56.97 }, { at: 2.216667, value: 61.36 }, { at: 2.316667, value: 64.87 }, { at: 2.416667, value: 68.12 }, { at: 2.5, value: 70.6 }, { at: 2.566667, value: 72.41 }, { at: 2.616667, value: 73.68 }, { at: 2.716667, value: 75.92 }, { at: 2.783333, value: 77.21 }, { at: 2.833333, value: 78.05 }, { at: 2.883333, value: 78.79 }, { at: 2.933333, value: 79.43 }, { at: 2.983333, value: 79.96 }, { at: 3.033333, value: 80.38 }, { at: 3.116667, value: 80.85 }, { at: 3.183333, value: 80.99 }, { at: 3.383333, value: 81 }]} scale={3.51} fill="#b0bff4">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r24" x={395} y={[{ at: 0.25, value: 1871 }, { at: 2.85, value: -1789, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 17 }, { at: 2.8, value: 84, ease: "inOutSine" }]} w={358} h={358} radius={107} fill="{md.sys.color.secondary-container}"  />
-    <Group id="r25" x={592} y={[{ at: 0.3, value: 1880 }, { at: 2.9, value: -1780, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: -0.0665 }, { at: 0.316667, value: -0.3615 }, { at: 0.4, value: -1.0598 }, { at: 0.483333, value: -2.1192 }, { at: 0.533333, value: -2.9249 }, { at: 0.583333, value: -3.8555 }, { at: 0.666667, value: -5.677 }, { at: 0.716667, value: -6.9274 }, { at: 0.766667, value: -8.2917 }, { at: 0.816667, value: -9.7662 }, { at: 0.866667, value: -11.35 }, { at: 0.966667, value: -14.81 }, { at: 1.016667, value: -16.68 }, { at: 1.083333, value: -19.31 }, { at: 1.2, value: -24.25 }, { at: 1.316667, value: -29.55 }, { at: 1.433333, value: -35.13 }, { at: 1.566667, value: -41.75 }, { at: 1.9, value: -58.58 }, { at: 2, value: -63.49 }, { at: 2.1, value: -68.23 }, { at: 2.216667, value: -73.48 }, { at: 2.316667, value: -77.69 }, { at: 2.416667, value: -81.58 }, { at: 2.5, value: -84.54 }, { at: 2.566667, value: -86.72 }, { at: 2.616667, value: -88.23 }, { at: 2.666667, value: -89.63 }, { at: 2.716667, value: -90.92 }, { at: 2.783333, value: -92.46 }, { at: 2.833333, value: -93.47 }, { at: 2.883333, value: -94.36 }, { at: 2.933333, value: -95.12 }, { at: 2.983333, value: -95.76 }, { at: 3.033333, value: -96.26 }, { at: 3.116667, value: -96.82 }, { at: 3.183333, value: -96.99 }, { at: 3.383333, value: -97 }]} scale={3.19} fill="#b0bff4">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r26" x={756} y={[{ at: 0.183333, value: 1878 }, { at: 2.783333, value: -1782, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: 0.0692 }, { at: 0.316667, value: 0.3764 }, { at: 0.4, value: 1.1035 }, { at: 0.483333, value: 2.2066 }, { at: 0.533333, value: 3.0455 }, { at: 0.583333, value: 4.0145 }, { at: 0.666667, value: 5.9111 }, { at: 0.716667, value: 7.2131 }, { at: 0.766667, value: 8.6336 }, { at: 0.816667, value: 10.17 }, { at: 0.866667, value: 11.81 }, { at: 0.916667, value: 13.57 }, { at: 0.966667, value: 15.42 }, { at: 1.016667, value: 17.37 }, { at: 1.083333, value: 20.11 }, { at: 1.133333, value: 22.26 }, { at: 1.2, value: 25.25 }, { at: 1.316667, value: 30.77 }, { at: 1.433333, value: 36.58 }, { at: 1.566667, value: 43.47 }, { at: 1.9, value: 61 }, { at: 2, value: 66.11 }, { at: 2.1, value: 71.04 }, { at: 2.216667, value: 76.51 }, { at: 2.316667, value: 80.89 }, { at: 2.416667, value: 84.94 }, { at: 2.5, value: 88.03 }, { at: 2.566667, value: 90.29 }, { at: 2.616667, value: 91.87 }, { at: 2.666667, value: 93.33 }, { at: 2.716667, value: 94.67 }, { at: 2.783333, value: 96.27 }, { at: 2.833333, value: 97.32 }, { at: 2.883333, value: 98.25 }, { at: 2.933333, value: 99.04 }, { at: 2.983333, value: 99.71 }, { at: 3.033333, value: 100.23 }, { at: 3.116667, value: 100.81 }, { at: 3.183333, value: 100.99 }, { at: 3.383333, value: 101 }]} scale={2.72} fill="#e9cdfd">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r27" x={946} y={[{ at: 0.183333, value: 1846 }, { at: 2.783333, value: -1814, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0534 }, { at: 0.316667, value: 0.2907 }, { at: 0.4, value: 0.8522 }, { at: 0.483333, value: 1.7041 }, { at: 0.533333, value: 2.352 }, { at: 0.583333, value: 3.1003 }, { at: 0.666667, value: 4.565 }, { at: 0.766667, value: 6.6675 }, { at: 0.866667, value: 9.1243 }, { at: 0.966667, value: 11.91 }, { at: 1.083333, value: 15.53 }, { at: 1.2, value: 19.5 }, { at: 1.316667, value: 23.76 }, { at: 1.433333, value: 28.25 }, { at: 1.566667, value: 33.57 }, { at: 1.9, value: 47.11 }, { at: 2, value: 51.05 }, { at: 2.1, value: 54.86 }, { at: 2.216667, value: 59.09 }, { at: 2.316667, value: 62.47 }, { at: 2.416667, value: 65.6 }, { at: 2.5, value: 67.98 }, { at: 2.566667, value: 69.73 }, { at: 2.616667, value: 70.95 }, { at: 2.716667, value: 73.11 }, { at: 2.783333, value: 74.35 }, { at: 2.833333, value: 75.16 }, { at: 2.883333, value: 75.88 }, { at: 2.933333, value: 76.49 }, { at: 2.983333, value: 77 }, { at: 3.033333, value: 77.41 }, { at: 3.116667, value: 77.85 }, { at: 3.183333, value: 77.99 }, { at: 3.383333, value: 78 }]} scale={3.36} fill="#dde1f9">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r28" x={1189} y={[{ at: 0.183333, value: 1906 }, { at: 2.783333, value: -1754, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: 0.0815 }, { at: 0.316667, value: 0.4435 }, { at: 0.35, value: 0.7325 }, { at: 0.4, value: 1.3002 }, { at: 0.433333, value: 1.7674 }, { at: 0.483333, value: 2.5999 }, { at: 0.533333, value: 3.5883 }, { at: 0.583333, value: 4.73 }, { at: 0.666667, value: 6.9646 }, { at: 0.716667, value: 8.4985 }, { at: 0.766667, value: 10.17 }, { at: 0.816667, value: 11.98 }, { at: 0.866667, value: 13.92 }, { at: 0.916667, value: 15.98 }, { at: 0.966667, value: 18.17 }, { at: 1.016667, value: 20.46 }, { at: 1.083333, value: 23.69 }, { at: 1.133333, value: 26.23 }, { at: 1.2, value: 29.75 }, { at: 1.316667, value: 36.25 }, { at: 1.433333, value: 43.1 }, { at: 1.566667, value: 51.22 }, { at: 1.9, value: 71.87 }, { at: 2, value: 77.89 }, { at: 2.1, value: 83.7 }, { at: 2.166667, value: 87.43 }, { at: 2.216667, value: 90.14 }, { at: 2.316667, value: 95.31 }, { at: 2.366667, value: 97.75 }, { at: 2.416667, value: 100.08 }, { at: 2.5, value: 103.72 }, { at: 2.566667, value: 106.39 }, { at: 2.616667, value: 108.24 }, { at: 2.666667, value: 109.96 }, { at: 2.716667, value: 111.54 }, { at: 2.783333, value: 113.43 }, { at: 2.833333, value: 114.67 }, { at: 2.883333, value: 115.76 }, { at: 2.933333, value: 116.7 }, { at: 2.983333, value: 117.48 }, { at: 3.033333, value: 118.1 }, { at: 3.083333, value: 118.56 }, { at: 3.116667, value: 118.77 }, { at: 3.183333, value: 118.99 }, { at: 3.383333, value: 119 }]} scale={2.37} fill="#dde1f9">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r29" x={1393} y={[{ at: 0.25, value: 1859 }, { at: 2.85, value: -1801, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: -16 }, { at: 2.8, value: -34, ease: "inOutSine" }]} w={414} h={171} radius={9999} fill="{md.sys.color.tertiary}"  />
-    <Rect id="r30" x={1531} y={[{ at: 0.3, value: 1842 }, { at: 2.9, value: -1818, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 5 }, { at: 2.8, value: 21, ease: "inOutSine" }]} w={466} h={192} radius={9999} fill="{md.sys.color.secondary-container}"  />
-    <Rect id="r31" x={1714} y={[{ at: 0.25, value: 1889 }, { at: 2.85, value: -1771, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 13 }, { at: 2.8, value: -115, ease: "inOutSine" }]} w={327} h={327} radius={98} fill="{md.sys.color.tertiary-container}"  />
-    <Group id="r32" x={1940} y={[{ at: 0.3, value: 1883 }, { at: 2.9, value: -1777, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.037 }, { at: 0.316667, value: 0.2013 }, { at: 0.4, value: 0.59 }, { at: 0.483333, value: 1.1798 }, { at: 0.583333, value: 2.1464 }, { at: 0.666667, value: 3.1604 }, { at: 0.766667, value: 4.616 }, { at: 0.866667, value: 6.3168 }, { at: 0.966667, value: 8.2442 }, { at: 1.083333, value: 10.75 }, { at: 1.2, value: 13.5 }, { at: 1.316667, value: 16.45 }, { at: 1.433333, value: 19.56 }, { at: 1.9, value: 32.61 }, { at: 2.1, value: 37.98 }, { at: 2.216667, value: 40.91 }, { at: 2.316667, value: 43.25 }, { at: 2.416667, value: 45.41 }, { at: 2.5, value: 47.06 }, { at: 2.616667, value: 49.12 }, { at: 2.716667, value: 50.61 }, { at: 2.833333, value: 52.03 }, { at: 2.933333, value: 52.95 }, { at: 3.033333, value: 53.59 }, { at: 3.116667, value: 53.9 }, { at: 3.183333, value: 54 }, { at: 3.383333, value: 54 }]} scale={3.33} fill="#e9cdfd">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r33" x={98} y={[{ at: 0.166667, value: 2104 }, { at: 2.766667, value: -1556, ease: "inOutCubic" }]} w={307} h={307} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Rect id="r34" x={247} y={[{ at: 0.283333, value: 2079 }, { at: 2.883333, value: -1581, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: -21 }, { at: 2.8, value: 33, ease: "inOutSine" }]} w={501} h={207} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Rect id="r35" x={430} y={[{ at: 0.3, value: 2110 }, { at: 2.9, value: -1550, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 5 }, { at: 2.8, value: -117, ease: "inOutSine" }]} w={352} h={352} radius={105} fill="{md.sys.color.primary-container}"  />
-    <Rect id="r36" x={654} y={[{ at: 0.233333, value: 2034 }, { at: 2.833333, value: -1626, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 40 }, { at: 2.8, value: -81, ease: "inOutSine" }]} w={313} h={313} radius={93} fill="{md.sys.color.secondary-container}"  />
-    <Rect id="r37" x={882} y={[{ at: 0.233333, value: 2082 }, { at: 2.833333, value: -1578, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 24 }, { at: 2.8, value: 88, ease: "inOutSine" }]} w={287} h={287} radius={86} fill="{md.sys.color.primary-container}"  />
-    <Group id="r38" x={1030} y={[{ at: 0.233333, value: 2110 }, { at: 2.833333, value: -1550, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0288 }, { at: 0.316667, value: 0.1565 }, { at: 0.4, value: 0.4589 }, { at: 0.483333, value: 0.9176 }, { at: 0.583333, value: 1.6694 }, { at: 0.666667, value: 2.4581 }, { at: 0.766667, value: 3.5902 }, { at: 0.866667, value: 4.9131 }, { at: 0.966667, value: 6.4122 }, { at: 1.083333, value: 8.3619 }, { at: 1.2, value: 10.5 }, { at: 1.316667, value: 12.79 }, { at: 1.433333, value: 15.21 }, { at: 1.9, value: 25.37 }, { at: 2.1, value: 29.54 }, { at: 2.216667, value: 31.82 }, { at: 2.316667, value: 33.64 }, { at: 2.416667, value: 35.32 }, { at: 2.5, value: 36.61 }, { at: 2.616667, value: 38.2 }, { at: 2.716667, value: 39.37 }, { at: 2.833333, value: 40.47 }, { at: 2.933333, value: 41.19 }, { at: 3.033333, value: 41.68 }, { at: 3.116667, value: 41.92 }, { at: 3.183333, value: 42 }, { at: 3.383333, value: 42 }]} scale={3.07} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r39" x={1250} y={[{ at: 0.216667, value: 2073 }, { at: 2.816667, value: -1587, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 28 }, { at: 2.8, value: -119, ease: "inOutSine" }]} w={266} h={266} radius={79} fill="{md.sys.color.secondary-container}"  />
-    <Group id="r40" x={1441} y={[{ at: 0.283333, value: 2071 }, { at: 2.883333, value: -1589, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: -0.0692 }, { at: 0.316667, value: -0.3764 }, { at: 0.4, value: -1.1035 }, { at: 0.483333, value: -2.2066 }, { at: 0.533333, value: -3.0455 }, { at: 0.583333, value: -4.0145 }, { at: 0.666667, value: -5.9111 }, { at: 0.716667, value: -7.2131 }, { at: 0.766667, value: -8.6336 }, { at: 0.816667, value: -10.17 }, { at: 0.866667, value: -11.81 }, { at: 0.916667, value: -13.57 }, { at: 0.966667, value: -15.42 }, { at: 1.016667, value: -17.37 }, { at: 1.083333, value: -20.11 }, { at: 1.133333, value: -22.26 }, { at: 1.2, value: -25.25 }, { at: 1.316667, value: -30.77 }, { at: 1.433333, value: -36.58 }, { at: 1.566667, value: -43.47 }, { at: 1.9, value: -61 }, { at: 2, value: -66.11 }, { at: 2.1, value: -71.04 }, { at: 2.216667, value: -76.51 }, { at: 2.316667, value: -80.89 }, { at: 2.416667, value: -84.94 }, { at: 2.5, value: -88.03 }, { at: 2.566667, value: -90.29 }, { at: 2.616667, value: -91.87 }, { at: 2.666667, value: -93.33 }, { at: 2.716667, value: -94.67 }, { at: 2.783333, value: -96.27 }, { at: 2.833333, value: -97.32 }, { at: 2.883333, value: -98.25 }, { at: 2.933333, value: -99.04 }, { at: 2.983333, value: -99.71 }, { at: 3.033333, value: -100.23 }, { at: 3.116667, value: -100.81 }, { at: 3.183333, value: -100.99 }, { at: 3.383333, value: -101 }]} scale={2.64} fill="#6c567f">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r41" x={1678} y={[{ at: 0.266667, value: 2105 }, { at: 2.866667, value: -1555, ease: "inOutCubic" }]} w={351} h={351} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Group id="r42" x={1844} y={[{ at: 0.233333, value: 2053 }, { at: 2.833333, value: -1607, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: 0.0726 }, { at: 0.316667, value: 0.3951 }, { at: 0.4, value: 1.1582 }, { at: 0.483333, value: 2.3158 }, { at: 0.533333, value: 3.1963 }, { at: 0.583333, value: 4.2132 }, { at: 0.666667, value: 6.2038 }, { at: 0.716667, value: 7.5701 }, { at: 0.766667, value: 9.061 }, { at: 0.816667, value: 10.67 }, { at: 0.866667, value: 12.4 }, { at: 0.916667, value: 14.24 }, { at: 0.966667, value: 16.18 }, { at: 1.016667, value: 18.23 }, { at: 1.083333, value: 21.1 }, { at: 1.133333, value: 23.36 }, { at: 1.2, value: 26.5 }, { at: 1.316667, value: 32.29 }, { at: 1.433333, value: 38.39 }, { at: 1.566667, value: 45.62 }, { at: 1.9, value: 64.02 }, { at: 2, value: 69.38 }, { at: 2.1, value: 74.56 }, { at: 2.216667, value: 80.3 }, { at: 2.316667, value: 84.9 }, { at: 2.416667, value: 89.15 }, { at: 2.5, value: 92.39 }, { at: 2.566667, value: 94.76 }, { at: 2.616667, value: 96.42 }, { at: 2.666667, value: 97.95 }, { at: 2.716667, value: 99.35 }, { at: 2.783333, value: 101.03 }, { at: 2.833333, value: 102.14 }, { at: 2.883333, value: 103.11 }, { at: 2.933333, value: 103.95 }, { at: 2.983333, value: 104.64 }, { at: 3.033333, value: 105.19 }, { at: 3.116667, value: 105.8 }, { at: 3.183333, value: 105.99 }, { at: 3.383333, value: 106 }]} scale={3.05} fill="#dde1f9">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r43" x={2092} y={[{ at: 0.266667, value: 2111 }, { at: 2.866667, value: -1549, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0521 }, { at: 0.316667, value: 0.2832 }, { at: 0.4, value: 0.8304 }, { at: 0.483333, value: 1.6604 }, { at: 0.583333, value: 3.0208 }, { at: 0.666667, value: 4.448 }, { at: 0.766667, value: 6.4966 }, { at: 0.866667, value: 8.8903 }, { at: 0.966667, value: 11.6 }, { at: 1.083333, value: 15.13 }, { at: 1.2, value: 19 }, { at: 1.316667, value: 23.15 }, { at: 1.433333, value: 27.53 }, { at: 1.566667, value: 32.71 }, { at: 1.9, value: 45.9 }, { at: 2, value: 49.74 }, { at: 2.1, value: 53.46 }, { at: 2.216667, value: 57.57 }, { at: 2.316667, value: 60.87 }, { at: 2.416667, value: 63.92 }, { at: 2.5, value: 66.24 }, { at: 2.566667, value: 67.94 }, { at: 2.616667, value: 69.13 }, { at: 2.716667, value: 71.24 }, { at: 2.783333, value: 72.44 }, { at: 2.833333, value: 73.23 }, { at: 2.933333, value: 74.53 }, { at: 2.983333, value: 75.03 }, { at: 3.033333, value: 75.42 }, { at: 3.116667, value: 75.86 }, { at: 3.183333, value: 75.99 }, { at: 3.383333, value: 76 }]} scale={2.34} fill="#dde1f9">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r44" x={-22} y={[{ at: 0.216667, value: 2275 }, { at: 2.816667, value: -1385, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: 0.0788 }, { at: 0.316667, value: 0.4286 }, { at: 0.35, value: 0.7079 }, { at: 0.4, value: 1.2565 }, { at: 0.433333, value: 1.708 }, { at: 0.483333, value: 2.5125 }, { at: 0.533333, value: 3.4677 }, { at: 0.583333, value: 4.571 }, { at: 0.666667, value: 6.7305 }, { at: 0.716667, value: 8.2129 }, { at: 0.766667, value: 9.8303 }, { at: 0.816667, value: 11.58 }, { at: 0.866667, value: 13.45 }, { at: 0.916667, value: 15.45 }, { at: 0.966667, value: 17.56 }, { at: 1.016667, value: 19.78 }, { at: 1.083333, value: 22.9 }, { at: 1.133333, value: 25.35 }, { at: 1.2, value: 28.75 }, { at: 1.316667, value: 35.03 }, { at: 1.433333, value: 41.65 }, { at: 1.566667, value: 49.5 }, { at: 1.9, value: 69.45 }, { at: 2, value: 75.27 }, { at: 2.1, value: 80.89 }, { at: 2.216667, value: 87.11 }, { at: 2.316667, value: 92.1 }, { at: 2.366667, value: 94.46 }, { at: 2.416667, value: 96.71 }, { at: 2.5, value: 100.23 }, { at: 2.566667, value: 102.81 }, { at: 2.616667, value: 104.6 }, { at: 2.666667, value: 106.26 }, { at: 2.716667, value: 107.79 }, { at: 2.783333, value: 109.61 }, { at: 2.833333, value: 110.81 }, { at: 2.883333, value: 111.87 }, { at: 2.933333, value: 112.77 }, { at: 2.983333, value: 113.53 }, { at: 3.033333, value: 114.13 }, { at: 3.083333, value: 114.57 }, { at: 3.116667, value: 114.78 }, { at: 3.183333, value: 114.99 }, { at: 3.383333, value: 115 }]} scale={2.36} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r45" x={126} y={[{ at: 0.25, value: 2236 }, { at: 2.85, value: -1424, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: -0.0747 }, { at: 0.316667, value: -0.4062 }, { at: 0.4, value: -1.191 }, { at: 0.483333, value: -2.3814 }, { at: 0.533333, value: -3.2868 }, { at: 0.583333, value: -4.3325 }, { at: 0.666667, value: -6.3794 }, { at: 0.716667, value: -7.7844 }, { at: 0.766667, value: -9.3175 }, { at: 0.816667, value: -10.97 }, { at: 0.866667, value: -12.75 }, { at: 0.916667, value: -14.64 }, { at: 0.966667, value: -16.64 }, { at: 1.016667, value: -18.74 }, { at: 1.083333, value: -21.7 }, { at: 1.133333, value: -24.02 }, { at: 1.2, value: -27.25 }, { at: 1.316667, value: -33.21 }, { at: 1.433333, value: -39.48 }, { at: 1.566667, value: -46.92 }, { at: 1.9, value: -65.83 }, { at: 2, value: -71.34 }, { at: 2.1, value: -76.67 }, { at: 2.216667, value: -82.57 }, { at: 2.316667, value: -87.3 }, { at: 2.416667, value: -91.67 }, { at: 2.5, value: -95 }, { at: 2.566667, value: -97.45 }, { at: 2.616667, value: -99.14 }, { at: 2.666667, value: -100.72 }, { at: 2.716667, value: -102.17 }, { at: 2.783333, value: -103.89 }, { at: 2.833333, value: -105.03 }, { at: 2.883333, value: -106.03 }, { at: 2.933333, value: -106.89 }, { at: 2.983333, value: -107.6 }, { at: 3.033333, value: -108.17 }, { at: 3.116667, value: -108.79 }, { at: 3.183333, value: -108.99 }, { at: 3.383333, value: -109 }]} scale={3.46} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r46" x={334} y={[{ at: 0.233333, value: 2233 }, { at: 2.833333, value: -1427, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 30 }, { at: 2.8, value: 89, ease: "inOutSine" }]} w={339} h={339} radius={101} fill="{md.sys.color.tertiary}"  />
-    <Rect id="r47" x={560} y={[{ at: 0.2, value: 2257 }, { at: 2.8, value: -1403, ease: "inOutCubic" }]} w={246} h={246} radius={9999} fill="{md.sys.color.secondary-container}"  />
-    <Group id="r48" x={784} y={[{ at: 0.283333, value: 2268 }, { at: 2.883333, value: -1392, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0418 }, { at: 0.316667, value: -0.2273 }, { at: 0.4, value: -0.6665 }, { at: 0.483333, value: -1.3327 }, { at: 0.583333, value: -2.4246 }, { at: 0.666667, value: -3.5701 }, { at: 0.766667, value: -5.2144 }, { at: 0.866667, value: -7.1356 }, { at: 0.966667, value: -9.3129 }, { at: 1.083333, value: -12.14 }, { at: 1.2, value: -15.25 }, { at: 1.316667, value: -18.58 }, { at: 1.433333, value: -22.09 }, { at: 1.566667, value: -26.26 }, { at: 1.9, value: -36.84 }, { at: 2, value: -39.93 }, { at: 2.1, value: -42.91 }, { at: 2.216667, value: -46.21 }, { at: 2.316667, value: -48.86 }, { at: 2.416667, value: -51.3 }, { at: 2.5, value: -53.17 }, { at: 2.616667, value: -55.48 }, { at: 2.716667, value: -57.18 }, { at: 2.783333, value: -58.14 }, { at: 2.833333, value: -58.78 }, { at: 2.933333, value: -59.82 }, { at: 3.033333, value: -60.54 }, { at: 3.116667, value: -60.88 }, { at: 3.183333, value: -61 }, { at: 3.383333, value: -61 }]} scale={3.5} fill="#6c567f">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r49" x={971} y={[{ at: 0.216667, value: 2302 }, { at: 2.816667, value: -1358, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 14 }, { at: 2.8, value: -48, ease: "inOutSine" }]} w={269} h={269} radius={80} fill="{md.sys.color.tertiary-container}"  />
-    <Group id="r50" x={1144} y={[{ at: 0.2, value: 2242 }, { at: 2.8, value: -1418, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0329 }, { at: 0.316667, value: 0.1789 }, { at: 0.4, value: 0.5245 }, { at: 0.483333, value: 1.0487 }, { at: 0.583333, value: 1.9079 }, { at: 0.666667, value: 2.8093 }, { at: 0.766667, value: 4.1031 }, { at: 0.866667, value: 5.6149 }, { at: 0.966667, value: 7.3282 }, { at: 1.083333, value: 9.5564 }, { at: 1.2, value: 12 }, { at: 1.316667, value: 14.62 }, { at: 1.433333, value: 17.38 }, { at: 1.9, value: 28.99 }, { at: 2.1, value: 33.76 }, { at: 2.216667, value: 36.36 }, { at: 2.316667, value: 38.44 }, { at: 2.416667, value: 40.37 }, { at: 2.5, value: 41.84 }, { at: 2.616667, value: 43.66 }, { at: 2.716667, value: 44.99 }, { at: 2.833333, value: 46.25 }, { at: 2.933333, value: 47.07 }, { at: 3.033333, value: 47.64 }, { at: 3.116667, value: 47.91 }, { at: 3.183333, value: 48 }, { at: 3.383333, value: 48 }]} scale={2.36} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r51" x={1361} y={[{ at: 0.183333, value: 2294 }, { at: 2.783333, value: -1366, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0391 }, { at: 0.316667, value: -0.2124 }, { at: 0.4, value: -0.6228 }, { at: 0.483333, value: -1.2453 }, { at: 0.583333, value: -2.2656 }, { at: 0.666667, value: -3.336 }, { at: 0.766667, value: -4.8724 }, { at: 0.866667, value: -6.6677 }, { at: 0.966667, value: -8.7022 }, { at: 1.083333, value: -11.35 }, { at: 1.2, value: -14.25 }, { at: 1.316667, value: -17.36 }, { at: 1.433333, value: -20.64 }, { at: 1.9, value: -34.43 }, { at: 2.1, value: -40.09 }, { at: 2.216667, value: -43.18 }, { at: 2.316667, value: -45.65 }, { at: 2.416667, value: -47.94 }, { at: 2.5, value: -49.68 }, { at: 2.616667, value: -51.85 }, { at: 2.716667, value: -53.43 }, { at: 2.833333, value: -54.92 }, { at: 2.933333, value: -55.9 }, { at: 3.033333, value: -56.57 }, { at: 3.116667, value: -56.89 }, { at: 3.183333, value: -57 }, { at: 3.383333, value: -57 }]} scale={2.61} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r52" x={1547} y={[{ at: 0.216667, value: 2288 }, { at: 2.816667, value: -1372, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 9 }, { at: 2.8, value: -16, ease: "inOutSine" }]} w={415} h={171} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Group id="r53" x={1737} y={[{ at: 0.266667, value: 2237 }, { at: 2.866667, value: -1423, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0322 }, { at: 0.316667, value: 0.1752 }, { at: 0.4, value: 0.5135 }, { at: 0.483333, value: 1.0268 }, { at: 0.583333, value: 1.8681 }, { at: 0.666667, value: 2.7507 }, { at: 0.766667, value: 4.0176 }, { at: 0.866667, value: 5.498 }, { at: 0.966667, value: 7.1755 }, { at: 1.083333, value: 9.3573 }, { at: 1.2, value: 11.75 }, { at: 1.316667, value: 14.32 }, { at: 1.433333, value: 17.02 }, { at: 1.9, value: 28.39 }, { at: 2.1, value: 33.06 }, { at: 2.216667, value: 35.6 }, { at: 2.316667, value: 37.64 }, { at: 2.416667, value: 39.53 }, { at: 2.5, value: 40.96 }, { at: 2.616667, value: 42.75 }, { at: 2.716667, value: 44.05 }, { at: 2.833333, value: 45.29 }, { at: 2.933333, value: 46.09 }, { at: 3.033333, value: 46.64 }, { at: 3.116667, value: 46.91 }, { at: 3.183333, value: 47 }, { at: 3.383333, value: 47 }]} scale={3.27} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r54" x={1983} y={[{ at: 0.283333, value: 2305 }, { at: 2.883333, value: -1355, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0281 }, { at: 0.316667, value: -0.1528 }, { at: 0.4, value: -0.448 }, { at: 0.483333, value: -0.8958 }, { at: 0.583333, value: -1.6297 }, { at: 0.666667, value: -2.3996 }, { at: 0.766667, value: -3.5047 }, { at: 0.866667, value: -4.7961 }, { at: 0.966667, value: -6.2595 }, { at: 1.083333, value: -8.1628 }, { at: 1.2, value: -10.25 }, { at: 1.316667, value: -12.49 }, { at: 1.433333, value: -14.85 }, { at: 1.9, value: -24.76 }, { at: 2.1, value: -28.84 }, { at: 2.216667, value: -31.06 }, { at: 2.316667, value: -32.84 }, { at: 2.416667, value: -34.48 }, { at: 2.5, value: -35.73 }, { at: 2.616667, value: -37.29 }, { at: 2.716667, value: -38.43 }, { at: 2.833333, value: -39.51 }, { at: 2.933333, value: -40.21 }, { at: 3.033333, value: -40.69 }, { at: 3.116667, value: -40.92 }, { at: 3.183333, value: -41 }, { at: 3.383333, value: -41 }]} scale={3.32} fill="#4e5e8c">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r55" x={65} y={[{ at: 0.216667, value: 2441 }, { at: 2.816667, value: -1219, ease: "inOutCubic" }]} w={355} h={355} radius={9999} fill="{md.sys.color.secondary-container}"  />
-    <Rect id="r56" x={227} y={[{ at: 0.183333, value: 2467 }, { at: 2.783333, value: -1193, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: -26 }, { at: 2.8, value: -25, ease: "inOutSine" }]} w={538} h={222} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Rect id="r57" x={480} y={[{ at: 0.216667, value: 2460 }, { at: 2.816667, value: -1200, ease: "inOutCubic" }]} w={302} h={302} radius={9999} fill="{md.sys.color.tertiary}"  />
-    <Group id="r58" x={657} y={[{ at: 0.166667, value: 2488 }, { at: 2.766667, value: -1172, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0569 }, { at: 0.316667, value: -0.3093 }, { at: 0.4, value: -0.9069 }, { at: 0.483333, value: -1.8134 }, { at: 0.533333, value: -2.5028 }, { at: 0.583333, value: -3.299 }, { at: 0.666667, value: -4.8577 }, { at: 0.766667, value: -7.0949 }, { at: 0.866667, value: -9.7092 }, { at: 0.966667, value: -12.67 }, { at: 1.083333, value: -16.52 }, { at: 1.2, value: -20.75 }, { at: 1.316667, value: -25.28 }, { at: 1.433333, value: -30.06 }, { at: 1.566667, value: -35.72 }, { at: 1.9, value: -50.13 }, { at: 2, value: -54.32 }, { at: 2.1, value: -58.38 }, { at: 2.216667, value: -62.87 }, { at: 2.316667, value: -66.48 }, { at: 2.416667, value: -69.8 }, { at: 2.5, value: -72.34 }, { at: 2.566667, value: -74.2 }, { at: 2.616667, value: -75.49 }, { at: 2.716667, value: -77.8 }, { at: 2.783333, value: -79.11 }, { at: 2.833333, value: -79.98 }, { at: 2.883333, value: -80.74 }, { at: 2.933333, value: -81.39 }, { at: 2.983333, value: -81.94 }, { at: 3.033333, value: -82.37 }, { at: 3.116667, value: -82.84 }, { at: 3.183333, value: -82.99 }, { at: 3.383333, value: -83 }]} scale={2.75} fill="#b0bff4">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r59" x={820} y={[{ at: 0.283333, value: 2503 }, { at: 2.883333, value: -1157, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.048 }, { at: 0.316667, value: 0.2609 }, { at: 0.4, value: 0.7648 }, { at: 0.483333, value: 1.5293 }, { at: 0.583333, value: 2.7823 }, { at: 0.666667, value: 4.0968 }, { at: 0.766667, value: 5.9837 }, { at: 0.866667, value: 8.1884 }, { at: 0.966667, value: 10.69 }, { at: 1.083333, value: 13.94 }, { at: 1.2, value: 17.5 }, { at: 1.316667, value: 21.32 }, { at: 1.433333, value: 25.35 }, { at: 1.566667, value: 30.13 }, { at: 1.9, value: 42.28 }, { at: 2, value: 45.82 }, { at: 2.1, value: 49.24 }, { at: 2.216667, value: 53.03 }, { at: 2.316667, value: 56.06 }, { at: 2.416667, value: 58.87 }, { at: 2.5, value: 61.01 }, { at: 2.566667, value: 62.58 }, { at: 2.616667, value: 63.67 }, { at: 2.716667, value: 65.61 }, { at: 2.783333, value: 66.72 }, { at: 2.833333, value: 67.45 }, { at: 2.933333, value: 68.64 }, { at: 3.033333, value: 69.47 }, { at: 3.116667, value: 69.87 }, { at: 3.183333, value: 69.99 }, { at: 3.383333, value: 70 }]} scale={2.53} fill="#b0bff4">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r60" x={1059} y={[{ at: 0.266667, value: 2489 }, { at: 2.866667, value: -1171, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 24 }, { at: 2.8, value: -109, ease: "inOutSine" }]} w={257} h={257} radius={77} fill="{md.sys.color.tertiary-container}"  />
-    <Rect id="r61" x={1216} y={[{ at: 0.266667, value: 2449 }, { at: 2.866667, value: -1211, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 13 }, { at: 2.8, value: -102, ease: "inOutSine" }]} w={287} h={287} radius={86} fill="{md.sys.color.secondary-container}"  />
-    <Rect id="r62" x={1427} y={[{ at: 0.183333, value: 2509 }, { at: 2.783333, value: -1151, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 24 }, { at: 2.8, value: 89, ease: "inOutSine" }]} w={290} h={290} radius={87} fill="{md.sys.color.tertiary-container}"  />
-    <Group id="r63" x={1627} y={[{ at: 0.3, value: 2475 }, { at: 2.9, value: -1185, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: 0.0726 }, { at: 0.316667, value: 0.3951 }, { at: 0.4, value: 1.1582 }, { at: 0.483333, value: 2.3158 }, { at: 0.533333, value: 3.1963 }, { at: 0.583333, value: 4.2132 }, { at: 0.666667, value: 6.2038 }, { at: 0.716667, value: 7.5701 }, { at: 0.766667, value: 9.061 }, { at: 0.816667, value: 10.67 }, { at: 0.866667, value: 12.4 }, { at: 0.916667, value: 14.24 }, { at: 0.966667, value: 16.18 }, { at: 1.016667, value: 18.23 }, { at: 1.083333, value: 21.1 }, { at: 1.133333, value: 23.36 }, { at: 1.2, value: 26.5 }, { at: 1.316667, value: 32.29 }, { at: 1.433333, value: 38.39 }, { at: 1.566667, value: 45.62 }, { at: 1.9, value: 64.02 }, { at: 2, value: 69.38 }, { at: 2.1, value: 74.56 }, { at: 2.216667, value: 80.3 }, { at: 2.316667, value: 84.9 }, { at: 2.416667, value: 89.15 }, { at: 2.5, value: 92.39 }, { at: 2.566667, value: 94.76 }, { at: 2.616667, value: 96.42 }, { at: 2.666667, value: 97.95 }, { at: 2.716667, value: 99.35 }, { at: 2.783333, value: 101.03 }, { at: 2.833333, value: 102.14 }, { at: 2.883333, value: 103.11 }, { at: 2.933333, value: 103.95 }, { at: 2.983333, value: 104.64 }, { at: 3.033333, value: 105.19 }, { at: 3.116667, value: 105.8 }, { at: 3.183333, value: 105.99 }, { at: 3.383333, value: 106 }]} scale={3.4} fill="#dde1f9">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r64" x={1814} y={[{ at: 0.2, value: 2505 }, { at: 2.8, value: -1155, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0302 }, { at: 0.316667, value: -0.164 }, { at: 0.4, value: -0.4808 }, { at: 0.483333, value: -0.9613 }, { at: 0.583333, value: -1.7489 }, { at: 0.666667, value: -2.5752 }, { at: 0.766667, value: -3.7612 }, { at: 0.866667, value: -5.147 }, { at: 0.966667, value: -6.7175 }, { at: 1.083333, value: -8.7601 }, { at: 1.2, value: -11 }, { at: 1.316667, value: -13.4 }, { at: 1.433333, value: -15.94 }, { at: 1.9, value: -26.57 }, { at: 2.1, value: -30.95 }, { at: 2.216667, value: -33.33 }, { at: 2.316667, value: -35.24 }, { at: 2.416667, value: -37 }, { at: 2.5, value: -38.35 }, { at: 2.616667, value: -40.02 }, { at: 2.716667, value: -41.24 }, { at: 2.833333, value: -42.4 }, { at: 2.933333, value: -43.15 }, { at: 3.033333, value: -43.67 }, { at: 3.116667, value: -43.92 }, { at: 3.183333, value: -44 }, { at: 3.383333, value: -44 }]} scale={2.76} fill="#b0bff4">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r65" x={2014} y={[{ at: 0.216667, value: 2453 }, { at: 2.816667, value: -1207, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: -30 }, { at: 2.8, value: 28, ease: "inOutSine" }]} w={360} h={148} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Rect id="r66" x={-36} y={[{ at: 0.183333, value: 2688 }, { at: 2.783333, value: -972, ease: "inOutCubic" }]} w={339} h={339} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Group id="r67" x={134} y={[{ at: 0.2, value: 2647 }, { at: 2.8, value: -1013, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: 0.0685 }, { at: 0.316667, value: 0.3727 }, { at: 0.4, value: 1.0926 }, { at: 0.483333, value: 2.1848 }, { at: 0.533333, value: 3.0154 }, { at: 0.583333, value: 3.9748 }, { at: 0.666667, value: 5.8526 }, { at: 0.716667, value: 7.1416 }, { at: 0.766667, value: 8.5481 }, { at: 0.816667, value: 10.07 }, { at: 0.866667, value: 11.7 }, { at: 0.916667, value: 13.43 }, { at: 0.966667, value: 15.27 }, { at: 1.016667, value: 17.2 }, { at: 1.083333, value: 19.91 }, { at: 1.133333, value: 22.04 }, { at: 1.2, value: 25 }, { at: 1.316667, value: 30.46 }, { at: 1.433333, value: 36.22 }, { at: 1.566667, value: 43.04 }, { at: 1.9, value: 60.4 }, { at: 2, value: 65.45 }, { at: 2.1, value: 70.34 }, { at: 2.216667, value: 75.75 }, { at: 2.316667, value: 80.09 }, { at: 2.416667, value: 84.1 }, { at: 2.5, value: 87.16 }, { at: 2.566667, value: 89.4 }, { at: 2.616667, value: 90.96 }, { at: 2.666667, value: 92.4 }, { at: 2.716667, value: 93.73 }, { at: 2.783333, value: 95.32 }, { at: 2.833333, value: 96.36 }, { at: 2.883333, value: 97.28 }, { at: 2.933333, value: 98.06 }, { at: 2.983333, value: 98.72 }, { at: 3.033333, value: 99.24 }, { at: 3.116667, value: 99.81 }, { at: 3.183333, value: 99.99 }, { at: 3.383333, value: 100 }]} scale={2.48} fill="#e9cdfd">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r68" x={329} y={[{ at: 0.266667, value: 2698 }, { at: 2.866667, value: -962, ease: "inOutCubic" }]} w={301} h={301} radius={9999} fill="{md.sys.color.secondary-container}"  />
-    <Group id="r69" x={514} y={[{ at: 0.183333, value: 2689 }, { at: 2.783333, value: -971, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0288 }, { at: 0.316667, value: -0.1565 }, { at: 0.4, value: -0.4589 }, { at: 0.483333, value: -0.9176 }, { at: 0.583333, value: -1.6694 }, { at: 0.666667, value: -2.4581 }, { at: 0.766667, value: -3.5902 }, { at: 0.866667, value: -4.9131 }, { at: 0.966667, value: -6.4122 }, { at: 1.083333, value: -8.3619 }, { at: 1.2, value: -10.5 }, { at: 1.316667, value: -12.79 }, { at: 1.433333, value: -15.21 }, { at: 1.9, value: -25.37 }, { at: 2.1, value: -29.54 }, { at: 2.216667, value: -31.82 }, { at: 2.316667, value: -33.64 }, { at: 2.416667, value: -35.32 }, { at: 2.5, value: -36.61 }, { at: 2.616667, value: -38.2 }, { at: 2.716667, value: -39.37 }, { at: 2.833333, value: -40.47 }, { at: 2.933333, value: -41.19 }, { at: 3.033333, value: -41.68 }, { at: 3.116667, value: -41.92 }, { at: 3.183333, value: -42 }, { at: 3.383333, value: -42 }]} scale={3.24} fill="#e9cdfd">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r70" x={796} y={[{ at: 0.266667, value: 2686 }, { at: 2.866667, value: -974, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 29 }, { at: 2.8, value: 77, ease: "inOutSine" }]} w={260} h={260} radius={78} fill="{md.sys.color.tertiary-container}"  />
-    <Group id="r71" x={996} y={[{ at: 0.166667, value: 2658 }, { at: 2.766667, value: -1002, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: -0.0774 }, { at: 0.316667, value: -0.4211 }, { at: 0.35, value: -0.6956 }, { at: 0.4, value: -1.2347 }, { at: 0.433333, value: -1.6783 }, { at: 0.483333, value: -2.4688 }, { at: 0.533333, value: -3.4074 }, { at: 0.583333, value: -4.4915 }, { at: 0.666667, value: -6.6135 }, { at: 0.716667, value: -8.07 }, { at: 0.766667, value: -9.6594 }, { at: 0.816667, value: -11.38 }, { at: 0.866667, value: -13.22 }, { at: 0.916667, value: -15.18 }, { at: 0.966667, value: -17.25 }, { at: 1.016667, value: -19.43 }, { at: 1.083333, value: -22.5 }, { at: 1.133333, value: -24.91 }, { at: 1.2, value: -28.25 }, { at: 1.316667, value: -34.42 }, { at: 1.433333, value: -40.93 }, { at: 1.566667, value: -48.64 }, { at: 1.9, value: -68.25 }, { at: 2, value: -73.96 }, { at: 2.1, value: -79.48 }, { at: 2.216667, value: -85.6 }, { at: 2.316667, value: -90.5 }, { at: 2.416667, value: -95.03 }, { at: 2.5, value: -98.49 }, { at: 2.566667, value: -101.02 }, { at: 2.616667, value: -102.78 }, { at: 2.666667, value: -104.41 }, { at: 2.716667, value: -105.92 }, { at: 2.783333, value: -107.71 }, { at: 2.833333, value: -108.89 }, { at: 2.883333, value: -109.92 }, { at: 2.933333, value: -110.81 }, { at: 2.983333, value: -111.55 }, { at: 3.033333, value: -112.14 }, { at: 3.083333, value: -112.58 }, { at: 3.116667, value: -112.79 }, { at: 3.183333, value: -112.99 }, { at: 3.383333, value: -113 }]} scale={2.38} fill="#e9cdfd">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r72" x={1139} y={[{ at: 0.25, value: 2638 }, { at: 2.85, value: -1022, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: -0.0678 }, { at: 0.316667, value: -0.369 }, { at: 0.4, value: -1.0817 }, { at: 0.483333, value: -2.1629 }, { at: 0.533333, value: -2.9852 }, { at: 0.583333, value: -3.935 }, { at: 0.666667, value: -5.7941 }, { at: 0.716667, value: -7.0702 }, { at: 0.766667, value: -8.4626 }, { at: 0.816667, value: -9.9675 }, { at: 0.866667, value: -11.58 }, { at: 0.966667, value: -15.11 }, { at: 1.016667, value: -17.03 }, { at: 1.083333, value: -19.71 }, { at: 1.133333, value: -21.82 }, { at: 1.2, value: -24.75 }, { at: 1.316667, value: -30.16 }, { at: 1.433333, value: -35.86 }, { at: 1.566667, value: -42.61 }, { at: 1.9, value: -59.79 }, { at: 2, value: -64.8 }, { at: 2.1, value: -69.63 }, { at: 2.216667, value: -74.99 }, { at: 2.316667, value: -79.29 }, { at: 2.416667, value: -83.26 }, { at: 2.5, value: -86.29 }, { at: 2.566667, value: -88.51 }, { at: 2.616667, value: -90.05 }, { at: 2.666667, value: -91.48 }, { at: 2.716667, value: -92.79 }, { at: 2.783333, value: -94.36 }, { at: 2.833333, value: -95.4 }, { at: 2.883333, value: -96.3 }, { at: 2.933333, value: -97.08 }, { at: 2.983333, value: -97.73 }, { at: 3.033333, value: -98.25 }, { at: 3.116667, value: -98.81 }, { at: 3.183333, value: -98.99 }, { at: 3.383333, value: -99 }]} scale={3.23} fill="#b0bff4">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r73" x={1356} y={[{ at: 0.166667, value: 2664 }, { at: 2.766667, value: -996, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0425 }, { at: 0.316667, value: -0.2311 }, { at: 0.4, value: -0.6774 }, { at: 0.483333, value: -1.3546 }, { at: 0.583333, value: -2.4643 }, { at: 0.666667, value: -3.6286 }, { at: 0.766667, value: -5.2998 }, { at: 0.866667, value: -7.2526 }, { at: 0.966667, value: -9.4656 }, { at: 1.083333, value: -12.34 }, { at: 1.2, value: -15.5 }, { at: 1.316667, value: -18.89 }, { at: 1.433333, value: -22.46 }, { at: 1.566667, value: -26.69 }, { at: 1.9, value: -37.45 }, { at: 2, value: -40.58 }, { at: 2.1, value: -43.61 }, { at: 2.216667, value: -46.97 }, { at: 2.316667, value: -49.66 }, { at: 2.416667, value: -52.14 }, { at: 2.5, value: -54.04 }, { at: 2.616667, value: -56.39 }, { at: 2.716667, value: -58.11 }, { at: 2.783333, value: -59.1 }, { at: 2.833333, value: -59.74 }, { at: 2.933333, value: -60.8 }, { at: 3.033333, value: -61.53 }, { at: 3.116667, value: -61.88 }, { at: 3.183333, value: -62 }, { at: 3.383333, value: -62 }]} scale={3.49} fill="#4e5e8c">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r74" x={1596} y={[{ at: 0.25, value: 2654 }, { at: 2.85, value: -1006, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0274 }, { at: 0.316667, value: 0.1491 }, { at: 0.4, value: 0.437 }, { at: 0.483333, value: 0.8739 }, { at: 0.583333, value: 1.5899 }, { at: 0.666667, value: 2.341 }, { at: 0.766667, value: 3.4192 }, { at: 0.866667, value: 4.6791 }, { at: 0.966667, value: 6.1068 }, { at: 1.083333, value: 7.9637 }, { at: 1.2, value: 10 }, { at: 1.316667, value: 12.19 }, { at: 1.433333, value: 14.49 }, { at: 1.9, value: 24.16 }, { at: 2.1, value: 28.13 }, { at: 2.216667, value: 30.3 }, { at: 2.316667, value: 32.04 }, { at: 2.416667, value: 33.64 }, { at: 2.5, value: 34.86 }, { at: 2.616667, value: 36.38 }, { at: 2.716667, value: 37.49 }, { at: 2.833333, value: 38.54 }, { at: 2.933333, value: 39.23 }, { at: 3.033333, value: 39.7 }, { at: 3.116667, value: 39.92 }, { at: 3.183333, value: 40 }, { at: 3.383333, value: 40 }]} scale={3.4} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r75" x={1769} y={[{ at: 0.166667, value: 2635 }, { at: 2.766667, value: -1025, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 33 }, { at: 2.8, value: -110, ease: "inOutSine" }]} w={335} h={335} radius={100} fill="{md.sys.color.tertiary}"  />
-    <Group id="r76" x={1982} y={[{ at: 0.166667, value: 2672 }, { at: 2.766667, value: -988, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0349 }, { at: 0.316667, value: 0.1901 }, { at: 0.4, value: 0.5572 }, { at: 0.483333, value: 1.1142 }, { at: 0.583333, value: 2.0271 }, { at: 0.666667, value: 2.9848 }, { at: 0.766667, value: 4.3595 }, { at: 0.866667, value: 5.9659 }, { at: 0.966667, value: 7.7862 }, { at: 1.083333, value: 10.15 }, { at: 1.2, value: 12.75 }, { at: 1.316667, value: 15.54 }, { at: 1.433333, value: 18.47 }, { at: 1.9, value: 30.8 }, { at: 2.1, value: 35.87 }, { at: 2.216667, value: 38.63 }, { at: 2.316667, value: 40.85 }, { at: 2.416667, value: 42.89 }, { at: 2.5, value: 44.45 }, { at: 2.616667, value: 46.39 }, { at: 2.716667, value: 47.8 }, { at: 2.833333, value: 49.14 }, { at: 2.933333, value: 50.01 }, { at: 3.033333, value: 50.61 }, { at: 3.116667, value: 50.9 }, { at: 3.183333, value: 51 }, { at: 3.383333, value: 51 }]} scale={2.48} fill="#4e5e8c">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r77" x={70} y={[{ at: 0.216667, value: 2832 }, { at: 2.816667, value: -828, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0315 }, { at: 0.316667, value: -0.1714 }, { at: 0.4, value: -0.5026 }, { at: 0.483333, value: -1.005 }, { at: 0.583333, value: -1.8284 }, { at: 0.666667, value: -2.6922 }, { at: 0.766667, value: -3.9321 }, { at: 0.866667, value: -5.381 }, { at: 0.966667, value: -7.0229 }, { at: 1.083333, value: -9.1583 }, { at: 1.2, value: -11.5 }, { at: 1.316667, value: -14.01 }, { at: 1.433333, value: -16.66 }, { at: 1.9, value: -27.78 }, { at: 2.1, value: -32.35 }, { at: 2.216667, value: -34.85 }, { at: 2.316667, value: -36.84 }, { at: 2.416667, value: -38.69 }, { at: 2.5, value: -40.09 }, { at: 2.616667, value: -41.84 }, { at: 2.716667, value: -43.12 }, { at: 2.833333, value: -44.33 }, { at: 2.933333, value: -45.11 }, { at: 3.033333, value: -45.65 }, { at: 3.116667, value: -45.91 }, { at: 3.183333, value: -46 }, { at: 3.383333, value: -46 }]} scale={2.42} fill="#b0bff4">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r78" x={242} y={[{ at: 0.266667, value: 2878 }, { at: 2.866667, value: -782, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 44 }, { at: 2.8, value: -62, ease: "inOutSine" }]} w={243} h={243} radius={72} fill="{md.sys.color.secondary-container}"  />
-    <Rect id="r79" x={475} y={[{ at: 0.15, value: 2877 }, { at: 2.75, value: -783, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: -25 }, { at: 2.8, value: 17, ease: "inOutSine" }]} w={433} h={179} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Group id="r80" x={679} y={[{ at: 0.233333, value: 2846 }, { at: 2.833333, value: -814, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: 0.0747 }, { at: 0.316667, value: 0.4062 }, { at: 0.4, value: 1.191 }, { at: 0.483333, value: 2.3814 }, { at: 0.533333, value: 3.2868 }, { at: 0.583333, value: 4.3325 }, { at: 0.666667, value: 6.3794 }, { at: 0.716667, value: 7.7844 }, { at: 0.766667, value: 9.3175 }, { at: 0.816667, value: 10.97 }, { at: 0.866667, value: 12.75 }, { at: 0.916667, value: 14.64 }, { at: 0.966667, value: 16.64 }, { at: 1.016667, value: 18.74 }, { at: 1.083333, value: 21.7 }, { at: 1.133333, value: 24.02 }, { at: 1.2, value: 27.25 }, { at: 1.316667, value: 33.21 }, { at: 1.433333, value: 39.48 }, { at: 1.566667, value: 46.92 }, { at: 1.9, value: 65.83 }, { at: 2, value: 71.34 }, { at: 2.1, value: 76.67 }, { at: 2.216667, value: 82.57 }, { at: 2.316667, value: 87.3 }, { at: 2.416667, value: 91.67 }, { at: 2.5, value: 95 }, { at: 2.566667, value: 97.45 }, { at: 2.616667, value: 99.14 }, { at: 2.666667, value: 100.72 }, { at: 2.716667, value: 102.17 }, { at: 2.783333, value: 103.89 }, { at: 2.833333, value: 105.03 }, { at: 2.883333, value: 106.03 }, { at: 2.933333, value: 106.89 }, { at: 2.983333, value: 107.6 }, { at: 3.033333, value: 108.17 }, { at: 3.116667, value: 108.79 }, { at: 3.183333, value: 108.99 }, { at: 3.383333, value: 109 }]} scale={2.84} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r81" x={855} y={[{ at: 0.216667, value: 2888 }, { at: 2.816667, value: -772, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 19 }, { at: 2.8, value: -41, ease: "inOutSine" }]} w={326} h={326} radius={97} fill="{md.sys.color.primary-container}"  />
-    <Rect id="r82" x={1098} y={[{ at: 0.15, value: 2883 }, { at: 2.75, value: -777, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 19 }, { at: 2.8, value: 17, ease: "inOutSine" }]} w={388} h={160} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Rect id="r83" x={1308} y={[{ at: 0.15, value: 2859 }, { at: 2.75, value: -801, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 15 }, { at: 2.8, value: -100, ease: "inOutSine" }]} w={263} h={263} radius={78} fill="{md.sys.color.tertiary-container}"  />
-    <Rect id="r84" x={1499} y={[{ at: 0.183333, value: 2836 }, { at: 2.783333, value: -824, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 3 }, { at: 2.8, value: 71, ease: "inOutSine" }]} w={292} h={292} radius={87} fill="{md.sys.color.primary-container}"  />
-    <Rect id="r85" x={1700} y={[{ at: 0.15, value: 2851 }, { at: 2.75, value: -809, ease: "inOutCubic" }]} w={255} h={255} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Group id="r86" x={1906} y={[{ at: 0.216667, value: 2897 }, { at: 2.816667, value: -763, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0397 }, { at: 0.316667, value: 0.2162 }, { at: 0.4, value: 0.6337 }, { at: 0.483333, value: 1.2672 }, { at: 0.583333, value: 2.3054 }, { at: 0.666667, value: 3.3945 }, { at: 0.766667, value: 4.9579 }, { at: 0.866667, value: 6.7847 }, { at: 0.966667, value: 8.8549 }, { at: 1.083333, value: 11.55 }, { at: 1.2, value: 14.5 }, { at: 1.316667, value: 17.67 }, { at: 1.433333, value: 21.01 }, { at: 1.9, value: 35.03 }, { at: 2.1, value: 40.8 }, { at: 2.216667, value: 43.94 }, { at: 2.316667, value: 46.45 }, { at: 2.416667, value: 48.78 }, { at: 2.5, value: 50.55 }, { at: 2.616667, value: 52.76 }, { at: 2.716667, value: 54.36 }, { at: 2.833333, value: 55.89 }, { at: 2.933333, value: 56.88 }, { at: 3.033333, value: 57.56 }, { at: 3.116667, value: 57.89 }, { at: 3.183333, value: 58 }, { at: 3.383333, value: 58 }]} scale={2.63} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r87" x={2098} y={[{ at: 0.166667, value: 2828 }, { at: 2.766667, value: -832, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: 0.0761 }, { at: 0.316667, value: 0.4137 }, { at: 0.35, value: 0.6833 }, { at: 0.4, value: 1.2128 }, { at: 0.483333, value: 2.4251 }, { at: 0.533333, value: 3.3471 }, { at: 0.583333, value: 4.412 }, { at: 0.666667, value: 6.4964 }, { at: 0.716667, value: 7.9272 }, { at: 0.766667, value: 9.4884 }, { at: 0.816667, value: 11.18 }, { at: 0.866667, value: 12.98 }, { at: 0.916667, value: 14.91 }, { at: 0.966667, value: 16.95 }, { at: 1.016667, value: 19.09 }, { at: 1.083333, value: 22.1 }, { at: 1.133333, value: 24.46 }, { at: 1.2, value: 27.75 }, { at: 1.316667, value: 33.81 }, { at: 1.433333, value: 40.2 }, { at: 1.566667, value: 47.78 }, { at: 1.9, value: 67.04 }, { at: 2, value: 72.65 }, { at: 2.1, value: 78.07 }, { at: 2.216667, value: 84.08 }, { at: 2.316667, value: 88.9 }, { at: 2.416667, value: 93.35 }, { at: 2.5, value: 96.74 }, { at: 2.566667, value: 99.23 }, { at: 2.616667, value: 100.96 }, { at: 2.666667, value: 102.57 }, { at: 2.716667, value: 104.04 }, { at: 2.783333, value: 105.8 }, { at: 2.833333, value: 106.96 }, { at: 2.883333, value: 107.98 }, { at: 2.933333, value: 108.85 }, { at: 2.983333, value: 109.58 }, { at: 3.033333, value: 110.16 }, { at: 3.083333, value: 110.59 }, { at: 3.116667, value: 110.79 }, { at: 3.183333, value: 110.99 }, { at: 3.383333, value: 111 }]} scale={3.39} fill="#b0bff4">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r88" x={-74} y={[{ at: 0.15, value: 3065 }, { at: 2.75, value: -595, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0555 }, { at: 0.316667, value: 0.3019 }, { at: 0.4, value: 0.885 }, { at: 0.483333, value: 1.7697 }, { at: 0.533333, value: 2.4424 }, { at: 0.583333, value: 3.2196 }, { at: 0.666667, value: 4.7406 }, { at: 0.766667, value: 6.924 }, { at: 0.866667, value: 9.4752 }, { at: 0.966667, value: 12.37 }, { at: 1.083333, value: 16.13 }, { at: 1.2, value: 20.25 }, { at: 1.316667, value: 24.68 }, { at: 1.433333, value: 29.34 }, { at: 1.566667, value: 34.86 }, { at: 1.9, value: 48.92 }, { at: 2, value: 53.02 }, { at: 2.1, value: 56.97 }, { at: 2.216667, value: 61.36 }, { at: 2.316667, value: 64.87 }, { at: 2.416667, value: 68.12 }, { at: 2.5, value: 70.6 }, { at: 2.566667, value: 72.41 }, { at: 2.616667, value: 73.68 }, { at: 2.716667, value: 75.92 }, { at: 2.783333, value: 77.21 }, { at: 2.833333, value: 78.05 }, { at: 2.883333, value: 78.79 }, { at: 2.933333, value: 79.43 }, { at: 2.983333, value: 79.96 }, { at: 3.033333, value: 80.38 }, { at: 3.116667, value: 80.85 }, { at: 3.183333, value: 80.99 }, { at: 3.383333, value: 81 }]} scale={2.73} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r89" x={146} y={[{ at: 0.133333, value: 3028 }, { at: 2.733333, value: -632, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0384 }, { at: 0.316667, value: -0.2087 }, { at: 0.4, value: -0.6119 }, { at: 0.483333, value: -1.2235 }, { at: 0.583333, value: -2.2259 }, { at: 0.666667, value: -3.2775 }, { at: 0.766667, value: -4.7869 }, { at: 0.866667, value: -6.5508 }, { at: 0.966667, value: -8.5496 }, { at: 1.083333, value: -11.15 }, { at: 1.2, value: -14 }, { at: 1.316667, value: -17.06 }, { at: 1.433333, value: -20.28 }, { at: 1.9, value: -33.82 }, { at: 2.1, value: -39.39 }, { at: 2.216667, value: -42.42 }, { at: 2.316667, value: -44.85 }, { at: 2.416667, value: -47.1 }, { at: 2.5, value: -48.81 }, { at: 2.616667, value: -50.94 }, { at: 2.716667, value: -52.49 }, { at: 2.833333, value: -53.96 }, { at: 2.933333, value: -54.92 }, { at: 3.033333, value: -55.57 }, { at: 3.116667, value: -55.89 }, { at: 3.183333, value: -56 }, { at: 3.383333, value: -56 }]} scale={2.37} fill="#e9cdfd">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r90" x={355} y={[{ at: 0.166667, value: 3079 }, { at: 2.766667, value: -581, ease: "inOutCubic" }]} w={234} h={234} radius={9999} fill="{md.sys.color.primary-container}"  />
-    <Rect id="r91" x={556} y={[{ at: 0.15, value: 3049 }, { at: 2.75, value: -611, ease: "inOutCubic" }]} w={233} h={233} radius={9999} fill="{md.sys.color.tertiary-container}"  />
-    <Group id="r92" x={744} y={[{ at: 0.2, value: 3091 }, { at: 2.8, value: -569, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: 0.0644 }, { at: 0.316667, value: 0.3503 }, { at: 0.4, value: 1.0271 }, { at: 0.483333, value: 2.0537 }, { at: 0.533333, value: 2.8344 }, { at: 0.583333, value: 3.7363 }, { at: 0.666667, value: 5.5015 }, { at: 0.716667, value: 6.7131 }, { at: 0.766667, value: 8.0352 }, { at: 0.816667, value: 9.4641 }, { at: 0.866667, value: 11 }, { at: 0.966667, value: 14.35 }, { at: 1.016667, value: 16.17 }, { at: 1.083333, value: 18.71 }, { at: 1.2, value: 23.5 }, { at: 1.316667, value: 28.64 }, { at: 1.433333, value: 34.05 }, { at: 1.566667, value: 40.46 }, { at: 1.9, value: 56.77 }, { at: 2, value: 61.52 }, { at: 2.1, value: 66.12 }, { at: 2.216667, value: 71.21 }, { at: 2.316667, value: 75.29 }, { at: 2.416667, value: 79.05 }, { at: 2.5, value: 81.93 }, { at: 2.566667, value: 84.04 }, { at: 2.616667, value: 85.5 }, { at: 2.666667, value: 86.86 }, { at: 2.716667, value: 88.11 }, { at: 2.783333, value: 89.6 }, { at: 2.833333, value: 90.58 }, { at: 2.883333, value: 91.44 }, { at: 2.933333, value: 92.18 }, { at: 2.983333, value: 92.8 }, { at: 3.033333, value: 93.29 }, { at: 3.116667, value: 93.82 }, { at: 3.183333, value: 93.99 }, { at: 3.383333, value: 94 }]} scale={2.66} fill="#e9cdfd">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r93" x={925} y={[{ at: 0.2, value: 3066 }, { at: 2.8, value: -594, ease: "inOutCubic" }]} w={288} h={288} radius={9999} fill="{md.sys.color.secondary-container}"  />
-    <Group id="r94" x={1166} y={[{ at: 0.283333, value: 3030 }, { at: 2.883333, value: -630, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0363 }, { at: 0.316667, value: -0.1975 }, { at: 0.4, value: -0.5791 }, { at: 0.483333, value: -1.1579 }, { at: 0.583333, value: -2.1066 }, { at: 0.666667, value: -3.1019 }, { at: 0.766667, value: -4.5305 }, { at: 0.866667, value: -6.1998 }, { at: 0.966667, value: -8.0916 }, { at: 1.083333, value: -10.55 }, { at: 1.2, value: -13.25 }, { at: 1.316667, value: -16.15 }, { at: 1.433333, value: -19.2 }, { at: 1.9, value: -32.01 }, { at: 2.1, value: -37.28 }, { at: 2.216667, value: -40.15 }, { at: 2.316667, value: -42.45 }, { at: 2.416667, value: -44.57 }, { at: 2.5, value: -46.19 }, { at: 2.616667, value: -48.21 }, { at: 2.716667, value: -49.68 }, { at: 2.833333, value: -51.07 }, { at: 2.933333, value: -51.97 }, { at: 3.033333, value: -52.6 }, { at: 3.116667, value: -52.9 }, { at: 3.183333, value: -53 }, { at: 3.383333, value: -53 }]} scale={3.51} fill="#e9cdfd">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r95" x={1326} y={[{ at: 0.283333, value: 3077 }, { at: 2.883333, value: -583, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: -0.0774 }, { at: 0.316667, value: -0.4211 }, { at: 0.35, value: -0.6956 }, { at: 0.4, value: -1.2347 }, { at: 0.433333, value: -1.6783 }, { at: 0.483333, value: -2.4688 }, { at: 0.533333, value: -3.4074 }, { at: 0.583333, value: -4.4915 }, { at: 0.666667, value: -6.6135 }, { at: 0.716667, value: -8.07 }, { at: 0.766667, value: -9.6594 }, { at: 0.816667, value: -11.38 }, { at: 0.866667, value: -13.22 }, { at: 0.916667, value: -15.18 }, { at: 0.966667, value: -17.25 }, { at: 1.016667, value: -19.43 }, { at: 1.083333, value: -22.5 }, { at: 1.133333, value: -24.91 }, { at: 1.2, value: -28.25 }, { at: 1.316667, value: -34.42 }, { at: 1.433333, value: -40.93 }, { at: 1.566667, value: -48.64 }, { at: 1.9, value: -68.25 }, { at: 2, value: -73.96 }, { at: 2.1, value: -79.48 }, { at: 2.216667, value: -85.6 }, { at: 2.316667, value: -90.5 }, { at: 2.416667, value: -95.03 }, { at: 2.5, value: -98.49 }, { at: 2.566667, value: -101.02 }, { at: 2.616667, value: -102.78 }, { at: 2.666667, value: -104.41 }, { at: 2.716667, value: -105.92 }, { at: 2.783333, value: -107.71 }, { at: 2.833333, value: -108.89 }, { at: 2.883333, value: -109.92 }, { at: 2.933333, value: -110.81 }, { at: 2.983333, value: -111.55 }, { at: 3.033333, value: -112.14 }, { at: 3.083333, value: -112.58 }, { at: 3.116667, value: -112.79 }, { at: 3.183333, value: -112.99 }, { at: 3.383333, value: -113 }]} scale={2.83} fill="#b0bff4">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r96" x={1540} y={[{ at: 0.2, value: 3085 }, { at: 2.8, value: -575, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0514 }, { at: 0.316667, value: -0.2795 }, { at: 0.4, value: -0.8195 }, { at: 0.483333, value: -1.6386 }, { at: 0.583333, value: -2.9811 }, { at: 0.666667, value: -4.3895 }, { at: 0.766667, value: -6.4111 }, { at: 0.866667, value: -8.7733 }, { at: 0.966667, value: -11.45 }, { at: 1.083333, value: -14.93 }, { at: 1.2, value: -18.75 }, { at: 1.316667, value: -22.85 }, { at: 1.433333, value: -27.16 }, { at: 1.566667, value: -32.28 }, { at: 1.9, value: -45.3 }, { at: 2, value: -49.09 }, { at: 2.1, value: -52.75 }, { at: 2.216667, value: -56.81 }, { at: 2.316667, value: -60.07 }, { at: 2.416667, value: -63.07 }, { at: 2.5, value: -65.37 }, { at: 2.566667, value: -67.05 }, { at: 2.616667, value: -68.22 }, { at: 2.716667, value: -70.3 }, { at: 2.783333, value: -71.49 }, { at: 2.833333, value: -72.27 }, { at: 2.933333, value: -73.55 }, { at: 2.983333, value: -74.04 }, { at: 3.033333, value: -74.43 }, { at: 3.116667, value: -74.86 }, { at: 3.183333, value: -74.99 }, { at: 3.383333, value: -75 }]} scale={3.3} fill="#e9cdfd">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r97" x={1735} y={[{ at: 0.25, value: 3062 }, { at: 2.85, value: -598, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0589 }, { at: 0.316667, value: -0.3205 }, { at: 0.4, value: -0.9397 }, { at: 0.483333, value: -1.8789 }, { at: 0.533333, value: -2.5932 }, { at: 0.583333, value: -3.4183 }, { at: 0.666667, value: -5.0333 }, { at: 0.716667, value: -6.1418 }, { at: 0.766667, value: -7.3514 }, { at: 0.866667, value: -10.06 }, { at: 0.966667, value: -13.13 }, { at: 1.016667, value: -14.79 }, { at: 1.083333, value: -17.12 }, { at: 1.2, value: -21.5 }, { at: 1.316667, value: -26.2 }, { at: 1.433333, value: -31.15 }, { at: 1.566667, value: -37.02 }, { at: 1.9, value: -51.94 }, { at: 2, value: -56.29 }, { at: 2.1, value: -60.49 }, { at: 2.216667, value: -65.15 }, { at: 2.316667, value: -68.88 }, { at: 2.416667, value: -72.33 }, { at: 2.5, value: -74.96 }, { at: 2.566667, value: -76.88 }, { at: 2.616667, value: -78.22 }, { at: 2.716667, value: -80.61 }, { at: 2.783333, value: -81.97 }, { at: 2.833333, value: -82.87 }, { at: 2.883333, value: -83.66 }, { at: 2.933333, value: -84.33 }, { at: 2.983333, value: -84.9 }, { at: 3.033333, value: -85.35 }, { at: 3.116667, value: -85.84 }, { at: 3.183333, value: -85.99 }, { at: 3.383333, value: -86 }]} scale={3.21} fill="#e9cdfd">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r98" x={1955} y={[{ at: 0.2, value: 3055 }, { at: 2.8, value: -605, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0397 }, { at: 0.316667, value: -0.2162 }, { at: 0.4, value: -0.6337 }, { at: 0.483333, value: -1.2672 }, { at: 0.583333, value: -2.3054 }, { at: 0.666667, value: -3.3945 }, { at: 0.766667, value: -4.9579 }, { at: 0.866667, value: -6.7847 }, { at: 0.966667, value: -8.8549 }, { at: 1.083333, value: -11.55 }, { at: 1.2, value: -14.5 }, { at: 1.316667, value: -17.67 }, { at: 1.433333, value: -21.01 }, { at: 1.9, value: -35.03 }, { at: 2.1, value: -40.8 }, { at: 2.216667, value: -43.94 }, { at: 2.316667, value: -46.45 }, { at: 2.416667, value: -48.78 }, { at: 2.5, value: -50.55 }, { at: 2.616667, value: -52.76 }, { at: 2.716667, value: -54.36 }, { at: 2.833333, value: -55.89 }, { at: 2.933333, value: -56.88 }, { at: 3.033333, value: -57.56 }, { at: 3.116667, value: -57.89 }, { at: 3.183333, value: -58 }, { at: 3.383333, value: -58 }]} scale={3.56} fill="#b0bff4">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r99" x={40} y={[{ at: 0.15, value: 3284 }, { at: 2.75, value: -376, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 12 }, { at: 2.8, value: -76, ease: "inOutSine" }]} w={254} h={254} radius={76} fill="{md.sys.color.primary-container}"  />
-    <Rect id="r100" x={306} y={[{ at: 0.266667, value: 3263 }, { at: 2.866667, value: -397, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 24 }, { at: 2.8, value: -65, ease: "inOutSine" }]} w={350} h={350} radius={105} fill="{md.sys.color.secondary-container}"  />
-    <Group id="r101" x={498} y={[{ at: 0.25, value: 3223 }, { at: 2.85, value: -437, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0548 }, { at: 0.316667, value: -0.2982 }, { at: 0.4, value: -0.8741 }, { at: 0.483333, value: -1.7478 }, { at: 0.533333, value: -2.4123 }, { at: 0.583333, value: -3.1798 }, { at: 0.666667, value: -4.6821 }, { at: 0.766667, value: -6.8385 }, { at: 0.866667, value: -9.3582 }, { at: 0.966667, value: -12.21 }, { at: 1.083333, value: -15.93 }, { at: 1.2, value: -20 }, { at: 1.316667, value: -24.37 }, { at: 1.433333, value: -28.97 }, { at: 1.566667, value: -34.43 }, { at: 1.9, value: -48.32 }, { at: 2, value: -52.36 }, { at: 2.1, value: -56.27 }, { at: 2.216667, value: -60.6 }, { at: 2.316667, value: -64.07 }, { at: 2.416667, value: -67.28 }, { at: 2.5, value: -69.73 }, { at: 2.566667, value: -71.52 }, { at: 2.616667, value: -72.77 }, { at: 2.716667, value: -74.98 }, { at: 2.783333, value: -76.25 }, { at: 2.833333, value: -77.09 }, { at: 2.883333, value: -77.82 }, { at: 2.933333, value: -78.45 }, { at: 2.983333, value: -78.97 }, { at: 3.033333, value: -79.39 }, { at: 3.116667, value: -79.85 }, { at: 3.183333, value: -79.99 }, { at: 3.383333, value: -80 }]} scale={2.77} fill="#e9cdfd">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r102" x={696} y={[{ at: 0.2, value: 3225 }, { at: 2.8, value: -435, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.25, value: 0.0665 }, { at: 0.316667, value: 0.3615 }, { at: 0.4, value: 1.0598 }, { at: 0.483333, value: 2.1192 }, { at: 0.533333, value: 2.9249 }, { at: 0.583333, value: 3.8555 }, { at: 0.666667, value: 5.677 }, { at: 0.716667, value: 6.9274 }, { at: 0.766667, value: 8.2917 }, { at: 0.816667, value: 9.7662 }, { at: 0.866667, value: 11.35 }, { at: 0.966667, value: 14.81 }, { at: 1.016667, value: 16.68 }, { at: 1.083333, value: 19.31 }, { at: 1.2, value: 24.25 }, { at: 1.316667, value: 29.55 }, { at: 1.433333, value: 35.13 }, { at: 1.566667, value: 41.75 }, { at: 1.9, value: 58.58 }, { at: 2, value: 63.49 }, { at: 2.1, value: 68.23 }, { at: 2.216667, value: 73.48 }, { at: 2.316667, value: 77.69 }, { at: 2.416667, value: 81.58 }, { at: 2.5, value: 84.54 }, { at: 2.566667, value: 86.72 }, { at: 2.616667, value: 88.23 }, { at: 2.666667, value: 89.63 }, { at: 2.716667, value: 90.92 }, { at: 2.783333, value: 92.46 }, { at: 2.833333, value: 93.47 }, { at: 2.883333, value: 94.36 }, { at: 2.933333, value: 95.12 }, { at: 2.983333, value: 95.76 }, { at: 3.033333, value: 96.26 }, { at: 3.116667, value: 96.82 }, { at: 3.183333, value: 96.99 }, { at: 3.383333, value: 97 }]} scale={3.28} fill="#dde1f9">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r103" x={910} y={[{ at: 0.216667, value: 3296 }, { at: 2.816667, value: -364, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0589 }, { at: 0.316667, value: 0.3205 }, { at: 0.4, value: 0.9397 }, { at: 0.483333, value: 1.8789 }, { at: 0.533333, value: 2.5932 }, { at: 0.583333, value: 3.4183 }, { at: 0.666667, value: 5.0333 }, { at: 0.716667, value: 6.1418 }, { at: 0.766667, value: 7.3514 }, { at: 0.866667, value: 10.06 }, { at: 0.966667, value: 13.13 }, { at: 1.016667, value: 14.79 }, { at: 1.083333, value: 17.12 }, { at: 1.2, value: 21.5 }, { at: 1.316667, value: 26.2 }, { at: 1.433333, value: 31.15 }, { at: 1.566667, value: 37.02 }, { at: 1.9, value: 51.94 }, { at: 2, value: 56.29 }, { at: 2.1, value: 60.49 }, { at: 2.216667, value: 65.15 }, { at: 2.316667, value: 68.88 }, { at: 2.416667, value: 72.33 }, { at: 2.5, value: 74.96 }, { at: 2.566667, value: 76.88 }, { at: 2.616667, value: 78.22 }, { at: 2.716667, value: 80.61 }, { at: 2.783333, value: 81.97 }, { at: 2.833333, value: 82.87 }, { at: 2.883333, value: 83.66 }, { at: 2.933333, value: 84.33 }, { at: 2.983333, value: 84.9 }, { at: 3.033333, value: 85.35 }, { at: 3.116667, value: 85.84 }, { at: 3.183333, value: 85.99 }, { at: 3.383333, value: 86 }]} scale={2.45} fill="#e9cdfd">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r104" x={1085} y={[{ at: 0.166667, value: 3224 }, { at: 2.766667, value: -436, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0295 }, { at: 0.316667, value: -0.1603 }, { at: 0.4, value: -0.4698 }, { at: 0.483333, value: -0.9394 }, { at: 0.583333, value: -1.7091 }, { at: 0.666667, value: -2.5166 }, { at: 0.766667, value: -3.6757 }, { at: 0.866667, value: -5.03 }, { at: 0.966667, value: -6.5648 }, { at: 1.083333, value: -8.561 }, { at: 1.2, value: -10.75 }, { at: 1.316667, value: -13.1 }, { at: 1.433333, value: -15.57 }, { at: 1.9, value: -25.97 }, { at: 2.1, value: -30.24 }, { at: 2.216667, value: -32.57 }, { at: 2.316667, value: -34.44 }, { at: 2.416667, value: -36.16 }, { at: 2.5, value: -37.48 }, { at: 2.616667, value: -39.11 }, { at: 2.716667, value: -40.3 }, { at: 2.833333, value: -41.43 }, { at: 2.933333, value: -42.17 }, { at: 3.033333, value: -42.67 }, { at: 3.116667, value: -42.92 }, { at: 3.183333, value: -43 }, { at: 3.383333, value: -43 }]} scale={2.82} fill="#6c567f">
-        <SoftBurst id="from" />
-        <Sunny id="to" />
-      </Morph>
-    </Group>
-    <Group id="r105" x={1221} y={[{ at: 0.166667, value: 3267 }, { at: 2.766667, value: -393, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0514 }, { at: 0.316667, value: -0.2795 }, { at: 0.4, value: -0.8195 }, { at: 0.483333, value: -1.6386 }, { at: 0.583333, value: -2.9811 }, { at: 0.666667, value: -4.3895 }, { at: 0.766667, value: -6.4111 }, { at: 0.866667, value: -8.7733 }, { at: 0.966667, value: -11.45 }, { at: 1.083333, value: -14.93 }, { at: 1.2, value: -18.75 }, { at: 1.316667, value: -22.85 }, { at: 1.433333, value: -27.16 }, { at: 1.566667, value: -32.28 }, { at: 1.9, value: -45.3 }, { at: 2, value: -49.09 }, { at: 2.1, value: -52.75 }, { at: 2.216667, value: -56.81 }, { at: 2.316667, value: -60.07 }, { at: 2.416667, value: -63.07 }, { at: 2.5, value: -65.37 }, { at: 2.566667, value: -67.05 }, { at: 2.616667, value: -68.22 }, { at: 2.716667, value: -70.3 }, { at: 2.783333, value: -71.49 }, { at: 2.833333, value: -72.27 }, { at: 2.933333, value: -73.55 }, { at: 2.983333, value: -74.04 }, { at: 3.033333, value: -74.43 }, { at: 3.116667, value: -74.86 }, { at: 3.183333, value: -74.99 }, { at: 3.383333, value: -75 }]} scale={3.35} fill="#b0bff4">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r106" x={1501} y={[{ at: 0.233333, value: 3252 }, { at: 2.833333, value: -408, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0576 }, { at: 0.316667, value: 0.3131 }, { at: 0.4, value: 0.9178 }, { at: 0.483333, value: 1.8352 }, { at: 0.533333, value: 2.5329 }, { at: 0.583333, value: 3.3388 }, { at: 0.666667, value: 4.9162 }, { at: 0.766667, value: 7.1804 }, { at: 0.866667, value: 9.8261 }, { at: 0.966667, value: 12.82 }, { at: 1.016667, value: 14.45 }, { at: 1.083333, value: 16.72 }, { at: 1.2, value: 21 }, { at: 1.316667, value: 25.59 }, { at: 1.433333, value: 30.42 }, { at: 1.566667, value: 36.15 }, { at: 1.9, value: 50.73 }, { at: 2, value: 54.98 }, { at: 2.1, value: 59.08 }, { at: 2.216667, value: 63.63 }, { at: 2.316667, value: 67.28 }, { at: 2.416667, value: 70.64 }, { at: 2.5, value: 73.21 }, { at: 2.566667, value: 75.1 }, { at: 2.616667, value: 76.4 }, { at: 2.716667, value: 78.73 }, { at: 2.783333, value: 80.06 }, { at: 2.833333, value: 80.94 }, { at: 2.883333, value: 81.71 }, { at: 2.933333, value: 82.37 }, { at: 2.983333, value: 82.92 }, { at: 3.033333, value: 83.36 }, { at: 3.116667, value: 83.84 }, { at: 3.183333, value: 83.99 }, { at: 3.383333, value: 84 }]} scale={2.52} fill="#b0bff4">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r107" x={1698} y={[{ at: 0.2, value: 3299 }, { at: 2.8, value: -361, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: -0.0377 }, { at: 0.316667, value: -0.205 }, { at: 0.4, value: -0.6009 }, { at: 0.483333, value: -1.2016 }, { at: 0.583333, value: -2.1861 }, { at: 0.666667, value: -3.2189 }, { at: 0.766667, value: -4.7015 }, { at: 0.866667, value: -6.4338 }, { at: 0.966667, value: -8.3969 }, { at: 1.083333, value: -10.95 }, { at: 1.2, value: -13.75 }, { at: 1.316667, value: -16.75 }, { at: 1.433333, value: -19.92 }, { at: 1.9, value: -33.22 }, { at: 2.1, value: -38.69 }, { at: 2.216667, value: -41.66 }, { at: 2.316667, value: -44.05 }, { at: 2.416667, value: -46.25 }, { at: 2.5, value: -47.94 }, { at: 2.616667, value: -50.03 }, { at: 2.716667, value: -51.55 }, { at: 2.833333, value: -53 }, { at: 2.933333, value: -53.93 }, { at: 3.033333, value: -54.58 }, { at: 3.116667, value: -54.9 }, { at: 3.183333, value: -55 }, { at: 3.383333, value: -55 }]} scale={2.83} fill="#e9cdfd">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Group id="r108" x={1840} y={[{ at: 0.283333, value: 3265 }, { at: 2.883333, value: -395, ease: "inOutCubic" }]}>
-      <Morph id="shape" progress={[{ at: 0, value: 0 }, { at: 0.633333, value: 0.0011 }, { at: 0.683333, value: 0.007 }, { at: 0.733333, value: 0.0179 }, { at: 0.783333, value: 0.0337 }, { at: 0.85, value: 0.062 }, { at: 0.916667, value: 0.0983 }, { at: 0.983333, value: 0.1417 }, { at: 1.05, value: 0.1916 }, { at: 1.116667, value: 0.2471 }, { at: 1.25, value: 0.3706 }, { at: 1.55, value: 0.6679 }, { at: 1.633333, value: 0.7442 }, { at: 1.716667, value: 0.8136 }, { at: 1.8, value: 0.8743 }, { at: 1.866667, value: 0.9153 }, { at: 1.95, value: 0.9559 }, { at: 2.016667, value: 0.9793 }, { at: 2.083333, value: 0.9941 }, { at: 2.15, value: 0.9999 }, { at: 3.383333, value: 1 }]} rotate={[{ at: 0, value: 0 }, { at: 0.25, value: 0.0603 }, { at: 0.316667, value: 0.328 }, { at: 0.4, value: 0.9615 }, { at: 0.483333, value: 1.9226 }, { at: 0.533333, value: 2.6535 }, { at: 0.583333, value: 3.4978 }, { at: 0.666667, value: 5.1503 }, { at: 0.716667, value: 6.2846 }, { at: 0.766667, value: 7.5223 }, { at: 0.866667, value: 10.29 }, { at: 0.966667, value: 13.44 }, { at: 1.016667, value: 15.13 }, { at: 1.083333, value: 17.52 }, { at: 1.2, value: 22 }, { at: 1.316667, value: 26.81 }, { at: 1.433333, value: 31.87 }, { at: 1.566667, value: 37.88 }, { at: 1.9, value: 53.15 }, { at: 2, value: 57.6 }, { at: 2.1, value: 61.9 }, { at: 2.216667, value: 66.66 }, { at: 2.316667, value: 70.48 }, { at: 2.416667, value: 74.01 }, { at: 2.5, value: 76.7 }, { at: 2.566667, value: 78.67 }, { at: 2.616667, value: 80.04 }, { at: 2.666667, value: 81.31 }, { at: 2.716667, value: 82.48 }, { at: 2.783333, value: 83.88 }, { at: 2.833333, value: 84.8 }, { at: 2.883333, value: 85.6 }, { at: 2.933333, value: 86.3 }, { at: 2.983333, value: 86.87 }, { at: 3.033333, value: 87.33 }, { at: 3.116667, value: 87.83 }, { at: 3.183333, value: 87.99 }, { at: 3.383333, value: 88 }]} scale={3.3} fill="#b0bff4">
-        <Cookie9 id="from" />
-        <Cookie12 id="to" />
-      </Morph>
-    </Group>
-    <Rect id="r109" x={2032} y={[{ at: 0.183333, value: 3289 }, { at: 2.783333, value: -371, ease: "inOutCubic" }]} rotate={[{ at: 0.2, value: 14 }, { at: 2.8, value: -37, ease: "inOutSine" }]} w={468} h={193} radius={9999} fill="{md.sys.color.secondary-container}"  />
+  <Composition
+    id="x-rise"
+    background="transparent"
+    duration={3.4}
+    fps={60}
+    height={1080}
+    seed="classic-blue"
+    variant="tonal-spot"
+    width={1920}
+  >
+    <Rect
+      id="body"
+      fill="{md.sys.color.primary-container}"
+      h={1200}
+      w={2120}
+      x={960}
+      y={[{at: 0.2, value: 2370}, {at: 2.8, value: -1290, ease: "inOutCubic"}]}
+    />
+    <XRiseR0 id="r0" x={-11} y={[{at: 0.3, value: 1472}, {at: 2.9, value: -2188, ease: "inOutCubic"}]} />
+    <Rect
+      id="r1"
+      fill="{md.sys.color.secondary-container}"
+      h={293}
+      radius={9999}
+      w={293}
+      x={130}
+      y={[{at: 0.216667, value: 1454}, {at: 2.816667, value: -2206, ease: "inOutCubic"}]}
+    />
+    <XRiseR2 id="r2" x={341} y={[{at: 0.2, value: 1441}, {at: 2.8, value: -2219, ease: "inOutCubic"}]} />
+    <Rect
+      id="r3"
+      fill="{md.sys.color.primary-container}"
+      h={212}
+      radius={9999}
+      rotate={[{at: 0.2, value: -17}, {at: 2.8, value: -14, ease: "inOutSine"}]}
+      w={514}
+      x={607}
+      y={[{at: 0.183333, value: 1449}, {at: 2.783333, value: -2211, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r4"
+      fill="{md.sys.color.tertiary-container}"
+      h={188}
+      radius={9999}
+      rotate={[{at: 0.2, value: 26}, {at: 2.8, value: -37, ease: "inOutSine"}]}
+      w={456}
+      x={809}
+      y={[{at: 0.216667, value: 1467}, {at: 2.816667, value: -2193, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r5"
+      fill="{md.sys.color.tertiary-container}"
+      h={173}
+      radius={9999}
+      rotate={[{at: 0.2, value: -29}, {at: 2.8, value: 26, ease: "inOutSine"}]}
+      w={420}
+      x={996}
+      y={[{at: 0.316667, value: 1520}, {at: 2.916667, value: -2140, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r6"
+      fill="{md.sys.color.tertiary-container}"
+      h={184}
+      radius={9999}
+      rotate={[{at: 0.2, value: 7}, {at: 2.8, value: 39, ease: "inOutSine"}]}
+      w={445}
+      x={1156}
+      y={[{at: 0.166667, value: 1493}, {at: 2.766667, value: -2167, ease: "inOutCubic"}]}
+    />
+    <XRiseR7 id="r7" x={1310} y={[{at: 0.166667, value: 1516}, {at: 2.766667, value: -2144, ease: "inOutCubic"}]} />
+    <Rect
+      id="r8"
+      fill="{md.sys.color.secondary-container}"
+      h={217}
+      radius={9999}
+      rotate={[{at: 0.2, value: 30}, {at: 2.8, value: -24, ease: "inOutSine"}]}
+      w={525}
+      x={1571}
+      y={[{at: 0.266667, value: 1480}, {at: 2.866667, value: -2180, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r9"
+      fill="{md.sys.color.primary-container}"
+      h={337}
+      radius={101}
+      rotate={[{at: 0.2, value: 2}, {at: 2.8, value: -97, ease: "inOutSine"}]}
+      w={337}
+      x={1712}
+      y={[{at: 0.216667, value: 1485}, {at: 2.816667, value: -2175, ease: "inOutCubic"}]}
+    />
+    <XRiseR10 id="r10" x={2000} y={[{at: 0.283333, value: 1463}, {at: 2.883333, value: -2197, ease: "inOutCubic"}]} />
+    <XRiseR11 id="r11" x={75} y={[{at: 0.166667, value: 1683}, {at: 2.766667, value: -1977, ease: "inOutCubic"}]} />
+    <XRiseR12 id="r12" x={214} y={[{at: 0.233333, value: 1693}, {at: 2.833333, value: -1967, ease: "inOutCubic"}]} />
+    <XRiseR13 id="r13" x={453} y={[{at: 0.2, value: 1673}, {at: 2.8, value: -1987, ease: "inOutCubic"}]} />
+    <XRiseR14 id="r14" x={632} y={[{at: 0.316667, value: 1648}, {at: 2.916667, value: -2012, ease: "inOutCubic"}]} />
+    <XRiseR15 id="r15" x={820} y={[{at: 0.2, value: 1714}, {at: 2.8, value: -1946, ease: "inOutCubic"}]} />
+    <Rect
+      id="r16"
+      fill="{md.sys.color.primary-container}"
+      h={147}
+      radius={9999}
+      rotate={[{at: 0.2, value: -22}, {at: 2.8, value: 22, ease: "inOutSine"}]}
+      w={357}
+      x={1068}
+      y={[{at: 0.283333, value: 1691}, {at: 2.883333, value: -1969, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r17"
+      fill="{md.sys.color.secondary-container}"
+      h={207}
+      radius={9999}
+      rotate={[{at: 0.2, value: -21}, {at: 2.8, value: 29, ease: "inOutSine"}]}
+      w={502}
+      x={1303}
+      y={[{at: 0.166667, value: 1710}, {at: 2.766667, value: -1950, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r18"
+      fill="{md.sys.color.tertiary-container}"
+      h={346}
+      radius={9999}
+      w={346}
+      x={1417}
+      y={[{at: 0.3, value: 1691}, {at: 2.9, value: -1969, ease: "inOutCubic"}]}
+    />
+    <XRiseR19 id="r19" x={1668} y={[{at: 0.233333, value: 1700}, {at: 2.833333, value: -1960, ease: "inOutCubic"}]} />
+    <XRiseR20 id="r20" x={1861} y={[{at: 0.25, value: 1656}, {at: 2.85, value: -2004, ease: "inOutCubic"}]} />
+    <Rect
+      id="r21"
+      fill="{md.sys.color.secondary-container}"
+      h={358}
+      radius={107}
+      rotate={[{at: 0.2, value: 42}, {at: 2.8, value: 115, ease: "inOutSine"}]}
+      w={358}
+      x={2033}
+      y={[{at: 0.216667, value: 1649}, {at: 2.816667, value: -2011, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r22"
+      fill="{md.sys.color.tertiary-container}"
+      h={301}
+      radius={9999}
+      w={301}
+      x={-86}
+      y={[{at: 0.283333, value: 1875}, {at: 2.883333, value: -1785, ease: "inOutCubic"}]}
+    />
+    <XRiseR23 id="r23" x={153} y={[{at: 0.233333, value: 1858}, {at: 2.833333, value: -1802, ease: "inOutCubic"}]} />
+    <Rect
+      id="r24"
+      fill="{md.sys.color.secondary-container}"
+      h={358}
+      radius={107}
+      rotate={[{at: 0.2, value: 17}, {at: 2.8, value: 84, ease: "inOutSine"}]}
+      w={358}
+      x={395}
+      y={[{at: 0.25, value: 1871}, {at: 2.85, value: -1789, ease: "inOutCubic"}]}
+    />
+    <XRiseR25 id="r25" x={592} y={[{at: 0.3, value: 1880}, {at: 2.9, value: -1780, ease: "inOutCubic"}]} />
+    <XRiseR26 id="r26" x={756} y={[{at: 0.183333, value: 1878}, {at: 2.783333, value: -1782, ease: "inOutCubic"}]} />
+    <XRiseR27 id="r27" x={946} y={[{at: 0.183333, value: 1846}, {at: 2.783333, value: -1814, ease: "inOutCubic"}]} />
+    <XRiseR28 id="r28" x={1189} y={[{at: 0.183333, value: 1906}, {at: 2.783333, value: -1754, ease: "inOutCubic"}]} />
+    <Rect
+      id="r29"
+      fill="{md.sys.color.tertiary}"
+      h={171}
+      radius={9999}
+      rotate={[{at: 0.2, value: -16}, {at: 2.8, value: -34, ease: "inOutSine"}]}
+      w={414}
+      x={1393}
+      y={[{at: 0.25, value: 1859}, {at: 2.85, value: -1801, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r30"
+      fill="{md.sys.color.secondary-container}"
+      h={192}
+      radius={9999}
+      rotate={[{at: 0.2, value: 5}, {at: 2.8, value: 21, ease: "inOutSine"}]}
+      w={466}
+      x={1531}
+      y={[{at: 0.3, value: 1842}, {at: 2.9, value: -1818, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r31"
+      fill="{md.sys.color.tertiary-container}"
+      h={327}
+      radius={98}
+      rotate={[{at: 0.2, value: 13}, {at: 2.8, value: -115, ease: "inOutSine"}]}
+      w={327}
+      x={1714}
+      y={[{at: 0.25, value: 1889}, {at: 2.85, value: -1771, ease: "inOutCubic"}]}
+    />
+    <XRiseR32 id="r32" x={1940} y={[{at: 0.3, value: 1883}, {at: 2.9, value: -1777, ease: "inOutCubic"}]} />
+    <Rect
+      id="r33"
+      fill="{md.sys.color.primary-container}"
+      h={307}
+      radius={9999}
+      w={307}
+      x={98}
+      y={[{at: 0.166667, value: 2104}, {at: 2.766667, value: -1556, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r34"
+      fill="{md.sys.color.primary-container}"
+      h={207}
+      radius={9999}
+      rotate={[{at: 0.2, value: -21}, {at: 2.8, value: 33, ease: "inOutSine"}]}
+      w={501}
+      x={247}
+      y={[{at: 0.283333, value: 2079}, {at: 2.883333, value: -1581, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r35"
+      fill="{md.sys.color.primary-container}"
+      h={352}
+      radius={105}
+      rotate={[{at: 0.2, value: 5}, {at: 2.8, value: -117, ease: "inOutSine"}]}
+      w={352}
+      x={430}
+      y={[{at: 0.3, value: 2110}, {at: 2.9, value: -1550, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r36"
+      fill="{md.sys.color.secondary-container}"
+      h={313}
+      radius={93}
+      rotate={[{at: 0.2, value: 40}, {at: 2.8, value: -81, ease: "inOutSine"}]}
+      w={313}
+      x={654}
+      y={[{at: 0.233333, value: 2034}, {at: 2.833333, value: -1626, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r37"
+      fill="{md.sys.color.primary-container}"
+      h={287}
+      radius={86}
+      rotate={[{at: 0.2, value: 24}, {at: 2.8, value: 88, ease: "inOutSine"}]}
+      w={287}
+      x={882}
+      y={[{at: 0.233333, value: 2082}, {at: 2.833333, value: -1578, ease: "inOutCubic"}]}
+    />
+    <XRiseR38 id="r38" x={1030} y={[{at: 0.233333, value: 2110}, {at: 2.833333, value: -1550, ease: "inOutCubic"}]} />
+    <Rect
+      id="r39"
+      fill="{md.sys.color.secondary-container}"
+      h={266}
+      radius={79}
+      rotate={[{at: 0.2, value: 28}, {at: 2.8, value: -119, ease: "inOutSine"}]}
+      w={266}
+      x={1250}
+      y={[{at: 0.216667, value: 2073}, {at: 2.816667, value: -1587, ease: "inOutCubic"}]}
+    />
+    <XRiseR40 id="r40" x={1441} y={[{at: 0.283333, value: 2071}, {at: 2.883333, value: -1589, ease: "inOutCubic"}]} />
+    <Rect
+      id="r41"
+      fill="{md.sys.color.primary-container}"
+      h={351}
+      radius={9999}
+      w={351}
+      x={1678}
+      y={[{at: 0.266667, value: 2105}, {at: 2.866667, value: -1555, ease: "inOutCubic"}]}
+    />
+    <XRiseR42 id="r42" x={1844} y={[{at: 0.233333, value: 2053}, {at: 2.833333, value: -1607, ease: "inOutCubic"}]} />
+    <XRiseR43 id="r43" x={2092} y={[{at: 0.266667, value: 2111}, {at: 2.866667, value: -1549, ease: "inOutCubic"}]} />
+    <XRiseR44 id="r44" x={-22} y={[{at: 0.216667, value: 2275}, {at: 2.816667, value: -1385, ease: "inOutCubic"}]} />
+    <XRiseR45 id="r45" x={126} y={[{at: 0.25, value: 2236}, {at: 2.85, value: -1424, ease: "inOutCubic"}]} />
+    <Rect
+      id="r46"
+      fill="{md.sys.color.tertiary}"
+      h={339}
+      radius={101}
+      rotate={[{at: 0.2, value: 30}, {at: 2.8, value: 89, ease: "inOutSine"}]}
+      w={339}
+      x={334}
+      y={[{at: 0.233333, value: 2233}, {at: 2.833333, value: -1427, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r47"
+      fill="{md.sys.color.secondary-container}"
+      h={246}
+      radius={9999}
+      w={246}
+      x={560}
+      y={[{at: 0.2, value: 2257}, {at: 2.8, value: -1403, ease: "inOutCubic"}]}
+    />
+    <XRiseR48 id="r48" x={784} y={[{at: 0.283333, value: 2268}, {at: 2.883333, value: -1392, ease: "inOutCubic"}]} />
+    <Rect
+      id="r49"
+      fill="{md.sys.color.tertiary-container}"
+      h={269}
+      radius={80}
+      rotate={[{at: 0.2, value: 14}, {at: 2.8, value: -48, ease: "inOutSine"}]}
+      w={269}
+      x={971}
+      y={[{at: 0.216667, value: 2302}, {at: 2.816667, value: -1358, ease: "inOutCubic"}]}
+    />
+    <XRiseR50 id="r50" x={1144} y={[{at: 0.2, value: 2242}, {at: 2.8, value: -1418, ease: "inOutCubic"}]} />
+    <XRiseR51 id="r51" x={1361} y={[{at: 0.183333, value: 2294}, {at: 2.783333, value: -1366, ease: "inOutCubic"}]} />
+    <Rect
+      id="r52"
+      fill="{md.sys.color.tertiary-container}"
+      h={171}
+      radius={9999}
+      rotate={[{at: 0.2, value: 9}, {at: 2.8, value: -16, ease: "inOutSine"}]}
+      w={415}
+      x={1547}
+      y={[{at: 0.216667, value: 2288}, {at: 2.816667, value: -1372, ease: "inOutCubic"}]}
+    />
+    <XRiseR53 id="r53" x={1737} y={[{at: 0.266667, value: 2237}, {at: 2.866667, value: -1423, ease: "inOutCubic"}]} />
+    <XRiseR54 id="r54" x={1983} y={[{at: 0.283333, value: 2305}, {at: 2.883333, value: -1355, ease: "inOutCubic"}]} />
+    <Rect
+      id="r55"
+      fill="{md.sys.color.secondary-container}"
+      h={355}
+      radius={9999}
+      w={355}
+      x={65}
+      y={[{at: 0.216667, value: 2441}, {at: 2.816667, value: -1219, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r56"
+      fill="{md.sys.color.primary-container}"
+      h={222}
+      radius={9999}
+      rotate={[{at: 0.2, value: -26}, {at: 2.8, value: -25, ease: "inOutSine"}]}
+      w={538}
+      x={227}
+      y={[{at: 0.183333, value: 2467}, {at: 2.783333, value: -1193, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r57"
+      fill="{md.sys.color.tertiary}"
+      h={302}
+      radius={9999}
+      w={302}
+      x={480}
+      y={[{at: 0.216667, value: 2460}, {at: 2.816667, value: -1200, ease: "inOutCubic"}]}
+    />
+    <XRiseR58 id="r58" x={657} y={[{at: 0.166667, value: 2488}, {at: 2.766667, value: -1172, ease: "inOutCubic"}]} />
+    <XRiseR59 id="r59" x={820} y={[{at: 0.283333, value: 2503}, {at: 2.883333, value: -1157, ease: "inOutCubic"}]} />
+    <Rect
+      id="r60"
+      fill="{md.sys.color.tertiary-container}"
+      h={257}
+      radius={77}
+      rotate={[{at: 0.2, value: 24}, {at: 2.8, value: -109, ease: "inOutSine"}]}
+      w={257}
+      x={1059}
+      y={[{at: 0.266667, value: 2489}, {at: 2.866667, value: -1171, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r61"
+      fill="{md.sys.color.secondary-container}"
+      h={287}
+      radius={86}
+      rotate={[{at: 0.2, value: 13}, {at: 2.8, value: -102, ease: "inOutSine"}]}
+      w={287}
+      x={1216}
+      y={[{at: 0.266667, value: 2449}, {at: 2.866667, value: -1211, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r62"
+      fill="{md.sys.color.tertiary-container}"
+      h={290}
+      radius={87}
+      rotate={[{at: 0.2, value: 24}, {at: 2.8, value: 89, ease: "inOutSine"}]}
+      w={290}
+      x={1427}
+      y={[{at: 0.183333, value: 2509}, {at: 2.783333, value: -1151, ease: "inOutCubic"}]}
+    />
+    <XRiseR63 id="r63" x={1627} y={[{at: 0.3, value: 2475}, {at: 2.9, value: -1185, ease: "inOutCubic"}]} />
+    <XRiseR64 id="r64" x={1814} y={[{at: 0.2, value: 2505}, {at: 2.8, value: -1155, ease: "inOutCubic"}]} />
+    <Rect
+      id="r65"
+      fill="{md.sys.color.primary-container}"
+      h={148}
+      radius={9999}
+      rotate={[{at: 0.2, value: -30}, {at: 2.8, value: 28, ease: "inOutSine"}]}
+      w={360}
+      x={2014}
+      y={[{at: 0.216667, value: 2453}, {at: 2.816667, value: -1207, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r66"
+      fill="{md.sys.color.primary-container}"
+      h={339}
+      radius={9999}
+      w={339}
+      x={-36}
+      y={[{at: 0.183333, value: 2688}, {at: 2.783333, value: -972, ease: "inOutCubic"}]}
+    />
+    <XRiseR67 id="r67" x={134} y={[{at: 0.2, value: 2647}, {at: 2.8, value: -1013, ease: "inOutCubic"}]} />
+    <Rect
+      id="r68"
+      fill="{md.sys.color.secondary-container}"
+      h={301}
+      radius={9999}
+      w={301}
+      x={329}
+      y={[{at: 0.266667, value: 2698}, {at: 2.866667, value: -962, ease: "inOutCubic"}]}
+    />
+    <XRiseR69 id="r69" x={514} y={[{at: 0.183333, value: 2689}, {at: 2.783333, value: -971, ease: "inOutCubic"}]} />
+    <Rect
+      id="r70"
+      fill="{md.sys.color.tertiary-container}"
+      h={260}
+      radius={78}
+      rotate={[{at: 0.2, value: 29}, {at: 2.8, value: 77, ease: "inOutSine"}]}
+      w={260}
+      x={796}
+      y={[{at: 0.266667, value: 2686}, {at: 2.866667, value: -974, ease: "inOutCubic"}]}
+    />
+    <XRiseR71 id="r71" x={996} y={[{at: 0.166667, value: 2658}, {at: 2.766667, value: -1002, ease: "inOutCubic"}]} />
+    <XRiseR72 id="r72" x={1139} y={[{at: 0.25, value: 2638}, {at: 2.85, value: -1022, ease: "inOutCubic"}]} />
+    <XRiseR73 id="r73" x={1356} y={[{at: 0.166667, value: 2664}, {at: 2.766667, value: -996, ease: "inOutCubic"}]} />
+    <XRiseR74 id="r74" x={1596} y={[{at: 0.25, value: 2654}, {at: 2.85, value: -1006, ease: "inOutCubic"}]} />
+    <Rect
+      id="r75"
+      fill="{md.sys.color.tertiary}"
+      h={335}
+      radius={100}
+      rotate={[{at: 0.2, value: 33}, {at: 2.8, value: -110, ease: "inOutSine"}]}
+      w={335}
+      x={1769}
+      y={[{at: 0.166667, value: 2635}, {at: 2.766667, value: -1025, ease: "inOutCubic"}]}
+    />
+    <XRiseR76 id="r76" x={1982} y={[{at: 0.166667, value: 2672}, {at: 2.766667, value: -988, ease: "inOutCubic"}]} />
+    <XRiseR77 id="r77" x={70} y={[{at: 0.216667, value: 2832}, {at: 2.816667, value: -828, ease: "inOutCubic"}]} />
+    <Rect
+      id="r78"
+      fill="{md.sys.color.secondary-container}"
+      h={243}
+      radius={72}
+      rotate={[{at: 0.2, value: 44}, {at: 2.8, value: -62, ease: "inOutSine"}]}
+      w={243}
+      x={242}
+      y={[{at: 0.266667, value: 2878}, {at: 2.866667, value: -782, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r79"
+      fill="{md.sys.color.tertiary-container}"
+      h={179}
+      radius={9999}
+      rotate={[{at: 0.2, value: -25}, {at: 2.8, value: 17, ease: "inOutSine"}]}
+      w={433}
+      x={475}
+      y={[{at: 0.15, value: 2877}, {at: 2.75, value: -783, ease: "inOutCubic"}]}
+    />
+    <XRiseR80 id="r80" x={679} y={[{at: 0.233333, value: 2846}, {at: 2.833333, value: -814, ease: "inOutCubic"}]} />
+    <Rect
+      id="r81"
+      fill="{md.sys.color.primary-container}"
+      h={326}
+      radius={97}
+      rotate={[{at: 0.2, value: 19}, {at: 2.8, value: -41, ease: "inOutSine"}]}
+      w={326}
+      x={855}
+      y={[{at: 0.216667, value: 2888}, {at: 2.816667, value: -772, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r82"
+      fill="{md.sys.color.tertiary-container}"
+      h={160}
+      radius={9999}
+      rotate={[{at: 0.2, value: 19}, {at: 2.8, value: 17, ease: "inOutSine"}]}
+      w={388}
+      x={1098}
+      y={[{at: 0.15, value: 2883}, {at: 2.75, value: -777, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r83"
+      fill="{md.sys.color.tertiary-container}"
+      h={263}
+      radius={78}
+      rotate={[{at: 0.2, value: 15}, {at: 2.8, value: -100, ease: "inOutSine"}]}
+      w={263}
+      x={1308}
+      y={[{at: 0.15, value: 2859}, {at: 2.75, value: -801, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r84"
+      fill="{md.sys.color.primary-container}"
+      h={292}
+      radius={87}
+      rotate={[{at: 0.2, value: 3}, {at: 2.8, value: 71, ease: "inOutSine"}]}
+      w={292}
+      x={1499}
+      y={[{at: 0.183333, value: 2836}, {at: 2.783333, value: -824, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r85"
+      fill="{md.sys.color.tertiary-container}"
+      h={255}
+      radius={9999}
+      w={255}
+      x={1700}
+      y={[{at: 0.15, value: 2851}, {at: 2.75, value: -809, ease: "inOutCubic"}]}
+    />
+    <XRiseR86 id="r86" x={1906} y={[{at: 0.216667, value: 2897}, {at: 2.816667, value: -763, ease: "inOutCubic"}]} />
+    <XRiseR87 id="r87" x={2098} y={[{at: 0.166667, value: 2828}, {at: 2.766667, value: -832, ease: "inOutCubic"}]} />
+    <XRiseR88 id="r88" x={-74} y={[{at: 0.15, value: 3065}, {at: 2.75, value: -595, ease: "inOutCubic"}]} />
+    <XRiseR89 id="r89" x={146} y={[{at: 0.133333, value: 3028}, {at: 2.733333, value: -632, ease: "inOutCubic"}]} />
+    <Rect
+      id="r90"
+      fill="{md.sys.color.primary-container}"
+      h={234}
+      radius={9999}
+      w={234}
+      x={355}
+      y={[{at: 0.166667, value: 3079}, {at: 2.766667, value: -581, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r91"
+      fill="{md.sys.color.tertiary-container}"
+      h={233}
+      radius={9999}
+      w={233}
+      x={556}
+      y={[{at: 0.15, value: 3049}, {at: 2.75, value: -611, ease: "inOutCubic"}]}
+    />
+    <XRiseR92 id="r92" x={744} y={[{at: 0.2, value: 3091}, {at: 2.8, value: -569, ease: "inOutCubic"}]} />
+    <Rect
+      id="r93"
+      fill="{md.sys.color.secondary-container}"
+      h={288}
+      radius={9999}
+      w={288}
+      x={925}
+      y={[{at: 0.2, value: 3066}, {at: 2.8, value: -594, ease: "inOutCubic"}]}
+    />
+    <XRiseR94 id="r94" x={1166} y={[{at: 0.283333, value: 3030}, {at: 2.883333, value: -630, ease: "inOutCubic"}]} />
+    <XRiseR95 id="r95" x={1326} y={[{at: 0.283333, value: 3077}, {at: 2.883333, value: -583, ease: "inOutCubic"}]} />
+    <XRiseR96 id="r96" x={1540} y={[{at: 0.2, value: 3085}, {at: 2.8, value: -575, ease: "inOutCubic"}]} />
+    <XRiseR97 id="r97" x={1735} y={[{at: 0.25, value: 3062}, {at: 2.85, value: -598, ease: "inOutCubic"}]} />
+    <XRiseR98 id="r98" x={1955} y={[{at: 0.2, value: 3055}, {at: 2.8, value: -605, ease: "inOutCubic"}]} />
+    <Rect
+      id="r99"
+      fill="{md.sys.color.primary-container}"
+      h={254}
+      radius={76}
+      rotate={[{at: 0.2, value: 12}, {at: 2.8, value: -76, ease: "inOutSine"}]}
+      w={254}
+      x={40}
+      y={[{at: 0.15, value: 3284}, {at: 2.75, value: -376, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="r100"
+      fill="{md.sys.color.secondary-container}"
+      h={350}
+      radius={105}
+      rotate={[{at: 0.2, value: 24}, {at: 2.8, value: -65, ease: "inOutSine"}]}
+      w={350}
+      x={306}
+      y={[{at: 0.266667, value: 3263}, {at: 2.866667, value: -397, ease: "inOutCubic"}]}
+    />
+    <XRiseR101 id="r101" x={498} y={[{at: 0.25, value: 3223}, {at: 2.85, value: -437, ease: "inOutCubic"}]} />
+    <XRiseR102 id="r102" x={696} y={[{at: 0.2, value: 3225}, {at: 2.8, value: -435, ease: "inOutCubic"}]} />
+    <XRiseR103 id="r103" x={910} y={[{at: 0.216667, value: 3296}, {at: 2.816667, value: -364, ease: "inOutCubic"}]} />
+    <XRiseR104 id="r104" x={1085} y={[{at: 0.166667, value: 3224}, {at: 2.766667, value: -436, ease: "inOutCubic"}]} />
+    <XRiseR105 id="r105" x={1221} y={[{at: 0.166667, value: 3267}, {at: 2.766667, value: -393, ease: "inOutCubic"}]} />
+    <XRiseR106 id="r106" x={1501} y={[{at: 0.233333, value: 3252}, {at: 2.833333, value: -408, ease: "inOutCubic"}]} />
+    <XRiseR107 id="r107" x={1698} y={[{at: 0.2, value: 3299}, {at: 2.8, value: -361, ease: "inOutCubic"}]} />
+    <XRiseR108 id="r108" x={1840} y={[{at: 0.283333, value: 3265}, {at: 2.883333, value: -395, ease: "inOutCubic"}]} />
+    <Rect
+      id="r109"
+      fill="{md.sys.color.secondary-container}"
+      h={193}
+      radius={9999}
+      rotate={[{at: 0.2, value: 14}, {at: 2.8, value: -37, ease: "inOutSine"}]}
+      w={468}
+      x={2032}
+      y={[{at: 0.183333, value: 3289}, {at: 2.783333, value: -371, ease: "inOutCubic"}]}
+    />
   </Composition>
 );

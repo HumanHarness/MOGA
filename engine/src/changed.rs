@@ -528,6 +528,16 @@ fn window(n: &Node) -> Option<(f64, f64)> {
 mod tests {
     use super::{Fingerprint, Frames};
 
+    /// A film of the fixtures, with the files of its groups.
+    fn compiled(source: &str) -> Option<crate::format::Comp> {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/fixture/source/");
+        crate::format::compile_files("main.tsx", &|p| match p {
+            "main.tsx" => Some(source.to_owned()),
+            _ => std::fs::read_to_string(format!("{folder}{p}")).ok(),
+        })
+        .comp
+    }
+
     /// Each composition with each of its numbers made one more in turn: every frame outside those an edit changed
     /// is drawn exactly as before it.
     #[test]
@@ -550,7 +560,7 @@ mod tests {
             include_str!("../fixture/source/containers.tsx"),
             include_str!("../fixture/source/badges.tsx"),
         ] {
-            let Some(a) = crate::format::compile(source).comp else {
+            let Some(a) = compiled(source) else {
                 continue;
             };
             let before = Fingerprint::of(&a, &none, &none);
@@ -563,7 +573,7 @@ mod tests {
             for &i in digits.iter().step_by(digits.len() / 40 + 1) {
                 let d = source.as_bytes()[i] - b'0';
                 let edited = format!("{}{}{}", &source[..i], (d + 1) % 10, &source[i + 1..]);
-                let Some(b) = crate::format::compile(&edited).comp else {
+                let Some(b) = compiled(&edited) else {
                     continue;
                 };
                 let after = Fingerprint::of(&b, &none, &none);

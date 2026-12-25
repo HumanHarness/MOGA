@@ -355,7 +355,8 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   colour with a dark value as `light-dark()`. So every place that keys a picture by its sources sees a changed token
   (`sourceFiles`, `ops/engine-preview.ts`), and a token held at another value in the Studio is that file changed for
   the preview alone. A film copied to another project or a bundle takes the own tokens it names with it
-  (`ops/token-carry.ts`). Text a person reads is drawn in the language asked: a `<Text>`'s words, and a `string` or
+  (`ops/token-carry.ts`). A project converted from JSON keeps the names (a colour, a gradient, a size, a corner or an
+  ease; a colour that moves is its values), and the tokens its `TASTE.md` and style held move into the file. Text a person reads is drawn in the language asked: a `<Text>`'s words, and a `string` or
   `list` parameter that says `translate: true` (`x-m3e-text` in 0.x). The compiler looks each up in `locales/<lang>.json` as the source writes it
   (`moga-gpu --lang en`, `lang` on an operation), before anything is measured, so layout follows the translation; words
   with none are drawn as written. An id, a name, a token or a path is never looked up. `translate` on another type is
@@ -370,6 +371,11 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   none is in 1.0, written before the version was recorded). A package's manifest says the same for what it carries
   (`engine`). A project, a bundle or a source package of an earlier major is written in today's as it comes in:
   opened (`convert_project`, once, one change of the history), copied from (`import_item`) or imported.
+  A view of a public link is converted the same way, on that computer alone (nothing in it is ever sent), and an
+  agent's change to a cloud project carries the conversion in the same change (`hub/engine/run.ts`; a read converts
+  only what it reads). What is read without being opened is converted as it is read and never written: the sources the
+  engine draws (`ops/engine-preview.ts`) and a version from before the project was converted (`ops/version-files.ts`),
+  so it is drawn, compared, copied from and gone back to in today's format. History keeps it as it was written.
 - **A minor version only adds** (an element, an attribute, a function). Every built-in in the engine's table carries
   the minor it came in. A file using something newer than its project's format is fixed by lint (the project's format
   is raised, and lint says so); an engine older than a project's format reads what it knows and names what it does not
@@ -381,7 +387,7 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   2024 opens in 2026: JSON version 1 (scenes) → JSON version 2 (`core/migrate.ts`) → TSX 1.0 (`engine/convert.ts`) →
   TSX 2.0 (`core/tsx-migrate.ts`: every layer has a time of its own, #1815) → TSX 3.0
   (`core/tsx-folders.ts`: a `<Group>` is a timeline folder only, and what one placed, faded, clipped, masked or timed
-  is in a file of its own, #1847) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
+  says so itself where it is one layer that can, or is in a file of its own, #1847) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
   - **its space**: the dimensions of what its input format can hold, generated from that format's own table of
     props and kinds (for JSON, `core/props.ts`, `engine/space.ts`), so a prop the format gains is a dimension the
     check covers (a test fails until it has a value that shows);

@@ -42,6 +42,8 @@ pub use moga_format::morph;
 pub use moga_format::ocio;
 pub mod outside;
 pub use moga_format::paint;
+#[cfg(test)]
+mod parts;
 pub mod protocol;
 pub use moga_format::scene;
 pub use moga_format::shader;
@@ -1183,6 +1185,29 @@ impl Painter {
                 }
                 Item::MaskEnd => out.ops.push(Op::MaskEnd),
                 Item::Backdrop => out.ops.push(Op::Backdrop),
+                // where no adjustment opened a layer, the ground the frame is cleared to is right as it is
+                Item::Ground => {
+                    if out.ground[3] > 0.0 && stack.iter().any(|(_, opened)| *opened) {
+                        let ground = out.ground;
+                        // laid down once, by the layer, when what is under it shows through
+                        if ground[3] < 1.0 {
+                            out.ground = [0.0; 4];
+                        }
+                        out.ops.push(Op::Box(BoxPrim {
+                            shadows: None,
+                            paint: Default::default(),
+                            stroke_paint: Default::default(),
+                            transform: Affine::IDENTITY,
+                            size: [width as f32, height as f32],
+                            radius: 0.0,
+                            corners: None,
+                            border: 0.0,
+                            fill: ground,
+                            stroke: [0.0; 4],
+                            opacity: 1.0,
+                        }));
+                    }
+                }
                 Item::Pop => {
                     if stack.len() > 1 && stack.pop().unwrap().1 {
                         out.ops.push(Op::Pop);
@@ -3967,8 +3992,8 @@ mod hold_tests {
     #[test]
     fn in_real_time_a_track_holds_its_picture_until_the_clip_cut_to_is_decoded() {
         let src = r#"export default (<Composition id="t" width={64} height={64} fps={30} duration={4}>
-            <Group id="ga" duration={1}><Video id="a" src="a.mp4" track="v1" w={64} h={64} x={32} y={32} /></Group>
-            <Group id="gb" start={1} duration={3}><Video id="b" src="b.mp4" track="v1" w={64} h={64} x={32} y={32} /></Group>
+            <Video id="a" duration={1} src="a.mp4" track="v1" w={64} h={64} x={32} y={32} />
+            <Video id="b" start={1} duration={3} src="b.mp4" track="v1" w={64} h={64} x={32} y={32} />
         </Composition>);"#;
         let compiled = crate::format::compile(src);
         assert_eq!(

@@ -1,7 +1,15 @@
 //! Card shadows use the box's own coordinates and leave layout and the layer clip intact.
-use moga_gpu::format::compile;
+use moga_gpu::format::{Output, compile_files};
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::{Painter, protocol};
+
+#[path = "../format/src/format/testing.rs"]
+mod testing;
+
+/// The film, whose `<Part>`s are files of their own.
+fn compile(source: &str) -> Output {
+    testing::through(source, compile_files)
+}
 
 fn film(body: &str) -> String {
     format!(
@@ -91,9 +99,9 @@ fn shadows_follow_the_rounded_box_and_composite_before_opacity() {
 
     // Local +x turns down. The enclosing layer must include the spread and soft tail.
     let rotated = draw(
-        r##"<Group id="g" x={80} y={80} opacity={0.5} rotate={90}>
+        r##"<Part id="g" x={80} y={80} opacity={0.5} rotate={90}>
       <Rect id="r" w={40} h={60} fill="#fff" boxShadow="30px 0 12px 4px #000"/>
-    </Group>"##,
+    </Part>"##,
     );
     let alpha = |y| pixel(&rotated, 80, y)[3];
     half(pixel(&rotated, 80, 112));

@@ -319,29 +319,17 @@ test('live sync reads a tree without the shared values the reader works out, so 
   assert.match(merged.tops.find((t) => t.src.includes('fade'))!.src, /at: 1, value: 1/);
 });
 
-test('a folder moved in time takes the shared keys of its own with it, as its own keys; a value not in time stays shared', () => {
-  const src = `const ink = '#ff0000';\n${film(`    <Group id="folder" opacity={fade}>
-      <Group id="inner" opacity={fade}>
+test('a folder moved in time moves its layers, whose shared values stay shared', () => {
+  const src = `const ink = '#ff0000';\n${film(`    <Group id="folder">
+      <Group id="inner">
         <Rect id="r" w={40} h={40} fill={ink} opacity={fade} start={0} duration={2} />
       </Group>
     </Group>
     <Rect id="b" w={40} h={40} fill={ink} opacity={fade} />`)}`;
   const tree = ok(timeEdit(parseTsx(src), { edit: 'move', elements: ['folder'], by: 1 }));
-  const folder = el(tree, 'folder');
-  for (const e of [folder, folder.children[0]!])
-    assert.deepEqual(
-      literalKeys(resolvedSource(tree, e.attrs.opacity)!)?.map((k) => [k.at, k.value]),
-      [
-        [1, 0],
-        [3, 1],
-      ],
-      e.id,
-    );
   // what plays at a start of its own has its keys on that clock
-  const r = folder.children[0]!.children[0]!;
-  assert.equal(r.attrs.start, '{1}');
-  assert.equal(r.attrs.opacity, '{fade}');
-  assert.equal(r.attrs.fill, '{ink}');
+  const r = el(tree, 'folder').children[0]!.children[0]!;
+  assert.deepEqual([r.attrs.start, r.attrs.opacity, r.attrs.fill], ['{1}', '{fade}', '{ink}']);
   untouched(tree);
 });
 

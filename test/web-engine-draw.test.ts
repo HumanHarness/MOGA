@@ -37,9 +37,7 @@ const film = `export default (
     <Video id="clip" src="media/testsrc.webm" x={470} y={130} w={240} h={135} radius={12} />
     <Rect id="bar" w={200} h={24} x={[{ at: 0, value: 340 }, { at: 2, value: 520 }]} y={300} fill="#3050c8" radius={12} />
     <Text id="title" text="Engine 引擎 draws" x={470} y={240} size={30} color="#1b1b1f" />
-    <Group id="later" start={0.5}>
-      <Audio id="tone" src="media/tone.wav" volume={0.5} fadeOut={0.5} />
-    </Group>
+    <Audio id="tone" src="media/tone.wav" start={0.5} volume={0.5} fadeOut={0.5} />
   </Composition>
 );
 `;

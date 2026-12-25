@@ -19,9 +19,9 @@ export const pick = <T>(r: Rand, xs: readonly T[]): T => xs[Math.floor(r() * xs.
 export const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={8}>
     <Rect id="ground" w={1280} h={720} x={640} y={360} fill="#101820" />
-    <Group id="card" start={1} duration={4}>
-      <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
-      <Text id="label" text="Hello" x={300} y={200} size={48} color="#ffffff" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={4} w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
+      <Text id="label" start={1} duration={4} text="Hello" x={300} y={200} size={48} color="#ffffff" />
     </Group>
     <Ellipse id="dot" w={40} h={40} x={[{ at: 0, value: 100 }, { at: 1, value: 400 }]} y={500} fill="#ffcc00" start={2} duration={3} />
     <Layer id="badge" x={900} y={520}>

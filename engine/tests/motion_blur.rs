@@ -1,8 +1,16 @@
 //! The same exposure covers placement, camera motion and a copy's local flight.
-use moga_gpu::format::compile;
+use moga_gpu::format::{Output, compile_files};
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::scene::{Frame, Item};
 use moga_gpu::{Painter, protocol};
+
+#[path = "../format/src/format/testing.rs"]
+mod testing;
+
+/// The film, whose `<Part>`s are files of their own.
+fn compile(source: &str) -> Output {
+    testing::through(source, compile_files)
+}
 
 fn frame(body: &str, t: f64) -> Frame {
     let out = compile(&format!(
@@ -142,9 +150,9 @@ fn shutter_pixels_are_sharp_at_rest_and_follow_screen_travel() {
 
     // 200 local px become 400 on screen. The cap applies after projection.
     let fast = draw(frame(
-        r##"<Group id="double" x={320} y={180} scale={2}>
+        r##"<Part id="double" x={320} y={180} scale={2}>
           <Rect id="fast" x={t=>12000*(t-1)} w={2} h={7} fill="#fff" motionBlur={180} />
-        </Group>"##,
+        </Part>"##,
         1.,
     ));
     assert!(red(&fast, 469, 180) > 0);

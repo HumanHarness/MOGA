@@ -8,9 +8,7 @@ use serde_json::{Value, json};
 const FILM: &str = r##"export default (
   <Composition id="film" width={96} height={54} fps={30} duration={2} background="#203040">
     <Rect id="box" x={48} y={27} w={40} h={20} fill="#ff8800" rotate={10} />
-    <Group id="later" start={0.5} duration={1} offset={0}>
-      <Text id="t" x={48} y={40} text="Hi" size={12} color="#ffffff" />
-    </Group>
+    <Text id="t" start={0.5} duration={1} x={48} y={40} text="Hi" size={12} color="#ffffff" />
   </Composition>
 );"##;
 

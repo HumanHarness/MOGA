@@ -13,6 +13,7 @@ import { Project } from '../ops/project.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { upgrade } from '../core/tsx-upgrade.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { jsonProject } from './helpers.ts';
 import type { ConvertHost, convertComposition as Convert } from '../engine/convert-core.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
@@ -46,11 +47,10 @@ test('the converter bundles for the browser and writes what the CLI writes', asy
     await loadFormat();
 
     // a film with nested compositions, and one with code elements (written as pages, issue #1358)
-    for (const [where, composition] of [
-      ['examples/sample', 'moga-promo'],
-      ['examples/code', 'code'],
+    for (const [dir, composition] of [
+      [path.join(REPO, 'examples/sample'), 'moga-promo'],
+      [jsonProject('code'), 'code'],
     ] as const) {
-      const dir = path.join(REPO, where);
       const cli = path.join(tmp, composition);
       const r = spawnSync(process.execPath, [path.join(REPO, 'engine/convert.ts'), dir, composition, '--out', cli], {
         cwd: REPO,

@@ -203,7 +203,11 @@ test(`processes that borrow at once never hold more than there is, whatever beco
 });
 
 /** A broker that answers what `answer` says and keeps what it was told. */
-async function pretend(t: { after(f: () => void): void }, answer: (m: FromClient) => object | undefined) {
+async function pretend(
+  t: { after(f: () => void): void },
+  answer: (m: FromClient) => object | undefined,
+  claim: (mib: number, kept: number) => (() => void) | undefined = () => () => {},
+) {
   const heard: FromClient[] = [];
   const sockets = new Set<net.Socket>();
   const server = net.createServer((s) => {
@@ -227,7 +231,7 @@ async function pretend(t: { after(f: () => void): void }, answer: (m: FromClient
   });
   fs.mkdirSync(path.join(home(), 'serve'), { recursive: true });
   fs.writeFileSync(path.join(home(), 'serve', 'broker.json'), JSON.stringify({ term: 1, channel }));
-  const client = new Client({ holds: () => ({}), give() {}, claim: () => () => {} });
+  const client = new Client({ holds: () => ({}), give() {}, claim });
   t.after(() => client.close());
   await until('the client is welcome', () => client.on());
   return { client, heard };
@@ -246,4 +250,22 @@ test('a broker that never answers is left, and the files decide again', { timeou
   const { client } = await pretend(t, () => undefined);
   assert.equal(client.take('asked', 100), 0);
   await until('it is left', () => !client.on());
+});
+
+test('room lent that a process without the broker took meanwhile is not held twice', { timeout: 30_000 }, async (t) => {
+  // the order that needs luck with real processes: the broker has lent, another has claimed it by the files, and the
+  // loan arrives
+  let taken = LENDABLE;
+  const claim = (mib: number, kept: number) => (taken + mib + kept <= LENDABLE ? () => {} : undefined);
+  const lend = (m: FromClient) => (m.op === 'ask' ? { op: 'lent', id: m.id, class: 'asked', mib: 100, term: 1 } : undefined);
+  const { client, heard } = await pretend(t, lend, claim);
+  assert.equal(client.take('asked', 100), 0);
+  await until('it goes back', () => {
+    assert.equal(typeof client.take('asked', 100), 'number', 'it is not held');
+    return heard.some((m) => m.op === 'back' && m.class === 'asked' && m.mib === 100);
+  });
+  assert.equal(client.kept(), 0);
+  // the other is done: it is asked for again, and held
+  taken = 0;
+  await until('it is lent again', () => typeof client.take('asked', 100) === 'object');
 });

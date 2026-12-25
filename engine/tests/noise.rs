@@ -1,6 +1,14 @@
-use moga_gpu::format::compile;
+use moga_gpu::format::{Output, compile_files};
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::{Painter, protocol};
+
+#[path = "../format/src/format/testing.rs"]
+mod testing;
+
+/// The film, whose `<Part>`s are files of their own.
+fn compile(source: &str) -> Output {
+    testing::through(source, compile_files)
+}
 
 fn film(body: &str, w: u32, h: u32) -> String {
     format!(
@@ -175,7 +183,7 @@ fn a_noise_is_the_same_at_any_scale_it_is_drawn() {
     let half = g.draw(&film(&noise("resolution={0.5}"), 64, 64), 0.0);
     let scaled = g.draw(
         &film(
-            &format!(r#"<Group id="g" scale={{2}}>{}</Group>"#, noise("")),
+            &format!(r#"<Part id="g" scale={{2}}>{}</Part>"#, noise("")),
             128,
             128,
         ),

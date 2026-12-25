@@ -553,7 +553,7 @@ where the map puts it to the place that best continues the grain before. Grains 
 from where the map puts the one before, so a stretch mixed alone is the same as in the whole mix, and a player that
 jumps lays at most 16 grains to start again. `pitch="shift"` reads the file along the map instead, higher when faster.
 Where the map holds still (speed 0, a frozen frame) the sound is silent. A clock at another speed above a sound (a
-group's `speed` or `time`) is part of its map: each group's own time is applied on the way down, sampled 60 times a
+component's `speed` or `time`) is part of its map: each component's own time is applied on the way down, sampled 60 times a
 second where it does not run at the film's pace. That track (`sounds::track`, a video's own sound marked `video`) is
 the only one: an export mixes it, the native preview takes it from the composition it compiled, and the browser tab
 asks its engine (`sounds`) and has its engine mix each sound at another speed a window at a time

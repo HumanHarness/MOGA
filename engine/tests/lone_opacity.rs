@@ -1,7 +1,15 @@
-use moga_gpu::format::compile;
+use moga_gpu::format::{Output, compile_files};
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::scene::Item;
 use moga_gpu::{Painter, protocol};
+
+#[path = "../format/src/format/testing.rs"]
+mod testing;
+
+/// The film, whose `<Part>`s are files of their own.
+fn compile(source: &str) -> Output {
+    testing::through(source, compile_files)
+}
 
 /// `n` overlapping translucent shapes, each written as `shape(i)`, drawn: the frame's bytes and its render passes.
 fn draw(n: usize, shape: impl Fn(usize) -> String) -> (Vec<u8>, usize) {
@@ -51,7 +59,7 @@ fn a_lone_shape_at_an_opacity_needs_no_layer() {
         let grouped = draw(40, |i| {
             let (x, y) = at(i);
             format!(
-                r##"<Group id="g{i}" x={{{x}}} y={{{y}}} opacity={{0.4}}><{kind} id="s{i}" w={{30}} h={{20}} fill="#e05030" {extra} /></Group>"##
+                r##"<Part id="g{i}" x={{{x}}} y={{{y}}} opacity={{0.4}}><{kind} id="s{i}" w={{30}} h={{20}} fill="#e05030" {extra} /></Part>"##
             )
         });
         let own = draw(40, |i| {
@@ -73,7 +81,7 @@ fn a_lone_shape_at_an_opacity_needs_no_layer() {
     // two shapes in the group still overlap inside one layer, as a group's opacity does
     let (_, passes) = draw(3, |i| {
         format!(
-            r##"<Group id="g{i}" opacity={{0.5}}><Rect id="a{i}" x={{40}} y={{40}} w={{30}} h={{30}} fill="#fff" /><Rect id="b{i}" x={{50}} y={{50}} w={{30}} h={{30}} fill="#fff" /></Group>"##
+            r##"<Part id="g{i}" opacity={{0.5}}><Rect id="a{i}" x={{40}} y={{40}} w={{30}} h={{30}} fill="#fff" /><Rect id="b{i}" x={{50}} y={{50}} w={{30}} h={{30}} fill="#fff" /></Part>"##
         )
     });
     assert!(passes > 3, "{passes} passes");
@@ -96,7 +104,7 @@ fn a_lone_shape_inside_a_still_group_needs_no_layer() {
     let grouped = still(&|i| {
         let (x, y) = at(i);
         format!(
-            r##"<Group id="g{i}" x={{{x}}} y={{{y}}} opacity={{0.4}}><Rect id="s{i}" w={{30}} h={{20}} fill="#e05030" /></Group>"##
+            r##"<Part id="g{i}" x={{{x}}} y={{{y}}} opacity={{0.4}}><Rect id="s{i}" w={{30}} h={{20}} fill="#e05030" /></Part>"##
         )
     });
     let own = still(&|i| {
@@ -123,7 +131,7 @@ fn a_lone_shape_inside_a_still_group_needs_no_layer() {
     // two shapes in a fading group inside the still group still overlap in a layer of their own
     let (_, passes) = still(&|i| {
         format!(
-            r##"<Group id="g{i}" opacity={{0.5}}><Rect id="a{i}" x={{40}} y={{40}} w={{30}} h={{30}} fill="#fff" /><Rect id="b{i}" x={{50}} y={{50}} w={{30}} h={{30}} fill="#fff" /></Group>"##
+            r##"<Part id="g{i}" opacity={{0.5}}><Rect id="a{i}" x={{40}} y={{40}} w={{30}} h={{30}} fill="#fff" /><Rect id="b{i}" x={{50}} y={{50}} w={{30}} h={{30}} fill="#fff" /></Part>"##
         )
     });
     assert!(passes > 3, "{passes} passes");

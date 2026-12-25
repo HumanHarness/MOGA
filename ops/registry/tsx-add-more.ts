@@ -65,7 +65,6 @@ type Adjustment = { composition: string; into?: string; id?: string; at?: number
 const GRADE = ['exposure', 'contrast', 'saturation', 'temperature', 'tint', 'lutMix', 'opacity'];
 
 export function tsxAddAdjustment(ctx: Context, rel: string, i: Adjustment) {
-  if (i.curve !== undefined) throw new Error('a <Grade> in TSX has no curve: use exposure, contrast and a LUT');
   let tree: TsxTree = readTsx(ctx.project.dir, rel).tree;
   layerOnly(tree, 'an adjustment (grade)');
   const root = tree.root[0]!;
@@ -76,6 +75,7 @@ export function tsxAddAdjustment(ctx: Context, rel: string, i: Adjustment) {
     throw coded('element/taken', { id }, `${i.into ?? i.composition} has an element "${id}" already: pass another id`);
   const attrs: Record<string, string> = {};
   for (const k of GRADE) if (typeof i[k] === 'number') attrs[k] = attrSource(i[k]);
+  if (i.curve !== undefined) attrs.curve = `{${JSON.stringify(i.curve)}}`;
   const lut = i.lut === undefined ? undefined : keepLut(ctx.project.dir, i.lut);
   if (lut) attrs.lut = attrSource(lut.path);
   tree = ok(

@@ -98,7 +98,7 @@ mod tests {
     }
 
     fn frame(source: &str) -> Frame {
-        let out = crate::format::compile(source);
+        let out = crate::parts::compile(source);
         assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
         out.comp.unwrap().frame(0.5)
     }
@@ -158,7 +158,7 @@ mod tests {
         let frame = frame(
             r##"export default (<Composition id="c" width={320} height={180} fps={30} duration={1} background="#204060">
   <Repeat id="r" count={12} gap={4}>
-    <Group id="g" opacity={0.5}><Rect id="a" w={20} h={30} fill="#f80" /><Ellipse id="b" w={24} h={18} fill="#08f" /></Group>
+    <Part id="g" opacity={0.5}><Rect id="a" w={20} h={30} fill="#f80" /><Ellipse id="b" w={24} h={18} fill="#08f" /></Part>
   </Repeat>
   <Rect id="soft" x={90} y={90} w={80} h={40} fill="#fff" blur={5} />
   <Rect id="wide" x={200} y={90} w={80} h={40} fill="#f0f" blur={20} />

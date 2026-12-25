@@ -25,6 +25,11 @@ export type Guards = {
   counted: boolean;
   /** a connection is made only in a version both ends speak */
   versions: boolean;
+  /** what is lent is held once the files leave room for it, and goes back when they do not */
+  checked: boolean;
+  /** with no broker a client takes what the files leave, as the product does; else its allowance, and the budget may be
+   * passed by that much: what the broker keeps by itself */
+  files: boolean;
 };
 
 export const DESIGN: Guards = {
@@ -36,7 +41,11 @@ export const DESIGN: Guards = {
   hangup: true,
   counted: true,
   versions: true,
+  checked: true,
+  files: true,
 };
+/** The broker by itself: nothing a client looks up covers for a guard of the broker's. */
+export const ALONE: Guards = { ...DESIGN, checked: false, files: false };
 
 /** Each step and the action of formal/frame-supply/Broker.tla it stands for ('-': the model has no such action). */
 export const ACTIONS = {
@@ -58,7 +67,7 @@ export type Step = [Op, number];
 export const OPS = Object.keys(ACTIONS) as Op[];
 
 const BUDGET = 4;
-/** What a client may take with no broker. */
+/** What a client may take with no broker and no look at the files. */
 const ALLOW = 1;
 /** Versions a broker may speak, by the step's number. */
 const SPEAKS: [number, number][] = [
@@ -136,6 +145,11 @@ export class Lender {
     return CLIENTS.reduce((sum, _, i) => sum + this.countOf(b, i), 0);
   }
 
+  /** What the files leave. A dead process's is dropped by whoever reads it. */
+  private left() {
+    return BUDGET - this.files.reduce((sum, mib, i) => sum + (this.clients[i].alive ? mib : 0), 0);
+  }
+
   private say(i: number) {
     this.files[i] = this.clients[i].held;
   }
@@ -197,7 +211,7 @@ export class Lender {
         if (!c.alive || c.held >= CLIENTS[i].need) break;
         const b = this.brokerOf(c);
         if (!b) {
-          if (this.g.offline && c.alone >= ALLOW) break;
+          if (this.g.offline && (this.g.files ? this.left() <= 0 : c.alone >= ALLOW)) break;
           c.held++;
           c.alone++;
           this.say(i);
@@ -223,6 +237,11 @@ export class Lender {
         const to = this.clients[m.to];
         // an answer of a connection that is closed never arrives; unfenced, whatever arrives is taken
         if (!to.alive || (this.g.fenced && m.link !== to.link)) break;
+        if (this.g.checked && this.left() <= 0) {
+          const from = this.brokerOf(to);
+          from?.book.set(m.to, Math.max(0, (from.book.get(m.to) ?? 0) - 1));
+          break;
+        }
         to.held++;
         this.say(m.to);
         break;
@@ -293,7 +312,7 @@ export class Lender {
   broken(): string | undefined {
     if (this.brokers.length > 1) return 'OneBroker';
     const held = this.clients.reduce((sum, c) => sum + c.held, 0);
-    const alone = this.clients.reduce((sum, c) => sum + Math.min(c.alone, ALLOW), 0);
+    const alone = this.g.files ? 0 : this.clients.reduce((sum, c) => sum + Math.min(c.alone, ALLOW), 0);
     if (held > BUDGET + alone) return 'NoOverLend';
     for (const [i, c] of this.clients.entries()) {
       const b = this.brokerOf(c);
