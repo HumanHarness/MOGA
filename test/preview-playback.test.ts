@@ -529,7 +529,13 @@ test('two worker pauses separated by a play each resolve on their own frame', as
   }
   const source = readFileSync(new URL('../runtime/engine-client.ts', import.meta.url), 'utf8');
   const { code } = transformSync(source, { loader: 'ts', format: 'cjs', define: { 'import.meta.url': JSON.stringify('https://example.test/client') } });
-  runInNewContext(code, { module, require: () => ({}), URL, Worker });
+  runInNewContext(code, {
+    module,
+    require: () => ({ mogaSheets: () => [] }),
+    URL,
+    Worker,
+    document: { baseURI: 'https://example.test/runtime/engine-stage.html' },
+  });
   const canvas = { transferControlToOffscreen: () => ({}) } as HTMLCanvasElement;
   const client = await module.exports.openEngine(canvas, () => {});
   client.play(0, [], 41);

@@ -47,8 +47,6 @@ const api = await load('studio/api.ts', {
 });
 
 const { Renderer } = await load('web/src/render.ts', {
-  './stage.ts': 'export let StagePage,canvasPng,stagePayload',
-  './export.ts': 'export const exportVideo=async()=>({ext:"webm",blob:new Blob(["frame"]),cached:0,frames:1})',
   './media.ts': 'export let mediaStill; export const probe=async()=>{}',
 });
 
@@ -340,23 +338,30 @@ test('the Studio SDK keeps streamed text and reports an unconfirmed save without
   assert.equal(clientLog().at(-1).ok, false);
 });
 
-test('overlapping renders confirm only their own output, including a changed extension', async (t) => {
+// The engine's drawing replaced: what a render does with the film it gets is the renderer's own.
+class Drawing extends Renderer {
+  async film({ options }) {
+    return { bytes: Buffer.from('film'), result: { out: options.out } };
+  }
+}
+
+test('overlapping renders confirm only their own output', async (t) => {
   const fs = (await import('node:fs')).default;
   t.mock.method(fs, 'mkdirSync', () => {});
   t.mock.method(fs, 'writeFileSync', (file) => record(file));
-  const renderer = new Renderer({});
+  const renderer = new Drawing({});
   const a = Promise.withResolvers();
   const seen = [];
   backgroundSave.confirm = async (_, changes) => {
     seen.push([...changes.keys()]);
-    if (changes.has('a.webm')) await a.promise;
+    if (changes.has('a.mp4')) await a.promise;
   };
   const start = (out) => renderer.start('render', {}, () => renderer.videosE([{ options: { out, range: { fromFrame: 0, toFrame: 1 } } }])).id;
   const first = start('a.mp4');
   const second = start('b.mp4');
   assert.equal((await renderer.wait(second)).status, 'done');
   assert.equal(renderer.describe(first).status, 'running');
-  assert.deepEqual(seen, [['a.webm'], ['b.webm']]);
+  assert.deepEqual(seen, [['a.mp4'], ['b.mp4']]);
   a.resolve();
   assert.equal((await renderer.wait(first)).status, 'done');
 });

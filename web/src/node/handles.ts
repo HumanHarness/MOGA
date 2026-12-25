@@ -47,9 +47,16 @@ const used = (k: string) => usedAt.set(k, Date.now());
 export const lastRead = (p: string) => usedAt.get(p);
 
 const norm = (p: unknown) => (typeof p === 'string' ? p : p instanceof URL ? p.pathname : Buffer.isBuffer(p) ? p.toString() : null);
+/** Folders and files linked to another (symlinkSync), which a throwaway project's media are (ops/json-as-tsx.ts): a
+ * read through the link goes to the handle of the file it leads to. */
+const links = new Map<string, string>();
+export const follow = (k: string) => {
+  for (const [at, to] of links) if (k === at || k.startsWith(at + '/')) return to + k.slice(at.length);
+  return k;
+};
 export const handleOf = (p: unknown) => {
   const k = norm(p);
-  return k === null ? undefined : handles.get(k);
+  return k === null ? undefined : handles.get(links.size ? follow(k) : k);
 };
 
 /**
@@ -72,6 +79,8 @@ export function backWith(vol: Volume, path: string, src: ByteSource) {
 export function forget(path: unknown) {
   const k = norm(path);
   if (k === null) return;
+  // removing a link lets the link go, not the handle of what it leads to
+  for (const at of links.keys()) if (at === k || at.startsWith(k + '/')) links.delete(at);
   for (const [p, h] of handles) {
     if (p === k || p.startsWith(k + '/')) {
       h.src.close();
@@ -115,7 +124,7 @@ export function routeReads(fs: any, vol: Volume) {
   fs.readFileSync = (p: unknown, o?: unknown) => {
     const h = handleOf(p);
     if (!h) return readFileSync(p, o);
-    used(norm(p)!);
+    used(follow(norm(p)!));
     const b = readAll(h.src);
     const enc = typeof o === 'string' ? o : (o as { encoding?: string } | undefined)?.encoding;
     return enc ? b.toString(enc as BufferEncoding) : b;
@@ -128,9 +137,15 @@ export function routeReads(fs: any, vol: Volume) {
       return h ? statOf(st, h) : st;
     };
   }
+  const symlinkSync = orig('symlinkSync');
+  fs.symlinkSync = (to: unknown, at: unknown, type?: unknown) => {
+    symlinkSync(to, at, type);
+    links.set(norm(at)!, norm(to)!);
+  };
   const openSync = orig('openSync');
   fs.openSync = (p: unknown, flags: unknown = 'r', mode?: unknown) => {
-    const k = norm(p);
+    const n = norm(p);
+    const k = n === null ? n : follow(n);
     if (k !== null && handles.has(k)) {
       if (flags !== 'r' && flags !== 0) {
         // opened to write: the bytes are written to memory, and go to OPFS with the next mirror
@@ -203,7 +218,7 @@ export function routeReads(fs: any, vol: Volume) {
     return new Readable({
       read() {
         if (at > end) return void this.push(null);
-        used(norm(p)!);
+        used(follow(norm(p)!));
         const b = Buffer.alloc(Math.min(piece, end - at + 1));
         const n = h.src.read(b, { at });
         at += n;

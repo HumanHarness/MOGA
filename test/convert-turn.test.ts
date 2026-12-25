@@ -50,7 +50,7 @@ test('a scene that turns has a whole eye on every frame, and a box face seen fro
   fs.writeFileSync(path.join(tmp, 'moga.json'), JSON.stringify({ name: 'turns', lang: 'en' }));
   fs.writeFileSync(path.join(tmp, 'compositions/film.json'), JSON.stringify(film));
   const out = path.join(tmp, 'out');
-  execFileSync(process.execPath, [path.join(REPO, 'engine/convert.ts'), tmp, 'film', '--out', out, '--live-components'], { cwd: REPO, stdio: 'pipe' });
+  execFileSync(process.execPath, [path.join(REPO, 'engine/convert.ts'), tmp, 'film', '--out', out], { cwd: REPO, stdio: 'pipe' });
   const src = fs.readFileSync(path.join(out, 'film.tsx'), 'utf8');
 
   for (const [id, k] of [
