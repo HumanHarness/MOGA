@@ -217,7 +217,7 @@ buffer: a fifth storage buffer is past what downlevel devices promise.
 
 The engine runs in the browser as Wasm on WebGPU, which Chrome and Edge (113+), Safari 26 and Firefox (141+ on
 Windows, 145+ on Apple silicon macOS) ship. Chrome on Android needs Android 12 and a Qualcomm or ARM GPU. The engine uses
-storage buffers in its fragment shaders, so there is no WebGL fallback: a browser without WebGPU keeps the DOM stage. Native and web draw the
+storage buffers in its fragment shaders, so there is no WebGL fallback: a browser without WebGPU is told which ones have it. Native and web draw the
 same pixels because they run the same code, which the DOM stage never promised across WebKit and Chromium.
 
 The page compiles and samples the source in Wasm, as natively, and draws into the canvas's preferred format. On the
@@ -398,7 +398,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     anything else in the composition keeps them.
   - **Named by what decides the pixels**: every file in the page's folder (by content; hidden files, `node_modules`
     and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
-    clock shim, the version of CEF, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
+    clock shim, the version of CEF, MOGA's own style sheets (`runtime/m3e.css` and the versions of the faces it
+    ships, which a page may read without holding them), and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
     A page that reads a file from outside its own folder is drawn and not kept: that file could change without a new
     name.
   - **An edit reaches a page that is open** (#2550). A browser kept open shows the files it was opened from, so when a
@@ -441,12 +442,16 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     back; playing reads the frames from their files (`outsideKept`) instead of asking CEF.
     `outside_cef.rs` checks a bake keeps each frame.
   - **The native preview asks ahead** (studio/ext/moga-native/src/pages.rs). Playing, it asks the page server for
-    each page at the first film frame within 256 of the playhead that has neither its picture nor a kept picture of
-    the whole, one ask at a time, and holds the answers in the memory ledger as the clips' read-ahead, at most an
-    eighth of the budget. Each page goes ahead on its own: one slower than the film stays at the frame due next, and
-    the others go on past it (asked for whole film frames, one slow page kept every other at the playhead). The page
-    server answers once those due next have come, within the budget, and one page is done, so that one goes on to its
-    next. Placements of one page go together, as
+    each page at the first eight film frames within 256 of the playhead that have neither its picture nor a kept
+    picture of the whole, one ask at a time, and holds the answers in the memory ledger as the clips' read-ahead, at
+    most an eighth of the budget. The page server draws each page's frames one after another and sends each as soon as
+    it is drawn, so an ask's trip (48 of 65 ms on Windows, #2643) is paid once for several frames: with one frame an
+    ask, a page quicker than the film was still late at every frame after an edit while it played. Each page goes ahead
+    on its own (asked for whole film frames, one slow page kept every other at the playhead). A frame that would come
+    when it is no longer on screen, going by how long the page took for the one before, is passed over, and not asked
+    for again until the film comes round: the page would have to go back. An ask lasts half as long as its eight frames
+    are shown for, so no page waits long for a slow one, and a seek, an edit or a stop ends it after the frame being
+    drawn. Placements of one page go together, as
     they share a browser. Under pressure the farthest go first and the next frame's stays. A seek, an edit or another
     project drops them all. The page shows its last picture until the new one comes. Played from its kept frames a film
     asks for no page, and the page server ends its browser after 30 s without an ask, so the frame shown is asked for
@@ -619,13 +624,14 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - CSS animations run on the page's thread (`--disable-threaded-animation`). On the compositor's, one could still move
     between the shim's pause and the paint: under load, frame 0 of the fixture drew its spinner turned 3°.
 
-- **Tried: old projects' own components drawn live instead of baked** (`engine/convert.ts --live-components`; the
-  default stays baked). The converter writes `components/<tag>/index.html` beside the film. The page holds the
+- **Old projects' own components are drawn live** (`engine/convert.ts`). Tried on 2026-12-14 beside baking them with
+  the DOM stage; since 2026-12-23 it is the only way, and nothing is baked (#2569). The converter writes `components/<tag>/index.html` beside the film. The page holds the
   component's module and `runtime/component-host.ts`, which calls `renderAt(t, props, ctx)` as the stage does. Each
   element becomes `<Html src="components/<tag>/index.html" w h param:…>` with no frames:
   - its props, typed at each frame as the stage types them, are keyed numbers (booleans as 0/1) and colours;
   - text, arrays and objects are written as JSON text;
-  - a prop that cannot be a parameter and changes keeps the element baked.
+  - text, an array or an object that changes, and a prop whose name is no identifier, go in one more parameter,
+    `param:__steps`: JSON text with each value and the second it starts at. The page takes the one of its frame.
 
   An export with many pages closes a page's browser once it has gone 30 frames unasked. 104 open browsers ran
   Chromium out of shared images. A/B on the Mac (2026-12-14, M2 Pro), against the stage's own stills:
@@ -990,7 +996,7 @@ drawn in several `<Step>`s, each reading the pictures of those before it ([nodes
 (39 s, 1920×1080, H.264) shows the same frames of the bench projects drawn two ways, side by side:
 
 - **Before** is the old stage's export (`moga render`, Chromium);
-- **After** is the wgpu engine: the project converted by `engine/convert.ts` (Kumomado with `--live-components`), then
+- **After** is the wgpu engine: the project converted by `engine/convert.ts` (Kumomado with its components live), then
   `moga-gpu --source … --encode`, with `--outside cef` for live Html pages.
 
 Each shot notes its PSNR on screen: After against Before over all the shot's frames, measured on the two exports
@@ -1052,7 +1058,7 @@ Required for 1.0, roughly in order (estimates are rough):
 5. Export and video decoding through the engine (the media thread), 2–3 weeks. MOGA leaves the Chromium stage at 1.0
    (decided by the owner): the engine's route for TSX (`ops/engine-draw.ts`) becomes the only one (the
    export-time JSON route is gone, #1497: JSON reaches the engine only through migration), and each render Chromium still
-   takes (assets, language variants, alpha, crop, scale, ProRes) goes as the engine covers it.
+   takes (assets) goes as the engine covers it.
 6. Cloud sync of TSX projects by element id: built in TypeScript ([tsx-format](tsx-format.md#built), PR 1085), with
    the web version; the engine's own parser replaces the stand-in when item 1 exposes it.
 7. Speed on real GPUs: Metal, Windows, Safari and Chrome; the Morph cache (1 week).

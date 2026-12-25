@@ -116,12 +116,29 @@ export type TsxTimelineInput = {
 export function tsxMoveElements(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; by: number }) {
   if (i.track !== undefined || i.new_track !== undefined || i.overwrite || i.insert || i.ripple)
     throw new Error(`track, new_track, overwrite, insert and ripple ${TRACKS}`);
-  if (i.row !== undefined) throw new Error('row is not yet for a TSX composition: move it under another parent with edit_tsx');
   const tree = apply(ctx, rel, (t) => {
     for (const name of i.elements) elementUnlocked(found(t, name));
-    return [{ edit: 'move', elements: i.elements, by: i.by / fpsOf(t) }];
+    const timed = timeEdit(t, { edit: 'move', elements: i.elements, by: i.by / fpsOf(t) });
+    return i.row === undefined || !timed.ok ? timed : intoRow(timed.tree, i.elements, i.row);
   });
   return { elements: windows(tree, i.elements) };
+}
+
+/** One element into the row of another, as the JSON composition's move_elements does: it takes that element's place in
+ * draw order, which moves that one over, so it lands above it when it came from below and below it when it came from
+ * above. Both are the composition's own children, not inside a nested composition. */
+function intoRow(tree: TsxTree, elements: string[], row: string) {
+  const root = tree.root[0]!;
+  const top = (name: string) => {
+    const f = findElement(tree, name);
+    return 'why' in f || f.path.length !== 2 ? null : f;
+  };
+  const el = elements.length === 1 ? top(elements[0]!) : null;
+  const to = top(row);
+  if (!el || !to) throw new Error('row moves one element of a layer composition into the row of another, neither inside a nested composition');
+  // counted before this one is taken out: the place that element has now
+  const at = root.children.findIndex((c) => c.id === to.el.id);
+  return editTree(tree, { edit: 'move', element: el.path.join('/'), to: root.id, at });
 }
 
 export function tsxTrimElements(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; edge: 'head' | 'tail' }) {

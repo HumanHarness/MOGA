@@ -30,6 +30,10 @@
 //!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
 //!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs;
 //!                                              with `size` ([width, height], even), drawn at that size (a render's scale)
+//!                                              after a `deliver` in HDR the layout is "p010": BT.2020, 10 bits in the
+//!                                              top of 16-bit words, little-endian
+//!   { op: "deliver", colour? }                 → {}: the colour the frames `planes` reads back leave in ("srgb", "p3",
+//!                                              "pq", "hlg"); left out: BT.709. `pixels` are always 8-bit sRGB
 //!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
 //!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha, point? }, …]: what is drawn under the point,
@@ -301,6 +305,11 @@ pub enum Request {
         #[serde(default)]
         size: Option<[u32; 2]>,
     },
+    /// The colour an export's planes are written in from now on ([`Session::leave`]).
+    Deliver {
+        #[serde(default)]
+        colour: Option<String>,
+    },
     DrawList {
         frame: Frame,
     },
@@ -518,6 +527,8 @@ pub struct Session {
     /// the spans of the last load's source an editor can set in place (`editable`): asked for by prop rather than
     /// answered whole with the load, where a composition keyed at every frame has hundreds of thousands
     editable: Vec<format::Editable>,
+    /// what `deliver` asked for: the colour planes are written in
+    colour: crate::colour::Output,
     /// the display and view asked for (`view`), and the config its program was made from
     view: Option<(String, String)>,
     view_config: Option<std::sync::Arc<moga_format::ocio::Config>>,
@@ -668,6 +679,7 @@ impl Session {
             heard: vec![],
             sounds: HashMap::new(),
             editable: vec![],
+            colour: crate::colour::Output::Srgb,
             view: None,
             view_config: None,
         }
@@ -679,6 +691,22 @@ impl Session {
             gpu.outside = Some(Box::new(crate::outside::handed::HandedRenderer(
                 self.handed.clone(),
             )));
+        }
+    }
+
+    /// Has `gpu` draw an export's planes in the colour `deliver` asked for; every other frame is sRGB.
+    pub fn leave(&self, gpu: &mut Renderer, step: &Step) {
+        gpu.output = match step {
+            Step::Planes(..) => self.colour,
+            _ => crate::colour::Output::Srgb,
+        };
+    }
+
+    /// The layout of the planes read back, by its name in the answer.
+    pub fn layout(&self) -> &'static str {
+        match planes_layout(self.colour) {
+            crate::encode::Layout::Nv12 => "nv12",
+            _ => "p010",
         }
     }
 
@@ -807,6 +835,18 @@ impl Session {
             }
             Request::Planes { at, size } => {
                 return Ok(Step::Planes(self.frame_at(at)?, size.map(|[w, h]| (w, h))));
+            }
+            Request::Deliver { colour } => {
+                use crate::colour::Output;
+                let colour = match colour {
+                    Some(c) => Output::parse(&c)?,
+                    None => Output::Srgb,
+                };
+                if colour == Output::ExtendedLinear {
+                    return Err("a film is written in srgb, p3, pq or hlg".into());
+                }
+                self.colour = colour;
+                json!({})
             }
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
             Request::PixelsList { frame } => return Ok(Step::Read(frame, None)),
@@ -1344,8 +1384,17 @@ pub async fn read(
     Ok((w, h, copy.take(&gpu.device, &gpu.queue).await?))
 }
 
+/// The planes a film leaving in `colour` is read back as: 10-bit in HDR.
+fn planes_layout(colour: crate::colour::Output) -> crate::encode::Layout {
+    if colour.is_hdr() {
+        crate::encode::Layout::P010
+    } else {
+        crate::encode::Layout::Nv12
+    }
+}
+
 /// Draws `frame` as [`read`] does and converts it into the planes an export encodes ([`crate::encode::Convert`], made
-/// the first time into `convert`, in the renderer's colour space): NV12, Y then CbCr, rows packed. Its size is the
+/// the first time into `convert`, in the renderer's colour space): NV12 (P010 in HDR), Y then CbCr, rows packed. Its size is the
 /// frame's, or `size` when given: the frame drawn at it ([`Painter::paint_at`]), not drawn whole and resized.
 pub async fn planes(
     painter: &mut Painter,
@@ -1354,7 +1403,7 @@ pub async fn planes(
     frame: &Frame,
     size: Option<(u32, u32)>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
-    use crate::encode::{Convert, Layout, Planes};
+    use crate::encode::{Convert, Planes};
     painter.draws_with(gpu);
     let (prims, _) = painter.paint_at(frame, size);
     prims.whole()?;
@@ -1368,19 +1417,25 @@ pub async fn planes(
     if let Some(why) = gpu.refused_frame() {
         return Err(why.to_owned());
     }
-    // made again when the project's working space changed since (its matrix is in the conversion)
-    if convert
-        .as_ref()
-        .is_some_and(|c| c.working != gpu.working || c.encoded != gpu.delivers_codes())
-    {
+    // made again when the project's working space or what it leaves in changed since (both are in the conversion)
+    if convert.as_ref().is_some_and(|c| {
+        (c.working, c.encoded, c.colour) != (gpu.working, gpu.delivers_codes(), gpu.output)
+    }) {
         *convert = None;
     }
     let encoded = gpu.delivers_codes();
     let convert = convert.get_or_insert_with(|| {
-        Convert::new(&gpu.device, gpu.output, &gpu.working, Layout::Nv12, encoded)
+        Convert::new(
+            &gpu.device,
+            gpu.output,
+            &gpu.working,
+            planes_layout(gpu.output),
+            encoded,
+        )
     });
     let layout = convert.planes;
-    let (yf, uvf) = layout.formats();
+    let (yf, uvf) = convert.formats();
+    let bytes = layout.bits().div_ceil(8);
     let (cw, ch) = layout.chroma(w, h);
     let plane = |width, height, format| {
         gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -1409,10 +1464,10 @@ pub async fn planes(
         &working,
         &Planes {
             y: y.create_view(&Default::default()),
-            uv: uv.create_view(&Default::default()),
+            uv: Some(uv.create_view(&Default::default())),
         },
     );
-    let copy = Copy::new(&gpu.device, &mut enc, &[(&y, 1), (&uv, 2)]);
+    let copy = Copy::new(&gpu.device, &mut enc, &[(&y, bytes), (&uv, 2 * bytes)]);
     gpu.queue.submit([enc.finish()]);
     Ok((w, h, copy.take(&gpu.device, &gpu.queue).await?))
 }

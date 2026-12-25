@@ -34,3 +34,11 @@ export function seedComponent(dir: string, { tag, code, schema, file = 'componen
   fs.writeFileSync(path.join(folder, file), code);
   if (schema) fs.writeFileSync(path.join(folder, 'schema.json'), JSON.stringify(schema));
 }
+
+/** A throwaway copy of the test film (test/fixtures/film): one TSX composition, teaser, of four groups with named
+ * elements. For a test that is about something other than what a film shows. */
+export function filmProject() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-test-'));
+  fs.cpSync(path.join(REPO, 'test/fixtures/film'), dir, { recursive: true });
+  return dir;
+}

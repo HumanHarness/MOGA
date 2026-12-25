@@ -2,7 +2,7 @@
 // for a resumed Claude Code or Codex session as for an api transcript, in the form the first message asked for.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { jsonProject } from './helpers.ts';
+import { filmProject, jsonProject } from './helpers.ts';
 
 let run: (name: string, input: Record<string, unknown>) => Promise<any>;
 before(async () => {
@@ -64,8 +64,7 @@ test('with the index by message, a conversation keeps the form its first message
   POINT_STYLE.index = 'auto';
   const { createContext } = await import('../ops/context.ts');
   const { registry } = await import('../ops/registry.ts');
-  const tsx = createContext(jsonProject());
-  await registry.run('convert_project', {}, tsx);
+  const tsx = createContext(filmProject());
   const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, tsx);
   try {
     const chat = await go('new_chat', { engine: 'claude', composition: 'teaser' });
@@ -77,7 +76,14 @@ test('with the index by message, a conversation keeps the form its first message
     // a conversation that starts with nothing pointed at gets the source
     const other = await go('new_chat', { engine: 'claude', composition: 'teaser' });
     await go('chat_send', { chat: other.id, text: '做个结尾' });
-    assert.match(prompts[2], /<composition-now name="teaser" format="tsx" [^>]*">\nimport [^>]*\nexport const meta/);
+    assert.match(prompts[2], /<composition-now name="teaser" format="tsx" [^>]*">\nexport const meta/);
+    // then only the lines that changed, with the element they are in: `x={960}` also stands in other elements
+    await go('set_props', { composition: 'teaser', layer: 'cta', props: { x: 777 } });
+    await go('chat_send', { chat: other.id, text: '我挪了按钮' });
+    assert.match(
+      prompts[3],
+      /<composition-changed name="teaser" since="your last turn">\nin Rect id="cta":\n- x=\{960\}\n\+ x=\{777\}\n<\/composition-changed>/,
+    );
   } finally {
     ENGINES.claude = real;
     POINT_STYLE.index = was;

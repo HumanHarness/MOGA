@@ -8,6 +8,7 @@ pub fn audio(
     frames: Option<usize>,
     rate: Rate,
     kbps: u32,
+    lib: &str,
 ) {
     let Some(sound) = sound else { return };
     args.extend(["-i".into(), sound.to_string_lossy().into_owned()]);
@@ -23,7 +24,7 @@ pub fn audio(
     } else {
         args.extend(["apad", "-shortest"].map(String::from));
     }
-    args.extend(["-ar", "48000", "-ac", "2", "-c:a", "aac", "-b:a"].map(String::from));
+    args.extend(["-ar", "48000", "-ac", "2", "-c:a", lib, "-b:a"].map(String::from));
     args.push(format!("{kbps}k"));
 }
 

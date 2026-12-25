@@ -8,6 +8,7 @@
 // not ask for (a search typed, a zoom, the playhead, what is picked) is put back as each task ends.
 import { t as tr } from 'nsh/i18n';
 import { composition, duration, playhead, selection, sessionsOpen, timeline, type Selection } from '../store';
+import { frameRate } from './frame-rate';
 import { spots } from '../ui/spot';
 import { registerGuide, type Guide } from './guides';
 import { hideDemoRows, libraryView, setView, showDemoRows } from './assets';
@@ -175,7 +176,7 @@ const PREVIEW: Guide = {
           act: () => tr('guide.act.alt_wheel'),
           make: () => {
             const t = playhead();
-            const fps = timeline()?.fps ?? 30;
+            const fps = frameRate();
             return (s) => seek(Math.round((t - (6 / fps) * s) * fps) / fps);
           },
           say: () => tr('guide.preview.scrub.say2'),

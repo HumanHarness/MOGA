@@ -20,7 +20,7 @@ import { CloudAction, cloudLine } from './export-cloud';
 import {
   clearFinished,
   formatOf,
-  isTsx,
+  keepsAlpha,
   openExport,
   openFrameExport,
   openLayerExport,
@@ -166,7 +166,7 @@ function Offers() {
             </View>
           </View>
         </If>
-        <If when={tl() && !isTsx(shown()) && pickedLayer()}>
+        <If when={tl() && keepsAlpha(shown()) && pickedLayer()}>
           <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-muted-foreground">
             {tr('export.picked', { name: pickedLayer() })}
           </Text>

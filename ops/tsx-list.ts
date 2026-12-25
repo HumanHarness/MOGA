@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { formatOf, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
+import { isTrackTree } from '../core/tsx-tracks.ts';
 import type { Project } from './project.ts';
 import { openNotes } from './feedback.ts';
 import { labelsOf } from './labels.ts';
@@ -46,6 +47,15 @@ function nestsOf(project: Project, name: string): string[] {
   return [...nests];
 }
 
+/** A TSX composition's label and icon, from its file's meta; the defaults for none, or a file that does not read. */
+const tsxLabelsOf = (t: TsxTree | null) => labelsOf(t ? metaOf(t) : undefined, !!t && isTrackTree(t));
+
+/** What the library's row of a TSX composition says of it beside its name: its label and icon, and its length. */
+export function tsxRow(project: Project, name: string) {
+  const t = read(project, name);
+  return { ...tsxLabelsOf(t), duration: (t && formatOf(t))?.duration };
+}
+
 /** A TSX composition as info lists one; `open` counts each composition's open comments. */
 export function tsxSummary(project: Project, name: string, open = openNotes(project)) {
   const t = read(project, name);
@@ -55,7 +65,7 @@ export function tsxSummary(project: Project, name: string, open = openNotes(proj
   return {
     name,
     title: meta.title || name,
-    ...labelsOf(meta),
+    ...tsxLabelsOf(t),
     duration: f.duration,
     elements: t ? elementsOf(t.root[0]?.children ?? []).length : 0,
     nested: nests.length,

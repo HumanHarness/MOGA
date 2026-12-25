@@ -82,17 +82,19 @@ export const opDone: { hear?: (name: string, s: Win) => void } = {};
 /** Told when a window reads the project it opens (the preview's monitor view reads the project's colour views). */
 export const projectRead: { hear?: (s: Win) => void } = {};
 
-/** Open the original film even when the names of its newly independent definitions sort before it. */
+/** Open the original film even when the names of its newly independent definitions sort before it. `separated`: the
+ * definitions were given files of their own here, so the compositions' files changed. */
 export async function projectForOpen(s: Win, current = stillInProject(s)) {
   let info = await rpc('info', {}, s);
   if (current()) projectRead.hear?.(s);
-  if (info.needsCompositionFiles && current()) {
+  const separated = !!info.needsCompositionFiles && current();
+  if (separated) {
     await rpc('separate_compositions', {}, s);
     if (current()) info = await rpc('info', {}, s);
   }
   const nested = new Set(info.compositions.flatMap((c) => c.nests ?? []));
   const first = info.compositions.find((c) => c.name === info.openingComposition) ?? info.compositions.find((c) => !nested.has(c.name)) ?? info.compositions[0];
-  return { info, first };
+  return { info, first, separated };
 }
 
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */

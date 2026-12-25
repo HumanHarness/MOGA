@@ -43,6 +43,11 @@ export const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studi
 
 const { side, format, orientation, fps, name, duration } = formatFields;
 const { composition, asset } = timeFields;
+/** What a composition paints behind its elements, as new_composition and set_format take it. */
+const background = {
+  type: 'string',
+  description: 'What it paints behind its elements: "transparent" (nothing), a colour token such as {md.sys.color.surface}, or a colour',
+} as const;
 const EXAMPLES = { enum: ['keep', 'delete'], default: 'keep' } as const;
 
 export const compositionInputs = {
@@ -72,11 +77,7 @@ export const compositionInputs = {
       fps: { ...fps, default: 30 },
       duration: { ...duration, default: 5 },
       theme: { enum: ['light', 'dark'], default: 'light' },
-      background: {
-        type: 'string',
-        default: CLEAR,
-        description: 'What it paints behind its elements: "transparent" (nothing), a colour token such as {md.sys.color.surface}, or a colour',
-      },
+      background: { ...background, default: CLEAR },
       label: LABEL,
       icon: ICON,
       tags: TAGS_INPUT,
@@ -105,7 +106,7 @@ export const compositionInputs = {
   set_format: {
     type: 'object',
     required: ['composition'],
-    properties: { composition, format, orientation, width: side, height: side, fps, duration },
+    properties: { composition, format, orientation, width: side, height: side, fps, duration, background },
   },
   import_item: {
     type: 'object',
