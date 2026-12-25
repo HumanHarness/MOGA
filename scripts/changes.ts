@@ -185,9 +185,10 @@ export function reachesFormal(files: string[] | null, read: (f: string) => strin
 /** Seconds a model's check took on a GitHub runner, for the ones that take more than FORMAL_SECONDS. A guess that is off only
  * leaves the groups less even. */
 const SLOW_FORMAL: Record<string, number> = {
+  money: 780,
   'frame-gesture': 240,
   'timeline-tracks': 200,
-  billing: 185,
+  billing: 230,
   access: 150,
   'frame-supply': 95,
   tsx: 80,
@@ -216,7 +217,10 @@ export function formalGroups(models: string[]): FormalGroup[] {
     next.models.push(m);
     next.seconds += cost(m);
   }
-  const named = groups.map((g, i) => ({ name: g.models.length === 1 ? g.models[0]! : `group ${i + 1}`, models: g.models.join(' ') }));
+  // a model that takes longer than a runner's share leaves one with nothing to do
+  const named = groups
+    .filter((g) => g.models.length)
+    .map((g, i) => ({ name: g.models.length === 1 ? g.models[0]! : `group ${i + 1}`, models: g.models.join(' ') }));
   return models.includes('bake-cache') ? [{ name: 'bake-cache', models: 'bake-cache' }, ...named] : named;
 }
 const CODE_FILE = /\.(?:ts|tsx|mjs|js|rs|swift)$/;

@@ -3471,8 +3471,7 @@ mod tests {
                 true
             }
         }
-        let (_, device, queue) =
-            pollster::block_on(moga_gpu::gpu::device(&wgpu::Instance::default(), None)).unwrap();
+        let (_, device, queue) = pollster::block_on(moga_gpu::gpu::device(None)).unwrap();
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let gpu = Renderer::with_output(device.clone(), queue.clone(), format);
         let raw = u64::from(size.0) * u64::from(size.1) * 4;
@@ -3572,8 +3571,7 @@ mod tests {
                 false
             }
         }
-        let (_, device, queue) =
-            pollster::block_on(moga_gpu::gpu::device(&wgpu::Instance::default(), None)).unwrap();
+        let (_, device, queue) = pollster::block_on(moga_gpu::gpu::device(None)).unwrap();
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let gpu = Renderer::with_output(device.clone(), queue.clone(), format);
         let ledger = Arc::new(Ledger::new(1 << 20));

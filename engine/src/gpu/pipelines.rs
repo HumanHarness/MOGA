@@ -288,10 +288,7 @@ mod tests {
             wgpu::Backends::VULKAN,
             wgpu::Backends::METAL,
         ] {
-            let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-            desc.backends = backends;
-            let instance = wgpu::Instance::new(desc);
-            let Ok((_, device, _)) = pollster::block_on(crate::gpu::device(&instance, None)) else {
+            let Some((_, device, _)) = crate::gpu::device_on(backends) else {
                 eprintln!("skipped {backends:?}: not here");
                 continue;
             };
@@ -339,10 +336,7 @@ mod tests {
             wgpu::Backends::VULKAN,
             wgpu::Backends::METAL,
         ] {
-            let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-            desc.backends = backends;
-            let instance = wgpu::Instance::new(desc);
-            let Ok((_, device, _)) = pollster::block_on(crate::gpu::device(&instance, None)) else {
+            let Some((_, device, _)) = crate::gpu::device_on(backends) else {
                 eprintln!("skipped {backends:?}: not here");
                 continue;
             };

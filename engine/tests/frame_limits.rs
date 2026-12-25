@@ -7,9 +7,7 @@ use std::sync::Arc;
 
 /// A renderer on a device that takes 1 MiB a storage binding, where a few thousand shapes are too many.
 fn small() -> Renderer {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (adapter, _, _) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (adapter, _, _) = pollster::block_on(gpu::device(None)).unwrap();
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_limits: wgpu::Limits {
             max_storage_buffer_binding_size: 1 << 20,

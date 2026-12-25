@@ -1,5 +1,5 @@
 // Money that reached MOGA and gave an organization nothing waits for a person to look at it (hub/org-pay.ts owed,
-// formal/billing/Money.tla), and old or repeated news of what was given does not.
+// formal/money/Money.tla), and old or repeated news of what was given does not.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { orgStateOf } from '../hub/org-life.ts';

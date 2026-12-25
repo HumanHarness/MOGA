@@ -19,8 +19,7 @@ fn acescg() -> Working {
 }
 
 fn draw(working: Working, items: Value) -> Vec<u8> {
-    let instance = wgpu::Instance::default();
-    let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     painter.working = working;

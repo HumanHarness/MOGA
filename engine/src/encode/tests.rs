@@ -105,8 +105,7 @@ pub(crate) fn luma_plane(
 
 #[test]
 fn working_to_planes_quantises_once_and_averages_encoded_colours() {
-    let instance = wgpu::Instance::default();
-    let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (adapter, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let (w, h) = (18, 6);
     // Half floats, premultiplied. The grey (linear 1/256) lands between two 8-bit sRGB
     // codes. The other row has a half-covered red and a blue, to distinguish 4:2:2 from 4:2:0.
@@ -199,8 +198,7 @@ fn working_to_planes_quantises_once_and_averages_encoded_colours() {
 
 #[test]
 fn pq_planes_and_light_match_the_separate_meter_across_frames() {
-    let instance = wgpu::Instance::default();
-    let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (adapter, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     if !supports_ten_bit(&device) {
         return;
     }

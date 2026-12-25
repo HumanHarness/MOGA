@@ -191,7 +191,7 @@ test('CI compares a pull request with the base its merge was made on, whatever l
 
 test('the models a change reaches share a few runners, each model on exactly one', () => {
   const every = reachesFormal(null).filter((m) => m !== 'sync');
-  for (const models of [every, every.slice(0, 7), ['media-ids'], ['bake-cache'], ['camera', 'bake-cache'], []]) {
+  for (const models of [every, every.slice(0, 7), ['media-ids'], ['bake-cache'], ['camera', 'bake-cache'], ['money', 'billing'], []]) {
     const groups = formalGroups(models);
     assert.deepEqual(groups.flatMap((g) => g.models.split(' ')).sort(), [...models].sort());
     assert.equal(new Set(groups.map((g) => g.name)).size, groups.length);

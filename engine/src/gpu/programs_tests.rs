@@ -130,8 +130,7 @@ fn run(gpu: &mut Renderer, colours: &[([f32; 3], u32)]) -> Vec<[f32; 3]> {
 }
 
 fn renderer() -> Renderer {
-    let instance = wgpu::Instance::default();
-    let (adapter, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+    let (adapter, device, queue) = pollster::block_on(device(None)).unwrap();
     eprintln!("adapter: {}", adapter.get_info().name);
     Renderer::new(device, queue)
 }
