@@ -21,7 +21,7 @@ export const projectInfo = rpcOperation('info', {
     const reads = pageDomains(ctx.project.dir);
     return {
       historyHead: history.head(ctx.project)?.id ?? null,
-      tsxOrigins: tsxOrigins(ctx.project, names),
+      tsxOrigins: tsxOrigins(ctx.project),
       ...(ctx.project.config.openingComposition ? { openingComposition: ctx.project.config.openingComposition } : {}),
       ...(!ctx.project.config.compositionFiles && !ctx.project.config.view && !readOnlyWhy(ctx.project.dir) ? { needsCompositionFiles: true } : {}),
       id: projects.idOf(ctx.project.dir),
