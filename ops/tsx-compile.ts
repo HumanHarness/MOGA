@@ -71,6 +71,10 @@ export type TsxBox = {
   parent: number[];
   flat: boolean;
   visible: boolean;
+  /** drawn at all, on the frame or off it */
+  drawn: boolean;
+  /** it may paint outside `quad` (engine/format boxes.rs) */
+  spills?: boolean;
 };
 
 function files(dir: string, at: string, lang?: string) {

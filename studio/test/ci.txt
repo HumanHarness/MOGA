@@ -20,6 +20,7 @@ studio/test/drag-speed.test.tsx
 studio/test/element-icons.test.tsx
 studio/test/engine-preview-switch.test.tsx
 studio/test/error-notice.test.tsx
+studio/test/export-alone.test.tsx
 studio/test/export-destination.test.tsx
 studio/test/file-import-window.test.tsx
 studio/test/font-picker.test.tsx
@@ -93,6 +94,7 @@ studio/test/timeline-clip-wave.test.tsx
 studio/test/timeline-drag-again.test.tsx
 studio/test/timeline-drop.test.tsx
 studio/test/timeline-halves-choice.test.tsx
+studio/test/timeline-move-row.test.tsx
 studio/test/timeline-move-track.test.tsx
 studio/test/timeline-nest-clips.test.tsx
 studio/test/timeline-new-track.test.tsx

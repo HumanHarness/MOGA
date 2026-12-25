@@ -53,7 +53,7 @@ import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { watchProject } from '../ops/project-watch.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { keepAlive } from './stream.ts';
-import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedLetGo, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { followExtensions } from '../ops/extensions.ts';
 import { closePanels, onPanelChanged, panelsHear } from '../ops/panel/host.ts';
@@ -242,7 +242,9 @@ export function createHandler(
           const chunks: Buffer[] = [];
           for await (const c of req) chunks.push(c as Buffer);
           const saved = putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
-          return void res.writeHead(saved ? 204 : 507, { 'cache-control': 'no-store' }).end();
+          const gone = bakedLetGo(project.dir);
+          const headers = { 'cache-control': 'no-store', ...(kind === 'engine' && gone !== undefined && { 'x-moga-let-go': Math.floor(gone) }) };
+          return void res.writeHead(saved ? 204 : 507, headers).end();
         }
         const f = bakedFramePath(project.dir, name, kind);
         return await sendBaked(res, f, req.method === 'HEAD');
@@ -399,19 +401,20 @@ export function createHandler(
         for await (const c of req) chunks.push(c as Buffer);
         const pages = pagesFor(project.dir);
         const waiting = pages && pagesWaiting();
+        const ask: unknown = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+        // sent as they come: each page frame is wanted as soon as it is drawn
+        const left = new AbortController();
+        res.on('close', () => left.abort());
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
+        const hearing = { part: (b: Buffer) => void res.write(b), left: left.signal };
         const answer = waiting
           ? waiting
           : pages
-            ? await pages.ask(JSON.parse(Buffer.concat(chunks).toString() || '{}')).catch((e: Error) => frame({ error: e.message }))
+            ? await pages.ask(ask, hearing).catch((e: Error) => frame({ error: e.message }))
             : frame({
                 error: 'no moga-gpu built with --features cef: <Html> pages are drawn as nothing',
               });
-        res
-          .writeHead(200, {
-            'content-type': 'application/octet-stream',
-            'cache-control': 'no-store',
-          })
-          .end(answer);
+        res.end(answer);
         return;
       }
       if (u.pathname === '/api/events') {

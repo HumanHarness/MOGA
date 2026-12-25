@@ -98,6 +98,9 @@ const ENGINE = [
   /^engine\//,
   /^core\/colour-interpretations\.json$/,
   /^core\/colour-luts\//,
+  // MOGA's own sheets and faces, in the names of the pages' kept frames (engine/src/outside/mod.rs)
+  /^runtime\/m3e\.css$/,
+  /^pnpm-lock\.yaml$/,
   /^runtime\/engine-(?:serve|worker|client|media|pages)\.ts$/,
   /^rust-toolchain\.toml$/,
   /^\.github\/workflows\/ci\.yml$/,

@@ -295,7 +295,8 @@ const NAMING = /^\/meta\/(name|label|icon|description|tags)(\/|$)/;
 /** Where a unit plays differently (ops/plays.ts): an element sampled on both sides, a whole composition added, removed
  * or set otherwise; an asset or a file, through the elements that show it, says nothing of its own. */
 function playsOfUnit(p: Project, from: Version, to: Version, u: Unit, cache: Compiled): Play[] | undefined {
-  if (!u.composition) return undefined;
+  // a TSX composition's values over time are the engine's: said to play differently wherever it is on screen (change-ranges.ts)
+  if (!u.composition || isTsxPath(u.file)) return undefined;
   const before = u.status === 'added' && u.kind === 'composition' ? undefined : compiledAt(p, from, u.composition, cache);
   const after = u.status === 'removed' && u.kind === 'composition' ? undefined : compiledAt(p, to, u.composition, cache);
   if (u.kind === 'composition') {

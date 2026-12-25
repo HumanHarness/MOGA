@@ -152,10 +152,6 @@ test('still, look, preview and render of a TSX composition go to the engine', st
     assert.equal(render.frames, 30);
     assert.equal(render.width, 320);
     assert.ok(fs.existsSync(path.join(dir, render.out)));
-    await assert.rejects(
-      Promise.resolve().then(() => registry.run('render', { composition: 'film', transparent: true }, ctx)),
-      /TSX composition renders whole/,
-    );
   });
   const calls = fs.readFileSync(path.join(tools, 'calls'), 'utf8');
   // stills from the project's engine kept running (ops/engine-session.ts), started once for the still and the look

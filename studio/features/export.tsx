@@ -26,6 +26,7 @@ import { askPermission, notify } from '../notify';
 import { exportPath } from '../file-url';
 import { deliverExport } from './export-delivery';
 import { workArea } from './feedback';
+import { rows } from './timeline-rows';
 import { exportDestination } from './folder';
 import { DeckOptions, ExportKind, deckBusy, exportDeck, exportKind, resetDeck } from './export-deck';
 import { afterRender, type CloudFields } from './export-cloud';
@@ -149,10 +150,10 @@ export const pickedLayer = () => {
 
 /** Every composition open in a tab, a TSX one (its file's tab) by its name. */
 export const openComps = () => [...new Set(tabs().flatMap((t) => tabComposition(t) ?? []))];
-/** Written in TSX: the render takes it whole and opaque, so no layer alone or clear ground (ops/registry/render.ts). */
 export const isTsx = (name: string) => info()?.compositions.find((c) => c.name === name)?.format === 'tsx';
-/** Whether any composition the dialog exports is written in TSX. */
-const written = () => targets().some(isTsx);
+/** Whether a composition can be exported without its background, and one element of it alone. The browser's engine
+ * writes a TSX one whole and opaque (web/src/engine-draw.ts). */
+export const keepsAlpha = (name: string) => !WEB || !isTsx(name);
 /** Only the open composition alone has a scene under the playhead and a stretch picked on the ruler. */
 const single = () => targets().length === 1 && targets()[0] === shownComposition();
 
@@ -165,7 +166,7 @@ function prepare(names?: string[]) {
   targets.set(list);
   file.set(list[0]);
   range.set(single() && stretch() ? 'selection' : 'whole');
-  alone.set(single() && !written() ? pickedLayer() : '');
+  alone.set(single() && keepsAlpha(list[0]) ? pickedLayer() : '');
   pickFormat('mp4');
   resetDeck();
   resetSound();
@@ -190,7 +191,8 @@ export function openExport(names?: string[]) {
 export function openLayerExport() {
   if (!prepare() || !alone()) return;
   range.set('element');
-  file.set(`${composition()}-${alone()}`);
+  // a clip's id is its path in the film ("v1/street")
+  file.set(`${shownComposition()}-${alone().replaceAll('/', '-')}`);
   pickTransparent(true);
   exportDialog.set(true);
 }
@@ -226,10 +228,8 @@ const secondsOf = (name: string) => {
   if (single() && range() === 'scene' && sceneNow()) return sceneNow()!.end - sceneNow()!.start;
   if (single() && range() === 'selection' && stretch()) return stretch()!.to - stretch()!.from;
   if (single() && range() === 'element' && alone()) {
-    const p = timeline()
-      ?.tracks.flatMap((t) => t.parts)
-      .find((x) => x.layer === alone());
-    if (p) return p.end - p.start;
+    const clips = rows()?.rows.flatMap((r) => r.clips.filter((c) => c.element === alone())) ?? [];
+    if (clips.length) return Math.max(...clips.map((c) => c.end)) - Math.min(...clips.map((c) => c.start));
   }
   return d.duration;
 };
@@ -676,7 +676,7 @@ export function ExportDialog() {
             <SoundOptions label={label} note={note} seconds={seconds()} />
           </If>
           <View class={listen() ? 'hidden' : 'gap-(--space-5)'}>
-            <FormatPicker label={label} note={note} opaque={written()} />
+            <FormatPicker label={label} note={note} opaque={!targets().every(keepsAlpha)} />
             <View class="gap-(--space-2)">
               <Text class={label}>{tr('export.quality')}</Text>
               <Segmented

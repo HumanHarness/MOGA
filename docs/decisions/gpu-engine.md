@@ -398,7 +398,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     anything else in the composition keeps them.
   - **Named by what decides the pixels**: every file in the page's folder (by content; hidden files, `node_modules`
     and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
-    clock shim, the version of CEF, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
+    clock shim, the version of CEF, MOGA's own style sheets (`runtime/m3e.css` and the versions of the faces it
+    ships, which a page may read without holding them), and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
     A page that reads a file from outside its own folder is drawn and not kept: that file could change without a new
     name.
   - **An edit reaches a page that is open** (#2550). A browser kept open shows the files it was opened from, so when a
@@ -441,12 +442,16 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     back; playing reads the frames from their files (`outsideKept`) instead of asking CEF.
     `outside_cef.rs` checks a bake keeps each frame.
   - **The native preview asks ahead** (studio/ext/moga-native/src/pages.rs). Playing, it asks the page server for
-    each page at the first film frame within 256 of the playhead that has neither its picture nor a kept picture of
-    the whole, one ask at a time, and holds the answers in the memory ledger as the clips' read-ahead, at most an
-    eighth of the budget. Each page goes ahead on its own: one slower than the film stays at the frame due next, and
-    the others go on past it (asked for whole film frames, one slow page kept every other at the playhead). The page
-    server answers once those due next have come, within the budget, and one page is done, so that one goes on to its
-    next. Placements of one page go together, as
+    each page at the first eight film frames within 256 of the playhead that have neither its picture nor a kept
+    picture of the whole, one ask at a time, and holds the answers in the memory ledger as the clips' read-ahead, at
+    most an eighth of the budget. The page server draws each page's frames one after another and sends each as soon as
+    it is drawn, so an ask's trip (48 of 65 ms on Windows, #2643) is paid once for several frames: with one frame an
+    ask, a page quicker than the film was still late at every frame after an edit while it played. Each page goes ahead
+    on its own (asked for whole film frames, one slow page kept every other at the playhead). A frame that would come
+    when it is no longer on screen, going by how long the page took for the one before, is passed over, and not asked
+    for again until the film comes round: the page would have to go back. An ask lasts half as long as its eight frames
+    are shown for, so no page waits long for a slow one, and a seek, an edit or a stop ends it after the frame being
+    drawn. Placements of one page go together, as
     they share a browser. Under pressure the farthest go first and the next frame's stays. A seek, an edit or another
     project drops them all. The page shows its last picture until the new one comes. Played from its kept frames a film
     asks for no page, and the page server ends its browser after 30 s without an ask, so the frame shown is asked for
@@ -1053,7 +1058,7 @@ Required for 1.0, roughly in order (estimates are rough):
 5. Export and video decoding through the engine (the media thread), 2–3 weeks. MOGA leaves the Chromium stage at 1.0
    (decided by the owner): the engine's route for TSX (`ops/engine-draw.ts`) becomes the only one (the
    export-time JSON route is gone, #1497: JSON reaches the engine only through migration), and each render Chromium still
-   takes (assets, language variants, alpha, crop, scale, ProRes) goes as the engine covers it.
+   takes (assets) goes as the engine covers it.
 6. Cloud sync of TSX projects by element id: built in TypeScript ([tsx-format](tsx-format.md#built), PR 1085), with
    the web version; the engine's own parser replaces the stand-in when item 1 exposes it.
 7. Speed on real GPUs: Metal, Windows, Safari and Chrome; the Morph cache (1 week).

@@ -10,6 +10,8 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { COMPOSITION_ICONS, ITEM_LOOK, KIND_LABEL, LABELS, MEDIA_LOOK, NEUTRAL_TAGS, TAG_KIND, componentLook } from '../core/labels.ts';
 import { labelRows, type Labelled } from '../ops/labels.ts';
+import { metaOf, withMeta } from '../ops/tsx-meta.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
 import { seedComponent, legacyComponent, tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -26,6 +28,20 @@ test('a composition takes a label and an icon when it is made, and the Studio re
   const row = (await run('browse', {})).items.find((r: any) => r.kind === 'composition' && r.name === 'promo');
   assert.deepEqual([row.label, row.icon], ['green', 'rocket']);
   await assert.rejects(run('new_composition', { name: 'x', label: 'orange' }), /label/);
+});
+
+test('a composition whose meta is written as a formatter leaves it keeps its title, and takes a label', async () => {
+  const f = path.join(ctx.project.dir, 'compositions/written.tsx');
+  const film = (meta: string) =>
+    `export const meta = ${meta};\n\nexport default <Composition id="written" width={100} height={100} fps={30} duration={1} />;\n`;
+  const written = film("{\n  // for the shop\n  title: 'It\\'s on',\n  icon: \"rocket\",\n}");
+  fs.writeFileSync(f, written);
+  const row = (await run('info', {})).compositions.find((r: any) => r.name === 'written');
+  assert.deepEqual([row.title, row.icon], ["It's on", 'rocket']);
+  fs.rmSync(f);
+  assert.deepEqual(metaOf(withMeta(parseTsx(written), { label: 'green' })), { title: "It's on", icon: 'rocket', label: 'green' });
+  // what is worked out is not read, so not written over either
+  assert.throws(() => withMeta(parseTsx(film("{ title: 'a' + 'b' }")), { label: 'green' }), /change it in the file/);
 });
 
 test('set_label changes, keeps and takes away a label and an icon; unset ones read as blue and layers', async () => {

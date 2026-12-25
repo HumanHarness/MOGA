@@ -14,6 +14,7 @@ test/attached-picture.test.ts
 test/ax-issue.test.ts
 test/axis-handles.test.ts
 test/backgrounds.test.ts
+test/bad-example.test.ts
 test/bake-compression.test.ts
 test/bake-expression.test.ts
 test/bake-key.test.ts
@@ -157,6 +158,7 @@ test/engine-tune.test.ts
 test/engines.test.ts
 test/error-code.test.ts
 test/events.test.ts
+test/example-packages.test.ts
 test/exchange.test.ts
 test/explicit-layers.test.ts
 test/export-rpc.test.ts
@@ -563,6 +565,7 @@ test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
+test/tsx-export-alone.test.ts
 test/tsx-folder-time-monkey.test.ts
 test/tsx-folders.test.ts
 test/tsx-freeze.test.ts
@@ -589,6 +592,7 @@ test/tsx-paste.test.ts
 test/tsx-project-rules.test.ts
 test/tsx-read.test.ts
 test/tsx-refactor-sync.test.ts
+test/tsx-restore.test.ts
 test/tsx-review.test.ts
 test/tsx-shared-monkey.test.ts
 test/tsx-shared.test.ts
