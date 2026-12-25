@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stopsOf } from '../core/tsx-values.ts';
 import { applyTake, recordingSource, type PerformanceInput } from '../core/performance-keys.ts';
-import { paramSegments } from '../core/params.ts';
 import { applyAll, diff, formatFile } from '../core/sync-patch.ts';
 import { overlap } from '../ops/live-over.ts';
 import { tsxProps } from '../ops/tsx-compile.ts';
@@ -98,10 +97,14 @@ schedules('disjoint apply_take recordings and local reversals preserve both cuts
   check(left);
 });
 
-test('set_param segments on different stretches of one property survive both arrival orders', () => {
+/** A JSON element's motion of one prop, as a release before TSX wrote it: a segment from each stop to the next. */
+const segmentsOf = (prop: string, stops: { t: number; v: number }[]) =>
+  stops.slice(1).map((s, i) => ({ prop, from: stops[i]!.v, to: s.v, at: stops[i]!.t, dur: s.t - stops[i]!.t, ease: 'linear' }));
+
+test('a JSON element’s motion on different stretches of one property survives both arrival orders', () => {
   const path = 'compositions/main.json';
   const track = (x: number, y: number) => ({
-    anim: paramSegments(
+    anim: segmentsOf(
       'x',
       [0, x, 2, 3, y, 5].map((v, t) => ({ t, v })),
     ),
@@ -231,7 +234,7 @@ test('a range hint cannot address a whole file, an expression, another prop or a
   );
   assert.equal(files[file].attrs.x, base);
   const json = 'compositions/main.json';
-  const segments = paramSegments('x', [
+  const segments = segmentsOf('x', [
     { t: 0, v: 0 },
     { t: 1, v: 10 },
   ]);

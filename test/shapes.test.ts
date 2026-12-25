@@ -6,10 +6,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cornersOf, drawsPath, kindPath, pathOf, roundedPath } from '../core/shapes.ts';
-import { registry } from '../ops/registry.ts';
-import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
-import { TYPE_PROPS } from '../core/props.ts';
 
 process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 
@@ -59,41 +55,4 @@ test('kindPath: an ellipse is two arcs, a sharp polygon straight lines, a rounde
   assert.equal(drawsPath({}), false);
   assert.equal(drawsPath({ kind: 'star' }), true);
   assert.equal(drawsPath({ kind: 'blob' }), false);
-});
-
-test("a shape's kind and its values are tuned and keyframed like any other", async () => {
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  await run('put_composition', {
-    name: 'c',
-    composition: {
-      version: 2,
-      meta: { width: 640, height: 360, fps: 30, duration: 2 },
-      elements: [{ id: 'mark', type: 'shape', props: { x: 320, y: 180, w: 200, h: 200, fill: '#3ddc84' } }],
-    },
-  });
-  const names = async () => (await run('element_params', { composition: 'c', element: 'mark' })).params.map((p: { name: string }) => p.name);
-  const transform = ['anchorX', 'anchorY', 'x', 'y', 'scale', 'rotate', 'opacity'];
-  // a box: its kind (none), corner radius and paint
-  assert.deepEqual(await names(), ['kind', 'radius', 'fill', 'stroke', 'strokeWidth', ...transform]);
-  await run('set_param', { composition: 'c', element: 'mark', name: 'kind', value: 'star' });
-  assert.deepEqual(await names(), ['kind', 'sides', 'inner', 'radius', 'fill', 'stroke', 'strokeWidth', ...transform]);
-  await assert.rejects(run('set_param', { composition: 'c', element: 'mark', name: 'kind', value: 'blob' }));
-  // its points step from 5 to 8, its inner radius breathes
-  await run('set_param', { composition: 'c', element: 'mark', name: 'sides', value: 5, t: 0 });
-  await run('set_param', { composition: 'c', element: 'mark', name: 'sides', value: 8, t: 1 });
-  const r = await run('element_params', { composition: 'c', element: 'mark' });
-  const sides = r.params.find((p: { name: string }) => p.name === 'sides');
-  assert.deepEqual(
-    sides.stops.map((s: { t: number; v: number }) => [s.t, s.v]),
-    [
-      [0, 5],
-      [1, 8],
-    ],
-  );
-  // an ellipse has no sides and no corners
-  await run('set_param', { composition: 'c', element: 'mark', name: 'kind', value: 'ellipse' });
-  assert.deepEqual(await names(), ['kind', 'fill', 'stroke', 'strokeWidth', ...transform]);
-  // and the document's props know them (lint, edit_elements)
-  for (const k of ['kind', 'sides', 'inner']) assert.ok(TYPE_PROPS.shape.includes(k));
 });

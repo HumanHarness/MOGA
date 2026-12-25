@@ -21,14 +21,3 @@ export const CODE_PARAMS = {
     required: ['type'],
   },
 } as const;
-
-/** The props add_code sets beside the page and its box: start, seed, radius, the params declared and each one's default
- * as a "param:<name>" prop a keyframe can move, and how the page is driven when it is not picked for it. */
-export function codeProps(i: Record<string, any>): Record<string, unknown> {
-  const props: Record<string, unknown> = {};
-  for (const k of ['start', 'seed', 'radius', 'params']) if (i[k] !== undefined) props[k] = i[k];
-  for (const [name, d] of Object.entries((i.params ?? {}) as Record<string, { default?: unknown }>))
-    if (d.default !== undefined) props[`param:${name}`] = d.default;
-  if (i.drive && i.drive !== 'auto') props.drive = i.drive;
-  return props;
-}

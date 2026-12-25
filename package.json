@@ -44,7 +44,6 @@
     "verify:preview-canvas": "node formal/preview-canvas/check.mjs",
     "verify:covers": "node formal/covers/check.mjs",
     "verify:note-files": "node formal/note-files/check.mjs",
-    "verify:batch": "node formal/batch/check.mjs",
     "verify:node-lint": "node formal/node-lint/check.mjs",
     "verify:sync": "node formal/sync/check.mjs",
     "verify:layer-depth": "node formal/layer-depth/check.mjs",

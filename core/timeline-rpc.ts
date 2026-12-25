@@ -104,7 +104,7 @@ export type Example = Omit<ExampleSummary, 'scope' | 'address' | 'gone' | 'autho
   gone?: boolean;
   author?: string;
 };
-export type TimelineTrack = {
+type TimelineTrack = {
   track: string;
   asset: string | null;
   composition: string | null;
@@ -132,7 +132,6 @@ export type TimelineOverview = {
   camera?: boolean;
   rowParams?: Record<string, ElementParams>;
   elementOrder?: string[];
-  sequenceTiming?: Record<string, string | null>;
   /** The compositions nested inline, with the label and icon each was given (ui/labels.ts). */
   compositions: {
     camera?: boolean;

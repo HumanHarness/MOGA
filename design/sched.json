@@ -17,7 +17,6 @@
   "ops/proxy-settings.ts": 1,
   "runtime/engine-bake.ts": 1,
   "runtime/engine-client.ts": 1,
-  "runtime/footage.ts": 2,
   "runtime/sound-stream.ts": 1,
   "studio/ext/moga-native/src/camera/apple.rs": 2,
   "studio/ext/moga-native/src/camera/mf.rs": 1,

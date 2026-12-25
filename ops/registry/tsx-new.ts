@@ -1,6 +1,6 @@
 // Starting and writing a whole TSX composition (compositions/<name>.tsx), step 4 batch 3: new_composition writes an
 // empty one with its format (its title, label and icon in its meta), put_composition writes one whole from its source, both printed in canonical layout and
-// checked by the compiler on the way (ops/registry/tsx-ops.ts). Part of the operation registry (DP6).
+// checked by the compiler on the way (ops/registry/tsx-run.ts). Part of the operation registry (DP6).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RpcInput } from '../../core/operation-rpc.ts';
@@ -12,22 +12,8 @@ import { parseTsx } from '../tsx-parse.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import { evenSides, formatSize } from './editing.ts';
 import { tagMade } from './library-filing.ts';
-import { tsxFiles } from '../tsx-files.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { coded } from '../../core/error-code.ts';
-
-const fileOf = (name: string) => `compositions/${name}.tsx`;
-
-/** Where new_composition writes: TSX when asked, or by default when the project's compositions are all in TSX. */
-export function newTsxOf(ctx: Context, i: { name: string; tsx?: boolean }): string | null {
-  const tsx = i.tsx ?? (tsxFiles(ctx.project.dir).length > 0 && ctx.project.list('compositions').length === 0);
-  return tsx ? fileOf(i.name) : null;
-}
-
-/** Where put_composition writes: TSX when given its source, or when the composition is in TSX already. */
-export function putTsxOf(ctx: Context, i: { name: string; tsx?: string }): string | null {
-  return i.tsx !== undefined || fs.existsSync(path.join(ctx.project.dir, fileOf(i.name))) ? fileOf(i.name) : null;
-}
 
 function free(ctx: Context, name: string) {
   if (ctx.project.list('compositions').includes(name)) throw coded('composition/taken', { name }, `composition "${name}" exists already, in JSON`);
@@ -55,8 +41,6 @@ export function tsxNewComposition(ctx: Context, rel: string, i: RpcInput<'new_co
 
 export function tsxPutComposition(ctx: Context, rel: string, i: RpcInput<'put_composition'>) {
   free(ctx, i.name);
-  if (i.tsx === undefined) throw new Error(`"${i.name}" is a composition in TSX: give tsx, its whole file, not composition`);
-  if (i.composition !== undefined) throw new Error('give tsx or composition, not both');
   const text = write(ctx, rel, i.tsx);
   tagMade(ctx.project, 'composition', i.name, i.tags);
   return { path: rel, text, tree: parseTsx(text) };

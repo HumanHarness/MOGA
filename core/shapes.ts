@@ -2,7 +2,7 @@
 // person tunes and keyframes: sides (a polygon's sides, a star's points; whole numbers, so a key steps), inner (a star's
 // inner radius, 0–1 of its outer one) and radius (each corner rounded by that many pixels, at most half of either edge).
 // A shape with neither kind nor d is a box (fill, radius, stroke); one with d draws d; kind wins over d. The path is
-// drawn like any other (runtime/runtime.ts): pathLength 1, so draw / drawStart grow it along its outline.
+// drawn like any other: pathLength 1, so draw / drawStart grow it along its outline.
 
 export const SHAPE_KINDS = ['ellipse', 'polygon', 'star'] as const;
 export type ShapeKind = (typeof SHAPE_KINDS)[number];

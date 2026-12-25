@@ -8,7 +8,6 @@ import { resolveWebHubUrl } from './src/hub-config.ts';
 import { contentKey, moduleCode } from '../ops/components.ts';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { parse as parseYaml } from 'yaml';
-import { deckStage } from '../ops/presentation-deck.ts';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
 
 // The web version (DP9): MOGA's operations run in the tab. The Node modules they use are swapped for browser ones
@@ -83,16 +82,6 @@ function prebuiltComponents(): Plugin {
       this.addWatchFile(path.join(repo, 'runtime/component-host.ts'));
       return `export const examples = ${JSON.stringify(examples)}; export const host = ${JSON.stringify(nodeHost(repo, repo).hostJs())}; export default ${JSON.stringify(builds)};`;
     },
-  };
-}
-
-// The worker and page both load these trusted bytes lazily when a person exports an offline deck.
-const DECK_STAGE = 'virtual:moga-deck-stage';
-function prebuiltDeckStage(): Plugin {
-  return {
-    name: 'moga-prebuilt-deck-stage',
-    resolveId: (id) => (id === DECK_STAGE ? '\0' + DECK_STAGE : null),
-    load: (id) => (id === '\0' + DECK_STAGE ? `export default ${JSON.stringify(deckStage())};` : null),
   };
 }
 
@@ -526,7 +515,6 @@ export default defineConfig({
     engineStagePage(),
     threeFiles(),
     prebuiltComponents(),
-    prebuiltDeckStage(),
     relayDev(),
     wasmPkg(ENGINE_PKG, { emit: true }),
     wasmPkg(DENOISE_PKG, { emit: true }),
@@ -556,7 +544,6 @@ export default defineConfig({
     plugins: () => [
       uatHubGuard(),
       prebuiltComponents(),
-      prebuiltDeckStage(),
       wasmPkg(ENGINE_PKG, { emit: false }),
       wasmPkg(DENOISE_PKG, { emit: false }),
       tabModules(),

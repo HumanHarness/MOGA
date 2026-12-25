@@ -1,4 +1,4 @@
-// The 导出 menu's files and the slide deck export, asked for in one window while the focus moves to another: every
+// The 导出 menu's files, asked for in one window while the focus moves to another: every
 // request goes to the asking window's project, and its rows, saved path and problems stay in that window.
 // nsh test --target web test/export-files-window.test.tsx (requests answered by the test).
 import { expect, open, test } from 'nsh/test';
@@ -44,28 +44,4 @@ test('a refused export marks its own row failed with the reason, in the window t
   );
   expect(app.texts()).toContain('other/');
   expect(app.requests().filter((r) => r.url.endsWith('/pack_component')).length).toBe(1);
-});
-
-test('a slide deck is written in the asking window, and its problem shows there', async () => {
-  const app = await open('./export-files-entry.tsx', {
-    network: { ['POST ' + base + 'export_html']: ok({ out: 'out/Deck.html', playback: 'moga-stage', fps: 30, pages: [{ from: 0, to: 90 }] }) },
-  });
-  await app.keyboard.press('f6');
-  await app.waitFor('text:deck/done', { timeout: 10000 });
-  expect(app.texts()).toContain('saved/out/Deck.html');
-  expect(app.texts()).toContain('other saved/');
-  const call = app.requests().find((r) => r.url.endsWith('/export_html'))!;
-  expect([call.url, JSON.parse(call.body!)]).toEqual([
-    base + 'export_html',
-    { composition: 'main', theme: 'dark', out: 'out/Deck.html', allow_components: false },
-  ]);
-});
-
-test('a refused slide deck reports the reason to the window that asked', async () => {
-  const app = await open('./export-files-entry.tsx', {
-    network: { ['POST ' + base + 'export_html']: { delay: 300, body: { ok: false, error: 'name the output <name>.html' } } },
-  });
-  await app.keyboard.press('f6');
-  await app.waitFor('text:deck/problem name the output <name>.html', { timeout: 10000 });
-  expect(app.texts()).toContain('saved/');
 });

@@ -168,7 +168,6 @@ export function contextOf(dir: string): Context {
         const [, { host, examples }] = await Promise.all([loadLibrary(), import('virtual:moga-prebuilt')]);
         useComponentHost(host, examples, officialModule);
       },
-      htmlDeckStage: () => import('virtual:moga-deck-stage').then((m) => m.default),
       onChange: () => changed(),
     };
     c.chats.beginTurnSave = saveBackground;

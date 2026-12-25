@@ -1,8 +1,6 @@
-// Writing a library item, a component, the whole project or a slide deck to a file, as the Studio's 导出 menu and its
-// presentation export do: the inputs the operation registry and the Studio's Hono client share for export_item,
-// pack_component, pack_project and export_html, and what each answers.
-import { timeFields } from './timeline-rpc.ts';
-import { renderFields } from './render-rpc.ts';
+// Writing a library item, a component or the whole project to a file, as the Studio's 导出 menu
+// does: the inputs the operation registry and the Studio's Hono client share for export_item,
+// pack_component and pack_project, and what each answers.
 import { PACKAGE_TAGS } from './library-rpc.ts';
 import { LICENSES } from './library.ts';
 
@@ -47,27 +45,6 @@ export const exportInputs = {
     },
   },
   pack_project: { type: 'object', properties: { to: { type: 'string', minLength: 1, description: 'Destination folder (default: out/)' } } },
-  export_html: {
-    type: 'object',
-    required: ['composition'],
-    properties: {
-      composition: timeFields.composition,
-      breaks: {
-        type: 'array',
-        maxItems: 200,
-        items: timeFields.time,
-        description: 'Page starts after the first, in composition time, e.g. [4, "240f"]; strictly inside the composition.',
-      },
-      allow_components: {
-        type: 'boolean',
-        default: false,
-        description: 'Include executable custom components in a network-blocked sandbox. Only enable for a trusted project.',
-      },
-      theme: renderFields.theme,
-      lang: renderFields.lang,
-      out: { type: 'string', description: 'HTML output path (default: out/<composition>-deck.html).' },
-    },
-  },
 } as const;
 
 /** A composition or an asset written as a .moga bundle (ops/exchange.ts exportBundle); zipped, with its size. */
@@ -110,12 +87,8 @@ export type PackedComponent = {
   warnings?: string[];
 };
 
-/** A slide deck's page: a stretch of the composition, in frames. */
-export type DeckPage = { from: number; to: number };
-
 export type ExportResults = {
   export_item: ExportedBundle | ExportedTaste;
   pack_component: PackedComponent;
   pack_project: { file: string; bytes: number };
-  export_html: { out: string; playback: 'moga-stage'; fps: number; pages: DeckPage[] };
 };

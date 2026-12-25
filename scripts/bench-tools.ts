@@ -13,7 +13,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
-import { jsonProject } from '../test/helpers.ts';
+import { tmpProject } from '../test/helpers.ts';
+import { readComposition } from './bench-tsx.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const arg = (name: string) => {
@@ -28,18 +29,18 @@ const BEFORE = arg('--compare');
 /** `edit` first changes the composition (not timed), so the call meets a document it has not seen: what an agent
  * gets right after each edit, when nothing kept from the last call still holds. */
 type Case = { name: string; tool: string; input: (i: number) => Record<string, unknown>; browser?: boolean; edit?: boolean };
-type Project = { key: string; src: string; composition: string; cases: (c: Context) => Case[] };
+type Project = { key: string; src: string; composition: string; cases: (c: Context) => Promise<Case[]> };
 
-/** The first element of a composition that is not a nested composition, and a time it shows at. */
-function firstElement(ctx: Context, composition: string): { layer: string; t: number } {
-  const c = ctx.project.compiled({ composition });
-  const all = c.groups.flatMap((g) => g.layers);
-  const l = all.find((x) => x.type !== 'composition') ?? all[0];
-  return { layer: l.id, t: (l.start + l.end) / 2 };
+/** The first element of a composition's own file, and a time it shows at. */
+async function anElement(ctx: Context, composition: string): Promise<{ layer: string; t: number }> {
+  const { tree, all } = await readComposition(ctx.project.dir, composition);
+  const own = tree.root[0]!.children[0]!.id;
+  const e = all.find((x) => x.id === own)!;
+  return { layer: own, t: (e.start + e.end) / 2 };
 }
 
-function cases(ctx: Context, composition: string): Case[] {
-  const { layer, t } = firstElement(ctx, composition);
+async function cases(ctx: Context, composition: string): Promise<Case[]> {
+  const { layer, t } = await anElement(ctx, composition);
   edits.set(ctx, (i) => registry.run('set_props', { composition, layer, props: { opacity: i % 2 ? 0.97 : 0.99 } }, ctx));
   const c = { composition };
   return [
@@ -47,9 +48,7 @@ function cases(ctx: Context, composition: string): Case[] {
     { name: 'get_composition layer', tool: 'get_composition', input: () => ({ name: composition, element: layer }) },
     { name: 'layers_at', tool: 'layers_at', input: () => ({ ...c, t }) },
     { name: 'timeline', tool: 'timeline', input: () => c },
-    { name: 'motion', tool: 'motion', input: () => c },
     { name: 'trail', tool: 'trail', input: () => c },
-    { name: 'list_assets', tool: 'list_assets', input: () => ({}) },
     { name: 'list_motion', tool: 'list_motion', input: () => ({}) },
     { name: 'list_tokens color', tool: 'list_tokens', input: () => ({ type: 'color' }) },
     { name: 'browse', tool: 'browse', input: () => ({}) },
@@ -63,7 +62,6 @@ function cases(ctx: Context, composition: string): Case[] {
     // the same reads right after an edit
     { name: 'edit → get_composition', tool: 'get_composition', input: () => ({ name: composition }), edit: true },
     { name: 'edit → layers_at', tool: 'layers_at', input: () => ({ ...c, t }), edit: true },
-    { name: 'edit → motion', tool: 'motion', input: () => c, edit: true },
     { name: 'edit → lint static', tool: 'lint', input: () => ({ ...c, render: false }), edit: true },
     { name: 'edit → lint', tool: 'lint', input: () => c, browser: true, edit: true },
     { name: 'edit → still', tool: 'still', input: () => ({ ...c, t: [t] }), browser: true, edit: true },
@@ -88,9 +86,9 @@ type Row = { project: string; case: string; tool: string; first: number; median:
 const rows: Row[] = [];
 
 for (const p of PROJECTS) {
-  const dir = jsonProject(p.key);
+  const dir = tmpProject(p.key);
   const ctx = createContext(dir);
-  for (const k of p.cases(ctx)) {
+  for (const k of await p.cases(ctx)) {
     if (ONLY && !k.name.includes(ONLY)) continue;
     if (k.browser && !BROWSER) continue;
     const ms: number[] = [];

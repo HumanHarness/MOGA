@@ -80,7 +80,7 @@ export type Item =
       h: number;
       /** a project file, relative to the project's folder (moga-gpu --media <project>), or an absolute path */
       src: string;
-      /** a video's still at fps, as runtime/preview-clips.ts paint works it out */
+      /** a video's still at fps */
       still?: number;
       fps?: number;
       fit?: string;
@@ -107,8 +107,7 @@ export type Frame = {
   unsupported: { id: string; why: string }[];
 };
 
-/** Font families by the stage's font names, as the stage writes them (runtime/stage.html #stage, runtime/stage-load.ts
- * FONTS): the engine is given the faces the stage bundles (engine/fonts.ts) and finds the rest among the device's own
+/** Font families by the stage's font names, as the stage writes them (engine/src/fonts.rs): the engine is given the faces the stage bundles (engine/fonts.ts) and finds the rest among the device's own
  * fonts, as a browser does. A name that is not one of these is a family on the device (meta.fonts or one installed). */
 export const FAMILIES: Record<string, string> = {
   sans: "Roboto, 'Noto Sans SC', 'Noto Color Emoji', sans-serif",
@@ -186,7 +185,7 @@ export function displayList(c: Compiled, n: number, theme: string = c.meta.theme
       ...(p.anchorX != null ? { anchorX: Number(p.anchorX) } : {}),
       ...(p.anchorY != null ? { anchorY: Number(p.anchorY) } : {}),
     };
-    // a depth space places each element itself (runtime/depth.ts placeInDepth): where its z projects, scaled by distance
+    // a depth space places each element itself: where its z projects, scaled by distance
     if (lens && !l.fixed) {
       const q = project(place.x, place.y, Number(p.z) || 0, lens, W, H);
       const seen = nearFade(q.d, lens.lens);
@@ -260,7 +259,7 @@ export function displayList(c: Compiled, n: number, theme: string = c.meta.theme
     }
     if (l.type === 'image' || l.type === 'video') {
       const video = l.type === 'video';
-      // as runtime/preview-clips.ts paint: the clip's own time, then the still at the film's rate
+      // the clip's own time, then the still at the film's rate
       const at = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
       out.items.push({
         kind: l.type,

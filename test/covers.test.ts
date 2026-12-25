@@ -8,10 +8,9 @@ import path from 'node:path';
 import { PNG } from 'pngjs';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { covers, coversDir } from '../ops/covers.ts';
-import { bakeFrameKeyer, fingerprint } from '../core/bake-key.ts';
+import { covers } from '../ops/covers.ts';
 import { editFilm } from './film.ts';
-import { filmProject, jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
 /** The clock the sample's and the fixture's compositions count frames at. */
 const FPS = 30;
@@ -47,23 +46,6 @@ test('a cover is drawn once, kept across openings, and drawn again once its fram
   editFilm(dir, (text) => text.replace('background="{md.sys.color.surface}"', 'background="#123456"'));
   assert.notEqual(await cover('teaser'), a);
   assert.equal(drawn, 3);
-});
-
-test('a cover kept by a version that drew the same frame differently is drawn again', async (t) => {
-  const dir = jsonProject('sample');
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const ctx = createContext(dir);
-  const named = (version: string) => `${fingerprint([version, '', bakeFrameKeyer(ctx.project.compiled({ composition: 'promo' }), 'light')(30)])}.png`;
-  const kept = path.join(coversDir(ctx.outDir), named('cover-v2'));
-  fs.mkdirSync(path.dirname(kept), { recursive: true });
-  fs.writeFileSync(kept, 'blank');
-  const [cover] = await covers(ctx.project, ctx.outDir, { composition: 'promo' }, [30], FPS, 'light', async (out) => {
-    const file = path.join(out, 'f.png');
-    fs.writeFileSync(file, 'drawn');
-    return [{ frame: 30, t: 1, file }];
-  });
-  assert.equal(fs.readFileSync(cover!.file, 'utf8'), 'drawn');
-  assert.equal(path.basename(cover!.file), named('cover-v3'));
 });
 
 test('parallel covers keep their own pixels when both render frame zero', async (t) => {

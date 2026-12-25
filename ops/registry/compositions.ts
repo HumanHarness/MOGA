@@ -1,55 +1,29 @@
 // Writing assets and compositions (FR1): put one whole, start one, its format, nest one, nest elements in a new one,
 // add code and sound, patch it, move an element, set props. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their
 // place, so the order every surface shows stays the same.
-import { MEDIA_REF, pathOf } from '../media-ids.ts';
-import fs from 'node:fs';
-import path from 'node:path';
 import { GRADE_OPERATIONS } from './grade.ts';
 import { LOUDNESS_OPERATIONS } from './loudness.ts';
 import { SOUND_EFFECT_OPERATIONS } from './sound-effects.ts';
 import { DUCK_OPERATIONS } from './duck.ts';
-import { CAMERA, cameraEdit, cardsStayBeside, elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
+import { listOf, mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
 import { MG } from '../project.ts';
-import type { Compiled, Doc, Layer } from '../../core/types.ts';
+import type { Doc, Layer } from '../../core/types.ts';
 import { ICON, LABEL } from '../../core/composition-rpc.ts';
-import { CLEAR } from '../../core/ground.ts';
-import { resolveSequences } from '../../core/sequence.ts';
-import type { CompositionUse } from '../../core/timeline-rpc.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
-import { CODE_PARAMS, codeProps } from './code-params.ts';
+import { CODE_PARAMS } from './code-params.ts';
 import { TAGS_INPUT, tagMade } from './library-filing.ts';
-import { tsxSetLabel } from './tsx-compositions.ts';
+import { tsxSetLabel, tsxSetFormat } from './tsx-compositions.ts';
 import { tsxOf } from './tsx-read.ts';
 import { NEST_ELEMENTS } from './nest-elements.ts';
 import { upgradeCompositions } from '../separate-compositions.ts';
 import { coded } from '../../core/error-code.ts';
-
-/**
- * Where time t of a nested composition plays in the composition holding it, through the element from `from` to `to`
- * that shows it: MG.nestedTime taken back (its in, start and rate; a loop's t before its in is on its next pass), on a
- * whole frame of the outer composition and held inside the element's stretch.
- */
-export function outerTime(p: Record<string, unknown>, from: number, to: number, t: number, fps: number, child?: Compiled): number {
-  const rate = Number(p.rate) > 0 ? Number(p.rate) : 1;
-  const len = child ? MG.duration(child) : 0;
-  let into = t - (Number(p.in) || 0);
-  if (into < 0 && p.loop && len > 0) into += len;
-  const at = Math.round((from + (Number(p.start) || 0) + Math.max(0, into) / rate) * fps) / fps;
-  return Math.max(from, Math.min(at, Math.max(from, to - 1 / fps)));
-}
-
-/** In a composition whose parts play one after another, a sound takes no turn: it sits over the part playing at `at`
- * (attach), from that moment into it, for dur or to the part's end. */
-function attachedAt(d: Doc, at: number, dur: number | undefined): Pick<Layer, 'attach' | 'dur'> {
-  const fps = d.meta?.fps ?? 30;
-  const parts = (resolveSequences(structuredClone(d)).elements ?? []).filter((l) => !l.attach);
-  if (!parts.length) throw new Error('the composition plays its parts one after another (sequence) and has none yet: a sound sits over a part');
-  const secs = (t: unknown) => parseFloat(String(t)) / fps;
-  const part = parts.findLast((l) => secs(l.start) <= at + 1e-9) ?? parts[0]!;
-  const into = +Math.max(0, at - secs(part.start)).toFixed(4);
-  return { attach: { to: part.id, ...(into ? { at: into } : {}) }, ...(dur !== undefined ? { dur } : {}) };
-}
+import { tsxNewComposition, tsxPutComposition } from './tsx-new.ts';
+import { checked, editTsx, readTsx } from './tsx-run.ts';
+import { tsxUsedIn } from './tsx-used-in.ts';
+import { tsxAddCode, tsxAddSound } from './tsx-add-more.ts';
+import { tsxMoveElement } from './tsx-arrange.ts';
+import { tsxSetProps } from './tsx-elements.ts';
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
   rpcOperation('separate_compositions', {
@@ -84,15 +58,12 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). It makes one that does not exist yet (no new_composition first), and each composition is an independent definition in compositions/<name>.json. Place it with a composition element that names it. In a project using independent files, a tree submitted in one call writes each embedded definition to its own file. A composition element naming another composition file (props.composition) plays that shot for its own length: give it end = start + the duration of that composition (over rate), as nest_composition does, or it lasts as long as what holds it, gone past its own end unless loop or hold. Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
+      'Create or replace a whole TSX composition from its source, written to compositions/<name>.tsx in canonical layout: the file exports one <Composition> as its default, with id="<name>". It makes one that does not exist yet (no new_composition first). A composition places another by importing its file.',
     mutates: true,
     positional: ['name'],
     run: (ctx, i) => {
-      if (!i.composition) throw new Error('give composition: the whole document (or tsx: a composition in TSX)');
-      if (i.tsx !== undefined) throw new Error(`"${i.name}" is a composition in JSON: give composition, not tsx`);
-      const doc = mutateComposition(ctx, i.name, () => i.composition as unknown as Doc, true);
-      tagMade(ctx.project, 'composition', i.name, i.tags);
-      return doc;
+      const rel = `compositions/${i.name}.tsx`;
+      return checked(ctx, rel, () => tsxPutComposition(ctx, rel, i));
     },
   }),
   rpcOperation('new_composition', {
@@ -102,31 +73,8 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     mutates: true,
     positional: ['name'],
     run: (ctx, i) => {
-      if (ctx.project.list('compositions').includes(i.name)) throw coded('composition/taken', { name: i.name }, `composition "${i.name}" exists already`);
-      const size = formatSize(i, { width: 1920, height: 1080 });
-      evenSides(size);
-      const doc = mutateComposition(
-        ctx,
-        i.name,
-        () => ({
-          version: MG.DOC_VERSION,
-          ...(i.timeline === 'tracks' ? { timeline: i.timeline, tracks: [{ id: 'v1' }] } : {}),
-          meta: {
-            ...(i.title ? { title: i.title } : {}),
-            ...size,
-            fps: i.fps ?? 30,
-            duration: i.duration ?? 5,
-            theme: i.theme ?? 'light',
-            background: i.background || CLEAR,
-            ...(i.label ? { label: i.label } : {}),
-            ...(i.icon ? { icon: i.icon } : {}),
-          },
-          elements: [],
-        }),
-        true,
-      );
-      tagMade(ctx.project, 'composition', i.name, i.tags);
-      return { name: i.name, meta: doc.meta };
+      const rel = `compositions/${i.name}.tsx`;
+      return checked(ctx, rel, () => tsxNewComposition(ctx, rel, i));
     },
   }),
   rpcOperation('set_format', {
@@ -136,21 +84,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       'Change a composition\'s size (a named `format`, or width and height in pixels; `orientation` turns it), frame rate (1 to 120), duration (seconds, or whole frames: "1f") or background. Times stay in seconds, so elements keep their length; frames are counted at the new rate. Elements keep their pixel positions: move them for the new frame.',
     mutates: true,
     positional: ['composition'],
-    run: (ctx, i) => {
-      const cur = ctx.project.compiled({ composition: i.composition }).meta;
-      const size = formatSize(i, { width: cur.width, height: cur.height });
-      evenSides(size);
-      const doc = mutateComposition(ctx, i.composition, (d) => {
-        d.meta = {
-          ...d.meta,
-          ...size,
-          ...(i.fps ? { fps: i.fps } : {}),
-          ...(i.duration !== undefined ? { duration: i.duration } : {}),
-          ...(i.background ? { background: i.background } : {}),
-        };
-      });
-      return { composition: i.composition, meta: doc.meta };
-    },
+    run: editTsx(tsxSetFormat),
   }),
   {
     name: 'set_label',
@@ -274,20 +208,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     description:
       'The compositions that nest this one: one row per element that shows it (composition, element, the nested composition it sits in, its start and end in seconds). With t (seconds into this composition), each row also gives at: the time in that composition where t of this one plays (in, start and rate of the element taken back, held inside its start and end). Empty for a composition nothing nests.',
     positional: ['composition', 't'],
-    run: (ctx, i) => {
-      const uses: CompositionUse[] = [];
-      for (const n of ctx.project.list('compositions')) {
-        if (n === i.composition || !MG.nestedNames(ctx.project.get('compositions', n)).includes(i.composition)) continue;
-        const c = ctx.project.compiled({ composition: n });
-        for (const l of MG.layersOf(c)) {
-          if (l.type !== 'composition' || l.props.composition !== i.composition) continue;
-          const use: CompositionUse = { composition: n, element: l.id, ...(l.name ? { name: l.name } : {}), in: l.group, start: l.start, end: l.end };
-          if (typeof i.t === 'number') use.at = outerTime(l.props, l.start, l.end, i.t, c.meta.fps, c.nested?.[i.composition]);
-          uses.push(use);
-        }
-      }
-      return uses;
-    },
+    run: readTsx(tsxUsedIn),
   }),
   {
     name: 'add_code',
@@ -320,35 +241,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       },
     },
     positional: ['composition'],
-    run: (ctx, i) => {
-      if ((i.html === undefined) === (i.file === undefined)) throw new Error('give the page as html or as file, one of the two');
-      const html = i.html ?? fs.readFileSync(path.resolve(ctx.project.dir, i.file), 'utf8');
-      const meta = ctx.project.compiled({ composition: i.composition }).meta;
-      const id = i.id ?? 'code';
-      const box = { x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height };
-      let updated = false;
-      mutateComposition(ctx, i.composition, (d) => {
-        const had = MG.findElement(d, id)?.el;
-        if (had && had.type !== 'code') throw new Error(`${i.composition} has a ${had.type} element "${id}" already: pass another id`);
-        if (had) {
-          // the same code element again (a file edited and added again): its page is replaced, with anything else
-          // given; its box stays unless given
-          const given = Object.fromEntries((['x', 'y', 'w', 'h'] as const).filter((k) => i[k] !== undefined).map((k) => [k, i[k]]));
-          had.props = { ...had.props, ...given, html, ...codeProps(i) } as Layer['props'];
-          updated = true;
-          return;
-        }
-        listOf(d, i.into).push({ id, type: 'code', props: { html, ...box, ...codeProps(i) } as Layer['props'] });
-      });
-      const l = MG.layerOf(ctx.project.compiled({ composition: i.composition }), id)!;
-      return {
-        composition: i.composition,
-        element: id,
-        ...(updated ? { updated: true } : {}),
-        box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h },
-        bytes: html.length,
-      };
-    },
+    run: editTsx(tsxAddCode),
   },
   ...GRADE_OPERATIONS,
   ...LOUDNESS_OPERATIONS,
@@ -376,39 +269,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       },
     },
     positional: ['composition', 'src'],
-    run: (ctx, i) => {
-      const { composition, id: wanted, at, dur, ...sound } = i;
-      const ref = MEDIA_REF.exec(String(sound.src));
-      const src = ref ? pathOf(ctx.project.dir, ref[1]) : String(sound.src).replace(/^\//, '');
-      if (src === undefined) throw new Error(`${sound.src} is not a file of this project (search kind media lists them)`);
-      if (!ctx.project.list('compositions').includes(composition)) throw new Error(`composition "${composition}" not found`);
-      if (!path.isAbsolute(src) && !fs.existsSync(path.join(ctx.project.dir, src))) throw new Error(`no file at ${src}: import it with import_file first`);
-      let element: Layer | undefined;
-      mutateComposition(ctx, composition, (d) => {
-        const ids = new Set(MG.elementIds(d));
-        if (wanted && ids.has(wanted)) throw coded('element/taken', { id: wanted }, `there is already an element "${wanted}"`);
-        const base =
-          wanted ||
-          src
-            .split('/')
-            .pop()!
-            .replace(/\.[^.]*$/, '')
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-+|-+$/g, '') ||
-          'sound';
-        let id = base;
-        for (let k = 2; ids.has(id); k++) id = `${base}-${k}`;
-        element = {
-          id,
-          type: 'audio',
-          ...(d.sequence ? attachedAt(d, at ?? 0, dur) : { ...(at ? { start: at } : {}), ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}) }),
-          props: { ...sound, src: mediaRef(ctx.project.dir, src) },
-        };
-        (d.elements ??= []).push(element);
-      });
-      return { composition, element };
-    },
+    run: editTsx(tsxAddSound),
   },
   {
     name: 'move_element',
@@ -427,31 +288,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         into: { type: 'string', description: 'A nested composition id, or "" for this composition itself' },
       },
     },
-    run: (ctx, i) => {
-      if (!i.to && i.into === undefined) throw new Error('give to (front, forward, backward, back) or into');
-      const ids: string[] = i.elements ?? (i.element !== undefined ? [i.element] : []);
-      if (!ids.length) throw new Error('give element or elements');
-      mutateComposition(ctx, i.composition, (d) => {
-        for (const id of ids) {
-          const f = MG.findElement(d, id);
-          if (!f) throw coded('element/missing', { id }, `element "${id}" is not in ${i.composition}`);
-          if (i.into !== undefined) {
-            if (i.into === id || (i.into && MG.isGroup(f.el) && MG.findElement({ elements: f.el.elements }, i.into)))
-              throw new Error(`"${id}" cannot go into itself`);
-            f.list.splice(f.index, 1);
-            listOf(d, i.into).push(f.el);
-            continue;
-          }
-          const ls = f.list,
-            k = f.index;
-          const to = i.to === 'front' ? ls.length - 1 : i.to === 'back' ? 0 : Math.max(0, Math.min(ls.length - 1, k + (i.to === 'forward' ? 1 : -1)));
-          const [l] = ls.splice(k, 1);
-          ls.splice(to, 0, l);
-        }
-        if (i.into !== undefined) cardsStayBeside(d, new Set(ids.map((id) => MG.findElement(d, id)!.el.id)));
-      });
-      return { elements: ids, ...(i.to ? { to: i.to } : {}), ...(i.into !== undefined ? { into: i.into } : {}) };
-    },
+    run: editTsx(tsxMoveElement),
   },
   {
     name: 'set_props',
@@ -478,19 +315,6 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         },
       },
     },
-    run: (ctx, i) => {
-      const each: { element: string; props: Layer['props'] }[] = i.elements ?? (i.element && i.props ? [{ element: i.element, props: i.props }] : []);
-      if (!each.length) throw new Error('set_props takes element and props, or elements: [{ element, props }]');
-      return mutateComposition(ctx, i.composition, (d) => {
-        for (const x of each) {
-          const l = elementOf(d, x.element);
-          if (CAMERA.test(x.element)) cameraEdit(x, d);
-          // null removes a prop, as edit_elements takes it
-          const props: Record<string, unknown> = { ...l.props, ...x.props };
-          for (const [k, v] of Object.entries(x.props ?? {})) if (v === null) delete props[k];
-          l.props = props as Layer['props'];
-        }
-      });
-    },
+    run: editTsx(tsxSetProps),
   },
 ];

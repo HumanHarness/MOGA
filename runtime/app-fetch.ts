@@ -3,6 +3,19 @@
 // from its own server and sent back as a string, the only thing that frame and the app pass (runtime/engine-stage.ts "fetch",
 // studio/features/preview-stage.ts). A page that can fetch for itself never asks.
 
+/** Whether the page can ask a server for project files. The web version's preview is a sandboxed frame of no origin
+ * (NSH's web view), which the tab's service worker never sees: its clips come inlined as data: URLs, and anything it
+ * asks the site for (/footage, /baked/) is a 404 the browser also blocks across origins, an error in the console each
+ * time it asks. Such a page asks for none of it. A frame of no origin whose base is a stage server (NSH's web target
+ * on `moga serve`) can ask it all the same: it says so by fetching its document itself. The
+ * phone app's stage (`?ask=app`, studio/in-app.ts) has an origin but no way to its engine: it asks the app too. */
+let reached = globalThis.origin !== 'null' && new URLSearchParams(globalThis.location?.search).get('ask') !== 'app';
+export const served = () => reached;
+/** The page fetched its document from its server, so it asks that server for files too. */
+export function reachedServer() {
+  reached = true;
+}
+
 /** How long an answer may take before the ask ends as a 504. */
 const WAIT_MS = 20_000;
 type FileAsk = { type: 'fetch'; id: number; url: string; range?: string };

@@ -32,7 +32,7 @@ import { layerRef } from '../../core/tsx-values.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { chainOf, fileOf, parentId, tripleOf } from './tsx-camera.ts';
 import { ok } from './tsx-elements.ts';
-import { checked } from './tsx-ops.ts';
+import { checked } from './tsx-run.ts';
 import { setAt } from './tsx-transform.ts';
 import { S } from './inputs.ts';
 import { refused } from '../../core/error-code.ts';

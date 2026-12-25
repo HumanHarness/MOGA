@@ -85,30 +85,6 @@ test("a scene's own background is drawn, and a transition between scenes is draw
   assert.match(faded.tsx, /<Layer id="b-world"[ >]/);
 });
 
-test('a value tuned in the Studio is converted in place of the element’s own, its motion gone', async () => {
-  const { spawnSync } = await import('node:child_process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tune-'));
-  fs.mkdirSync(path.join(dir, 'compositions'));
-  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
-  const text = { id: 'hi', type: 'text', props: { text: 'hi', x: 50, y: 50, color: '#fff' }, anim: [{ prop: 'x', from: 0, to: 50, dur: 1 }] };
-  fs.writeFileSync(
-    path.join(dir, 'compositions', 'f.json'),
-    JSON.stringify({
-      version: 2,
-      meta: { width: 100, height: 100, fps: 30 },
-      elements: [{ id: 'a', type: 'composition', start: 0, end: 2, elements: [text] }],
-    }),
-  );
-  const tsx = (...more: string[]) => {
-    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tuned-'));
-    const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out, ...more], { encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    return converted(out, 'f');
-  };
-  assert.notEqual(element(tsx(), 'hi').attrs.x, '{20}');
-  assert.equal(element(tsx('--tune', JSON.stringify({ hi: { x: 20 } })), 'hi').attrs.x, '{20}');
-});
-
 test('a box with a shadow is drawn with the stage’s two soft boxes under it', async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-shadow-'));
@@ -419,51 +395,6 @@ test('a composition with <Html> layers, at any depth, is drawn with its pages; o
   // the frames its pages give are kept beside the project's other bakes, within their own budget
   assert.deepEqual(pageCacheArgs('/p'), ['--page-cache', path.join('/p', 'out', 'baked', 'pages'), '--page-cache-budget', String(2 ** 30)]);
 });
-
-// The stand-in warns as moga-gpu --check does of a text no face draws, unless the folder --media names has fonts.
-test(
-  "a converted composition is checked with the project's own fonts",
-  { skip: process.platform === 'win32' && 'the stand-in engine is a script with a #! line' },
-  async (t) => {
-    const { enginePreview } = await import('../ops/engine-preview.ts');
-    const { createContext } = await import('../ops/context.ts');
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-check-fonts-'));
-    const old = process.env.MOGA_GPU;
-    t.after(() => {
-      if (old === undefined) delete process.env.MOGA_GPU;
-      else process.env.MOGA_GPU = old;
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
-    fs.mkdirSync(path.join(dir, 'compositions'));
-    fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
-    fs.writeFileSync(
-      path.join(dir, 'compositions', 'f.json'),
-      JSON.stringify({
-        version: 2,
-        meta: { width: 100, height: 100, fps: 30, background: '#000000' },
-        elements: [{ id: 'word', type: 'text', start: 0, end: 1, props: { text: 'hi', x: 50, y: 50, color: '#fff' } }],
-      }),
-    );
-    const bin = path.join(dir, 'moga-gpu');
-    fs.writeFileSync(
-      bin,
-      `#!/usr/bin/env node
-const fs = require('node:fs'), path = require('node:path'), a = process.argv.slice(2);
-const media = a.includes('--media') ? a[a.indexOf('--media') + 1] : path.dirname(a[a.indexOf('--source') + 1]);
-const diagnostics = fs.existsSync(path.join(media, 'fonts', 'fonts.css')) ? [] : [{ message: 'No font draws "hi"' }];
-console.log(JSON.stringify({ diagnostics }));
-`,
-    );
-    fs.chmodSync(bin, 0o755);
-    process.env.MOGA_GPU = bin;
-    const preview = () => enginePreview(dir, 'f', createContext(dir).project.compiled({ composition: 'f' }));
-    assert.deepEqual(await preview(), { skipped: 'moga-gpu --check: No font draws "hi"' });
-    fs.mkdirSync(path.join(dir, 'fonts'));
-    fs.writeFileSync(path.join(dir, 'fonts', 'fonts.css'), '');
-    const made = await preview();
-    assert.ok(!('skipped' in made), JSON.stringify(made));
-  },
-);
 
 const gpu = engineBinary();
 /** One pixel of a picture or a video's first frame, as RGB. */

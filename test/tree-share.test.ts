@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { shareTree } from '../core/tree-share.ts';
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
-import { random } from './monkey/project.ts';
+import { random } from './monkey/random.ts';
 
 const read = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const freeze = (v: unknown): void => {

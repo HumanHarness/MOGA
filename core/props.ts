@@ -1,5 +1,5 @@
 // The props each element type has, in three tiers: every element, its type, and (for a component) the attrs its tag's
-// schema declares. The paint code in runtime/runtime.ts and core/core.ts reads exactly these; any other prop is
+// schema declares. core/core.ts reads exactly these; any other prop is
 // silently ignored there, so the editing ops refuse it instead, with the prop the type has for it.
 import type { LayerType } from './types.ts';
 import { ADJUSTMENT_PROPS } from './grade.ts';

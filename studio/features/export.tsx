@@ -29,7 +29,7 @@ import { workArea } from './feedback';
 import { projectOf } from '../windows';
 import { rows } from './timeline-rows';
 import { exportDestination } from './folder';
-import { DeckOptions, ExportKind, deckBusy, exportDeck, exportKind, resetDeck } from './export-deck';
+import { ExportKind, exportKind } from './export-kind';
 import { afterRender, type CloudFields } from './export-cloud';
 import { fpsLabel as fpsLabelOf } from '../../core/rate.ts';
 import { clock, EXPORTS, files, nextKey, titleOf, writeFrame } from './export-files';
@@ -182,7 +182,7 @@ function prepare(names?: string[]) {
   range.set(single() && stretch() ? 'selection' : 'whole');
   alone.set(single() ? pickedLayer() : '');
   pickFormat('mp4');
-  resetDeck();
+  exportKind.set('video');
   resetSound();
   resetLoudness(list.filter(isTsx));
   // a one-frame composition is a picture: the dialog opens on 图片, on the playhead's frame
@@ -569,15 +569,12 @@ export function ExportDialog() {
   // several at once, one video each; the last one picked stays
   const toggleLang = (l: string) => langs.update((a) => (a.includes(l) ? (a.length > 1 ? a.filter((x) => x !== l) : a) : [...a, l]));
   const many = () => targets().length > 1;
-  const html = () => WEB && !many() && exportKind() === 'deck';
   const image = () => !many() && exportKind() === 'image';
   const listen = () => !many() && exportKind() === 'sound';
-  const valid = () => (many() || FILE.test(file().trim())) && (html() || image() || listen() || typedOk()) && !deckBusy() && !choosing();
+  const valid = () => (many() || FILE.test(file().trim())) && (image() || listen() || typedOk()) && !choosing();
   const submit = () => {
     if (!valid()) return;
     if (image()) return void exportImage();
-    const name = targets()[0];
-    if (html() && name) return void exportDeck(name, file().trim(), theme(), () => exportDialog.set(false), problem.set);
     void addToQueue();
   };
   const pickScope = (v: 'this' | 'tabs') => {
@@ -585,13 +582,13 @@ export function ExportDialog() {
     targets.set(v === 'tabs' ? openComps() : [shownComposition()]);
     if (v === 'tabs') {
       range.set('whole');
-      resetDeck();
+      exportKind.set('video');
     }
   };
   return (
     <Dialog
       open={exportDialog()}
-      onOpenChange={({ open }) => !open && !deckBusy() && !choosing() && exportDialog.set(false)}
+      onOpenChange={({ open }) => !open && !choosing() && exportDialog.set(false)}
       accessibilityLabel={tr('export.title')}
       style={dialogBox(520)}
       class="m-auto gap-(--space-5) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
@@ -633,9 +630,6 @@ export function ExportDialog() {
           <Text class={label}>{tr('export.file')}</Text>
           <TextField value={file()} onChange={file.set} onSubmit={submit} label={tr('export.file')} placeholder={targets()[0]} testID="export-file" />
         </View>
-        <If when={html()}>
-          <DeckOptions note={note} />
-        </If>
         <If when={image() && picture()}>
           <FrameOptions
             label={label}
@@ -670,7 +664,7 @@ export function ExportDialog() {
             </Text>
           </View>
         </If>
-        <If when={!html() && !image()}>
+        <If when={!image()}>
           <View class={single() ? 'gap-(--space-2)' : 'hidden'}>
             <Text class={label}>{tr('export.range')}</Text>
             <Segmented
@@ -763,21 +757,9 @@ export function ExportDialog() {
         {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
       </Scroll>
       <View class="flex-row justify-end gap-(--space-2)">
+        <Button label={tr('common.cancel')} variant="text" onPress={() => exportDialog.set(false)} disabled={choosing()} testID="export-dialog-cancel" />
         <Button
-          label={tr('common.cancel')}
-          variant="text"
-          onPress={() => exportDialog.set(false)}
-          disabled={deckBusy() || choosing()}
-          testID="export-dialog-cancel"
-        />
-        <Button
-          label={
-            html()
-              ? tr(deckBusy() ? 'export.deck_preparing' : 'export.deck_download')
-              : image()
-                ? tr('export.image_start')
-                : tr(running() ? 'export.add' : 'export.start')
-          }
+          label={image() ? tr('export.image_start') : tr(running() ? 'export.add' : 'export.start')}
           icon="download"
           onPress={submit}
           disabled={!valid()}

@@ -1,7 +1,7 @@
 //! The faces the stage loads, found by the engine itself: the stylesheets `runtime/stage.html` links (fontsource's
 //! Roboto, Noto Sans SC, Noto Serif, JetBrains Mono, Google Sans Flex in m3e.css, Noto Color Emoji in emoji.css), each
 //! `@font-face` with its family, weight, style and unicode-range. Only the subsets a set of characters needs are read,
-//! as the stage preloads only the glyphs a document uses (runtime/fonts-load.ts). Native only: a browser page hands its
+//! as the stage preloads only the glyphs a document uses. Native only: a browser page hands its
 //! faces over (web.rs).
 
 use std::collections::HashMap;

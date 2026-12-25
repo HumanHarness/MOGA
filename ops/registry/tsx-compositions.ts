@@ -16,7 +16,6 @@ import { dropMade, dropMarks } from './made.ts';
 import { evenSides, formatSize } from './editing.ts';
 import { durationSeconds } from '../../core/rate.ts';
 import { attrSource, ok } from './tsx-elements.ts';
-import { tsxOf } from './tsx-read.ts';
 import { IMPORT, tsxUsedIn } from './tsx-used-in.ts';
 import { metaOf, withMeta, type TsxMeta } from '../tsx-meta.ts';
 import { hasParts, partsFolder, tsxFiles } from '../tsx-files.ts';
@@ -82,8 +81,6 @@ export async function tsxDeleteComposition(ctx: Context, rel: string, i: { name:
 }
 
 /** The TSX composition `name` names (get_composition and delete_composition call it name, not composition). */
-export const byName = (ctx: Context, i: { name?: string }) => tsxOf(ctx, { composition: i.name });
-
 /** rename of a TSX composition: its file (with its graph view's places and the folder of its parts) under the new name,
  * its root's id, and every file of a film that imports it importing the new file, by the same tag. */
 export function tsxRenameComposition(ctx: Context, rel: string, i: { kind: string; from: string; to: string }) {

@@ -2,7 +2,7 @@
 // or bad mark. Read as review notes (core/types.ts Note) by what works on notes: the trail, verification, the
 // conversation. A note's text is the record's `note`; its time is `t` (or from..to).
 import { isMark, Library, trackOf, type Example } from './library.ts';
-import { docLayers, findElement, groupOf, layerLive, layersOf, migrate, timedOf } from '../core/core.ts';
+import { docLayers, groupOf, layerLive, layersOf, migrate } from '../core/core.ts';
 import * as history from './history.ts';
 import type { Project } from './project.ts';
 import type { Note, Who } from '../core/types.ts';
@@ -322,34 +322,6 @@ export function placeTsxNotes(p: Project, composition: string, notes: Note[]) {
     const moved = [`${under}attrs/start`, `${under}attrs/duration`];
     const from = n.thread?.findLast((r) => r.commit)?.commit ?? n.anchor.version;
     const changed = changedSince(from).filter((x) => `${x}/`.includes(under) && !moved.some((m) => x.endsWith(m))).length;
-    return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
-  });
-}
-
-/**
- * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
- * and is stale when what it is about changed after it was said (changed: how many fields).
- */
-export function placeNotes(p: Project, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
-  const changedSince = changesOf(p, `compositions/${composition}.json`);
-  return notes.map((n) => {
-    if (!n.anchor) return n;
-    // about an element: on its clock; else on the clock of the composition it was said in ("" the top one)
-    const id = n.layer ?? n.anchor.in;
-    if (id === undefined) return n;
-    // (a version 1 scene that is now the composition itself has no nested composition of its own: the top one's clock)
-    const whole = id === '' || id === 'main' || (!n.layer && !groupOf(c, id));
-    const s = whole ? c.groups[0] : timedOf(c, id);
-    const at = whole ? { key: '' } : findElement(c.doc, id);
-    if (!s || !at) return { ...n, lost: true };
-    const t = +Math.min(s.start + n.anchor.offset, s.end).toFixed(3);
-    const to = n.to !== undefined ? +Math.min(t + (n.to - n.t), s.end).toFixed(3) : undefined;
-    const under = at.key;
-    // moving it in the cut is not a change to what the note is about
-    const moved = new Set([`${under}/start`, `${under}/end`]);
-    // counted from the last fix made for it: the fix itself is the answer, not a sign the note is out of date
-    const from = [...(n.thread || [])].reverse().find((r) => r.commit)?.commit ?? n.anchor.version;
-    const changed = changedSince(from).filter((p) => (!under || p === under || p.startsWith(under + '/')) && !moved.has(p)).length;
     return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
   });
 }

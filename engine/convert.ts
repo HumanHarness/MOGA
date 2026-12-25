@@ -3,11 +3,9 @@
 // and writes convert.json (what the engine does not draw yet,
 // element by element).
 //
-//   node engine/convert.ts <project> <composition> [--out dir] [--theme light] [--tune '{"<element>":{"<prop>":value}}']
+//   node engine/convert.ts <project> <composition> [--out dir] [--theme light]
 //   [--files <folder>]
-//   (--tune: values the Studio tuned and has not written, drawn in place of the element's own at every time, as the
-//   stage's runtime/props.ts propsOf draws them; --files: where the clips and pictures it names are, when not in <project>)
-import { previewDocument } from '../core/preview-document.ts';
+//   (--files: where the clips and pictures it names are, when not in <project>)
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -20,7 +18,7 @@ import { nodeHost } from './convert-host.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { out: { type: 'string' }, theme: { type: 'string' }, tune: { type: 'string' }, files: { type: 'string' } },
+  options: { out: { type: 'string' }, theme: { type: 'string' }, files: { type: 'string' } },
 });
 const [dir, composition] = positionals;
 if (!dir || !composition) throw new Error('usage: node engine/convert.ts <project> <composition> [--out dir]');
@@ -28,16 +26,13 @@ if (!dir || !composition) throw new Error('usage: node engine/convert.ts <projec
 const fwd = (p: string) => p.split(path.sep).join('/');
 const project = new Project(dir);
 const out = path.resolve(values.out ?? path.join('engine/fixture/projects', path.basename(path.resolve(dir))));
-// MOGA's own folder: the checkout (this file is engine/convert.ts) or the package (bundled as dist/convert.js by
-// scripts/npm-package.ts and scripts/engine-build.ts, beside dist/moga.js, with engine/library, tokens and runtime)
+// MOGA's own folder
 const repo = path.resolve(import.meta.dirname, '..');
 const host = nodeHost(dir, repo);
 
-const tune = values.tune ? JSON.parse(values.tune) : undefined;
-const { doc, tokens } = previewDocument(project.stageDoc(composition), project.tokensFor(composition), tune);
 const t0 = performance.now();
 const r = await convertComposition({
-  compiled: convertible(doc, tokens),
+  compiled: convertible(project.stageDoc(composition), project.tokensFor(composition)),
   composition,
   dir: fwd(dir),
   out: fwd(out),
@@ -46,7 +41,6 @@ const r = await convertComposition({
   from: fwd(path.relative(process.cwd(), path.resolve(dir))),
   host,
   ...(values.theme ? { theme: values.theme } : {}),
-  tune,
   ...(values.files ? { files: fwd(path.resolve(values.files)) } : {}),
 });
 fs.mkdirSync(out, { recursive: true });

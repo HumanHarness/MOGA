@@ -31,6 +31,8 @@ const en = process.argv[process.argv.indexOf('--lang') + 1] === 'en' && process.
 /** The words in the seed's language: Chinese, or English with `--lang en`. */
 const L = (zh: string, english: string) => (en ? english : zh);
 const dir = tmpProject();
+// pages with values to tune, for the tests that write a film around one (studio/test/params-entry.tsx)
+fs.cpSync(path.join(REPO, 'test/fixtures/studio-demo/pages'), path.join(dir, 'pages'), { recursive: true });
 const ctx = createContext(dir);
 // Seed in order. Two overlapping feedback renders can leave no room for the next
 // media probe under the 4 GiB cap, even though each operation fits on its own.

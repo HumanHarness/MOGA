@@ -416,7 +416,7 @@ pub enum Item {
     },
     /// A video clip, drawn as an image is: the frame it shows at still `still` of a composition at `fps`, chosen as
     /// `moga still` chooses it (`media::still_frames`). The still is worked out from the layer's `in`, `start` and
-    /// `rate` as the stage does (`runtime/preview-clips.ts`): `floor((in + max(0, t − start) × rate) × fps)`.
+    /// `rate` as the stage does: `floor((in + max(0, t − start) × rate) × fps)`.
     #[serde(rename_all = "camelCase")]
     Video {
         #[serde(default)]

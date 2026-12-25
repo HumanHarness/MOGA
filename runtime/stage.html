@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
     <title>MOGA faces</title>
     <!-- No page of its own any more. The links are the faces every text draws with (engine/src/fonts.rs, runtime/stage-faces.ts,
-         web/src/engine-draw.ts); the styles are the HTML presentation's (ops/presentation-deck.ts). -->
+         web/src/engine-draw.ts). -->
     <link rel="stylesheet" href="../node_modules/@fontsource/roboto/400.css" />
     <link rel="stylesheet" href="../node_modules/@fontsource/roboto/500.css" />
     <link rel="stylesheet" href="../node_modules/@fontsource/roboto/600.css" />
@@ -22,134 +22,6 @@
     <link rel="stylesheet" href="../node_modules/@fontsource/jetbrains-mono/500.css" />
     <link rel="stylesheet" href="../runtime/m3e.css" />
     <link rel="stylesheet" href="../runtime/emoji.css" />
-    <style>
-      * {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-      }
-      /* the page takes the scheme of what embeds it: a frame whose scheme differs from its page's gets an opaque backdrop
-         from the browser, white behind a transparent composition in a dark Studio. What is drawn keeps its own scheme
-         (the stage's data-m3e-mode) and the text colour a light page gives it. */
-      :root {
-        color-scheme: light dark;
-      }
-      html,
-      body {
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        background: transparent;
-        -webkit-text-size-adjust: none;
-        text-size-adjust: none;
-      }
-      #stage {
-        color: #000;
-        position: absolute;
-        left: 0;
-        top: 0;
-        overflow: hidden;
-        transform-origin: 0 0;
-        font-family: Roboto, 'Noto Sans SC', 'Noto Color Emoji', sans-serif;
-        /* M3 Expressive's Latin face (m3e.css), our bundled CJK face */
-        --md-sys-typeface-brand: 'Google Sans Flex Variable', 'Noto Sans SC', 'Noto Color Emoji', sans-serif;
-        --md-sys-typeface-plain: 'Google Sans Flex Variable', 'Noto Sans SC', 'Noto Color Emoji', sans-serif;
-        -webkit-font-smoothing: antialiased;
-      }
-      .scene {
-        position: absolute;
-        inset: 0;
-        overflow: hidden;
-      }
-      .world {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 100%;
-        height: 100%;
-        transform-origin: 0 0;
-      }
-      /* a nested composition, drawn at its own size and scaled into its layer's box */
-      .layer.composition {
-        overflow: hidden;
-      }
-      .precomp {
-        position: absolute;
-        left: 0;
-        top: 0;
-        overflow: hidden;
-        transform-origin: 0 0;
-      }
-      .caret {
-        display: inline-block;
-        width: 0.07em;
-        height: 1em;
-        margin-left: 0.04em;
-        vertical-align: -0.12em;
-        background: currentColor;
-        border-radius: 0.04em;
-      }
-      .layer {
-        position: absolute;
-        left: 0;
-        top: 0;
-        will-change: transform, opacity;
-      }
-      /* an export (host.ts, load with flat): one painted stage instead of a compositing layer per layer */
-      .flat .layer {
-        will-change: auto;
-      }
-      .layer.text {
-        white-space: nowrap;
-        line-height: 1.15;
-        letter-spacing: -0.01em;
-      }
-      .layer.text .unit {
-        display: inline-block;
-      }
-      .layer.text.wrap {
-        white-space: normal;
-      }
-      .layer.shape svg {
-        width: 100%;
-        height: 100%;
-        display: block;
-        overflow: visible;
-      }
-      .layer.shape path {
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-      .layer img,
-      .layer canvas.footage {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-        border-radius: inherit;
-      }
-      /* a project's own component fills its layer's box; its own styles (display: flex…) win over this */
-      :where(.layer.own) > * {
-        display: block;
-      }
-      /* a frozen piece of a website: its own styles are written on every element, the stage's must not reach in */
-      .layer.html {
-        line-height: normal;
-        letter-spacing: normal;
-      }
-      .layer.html > .frozen {
-        transform-origin: 0 0;
-      }
-      .layer.html img {
-        width: auto;
-        height: auto;
-        object-fit: fill;
-        display: inline;
-        border-radius: 0;
-      }
-    </style>
   </head>
-  <body>
-    <div id="stage"></div>
-  </body>
+  <body></body>
 </html>

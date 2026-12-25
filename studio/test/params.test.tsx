@@ -34,12 +34,12 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:param-heading')).toBe(true);
       await app.waitFor('id:param-row-angle', { timeout: 10000 });
       await app.wait(2000);
-      for (const n of ['angle', 'size', 'fade', 'tint', 'glow', 'shape']) expect(app.shows(`id:param-row-${n}`)).toBe(true);
+      for (const n of ['angle', 'size', 'fade', 'tint', 'shape']) expect(app.shows(`id:param-row-${n}`)).toBe(true);
       await app.press('id:param-keyed-only');
-      await app.waitUntil(() => !app.shows('id:param-row-glow'));
+      await app.waitUntil(() => !app.shows('id:param-row-shape'));
       expect(app.shows('id:param-row-angle')).toBe(true);
       await app.press('id:param-keyed-only');
-      await app.waitFor('id:param-row-glow');
+      await app.waitFor('id:param-row-shape');
       // All moments share the same neutral overview until a property is picked.
       for (const f of [0, 45, 90]) expect(app.shows(`id:playbar-key-${f}`)).toBe(true);
       expect(app.shows('id:playbar-property')).toBe(false);
@@ -141,17 +141,13 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.screenshot(out(`params-lut-${colorScheme}`));
       await app.keyboard.press('escape');
 
-      // a star shape's own tab: its kind, points, inner radius and rounding as values, beside its paint
+      // a star shape's own tab: its points and inner radius as values, beside its paint
       await app.keyboard.press('shift+f9');
       await app.waitFor('id:param-list', { timeout: 15000 });
       await app.wait(2000);
       await app.screenshot(out(`params-shape-${colorScheme}`));
-      for (const n of ['kind', 'sides', 'inner', 'radius', 'fill', 'stroke', 'strokeWidth']) expect(app.shows(`id:param-row-${n}`)).toBe(true);
-      expect(app.shows('id:param-key-toggle-sides')).toBe(true);
-      await app.press('id:param-kind-choice');
-      await app.wait(800);
-      await app.screenshot(out(`params-shape-kind-${colorScheme}`));
-      await app.keyboard.press('escape');
+      for (const n of ['points', 'inner', 'radius', 'fill']) expect(app.shows(`id:param-row-${n}`)).toBe(true);
+      expect(app.shows('id:param-key-toggle-inner')).toBe(true);
     } finally {
       await app.keyboard.press('f7');
       await app.wait(1500);

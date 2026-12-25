@@ -31,9 +31,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sound-clip.ts`
   - `core/pointer-path.ts`
   - `core/performance-keys.ts`
-  - `core/bake-key.ts`
+  - `core/fingerprint.ts`
   - `core/bake-scale.ts`
-  - `core/frame-keyer.ts`
   - `core/formats.ts`
   - `core/relative.ts`
   - `core/depth.ts`
@@ -56,7 +55,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sampler.ts`
   - `core/fit-keys.ts`
   - `core/grade.ts`
-  - `core/lut-fit.ts`
   - `core/i18n.ts`
   - `ops/project.ts`
   - `ops/components.ts`
@@ -67,7 +65,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/rel.ts`
   - `ops/taste.ts`
   - `ops/motion-presets.ts`
-  - `ops/script.ts`
   - `tokens/`
   - `styles/`
   - `ops/library.ts`
@@ -322,34 +319,18 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 - **FR2** Show any moment of a video, the same way every time.
   DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it.
   - `runtime/stage.html`
-  - `runtime/runtime.ts`
-  - `runtime/stage-load.ts`
   - `runtime/stage-engine-wasm.ts`
   - `runtime/stage-faces.ts`
   - `runtime/stage-fonts.ts`
   - `ops/engine-download.ts`
-  - `runtime/batch.ts`
-  - `runtime/props.ts`
-  - `runtime/fonts-load.ts`
-  - `runtime/window-dom.ts`
-  - `runtime/clip-video.ts`
-  - `runtime/preview-clips.ts`
   - `runtime/app-fetch.ts`
-  - `runtime/footage.ts`
-  - `runtime/transitions.ts`
-  - `runtime/depth.ts`
-  - `runtime/typing.ts`
-  - `runtime/text-zoom.ts`
   - `runtime/component-ctx.ts`
+  - `runtime/three.ts`
   - `runtime/component-host.ts`
   - `runtime/own-components.ts`
-  - `runtime/code.ts`
-  - `runtime/adjust.ts`
   - `runtime/sound.ts`
   - `runtime/compare-sound.ts`
   - `runtime/sound-stream.ts`
-  - `runtime/diag.ts`
-  - `runtime/protocol.ts`
   - `runtime/engine-stage.ts`
   - `runtime/engine-sound.ts`
   - `runtime/engine-client.ts`
@@ -369,7 +350,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/engine-stage.html`
   - `runtime/engine-tune.ts`
   - `core/preview-boxes.ts`
-  - `core/preview-document.ts`
   - `core/transform-gesture.ts`
   - `core/axis-handles.ts`
   - `core/axis-rings.ts`
@@ -419,7 +399,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-compile.ts`
   - `ops/project-colour.ts`
   - `ops/colour-views.ts`
-  - `ops/frame-keys.ts`
   - `ops/render-jobs.ts`
   - `ops/proxy-jobs.ts`
   - `ops/attached-picture.ts`
@@ -434,7 +413,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sound-export.ts`
   - `ops/loudness.ts`
   - `core/loudness-rpc.ts`
-  - `ops/sound-tracks.ts`
   - `ops/engine-baked.ts`
   - `ops/page-frames.ts`
   - `ops/page-domains.ts`
@@ -445,11 +423,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/parts.ts`
   - `ops/cores.ts`
   - `ops/memory-lease.ts`
-  - `ops/presentation-deck.ts`
-  - `ops/presentation-deck-media.ts`
-  - `ops/presentation-deck-components.ts`
-  - `runtime/deck-player.ts`
-  - `runtime/deck-input.ts`
   - `ops/still-cut.ts`
   - **FR4.1** Look at any part of a video within seconds.
     DP4.1 Ranged preview: a scene or time range at reduced pixel scale, fast encode, plus a strip of frames.
