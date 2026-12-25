@@ -563,6 +563,7 @@ test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
+test/tsx-feedback-carry.test.ts
 test/tsx-folders.test.ts
 test/tsx-freeze.test.ts
 test/tsx-history.test.ts

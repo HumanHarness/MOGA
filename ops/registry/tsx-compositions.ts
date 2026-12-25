@@ -3,6 +3,8 @@
 // removes it with what was made from it, refused while another composition draws it; rename gives it a new name,
 // and what imports it follows. Part of the operation registry
 // (DP6).
+import { Library } from '../library.ts';
+import type { Example } from '../../core/library.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { findElement } from '../../core/tsx-attr.ts';
@@ -111,5 +113,13 @@ export function tsxRenameComposition(ctx: Context, rel: string, i: { kind: strin
   }
   // its library folder and tags
   renamed(ctx.project, { kind: 'composition', name: nameOf(rel) }, { kind: 'composition', name: i.to });
+  // feedback judged on it stays on it
+  const lib = new Library(ctx.project);
+  for (const e of lib.examples({ all: true }))
+    if (e.composition === nameOf(rel)) {
+      const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
+      lib.save({ ...own, composition: i.to });
+      updated.push(`example:${e.id}`);
+    }
   return { kind: 'composition' as const, from: i.from, to: i.to, updated };
 }
