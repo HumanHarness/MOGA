@@ -19,7 +19,7 @@ import { formatOf } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import { tsxWorld } from '../../core/tsx-world.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { tsxTarget } from '../tsx-target.ts';
+import { needComposition } from '../tsx-target.ts';
 import { coded } from '../../core/error-code.ts';
 
 /** An element id, or a list of ids that move as one (a card and its label). */
@@ -62,10 +62,9 @@ export const stretch = (ctx: Context, i: In): { from: string; to: string } => {
   if (!i.from) throw new Error('give from (and to), or commit');
   return { from: i.from, to: i.to ?? 'now' };
 };
-/** A TSX composition's clock (its fps and length in frames) and its file read as trees, when the input names one. */
+/** A composition's clock (its fps and length in frames) and its file read as trees. */
 function tsxClock(ctx: Context, i: In) {
-  const rel = tsxTarget(ctx.project.dir, target(i));
-  if (!rel) return null;
+  const rel = needComposition(ctx.project.dir, i.composition);
   const read = (r: string) => {
     try {
       return parseTsx(fs.readFileSync(path.join(ctx.project.dir, r), 'utf8'));
@@ -81,7 +80,6 @@ function tsxClock(ctx: Context, i: In) {
 }
 export const range = (ctx: Context, i: In): Range => {
   const tsx = tsxClock(ctx, i);
-  if (!tsx) return MG.frameRange(ctx.project.compiled(target(i)), { element: i.element, from: i.from, to: i.to });
   const { fps, frames } = tsx;
   let a = 0,
     b = frames;
@@ -98,16 +96,15 @@ export const range = (ctx: Context, i: In): Range => {
   return { fromFrame: a, toFrame: b, from: a / fps, to: b / fps, frames: b - a };
 };
 /** The frame rate a composition counts its frames at. */
-export const fpsOf = (ctx: Context, i: In) => tsxClock(ctx, i)?.fps ?? ctx.project.compiled(target(i)).meta.fps;
+export const fpsOf = (ctx: Context, i: In) => tsxClock(ctx, i).fps;
 /** The size a composition is drawn at. */
 export function frameSize(ctx: Context, i: In): { width: number; height: number } {
   const tsx = tsxClock(ctx, i);
-  return tsx ? formatOf(tsx.read(tsx.rel)!)! : ctx.project.compiled(target(i)).meta;
+  return formatOf(tsx.read(tsx.rel)!)!;
 }
 /** The colour scheme a composition draws its tokens in, as it names it. */
 export function schemeOf(ctx: Context, i: In): { seed?: string; variant?: string; theme?: string } | undefined {
   const tsx = tsxClock(ctx, i);
-  if (!tsx) return ctx.project.stageDoc(i.composition).meta;
   const attrs = tsx.read(tsx.rel)!.root[0]!.attrs;
   const word = (k: string) => {
     const v = attrs[k] === undefined ? undefined : valueOf(attrs[k]);
@@ -117,9 +114,7 @@ export function schemeOf(ctx: Context, i: In): { seed?: string; variant?: string
 }
 export const toFrame = (ctx: Context, i: In, t: number | string) => {
   const tsx = tsxClock(ctx, i);
-  if (tsx) return Math.min(tsx.frames - 1, Math.round(MG.toFrames(t, tsx.fps)));
-  const c = ctx.project.compiled(target(i));
-  return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
+  return Math.min(tsx.frames - 1, Math.round(MG.toFrames(t, tsx.fps)));
 };
 
 /** Where plain stills of a target go. */

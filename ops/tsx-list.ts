@@ -1,5 +1,5 @@
-// The project's TSX compositions (compositions/<name>.tsx) where info, list_compositions and search list
-// compositions, beside the ones in JSON: each read from its file, with no compiler (issue #1233, surfaces speak TSX).
+// The project's TSX compositions (compositions/<name>.tsx) as info, list_compositions and search
+// list them: each read from its file, with no compiler (issue #1233, surfaces speak TSX).
 // Read by the registry (info, search) and by what an agent is told of the project.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,13 +16,10 @@ export { tsxNames };
 
 const IMPORT = /^\s*import\s+[\w$]+\s+from\s+["'](\.\.?\/[^"']+)["']/gm;
 
-/** Every composition of the project by name: the ones in JSON, then the TSX ones. */
-export const compositionNames = (project: Project): string[] => [...project.list('compositions'), ...tsxNames(project)];
-
-/** A TSX composition's source, or null when the project holds none of that name (or a JSON one holds it). */
+/** A TSX composition's source, or null when the project holds none of that name. */
 export function tsxSource(project: Project, name: string): string | null {
   const file = path.join(project.dir, 'compositions', `${name}.tsx`);
-  return !project.list('compositions').includes(name) && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
 }
 
 const read = (project: Project, name: string): TsxTree | null => {

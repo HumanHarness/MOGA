@@ -139,7 +139,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/branch-packages.ts`
   - `ops/write-signal.ts`
   - `ops/element-history.ts`
-  - `ops/history-check.ts`
   - `ops/revert.ts`
   - `core/sequence.ts`
   - `core/tracks.ts`
@@ -263,7 +262,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/review.ts`
   - `core/change-review.ts`
   - `ops/change-conflicts.ts`
-  - `ops/plays.ts`
   - `ops/search-text.ts`
   - `ops/search-index.ts`
   - `ops/search-said.ts`
@@ -537,7 +535,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/text-animator.ts`
   - `core/text-convert.ts`
   - `core/path-convert.ts`
-  - `core/group-layers.ts`
   - `ops/registry/`
   - `ops/operation.ts`
   - `ops/context.ts`

@@ -26,7 +26,7 @@ import type { Target } from './project.ts';
 import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
 import { srcFile } from './media-ids.ts';
 import { sessionStills } from './engine-session.ts';
-import { drawnLang, tsxTarget } from './tsx-target.ts';
+import { drawnLang, needComposition } from './tsx-target.ts';
 import { sourceFiles } from './engine-preview.ts';
 
 /** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF,
@@ -328,11 +328,11 @@ export class EngineRenderer extends Renderer {
   /** A TSX composition's stills drawn by the project's engine kept running (ops/engine-session.ts), at most `width`
    * wide; one with `<Html>` layers by the command line, whose process draws its pages, at its own size. */
   override stillsE(target: Target, frames: number[], o: StillOptions): Effect.Effect<Still[], RenderError> {
-    const rel = tsxTarget(this.project.dir, target);
-    if (!rel) return super.stillsE(target, frames, o);
     const dir = this.project.dir;
+    let rel: string;
     let lang: string | undefined;
     try {
+      rel = needComposition(dir, target.composition);
       lang = drawnLang(this.project, target.lang);
     } catch (e) {
       return Effect.fail(new RenderError({ message: (e as Error).message }));
@@ -344,9 +344,9 @@ export class EngineRenderer extends Renderer {
     );
   }
   override videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
-    const rel = tsxTarget(this.project.dir, target);
-    return rel
-      ? attempt((signal) => engineVideoOf(this.project.dir, rel, { ...o, lang: drawnLang(this.project, target.lang) }, signal))
-      : super.videoE(target, o);
+    const { project } = this;
+    return attempt((signal) =>
+      engineVideoOf(project.dir, needComposition(project.dir, target.composition), { ...o, lang: drawnLang(project, target.lang) }, signal),
+    );
   }
 }

@@ -1,7 +1,7 @@
 # GPU engine (prototype)
 
 MOGA's frames drawn with wgpu by MOGA's own shaders (Parley lays out text), natively and in the browser over WebGPU,
-from display lists that `display-list.ts` samples with MOGA's own core. Why, and what it shows: [the
+from the film's TSX, which the engine compiles and samples itself. Why, and what it shows: [the
 decision](../docs/decisions/gpu-engine.md).
 
 | File                   | What it is                                                                                 |
@@ -26,14 +26,10 @@ decision](../docs/decisions/gpu-engine.md).
 | `src/bin/moga-media`   | A media backend against the stills renders paint: the right frame for every still          |
 | `media-check.ts`       | Makes test clips (H.264, HEVC, ProRes, a turned phone video) and runs `moga-media`         |
 | `colour-check.ts`      | Frames, videos and footage in P3, PQ and HLG against the sRGB frame and their own tags     |
-| `src/bin/moga-gpu.rs`  | Native, no window: display lists to PNG, with timings                                      |
+| `src/bin/moga-gpu.rs`  | Native, no window: a film's frames to PNG, with timings                                    |
 | `src/web.rs`           | The Wasm build's API: `createEngine(canvas)`, `addFont`, `draw`, `pixels`                  |
-| `display-list.ts`      | A composition at a frame as a display list (and what it leaves out, and why)               |
-| `frames.ts`            | Writes a composition's display lists and the stage's faces                                 |
 | `fonts.ts`             | The faces the stage loads, with family, weight and unicode-range, as faces.json            |
 | `ax/verify.ts`         | [Verify GPU frames](../docs/ax/gpu.md), observe work and reduce counterexamples            |
-| `compare.ts`           | The same frames from the stage (`moga still`) and the engine: PSNR and diff images         |
-| `coverage.ts`          | How much of a set of projects the engine draws                                             |
 | `convert-core.ts`      | The JSON → TSX converter, no Node in it: files in through a host, files and bakes out      |
 | `convert.ts`           | The converter on the command line: the core over this computer's files, bakes drawn        |
 | `convert-pages.ts`     | The pages a code or html element becomes, with what the stage gives them (#1358)           |
@@ -66,13 +62,9 @@ The first traversal separately reports `medianDrawReadMs` including readback. Us
 engine/target/release/moga-gpu --source engine/fixture/source/cards.tsx --json --repeat 3
 ```
 
-Against the DOM stage, through display lists sampled by MOGA's TypeScript core:
+The converter and the browser build:
 
 ```sh
-cargo build --release --manifest-path engine/Cargo.toml
-node engine/compare.ts engine/fixture film --frames 0,12,36,60,119 --out engine/out
-node engine/compare.ts engine/fixture zh --frames 0,30,89 --out engine/out/zh
-node engine/coverage.ts examples/*
 # the converter over the JSON format's space, not over samples (docs/decisions/tsx-format.md#versions)
 node engine/space-check.ts --mode pairwise              # silent drops, every two features together, 30 s
 node engine/space-check.ts --mode all --stage --write-known   # each drop confirmed on the stage, the known list

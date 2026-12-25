@@ -87,8 +87,7 @@ export function tsxRenameComposition(ctx: Context, rel: string, i: { kind: strin
   const dir = ctx.project.dir;
   if (!/^[A-Za-z0-9][\w-]*$/.test(i.to)) throw new Error(`"${i.to}" is not a composition's name: letters, digits, - and _`);
   const to = `compositions/${i.to}.tsx`;
-  if (fs.existsSync(path.join(dir, to)) || ctx.project.list('compositions').includes(i.to))
-    throw coded('composition/taken', { name: i.to }, `there is already a composition "${i.to}"`);
+  if (fs.existsSync(path.join(dir, to))) throw coded('composition/taken', { name: i.to }, `there is already a composition "${i.to}"`);
   if (hasParts(dir, to)) throw new Error(`${partsFolder(to)}/ is there already: "${i.to}" would take its files as its parts`);
   const now = (f: string) => (f === rel ? to : f.startsWith(`${partsFolder(rel)}/`) ? partsFolder(to) + f.slice(partsFolder(rel).length) : f);
   /** a file's tree with its imports of the composition and its parts from where both are now */

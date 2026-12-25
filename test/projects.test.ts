@@ -307,13 +307,13 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       const from = head(other.project)!.id;
       await registry.run('set_props', { ...props(355), feedback: [note.result.id], basis: ['taste'] }, { ...other, surface: 'mcp', client: 'codex' });
       const commit = head(other.project)!.id;
-      const changes = await (await requestOperation(scoped, 'changes', { from, to: commit, plays: true })).json();
+      const changes = await (await requestOperation(scoped, 'changes', { from, to: commit })).json();
       assert.ok(changes.ok);
       const unit = changes.result.units[0]!;
       assert.equal(unit.layer, 'intro/headline');
       assert.equal(unit.feedback?.[0]?.id, note.result.id);
       assert.equal(changes.result.basis?.[0]?.kind, 'taste');
-      const legacy = await fetch(`${scoped}/api/ops/changes`, { method: 'POST', body: JSON.stringify({ commit, plays: true }) });
+      const legacy = await fetch(`${scoped}/api/ops/changes`, { method: 'POST', body: JSON.stringify({ commit }) });
       assert.deepEqual(await legacy.json(), changes);
       const pending = await (await requestOperation(scoped, 'pending_changes', {})).json();
       assert.ok(pending.ok && pending.result.some((b) => b.to === commit && b.pending[0]?.id === unit.id));

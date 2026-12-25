@@ -1,7 +1,7 @@
 // Export: compositions to video files. Export in the preview's header opens a dialog for the open composition (or every one open in a tab), the library's
-// right-click menu for those picked there. The dialog has the settings (part, languages, quality, size, file name); pressing Export pins each composition as it
-// is then (`pin`) and adds one entry per video to the export queue. The queue renders one at a time with MOGA's own `render` as a background job (what the CLI
-// and MCP run too) and lists them in the Exports panel: waiting, exporting, done, failed or stopped; as each renders its pin, the composition stays editable.
+// right-click menu for those picked there. The dialog has the settings (part, languages, quality, size, file name); pressing Export adds one
+// entry per video to the export queue. The queue renders one at a time with MOGA's own `render` as a background job (what the CLI
+// and MCP run too) and lists them in the Exports panel: waiting, exporting, done, failed or stopped; the composition stays editable.
 // Once done, the desktop shows the saved path with an action to reveal it; the web version downloads each video. 上传到云端: export-cloud.tsx.
 // The dialog's 图片 writes one frame as a picture instead (export_frame, export-frame.tsx), listed with the files.
 import { LOOK } from '../ui/labels';
@@ -63,8 +63,6 @@ export type Entry = CloudFields & {
   composition: string;
   /** The composition's title, as the library shows it. */
   title: string;
-  /** The composition as it was when Export was pressed: what this entry renders. */
-  pin: string;
   theme: Theme;
   lang?: string;
   file: string;
@@ -115,7 +113,6 @@ export function showDemoExports(rows: Pick<Entry, 'title' | 'part' | 'status' | 
     project: projectOf(w),
     win: w,
     composition: '',
-    pin: '',
     theme: 'light' as const,
     file: '',
     seconds: 8,
@@ -318,72 +315,61 @@ async function enqueue(folder?: string) {
   const filename = file().trim();
   const added: Entry[] = [];
   const project = w.run(() => projectOf(w));
-  try {
-    for (const name of names) {
-      const d = w.run(() => formatOf(name)) ?? (await rpc('timeline', { composition: name }, w));
-      const secs = w.run(() => secondsOf(name)) || d.duration;
-      // one file per composition: the name typed for one, the composition's own name for several
-      const stem = many ? name : filename;
-      const split = ls.length > 1;
-      for (const l of ls) {
-        // one pin per video, taken now (a render releases its pin when it ends): what is edited from here on does not
-        // reach these videos. A TSX composition has none: the render reads its files (ops/registry/render.ts)
-        const files = listen || w.run(() => isTsx(name));
-        const pin = files ? name : (await rpc('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
-        const file = `${stem}${split && l ? '-' + l : ''}.${ext}`;
-        const out = folder ? exportPath(folder, file) : `out/${file}`;
-        added.push({
-          key: nextKey(),
-          project,
-          win: w,
+  for (const name of names) {
+    const d = w.run(() => formatOf(name)) ?? (await rpc('timeline', { composition: name }, w));
+    const secs = w.run(() => secondsOf(name)) || d.duration;
+    // one file per composition: the name typed for one, the composition's own name for several
+    const stem = many ? name : filename;
+    const split = ls.length > 1;
+    for (const l of ls) {
+      const file = `${stem}${split && l ? '-' + l : ''}.${ext}`;
+      const out = folder ? exportPath(folder, file) : `out/${file}`;
+      added.push({
+        key: nextKey(),
+        project,
+        win: w,
+        composition: name,
+        title: w.run(() => titleOf(name)),
+        theme: chosenTheme,
+        lang: l,
+        file,
+        part,
+        seconds: secs,
+        frames: Math.round(secs * d.fps),
+        quality: chosenQuality,
+        encoding,
+        width: even(d.width * k),
+        height: even(d.height * k),
+        fps: d.fps,
+        at: clock(),
+        input: {
           composition: name,
-          title: w.run(() => titleOf(name)),
-          pin,
+          ...(l ? { lang: l } : {}),
           theme: chosenTheme,
-          lang: l,
-          file,
-          part,
-          seconds: secs,
-          frames: Math.round(secs * d.fps),
+          ...where,
+          ...(alpha ? { transparent: true } : {}),
           quality: chosenQuality,
-          encoding,
-          width: even(d.width * k),
-          height: even(d.height * k),
-          fps: d.fps,
-          at: clock(),
-          input: {
-            composition: pin,
-            // a pin is in its language already
-            ...(files && l ? { lang: l } : {}),
-            theme: chosenTheme,
-            ...where,
-            ...(alpha ? { transparent: true } : {}),
-            quality: chosenQuality,
-            encode,
-            scale: k,
-            out,
-            ...(!WEB ? { absolute_out: true } : {}),
-            background: true,
-          },
-          ...(listen && {
-            soundInput: { composition: name, ...('element' in where ? { element: where.element } : where), ...heard, out, ...(!WEB && { absolute_out: true }) },
-          }),
-          status: 'waiting',
-          done: 0,
-          total: 0,
-        });
-      }
+          encode,
+          scale: k,
+          out,
+          ...(!WEB ? { absolute_out: true } : {}),
+          background: true,
+        },
+        ...(listen && {
+          soundInput: { composition: name, ...('element' in where ? { element: where.element } : where), ...heard, out, ...(!WEB && { absolute_out: true }) },
+        }),
+        status: 'waiting',
+        done: 0,
+        total: 0,
+      });
     }
-    w.run(() => {
-      all.update((q) => [...q, ...added]);
-      exportDialog.set(false);
-      openPanel(EXPORTS);
-      void drain();
-    });
-  } catch (e) {
-    await Promise.all(added.map(({ pin }) => rpc('pin', { composition: pin, release: true }, w).catch(() => {})));
-    throw e;
   }
+  w.run(() => {
+    all.update((q) => [...q, ...added]);
+    exportDialog.set(false);
+    openPanel(EXPORTS);
+    void drain();
+  });
 }
 
 export { EXPORTS, titleOf };
@@ -484,14 +470,11 @@ const failed = (e: Entry, error?: string) =>
   void notify('exportFailed', { id: `export:${e.key}`, title: tr('notify.export_failed'), body: error ? `${e.title}: ${error}` : e.title });
 
 export async function stop(e: Entry) {
-  if (e.status === 'waiting') {
-    void rpc('pin', { composition: e.pin, release: true }).catch(() => {});
-    return patch(e.key, { status: 'cancelled' });
-  }
+  if (e.status === 'waiting') return patch(e.key, { status: 'cancelled' });
   if (e.status === 'running' && e.job) await rpc('cancel', { job: e.job }).catch(() => {});
 }
+/** A retry renders the composition as it is now, in the window it is asked in. */
 export function retry(e: Entry) {
-  // the pin went with the render that used it: a retry renders the composition as it is now, in the window it is asked in
   patch(e.key, {
     win: here(),
     status: 'waiting',

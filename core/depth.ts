@@ -8,7 +8,6 @@ import type { Compiled, CompiledGroup, CompiledLayer, CompiledSegment, Value } f
 
 /** A camera at one moment. lens 0 is the flat camera (2D pan and zoom, z only orders and blurs). */
 export type Cam = { x: number; y: number; zoom: number; focus: number; aperture: number; z: number; lens: number; roll?: number; shutter?: number };
-export const NO_CAM: Cam = { x: 0, y: 0, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 0 };
 
 /** Where an element at (x, y, z) lands on a W × H frame: its distance from the eye, its scale, its centre on screen. */
 export type Projected = { d: number; s: number; sx: number; sy: number };
@@ -26,7 +25,7 @@ export function project(x: number, y: number, z: number, cam: Cam, W: number, H:
 const NEAR = 0.05,
   FADE = 0.25;
 /** How much of an element still shows at distance d (0: passed the camera). */
-export const nearFade = (d: number, lens: number): number => clamp((d - NEAR * lens) / ((FADE - NEAR) * lens));
+const nearFade = (d: number, lens: number): number => clamp((d - NEAR * lens) / ((FADE - NEAR) * lens));
 
 /** The largest depth-of-field blur, px on screen: past it a filter costs more than it shows. */
 const MAX_BLUR = 120;
@@ -35,14 +34,11 @@ const MAX_BLUR = 120;
  * aperture is the blur of something infinitely far when the focus is at life size (z = camera z), so a thing rushing
  * past the camera melts into a large soft shape and the far ground softens a little.
  */
-export function lensBlur(d: number, cam: Cam): number {
+function lensBlur(d: number, cam: Cam): number {
   const dF = cam.lens + cam.z - cam.focus;
   if (d <= 0 || dF <= 0) return MAX_BLUR;
   return Math.min(MAX_BLUR, cam.aperture * cam.lens * Math.abs(1 / d - 1 / dF));
 }
-
-/** The CSS z-index that draws nearer things over farther ones (ties keep the document order). */
-export const depthIndex = (d: number): string => String(Math.max(1, 10_000_000 - Math.round(d * 10)));
 
 /** A focus that names an element ("@hero") follows that element's z. */
 export const FOCUS_REF = /^@(.+)$/;
@@ -200,65 +196,6 @@ export function focusIssues(c: Compiled): { from: number; to: number; focus: num
   return out;
 }
 
-// A line in depth: a shape whose `points` ([x, y, z] each, from the element's own x, y, z) is a stroke through the
-// space, drawn in pieces so each piece sits at its own depth: it passes behind a card and comes out in front of another.
-/** Points along a smooth curve through pts (Catmull-Rom), several per span. */
-function smooth(pts: number[][]): number[][] {
-  if (pts.length < 3) return pts;
-  const out: number[][] = [pts[0]!];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[Math.max(0, i - 1)]!,
-      b = pts[i]!,
-      c = pts[i + 1]!,
-      d = pts[Math.min(pts.length - 1, i + 2)]!;
-    for (let k = 1; k <= SPAN; k++) {
-      const t = k / SPAN,
-        t2 = t * t,
-        t3 = t2 * t;
-      out.push(
-        [0, 1, 2].map(
-          (j) => 0.5 * (2 * b[j]! + (c[j]! - a[j]!) * t + (2 * a[j]! - 5 * b[j]! + 4 * c[j]! - d[j]!) * t2 + (3 * b[j]! - a[j]! - 3 * c[j]! + d[j]!) * t3),
-        ),
-      );
-    }
-  }
-  return out;
-}
-const SPAN = 12,
-  PIECE = 60,
-  MAX_PIECES = 96;
-/** A line's points as numbers ([x, y, z], z 0 when left out), or null when it is not a line of two points or more. */
-export function linePoints(v: unknown): number[][] | null {
-  if (!Array.isArray(v) || v.length < 2) return null;
-  const pts = v.map((p) => (Array.isArray(p) ? [Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0] : null));
-  return pts.every(Boolean) ? (pts as number[][]) : null;
-}
-/**
- * The pieces a line through pts (world px) is drawn in: about PIECE px of its length each, always as many for one line,
- * and of each the part between drawStart and drawStart + draw (0–1 of the whole length), or null where none of it shows.
- */
-export function linePieces(pts: number[][], draw = 1, drawStart = 0): (number[][] | null)[] {
-  const all = smooth(pts);
-  const at = [0];
-  for (let i = 1; i < all.length; i++) at.push(at[i - 1]! + Math.hypot(...[0, 1, 2].map((j) => all[i]![j]! - all[i - 1]![j]!)));
-  const L = at[at.length - 1]!;
-  const n = Math.max(1, Math.min(MAX_PIECES, Math.ceil(L / PIECE)));
-  const from = clamp(drawStart) * L,
-    to = clamp(drawStart + draw) * L;
-  const point = (s: number): number[] => {
-    let i = 1;
-    while (i < at.length - 1 && at[i]! < s) i++;
-    const u = at[i]! > at[i - 1]! ? (s - at[i - 1]!) / (at[i]! - at[i - 1]!) : 0;
-    return [0, 1, 2].map((j) => all[i - 1]![j]! + (all[i]![j]! - all[i - 1]![j]!) * clamp(u));
-  };
-  return Array.from({ length: n }, (_, k) => {
-    const a = Math.max(from, (k / n) * L),
-      b = Math.min(to, ((k + 1) / n) * L);
-    if (b - a < 1e-6) return null;
-    return [point(a), ...all.filter((_, i) => at[i]! > a && at[i]! < b), point(b)];
-  });
-}
-
 /** A layer passing this close to the camera (share of the lens) while it covers this much of the frame sweeps the lens. */
 const SWEEP_NEAR = 0.6,
   SWEEP_COVER = 0.5;
@@ -345,9 +282,6 @@ export function subjectLost(c: Compiled): { layer: string; from: number; to: num
   }
   return out;
 }
-
-/** The stage hides a layer once its opacity or scale is this small. */
-export const hiddenByProps = (p: Record<string, any>): boolean => p.opacity <= 0.001 || p.scale <= 0.001;
 
 // Cards: an element whose `card` names another element of its group turns and travels with it as one plane.
 const RAD = Math.PI / 180;

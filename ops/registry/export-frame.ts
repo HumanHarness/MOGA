@@ -1,19 +1,17 @@
 // One frame of a composition written as a picture file: PNG, JPEG or WebP, the composition's background kept or left
 // out (transparent). How a one-frame composition, laid out as a picture, goes out, and the Studio's Export dialog's
-// 图片 (studio/features/export-frame.tsx). The frame is drawn as `still` draws it (a TSX composition by the engine,
-// with `ground: false` when it is transparent; a JSON one in the stage, pinned without its ground), then encoded here,
-// so the desktop, the CLI and the web version write the same file.
+// 图片 (studio/features/export-frame.tsx). The engine draws the frame as `still` draws it (with `ground: false` when it is
+// transparent), then it is encoded here, so the desktop, the CLI and the web version write the same file.
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { rpcOperation } from '../operation.ts';
-import { tsxTarget } from '../tsx-target.ts';
+import { needComposition } from '../tsx-target.ts';
 import { encodeJpeg } from '../jpeg.ts';
 import { encodeWebp } from '../webp.ts';
 import { shrink } from '../thumb.ts';
 import { rel, target, toFrame } from './inputs.ts';
 import { deliveryFor, viewAnswer } from '../colour-views.ts';
-import { NO_VIEW } from '../../core/project-colour.ts';
 
 type Format = 'png' | 'jpeg' | 'webp';
 const EXT: Record<Format, string> = { png: 'png', jpeg: 'jpg', webp: 'webp' };
@@ -48,10 +46,9 @@ export const EXPORT_FRAME = rpcOperation('export_frame', {
     if (i.transparent && format === 'jpeg') throw new Error('a JPEG keeps no transparency: use format png or webp');
     if (i.out && !EXTS[format].includes(path.extname(i.out).toLowerCase()))
       throw new Error(`a ${format} picture is a ${EXTS[format].join(' or ')} file: name out <name>${EXTS[format][0]}`);
-    const tsx = !!tsxTarget(ctx.project.dir, { composition: i.composition });
+    needComposition(ctx.project.dir, i.composition);
     // a picture is 8-bit SDR: a view for HDR is refused here, before anything is drawn
     const view = await deliveryFor(ctx.project, i.view, 'sdr');
-    if (view && !tsx) throw new Error(NO_VIEW);
     const frame = toFrame(ctx, i, i.t ?? 0);
     const name = path.basename(i.composition, '.tsx');
     const ext = EXT[format];
@@ -59,17 +56,15 @@ export const EXPORT_FRAME = rpcOperation('export_frame', {
       ctx.project.dir,
       i.out || path.join(ctx.outDir, 'frames', `${name}-f${frame}${i.lang ? '-' + i.lang : ''}${i.theme ? '-' + i.theme : ''}.${ext}`),
     );
-    // a JSON composition without its ground is a changed copy: a pin of its own, let go of once drawn
-    const pin = !tsx && i.transparent ? ctx.project.pin(i.composition, i.lang, { transparent: true }) : null;
     fs.mkdirSync(path.join(ctx.outDir, 'tmp'), { recursive: true });
     const tmp = fs.mkdtempSync(path.join(ctx.outDir, 'tmp', 'frame-'));
     try {
-      const [drawn] = await ctx.renderer.stills(pin ? { composition: pin } : target(i), [frame], {
+      const [drawn] = await ctx.renderer.stills(target(i), [frame], {
         theme: i.theme,
         outDir: tmp,
         // the stage draws at the size asked; the web version's stills are half size unless told
         scale: 1,
-        ...(tsx && i.transparent ? { transparent: true } : {}),
+        ...(i.transparent ? { transparent: true } : {}),
         ...(view ? { view } : {}),
       });
       if (!drawn) throw new Error(`frame ${frame} was not drawn`);
@@ -110,7 +105,6 @@ export const EXPORT_FRAME = rpcOperation('export_frame', {
       };
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
-      if (pin) ctx.project.unpin(pin);
     }
   },
 });

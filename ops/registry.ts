@@ -13,7 +13,7 @@ import { searchOperation } from './registry/search.ts';
 import type { timelineInput } from '../core/timeline-rpc.ts';
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
-import type { LibraryRow as Row, Kind, MediaKind } from '../core/library.ts';
+import { isTsxSnapshot, type LibraryRow as Row, type Kind, type MediaKind } from '../core/library.ts';
 import { sortRows } from './library-sort.ts';
 import { saidSources } from './search-said.ts';
 import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, tsxSrc, withColour, withPlaceholders } from './media-ids.ts';
@@ -31,7 +31,7 @@ import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
 import { GOING_BACK_OPERATIONS } from './registry/going-back.ts';
 import { ELEMENT_OPERATIONS } from './registry/elements.ts';
 import { NOTE_OPERATIONS, NOTE_THREAD_OPERATIONS } from './registry/notes.ts';
-import { LINT_AFTER, mediaRef } from './registry/editing.ts';
+import { mediaRef } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { FONT_OPERATIONS } from './registry/fonts.ts';
@@ -53,11 +53,11 @@ import { S, background, fpsOf, langSuffix, frameSize, needTarget, range, rel, sc
 import { dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { searchElements } from './element-search.ts';
+import { restore } from './history-restore.ts';
 import { motionPresets } from './motion-presets.ts';
 import { type PreviewResult, type Progress } from './render.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
-import { check as lint } from './verify.ts';
 import { SHEET } from './registry/sheet.ts';
 import { CI } from './registry/ci.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
@@ -98,7 +98,7 @@ import { followFile } from './file-moved.ts';
 import { isThere, sizeOf } from './registry/file-bytes.ts';
 import { tsxHit, tsxNames, tsxSummary } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
-import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
+import { TRANSITIONS, type Compiled, type Note } from '../core/types.ts';
 import { joinPhrases } from './search-words.ts';
 import { libraryHits, rank, refOf, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
@@ -250,16 +250,6 @@ async function searchRows(ctx: Context, i: In) {
     return { line: describedLine(d), words: describedWords(d) };
   };
   const all: Hit[] = [
-    ...ctx.project.list('compositions').map((n) => {
-      const d = ctx.project.get('compositions', n) as Doc & { meta?: { title?: string } };
-      const ds = said_(`composition:${n}`);
-      // its own words, always as it is now: element ids, text, the media, components and compositions it uses
-      const own = MG.docLayers(d).flatMap(({ layer: l }) => {
-        const p = (l.props ?? {}) as Record<string, unknown>;
-        return [l.id, l.name, l.use, p.text, p.src, p.tag, p.composition].filter((x): x is string => typeof x === 'string');
-      });
-      return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n, ...(ds.line ? { detail: ds.line } : {}), words: [...ds.words, ...own] };
-    }),
     ...tsxNames(ctx.project).map((n) => tsxHit(ctx.project, n, said_(`composition:${n}`))),
     ...(await readReferences(ctx.project.dir, ctx.project.config.references)).map((r) => {
       const ds = said_(`media:${r.path}`);
@@ -1087,8 +1077,6 @@ const LISTED: Operation[] = [
       if (path.extname(to).toLowerCase() !== path.extname(from).toLowerCase()) throw new Error(`keep the extension: ${path.extname(from)}`);
       const f = path.join(dir, to);
       if (fs.existsSync(f)) throw new Error(`${to} exists already`);
-      // a document that still names it by its path names it by its id first (reading it writes that)
-      for (const kind of ['compositions', 'assets'] as const) for (const n of ctx.project.list(kind)) ctx.project.get(kind as 'assets', n);
       moveMedia(dir, id, from, to);
       followFile(dir, from, to);
       return { id, src: to, from, to };
@@ -1515,10 +1503,6 @@ const LISTED: Operation[] = [
       if (scope === 'all')
         for (const o of others) {
           const project = { id: projects.idOf(o.dir), name: o.name };
-          for (const n of o.list('compositions')) {
-            const doc = o.get('compositions', n);
-            rows.push({ kind: 'composition', name: n, title: doc.meta?.title || n, detail: `合成 · ${o.name}`, folder: '', tags: [], project });
-          }
           for (const c of tsxNames(o).map((n) => tsxSummary(o, n, new Map())))
             rows.push({
               kind: 'composition',
@@ -1654,7 +1638,7 @@ const LISTED: Operation[] = [
       return {
         verdict: guarded.every((g) => g.caught) && !repeated.length ? 'pass' : 'fail',
         guarded,
-        open: bad.filter((x) => !x.guard).map((e) => ({ id: e.id, scope: e.scope, note: e.note })),
+        open: bad.filter((x) => !x.guard || !isTsxSnapshot(x.snapshot)).map((e) => ({ id: e.id, scope: e.scope, note: e.note })),
         repeated,
       };
     },
@@ -1756,18 +1740,6 @@ const LISTED: Operation[] = [
   ...PICTURES,
   LOOK,
   SHEET,
-  rpcOperation('pin', {
-    writes: true,
-    fr: 'FR4',
-    description:
-      'Freeze a composition as it is now, for a render later: returns a name (<composition>@<n>) that render takes as its composition and that keeps showing this version, whatever is edited after (its assets, translations and tokens too). A render of a pin releases it when it finishes; release=true drops one unused. Pins last while the server runs.',
-    positional: ['composition'],
-    run: (ctx, i) => {
-      if (i.release) return { released: ctx.project.unpin(i.composition) };
-      ctx.project.get('compositions', i.composition); // fails when there is no such composition
-      return { pin: ctx.project.pin(i.composition, i.lang) };
-    },
-  }),
   ...RENDER_OPERATIONS,
   {
     name: 'preview',
@@ -1981,7 +1953,7 @@ const LISTED: Operation[] = [
     positional: ['from', 'to'],
     run: (ctx, i) => {
       const r = stretch(ctx, i);
-      const { basis, ...c } = review.changes(ctx.project, r.from, r.to, undefined, { plays: i.plays === true });
+      const { basis, ...c } = review.changes(ctx.project, r.from, r.to);
       // what the change was based on, in brief: a title and a line for each ref, and which elements it shaped
       if (!basis) return c;
       const said = refs.describeAll(
@@ -2176,7 +2148,7 @@ const LISTED: Operation[] = [
     mutates: true,
     positional: ['commit'],
     run: (ctx, i) => {
-      if (!i.element) return elementHistory.restoreIn(ctx.project, i);
+      if (!i.element) return restore(ctx.project, i.commit, { before: i.before, paths: i.paths });
       const rel = tsxFile(ctx, i.composition);
       return checked(ctx, rel, () => tsxRestore(ctx, rel, i));
     },
@@ -2239,10 +2211,6 @@ export const ANY_PROJECT = new Set([
   // what MOGA keeps for the person (usage, the log, analytics, the beta), what it needs on the computer (doctor), and the account
   ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name).concat(ACCOUNT_ANYWHERE),
 ]);
-
-/** An issue as a caller reads it: the rules say layer, the tools say element. */
-const byElement = ({ layer, ...x }: MG.Issue) => (layer === undefined ? x : { element: layer, ...x });
-
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 /** Operations that were renamed when "layer" became "element" (docs/decisions/document-model.md#element-arguments):
  * the old name still runs the operation, for a caller or a saved script written before. */
@@ -2292,47 +2260,6 @@ function commitOf(ctx: Context, op: string, i: In) {
     ...(Array.isArray(i.basis) && i.basis.length ? { basis: [...new Set(i.basis as string[])] } : {}),
   };
 }
-
-/**
- * A nested composition named where a composition is asked for (composition "intro" for the intro inside "teaser"):
- * a model reads "the compositions nested in it" and takes one for a composition of its own. The call goes to the
- * composition that holds it, on that element when the operation takes one and was given none.
- */
-function nestedTarget(ctx: Context, op: string, i: In, schema: { properties?: Record<string, any> }): In {
-  const key = typeof i.composition === 'string' ? 'composition' : NAMES_A_COMPOSITION.has(op) && typeof i.name === 'string' ? 'name' : undefined;
-  if (!key) return i;
-  const id = i[key] as string;
-  const holder = ctx.project.holderOf(id);
-  if (!holder) return i;
-  const out: In = { ...i, [key]: holder };
-  if ('element' in (schema.properties ?? {}) && out.element === undefined && out.elements === undefined) out.element = id;
-  return out;
-}
-// An element may be named by its name instead of its id: the inputs that name elements are turned into ids here, so
-// every operation sees ids. A word that is an id stays as it is.
-const ELEMENT_KEYS = new Set(['element', 'layer', 'into', 'to', 'elements', 'layers', 'align', 'distribute']);
-function byName(ctx: Context, op: string, i: In): In {
-  const key = typeof i.composition === 'string' ? 'composition' : NAMES_A_COMPOSITION.has(op) && typeof i.name === 'string' ? 'name' : undefined;
-  if (!key || !ctx.project.list('compositions').includes(i[key] as string)) return i;
-  let doc: Doc;
-  try {
-    doc = MG.migrate(ctx.project.get('compositions', i[key] as string) as Doc);
-  } catch {
-    return i;
-  }
-  const names = MG.elementNames(doc);
-  if (!names.size) return i;
-  const ids = new Set(MG.elementIds(doc));
-  const id = (v: unknown): unknown => (typeof v === 'string' && !ids.has(v) && names.has(v) ? names.get(v) : v);
-  const deep = (v: unknown, k?: string): unknown => {
-    if (Array.isArray(v)) return v.map((x) => deep(x, k));
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([kk, x]) => [kk, ELEMENT_KEYS.has(kk) ? deep(x, kk) : x]));
-    return k ? id(v) : v;
-  };
-  return Object.fromEntries(Object.entries(i).map(([k, v]) => [k, ELEMENT_KEYS.has(k) ? deep(v, k) : v])) as In;
-}
-/** Operations that name the composition they read or change `name`. */
-const NAMES_A_COMPOSITION = new Set(['get_composition']);
 
 /** An operation's own name, from that or an older one; undefined when there is none. */
 const named = (name: string) => (Object.hasOwn(OPS, name) ? OPS[name]!.name : undefined);
@@ -2394,8 +2321,6 @@ export const registry = {
     const read = async () => {
       let i = structuredClone((input || {}) as In);
       i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
-      i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
-      i = byName(ctx, name, i);
       i = checkedInput(op, i);
       const who = commitOf(ctx, name, op.mutates ? (ctx.converting || mayWrite(ctx.project), checkClaims(ctx.project, ctx.by, i)) : i);
       checkChangeRefs(ctx, who);
@@ -2426,22 +2351,6 @@ export const registry = {
     if (now) {
       const r = reminder(before, now, notesFor(ctx, comp!));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
-    }
-    // every edit of a composition is checked at once: the data rules, taste rules and code rules that
-    // need no painting, so the one who changed it sees what it broke in the same answer (lint renders the rest)
-    if (LINT_AFTER.has(name) && !ctx.lintAtEnd && result && typeof result === 'object' && !Array.isArray(result)) {
-      const composition = i.composition ?? i.name;
-      if (composition && ctx.project.list('compositions').includes(composition))
-        try {
-          const r = await lint(ctx, { composition, render: false });
-          const worst = r.issues
-            .filter((x) => x.severity !== 'review')
-            .slice(0, 12)
-            .map(byElement);
-          result = { ...result, lint: { errors: r.errors, warnings: r.warnings, reviews: r.reviews, issues: worst } };
-        } catch {
-          // a check that cannot run says nothing here; lint says why
-        }
     }
     if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
     return result;

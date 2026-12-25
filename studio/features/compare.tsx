@@ -369,18 +369,12 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
   // unless the list's row stresses it
   const big = (b: Mark) => !stressed().has(b.layer) && b.box.w * b.box.h >= 0.8 * W() * H();
   const shown = () => markBoxes[props.side]().filter((b) => on().has(b.layer) && !big(b));
-  // the after side: an element outlined before that it no longer draws (removed, or cut short) is a dashed ghost where it was
+  // the after side: an element outlined before that it no longer draws (removed) is a dashed ghost where it was
   const ghosts = () => {
     if (props.side === 'before') return [];
     const here = new Set(markBoxes.after().map((b) => b.layer));
     const before = new Set(marked('before').map((m) => m.layer));
-    // gone for good, or gone here: the play bar has it removed at the playhead (cut short)
-    const gone = (layer: string) => {
-      const u = diffUnits().get(layer);
-      if (u?.status === 'removed') return true;
-      const t = playhead();
-      return !delta() && !!u?.plays?.some((p) => p.status === 'removed' && t >= p.from && t < p.to);
-    };
+    const gone = (layer: string) => diffUnits().get(layer)?.status === 'removed';
     return markBoxes.before().filter((b) => before.has(b.layer) && !here.has(b.layer) && gone(b.layer) && !big(b));
   };
   // what happened to each, in its colour: changed amber, added green, removed red (diff-status.ts)

@@ -125,7 +125,7 @@ test("over MCP the take-back's answer keeps its conflicts, a whole element's val
       { unit: 'c:teaser/sticker', path: '/elements/sticker', before: undefined, after: { id: 'sticker' }, now: { id: 'sticker', y: 300 } },
     ],
   };
-  assert.deepEqual((compactEdit(r, 'teaser', undefined) as { conflicts: unknown }).conflicts, [
+  assert.deepEqual((compactEdit(r, 'teaser') as { conflicts: unknown }).conflicts, [
     r.conflicts[0],
     { unit: 'c:teaser/sticker', path: '/elements/sticker', before: undefined, after: 'changes { from, to } shows it', now: 'changes { from, to } shows it' },
   ]);

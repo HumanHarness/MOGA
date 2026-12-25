@@ -22,8 +22,8 @@ what made HTML the right choice for code-to-video?
 - **Browser**: the same crate compiled to Wasm (`wasm-bindgen`, 3.2 MB, 1.0 MB gzipped) draws into a canvas over
   WebGPU.
 
-The document is still read by TypeScript. `engine/display-list.ts` samples a composition at a frame with the same core
-the stage uses (`compile`, `groupsAt`, `layerProps`, `cameraProps`, `project`) and hands the engine a flat list of
+At the time the document was still read by TypeScript: `engine/display-list.ts` (removed with the JSON format, #2420)
+sampled a composition at a frame with the same core the stage used (`compile`, `groupsAt`, `layerProps`, `cameraProps`, `project`) and hands the engine a flat list of
 boxes, paths, texts and pushes with every value resolved. The engine knows nothing of time, keyframes, springs or
 tokens. This is the "paint" fold of the render plan (`render-graph.md`): one plan, a DOM backend and a GPU backend.
 
@@ -113,8 +113,7 @@ blank and the adapter stops answering afterwards, so the web Studio's stage was 
 read back and put on the canvas (`engine/src/web.rs`, `Shown::Picture`). The texture is in CPU memory already, so the
 read back costs a copy; on a GPU the canvas is presented as before.
 
-Of the 1,701 elements and groups in `examples/*` (eight frames of every composition, `node engine/coverage.ts
-examples/*`), the engine draws 985 exactly. The rest, by first reason:
+Of the 1,701 elements and groups in `examples/*` (eight frames of every composition, as the prototype drew them), the engine draws 985 exactly. The rest, by first reason:
 
 | Left out                                             | Count |
 | ---------------------------------------------------- | ----: |

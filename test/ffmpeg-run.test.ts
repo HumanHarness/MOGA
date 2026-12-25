@@ -456,10 +456,13 @@ test('budget refusal at the final probe leaves the completed video available', a
   const { RENDER_OPERATIONS } = await import('../ops/registry/render.ts');
   const { Renderer } = await import('../ops/render.ts');
   const { Project } = await import('../ops/project.ts');
-  fs.writeFileSync(path.join(dir, 'moga.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'One', format: '3.0' }));
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'compositions/one.tsx'),
+    'import { Composition, Rect } from \'moga\';\nexport default function One() {\n  return (\n    <Composition width={64} height={64} fps={24} duration={1}>\n      <Rect id="box" w={8} h={8} />\n    </Composition>\n  );\n}\n',
+  );
   const project = new Project(dir);
-  t.mock.method(project, 'pin', () => 'one');
-  t.mock.method(project, 'compiled', () => ({ frames: 1, meta: { fps: 24 } }));
   const renderer = new Renderer(project);
   t.after(() => renderer.close());
   const out = path.join(dir, 'done.mp4');

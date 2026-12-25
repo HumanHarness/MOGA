@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry, unquoteJson } from '../ops/registry.ts';
 import { Project } from '../ops/project.ts';
+import { needComposition } from '../ops/tsx-target.ts';
 import { hexOf } from '../ops/code-rules.ts';
 
 test('a 429 or 5xx from the model service is retried before the turn fails', async (t) => {
@@ -135,11 +136,10 @@ test('a composition that is not there names the composition holding an element o
   fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "demo" }\n');
   fs.mkdirSync(path.join(dir, 'compositions'));
   fs.writeFileSync(
-    path.join(dir, 'compositions', 'teaser.json'),
-    JSON.stringify({ version: 2, meta: {}, elements: [{ id: 'team', type: 'composition', elements: [] }] }),
+    path.join(dir, 'compositions', 'teaser.tsx'),
+    'export default () => (\n  <Composition width={64} height={64} fps={30} duration={1}>\n    <Group id="team" />\n  </Composition>\n);\n',
   );
-  const p = new Project(dir);
-  assert.throws(() => p.get('compositions', 'team'), /element of composition "teaser".*The compositions: teaser/);
+  assert.throws(() => needComposition(dir, 'team'), /element of composition "teaser".*The compositions: teaser/);
 });
 
 test('one item where a list is wanted becomes a list of one', () => {

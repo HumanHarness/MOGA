@@ -4,6 +4,7 @@
 // draws as the library's card is, light and dark); a
 // colour look's is a painted scene, the left half as it is and the right half through the look. Skills, rules and
 // tokens have no picture: the market draws a token's colour itself and shows the others by their kind's icon.
+import { tsxSummary } from './tsx-list.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
@@ -12,7 +13,6 @@ import type { Context } from './context.ts';
 import { inkOf } from './ink.ts';
 import { componentStills } from './registry/component-frames.ts';
 import { runOperation } from './operation.ts';
-import { MG } from './project.ts';
 
 export type ItemCover = { kind: string; name: string; theme: 'light' | 'dark'; png: Uint8Array };
 
@@ -47,7 +47,7 @@ export async function coverOf(ctx: Context, tag: string, warnings: string[]): Pr
  * light and dark. A failure is a warning: it goes without one. */
 export async function compositionCover(ctx: Context, composition: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
   try {
-    const dur = MG.duration(ctx.project.compiled({ composition }));
+    const dur = tsxSummary(ctx.project, composition).duration;
     const t = [0.25, 0.5, 0.75, 0.95].map((f) => +(dur * f).toFixed(3));
     const shots = {} as Record<'light' | 'dark', Uint8Array[]>;
     for (const theme of ['light', 'dark'] as const) {

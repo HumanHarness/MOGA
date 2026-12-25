@@ -6,8 +6,6 @@ import { tsxIds } from './tsx-guard.ts';
 import type { Project } from '../ops/project.ts';
 import * as versions from '../ops/history.ts';
 import { log, logError } from '../core/log.ts';
-import { migrate } from '../core/core.ts';
-import type { Layer } from '../core/types.ts';
 import type { Tools } from './turn.ts';
 import { modeOfChat, orchestratorTools, readOrchestration, reportText, type Report } from './orchestrate.ts';
 import type { Thinking } from './turn.ts';
@@ -220,14 +218,7 @@ export class Assignments {
     // an element goes to one open assignment: a second claim on it is refused, naming the owner
     if (owns.length) {
       const on = a.composition || o.composition;
-      // a composition in TSX by its elements' ids, one still in JSON by its elements'
       const ids = (on && tsxIds(this.host.project, on)) || new Set<string>();
-      const walk = (els: Layer[] = []) => els.forEach((e) => (ids.add(e.id), walk((e as { elements?: Layer[] }).elements)));
-      try {
-        if (on && !ids.size) walk(migrate(this.host.project.get('compositions', on)).elements as Layer[]);
-      } catch {
-        // a composition not made yet has nothing to own
-      }
       const unknown = owns.filter((e) => !ids.has(e));
       if (unknown.length)
         throw new Error(

@@ -32,7 +32,7 @@ const host = nodeHost(dir, repo);
 
 const t0 = performance.now();
 const r = await convertComposition({
-  compiled: convertible(project.stageDoc(composition), project.tokensFor(composition)),
+  compiled: convertible(project.stageDoc(composition), project.tokens()),
   composition,
   dir: fwd(dir),
   out: fwd(out),

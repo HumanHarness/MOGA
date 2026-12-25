@@ -19,13 +19,12 @@ import { CAMERA_GUIDE, MODE_CAMERA, MODE_TOOLS, modeFunction, modeOf } from '../
 import { checkedInput } from '../ops/registry/coerce.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
-import { compositionNames } from '../ops/tsx-list.ts';
+import { tsxNames } from '../ops/tsx-list.ts';
 import { AGAIN, type Again } from './channel.ts';
 import { compactEdit } from './compact.ts';
 import { unreadCount } from '../ops/inbox.ts';
 import { wasMade } from '../ops/history-note.ts';
-import { brokenNow, checkpointLocked, commits, commitsAfter, exclusive, head } from '../ops/history.ts';
-import type { Doc } from '../core/types.ts';
+import { brokenNow, checkpointLocked, commits, commitsAfter, head } from '../ops/history.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
@@ -266,7 +265,7 @@ export function createMcpServer(start: Context | null, options: Options = {}) {
                 text: JSON.stringify({
                   name: ctx.project.name,
                   dir: ctx.project.dir,
-                  compositions: compositionNames(ctx.project),
+                  compositions: tsxNames(ctx.project),
                   note: 'already the project in use',
                 }),
               },
@@ -283,7 +282,7 @@ export function createMcpServer(start: Context | null, options: Options = {}) {
         // the project as JSON, then what an agent reads before working on it (as the instructions give the first one)
         return {
           content: [
-            { type: 'text', text: JSON.stringify({ ...entry, compositions: compositionNames(c.project) }) },
+            { type: 'text', text: JSON.stringify({ ...entry, compositions: tsxNames(c.project) }) },
             { type: 'text', text: overview(c) },
           ],
         };
@@ -299,13 +298,7 @@ export function createMcpServer(start: Context | null, options: Options = {}) {
       const named = edits ? (((args as Record<string, unknown>)?.composition ?? (args as Record<string, unknown>)?.name) as string | undefined) : undefined;
       // versions are pinned from the history: what was written by nobody named is recorded first (issue #2043)
       if (name === 'link' && (args as Record<string, unknown>)?.compare !== undefined && ctx) await checkpointLocked(ctx.project);
-      // read under the project's lock, as the change's own reads are: another process (an assignment's MCP server) may
-      // be half way through writing it
       const project = edits ? ctx?.project : undefined;
-      const before =
-        project && typeof named === 'string' && project.list('compositions').includes(named)
-          ? await exclusive(project, () => structuredClone(project.get('compositions', named) as Doc))
-          : undefined;
       // the history's last version before it, so the answer can name the versions this call made (a reply cites them)
       const was = project ? (head(project)?.id ?? null) : undefined;
       const called: Context = {
@@ -318,7 +311,7 @@ export function createMcpServer(start: Context | null, options: Options = {}) {
       const raw = await registry.run(name, args || {}, called);
       const writes = project && was !== undefined ? commitsAfter(project, was).filter((c) => c.author.session === session) : [];
       const made = writes.map((c) => c.id);
-      const result = edits ? compactEdit(raw, named, before, made) : raw;
+      const result = edits ? compactEdit(raw, named, made) : raw;
       if (result && typeof result === 'object' && !Array.isArray(result)) {
         const paths = writes.flatMap((c) => c.changes.map((x) => x.path)).filter((f) => f.endsWith('.tsx') || f === 'lint/rules.json');
         if (paths.length) {
@@ -372,7 +365,7 @@ function madeBefore(ctx: Context | null, name: string, id: string): { isError?: 
       .filter((c) => c.call === id)
       .map((c) => c.id);
     return made.length || wasMade(ctx.project.dir, id)
-      ? { content: text(JSON.stringify(compactEdit({ note: 'made; MOGA restarted before it answered' }, undefined, undefined, made))) }
+      ? { content: text(JSON.stringify(compactEdit({ note: 'made; MOGA restarted before it answered' }, undefined, made))) }
       : undefined;
   }
   if (op?.writes && !op.idempotent)
@@ -487,7 +480,7 @@ const OVERVIEW_MAX = 6_000;
  * (a tree as an editor's timeline shows it, with the assets and token values it uses) while they fit, the rest by
  * name, then the motion presets to pick from. A client puts it in its system prompt. */
 export function overview(ctx: Context): string {
-  const names = compositionNames(ctx.project);
+  const names = tsxNames(ctx.project);
   const parts = [
     guide(),
     `MOGA project "${ctx.project.name}" is open. Read the index below instead of the whole file; read a part with your file tools (compositions/<name>.tsx), and where things are on screen with timeline { composition, t }.`,

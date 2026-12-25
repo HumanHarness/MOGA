@@ -142,8 +142,6 @@ export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & FrameT
 export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & TimeStretch, s?: Win, signal?: AbortSignal): Promise<VisibleStretch>;
 export function rpc(name: 'render', input: RpcInput<'render'> & { background: true }, s?: Win, signal?: AbortSignal): Promise<NotedJob>;
 export function rpc(name: 'jobs', input: RpcInput<'jobs'> & { job: string }, s?: Win, signal?: AbortSignal): Promise<NotedJob>;
-export function rpc(name: 'pin', input: RpcInput<'pin'> & { release: true }, s?: Win, signal?: AbortSignal): Promise<{ released: boolean }>;
-export function rpc(name: 'pin', input: RpcInput<'pin'> & { release?: false }, s?: Win, signal?: AbortSignal): Promise<{ pin: string }>;
 export function rpc(name: 'hub_sign_in', input: RpcInput<'hub_sign_in'> & { redirect_uri: string }, s?: Win, signal?: AbortSignal): Promise<BrowserSignIn>;
 export function rpc(
   name: 'hub_sign_in',

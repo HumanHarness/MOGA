@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { Project } from '../ops/project.ts';
 import { MAIN_COMPOSITION } from '../ops/projects.ts';
 import { mediaKind } from '../ops/references.ts';
-import { compositionNames, tsxSource, tsxSummary } from '../ops/tsx-list.ts';
+import { tsxNames, tsxSource, tsxSummary } from '../ops/tsx-list.ts';
 
 /** How many compositions a message names; the rest are counted. */
 const NAMED = 20;
@@ -25,20 +25,10 @@ function mediaCount(dir: string): number {
   return n;
 }
 
-/** The main composition's document, while it has no element. */
-function emptyMain(project: Project): { meta?: { title?: string } } | null {
-  try {
-    const d = project.get('compositions', MAIN_COMPOSITION.name) as { meta?: { title?: string }; elements?: unknown[]; scenes?: unknown[] };
-    return d.elements?.length || d.scenes?.length ? null : d;
-  } catch {
-    return null;
-  }
-}
-
 /** <project-now>: the project's compositions (name, length, size), how many assets and media files it has, and for an
  * empty one that there is nothing to read yet and where to start. */
 export function projectNow(project: Project): string {
-  const comps = compositionNames(project);
+  const comps = tsxNames(project);
   const media = mediaCount(project.dir);
   const head = `<project-now compositions="${comps.length}" media="${media}">`;
   // a new project: its main composition with nothing in it yet, where the agent builds, as the person sees it open
@@ -53,28 +43,14 @@ ${/background="transparent"/.test(tsx) ? 'Its background "transparent" paints no
 Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: write compositions/${MAIN_COMPOSITION.name}.tsx whole with write (skill:elements has the shape), with the length and size it needs. Do not start another composition.
 </project-now>`;
   }
-  const main = alone && tsx === null ? emptyMain(project) : null;
-  if (main)
-    return `${head}
-This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${main.meta?.title ? ` (the person sees its title "${main.meta.title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}. It is empty and this is all of it: ${JSON.stringify(main)}. Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). There is no media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not read, search or look before you build.
-Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: write compositions/${MAIN_COMPOSITION.name}.tsx whole with write (skill:elements has the shape), with the length and size it needs. Do not start another composition.
-</project-now>`;
   if (!comps.length && !media)
     return `${head}
 This project is new and empty: no composition, asset, media file or frame yet, so there is nothing to look at, list, search or read. Do not explore it.
 Answer a greeting or a question in words. To make something, ask what is open (ask_person) or start it: write compositions/<name>.tsx (skill:elements has the shape).
 </project-now>`;
   const lines = comps.slice(0, NAMED).map((name) => {
-    if (tsxSource(project, name) !== null) {
-      const t = tsxSummary(project, name);
-      return `- ${name}${t.title !== name ? ` "${t.title}"` : ''}${t.duration ? ` ${t.duration}s` : ''}${t.width ? ` ${t.width}x${t.height}` : ''} (compositions/${name}.tsx)`;
-    }
-    try {
-      const m = (project.get('compositions', name) as { meta?: { duration?: number; width?: number; height?: number; title?: string } }).meta ?? {};
-      return `- ${name}${m.title && m.title !== name ? ` "${m.title}"` : ''}${m.duration ? ` ${m.duration}s` : ''}${m.width ? ` ${m.width}x${m.height}` : ''}`;
-    } catch {
-      return `- ${name}`;
-    }
+    const t = tsxSummary(project, name);
+    return `- ${name}${t.title !== name ? ` "${t.title}"` : ''}${t.duration ? ` ${t.duration}s` : ''}${t.width ? ` ${t.width}x${t.height}` : ''} (compositions/${name}.tsx)`;
   });
   if (comps.length > NAMED) lines.push(`- … ${comps.length - NAMED} more (search kind composition)`);
   const note = comps.length

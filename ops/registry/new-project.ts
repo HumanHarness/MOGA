@@ -15,7 +15,7 @@ import { stillOf } from '../media-read.ts';
 import * as projects from '../projects.ts';
 import { toTrash } from '../trash.ts';
 import { exclusive } from '../history.ts';
-import { compositionNames } from '../tsx-list.ts';
+import { tsxNames } from '../tsx-list.ts';
 import { range } from './inputs.ts';
 import { thumbOf } from '../thumb.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
@@ -65,7 +65,7 @@ export const project_cover = rpcOperation('project_cover', {
     "Make this project's cover, the picture its card on the Home shows (list_projects gives its files as cover: 640-pixel WebPs, beside the whole PNGs out/cover/<theme>.png): a still of composition at t, in light and dark, or only theme. Without composition, what set_cover picked (a composition's frame, or a picture or a video's frame kept with the project), else main (or the first composition) at 40% of the way through. Kept as a library cover is, so asking again draws nothing until what that frame shows changes. Returns what it shows (composition and t, or media), the files, and cloud: true when the project is in the cloud and its card there took the new light picture.",
   run: async (ctx, i) => {
     const dir = ctx.project.dir;
-    const names = compositionNames(ctx.project);
+    const names = tsxNames(ctx.project);
     // picked by hand, while what it names is still there
     const picked = i.composition === undefined ? ctx.project.config.cover : undefined;
     const themes = i.theme ? [i.theme] : (['light', 'dark'] as const);
@@ -112,7 +112,7 @@ export const set_cover = rpcOperation('set_cover', {
     if (!i.clear) {
       if (i.composition && i.media) throw new Error('a cover shows a composition or a file, not both');
       if (i.composition) {
-        if (!compositionNames(ctx.project).includes(i.composition)) throw new Error(`there is no composition "${i.composition}"`);
+        if (!tsxNames(ctx.project).includes(i.composition)) throw new Error(`there is no composition "${i.composition}"`);
         choice = { composition: i.composition, ...(i.t !== undefined ? { t: i.t } : {}) };
       } else if (i.media) {
         const file = path.resolve(dir, i.media);

@@ -23,7 +23,7 @@ import { idOf, listProjects, newProject, openProject } from '../ops/projects.ts'
 import fs from 'node:fs';
 import http, { type RequestListener } from 'node:http';
 import path from 'node:path';
-import type { CheckResult } from '../ops/verify.ts';
+import type { Lint } from '../core/chat-rpc.ts';
 import { setSource, type LoggedError } from '../core/log.ts';
 import { keepLogOnDisk } from '../ops/log-store.ts';
 import { nodeCheck } from '../ops/registry/setup.ts';
@@ -69,12 +69,9 @@ async function help(name?: string) {
   );
 }
 
-function printLint(r: CheckResult, composition: unknown) {
-  if (!r.issues.length) return console.log(`✓ ${r.target?.composition ?? composition}: no lint issues`);
-  for (const i of r.issues)
-    console.log(
-      `${i.severity.padEnd(6)} ${i.rule.padEnd(22)} ${[i.scene, i.layer].filter(Boolean).join('/')}${i.t != null ? ' @' + i.t + 's' : ''}${i.theme ? ' [' + i.theme + ']' : ''}  ${i.message}\n      fix: ${i.fix}`,
-    );
+function printLint(r: Lint, composition: unknown) {
+  if (!r.issues.length) return console.log(`✓ ${composition}: no lint issues`);
+  for (const i of r.issues) console.log(`${i.severity.padEnd(6)} ${i.rule.padEnd(22)} ${i.element ?? ''}  ${i.message}\n      fix: ${i.fix}`);
 }
 
 type Doctor = {
@@ -257,7 +254,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
       );
     const auto = !free && cmd !== 'cloud_pull' && (op.mutates || (op.writes && writesProject(ctx.project.dir, cmd, input))) && autoSync();
     const before = auto && !op.mutates ? projectStamp(ctx.project.dir) : undefined;
-    const r = (await registry.run(cmd, input, ctx).finally(stop)) as CheckResult & { verdict?: string; ok?: boolean };
+    const r = (await registry.run(cmd, input, ctx).finally(stop)) as Lint & { verdict?: string; ok?: boolean };
     if (cmd === 'lint' && !flags.json) printLint(r, input.composition);
     else if (cmd === 'doctor' && !flags.json) printDoctor(r as unknown as Doctor);
     else console.log(JSON.stringify(r, null, 2));

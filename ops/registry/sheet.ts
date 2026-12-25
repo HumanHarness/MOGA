@@ -3,15 +3,16 @@ import path from 'node:path';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
 import { contactSheet } from '../render.ts';
+import { needComposition } from '../tsx-target.ts';
 import { tsxWhere } from '../tsx-where.ts';
-import { keyFrames, through } from '../verify.ts';
+import { through } from '../verify.ts';
 import { langSuffix, rel, S, target } from './inputs.ts';
 
-/** The frames of a film in TSX: through each group and composition placed right in it, and through the film itself when
- * it has other elements of its own; null for one in JSON. */
-function filmFrames(ctx: Context, composition: string, per: number): number[] | null {
-  const film = tsxWhere(ctx.project, composition);
-  if (!film) return null;
+/** The frames of a film: through each group and composition placed right in it, and through the film itself when it has
+ * other elements of its own. */
+function filmFrames(ctx: Context, composition: string, per: number): number[] {
+  needComposition(ctx.project.dir, composition);
+  const film = tsxWhere(ctx.project, composition)!;
   const top = film.elements.filter((e) => e.path.length === 2);
   const nested = top.filter((e) => e.tag === 'Group' || e.src?.startsWith('compositions/'));
   const shots = nested.length && nested.length === top.length ? nested : [{ start: 0, end: film.duration }, ...nested];
@@ -41,7 +42,7 @@ export const SHEET: Operation = {
   image: true,
   run: async (ctx, i) => {
     const per = i.per || i.perScene || 3;
-    const frames = filmFrames(ctx, i.composition, per) ?? keyFrames(ctx.project.compiled(target(i)), per);
+    const frames = filmFrames(ctx, i.composition, per);
     const name = `${i.composition}${langSuffix(i)}`;
     const files = await ctx.renderer.stills(target(i), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', name) });
     const out = await contactSheet(files, path.join(ctx.outDir, `${name}-sheet${i.theme ? '-' + i.theme : ''}.png`), 4, ctx.signal);

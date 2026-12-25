@@ -66,7 +66,7 @@ export const CI: Operation = {
   writes: true,
   fr: 'FR5',
   description:
-    'Project CI: lint every composition and asset in every language, draw frames through each and compare them with the golden frames in golden/ (a frame with no golden yet gets one: goldensWritten; goldens no frame uses any more: goldensUnused, cleared by update), and write contact sheets and out/ci/report.json. It renders, so it is slow: while working use lint on one composition, and run ci before you finish. update=true rewrites the goldens with what renders now; do that only once the person agreed to the new look.',
+    'Project CI: lint every composition in every language, draw frames through each and compare them with the golden frames in golden/ (a frame with no golden yet gets one: goldensWritten; goldens no frame uses any more: goldensUnused, cleared by update), and write contact sheets and out/ci/report.json. It renders, so it is slow: while working use lint on one composition, and run ci before you finish. update=true rewrites the goldens with what renders now; do that only once the person agreed to the new look.',
   input: {
     type: 'object',
     properties: {

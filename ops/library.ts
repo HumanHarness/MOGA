@@ -10,8 +10,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { noteAddress, noteAddresses } from './composition-note-addresses.ts';
-import * as MG from '../core/core.ts';
-import type { Asset, Doc, DocV1, Layer, Scene } from '../core/types.ts';
 import { type Example, type JudgedExample, type ListedExample, type Verdict } from '../core/library.ts';
 export type { Example, Region, Scope, Verdict } from '../core/library.ts';
 import type { Project } from './project.ts';
@@ -43,8 +41,6 @@ export function asExample(raw: (Example | (Omit<Example, 'scope'> & { scope: 'sc
   if (scene !== undefined && e.anchor && !e.layer && e.anchor.in === undefined) return { ...e, anchor: { ...e.anchor, in: scene } };
   return e;
 }
-/** True when a layer mark judged a whole nested composition (its snapshot holds the shot, not one element). */
-const wholeShot = (e: Pick<Example, 'scope' | 'snapshot'>) => e.scope === 'layer' && typeof (e.snapshot as { scene?: unknown })?.scene === 'object';
 const writeJSON = (p: string, v: unknown) => {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   writeFileAtomic(p, JSON.stringify(v, null, 2) + '\n');
@@ -97,25 +93,6 @@ export function addressOf(
 }
 
 export const fingerprint = (v: unknown) => crypto.createHash('sha256').update(stable(v)).digest('hex').slice(0, 16);
-
-/** A layer as it looks on screen, without its name: the asset it uses folded in. */
-export const layerLook = (l: Layer, assets: Record<string, Asset>) => {
-  const { id: _id, ...rest } = l;
-  return { ...rest, ...(l.use ? { asset: assets[l.use] ?? null } : {}) };
-};
-export const trackOf = (l: Layer) => l.use ?? l.id;
-type Part = { scene: string; start: number; end: number; layer: Layer };
-// a track's parts as scenes starting at 0, one scene per original scene
-const trackScenes = (parts: Part[]): Scene[] => {
-  const at = parts[0].start;
-  const out: Scene[] = [];
-  for (const p of parts) {
-    const s = out.find((x) => x.id === p.scene);
-    if (s) s.layers!.push(p.layer);
-    else out.push({ id: p.scene, start: +(p.start - at).toFixed(4), end: +(p.end - at).toFixed(4), layers: [p.layer] });
-  }
-  return out;
-};
 
 /** What a person says of a part of the work, before the rest of the example is filled in. */
 export type Judgement = Omit<JudgedExample, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'author'> & { author?: string };
@@ -178,7 +155,7 @@ export class Library {
   gone(e: Example): boolean {
     if (e.reference) return !fs.existsSync(path.resolve(this.project.dir, e.reference));
     if (e.on) return !onExists(this.project, e.on);
-    if (e.composition) return ![...this.project.list('compositions'), ...tsxNames(this.project)].includes(e.composition);
+    if (e.composition) return !tsxNames(this.project).includes(e.composition);
     // an asset, which only a project in JSON had
     return !!e.asset;
   }
@@ -251,54 +228,4 @@ export class Library {
     if (!judged) throw coded('composition/missing', { name: i.composition }, `no composition "${i.composition}"`);
     return { ...base, ...judged };
   }
-}
-
-/** Where a bad example's element shows up again in a document: same fingerprint, unchanged. */
-export function repeats(doc: Doc, assets: Record<string, Asset>, bad: Example[]): { example: Example; layer?: string }[] {
-  const byHash = new Map(bad.filter((e) => e.hash).map((e) => [e.hash!, e]));
-  if (!byHash.size) return [];
-  const out: { example: Example; layer?: string }[] = [];
-  const seen = new Set<string>();
-  // layer: the element it is, or the nested composition (or "main", the composition itself) that came back whole
-  const hit = (h: string, layer?: string) => {
-    const e = byHash.get(h);
-    if (!e || seen.has(e.id + layer)) return;
-    seen.add(e.id + layer);
-    out.push({ example: e, ...(layer !== undefined ? { layer } : {}) });
-  };
-  const tracks = new Map<string, Layer[]>();
-  const walk = (ls: Layer[], group?: string) => {
-    const own = ls.filter((l) => !MG.isGroup(l));
-    if (group !== undefined) hit(fingerprint(own.map((l) => layerLook(l, assets))), group);
-    for (const l of ls) {
-      if (MG.isGroup(l)) {
-        walk(l.elements!, l.id);
-        continue;
-      }
-      hit(fingerprint(layerLook(l, assets)), l.id);
-      tracks.set(trackOf(l), [...(tracks.get(trackOf(l)) || []), l]);
-      if (l.use && assets[l.use]) hit(fingerprint(assets[l.use]), l.id);
-    }
-  };
-  const d = MG.migrate(doc);
-  walk(d.elements || [], (d.elements || []).some((l) => MG.isGroup(l)) ? undefined : 'main');
-  for (const ls of tracks.values()) hit(fingerprint(ls.map((l) => layerLook(l, assets))));
-  return out;
-}
-
-/** A bad example as a document on its own: the regression case a guard rule must catch. Times start at 0. */
-export function regressionDoc(e: Example): Doc | null {
-  const s = e.snapshot as any;
-  if (e.scope === 'asset') return null;
-  const shift = (sc: Scene, by: number): Scene => ({ ...sc, start: +((sc.start as number) - by).toFixed(4), end: +((sc.end as number) - by).toFixed(4) });
-  const first = (scs: Scene[]) => scs.map((x, k) => (k === 0 && x.transition ? (({ transition: _t, ...r }) => r)(x) : x));
-  let scenes: Scene[];
-  if (e.scope === 'composition') return MG.migrate({ ...s, notes: [] });
-  if (wholeShot(e)) scenes = [shift(s.scene, s.scene.start)];
-  else if (e.scope === 'layer') scenes = [shift(s.context, s.context.start)];
-  else if (e.scope === 'range' || e.scope === 'frame') scenes = (s.scenes as Scene[]).map((x) => shift(x, (s.scenes as Scene[])[0].start as number));
-  else {
-    scenes = trackScenes(s.parts);
-  }
-  return MG.migrate({ meta: s.meta, scenes: first(scenes), assets: s.assets, notes: [] } as DocV1);
 }

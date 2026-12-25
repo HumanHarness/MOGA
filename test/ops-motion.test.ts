@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { filmProject, jsonProject } from './helpers.ts';
+import { filmProject, jsonProject, tmpProject } from './helpers.ts';
 import { arrival, compareSeries, type FrameStats } from '../ops/compare.ts';
 
 const ctx = createContext(jsonProject());
@@ -62,7 +62,7 @@ test('motion presets expand into keyframes that remember their preset; the motio
 });
 
 test('label lists in components (m3e-list rows) are translated, keeping their icons', async () => {
-  const s = await run('list_strings', { lang: 'en', composition: 'teaser-slash' });
+  const s = (await registry.run('list_strings', { lang: 'en', composition: 'teaser-slash' }, createContext(tmpProject()))) as any[];
   assert.equal(s.find((x: any) => x.source === '周报').translation, 'Weekly report');
   const c = await run('motion', { composition: 'teaser-slash' });
   assert.ok(c.some((m: any) => m.element === 'field' && m.preset === 'type-on' && m.role === 'progress'));
@@ -166,6 +166,8 @@ test('compare: frame curves give lag, arrival and softness in plain words', () =
 });
 
 test('a refining note names what it refines', async () => {
+  const film = createContext(filmProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, film);
   const n = await run('add_note', { composition: 'teaser', t: 5, to: 10, text: '8 秒那里有个东西太快了' });
   const precise = await run('add_note', { composition: 'teaser', t: 7.8, to: 8.4, layer: 'cta', text: 'ctaButton 按下太快', author: 'agent', refines: n.id });
   assert.equal(precise.refines, n.id);

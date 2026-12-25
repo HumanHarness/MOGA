@@ -8,12 +8,11 @@ import { Cause, Effect, Exit } from 'effect';
 import type { Range } from '../core/types.ts';
 import type { SoundReport } from '../core/sound-track.ts';
 import { stripFrames, type Crop, type Encode } from './encode.ts';
-import { MG, type Project, type Target } from './project.ts';
+import { type Project, type Target } from './project.ts';
 import { connectProxies } from './proxy-service.ts';
 import { JobRunner, RenderError, type Progress } from './render-jobs.ts';
 // the contact sheet and look's sheet (the tab's are web/src/sheet.ts)
 import { contactSheet, type Still } from './sheet.ts';
-import { JSON_NOT_DRAWN } from './tsx-target.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
 export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
@@ -62,7 +61,7 @@ export type VideoOptions = {
   out: string;
   workers?: number;
   theme?: Theme;
-  range?: Range;
+  range: Range;
   scale?: number;
   fast?: boolean;
   encode?: Encode;
@@ -77,6 +76,9 @@ export type VideoOptions = {
   onFrame?: Progress;
 };
 
+/** What a renderer without an engine (the Hub's) answers when it is asked for frames. */
+const NO_ENGINE = 'there is no engine here to draw this';
+
 export class Renderer extends JobRunner {
   project: Project;
   private detachProxies: () => void;
@@ -88,11 +90,7 @@ export class Renderer extends JobRunner {
   // ---------------------------------------------------------------- programs (Effect)
   /** Several videos one after another (every language of a composition, say); progress counts frames across all of them. */
   videosE(items: { target: Target; options: VideoOptions }[], onFrame?: Progress): Effect.Effect<VideoResult[], RenderError> {
-    // a TSX composition's items give their range: its compiled form is not the renderer's to read
-    const sizes = items.map(({ target, options }) => {
-      const r = options.range ?? MG.frameRange(this.project.compiled(target));
-      return r.toFrame - r.fromFrame;
-    });
+    const sizes = items.map(({ options }) => options.range.toFrame - options.range.fromFrame);
     const total = sizes.reduce((a, b) => a + b, 0);
     return Effect.forEach(
       items,
@@ -106,11 +104,11 @@ export class Renderer extends JobRunner {
 
   /** A video of a range. Drawn by MOGA's engine, on the desktop (ops/engine-draw.ts) and in the tab (web/src/engine-draw.ts). */
   videoE(_target: Target, _o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
-    return Effect.fail(new RenderError({ message: JSON_NOT_DRAWN }));
+    return Effect.fail(new RenderError({ message: NO_ENGINE }));
   }
   /** A PNG per frame number, transparent where the composition paints nothing, drawn as videoE is. */
   stillsE(_target: Target, _frames: number[], _o: StillOptions): Effect.Effect<Still[], RenderError> {
-    return Effect.fail(new RenderError({ message: JSON_NOT_DRAWN }));
+    return Effect.fail(new RenderError({ message: NO_ENGINE }));
   }
 
   // A quick look at a range: a small fast-encoded MP4 plus a strip of frames, side by side in outDir.

@@ -17420,7 +17420,7 @@ pub(crate) fn is_uniform(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// The stage's font families, as display-list.ts names them; any other is one family, or a stack when it lists several.
+/// The stage's font families, by name; any other is one family, or a stack when it lists several.
 fn family(font: &str) -> String {
     match font {
         "sans" => "Roboto, 'Noto Sans SC', 'Noto Color Emoji', sans-serif".into(),
