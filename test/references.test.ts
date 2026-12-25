@@ -228,6 +228,10 @@ test('a video on disk is used where it is: linked, not copied, played from there
       scenes: [{ id: 's', start: 0, end: 2, layers: [{ id: 'v', type: 'video', props: { src, x: 80, y: 45, w: 160, h: 90 } }] }],
     },
   });
+  await run('put_composition', {
+    name: 'film',
+    tsx: `export default (<Composition id="film" width={160} height={90} fps={30} duration={2}><Video id="v" src="${v.src}" w={160} h={90} /></Composition>);`,
+  });
   const server = await listen(createStageHandler(ctx.project), 0);
   const at = `http://127.0.0.1:${(server.address() as { port: number }).port}/footage?fps=30&src=`;
   try {
@@ -239,12 +243,17 @@ test('a video on disk is used where it is: linked, not copied, played from there
   // moved: the project says which video is gone and where it was used, and follows it to where it is now
   const moved = path.join(away, 'moved.mp4');
   fs.renameSync(src, moved);
-  assert.deepEqual(await run('missing_references', {}), [{ path: src, name: 'podcast.mp4', compositions: ['cut'] }]);
+  assert.deepEqual(await run('missing_references', {}), [{ path: src, name: 'podcast.mp4', compositions: ['cut', 'film'] }]);
   assert.equal((await run('relink_reference', { from: src, to: moved })).path, moved);
   assert.deepEqual(await run('missing_references', {}), []);
   // the layer names it by its id, which now leads to where it is
   assert.equal(MG.docLayers(ctx.project.get('compositions', 'cut'))[0].layer.props!.src, 'media:podcast');
   assert.equal(MG.docLayers(ctx.project.stageDoc('cut'))[0].layer.props!.src, moved);
+  // a film in TSX names it by its path, written again
+  assert.match(
+    fs.readFileSync(path.join(ctx.project.dir, 'compositions/film.tsx'), 'utf8'),
+    new RegExp(`src="${path.relative(ctx.project.dir, moved).split(path.sep).join('/')}"`),
+  );
   // copy=true still copies a video into the project
   assert.equal((await run('import_file', { path: moved, copy: true })).path, 'media/moved.mp4');
 });

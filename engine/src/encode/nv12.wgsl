@@ -87,3 +87,14 @@ fn uv_fs_code(uv: vec2u) -> vec4f {
     }
     return uv_code((pair + rgb(p + vec2u(0, 1)) + rgb(p + vec2u(1, 1))) * 0.25, uv);
 }
+
+// The whole frame as 16-bit straight RGBA (Layout::Rgba16): its colours by themselves and how much each covers, as a
+// PNG keeps them. Nothing under a part that covers nothing.
+@fragment
+fn straight_fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
+    let c = output_colour(textureLoad(frame, vec2u(at.xy), 0), yuv.colour);
+    if (c.a <= 0.0) {
+        return vec4u(0u);
+    }
+    return vec4u(round(clamp(vec4f(c.rgb / c.a, c.a), vec4f(0.0), vec4f(1.0)) * 65535.0));
+}

@@ -66,10 +66,15 @@ test('a failure says what it wrote', async () => {
   assert.deepEqual([r.code, r.err], [1, 'moga-gpu: no such film\n']);
 });
 
-test('a cancelled run is refused with the reason', async () => {
+test('a cancelled run is refused with the reason once the engine is gone, whatever still holds its pipes', async () => {
   const stop = new AbortController();
-  setTimeout(() => stop.abort(new Error('cancelled')), 300);
+  let cancelled = 0;
+  setTimeout(() => {
+    cancelled = Date.now();
+    stop.abort(new Error('cancelled'));
+  }, 300);
   await assert.rejects(run('setInterval(() => {}, 1000);', stop.signal), /cancelled/);
+  assert.ok(Date.now() - cancelled < HELD_MS / 2, `${Date.now() - cancelled} ms after the cancel`);
 });
 
 test(

@@ -334,16 +334,16 @@ mod tests {
   </Composition>
 );"###
         );
-        let out = crate::format::compile(&src);
+        let out = crate::parts::compile(&src);
         out.comp.unwrap_or_else(|| panic!("{:?}", out.diagnostics))
     }
 
     /// A blurred, faded panel that stays still, and a dot that moves over it.
     const SCENE: &str = r##"
-    <Group id="panel" x={70} y={48} opacity={0.8} blur={3}>
+    <Part id="panel" x={70} y={48} opacity={0.8} blur={3}>
       <Rect id="a" w={60} h={40} radius={8} fill="#6750a4" />
       <Ellipse id="b" x={20} w={30} h={30} fill="#f5c26b" />
-    </Group>
+    </Part>
     <Ellipse id="dot" x={(t) => 20 + 60 * t} y={60} w={16} h={16} fill="#e8453c" />"##;
 
     fn draw(painter: &mut Painter, gpu: &mut Renderer, c: &Comp, t: f64) -> Vec<u8> {
@@ -394,7 +394,7 @@ mod tests {
     #[test]
     fn a_layer_with_a_picture_missing_is_drawn_and_not_kept() {
         let c = comp(
-            r##"<Group id="g" x={80} y={48}><Image id="p" w={40} h={40} src="media/none.png" /><Rect id="r" w={10} h={10} fill="#000" /></Group>"##,
+            r##"<Part id="g" x={80} y={48}><Image id="p" w={40} h={40} src="media/none.png" /><Rect id="r" w={10} h={10} fill="#000" /></Part>"##,
         );
         let (mut painter, mut gpu) = (Painter::new(false), renderer());
         draw(&mut painter, &mut gpu, &c, 0.0);

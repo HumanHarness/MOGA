@@ -1,12 +1,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import { FORMAT } from '../core/format-version.ts';
 import path from 'node:path';
 
 export const REPO = path.resolve(import.meta.dirname, '..');
-// A throwaway copy of an example project (default: examples/tobs), so tests can mutate it freely.
+// A throwaway copy of an example project (default: examples/tobs), so tests can mutate it freely. The TSX a test writes
+// in it is in today's format, which its moga.json says; the example's own compositions are still JSON.
 export function tmpProject(example = 'tobs') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-test-'));
   fs.cpSync(path.join(REPO, 'examples', example), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const file = path.join(dir, 'moga.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), format: FORMAT }, null, 2) + '\n');
   return dir;
 }
 
@@ -31,4 +35,12 @@ export function seedComponent(dir: string, { tag, code, schema, file = 'componen
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, file), code);
   if (schema) fs.writeFileSync(path.join(folder, 'schema.json'), JSON.stringify(schema));
+}
+
+/** A throwaway copy of the test film (test/fixtures/film): one TSX composition, teaser, of four groups with named
+ * elements. For a test that is about something other than what a film shows. */
+export function filmProject() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-test-'));
+  fs.cpSync(path.join(REPO, 'test/fixtures/film'), dir, { recursive: true });
+  return dir;
 }

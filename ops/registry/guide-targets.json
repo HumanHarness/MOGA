@@ -463,13 +463,13 @@
       "panel": "preview",
       "en": {
         "title": "Tabs",
-        "what": "Open compositions, assets or references in tabs, and close them."
+        "what": "Open compositions, assets or references in tabs, close them, and open the source of a placed composition."
       },
       "zh": {
         "title": "标签页",
-        "what": "在标签页里打开合成、素材或参考，关闭标签页。"
+        "what": "在标签页里打开合成、素材或参考，关闭标签页，打开嵌套合成的源合成。"
       },
-      "controls": ["open-tab", "tab-strip", "close-*-*"]
+      "controls": ["open-tab", "tab-strip", "close-*-*", "alone-source"]
     },
     {
       "id": "preview-elements",
@@ -482,16 +482,7 @@
         "title": "元素列表",
         "what": "合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。"
       },
-      "controls": [
-        "element-list",
-        "element-list-toggle",
-        "element-open-*",
-        "element-seek-start-*",
-        "element-diff-only",
-        "alone-source",
-        "effect-add-*",
-        "layer-effect-add-*"
-      ]
+      "controls": ["element-list", "element-list-toggle", "element-open-*", "element-seek-start-*", "element-diff-only", "effect-add-*", "layer-effect-add-*"]
     },
     {
       "id": "preview-several",
@@ -1658,18 +1649,6 @@
       "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/alone-header.tsx"
-    },
-    {
-      "id": "alone-source",
-      "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
-      "kind": "Button",
-      "label": {
-        "en": "Open its source composition",
-        "zh": "打开源合成"
-      },
-      "file": "studio/features/alone-header.tsx",
-      "features": ["preview-elements"]
     },
     {
       "id": "app-icon-*",
@@ -15115,6 +15094,17 @@
       "file": "studio/features/alone-sound.tsx"
     },
     {
+      "id": "alone-source",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Open its source composition",
+        "zh": "打开源合成"
+      },
+      "file": "studio/features/tabs.tsx",
+      "features": ["preview-tabs"]
+    },
+    {
       "id": "alone-wave",
       "panel": "preview",
       "kind": "WholeWave",
@@ -16207,8 +16197,8 @@
       "panel": "preview",
       "kind": "View",
       "label": {
-        "en": "Close %{name}",
-        "zh": "关闭 %{name}"
+        "en": "Open its source composition",
+        "zh": "打开源合成"
       },
       "file": "studio/features/tabs.tsx"
     },

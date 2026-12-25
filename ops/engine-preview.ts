@@ -12,13 +12,17 @@ import { resolvedSource, sharedOf, withShared, writtenValue } from '../core/tsx-
 import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { tokensFile, withHeld, type HeldToken } from '../core/own-tokens.ts';
 import { isTsxPath, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import type { Compiled, Tokens } from '../core/types.ts';
+import type { Compiled } from '../core/types.ts';
 import { engineSource, type Tune } from './engine-render.ts';
 import { probeMedia } from './media-read.ts';
 import { referenceFile } from './references.ts';
 import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
+import { behind } from '../core/format-version.ts';
+import { upgradeProject } from '../core/project-format.ts';
+import { formatFile, parseFile, type Files } from '../core/sync-patch.ts';
 import { parseTsx, TsxError } from './tsx-format-reader.ts';
 import { tsxImports } from './tsx-imports.ts';
 
@@ -27,7 +31,8 @@ export type EngineFiles = { entry: string; files: Record<string, string> } | { s
 /** The source at `file` and each file it imports in turn, keyed by absolute path with forward slashes (the engine
  * resolves an import against the importing file's path), with the project's moga.json (the nearest up from it) and
  * the files of its packages a file imports by name (`@moga/motion/title-card.tsx`, from packages/@moga/motion/).
- * With `lang`, the project's translations into it too (`locales/<lang>.json`). */
+ * With it come the project's own design tokens (the file moga.json's `tokens` names) and, with `lang`, its translations
+ * into it (`locales/<lang>.json`). */
 export function sourceFiles(
   file: string,
   at?: { root: string; read: (rel: string) => string },
@@ -40,6 +45,13 @@ export function sourceFiles(
   const config = path.join(root, 'moga.json');
   const read = (f: string) => (at ? at.read(path.relative(root, f).split(path.sep).join('/')) : fs.readFileSync(f, 'utf8'));
   if (at || fs.existsSync(config)) files[key(config)] = read(config);
+  const tokens = tokensFile(files[key(config)]);
+  if (tokens && (at || fs.existsSync(path.join(root, tokens))))
+    try {
+      files[key(path.join(root, tokens))] = read(path.join(root, tokens));
+    } catch (e) {
+      if (!at) throw e;
+    }
   const said = lang && path.join(root, 'locales', `${lang}.json`);
   if (said && (at || fs.existsSync(said)))
     try {
@@ -64,7 +76,21 @@ export function sourceFiles(
     for (const im of tsxImports(root, { rel: path.relative(root, f), tree })) walk(im.abs);
   };
   walk(file);
-  return { entry: key(file), files };
+  return { entry: key(file), files: inToday(files, key(config), key(root)) };
+}
+
+/** Sources read from a project of an older format, in today's (core/project-format.ts): a version or a branch from
+ * before the project was converted, or a project not opened yet (its cover). */
+function inToday(files: Record<string, string>, config: string, root: string): Record<string, string> {
+  if (!files[config]) return files;
+  const said = parseFile('moga.json', files[config]);
+  if (!behind((said as { format?: unknown } | null)?.format)) return files;
+  const own = (f: string) => f.slice(root.length + 1);
+  const read: Files = Object.fromEntries(
+    Object.entries(files).flatMap(([f, text]) => (f.startsWith(`${root}/`) ? [[own(f), f === config ? said : text]] : [])),
+  );
+  const now = upgradeProject(read);
+  return { ...files, ...Object.fromEntries([...now.changed, 'moga.json'].map((f) => [`${root}/${f}`, formatFile(f, now.files[f])])) };
 }
 
 /** A tune as a source can be written with it: a keyframe changed in place (`{ key, still }`, which the native stage sets
@@ -104,8 +130,6 @@ export function tsxPreview(
   parse: (text: string) => TsxTree,
   tune?: Tune | null,
   read?: (rel: string) => string,
-  own: Tokens = {},
-  theme = 'light',
   lang?: string,
 ): EngineFiles & { pickable?: Record<string, string>; locked?: string[]; lang?: string } {
   const file = path.resolve(dir, rel);
@@ -157,27 +181,9 @@ export function tsxPreview(
       }
     }
   }
-  // Resolve exact token references only. Keep the original source, imports and expressions intact.
-  let changed = false;
-  const token = tune?.$token;
-  const visit = (nodes: TsxEl[]) => {
-    for (const node of nodes) {
-      for (const [prop, source] of Object.entries(node.attrs)) {
-        const match = /^["'](\{[\w.-]+\})["']$/.exec(source);
-        if (!match) continue;
-        const ref = match[1]!;
-        const item = token?.ref === ref ? token : own[ref.slice(1, -1)];
-        const v = theme === 'dark' ? (item?.dark ?? item?.value) : item?.value;
-        if (typeof v === 'string' || typeof v === 'number') {
-          node.attrs[prop] = attrSource(v);
-          changed = true;
-        }
-      }
-      visit(node.children);
-    }
-  };
-  if (token || Object.keys(own).length) visit(tree.root);
-  if (tune || changed) got.files[got.entry] = printTree(tree);
+  const held = tune?.$token as HeldToken | undefined;
+  if (held) holdToken(dir, got.files, held);
+  if (tune) got.files[got.entry] = printTree(tree);
   const root = tree.root[0];
   const pickable: Record<string, string> = {};
   const locked: string[] = [];
@@ -196,6 +202,15 @@ export function tsxPreview(
     ...(locked.length ? { locked } : {}),
     ...(lang && Object.keys(got.files).some((f) => f.endsWith(`locales/${lang}.json`)) ? { lang } : {}),
   };
+}
+
+/** A token at the value a person is dragging it to, in the preview's files only. */
+function holdToken(dir: string, files: Record<string, string>, held: HeldToken) {
+  const key = (rel: string) => path.resolve(dir, rel).split(path.sep).join('/');
+  const config = files[key('moga.json')];
+  const rel = tokensFile(config) ?? 'tokens.json';
+  files[key('moga.json')] = JSON.stringify({ ...(config ? JSON.parse(config) : {}), tokens: rel });
+  files[key(rel)] = withHeld(files[key(rel)], held);
 }
 
 /** One step of a layer's graph shown alone (the Studio's 只看这一步, core/node-edits.ts `lookAt`): the layer at that

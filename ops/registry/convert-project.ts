@@ -9,10 +9,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
-import { REPO, type Project } from '../project.ts';
+import { MG, REPO, type Project } from '../project.ts';
+import { tokensNamed } from '../../core/own-tokens.ts';
+import { flatRefs, kitTokens, tokensNeeded } from '../token-carry.ts';
+import { ownFile, readOwn } from '../tokens.ts';
+import { sitesTokens } from '../sites.ts';
+import { withoutTokens } from '../taste.ts';
 import { carried, collectText, saidIn } from '../../core/i18n.ts';
 import { sortedKeys } from '../../core/json-tables.ts';
-import type { Doc } from '../../core/types.ts';
+import type { Doc, TokenTree } from '../../core/types.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { convertComposition, convertible } from '../../engine/convert-core.ts';
@@ -212,8 +217,10 @@ export async function convertProject(
     return out;
   }
   const newPackages: string[] = [];
+  const tokensAt = ctx.project.config.tokens;
   const undo = () => {
     fs.writeFileSync(path.join(dir, 'moga.json'), config);
+    ctx.project.config.tokens = tokensAt;
     for (const p of newPackages) fs.rmSync(path.join(dir, 'packages', p), { recursive: true, force: true });
     for (const [rel, was] of before) {
       const file = path.join(dir, rel);
@@ -221,6 +228,8 @@ export async function convertProject(
       else fs.writeFileSync(file, was);
     }
   };
+  // a preview is of another project, and leaves none of its tokens here
+  const own = previews ? undefined : ownTokens(ctx.project);
   try {
     const packs = new Set<string>();
     const pages = new Set<string>();
@@ -242,6 +251,7 @@ export async function convertProject(
         from: name,
         host: preview ? { ...host, read: (file) => (file === raw ? new TextEncoder().encode(JSON.stringify(preview)) : host.read(file)) } : host,
         pageStyles: await previewSource?.previewStyles?.(),
+        ...(own ? { own: { ...sitesTokens(dir), ...own } } : {}),
         ...(i.theme ? { theme: i.theme } : {}),
       }).catch((e: unknown) => {
         throw new Error(`${name} could not be converted: ${e instanceof Error ? e.message : String(e)}`);
@@ -315,6 +325,7 @@ export async function convertProject(
       const r = importSource(ctx.project, bytes);
       out.packages.push(r.name);
     }
+    if (own) carryTokens(ctx.project, own, [...files.values()].map((f) => tokensNamed(f.text)).flat(), write);
     out.pages = [...pages].sort().map((t) => `pages/${t}/`);
     const errors: string[] = [];
     const words = new Set<string>();
@@ -353,6 +364,30 @@ export async function convertProject(
   }
 }
 
+/** The project's own tokens as the stage reads them: its tokens file's, then those of its style and its TASTE.md. */
+const ownTokens = (p: Project): TokenTree => MG.mergeTokens(readOwn(p), p.taste().tokens);
+
+/** Puts `own` in the project's tokens file, the one place the engine reads them, and takes them out of TASTE.md, where
+ * they would go on winning over the file. Of its kept sites' colours, those `named` in what was converted go too. */
+function carryTokens(p: Project, own: TokenTree, named: string[], write: (rel: string, data: string) => void): void {
+  const sites = tokensNeeded(
+    p,
+    named.map((n) => `{${n}}`),
+    { ...kitTokens(), ...MG.flattenTokens(own) },
+  );
+  const all = MG.mergeTokens(sites, own);
+  if (!flatRefs(all).length) return;
+  const rel = ownFile(p);
+  if (JSON.stringify(all) !== JSON.stringify(readOwn(p))) write(rel, JSON.stringify(all, null, 2) + '\n');
+  if (!p.config.tokens) {
+    const config = JSON.parse(fs.readFileSync(path.join(p.dir, 'moga.json'), 'utf8')) as Record<string, unknown>;
+    write('moga.json', JSON.stringify({ ...config, tokens: rel }, null, 2) + '\n');
+    p.config.tokens = rel;
+  }
+  const taste = withoutTokens(p.dir);
+  if (taste !== undefined) write('TASTE.md', taste);
+}
+
 /** The translations of the compositions `names`, found by their words as the TSX has them (`words`): those a translation
  * is not under already are added to each locales/<lang>.json beside the JSON's own. Answers what a person has to
  * translate again: words the TSX writes otherwise, a sentence drawn in pieces say. */
@@ -387,7 +422,7 @@ export const CONVERT_PROJECT: Operation = {
   fr: 'FR4',
   mutates: true,
   description:
-    "Convert a project still in JSON (compositions/<name>.json, MOGA 0.x) to TSX, once: each composition becomes compositions/<name>.tsx (a nested one a file of its own), MOGA's library components it uses come in as packages (@moga/<pack>), its own components as pages (pages/<tag>/). The JSON files are kept in archive/json/, and undo puts everything back. Answers what was converted, what the engine does not draw yet (missing), and what is not carried over. A composition with a TSX file of its name already is left as it is. TSX files written in a format before today's (moga.json `format`) are moved to today's first (migrated).",
+    "Convert a project still in JSON (compositions/<name>.json, MOGA 0.x) to TSX, once: each composition becomes compositions/<name>.tsx (a nested one a file of its own), MOGA's library components it uses come in as packages (@moga/<pack>), its own components as pages (pages/<tag>/). Its own design tokens keep their names, and those in TASTE.md move into its tokens file. The JSON files are kept in archive/json/, and undo puts everything back. Answers what was converted, what the engine does not draw yet (missing), and what is not carried over. A composition with a TSX file of its name already is left as it is. TSX files written in a format before today's (moga.json `format`) are moved to today's first (migrated).",
   input: {
     type: 'object',
     properties: { theme: { type: 'string', enum: ['light', 'dark'], description: 'The theme to convert in (default: each composition’s own, else light)' } },
@@ -426,7 +461,7 @@ export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, 
         const r = (await run(
           'convert_project',
           {},
-          { ...ctx, opened: false, surface: undefined, by: undefined, client: undefined, session: undefined },
+          { ...ctx, opened: false, converting: true, surface: undefined, by: undefined, client: undefined, session: undefined },
         )) as Converted;
         if (r.converted.length) said(`converted to TSX: ${r.converted.map((c) => c.composition).join(', ')}; the JSON is kept in ${r.kept}`);
         if (r.migrated?.files.length) said(`moved to format ${r.migrated.to} from ${r.migrated.from}: ${r.migrated.files.join(', ')}`);

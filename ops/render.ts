@@ -88,6 +88,8 @@ export type VideoOptions = {
   alpha?: boolean;
   /** Only this part of the frame (composition pixels, before scale). */
   crop?: Crop;
+  /** Only this element and what it holds is drawn, where it stands in the film (the engine's, a TSX composition). */
+  solo?: string;
   /** drawn through a display and view (the engine's, a TSX composition) */
   view?: EngineView;
   onFrame?: Progress;

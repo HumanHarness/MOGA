@@ -234,3 +234,34 @@ test('a renamed nested composition keeps its package shader and only its own pic
   fs.unlinkSync(path.join(dir, grain));
   assert.deepEqual(tsxMediaNamed(dir, 'film'), []);
 });
+
+test("a film's own tokens go with it into a bundle and another project, where one already here keeps its value", async () => {
+  const film = `export default (
+  <Composition id="film" width={400} height={400} fps={30} duration={2}>
+    <Rect id="r" x={0} y={0} w={token("size.box")} h={90} fill="linear-gradient(90deg, {brand.ink}, {md.sys.color.surface})" />
+  </Composition>
+);
+`;
+  const a = project({ 'compositions/film.tsx': film });
+  const run = (ctx: typeof a, op: string, input: Record<string, unknown>) => registry.run(op, input, ctx) as Promise<any>;
+  await run(a, 'put_token', { ref: '{brand.red}', type: 'color', value: '#d93025', dark: '#f28b82' });
+  // an alias brings what it stands for, and a token nothing here names stays
+  await run(a, 'put_token', { ref: '{brand.ink}', type: 'color', value: '{brand.red}' });
+  await run(a, 'put_token', { ref: '{brand.unused}', type: 'color', value: '#000000' });
+  await run(a, 'put_token', { ref: '{size.box}', type: 'dimension', value: 96 });
+  assert.deepEqual((await compileTsx(a.project.dir, 'compositions/film.tsx')).diagnostics, []);
+
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tokens-')), 'film.moga');
+  const bundle = tsxExportBundle(a.project, 'film', out, true);
+  assert.deepEqual([...bundle.tokens].sort(), ['brand.ink', 'brand.red', 'size.box']);
+  assert.deepEqual((await compileTsx(out, 'compositions/film.tsx')).diagnostics, []);
+
+  const b = project({});
+  await run(b, 'put_token', { ref: '{size.box}', type: 'dimension', value: 12 });
+  const { id } = (await run(b, 'open_project', { dir: a.project.dir })) as { id: string };
+  const r = await run(b, 'import_item', { project: id, kind: 'composition', name: 'film' });
+  assert.deepEqual([...r.tokens].sort(), ['brand.ink', 'brand.red']);
+  assert.ok(r.warnings.some((w: string) => w.includes('{size.box}')));
+  assert.deepEqual((await compileTsx(b.project.dir, 'compositions/film.tsx')).diagnostics, []);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(b.project.dir, 'tokens.json'), 'utf8')).size.box.$value, 12);
+});

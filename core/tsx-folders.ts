@@ -17,8 +17,10 @@ import { refsOf } from './node-edits.ts';
 import { earlier } from './tsx-retime.ts';
 import { valueOf } from './tsx-values.ts';
 
-/** What a folder may say: which it is, and its row's switches. */
-const FOLDER = new Set(['off', 'solo', 'muted', 'locked', 'label']);
+/** A row's switches. */
+const SWITCHES = ['off', 'solo', 'muted', 'locked', 'label'];
+/** What a folder may say: which it is, its row's switches and its name (tsx-format.md#ids). */
+const FOLDER = new Set([...SWITCHES, 'displayName']);
 /** What a `<Layer>` cannot hold (engine/format/src/format.rs `layer_refuses`). */
 const LAYERS = new Set(['Layer', 'Video', 'Image', 'Html', 'Audio', 'Camera', 'Null', 'Composition', 'Track', 'Note', 'Section', 'Marker']);
 /** What works on the picture under it, and is no node a layer draws. */
@@ -74,7 +76,7 @@ const isLayer = (ctx: Ctx, els: TsxEl[]) => {
       !imported.has(e.tag) &&
       !ctx.tags.has(e.tag) &&
       !beyondFolder(e).length &&
-      ![...FOLDER, 'matte'].some((k) => e.attrs[k] !== undefined) &&
+      ![...SWITCHES, 'matte'].some((k) => e.attrs[k] !== undefined) &&
       e.attrs.start === undefined &&
       e.attrs.duration === undefined,
   );

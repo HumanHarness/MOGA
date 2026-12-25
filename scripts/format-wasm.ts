@@ -45,6 +45,8 @@ function sources(): string[] {
     ...out,
     path.join(ENGINE, 'Cargo.toml'),
     path.join(ENGINE, 'Cargo.lock'),
+    // the video tokens, compiled in (src/eval/own_tokens.rs)
+    path.join(path.dirname(ENGINE), 'tokens', 'tokens.json'),
     import.meta.filename,
   ];
 }

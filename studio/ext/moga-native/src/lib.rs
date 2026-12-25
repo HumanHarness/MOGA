@@ -21,6 +21,9 @@ mod taskbar;
 
 #[native_module("moga-native")]
 fn native(registry: &mut Registry) {
+    // before the app's first thread has work: a window opened under others may not wait for a core (#2770)
+    #[cfg(target_os = "windows")]
+    moga_gpu::media::cpu::never_throttled();
     registry.module::<AppIcon>();
     // the shared `moga serve`, started to outlive the app (#2501)
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]

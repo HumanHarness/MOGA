@@ -473,3 +473,12 @@ export function putTasteRule(projectDir: string, rule: TasteRule): void {
   const rest = m ? m[2] : '\n' + text;
   fs.writeFileSync(file, `---\n${String(doc).trimEnd()}\n---${rest}`);
 }
+
+/** TASTE.md's text without the tokens in its front matter; undefined when it has none. */
+export function withoutTokens(projectDir: string): string | undefined {
+  const file = path.join(projectDir, 'TASTE.md');
+  const m = fs.existsSync(file) ? frontOf(fs.readFileSync(file, 'utf8')) : null;
+  if (!m) return undefined;
+  const doc = parseDocument(m[1]);
+  return doc.delete('tokens') ? `---\n${String(doc).trimEnd()}\n---${m[2]}` : undefined;
+}

@@ -134,6 +134,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/history-aside.ts`
   - `ops/history-fields.ts`
   - `ops/history-whole.ts`
+  - `ops/history-restore.ts`
+  - `ops/version-files.ts`
   - `core/atomic-temp.ts`
   - `ops/branch-migrate.ts`
   - `ops/branch-packages.ts`
@@ -171,6 +173,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/write-atomic.ts`
   - `ops/disk-guard.ts`
   - `ops/exchange.ts`
+  - `ops/token-carry.ts`
   - `ops/packages.ts`
   - `ops/bundles.ts`
   - `ops/source-packages.ts`
@@ -202,6 +205,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sync-patch.ts`
   - `core/json-tables.ts`
   - `core/sync-ask.ts`
+  - `core/sync-told.ts`
   - `core/sync-index.ts`
   - `core/sync-beside.ts`
   - `core/sync-names.ts`
@@ -269,6 +273,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/font-file.ts`
   - `ops/project-fonts.ts`
   - `ops/tokens.ts`
+  - `core/own-tokens.ts`
   - `ops/device.ts`
   - `ops/hub-session.ts`
   - `ops/download.ts`
@@ -396,6 +401,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-draw.ts`
   - `ops/engine-run.ts`
   - `ops/tsx-target.ts`
+  - `ops/tsx-alone.ts`
   - `ops/cef.ts`
   - `ops/engine-history.ts`
   - `ops/engine-preview.ts`
@@ -479,6 +485,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/search-graph.ts`
   - `ops/tsx-media.ts`
   - `ops/tsx-rules.ts`
+  - `ops/tsx-token-rules.ts`
   - `ops/open-chats.ts`
   - `ops/market-source.ts`
   - `ops/market-examples.ts`
@@ -666,6 +673,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-exchange.ts`
   - `ops/tsx-meta.ts`
   - `core/tsx-meta.ts`
+  - `core/literal.ts`
   - `ops/tsx-list.ts`
   - `ops/tsx-components.ts`
   - `ops/tsx-nodes.ts`
@@ -673,6 +681,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-presets.ts`
   - `ops/live-link.ts`
   - `ops/live-report.ts`
+  - `ops/live-told.ts`
   - `ops/live-upload.ts`
   - `ops/live-answer.ts`
   - `ops/live-files.ts`
