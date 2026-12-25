@@ -2,7 +2,7 @@
 // changed here).
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyAll, type Change, type Files, type FromRoom, type ProjectSupport } from '../core/sync-patch.ts';
+import { applyAll, formatFile, type Change, type Files, type FromRoom, type ProjectSupport } from '../core/sync-patch.ts';
 import { NAME, sourcePackageFile } from '../core/source-package-file.ts';
 import { sourceHash } from './source-packages.ts';
 import { branchHash } from '../core/branch-file.ts';
@@ -168,4 +168,11 @@ export class LiveBranches {
       return false;
     }
   }
+}
+
+/** Puts the room's version of a document at its place on disk, or takes it away when the room has none. */
+export function placeDocument(rel: string, at: string, want: unknown): void {
+  if (want === undefined) return fs.rmSync(at, { force: true });
+  fs.mkdirSync(path.dirname(at), { recursive: true });
+  fs.writeFileSync(at, formatFile(rel, want));
 }
