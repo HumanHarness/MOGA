@@ -89,6 +89,14 @@ function configured(dir: string) {
   const file = path.join(dir, RULE_FILE);
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
 }
+/** The ids of the project's rules for TSX compositions; none when the file does not read. */
+export function ruleIds(dir: string): string[] {
+  try {
+    return parse(configured(dir) ?? '{"rules":[]}').map((r) => r.id);
+  } catch {
+    return [];
+  }
+}
 const finding = (r: Rule, fields: Pick<Finding, 'message' | 'fix'> & Partial<Finding>): Finding => ({
   rule: 'project/' + r.id,
   severity: r.severity ?? 'warn',

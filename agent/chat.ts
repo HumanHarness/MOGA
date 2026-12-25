@@ -50,6 +50,7 @@ import { Assignments } from './assignments.ts';
 import { Held } from './held.ts';
 import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
+import { compositionChanged } from './composition-changed.ts';
 import { alwaysPart, compositionNow, isPointed, tsxMention, tsxShownLines } from './composition-index.ts';
 import { failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
@@ -183,24 +184,6 @@ export class Chats {
         ],
       },
     };
-  }
-  /** What changed in a composition's index since the agent last had it: each line gone (-) and new (+), a changed
-   * layer's two lines together. '' when nothing did. */
-  private changed(name: string, before: string, pointed = false): string {
-    const now = this.current(name, pointed);
-    if (now === before) return '';
-    const a = before.split('\n');
-    const b = now.split('\n');
-    const key = (l: string) => l.trim().split(' ')[0];
-    const gone = a.filter((l) => !b.includes(l));
-    const out: string[] = [];
-    for (const l of b.filter((x) => !a.includes(x))) {
-      const was = gone.findIndex((g) => key(g) === key(l));
-      if (was >= 0) out.push('- ' + gone.splice(was, 1)[0].trim());
-      out.push('+ ' + l.trim());
-    }
-    out.push(...gone.map((g) => '- ' + g.trim()));
-    return `<composition-changed name="${name}" since="your last turn">\n${out.join('\n')}\n</composition-changed>`;
   }
   /** Most recently active first, each with how many messages it has, when it last moved, whether the agent is still answering,
    * and the start of its last message: what a list of sessions shows. */
@@ -623,7 +606,7 @@ export class Chats {
     const seen = api ? context?.seen : c.session ? this.context(c.id)?.seen : undefined;
     const known = on && seen?.composition === on ? seen : undefined;
     const form = known ? !!known.pointed : isPointed(user);
-    const prompt = this.compose(c, user, false, known ? this.changed(known.composition, known.index, form) : undefined);
+    const prompt = this.compose(c, user, false, known ? compositionChanged(known.composition, known.index, this.current(known.composition, form)) : undefined);
     // an engine without a session of this conversation (DeepSeek before this, any engine switched to mid-conversation,
     // whose session cannot carry over) gets the conversation so far, so a switch keeps the thread
     const history =
