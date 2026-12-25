@@ -373,6 +373,56 @@ test('a page reaches its own files only', async (t) => {
   );
 });
 
+test("a Hub item's page reads the files handed to it, and neither the open project nor the web", async (t) => {
+  // the open project has a file of the same name beside the page's: only the item's own is ever read
+  const { page, s, can } = await open(t, { 'pages/a/mine.txt': 'project', 'pages/b/index.html': '<body style="background:#f00">' });
+  if (!can) return t.skip('this browser draws no page');
+  const html = `<!doctype html><script type="module">
+    const text = async (f) => { const r = await fetch(f).catch(() => null); return r?.ok ? r.text() : 'none' };
+    const got = [await text('own.txt'), await text('mine.txt'), await text('../b/index.html')];
+    document.body.style.background = String(got) === 'item,none,none' ? '#0f0' : '#f00';
+  </script><body>`;
+  const web = '<!doctype html><script type="module" src="https://example.com/x.js"></script><body>';
+  const from = s.asked.length;
+  const got = await page.evaluate(
+    async ({ files, shim }) => {
+      const asked: string[] = [];
+      const d = pageDrawer((f) => new URL('project/' + f, document.baseURI).href, shim, undefined, {
+        files,
+        web: async (u) => (asked.push(String(u)), new Response('')),
+      });
+      const one = async (src: string, frame: number) => {
+        const w = { key: src, src, t: frame / 30, frame, fps: 30, css: [160, 90] as [number, number], scale: 1, width: 160, height: 90, owed: true };
+        const r = await d.draw([w], 15_000);
+        const b = r.drawn[0]?.bitmap;
+        if (!b) return r.errors[0]!.error;
+        const g = new OffscreenCanvas(160, 90).getContext('2d')!;
+        g.drawImage(b, 0, 0);
+        b.close();
+        return [...g.getImageData(5, 5, 1, 1).data].join();
+      };
+      for (let f = 0; f < 20 && (await one('pages/a/index.html', f)) === '0,0,0,0'; f++) await new Promise((r) => setTimeout(r, 50));
+      const out = [await one('pages/a/index.html', 30), await one('pages/w/index.html', 0), await one('pages/b/index.html', 0), asked.join()];
+      d.dispose();
+      return out;
+    },
+    {
+      files: Object.fromEntries(
+        Object.entries({ 'pages/a/index.html': html, 'pages/a/own.txt': 'item', 'pages/w/index.html': web }).map(([k, v]) => [
+          k,
+          Buffer.from(v).toString('base64'),
+        ]),
+      ),
+      shim,
+    },
+  );
+  assert.equal(got[0], '0,255,0,255');
+  assert.match(got[1]!, /https:\/\/example\.com\/x\.js: a preview reads nothing from the web/);
+  assert.equal(got[2], 'pages/b/index.html: 404');
+  assert.equal(got[3], '');
+  assert.deepEqual(s.asked.slice(from), []);
+});
+
 test('every frame that shows a page someone wrote is sandboxed without an origin', () => {
   // the one frame with none holds no page: an empty document that styles are measured in
   const empty = ['ops/site-style.ts'];

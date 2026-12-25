@@ -16,13 +16,16 @@ export type Taken = { outcome: string; look?: string };
 const DISPUTE = /^(chargeback|dispute)\./;
 
 /** Why a payment's amount is off; null: it took what one of these checkouts quoted. A checkout quotes the price of a
- * period and, for a change of seats, what it charges at once; one from before quotes were kept says nothing. */
+ * period and, for a change of seats, what it charges at once: nothing for fewer seats, which wait for the next period
+ * while Waffo tells the check of the card as a payment. One from before quotes were kept says nothing. */
 export function amountOff(checkouts: CheckoutRow[], data: Record<string, unknown>): string | null {
   const quotes = checkouts.flatMap((c) => [c.price, c.change_price]).filter((p): p is string => !!p);
   if (!quotes.length || quotes.some((q) => readPayment(data, q).agrees)) return null;
-  // what a change charges at once is named with its tax, whatever the seats cost
-  if (data.currency === 'USD' && checkouts.some((c) => c.change_price && Number(c.change_price) === Number(data.chargedAmount))) return null;
   const { expected, charged } = readPayment(data, quotes[0]!).amounts;
+  const waits = (c: CheckoutRow) => c.kind === 'change' && c.status === 'pending' && c.order_id === data.orderId;
+  // what a change charges at once is named with its tax, whatever the seats cost
+  const atOnce = checkouts.map((c) => c.change_price ?? (waits(c) ? '0.00' : null)).filter((p) => p !== null);
+  if (data.currency === 'USD' && charged && atOnce.some((p) => Number(p) === Number(charged))) return null;
   return `charged ${charged ?? 'an amount it did not say'}, expected ${expected ?? 'an amount it did not say'}, quoted ${[...new Set(quotes)].join(' or ')}`;
 }
 

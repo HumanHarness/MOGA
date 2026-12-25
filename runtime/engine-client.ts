@@ -16,8 +16,8 @@ export type EngineClient = {
   play(from: number, follow: string[], playId?: number): void;
   /** Stops playing; answers the frame last drawn. */
   pause(): Promise<number>;
-  /** Switch to a package-only drawer. An empty string denies every page. */
-  marketPage?(html: string): void;
+  /** Draw a Hub item's pages from `files` (path to base64) only, before it is imported. */
+  marketPages?(files: Record<string, string>): void;
   /** Where the engine runs: in its worker, or on this page. */
   where: 'worker' | 'page';
 };
@@ -35,7 +35,7 @@ export async function openEngine(
   opts: { page?: boolean } & EngineOptions = {},
 ): Promise<EngineClient> {
   const { page: _page, ...engineOpts } = opts;
-  // The verified device page transfers its own bitmap. Ordinary pages still need HTML-in-Canvas.
+  // a page that hands its canvas over (canvas-v1) needs no HTML-in-Canvas
   engineOpts.marketBitmap =
     engineOpts.pages === 'canvas' &&
     typeof OffscreenCanvas !== 'undefined' &&
@@ -44,27 +44,28 @@ export async function openEngine(
   if (engineOpts.pages === 'canvas' && !drawsPages() && !transfersPages()) engineOpts.pages = 'none';
   let drawer: ReturnType<typeof pageDrawer> | null = null;
   let background: ReturnType<typeof pageDrawer> | null = null;
-  let device: string | undefined;
+  let market: Record<string, string> | undefined;
   const cancel = () => {
     background?.dispose();
     background = null;
   };
-  const marketPage = (html: string) => {
+  const marketPages = (files: Record<string, string>) => {
     cancel();
     drawer?.dispose();
     drawer = null;
-    device = html;
+    market = files;
   };
   const folder = (src: string) =>
     /^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, engineOpts.root ?? new URL('/', document.baseURI).href, true);
   const sheets = mogaSheets(new URL('./stage.html', document.baseURI).href);
-  const own = () => ({ folder, three: threeFiles(document.baseURI), sheets });
+  const shipped = () => ({ three: threeFiles(document.baseURI), sheets });
+  const own = () => ({ folder, ...shipped() });
   const drawPages: DrawPages = async (pages, budget, shim, signal) => {
     if (!signal) {
       cancel();
-      return (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, device, device === undefined ? own() : {})).draw(pages, budget);
+      return (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, undefined, market ? { ...shipped(), files: market } : own())).draw(pages, budget);
     }
-    if (signal.aborted || device !== undefined) return { drawn: [], errors: [] };
+    if (signal.aborted || market) return { drawn: [], errors: [] };
     signal.addEventListener('abort', cancel, { once: true });
     try {
       return await (background ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, undefined, own())).draw(pages, budget);
@@ -77,7 +78,7 @@ export async function openEngine(
     cancel();
     drawer?.dispose();
     drawer = null;
-    return device === undefined ? req : { ...req, market: true };
+    return market ? { ...req, market: true } : req;
   };
   let shim = '';
   if (!opts.page && typeof Worker === 'function' && 'transferControlToOffscreen' in canvas) {
@@ -144,7 +145,7 @@ export async function openEngine(
       throw err;
     }
     return {
-      marketPage,
+      marketPages,
       where: 'worker',
       ask: (req, bytes) =>
         new Promise<Answered>((resolve) => {
@@ -162,7 +163,7 @@ export async function openEngine(
   }
   const s: EngineServer = await serveEngine(canvas, onPlay, engineOpts, drawPages);
   return {
-    marketPage,
+    marketPages,
     where: 'page',
     ask: (req, bytes) =>
       s.ask(forDocument(req), bytes).then(failed) as Promise<{

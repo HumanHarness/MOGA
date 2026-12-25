@@ -2,12 +2,12 @@
   "name": "Industrial UI",
   "lang": "zh",
   "tokens": "tokens.json",
-  "format": "3.0",
+  "format": "4.0",
   "packages": {
     "@moga/industrial-ui": {
       "name": "@moga/industrial-ui",
       "version": "1.0.0",
-      "hash": "sha256-93e8053b2445909bd0f3f3c03244b451618a0be3960e75b7e992b6c2b84a4a78"
+      "hash": "sha256-8ff9fa21b6d8c305674d0ae8188f1f404987ec21d7146d06bb8e6a93ad183b6c"
     }
   }
 }

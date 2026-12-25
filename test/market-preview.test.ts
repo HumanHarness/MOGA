@@ -77,16 +77,6 @@ test("a bundle's composition is previewed from the Hub, nothing coming into the 
   await assert.rejects(marketSource('score-reel', 'skill:x'), /component:<tag> or composition:<name>/);
 });
 
-test('the Marketplace rejects an unreviewed page even at the expected path', async (t) => {
-  const { marketDevice } = await import('../ops/market-source.ts');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'market-page-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const pages = path.join(dir, 'packages/@moga/product-ui/pages');
-  fs.mkdirSync(pages, { recursive: true });
-  fs.writeFileSync(path.join(pages, 'device-3d.html'), '<!doctype html><script>throw 1</script>');
-  assert.equal(marketDevice(dir), undefined);
-});
-
 test('the engine draws a Hub item from its source, converted in the throwaway copy as an older project is', async () => {
   const a = createContext(tmpProject());
   const c = path.join(a.project.dir, 'components', 'flag-tile');
@@ -124,6 +114,8 @@ test('the engine draws a Hub item from its source, converted in the throwaway co
   const t = tile.source as { entry: string; files: Record<string, string> };
   assert.match(t.files[t.entry]!, /<Html[^>]*src="pages\/flag-tile\/index.html"/);
   assert.ok(fs.existsSync(path.join(tile.dir, 'pages/flag-tile/component.js')));
+  assert.ok(tile.pages!['pages/flag-tile/index.html'] && tile.pages!['pages/flag-tile/component.js']);
+  assert.equal(card.pages, undefined);
   assert.deepEqual(fs.readdirSync(path.join(tile.dir, 'compositions')), ['flag-tile.tsx']);
   await assert.rejects(marketSource('plain-card', 'component:nope'), /no item component:nope/);
   await assert.rejects(marketSource('plain-card', 'skill:x'), /component:<tag> or composition:<name>/);
@@ -153,17 +145,15 @@ export default function Orbit() {
   assert.equal(text('packages/@demo/orbit/orbit.tsx'), layer);
 });
 
-test('the market sends only the reviewed device page, never a modified cache copy or a sibling', async () => {
+test('an item that draws with a page comes with the files its pages read, one that does not with none', async () => {
   const name = '@moga/product-ui';
   const root = path.resolve(import.meta.dirname, '../engine/library/product-ui');
   const { bytes } = packSource(root, { name, version: '2.0.0', title: 'Devices', description: 'Devices' });
   await publish(bytes);
-  const load = () => marketSource(name, 'component:device-3d', 'light');
-  const first = await load();
-  assert.ok(first.deviceHtml?.includes('application/moga+json'));
-  assert.equal((await marketSource(name, 'component:toast-note', 'light')).deviceHtml, undefined);
-  fs.writeFileSync(path.join(first.dir, 'packages', name, 'pages/device-3d.html'), '<script>throw 1</script>');
-  assert.equal((await load()).deviceHtml, undefined);
+  const { pages } = await marketSource(name, 'component:device-3d', 'light');
+  const page = pages![`packages/${name}/pages/device-3d.html`]!;
+  assert.equal(Buffer.from(page, 'base64').toString(), fs.readFileSync(path.join(root, 'pages/device-3d.html'), 'utf8'));
+  assert.equal((await marketSource(name, 'component:toast-note', 'light')).pages, undefined);
 });
 
 test('native market previews a source package in isolation and keeps each theme', async () => {

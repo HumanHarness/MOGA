@@ -818,29 +818,6 @@ test('HTML failure releases loading and playback, old events cannot stop a new l
   }
 });
 
-test('only the reviewed package page passes and only its exact path opens without a URL', async () => {
-  const { createHash } = await import('node:crypto');
-  const { deviceDocument } = await import('../../runtime/engine-pages.ts');
-  const root = path.resolve('engine/library/product-ui');
-  const folder = fragment('ops/packages.ts', 'function folderFiles', 'export const hashesOf');
-  const read = runInNewContext(folder + fragment('ops/market-source.ts', 'function marketDevice', '/** The sandbox') + 'marketDevice', {
-    fs,
-    path,
-    TextDecoder,
-    sourceDir: () => root,
-    sha: (html) => createHash('sha256').update(html).digest('hex'),
-  });
-  const html = read();
-  assert.ok(html?.startsWith('<!doctype html>'));
-  const src = 'packages/@moga/product-ui/pages/device-3d.html';
-  const doc = deviceDocument(src, html, 'clock()');
-  assert.ok(doc.indexOf("default-src 'none'") < doc.indexOf('<script>'));
-  assert.ok(doc.includes("base-uri 'none'"));
-  for (const path of ['../' + src, '/' + src, src + '?x', 'https://example.org', 'data:,x', 'blob:x', '__proto__'])
-    assert.throws(() => deviceDocument(path, html, ''));
-  assert.throws(() => deviceDocument(src, '', ''));
-});
-
 test('market draws wait for HTML and fail closed without consulting the project', async () => {
   const body = fragment('runtime/engine-serve.ts', '  const draw = async (at: At)', "// the preview's own bake");
   const page = { key: 'phone', frame: 2, owed: true };
@@ -889,15 +866,22 @@ test('packaged page drawer uses an opaque frame and cancels a pending clock on d
     if (tag === 'iframe') iframe = el;
     return el;
   };
-  const drawer = runInNewContext(body + 'pageDrawer', {
+  const { pageDrawer, captureHeader } = runInNewContext(body + ';({pageDrawer,captureHeader})', {
     document: { createElement, body: { appendChild() {} }, addEventListener() {}, removeEventListener() {} },
     MessageChannel,
     AbortController,
     performance,
     setTimeout,
     clearTimeout,
-  })(() => assert.fail('URL resolution'), 'clock()', '<!doctype html>');
-  const wanted = { key: 'x', src: 'packages/@moga/product-ui/pages/device-3d.html', css: [80, 60], frame: 1, owed: true };
+    crypto,
+    URL,
+    ImageBitmap: class {},
+    OffscreenCanvas: class {
+      transferToImageBitmap() {}
+    },
+  });
+  const drawer = pageDrawer(() => assert.fail('URL resolution'), 'clock()', { src: 'card', html: captureHeader });
+  const wanted = { key: 'x', src: 'card', css: [80, 60], width: 80, height: 60, frame: 1, fps: 30, owed: true };
   const pending = drawer.draw([wanted], 5000);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(attrs.sandbox, 'allow-scripts');
@@ -949,56 +933,6 @@ test('a replaced drawer or failed transfer releases pixels and answers the worke
     assert.equal(replies.length, 1);
     assert.equal(replies[0].id, 8);
     assert.equal(replies[0].errors[0].key, 'device');
-  }
-});
-
-test('the device clock drops a late bitmap on timeout or a failed send', async () => {
-  const body = drawerScript();
-  for (const fail of [true, false]) {
-    let closed = 0,
-      dropped = 0;
-    class Bitmap {
-      close() {
-        dropped++;
-      }
-    }
-    const port = {
-      close() {
-        closed++;
-      },
-      postMessage() {
-        if (fail) throw new Error('port closed');
-      },
-    };
-    class Channel {
-      port1 = port;
-      port2 = { close() {} };
-    }
-    const createElement = () => ({
-      style: {},
-      setAttribute() {},
-      getContext() {
-        return {};
-      },
-      appendChild() {},
-      remove() {},
-    });
-    const drawer = runInNewContext(body + 'pageDrawer', {
-      document: { createElement, body: { appendChild() {} }, addEventListener() {}, removeEventListener() {} },
-      MessageChannel: Channel,
-      AbortController,
-      ImageBitmap: Bitmap,
-      performance,
-      setTimeout,
-      clearTimeout,
-    })(() => assert.fail('URL resolution'), 'clock()', '<!doctype html>');
-    const wanted = { key: 'x', src: 'packages/@moga/product-ui/pages/device-3d.html', css: [80, 60], width: 80, height: 60, frame: 1, owed: true };
-    const answer = await drawer.draw([wanted], 1);
-    assert.equal(answer.errors.length, 1);
-    assert.equal(closed, 1);
-    port.onmessage({ data: { frame: 1, bitmap: new Bitmap() } });
-    assert.equal(dropped, 1);
-    drawer.dispose();
   }
 });
 

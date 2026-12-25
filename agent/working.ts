@@ -3,16 +3,16 @@
 import path from 'node:path';
 import { turnEnded, turns as liveTurns } from '../ops/live-sync.ts';
 
-/** A turn at work: its project's folder, and how it is stopped (Chats.stop for its conversation). */
-export type Turn = { readonly dir: string; readonly stop?: () => void };
+/** A turn at work: its project's folder, its conversation, and how it is stopped (Chats.stop for its conversation). */
+export type Turn = { readonly dir: string; readonly stop?: () => void; readonly chat?: string };
 const turns = new Set<Turn>();
 /** Heard each time a turn ends. */
 const ended = new Set<() => void>();
 const folderKey = (dir: string) => path.resolve(dir);
 
-/** A turn starts in this project, stopped by `stop`: returns it, to end it with. */
-export function startWorking(dir: string, stop?: () => void): Turn {
-  const t = { dir: folderKey(dir), stop };
+/** A turn of `chat` starts in this project, stopped by `stop`: returns it, to end it with. */
+export function startWorking(dir: string, stop?: () => void, chat?: string): Turn {
+  const t = { dir: folderKey(dir), stop, chat };
   turns.add(t);
   return t;
 }
@@ -28,6 +28,8 @@ export function workingIn(dir: string): boolean {
   const k = folderKey(dir);
   return [...turns].some((t) => t.dir === k);
 }
+/** Whether a turn of this conversation runs in this process. */
+export const turnRuns = (chat: string) => [...turns].some((t) => t.chat === chat);
 liveTurns.running = (dir) => workingIn(dir);
 
 /** The folders of the projects a chat turn runs in, in this process. */

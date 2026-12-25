@@ -1,5 +1,6 @@
 // #1627. The real desktop tool process and a second stdio client on the same live copy.
 // The Studio watcher handles local requests. Only RoomCore and the Studio window are in memory.
+import { FORMAT } from '../core/format-version.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,7 +12,6 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { dropRemote, heardRemote, reportHere } from '../ops/presence.ts';
-import { watchPresenceRequests } from '../ops/presence-view.ts';
 import { checkpoint, checkpointLocked, commitsAfter, head, show } from '../ops/history.ts';
 import { nameChanges } from '../ops/history-names.ts';
 import { apiTurn } from '../agent/api-chat.ts';
@@ -20,6 +20,7 @@ import { comparisonsOf } from '../studio/features/call-touches.ts';
 import { REPO } from './helpers.ts';
 import { edit, file, member, ready } from './collaboration-member.ts';
 import { schedules } from './collaboration-seeds.ts';
+import { serveHere } from './serve-here.ts';
 import { memoryRoom, project, virtualClock } from './live-room.ts';
 
 virtualClock();
@@ -47,10 +48,6 @@ test('desktop chat and external MCP see a peer working, its project changes and 
     state: 'looking' as const,
     where: { composition: '/private-files', elements: ['../private-key'] },
   };
-  const channel = path.join(b.dir, 'out', 'presence');
-  fs.mkdirSync(channel, { recursive: true });
-  watchPresenceRequests(b.dir, true);
-  t.after(() => watchPresenceRequests(b.dir, false));
   await b.run('presence_set', { id: 'private-window', name: 'private-person', state: 'looking', where: { composition: 'main', t: 0 } });
   heardRemote(
     b.dir,
@@ -70,6 +67,8 @@ test('desktop chat and external MCP see a peer working, its project changes and 
   );
   const conversation = b.ctx.chats.create('api', 'main').id;
   const input = { repo: REPO, projectDir: b.dir, conversation, system: '', prompt: '' };
+  // who is on the project is known to the one serve, which both agents' tools run in
+  t.after(await serveHere(() => b.ctx));
   const chat = mcpTools({ ...input, turn: 'm1' });
   const external = mcpTools(input);
   t.after(() => {
@@ -118,17 +117,6 @@ test('desktop chat and external MCP see a peer working, its project changes and 
     assert.equal((await read('trail', { composition: 'main' })).notes[0].author, 'human');
   }
   assert.equal(head(b.ctx.project)?.id, base);
-  assert.deepEqual(
-    fs.readdirSync(channel).filter((x) => x.includes('.ask')),
-    [],
-  );
-  watchPresenceRequests(b.dir, false);
-  const local = JSON.parse((await chat.call('search', { kind: 'participant' })).text);
-  assert.equal(local.scope, 'local-agents');
-  assert.deepEqual(
-    local.participants.map((p: { kind: string }) => p.kind),
-    ['agent'],
-  );
 });
 
 schedules('Agent reads never revive a departed participant or disclose another project (formal/presence Remote)', async (_, random, t) => {
@@ -165,7 +153,7 @@ schedules('Agent reads never revive a departed participant or disclose another p
 test('a chat turn pins the directions it wrote, finds the person’s branches and replays both from the saved call', async (t) => {
   const src = (id: string, x: number) =>
     `export default (\n  <Composition id="${id}" width={640} height={360} fps={30} duration={2}>\n    <Rect id="bar" x={${x}} y={0} w={60} h={60} />\n  </Composition>\n);\n`;
-  const dir = project({ 'moga.json': { name: 'Turn pins', format: '3.0' }, 'compositions/main.tsx': src('main', 0) });
+  const dir = project({ 'moga.json': { name: 'Turn pins', format: FORMAT }, 'compositions/main.tsx': src('main', 0) });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   t.after(() => ctx.renderer.close());
@@ -259,7 +247,7 @@ test('a chat turn pins the directions it wrote, finds the person’s branches an
 // comes from MOGA's MCP server, which names an operation it does not list.
 for (const assignment of [false, true])
   test(`a chat model naming the person’s operation hears it is the person’s, as an outside client does${assignment ? ' (an assignment)' : ''}`, async (t) => {
-    const dir = project({ 'moga.json': { name: 'Refusal', format: '3.0' } });
+    const dir = project({ 'moga.json': { name: 'Refusal', format: FORMAT } });
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const ctx = createContext(dir);
     t.after(() => ctx.renderer.close());
@@ -315,7 +303,10 @@ schedules('a chat turn’s pins show what it wrote, whatever another writer does
   const src = (id: string, x: number) =>
     `export default (\n  <Composition id="${id}" width={640} height={360} fps={30} duration={2}>\n    <Rect id="bar" x={${x}} y={0} w={60} h={60} />\n  </Composition>\n);\n`;
   const names = ['a', 'b'];
-  const dir = project({ 'moga.json': { name: 'Turn schedule', format: '3.0' }, ...Object.fromEntries(names.map((n) => [`compositions/${n}.tsx`, src(n, 0)])) });
+  const dir = project({
+    'moga.json': { name: 'Turn schedule', format: FORMAT },
+    ...Object.fromEntries(names.map((n) => [`compositions/${n}.tsx`, src(n, 0)])),
+  });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   t.after(() => ctx.renderer.close());

@@ -1,6 +1,6 @@
 // Who the one `moga serve` of a MOGA home is for, and when it leaves (docs/decisions/shared-serve.md#life). It says who
-// it is (GET /api/serve), holds a stream open for each desktop app that uses it (GET /api/serve/app; the app's end closes
-// it, however it ends), and hands over to a newer MOGA that asks (POST /api/serve/handover). Started by a program, it
+// it is (GET /api/serve) and what it is used for (GET /api/serve/work), holds a stream open for each desktop app that
+// uses it (GET /api/serve/app; the app's end closes it, however it ends), and hands over to a newer MOGA that asks (POST /api/serve/handover). Started by a program, it
 // leaves when nobody uses it: no request open, no agent's session, no job, nothing on its way to a room. With the app
 // gone and nothing else there that is at once; otherwise ten minutes later, so an agent that calls now and then does not
 // start it each time. One a person started in a terminal stays until they stop it. The lock goes last, so whoever comes
@@ -24,8 +24,10 @@ const PACE = {
 };
 
 export type Uses = {
-  /** agents' sessions open over HTTP */
+  /** agents' sessions open */
   sessions(): number;
+  /** what they asked over the channel and wait for (mcp/door.ts): a handover waits for it too */
+  calls(): number;
   /** programs that borrow memory from its broker (ops/broker.ts), but for those it started itself */
   borrowers(): number;
   /** jobs, turns and downloads at work: it neither leaves nor hands over before they end */
@@ -73,7 +75,7 @@ export function sharedServe(o: {
       leave(why);
     };
     const jobs = o.uses.jobs();
-    if (handing) return void (calls || jobs || go('a newer MOGA takes over'));
+    if (handing) return void (calls || o.uses.calls() || jobs || go('a newer MOGA takes over'));
     if (!o.leaves) return;
     const others = open || o.uses.sessions() || o.uses.borrowers();
     if (others) appWasLast = false;
@@ -95,6 +97,7 @@ export function sharedServe(o: {
 
   const own = async (req: IncomingMessage, res: ServerResponse, path: string) => {
     if (path === '/api/serve' && req.method === 'GET') return json(res, 200, o.info());
+    if (path === '/api/serve/work' && req.method === 'GET') return json(res, 200, { agents: o.uses.sessions(), jobs: o.uses.jobs(), unsent: o.uses.unsent() });
     if (path === '/api/serve/app' && req.method === 'GET') return app(res);
     if (path === '/api/serve/handover' && req.method === 'POST') {
       let body = '';

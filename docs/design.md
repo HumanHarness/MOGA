@@ -128,6 +128,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/history.ts`
   - `ops/history-steps.ts`
   - `ops/history-recovery.ts`
+  - `ops/history-note.ts`
   - `ops/history-flush.ts`
   - `ops/history-files.ts`
   - `ops/history-lock.ts`
@@ -246,6 +247,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-folders.ts`
   - `core/tsx-join.ts`
   - `core/tsx-migrate.ts`
+  - `ops/format-files.ts`
+  - `core/tsx-point-text.ts`
   - `core/tsx-upgrade.ts`
   - `core/format-version.ts`
   - `core/tsx-speed.ts`

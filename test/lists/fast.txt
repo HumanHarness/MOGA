@@ -95,6 +95,7 @@ test/components.test.ts
 test/composition-rpc.test.ts
 test/context-usage.test.ts
 test/convert-core.test.ts
+test/convert-formats.test.ts
 test/convert-grade.test.ts
 test/convert-ids.test.ts
 test/convert-live.test.ts
@@ -191,6 +192,7 @@ test/footage-codec.test.ts
 test/footage.test.ts
 test/format-wasm.test.ts
 test/format.test.ts
+test/forward-monkey.test.ts
 test/frame-diff.test.ts
 test/frame-gesture.test.ts
 test/frame-key-reuse.test.ts
@@ -272,6 +274,7 @@ test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/large-project-sync.test.ts
+test/last-window-monkey.test.ts
 test/launch.test.ts
 test/layer-cst.test.ts
 test/layer-edits-monkey.test.ts

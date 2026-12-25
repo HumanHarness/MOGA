@@ -256,7 +256,7 @@ export function closePages(dir: string) {
   servers.delete(key);
 }
 
-/** Stops every page server and waits for them (each killed past STOPPING_MS): what `moga serve --desktop` does before
+/** Stops every page server and waits for them (each killed past STOPPING_MS): what `moga serve` does before
  * it ends with the app (cli/moga.ts). An exit without it kills them where they stand: Node's job ends its children. */
 export function endPages(): Promise<void> {
   const all = [...servers.values()];

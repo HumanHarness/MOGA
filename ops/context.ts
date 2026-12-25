@@ -22,6 +22,9 @@ export type Context = {
   /** An agent whose turn is linted once at its end (the api loop): an edit answers without lint, so a change made
    * over several steps is not judged half-done. */
   lintAtEnd?: boolean;
+  /** This call, by its agent's connection and request: kept on the commits it makes, so one sent again after a loss is
+   * known to be made (mcp/server.ts). */
+  call?: string;
   /** An agent outside MOGA's conversations: the program it runs in (from MCP initialize) and its connection. */
   client?: string;
   session?: string;

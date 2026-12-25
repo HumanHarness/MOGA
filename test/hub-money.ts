@@ -409,10 +409,11 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
             o = from.next = { id: `O${n}_${orders.length}`, checkout: open, status: 'live', end: from.end, seats: open.seats };
             orders.push(o);
             count('change opens a new order');
+            // fewer seats: the card is checked and nothing charged
             const price = await env.DB.prepare('SELECT change_price AS p FROM billing_test_checkouts WHERE external_id = ?')
               .bind(open.ext)
               .first<{ p: string }>();
-            if (more) tell('subscription.payment_succeeded', o, open, { chargedAmount: price!.p });
+            tell('subscription.payment_succeeded', o, open, { chargedAmount: more ? price!.p : '0.00' });
             if (c < 0.85) {
               tick(c);
               tell('subscription.canceled', from, from.checkout);

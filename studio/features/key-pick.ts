@@ -62,6 +62,17 @@ export function clipsInBox(slots: readonly LaneSlot[], y0: number, y1: number, t
   return out;
 }
 
+/** The clips in the rectangle of time and rows that two of them span, both included (none when either is gone). */
+export function clipsBetween(rows: readonly Pick<LaneSlot, 'clips'>[], a: string, b: string): string[] {
+  const at = (id: string) => rows.flatMap((r, row) => (r.clips ?? []).filter((c) => c.element === id).map((c) => ({ row, c })))[0];
+  const [p, q] = [at(a), at(b)];
+  if (!p || !q) return [];
+  const [from, to] = [Math.min(p.c.start, q.c.start), Math.max(p.c.end, q.c.end)];
+  return rows
+    .slice(Math.min(p.row, q.row), Math.max(p.row, q.row) + 1)
+    .flatMap((r) => (r.clips ?? []).filter((c) => c.start < to && c.end > from).map((c) => c.element));
+}
+
 /** The keyframes inside a box drawn over the lanes, from `y0` to `y1` down them (points from the top of the first row)
  * and `t0` to `t1` on the composition's clock: those of every keyframe row the box overlaps, across values and layers. */
 export function keysInBox(slots: readonly LaneSlot[], fps: number, y0: number, y1: number, t0: number, t1: number): Set<string> {

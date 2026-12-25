@@ -15,6 +15,7 @@ export type { Author, Change, Commit } from '../core/history.ts';
 import type { Project } from './project.ts';
 import { fileMemo, kept } from './memo.ts';
 import { guarded } from './disk-guard.ts';
+import { dropNote, heldThere, noted, noteMade, noteWrite, recoverWrites } from './history-note.ts';
 import { applyPlan, hasPending, recoverPlan, type Write } from './history-recovery.ts';
 import { coded } from '../core/error-code.ts';
 import {
@@ -192,6 +193,7 @@ export function record(
     author: Author;
     op: string;
     message: string;
+    call?: string;
     snapshot?: string;
     undoes?: string;
     redoes?: string;
@@ -350,7 +352,7 @@ export function exclusive<T>(p: Project, fn: () => T | Promise<T>): Promise<T> {
 }
 /** The first operation after a crash can be a read or save that otherwise takes no lock. */
 export async function recoverIfPending(dir: string) {
-  if (hasPending(dir)) await exclusiveDir(dir, () => undefined);
+  if (fs.existsSync(dir) && (hasPending(dir) || noted(dir))) await exclusiveDir(dir, () => undefined);
 }
 
 /** `exclusiveDir` for work that only follows changes (live sync): a timer or a callback set while a change ran carries
@@ -392,6 +394,7 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   const recovers = hasPending(projectDir);
   try {
     recoverPlan(projectDir, () => head({ dir: projectDir }));
+    recoverWrites(projectDir, head({ dir: projectDir })?.id ?? null);
     sweepTemps(projectDir);
     return await holding.run(projectDir, () => guarded(projectDir, fn));
   } finally {
@@ -434,7 +437,7 @@ export async function around<T>(p: Project, c: Parameters<typeof attempt>[1], ru
 
 async function attempt<T>(
   p: Project,
-  c: { author: Author; op: string; message: string; feedback?: string[]; basis?: string[] },
+  c: { author: Author; op: string; message: string; call?: string; feedback?: string[]; basis?: string[] },
   run: () => T | Promise<T>,
 ): Promise<T> {
   const base = treeNow(p);
@@ -457,9 +460,13 @@ async function attempt<T>(
   const added: string[] = [];
   const keep = (file: string, data: string | Buffer, landed: Landed) => {
     const rel = path.relative(p.dir, file).split(path.sep).join('/');
-    if (rel.startsWith('../') || path.isAbsolute(rel) || !keeps(p, rel)) return;
+    if (rel.startsWith('../') || path.isAbsolute(rel)) return;
     const b = typeof data === 'string' ? Buffer.from(data) : data;
     const h = hash(b);
+    if (!keeps(p, rel)) {
+      if (locked && c.call) noteWrite(p.dir, { call: c.call, base: head(p)?.id ?? null, file: rel, ...heldThere(readOrNull(file)), body: h });
+      return;
+    }
     // a program that takes no lock wrote it since this operation read it: a content the history does not have is never
     // replaced (formal/shared-serve/Watch.tla NoSilentOverwrite). One this operation removed itself is no content
     const there = locked ? readOrNull(file) : null;
@@ -475,6 +482,7 @@ async function attempt<T>(
         unkept = true;
         throw e;
       }
+    if (locked && c.call) noteWrite(p.dir, { call: c.call, base: head(p)?.id ?? null, file: rel, before: on, body: h });
     // every body it may leave there: noted before the rename, which can still be refused (Windows) and leave an
     // earlier write of this operation on the disk, which a failure must put back as well
     const w = wrote.get(rel);
@@ -501,7 +509,7 @@ async function attempt<T>(
       throw e;
     }
     try {
-      record(p, c, base.tree, wrote);
+      if (!record(p, c, base.tree, wrote) && locked && c.call) noteMade(p.dir, c.call);
     } catch (e) {
       // the files are in place but their commit is not: an operation that answers an error leaves nothing changed
       undo(e);
@@ -509,6 +517,7 @@ async function attempt<T>(
     }
   } finally {
     for (const w of wrote.values()) dropAside(w.before);
+    if (locked && c.call) dropNote(p.dir);
   }
   return out;
 }
@@ -721,7 +730,7 @@ function next(p: Project, stack: Step[], remote: RemoteChange[]) {
   }
 }
 
-function take(p: Project, author: Author, op: 'undo' | 'redo') {
+function take(p: Project, author: Author, op: 'undo' | 'redo', call?: string) {
   checkpoint(p);
   const { done, undone, remote } = replay(p);
   const step = next(p, op === 'undo' ? done : undone, remote);
@@ -733,15 +742,15 @@ function take(p: Project, author: Author, op: 'undo' | 'redo') {
     () => head(p),
     plan,
     () => {
-      const result = record(p, { author, op, ...action });
+      const result = record(p, { author, op, ...(call ? { call } : {}), ...action });
       if (!result) throw coded(op === 'undo' ? 'history/nothing_to_undo' : 'history/nothing_to_redo', {}, `nothing to ${op}`);
       return result;
     },
   );
 }
 
-export const undo = (p: Project, author: Author): Commit => take(p, author, 'undo');
-export const redo = (p: Project, author: Author): Commit => take(p, author, 'redo');
+export const undo = (p: Project, author: Author, call?: string): Commit => take(p, author, 'undo', call);
+export const redo = (p: Project, author: Author, call?: string): Commit => take(p, author, 'redo', call);
 
 /** What changed between two commits (`to` defaults to now), file by file, and field by field for JSON. */
 export function diff(p: Project, from: string, to?: string, file?: string) {

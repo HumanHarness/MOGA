@@ -1,15 +1,17 @@
 // Export in the browser with the engine (docs/decisions/web.md, section 10, row 8): each frame is drawn by the engine
 // and converted on the GPU into the planes every export encodes (`planes`: Y′CbCr in the film's colour, limited range,
 // NV12, or 10-bit P010 in HDR, the same pass as the desktop's, engine/src/encode/mod.rs `Convert`), then encoded by the
-// browser's own encoder (WebCodecs, H.264 or H.265) and written into an MP4 by Mediabunny. The frames read back wait for every clip frame and page
+// browser's own encoder (WebCodecs) and written by Mediabunny into an MP4 (H.264 or H.265) or a WebM (VP9). A transparent
+// film's frames come as the engine's pixels, their ground left out, and leave as VP9 with an alpha channel beside it. The frames read back wait for every clip frame and page
 // they show, as `pixels` does (runtime/engine-serve.ts `exactly`), so frame n is always frame n. The film's sound is
 // mixed by the engine (`mix`, engine/src/mix.rs, the desktop's mixer) from the sounds this browser decodes
-// (`decodeSound`, handed in with `sound`), and encoded as AAC (Opus where the browser has no AAC) beside the picture.
+// (`decodeSound`, handed in with `sound`), and encoded beside the picture as AAC in an MP4 (Opus where the browser has no AAC) and as
+// Opus in a WebM.
 import { load } from './engine-media.ts';
 import type { Answered, Ask, Rate } from './engine-serve.ts';
 import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/sound-track.ts';
 
-export type FilmCodec = 'h264' | 'h265';
+export type FilmCodec = 'h264' | 'h265' | 'vp9';
 
 /** The colour a film leaves in (ops/encode.ts `Colour`): BT.709 SDR, Display P3, or HDR (PQ or HLG on BT.2020, 10-bit). */
 export type FilmColour = 'sdr' | 'p3' | 'pq' | 'hlg';
@@ -17,8 +19,12 @@ export type FilmColour = 'sdr' | 'p3' | 'pq' | 'hlg';
 export type FilmExport = {
   /** the colour the engine was told to hand the planes over in (`deliver`), which the film is tagged with: sdr unless set */
   colour?: FilmColour;
-  /** H.264 unless set; H.265 only where this browser encodes it */
+  /** H.264 unless set; H.265 and VP9 (which writes a WebM) only where this browser encodes them */
   codec?: FilmCodec;
+  /** the film without its ground, transparent there: only VP9 keeps it */
+  alpha?: boolean;
+  /** the part of the frame written, in the pixels it is drawn at, all of them even (ops/encode.ts `cropAt`) */
+  crop?: FilmPart;
   /** the film's frame rate, as `meta` answers it */
   rate: Rate;
   /** frames [from, to) */
@@ -45,6 +51,8 @@ export type FilmExport = {
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 };
+
+export type FilmPart = { x: number; y: number; w: number; h: number };
 
 /** One sound of the film, as core/types.ts `Sound` and engine/src/mix.rs `Sound` say it (seconds). */
 export type FilmSound = {
@@ -108,12 +116,60 @@ export function i420p10(p010: Uint8Array, width: number, height: number): Uint8A
   return new Uint8Array(out.buffer);
 }
 
-/** Mediabunny's high quality at this size and rate: 6 Mbps for 1080p30 in H.264, in proportion to the pixels a second;
- * H.265 needs 0.6 of it for the same picture. */
-export const bitrateFor = (width: number, height: number, rate: Rate, codec: FilmCodec = 'h264') =>
-  Math.round((codec === 'h265' ? 3_600_000 : 6_000_000) * ((width * height) / (1920 * 1080)) * (rate.num / rate.den / 30));
+/** A part of NV12 or P010 planes (`word` bytes a sample) with even sides at an even place. */
+export function cutPlanes(planes: Uint8Array, width: number, height: number, part: FilmPart, word: 1 | 2): Uint8Array {
+  const { x, y, w, h } = part;
+  const out = new Uint8Array(((w * h * 3) / 2) * word);
+  // the chroma rows follow the luma's, half as many and as wide: Cb and Cr side by side
+  const rows = [...Array.from({ length: h }, (_, k) => y + k), ...Array.from({ length: h / 2 }, (_, k) => height + y / 2 + k)];
+  rows.forEach((row, k) => out.set(planes.subarray((row * width + x) * word, (row * width + x + w) * word), k * w * word));
+  return out;
+}
 
-/** Exports frames [from, to) of the loaded composition to an MP4 (H.264 or H.265) through `ask`: the engine's protocol, in its
+/** A part (even sides) of the engine's pixels (RGBA, premultiplied) as VP9 with alpha is encoded from: I420A, BT.709
+ * limited range as the planes of an opaque film, the colours no longer multiplied by the alpha, which is a plane of its
+ * own. A block's chroma is its pixels' weighed by their alpha, so an edge does not take the colour of clear pixels. */
+export function i420a(rgba: Uint8Array, width: number, part: FilmPart): Uint8Array {
+  const { x, y, w, h } = part;
+  const luma = w * h;
+  const chroma = luma / 4;
+  const out = new Uint8Array(luma * 2 + chroma * 2);
+  out.fill(16, 0, luma);
+  out.fill(128, luma, luma + chroma * 2);
+  for (let by = 0; by < h; by += 2)
+    for (let bx = 0; bx < w; bx += 2) {
+      let [r, g, b, a] = [0, 0, 0, 0];
+      for (let k = 0; k < 4; k++) {
+        const [px, py] = [bx + (k & 1), by + (k >> 1)];
+        const i = ((y + py) * width + x + px) * 4;
+        const alpha = rgba[i + 3]!;
+        if (!alpha) continue;
+        const [pr, pg, pb] = [rgba[i]!, rgba[i + 1]!, rgba[i + 2]!];
+        out[py * w + px] = 16.5 + (219 * Math.min(alpha, 0.2126 * pr + 0.7152 * pg + 0.0722 * pb)) / alpha;
+        out[luma + chroma * 2 + py * w + px] = alpha;
+        r += pr;
+        g += pg;
+        b += pb;
+        a += alpha;
+      }
+      if (!a) continue;
+      const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const at = luma + (by / 2) * (w / 2) + bx / 2;
+      out[at] = Math.max(16, Math.min(240, 128.5 + (224 * (b - light)) / 1.8556 / a));
+      out[at + chroma] = Math.max(16, Math.min(240, 128.5 + (224 * (r - light)) / 1.5748 / a));
+    }
+  return out;
+}
+
+/** Mediabunny's high quality at this size and rate: 6 Mbps for 1080p30 in H.264, in proportion to the pixels a second;
+ * H.265 and VP9 need 0.6 of it for the same picture. */
+export const bitrateFor = (width: number, height: number, rate: Rate, codec: FilmCodec = 'h264') =>
+  Math.round((codec === 'h264' ? 6_000_000 : 3_600_000) * ((width * height) / (1920 * 1080)) * (rate.num / rate.den / 30));
+
+/** The codecs as Mediabunny names them, and as a person does. */
+const TRACK = { h264: ['avc', 'H.264'], h265: ['hevc', 'H.265'], vp9: ['vp9', 'VP9'] } as const;
+
+/** Exports frames [from, to) of the loaded composition to an MP4 (H.264 or H.265) or a WebM (VP9) through `ask`: the engine's protocol, in its
  * worker or on the page (runtime/engine-client.ts). Throws where this browser cannot encode the codec at the film's size. */
 export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, o: FilmExport): Promise<FilmExported> {
   const {
@@ -125,6 +181,7 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
     Quality,
     VideoSample,
     VideoSampleSource,
+    WebMOutputFormat,
     canEncodeVideo,
     getFirstEncodableAudioCodec,
   } = await load();
@@ -132,35 +189,41 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
   const total = Math.max(0, o.to - o.from);
   const colour = o.colour ?? 'sdr';
   const hdr = colour === 'pq' || colour === 'hlg';
-  if (hdr && o.codec !== 'h265') throw new Error('HDR is 10-bit, which H.264 does not write: export it in H.265');
+  const film = o.codec ?? 'h264';
+  const [track, name] = TRACK[film];
+  if (hdr && film !== 'h265') throw new Error(`HDR is 10-bit, which ${name} does not write: export it in H.265`);
+  if (o.alpha && film !== 'vp9') throw new Error(`${name} keeps no transparency: export it in VP9 (WebM)`);
+  if (o.alpha && colour !== 'sdr') throw new Error('a transparent film leaves in SDR');
   const read = async (frame: number) => {
     // drawn at the film's size by the engine (one draw, on the GPU), not drawn whole and resized here
-    const a = await ask({ op: 'planes', at: { frame, rate: o.rate }, ...(o.size && { size: [o.size.width, o.size.height] }) });
+    const how = o.alpha ? { op: 'pixels' as const, ground: false } : { op: 'planes' as const };
+    const a = await ask({ ...how, at: { frame, rate: o.rate }, ...(o.size && { size: [o.size.width, o.size.height] }) });
     const answer = a.answer as {
       width: number;
       height: number;
-      layout: string;
+      layout?: string;
       error?: string;
     };
     if (answer.error) throw new Error(answer.error);
-    if (!a.bytes || answer.layout !== (hdr ? 'p010' : 'nv12')) throw new Error(`frame ${frame}: no planes read back`);
+    if (!a.bytes || (!o.alpha && answer.layout !== (hdr ? 'p010' : 'nv12'))) throw new Error(`frame ${frame}: no picture read back`);
     if (o.size && (o.size.width !== answer.width || o.size.height !== answer.height))
       throw new Error(`frame ${frame} came ${answer.width}×${answer.height}, not ${o.size.width}×${o.size.height}`);
-    return { width: answer.width, height: answer.height, bytes: a.bytes };
+    const whole = { x: 0, y: 0, w: answer.width, h: answer.height };
+    const part = o.crop ?? whole;
+    const { w: width, h: height } = part;
+    if (o.alpha) return { width, height, bytes: i420a(a.bytes, answer.width, part) };
+    const planes = o.crop ? cutPlanes(a.bytes, answer.width, answer.height, part, hdr ? 2 : 1) : a.bytes;
+    return { width, height, bytes: hdr ? i420p10(planes, width, height) : planes };
   };
   const first = await read(o.from);
   const { width, height } = first;
-  const film = o.codec ?? 'h264';
-  const track = film === 'h265' ? ('hevc' as const) : ('avc' as const);
   const bitrate = o.bitrate ?? bitrateFor(width, height, o.rate, film);
   const fullCodecString = hdr ? main10(width, height, bitrate) : undefined;
   if (!(await canEncodeVideo(track, { width, height, bitrate, fullCodecString })))
-    throw new Error(
-      `this browser cannot encode ${hdr ? '10-bit H.265' : film === 'h265' ? 'H.265' : 'H.264'} at ${width}×${height}: export from the desktop app`,
-    );
+    throw new Error(`this browser cannot encode ${hdr ? '10-bit H.265' : name} at ${width}×${height}: export from the desktop app`);
   const target = new BufferTarget();
   const output = new Output({
-    format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
+    format: film === 'vp9' ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: 'in-memory' }),
     target,
   });
   let codec = '';
@@ -170,6 +233,7 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
     bitrate: o.crf === undefined ? bitrate : new Quality({ quantizer: o.crf, bitrate }),
     keyFrameInterval: o.keyframe ?? 2,
     latencyMode: 'quality',
+    ...(o.alpha && { alpha: 'keep' as const }),
     ...(fullCodecString && { fullCodecString }),
     onEncoderConfig: (c) => {
       codec = c.codec;
@@ -184,10 +248,11 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
   const master = o.master?.truePeak === undefined ? o.master : { ...o.master, truePeak: ceilingAt(o.master.truePeak, audioBitrate / 1000) };
   const heard = o.sounds?.length ? await mixSound(ask, o.sounds, o.decodeSound, o.from * step, total * step, master) : null;
   const mixed = heard?.pcm ?? null;
-  // AAC as the desktop writes it; Opus (in the MP4) where the browser has no AAC encoder, as Chromium without its
-  // proprietary codecs
-  const audioCodec = mixed ? await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48_000, bitrate: audioBitrate }) : null;
-  if (mixed && !audioCodec) throw new Error('this browser can encode neither AAC nor Opus: export from the desktop app');
+  // AAC in an MP4 as the desktop writes it; Opus there where the browser has no AAC encoder, as Chromium without its
+  // proprietary codecs, and in a WebM, which carries no AAC
+  const kinds = film === 'vp9' ? (['opus'] as const) : (['aac', 'opus'] as const);
+  const audioCodec = mixed ? await getFirstEncodableAudioCodec([...kinds], { numberOfChannels: 2, sampleRate: 48_000, bitrate: audioBitrate }) : null;
+  if (mixed && !audioCodec) throw new Error(`this browser cannot encode ${film === 'vp9' ? 'Opus' : 'AAC or Opus'}: export from the desktop app`);
   const audio = mixed && audioCodec ? new AudioSampleSource({ codec: audioCodec, bitrate: audioBitrate }) : null;
   if (audio) output.addAudioTrack(audio);
   await output.start();
@@ -200,8 +265,8 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
       if (o.signal?.aborted) throw o.signal.reason ?? new Error('export stopped');
       const f = i === 0 ? first : await read(o.from + i);
       if (f.width !== width || f.height !== height) throw new Error(`frame ${o.from + i} is ${f.width}×${f.height}, not ${width}×${height}`);
-      const sample = new VideoSample(hdr ? i420p10(f.bytes, width, height) : f.bytes, {
-        format: hdr ? 'I420P10' : 'NV12',
+      const sample = new VideoSample(f.bytes, {
+        format: o.alpha ? 'I420A' : hdr ? 'I420P10' : 'NV12',
         codedWidth: width,
         codedHeight: height,
         timestamp: i * step,

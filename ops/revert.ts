@@ -167,7 +167,7 @@ export function plan(p: Project, id: string): { commit: Commit; writes: Map<stri
 }
 
 /** Takes back one commit, recorded as a commit of its own; throws with the conflicts if any field changed since. */
-export function revert(p: Project, id: string, author: Author): { commit: Commit | null; files: string[] } {
+export function revert(p: Project, id: string, author: Author, call?: string): { commit: Commit | null; files: string[] } {
   history.checkpoint(p);
   const { commit, writes, conflicts } = plan(p, id);
   if (conflicts.length) {
@@ -186,6 +186,6 @@ export function revert(p: Project, id: string, author: Author): { commit: Commit
       fs.writeFileSync(abs, text);
     }
   }
-  const c = history.record(p, { author, op: 'revert', message: `撤销：${commit.message}`, reverts: commit.id });
+  const c = history.record(p, { author, op: 'revert', ...(call ? { call } : {}), message: `撤销：${commit.message}`, reverts: commit.id });
   return { commit: c, files: [...writes.keys()] };
 }

@@ -102,3 +102,22 @@ for (const colorScheme of THEMES) {
     await app.screenshot(out(`hand-chat-${colorScheme}`));
   }, 90000);
 }
+
+test('a press on a note is kept while the list is read again under it', async () => {
+  const app = await open('./hand-feedback-entry.tsx', { width: 1440, height: 900, colorScheme: 'light', locale: 'zh-CN', storage: storage(false) });
+  await app.staged({ timeout: 20000 });
+  await quiet(app);
+  await handLeft(app);
+  await note(app, '1.2', `按住 ${RUN}`);
+  await note(app, '3', `留下 ${RUN}`);
+  await app.waitUntil(() => app.texts().includes('交给 Agent · 2'), { timeout: 5000 });
+  await app.press('id:hand-feedback');
+  await app.waitFor('id:batch-popup', { timeout: 5000 });
+  await app.wait(300);
+  await app.dragAndHold('id:batch-popup >> label:删除这条批注 >> nth=0', { x: 0, y: 0 }, { hold: 50 });
+  await app.keyboard.press('f6');
+  await app.waitUntil(() => [`按住 ${RUN}，改过`, `留下 ${RUN}，改过`].every((x) => app.texts().includes(x)), { timeout: 10000 });
+  await app.drop();
+  await app.waitUntil(() => app.texts().includes('待发送 · 1'), { timeout: 5000 });
+  expect(app.texts().includes(`按住 ${RUN}，改过`)).toBe(false);
+}, 90000);

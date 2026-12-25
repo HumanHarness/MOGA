@@ -182,6 +182,25 @@ One for each job: what must end cleanly. A new part is put where its answer to t
 a part that would be one for each project **and** large is asked first whether it can instead be shared and ranked
 by class.
 
+<a id="export-browser"></a>
+
+**An export has a CEF of its own**, and does not draw with the page server's (decided 2026-12-25, #2403). It starts
+CEF at the first page frame that is not kept on disk, so an export made again with nothing changed in its pages starts
+none; the frames a native preview kept are not taken, as they were drawn to a preview's rules
+([frames kept](./gpu-engine.md#html-frames-kept)). Drawing for both in one process was weighed and not taken:
+
+- **It would save little.** Measured on Windows with a 60 s film of a video and an `<Html>` layer: while exporting, the
+  page server and its CEF hold about 174 MB of private memory and 12 MB of video memory, of about 2485 and 1561 for
+  all of MOGA. That is the most sharing could save, for as long as both are in use: the page server ends 30 s after its
+  last ask. The export's own engine, with its device, its decoder and its encoder, stays either way.
+- **It would make each wait for the other.** One thread drives CEF and draws one ask after another. An export waits up
+  to 30 s for a page to reach its frame, and the preview promises an answer within its few milliseconds.
+- **It would end them together.** A page that hangs has its page server ended after 60 s, and a crash there ends every
+  page: today a preview starts another and the export goes on, or the export fails alone.
+- **Exact frames would cross a pipe.** An export takes a page's picture straight into its texture, on macOS with no
+  copy at all; from another process each 1080p frame is 8 MB to send.
+- **An export also runs with no preview** (the command line, an agent, a cloud render), so its own way would stay.
+
 ## 5. Memory and disk
 
 <a id="memory"></a>

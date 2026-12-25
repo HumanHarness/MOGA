@@ -44,9 +44,8 @@ import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
 import { isTsxPath } from '../core/tsx-tree.ts';
-import { watchPresenceRequests } from '../ops/presence-view.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
-import { onClosed, projectById } from '../ops/projects.ts';
+import { idOf, onClosed, projectById } from '../ops/projects.ts';
 import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { watchProject } from '../ops/project-watch.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
@@ -73,7 +72,11 @@ export function endStreams(dir: string) {
  * made the first time it is asked for. A project closed (deleted, or taken off the list with close) is served no more:
  * its live updates end and its renderer closes. */
 export function servedProjects(make: (dir: string, id: string) => { handler: RequestListener; ctx: Context }) {
-  const open = new Map<string, { handler: RequestListener; ctx: Context }>();
+  const open = new Map<string, { dir: string; handler: RequestListener; ctx: Context }>();
+  const at = (dir: string, id: string) => {
+    if (!open.has(id)) open.set(id, { dir, ...make(dir, id) });
+    return open.get(id)!;
+  };
   onClosed.add((id, dir) => {
     endStreams(dir);
     closePages(dir);
@@ -82,11 +85,10 @@ export function servedProjects(make: (dir: string, id: string) => { handler: Req
     void o?.ctx.renderer.close().catch(() => {});
   });
   return {
-    of(id: string): RequestListener {
-      if (!open.has(id)) open.set(id, make(projectById(id).dir, id));
-      return open.get(id)!.handler;
-    },
-    ids: () => [...open.keys()],
+    of: (id: string): RequestListener => (open.get(id) ?? at(projectById(id).dir, id)).handler,
+    /** The project in `dir`, one an agent was started in and nobody opened among them. */
+    contextOf: (dir: string): Context => at(path.resolve(dir), idOf(dir)).ctx,
+    dirs: () => [...open.values()].map((o) => o.dir),
   };
 }
 
@@ -272,7 +274,7 @@ export function createHandler(
         if (pkg !== null) {
           try {
             await ctx?.convertReady?.();
-            const { source, dir, fonts, deviceHtml, publicHash } = await marketSource(
+            const { source, dir, fonts, pages, publicHash } = await marketSource(
               pkg,
               u.searchParams.get('item') ?? '',
               u.searchParams.get('theme') || undefined,
@@ -280,7 +282,7 @@ export function createHandler(
             if (inTab && publicHash) res.setHeader('x-moga-preview-hash', publicHash);
             return json(res, 200, {
               ...source,
-              ...(inTab && deviceHtml ? { deviceHtml } : {}),
+              ...(inTab && pages ? { pages } : {}),
               ...(inTab && fonts ? { fonts } : {}),
               sheets: packSheets(dir),
               ...nativeFolders(dir),
@@ -497,9 +499,8 @@ export function createHandler(
         onPanelChanged.add(onPanel);
         const unfollowExtensions = followExtensions(() => res.write(`data: ${JSON.stringify({ extensions: true })}\n\n`));
         const ends = streams.get(mine) ?? streams.set(mine, new Set()).get(mine)!;
-        if (!ends.size) watchPresenceRequests(mine, true);
         const end = () => {
-          if (ends.delete(end) && !ends.size) watchPresenceRequests(mine, false);
+          ends.delete(end);
           remoteWrites.delete(onRemote);
           clearTimeout(timer);
           unfollow();

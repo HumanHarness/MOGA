@@ -69,7 +69,7 @@ type RunningJob = {
 const atWork = new Set<Job>();
 export const jobsRunning = () => atWork.size;
 /** Set by a serve that hands over to a newer one: it finishes the jobs it has and takes no more. */
-export const jobGate: { closed: boolean } = { closed: false };
+export const jobGate: { closed: () => boolean } = { closed: () => false };
 
 export class JobRunner extends EventEmitter<{ job: [Job] }> {
   private jobs = new Map<string, RunningJob>();
@@ -82,7 +82,7 @@ export class JobRunner extends EventEmitter<{ job: [Job] }> {
     make: (progress: JobProgress) => Effect.Effect<A, RenderError>,
     o: { id?: string; stage?: JobStage; shape?: (a: A) => unknown; end?: (status: JobStatus, explicitlyCancelled: boolean) => void } = {},
   ): Job {
-    if (jobGate.closed) throw coded('serve/updating', {}, 'MOGA is being updated: try again in a moment');
+    if (jobGate.closed()) throw coded('serve/updating', {}, 'MOGA is being updated: try again in a moment');
     const id = o.id ?? `${kind}-${++this.seq}`;
     const job: Job = { id, kind, input, status: 'running', done: 0, total: 0, started: new Date().toISOString() };
     if (o.stage) job.stage = o.stage;

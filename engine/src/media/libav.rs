@@ -1110,6 +1110,10 @@ impl Decoder for Clip {
         })
     }
 
+    fn on_engine(&self) -> bool {
+        self.hw.is_some()
+    }
+
     fn gives_up_on_jumps(&self) -> bool {
         self.hw.is_none()
     }

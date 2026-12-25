@@ -9,7 +9,8 @@
 // while hovered or pressed, it stays inside the window and where it was left; its corners size it (toolbar-size.tsx). On a touch screen
 // every control is a finger's size (ui/touch.ts). Only over an open project: never on the start screen or Settings. The
 // 历史 panel does not come up on a pick: only when it is asked for.
-import { computed, effect, reduceMotion, signal, Text, untracked, View, type ViewRef } from 'nsh';
+import { cleanup, computed, effect, reduceMotion, signal, Text, untracked, View, type ViewRef } from 'nsh';
+import { bind } from '../scope';
 import { TOUCH } from '../ui/touch';
 import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
 import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
@@ -171,6 +172,7 @@ export function SelectionToolbar() {
   // it in the default mode
   const m = mentionEditor(draft, () => void say('note', m.mentions()));
   setSayInput({ focus: () => m.ed.focus(), clear: m.clear });
+  cleanup(bind(() => setSayInput(null)));
   // the guide types into the words the way a person does, a letter more each time
   const draftSpot = spot('toolbar-draft', undefined, { value: () => draft(), type: m.type });
   effect(() => {

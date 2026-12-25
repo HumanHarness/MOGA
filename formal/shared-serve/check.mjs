@@ -2,9 +2,13 @@
 // to give (formal/tlc.mjs runs it). docs/decisions/shared-serve.md is the design; test/shared-serve-monkey.test.ts walks
 // the same actions at random. The models stand for what is not built yet, and name the code that does the same work today.
 // - Serve.tla: one shared `moga serve` that every agent's `moga mcp` forwards to: started by two at once, dying with
-//   calls in it, started again. Today mcp/server.ts runs each call in the agent's own process.
+//   calls in it, started again (mcp/forward.ts, mcp/door.ts, mcp/server.ts).
 // - Leave.tla: that serve found by its file, started when none lives, and leaving when nobody uses it
 //   (ops/shared-serve.ts, server/shared-serve.ts, cli/serve.ts).
+// - Tray.tla: the app without a window: it stays for its exports and for what the serve is used for, and ends after
+//   (studio/features/last-window.ts).
+// - PutBack.tla: an operation whose serve dies between its writes, put back before its call is made again
+//   (ops/history-note.ts).
 // - Watch.tla: a project file written without MOGA, and what the serve makes of it. Today server/http.ts (/api/events),
 //   ops/live-stamps.ts and ops/history.ts (around, settle) each look their own way.
 // TLC takes what the machine gives it; to hold it down, JAVA_TOOL_OPTIONS="-Xmx1g -XX:ActiveProcessorCount=2".
@@ -64,7 +68,29 @@ const LEAVE = {
   LockFirst: 'OneServe violated',
 };
 
+const TRAY = {
+  // the design, as built (step 6a)
+  Tray: 'pass',
+  // the videos and windows as they were before the serve answered: one asked for meanwhile goes with the app
+  TrayStale: 'NoneLost or NotUnderAWindow violated',
+  // a window that takes its exports with it, as it did before the tray
+  TrayTakes: 'NoneLost violated',
+};
+
+const PUT_BACK = {
+  // the design, as built (step 5)
+  PutBack: 'pass',
+  // a write noted once it is made: a serve that dies between the two leaves it for good
+  NoteLate: 'Whole violated',
+  // a note that outlives its operation by a moment taken for a lost one's
+  DoneTakenBack: 'Whole violated',
+  // whatever a noted file holds replaced by what it held: a program's own write since is lost
+  PutBackBlind: 'OutsideKept violated',
+};
+
 check(here, 'Serve', SERVE, [
+  { module: 'PutBack', expect: PUT_BACK },
   { module: 'Watch', expect: WATCH },
   { module: 'Leave', expect: LEAVE },
+  { module: 'Tray', expect: TRAY },
 ]);

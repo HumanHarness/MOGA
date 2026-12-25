@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
 import { colourTable } from '../../ops/media-ids.ts';
-import { ENCODE_DEFAULTS } from '../../ops/encode.ts';
+import { ALPHA_CODECS, ENCODE_DEFAULTS, colourRefusal, cropAt, videoExt } from '../../ops/encode.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import { targetAsTsx } from '../../ops/json-as-tsx.ts';
 import type { DisplayView } from '../../core/project-colour.ts';
@@ -210,8 +210,9 @@ export async function drawnOf(project: Project, tg: Target, theme?: Theme, sourc
   return { project: project.dir, rel: tg.asset ? `asset ${tg.asset}` : `compositions/${tg.composition}.json`, files: await targetAsTsx(project, tg, theme) };
 }
 
-/** What the frames leave in: a film's colour, and the display and view they are drawn through (ops/colour-views.ts). */
-type Leaves = { colour?: FilmColour; view?: DisplayView };
+/** What the frames leave in: a film's colour, the display and view they are drawn through (ops/colour-views.ts), and the
+ * one element they show. */
+type Leaves = { colour?: FilmColour; view?: DisplayView; solo?: string };
 
 /** The engine with a composition loaded, its frames leaving as `leaves` says; its meta. */
 async function loaded({ project, rel, lang, sources = project, files: made }: Drawn, leaves: Leaves = {}): Promise<{ e: EngineServer; meta: Meta }> {
@@ -237,6 +238,8 @@ async function loaded({ project, rel, lang, sources = project, files: made }: Dr
   };
   const errors = checked.diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(`the engine cannot draw ${rel}: ${errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('; ')}`);
+  // said for every work: the engine keeps what it shows from one to the next
+  await e.ask({ op: 'shown', solo: leaves.solo ? [leaves.solo] : [], hidden: [] });
   const meta = (await e.ask({ op: 'meta' })).answer as Meta | null;
   if (!meta) throw new Error(`the engine cannot draw ${rel}`);
   return { e, meta };
@@ -344,7 +347,8 @@ export function engineSound(what: Drawn, range: { fromFrame: number; toFrame: nu
   }, true);
 }
 
-/** A video of a TSX composition's range, drawn by the engine and encoded by this browser (an MP4 in H.264 or H.265).
+/** A video of a TSX composition's range, drawn by the engine and encoded by this browser (an MP4 in H.264 or H.265, or a
+ * WebM in VP9, which can be transparent).
  * With `onFrame` somebody follows it: it waits for a tab in the background, and says so. */
 export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?: AbortSignal, onFrame?: Progress): Promise<Film> {
   let drawn = 0;
@@ -366,24 +370,31 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?:
     const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
     const e0 = o.encode ?? {};
     const codec = e0.codec ?? d.codec;
-    if (codec !== 'h264' && codec !== 'h265') throw new Error(`the engine writes H.264 or H.265: ${codec} is not one of them yet`);
-    if (path.extname(o.out).toLowerCase() !== '.mp4') throw new Error('the engine writes MP4: name out <name>.mp4');
-    if (o.alpha || o.crop) throw new Error('transparency and crops are not drawn by the engine yet');
+    if (codec === 'prores') throw new Error(say('web.export_no_prores'));
+    const ext = `.${videoExt(codec)}`;
+    if (path.extname(o.out).toLowerCase() !== ext) throw new Error(`a ${codec} video is a ${ext} file: name out <name>${ext}`);
+    if (o.alpha && !ALPHA_CODECS.includes(codec)) throw new Error(`${codec} keeps no transparency: use vp9`);
     const colour = e0.colour ?? 'sdr';
-    const { e, meta } = await loaded(what, { colour, view: o.view });
+    const refused = colourRefusal(colour, codec, !!o.alpha);
+    if (refused) throw new Error(refused);
+    const { e, meta } = await loaded(what, { colour, view: o.view, solo: o.solo });
     const range = o.range;
     const size = sized(meta.width, meta.height, o.scale ?? 1);
+    const crop = o.crop && cropAt(o.crop, o.scale ?? 1, { w: size.width, h: size.height });
     const { canEncodeVideo } = await mediabunny();
+    if (codec === 'vp9' && !(await canEncodeVideo('vp9', crop ? { width: crop.w, height: crop.h } : size))) throw new Error(say('web.export_no_vp9'));
     if (codec === 'h265' && !(await canEncodeVideo('hevc', size))) throw new Error(say('web.export_no_h265'));
     // HDR is 10-bit H.265, which fewer browsers write
     if ((colour === 'pq' || colour === 'hlg') && !(await canEncodeVideo('hevc', { ...size, fullCodecString: main10(size.width, size.height, 0) })))
       throw new Error(say('web.export_no_colour'));
-    // a film asked for without sound (audioCodec none) gets no track
-    const track = (e0.audioCodec ?? 'aac') === 'none' ? { sounds: [], master: undefined, decoded: new Map<string, Float32Array>() } : await filmSound(e);
+    // a film asked for without sound (audioCodec none) gets no track, nor does one element by itself
+    const track = e0.audioCodec === 'none' || o.solo ? { sounds: [], master: undefined, decoded: new Map<string, Float32Array>() } : await filmSound(e);
     const { sounds, decoded } = track;
     const film = await exportFilm(e.ask, {
       codec,
       colour,
+      alpha: o.alpha,
+      crop,
       rate: meta.rate,
       from: range.fromFrame,
       to: range.toFrame,

@@ -29,8 +29,8 @@ export class Local {
   private refused = new Map<string, string>();
   /** With the folder of each project lost under the open tab, to take it back when another tab writes it again. */
   private lost: (LostProject & { dir?: string })[] = [];
-  /** A write since the start the mirror has not stored yet (store.ts). */
-  private pending = false;
+  /** When writes began that the mirror has not stored yet (ms, store.ts); none while it has them all. */
+  private pending?: number;
   /** In memory: a change was made since the start (the empty project the tab starts with, and what the start itself
    * writes, listing it among the projects, are nothing to lose). */
   private changed = false;
@@ -72,8 +72,8 @@ export class Local {
   /** Whether a write waits for the mirror. */
   writing(pending: boolean) {
     if (pending && this.memory && this.ready) this.changed = true;
-    if (this.pending === pending) return;
-    this.pending = pending;
+    if ((this.pending !== undefined) === pending) return;
+    this.pending = pending ? Date.now() : undefined;
     this.emit();
   }
   /** A mirror wrote or removed these paths. A project's moga.json (made, renamed), a project folder removed, or a
@@ -94,7 +94,7 @@ export class Local {
   unsaved(): boolean {
     // in memory nothing is ever mirrored: only a change made since the start counts
     if (this.memory) return this.changed;
-    return this.pending || this.refused.size > 0;
+    return this.pending !== undefined || this.refused.size > 0;
   }
 
   /** What the status says of a project's folder (cloud_sync_status local). */
@@ -103,7 +103,7 @@ export class Local {
       ? { lost: this.lost.map((p) => ({ name: p.name, ...(p.room ? { room: p.room } : {}), ...(p.maybeOpen ? { maybeOpen: true } : {}) })) }
       : {};
     if (this.memory) return { state: 'memory', why: this.memory, ...lost };
-    if (!this.refused.size) return { state: this.pending ? 'pending' : 'stored', ...lost };
+    if (!this.refused.size) return { ...(this.pending === undefined ? { state: 'stored' } : { state: 'pending', since: this.pending }), ...lost };
     const d = dir.replace(/\/+$/, '');
     const files = [...this.refused.keys()].filter((p) => p.startsWith(d + '/')).map((p) => p.slice(d.length + 1));
     return { state: 'unsaved', files, elsewhere: this.refused.size - files.length, ...lost };

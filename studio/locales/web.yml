@@ -51,6 +51,16 @@ web.export_no_h265:
   de: 'Dieser Browser kann H.265 in dieser Größe nicht kodieren. Exportiere hier H.264 oder H.265 mit der MOGA-Desktop-App.'
   fr: "Ce navigateur ne peut pas encoder en H.265 à cette taille. Exportez ici en H.264, ou en H.265 depuis l'app de bureau MOGA."
   pt: 'Este navegador não consegue codificar H.265 neste tamanho. Exporte aqui em H.264, ou em H.265 pelo app desktop do MOGA.'
+web.export_no_vp9:
+  en: 'This browser cannot encode VP9 at this size. Please export an MP4 here, or a WebM from the MOGA desktop app.'
+  zh: '这个浏览器不能按这个尺寸编码 VP9。请在这里导出 MP4，或用 MOGA 桌面版导出 WebM。'
+  zh-Hant: '這個瀏覽器不能按這個尺寸編碼 VP9。請在這裡匯出 MP4，或用 MOGA 桌面版匯出 WebM。'
+  ja: 'このブラウザは、このサイズの VP9 をエンコードできません。ここでは MP4 で書き出すか、MOGA デスクトップ版で WebM を書き出してください。'
+  ko: '이 브라우저는 이 크기의 VP9를 인코딩할 수 없습니다. 여기서는 MP4로 내보내거나 MOGA 데스크톱 앱에서 WebM으로 내보내세요.'
+  es: 'Este navegador no puede codificar VP9 a este tamaño. Exporta aquí un MP4, o un WebM desde la app de escritorio de MOGA.'
+  de: 'Dieser Browser kann VP9 in dieser Größe nicht kodieren. Exportiere hier ein MP4 oder ein WebM mit der MOGA-Desktop-App.'
+  fr: "Ce navigateur ne peut pas encoder en VP9 à cette taille. Exportez ici un MP4, ou un WebM depuis l'app de bureau MOGA."
+  pt: 'Este navegador não consegue codificar VP9 neste tamanho. Exporte aqui um MP4, ou um WebM pelo app desktop do MOGA.'
 web.export_no_prores:
   en: 'ProRes is encoded by the MOGA desktop app. In the browser, a transparent video is a WebM (VP9).'
   zh: 'ProRes 由 MOGA 桌面版编码。在浏览器里，透明视频导出为 WebM（VP9）。'
