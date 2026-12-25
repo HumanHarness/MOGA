@@ -5,17 +5,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { unreadable } from '../core/unsound.ts';
 import { brokenNow, commits, objectFile } from './history.ts';
+import { movedFiles } from './version-files.ts';
 import type { Project } from './project.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
-/** The file's last version that parses, before the one it has: null when it has none, as it was new or was not there. */
+/** The file's last version that parses, in today's format, before the one it has: null when it has none, as it was new or was not there. */
 export function wholeBefore(p: Project, file: string): Buffer | null {
   for (const c of commits(p).reverse()) {
     const x = c.changes.find((y) => y.path === file);
     if (!x) continue;
     if (!x.before) return null;
     const body = fs.readFileSync(objectFile(p, x.before));
-    if (!unreadable(file, body)) return body;
+    if (unreadable(file, body)) continue;
+    const moved = c.parent && movedFiles(p, c.parent)[file];
+    return moved ? Buffer.from(moved) : body;
   }
   return null;
 }

@@ -31,7 +31,7 @@ export default (
       label="keyed"
     />
     <Badge id="c" x={1020} y={320} size={(t) => 70 + 15 * sin(t * 3)} spin={-30} color="#3f8f6b" label="computed" />
-    <Group id="g" x={0} y={0}>
+    <Group id="g">
       <Text id="t1" text="hello" size={40} />
     </Group>
   </Composition>

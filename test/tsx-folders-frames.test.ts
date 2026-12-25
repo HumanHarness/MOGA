@@ -1,7 +1,11 @@
 // The step that leaves `<Group>` a timeline folder (core/tsx-folders.ts, issue #1847) draws the same pictures: random
 // films of groups in groups (placed, faded, blended, clipped, masked, timed), with layers of one id in several groups, texts
-// split into units and repeated layers in them, and one film for each of those forms, drawn by this engine before and after.
-// Needs the engine built (cd engine && cargo build --release --bin moga-gpu).
+// split into units and repeated layers in them, and one film for each of those forms. Each is converted, every element
+// followed to where it went, and drawn by this engine (cd engine && cargo build --release --bin moga-gpu). This engine
+// refuses the film as it was, so the pictures are compared by hand, with the engine of format 2.0:
+//   git worktree add /tmp/moga-2.0 <the commit before format 3.0>
+//   (cd /tmp/moga-2.0/engine && cargo build --release --bin moga-gpu)
+//   MOGA_GPU_2=/tmp/moga-2.0/engine/target/release/moga-gpu FOLDER_SEEDS=300 node --test test/tsx-folders-frames.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -19,14 +23,15 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 
 const bin = engineBinary();
 const skip = fs.existsSync(bin) ? false : `no ${bin}`;
+const then = process.env.MOGA_GPU_2;
 const run = promisify(execFile);
 
 /** A film's frames as pixels. */
-async function pictures(file: string, frames: { from: number; to: number; step: number }): Promise<Buffer[]> {
+async function pictures(engine: string, file: string, frames: { from: number; to: number; step: number }): Promise<Buffer[]> {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-folders-out-'));
   try {
     const args = Object.entries(frames).flatMap(([k, v]) => [`--${k}`, String(v)]);
-    await run(bin, ['--source', file, ...args, '--out', out], { maxBuffer: 1 << 28 });
+    await run(engine, ['--source', file, ...args, '--out', out], { maxBuffer: 1 << 28 });
     const names = fs
       .readdirSync(out)
       .filter((n) => n.endsWith('.png'))
@@ -40,9 +45,11 @@ async function pictures(file: string, frames: { from: number; to: number; step: 
 /** How many values of two frames are told apart by eye: more than rounding on an edge leaves. */
 const apart = (a: Buffer, b: Buffer) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]!) > 16 ? 1 : 0), 0);
 
-/** Where the frames of two films differ. */
+/** Where the frames of two films differ; of the one converted alone, that it is drawn, where no engine draws the other. */
 async function compared(name: string, before: string, after: string, frames: { from: number; to: number; step: number }): Promise<string[]> {
-  const [a, b] = await Promise.all([pictures(before, frames), pictures(after, frames)]);
+  const [a, b] = await Promise.all([then ? pictures(then, before, frames) : [], pictures(bin, after, frames)]);
+  assert.equal(b.length, 1 + (frames.to - frames.from) / frames.step, name);
+  if (!then) return [];
   assert.equal(b.length, a.length);
   return a.flatMap((x, k) => {
     const off = apart(x, b[k]!);
@@ -137,7 +144,7 @@ function randomFilm(seed: number): string {
 
 const SEEDS = Array.from({ length: Number(process.env.FOLDER_SEEDS ?? 40) }, (_, i) => Number(process.env.FOLDER_SEED ?? 1) + i);
 
-test('random films of groups draw the same pictures once their groups are folders', { skip }, async () => {
+test('random films of groups are drawn once their groups are folders, each element where it is said to be', { skip }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-folders-'));
   const files = new Set<string>();
   const differ: string[] = [];
@@ -226,7 +233,7 @@ const FORMS: Record<string, string> = {
   'units in a group in a repeat': `<Repeat id="copies" count={2} columns={1} gap={50}>${units('card', 0, 'Ab')}</Repeat>`,
 };
 
-test('units, repeats and layers of one id in several groups draw the same pictures once the groups are folders', { skip }, async () => {
+test('units, repeats, lone shapes and layers of one id in several groups are drawn once the groups are folders', { skip }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-folder-forms-'));
   const differ: string[] = [];
   try {

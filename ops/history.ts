@@ -96,7 +96,7 @@ function putObject(p: Pick<Project, 'dir'>, h: string, b: Buffer): boolean {
 }
 
 export const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
-function treeNow(p: Project) {
+export function treeNow(p: Project) {
   const tree: Record<string, string> = {};
   const bodies = new Map<string, Buffer>();
   for (const f of tracked(p)) {
@@ -599,34 +599,6 @@ function object(p: Project, h: string, file: string): unknown {
   if (objects.size > 4000) objects.clear();
   objects.set(key, v);
   return v;
-}
-
-/** Makes the files match a commit (all tracked files, or only `paths`). The caller records it as a commit. */
-export function restore(p: Project, id: string, o: { before?: boolean; paths?: string[] } = {}) {
-  const c = get(p, id);
-  const to = o.before ? (c.parent ? get(p, c.parent).tree : {}) : c.tree;
-  const now = treeNow(p).tree;
-  const files = o.paths ?? [...new Set([...Object.keys(now), ...Object.keys(to)])];
-  const done: string[] = [];
-  for (const f of files) if (f.startsWith('pages/') && !pagePath(p, f)) throw new Error(`cannot restore page: ${f}`);
-  for (const f of files) {
-    if (now[f] === to[f]) continue;
-    const abs = path.join(p.dir, f);
-    if (to[f]) {
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      // comments outlive versions: a composition goes back, its notes (threads, reviews, what is kept) stay as they are
-      // (a side that does not parse, written so without MOGA, has none to keep and is put back as it was)
-      const both =
-        f.startsWith('compositions/') && f.endsWith('.json') && now[f] ? [objFile(p, to[f]), abs].map((x) => parseFile(f, fs.readFileSync(x, 'utf8'))) : [];
-      if (both.length && both.every((v) => v && typeof v === 'object')) {
-        const [doc, { notes }] = both as [object, { notes?: unknown }];
-        fs.writeFileSync(abs, JSON.stringify({ ...doc, ...(notes ? { notes } : {}) }, null, 2) + '\n');
-      } else if (isTsxPath(f)) fs.writeFileSync(abs, textNow(p.dir, f, fs.readFileSync(objFile(p, to[f]))));
-      else fs.copyFileSync(objFile(p, to[f]), abs);
-    } else fs.rmSync(abs, { force: true });
-    done.push(f);
-  }
-  return { to: o.before ? c.parent : c.id, files: done };
 }
 
 // The original change names the step. Each time it crosses the stacks, only what actually changed crosses with it.
