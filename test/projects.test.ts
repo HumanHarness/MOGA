@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { FORMAT } from '../core/format-version.ts';
 import { recent } from '../core/log.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
@@ -38,7 +39,7 @@ test('open and make projects; the last opened comes first; a moved folder is mar
 test('one server serves every project at /p/<id>/, each with its own operations and stage', async (t) => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
   const other = createContext(filmProject());
-  fs.writeFileSync(path.join(other.project.dir, 'moga.json'), JSON.stringify({ name: '另一个工程' }));
+  fs.writeFileSync(path.join(other.project.dir, 'moga.json'), JSON.stringify({ name: '另一个工程', format: FORMAT }));
   const e = await run('open_project', { dir: other.project.dir });
   const srv = await listen(
     withProjects(createHandler(ctx.project, { registry, ctx }), (id) => {
