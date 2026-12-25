@@ -8,6 +8,7 @@ studio/test/card-range-shift.test.tsx
 studio/test/chat-opening.test.tsx
 studio/test/chat-steps.test.tsx
 studio/test/clip-label.test.tsx
+studio/test/cloud-told.test.tsx
 studio/test/composer-draft.test.tsx
 studio/test/composer-drop.test.tsx
 studio/test/composer-gone.test.tsx
