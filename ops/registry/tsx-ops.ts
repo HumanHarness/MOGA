@@ -26,7 +26,7 @@ import { byName, tsxDeleteComposition, tsxGetComposition, tsxRenameComposition, 
 import { tsxAddAdjustment, tsxAddCode, tsxAddSound } from './tsx-add-more.ts';
 import { newTsxOf, putTsxOf, tsxNewComposition, tsxPutComposition } from './tsx-new.ts';
 import { tsxPasteElements, tsxPasteKeyframes, tsxSlipElements } from './tsx-paste.ts';
-import { tsxGroupElements, tsxMoveElement, tsxSetKeyframe, tsxUngroupElements } from './tsx-arrange.ts';
+import { tsxGroupElements, tsxMoveElement, tsxSetGroup, tsxSetKeyframe, tsxUngroupElements } from './tsx-arrange.ts';
 import {
   tsxAddTrack,
   tsxCloseGaps,
@@ -98,6 +98,7 @@ const ROUTES: Routes = {
   group_elements: { run: tsxGroupElements },
   nest_elements: { run: tsxNestElements },
   ungroup_elements: { run: tsxUngroupElements },
+  set_group: { run: tsxSetGroup },
   restore: { of: (ctx, i) => (i.composition && i.element ? tsxOf(ctx, { composition: i.composition }) : null), run: tsxRestore },
 };
 

@@ -594,6 +594,7 @@ test/tsx-restore.test.ts
 test/tsx-review.test.ts
 test/tsx-shared-monkey.test.ts
 test/tsx-shared.test.ts
+test/tsx-sheet.test.ts
 test/tsx-speed.test.ts
 test/tsx-steps.test.ts
 test/tsx-sync-monkey.test.ts

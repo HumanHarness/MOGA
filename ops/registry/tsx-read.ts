@@ -3,6 +3,7 @@ import { notesFor, unreadOn, withUnread } from '../inbox.ts';
 import { Library } from '../library.ts';
 import { repeatsIn } from './tsx-judge.ts';
 import { mediaFindings } from '../tsx-media.ts';
+import { sizeFindings } from '../tsx-token-rules.ts';
 import { labelFindings } from '../tsx-meta.ts';
 import { projectFindings } from '../tsx-rules.ts';
 import { attributes } from '../../core/tsx-properties.ts';
@@ -27,7 +28,7 @@ import { instanceAttrs, trackKind, resting, rigControls, keyable } from '../../c
 import { dependencies } from '../../core/tsx-dependencies.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
-import { layerRef, valueOf } from '../../core/tsx-values.ts';
+import { layerRef, valueOf, displayNameOf } from '../../core/tsx-values.ts';
 import { numberOf, windowOf } from '../../core/tsx-time.ts';
 import { isTrackTree, lanes, switchOf } from '../../core/tsx-tracks.ts';
 import { knownMedia, readAhead } from '../media-read.ts';
@@ -282,7 +283,7 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
       example: e.id,
     });
   if (s.composition) issues.push(...labelFindings(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8'))));
-  if (s.composition) issues.push(...(await projectFindings(ctx.project.dir, rel, !!input.render)));
+  if (s.composition) issues.push(...sizeFindings(ctx.project, rel), ...(await projectFindings(ctx.project.dir, rel, !!input.render)));
   const reviews = issues.filter((i) => i.severity === 'review').length;
   return {
     ...(reviews ? { reviews } : {}),
@@ -647,8 +648,11 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
       const plays = file ? playsOf(el) : undefined;
       const wave = waveOf(ctx.project.dir, el);
+      // what people call it (`displayName`, any text); the id stays what the operations name it by
+      const named = displayNameOf(el);
       const clip = {
         element: id,
+        ...(named ? { name: named } : {}),
         ...(file ? { src: file } : {}),
         type,
         ...span,
@@ -675,6 +679,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       rows.push({
         id,
         label: el.id,
+        ...(named ? { name: named } : {}),
         layer: { type: clip.type, ...(parent ? { group: parent } : {}), ...switches(el), ...own, ...(heard(el, e) ? { sound: true } : {}) },
         tsx: {
           path: at.join('/'),
@@ -689,7 +694,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
         clips: [clip],
       });
       if (kids.length) {
-        groups.push({ id, name: el.id });
+        groups.push({ id, name: named || el.id });
         // what it holds counts from its own start, which for a wrapped clip is its track's
         walk(kids, e?.children ?? [], at, lane ? from + (e?.start ?? 0) : start, lane ? until : clip.end);
       }
@@ -733,12 +738,12 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       .filter((t) => t.tag === 'Track')
       .map((t, k): TimelineRow => {
         const on = (a: string) => switchOf(t, a);
-        const name = t.attrs.name === undefined ? null : valueOf(t.attrs.name);
+        const name = displayNameOf(t);
         const volume = t.attrs.volume === undefined ? undefined : text(t, 'volume');
         return {
           id: t.id,
           label: String(k + 1),
-          ...(name?.kind === 'text' ? { name: name.text } : {}),
+          ...(name ? { name } : {}),
           ...(on('off') ? { off: true } : {}),
           ...(on('solo') ? { solo: true } : {}),
           ...(on('muted') ? { muted: true } : {}),

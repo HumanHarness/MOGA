@@ -3,7 +3,7 @@
 // and played in a real browser and held to the ceilings in bench/ui-perf.json (`heavy.<browser>`). It is the case where
 // a cost per element per frame (a component rebuilding its DOM, a list searched once per element) turns into a preview
 // that cannot play, which the sample project's few dozen elements never show.
-//   open    the poster opened: time until its preview is ready, memory after
+//   open    the poster opened: time until its preview is ready, and the memory it rests at
 //   frame   ten frames across the poster drawn on the stage one at a time: the middle and the worst, and how many
 //           elements the stage holds
 //   play    the poster played for 6 s: frames the Studio drew a second, frames the stage painted a second (stageFps),
@@ -74,8 +74,14 @@ try {
   const s = await openStudio(browser, base, { engine, project: dir, composition: 'poster' });
   const page = s.page;
   const openMs = Date.now() - t0;
-  await page.waitForTimeout(3000);
-  report('open', { shapes, ms: openMs, rssMB: (await s.sample()).rssMB ?? 0 });
+  // Opening leaves 90 to 480 MB that Chromium gives back at once, some 13 s later: read before that, the same build was
+  // anywhere from 1,150 to 1,540 MB. The lowest reading over 20 s is what the open poster keeps, the same each time
+  let rests = Infinity;
+  for (let i = 0; i < 20; i++) {
+    await page.waitForTimeout(1000);
+    rests = Math.min(rests, (await s.sample()).rssMB ?? 0);
+  }
+  report('open', { shapes, ms: openMs, rssMB: rests });
 
   const stage = s.stage();
   if (!stage) throw new Error('no stage');

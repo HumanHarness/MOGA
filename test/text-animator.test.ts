@@ -214,7 +214,7 @@ const ANIMATED = `export default (
     <Group id="g">
       <Text id="title" text="让它 move 起来" size={96} x={640} y={300} color="#f5a524" start={0.2} opacity={0.9} split="auto" stagger={0.05} staggerFrom="center" unitY={[{ at: 0, value: 40 }, { at: 0.4, value: 0, ease: 'out(3)' }]} unitScale={0.9} />
       <Text id="flip" text="Flip" size={96} x={640} y={500} split="auto" unitOriginY={0.85} unitRotateX={[{ at: 0, value: -90 }, { at: 0.6, value: 0 }]} />
-      <Text id="plain" text="Still" size={48} x={640} y={600} />
+      <Text id="plain" text="Still" size={token("video.type.headline")} x={640} y={600} />
     </Group>
   </Composition>
 );

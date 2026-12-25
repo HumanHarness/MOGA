@@ -112,7 +112,7 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
       submenu: [
         ...LABELS.map((l) => ({
           label: tr(`timeline.label_${l}`),
-          icon: 'circle' as const,
+          icon: { dot: l },
           checked: !!c.label && labelOfClip(c) === l,
           onSelect: () => write('set_layers', { elements: [c.element], label: l }, w),
           testID: `menu-clip-label-${l}-${c.element}`,
