@@ -8,7 +8,7 @@ import { signal, untracked } from 'nsh';
 import type { Download, MediaPhase, MediaState, PendingMedia } from '../../core/library.ts';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { base, rpc } from '../api';
-import { asset, composition, info, reference, mediaFile, revision, reviseProject } from '../store';
+import { asset, shownComposition, info, reference, mediaFile, revision, reviseProject } from '../store';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { importLater, jobs } from './imports';
 
@@ -88,7 +88,7 @@ export const waiting = scopedComputed(() => {
 
 // the composition or asset on the stage: what it uses, asked again when it changes
 scopeEffect(() => {
-  const c = composition(),
+  const c = shownComposition(),
     a = asset();
   revision();
   if (!c && !a) return used.set([]);

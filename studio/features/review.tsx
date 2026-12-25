@@ -26,8 +26,8 @@ import {
   reviseProject,
   tabs,
   tell,
-  timeline,
   versions,
+  shownNotes,
 } from '../store';
 import { noteFocused, seek } from './feedback';
 import { isOpen, openSide, PREVIEW } from '../panels';
@@ -305,7 +305,7 @@ export async function resolveFeedback(from: string, to: string, f: FeedbackLink)
 export const clip = (text: string, n = 18) => (text.length > n ? `${text.slice(0, n).trimEnd()}…` : text);
 /** Takes the timeline to a piece of feedback and lights its row. */
 export function showFeedback(f: FeedbackLink) {
-  const n = timeline()?.notes.find((x) => x.id === f.id);
+  const n = shownNotes().find((x) => x.id === f.id);
   if (n) seek(n.t);
   noteFocused.set(f.id);
 }

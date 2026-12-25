@@ -8,7 +8,7 @@ import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
 import { rpc, type Basis, type RefDetail, type Unit } from '../api';
-import { timeline } from '../store';
+import { shownNotes } from '../store';
 import { noteFocused, seek } from './feedback';
 import { t as tr } from 'nsh/i18n';
 
@@ -84,7 +84,7 @@ export function BasisRow(props: {
   );
   const goTo = (b: Basis) => {
     if (b.kind === 'feedback') {
-      const n = timeline()?.notes.find((x) => x.id === b.id);
+      const n = shownNotes().find((x) => x.id === b.id);
       if (n) seek(n.t);
       noteFocused.set(b.id);
       return;

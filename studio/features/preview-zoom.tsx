@@ -24,7 +24,7 @@ import { layoutDragging } from '../ui/collapse';
 import { t as tr } from 'nsh/i18n';
 import { Button, Hint, IconButton } from '../ui/button';
 import { Popover } from 'nsh/base';
-import { asset, composition, playhead, playing, reference } from '../store';
+import { asset, shownComposition, playhead, playing, reference } from '../store';
 import { heavyAt } from './frame-owed';
 import { shownFit, type PreviewFit } from './preview-quality';
 import { underlay } from './zoom-underlay';
@@ -66,7 +66,7 @@ const ZOOM_REST_MS = 160;
 
 /** The view and what it was for: anything else shown starts whole. */
 const kept = scoped<{ of: string; view: ZoomView }>({ of: '', view: WHOLE });
-const shownNow = () => `${composition()}|${asset()}|${reference()}`;
+const shownNow = () => `${shownComposition()}|${asset()}|${reference()}`;
 
 /** The pointer is over the preview's body: Space there takes the hand instead of playing at once (shortcuts.ts). */
 export const overPreview = signal(false);
