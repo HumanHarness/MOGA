@@ -5,6 +5,8 @@
 // /api/pages and hands the frames back to the engine (`outside`). Nothing here knows how a page is drawn.
 //   POST /api/pages  { pages: [Wanted…], budget: ms } → the page server's answer: [u32 LE n][n bytes JSON][u32 LE m][m bytes RGBA]
 //   JSON: { pages: [{ key, frame, width, height, offset, len }…], errors: [{ key, error }…] } or { error }
+//   With `gone: [ms…]` (a film that plays: several frames of each page, engine/src/bin/moga-gpu.rs) one such message for
+//   each frame, as soon as it is drawn, until one with `last: true`. A client that leaves before ends the ask.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,9 +27,18 @@ function lengthOf(part: Uint8Array): Buffer {
   return b;
 }
 
-/** A page server: asks go one at a time, each answered by one framed message (its bytes as they came). `close`
- * resolves once it has ended. */
-export type PageServer = { ask(body: unknown): Promise<Buffer>; close(): Promise<void> };
+/** Who hears an ask answered in parts (`gone`): each message before the last, and whether they left. */
+export type Hearing = { part(message: Buffer): void; left?: AbortSignal };
+
+/** A page server: asks go one at a time, each answered by one framed message (its bytes as they came), the last of
+ * them for an ask answered in parts. `close` resolves once it has ended. */
+export type PageServer = { ask(body: unknown, hearing?: Hearing): Promise<Buffer>; close(): Promise<void> };
+
+/** Whether nothing follows this message of an ask answered in parts. */
+function ends(json: Buffer): boolean {
+  const said = JSON.parse(json.toString()) as { last?: boolean; error?: string; waiting?: string };
+  return !!said.last || said.error !== undefined || said.waiting !== undefined;
+}
 
 /** How long a page server told to stop (its stdin closed) has to end CEF's processes and itself before it is killed.
  * Killed, it took 3–14 s to end on Windows and CEF's processes with it (#1550); told, it ends them at once. */
@@ -53,7 +64,7 @@ export function stoppedWhy(code: number | null, stderr: string, platform: string
 /** Starts `command` as a page server (`moga-gpu --pages <dir>`, or a stand-in in tests). */
 export function pageServer(command: string, args: string[], cwd: string, env?: () => Record<string, string>, answerMs = ANSWER_MS): PageServer {
   let child: ChildProcessWithoutNullStreams | null = null;
-  let waiting: { resolve(b: Buffer): void; reject(e: Error): void } | null = null;
+  let waiting: { resolve(b: Buffer): void; reject(e: Error): void; part?(b: Buffer): void } | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   let closed = false;
   let stderr = '';
@@ -79,10 +90,12 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
           json = part;
           return;
         }
-        const whole = Buffer.concat([lengthOf(json), json, lengthOf(part), part]);
+        const said = json;
+        const whole = Buffer.concat([lengthOf(said), said, lengthOf(part), part]);
         json = null;
         if (child !== c) return; // one given up as stuck, answering after all: the ask out now is another's
         const w = waiting;
+        if (w?.part && !ends(said)) return w.part(whole);
         waiting = null;
         w?.resolve(whole);
       }),
@@ -96,24 +109,37 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
     return c;
   };
   return {
-    ask(body) {
+    ask(body, hearing) {
       const run = queue.then(
         () =>
           new Promise<Buffer>((resolve, reject) => {
             if (closed) return reject(new Error('page server closed'));
+            if (hearing?.left?.aborted) return reject(new Error('nobody waits for these pages'));
             child ??= start();
             const c = child;
             const stuck = setTimeout(() => {
               fail(new Error(`the page server did not answer in ${answerMs / 1000} s`));
               c.kill();
             }, answerMs);
+            // its last message still comes, and is waited for: the next ask's answers are not taken for this one's
+            const leave = () => c.stdin.write(frame({ stop: true }));
+            hearing?.left?.addEventListener('abort', leave);
             const done =
               <T>(tell: (v: T) => void) =>
               (v: T) => {
                 clearTimeout(stuck);
+                hearing?.left?.removeEventListener('abort', leave);
                 tell(v);
               };
-            waiting = { resolve: done(resolve), reject: done(reject) };
+            const part = (b: Buffer) => {
+              stuck.refresh();
+              if (!hearing?.left?.aborted) hearing?.part(b);
+            };
+            waiting = {
+              resolve: done(resolve),
+              reject: done(reject),
+              part: (body as { gone?: unknown }).gone ? part : undefined,
+            };
             c.stdin.write(frame(body));
           }),
       );
@@ -157,13 +183,13 @@ export function releaseIdlePages(start: () => PageServer): PageServer {
     void done.then(() => retiring.delete(done));
   }
   return {
-    async ask(body) {
+    async ask(body, hearing) {
       if (closed) throw new Error('page server closed');
       clearTimeout(idle);
       const server = (current ??= start());
       users++;
       try {
-        return await server.ask(body);
+        return await server.ask(body, hearing);
       } finally {
         users--;
         if (!closed && !users) idle = setTimeout(retire, PAGE_IDLE_MS).unref();

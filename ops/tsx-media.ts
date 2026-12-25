@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Lint } from '../core/chat-rpc.ts';
 import { RULES } from '../core/lint.ts';
-import { MEDIA_REF, mediaTable, pathOf, tsxSrc } from './media-ids.ts';
+import { known, MEDIA_REF, mediaTable, pathOf, tsxSrc } from './media-ids.ts';
 import { mediaInCloud } from './media-away.ts';
 import { mediaStateOf } from './media-state.ts';
 import type { TsxFile } from './tsx-compile.ts';
@@ -23,6 +23,12 @@ function meant(dir: string, name: string): string | undefined {
   return same.length === 1 ? tsxSrc(dir, same[0]!.path) : undefined;
 }
 
+/** Whether the file the table has at a path that is empty is found elsewhere in the project (moved by hand). */
+function foundAgain(dir: string, at: string): boolean {
+  const id = Object.entries(mediaTable(dir)).find(([, e]) => e.path === at)?.[0];
+  return id !== undefined && pathOf(dir, id) !== at;
+}
+
 /** What is wrong with the files a composition names: one finding for each element that names one that is not there. */
 export function mediaFindings(dir: string, files: TsxFile[] = []): Finding[] {
   return files.flatMap(({ element, attr, name }) => {
@@ -30,9 +36,15 @@ export function mediaFindings(dir: string, files: TsxFile[] = []): Finding[] {
     if (!name || /^(https?|data|blob):/i.test(name)) return [];
     const ref = MEDIA_REF.test(name);
     const at = name.replace(/^\/(?=media\/)/, '');
-    if (!ref && (fs.existsSync(path.resolve(dir, at)) || mediaStateOf(dir, at).phase !== 'missing')) return [];
+    if (!ref && fs.existsSync(path.resolve(dir, at))) {
+      known(dir, at);
+      return [];
+    }
+    if (!ref && mediaStateOf(dir, at).phase !== 'missing') return [];
     // a video linked on a person's computer, asked about where no media is (the Hub): only that computer can say
     if (!ref && mediaInCloud(dir) && /^(\.\.\/|\/|[A-Za-z]:)/.test(at)) return [];
+    // moved by hand: found where it is now, and the films that name it follow (ops/media-follow.ts)
+    if (!ref && foundAgain(dir, at)) return [];
     const right = meant(dir, name);
     const rule = ref ? 'media/unknown' : 'media/missing';
     return [

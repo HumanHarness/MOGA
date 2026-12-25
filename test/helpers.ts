@@ -10,6 +10,15 @@ export function tmpProject(example = 'tobs') {
   return dir;
 }
 
+/** A throwaway copy of an example as it was in JSON (MOGA 0.x): its components, with the compositions and moga.json kept
+ * in test/fixtures/json-projects. For what reads or converts an old project. */
+export function jsonProject(example: string) {
+  const dir = tmpProject(example);
+  for (const f of ['compositions', 'packages', 'golden', 'moga.json']) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+  fs.cpSync(path.join(REPO, 'test/fixtures/json-projects', example), dir, { recursive: true });
+  return dir;
+}
+
 /** A complete 0.x definition for exercising package metadata before conversion. */
 export const legacyComponent = {
   code: 'export default class extends HTMLElement { renderAt(t, props) { this.textContent = props.label; } }',

@@ -8,13 +8,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 test('the bundled converter converts a JSON composition in a package with no engine sources', async (t) => {
   const pkg = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-pkg-'));
-  const dir = tmpProject('launch');
+  const dir = jsonProject('launch');
   t.after(() => {
     fs.rmSync(pkg, { recursive: true, force: true });
     fs.rmSync(dir, { recursive: true, force: true });

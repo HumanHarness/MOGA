@@ -4,7 +4,7 @@
 // large as fits; an item's own view and a package's (market-item-detail.tsx, market-detail.tsx) as wide as the page
 // (`inline`), so the Home's 素材市场 plays it with no project open. On the desktop the engine draws it natively
 // (native-stage.tsx EngineView), the item converted to its source (/api/engine-source?package=, ops/market-source.ts);
-// web layers use the engine page. Legacy web items and the phone app receive a stage document.
+// the web version uses the engine page. The phone app receives a stage document.
 import { cleanup, effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Empty } from '../ui/surface';

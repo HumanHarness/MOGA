@@ -1,1 +1,5 @@
-{ "name": "Depth", "lang": "en" }
+{
+  "name": "Depth",
+  "lang": "en",
+  "format": "3.0"
+}

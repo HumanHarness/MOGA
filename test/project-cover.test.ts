@@ -9,7 +9,7 @@ import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { test } from './slow-test.ts';
 
-test("a project's cover is a still of a composition in each theme, listed with the project", async () => {
+test("a project's cover is a still of a composition for each theme, listed with the project", async () => {
   const ctx = createContext(tmpProject('kinetic-type'));
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   const p = await run('open_project', { dir: ctx.project.dir });
@@ -22,7 +22,8 @@ test("a project's cover is a still of a composition in each theme, listed with t
   const light = fs.readFileSync(path.join(ctx.project.dir, c.cover.light));
   const dark = fs.readFileSync(path.join(ctx.project.dir, c.cover.dark));
   assert.equal(light.subarray(8, 12).toString(), 'WEBP');
-  assert.notDeepEqual(light, dark);
+  // a film in TSX draws in its own theme, so both cards show the same picture
+  assert.deepEqual(light, dark);
   assert.equal(fs.readFileSync(path.join(ctx.project.dir, 'out/cover/light.png')).subarray(1, 4).toString(), 'PNG');
   assert.ok(light.length < fs.statSync(path.join(ctx.project.dir, 'out/cover/light.png')).size);
   const listed = (await run('list_projects', {})).find((x: any) => x.id === p.id);
@@ -43,7 +44,8 @@ test('a cover picked by hand (set_cover): a composition at a time, a picture or 
   // a composition at a frame: kept in moga.json, and the cover made again later shows the same
   const comps = fs
     .readdirSync(path.join(dir, 'compositions'))
-    .map((f) => f.replace(/\.json$/, ''))
+    .filter((f) => f.endsWith('.tsx'))
+    .map((f) => f.slice(0, -4))
     .sort();
   const other = comps.find((n) => n !== 'showcase') ?? 'showcase';
   const c = await run('set_cover', { composition: other, t: '10f' });

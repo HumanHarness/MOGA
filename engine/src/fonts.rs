@@ -103,6 +103,12 @@ pub(crate) fn unpacked(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     }
 }
 
+/// The stylesheets the stage links, in its order. `runtime` is the runtime folder.
+pub fn stage_sheets(runtime: &Path) -> Result<Vec<PathBuf>, String> {
+    let html = crate::files::read_to_string(&runtime.join("stage.html"))?;
+    Ok(links(&html).iter().map(|href| runtime.join(href)).collect())
+}
+
 /// The stylesheets read so far with the faces each declares. One is parsed again only when its file was written since,
 /// so a preview that loads its composition after every edit keeps this and finds its faces at once.
 #[derive(Default)]
@@ -127,10 +133,9 @@ impl Sheets {
 
     /// Every face the stage's stylesheets declare, in the order the stage links them. `runtime` is the runtime folder.
     pub fn stage_faces(&mut self, runtime: &Path) -> Result<Vec<Face>, String> {
-        let html = crate::files::read_to_string(&runtime.join("stage.html"))?;
-        Ok(links(&html)
+        Ok(stage_sheets(runtime)?
             .iter()
-            .filter_map(|href| self.faces(&runtime.join(href)))
+            .filter_map(|sheet| self.faces(sheet))
             .flatten()
             .collect())
     }
