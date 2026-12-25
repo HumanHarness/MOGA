@@ -198,7 +198,7 @@ test('grid points after one key frame decoded in one pass are the stills each de
   const f = path.join(dir, 'media', 'clip.mp4');
   // past a key frame, the next frame along, and the last before the next key frame
   const times = [4.25, 4.25 + 1 / 24, 5.9];
-  const pass = raw(passArgs({ file: f }, times, 128, 72, undefined));
+  const pass = execFileSync('ffmpeg', passArgs({ file: f }, times, 128, 72, undefined), { stdio: ['ignore', 'pipe', 'ignore'] });
   const size = 128 * 72 * 3;
   assert.equal(pass.length, times.length * size);
   for (const [i, t] of times.entries()) {
@@ -216,6 +216,41 @@ test('grid points after one key frame decoded in one pass are the stills each de
     together.map((s) => fs.readFileSync(s.file)),
     alone.map((s) => fs.readFileSync(s.file)),
   );
+});
+
+test('a frame held past several grid points gives each of them its still in one pass, as each decodes alone (#2920)', async () => {
+  // a screen recording's pause: 30 fps on average about 24, with no frame between 2.02 and 3.48 s and one key frame
+  const dir = tmpProject();
+  const f = path.join(dir, 'media', 'held.mp4');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=320x180:rate=30',
+    '-t',
+    '8',
+    '-vf',
+    "select='not(between(t\\,2.02\\,3.48))'",
+    '-fps_mode',
+    'vfr',
+    '-c:v',
+    'libx264',
+    '-g',
+    '600',
+    '-pix_fmt',
+    'yuv420p',
+    f,
+  ]);
+  const asked = [1.75, 2.25, 2.75, 3.25, 3.75, 4.25, 4.75].map((t) => ({ t, key: false }));
+  const together = await clipStills(dir, path.join(dir, 'out'), 'media/held.mp4', asked, 56);
+  const alone = [];
+  for (const a of asked) alone.push(...(await clipStills(dir, path.join(dir, 'one'), 'media/held.mp4', [a], 56)));
+  assert.equal(together.length, asked.length);
+  for (const [i, s] of together.entries())
+    assert.ok(fs.readFileSync(s.file).equals(fs.readFileSync(alone[i]!.file)), `the still at ${s.t} s differs from one decoded alone`);
 });
 
 test('a ready proxy is decoded in place of the file, exactly at the asked time', async (t) => {

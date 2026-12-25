@@ -26,7 +26,7 @@
 //   needs it. Its decoder runs below the drawing thread (`background`).
 import fs from 'node:fs';
 import path from 'node:path';
-import { BATCH, keyBefore, LADDER_BASE as LADDER_STEP, type Asked, type FileLadder } from '../core/clip-stills.ts';
+import { BATCH, keyBefore, type Asked, type FileLadder } from '../core/clip-stills.ts';
 import { log } from '../core/log.ts';
 import { cacheFolder } from './cache-store.ts';
 import { noteHeld, stripBudget, within } from './disk-budget.ts';
@@ -171,7 +171,9 @@ export function stillArgs(s: StillSource | string, a: Asked, w: number, h: numbe
 const NEAR = 5e-5;
 
 /** The ffmpeg arguments that decode the grid points `times` (ascending, all after one key frame) of `s` in one pass,
- * `w`×`h` raw RGB each, in order: each is the first frame at or after its time, as `-ss` alone picks it. */
+ * `w`×`h` raw RGB each, in order: each frame that is the first at or after one of the times, as `-ss` alone picks it.
+ * One frame can be that of several times (a frame held past them, as in a screen recording's pause), so the log names
+ * each frame's time (`showinfo`, read by framesOf). */
 export function passArgs(s: StillSource, times: number[], w: number, h: number, look: Look | undefined): string[] {
   const scale = `scale=${w}:${h}:flags=fast_bilinear`;
   // A frame is kept when it is the first at or after one of the times. The first is the frame `-ss` keeps itself. For
@@ -180,7 +182,8 @@ export function passArgs(s: StillSource, times: number[], w: number, h: number, 
   const first = ['isnan(prev_t)', ...times.slice(1).map((t) => `gte(t\\,${t - NEAR})*lt(prev_t\\,${t - NEAR})`)].join('+');
   return [
     '-v',
-    'error',
+    'info',
+    '-hide_banner',
     '-threads',
     '1',
     '-skip_loop_filter',
@@ -195,7 +198,7 @@ export function passArgs(s: StillSource, times: number[], w: number, h: number, 
     s.file,
     '-an',
     '-vf',
-    `select='${first}',${look ? logLook(s.file, look, scale) : `${scale},format=rgb24`}`,
+    `select='${first}',showinfo,${look ? logLook(s.file, look, scale) : `${scale},format=rgb24`}`,
     '-fps_mode',
     'passthrough',
     '-frames:v',
@@ -206,6 +209,23 @@ export function passArgs(s: StillSource, times: number[], w: number, h: number, 
     'rgb24',
     'pipe:1',
   ];
+}
+
+/** Reads passArgs' log: the time of each frame it gives, by the frame's place in its output. */
+export function framesOf(): { at: (number | undefined)[]; log: (line: string) => boolean } {
+  const at: (number | undefined)[] = [];
+  let tb: [number, number] | undefined;
+  return {
+    at,
+    log: (line) => {
+      const config = /\bconfig in time_base: (\d+)\/(\d+)/.exec(line);
+      if (config) tb = [Number(config[1]), Number(config[2])];
+      // a frame's line, its prefix (the filter's name) possibly cut off by the progress lines written between
+      const frame = /(?:^|\] )n:\s*(\d+) pts:\s*(-?\d+)/.exec(line);
+      if (frame && tb) at[Number(frame[1])] = (Number(frame[2]) * tb[0]) / tb[1];
+      return !!config || !!frame || line.includes('[Parsed_showinfo');
+    },
+  };
 }
 
 /**
@@ -245,7 +265,7 @@ export async function clipStills(
       leave = await holdPlace({ gib: STILL_GIB, signal: stop.signal, class: 'later', giveBack: () => stop.abort(new Error('memory asked back')) });
       const from = o.tab ? { file: f } : await withFfmpegBudget(async () => stillSource(dir, src, f));
       let made = 0;
-      for (const group of passesOf(missing, from, strip.ladder, f, !!o.tab)) {
+      for (const group of passesOf(missing, from, strip.ladder, !!o.tab)) {
         if (stop.signal.aborted) break;
         const todo = group.filter((a) => !store.has(keyOf(a)));
         // those another ask is already making are waited on, the rest made here: in one pass when more than one
@@ -278,11 +298,9 @@ export async function clipStills(
 }
 
 /** The stills to make, in the order asked, as one decoder's work each: a key frame, a still of a proxy or of the tab
- * alone (each decodes from close by); the grid points after one key frame of the file together, in one pass, unless
- * its frames are so far apart that two grid points could fall on one frame (a pass then cannot tell its frames apart). */
-function passesOf(missing: Asked[], from: StillSource, ladder: FileLadder, f: string, tab: boolean): Asked[][] {
-  const fps = probeMedia(f).video?.fps;
-  const together = !tab && !from.exact && !!fps && 2 / fps < LADDER_STEP;
+ * alone (each decodes from close by); the grid points after one key frame of the file together, in one pass. */
+function passesOf(missing: Asked[], from: StillSource, ladder: FileLadder, tab: boolean): Asked[][] {
+  const together = !tab && !from.exact;
   const groups = new Map<string, Asked[]>();
   for (const a of missing) {
     const lead = a.key || !together ? -1 : keyBefore(ladder.keys, a.t);
@@ -293,7 +311,8 @@ function passesOf(missing: Asked[], from: StillSource, ladder: FileLadder, f: st
 }
 
 /** Decodes the grid points `asked` (ascending, after one key frame) in one pass and hands each WebP to `put` as its
- * frame comes. A frame the pass did not give is decoded on its own. */
+ * frame comes: a frame is the still of every time from just past the frame before it up to its own. A time no frame
+ * was known to be for (the pass ended, or its frame's time was not read) is decoded on its own. */
 async function makePass(
   from: StillSource,
   asked: Asked[],
@@ -304,8 +323,23 @@ async function makePass(
   signal: AbortSignal,
 ): Promise<void> {
   const size = w * h * 3;
+  const frames = framesOf();
   let held: Buffer = Buffer.alloc(0);
-  let i = 0;
+  let n = 0; // frames handed on
+  let next = 0; // the first time not yet given a frame
+  const take = async () => {
+    // a frame waits for its time, and those after it with it
+    while (held.length >= size && frames.at[n] !== undefined) {
+      const t = frames.at[n++]!;
+      const mine: Asked[] = [];
+      while (next < asked.length && asked[next]!.t - NEAR <= t) mine.push(asked[next++]!);
+      if (mine.length) {
+        const webp = Buffer.from(await encodeWebp(rgba(held.subarray(0, size), w * h), w, h, QUALITY));
+        for (const a of mine) await put(a)(webp);
+      }
+      held = held.subarray(size);
+    }
+  };
   // sched: later via jobs
   for await (const d of streamFfmpeg(
     ffmpeg(),
@@ -316,16 +350,14 @@ async function makePass(
       h,
       look,
     ),
-    { signal, background: true },
+    { signal, background: true, log: frames.log },
   )) {
     held = held.length ? Buffer.concat([held, d]) : d;
-    while (held.length >= size && i < asked.length) {
-      const a = asked[i++]!;
-      await put(a)(Buffer.from(await encodeWebp(rgba(held.subarray(0, size), w * h), w, h, QUALITY)));
-      held = held.subarray(size);
-    }
+    await take();
+    if (next === asked.length) break;
   }
-  for (const a of asked.slice(i)) await makeOne(from, a, w, h, look, put(a), signal, undefined, '');
+  await take();
+  for (const a of asked.slice(next)) await makeOne(from, a, w, h, look, put(a), signal, undefined, '');
 }
 
 /** Decodes one still and hands its WebP to `put`. */
