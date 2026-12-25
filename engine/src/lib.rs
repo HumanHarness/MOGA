@@ -1183,6 +1183,29 @@ impl Painter {
                 }
                 Item::MaskEnd => out.ops.push(Op::MaskEnd),
                 Item::Backdrop => out.ops.push(Op::Backdrop),
+                // where no adjustment opened a layer, the ground the frame is cleared to is right as it is
+                Item::Ground => {
+                    if out.ground[3] > 0.0 && stack.iter().any(|(_, opened)| *opened) {
+                        let ground = out.ground;
+                        // laid down once, by the layer, when what is under it shows through
+                        if ground[3] < 1.0 {
+                            out.ground = [0.0; 4];
+                        }
+                        out.ops.push(Op::Box(BoxPrim {
+                            shadows: None,
+                            paint: Default::default(),
+                            stroke_paint: Default::default(),
+                            transform: Affine::IDENTITY,
+                            size: [width as f32, height as f32],
+                            radius: 0.0,
+                            corners: None,
+                            border: 0.0,
+                            fill: ground,
+                            stroke: [0.0; 4],
+                            opacity: 1.0,
+                        }));
+                    }
+                }
                 Item::Pop => {
                     if stack.len() > 1 && stack.pop().unwrap().1 {
                         out.ops.push(Op::Pop);
