@@ -11,7 +11,7 @@ import type { MotionLevel } from './preview-quality';
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
-import { drawnBoxes, followedBoxes, type PreviewBox } from '../../core/preview-boxes.ts';
+import { calledIn, drawnBoxes, followedBoxes, type PreviewBox } from '../../core/preview-boxes.ts';
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
 import { picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base, rpc, server } from '../api';
@@ -255,7 +255,7 @@ export function EngineView(props: {
   let follow: Pick[] = [];
   let solo: string[] = [];
   let hidden: string[] = [];
-  const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
+  const shownHere = (b: { frame: PreviewBox }) => (!solo.length || calledIn(solo, b.frame)) && !calledIn(hidden, b.frame);
   // in the window's scope, after an await too
   let closed = false;
   // Rust stamps events before frame.emit queues them. Check before changing the renderer's own state.
@@ -304,7 +304,7 @@ export function EngineView(props: {
   };
   /** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
   const drawnAt = async (seconds: number) =>
-    (await boxesAt(seconds, Object.keys(owners()).filter(shownHere))).map(({ id, box }) => ({ element: id, scene: owners()[id]!, box }));
+    (await boxesAt(seconds, Object.keys(owners()))).filter(shownHere).map(({ id, box }) => ({ element: id, scene: owners()[id]!, box }));
   const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [clock.now] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
   /** The messages the renderer answers through the protocol session, each in the engine page's words. */
@@ -337,7 +337,7 @@ export function EngineView(props: {
       const hit = await ask<Under[]>({ op: 'hit', at: at(clock.now), x: m.x, y: m.y });
       const picked = await pickAnswer(
         hit,
-        (id) => id in owners() && shownHere(id),
+        (id) => id in owners(),
         (ids) => boxesAt(clock.now, ids),
         owners(),
         m.picked ?? [],
