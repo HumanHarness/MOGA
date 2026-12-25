@@ -156,20 +156,27 @@ function cmdDeployHub(dryRun: boolean, sha?: string) {
   });
 }
 
-function cmdBuildWeb(hubUrlRaw: string, skipStudio: boolean) {
+/** What the site is made of, as `web:studio` and scripts/engine-wasm.ts write it, and ci.yml's `web-parts` carries it. */
+const WEB_PARTS = ['web/.studio/MOGA/index.html', 'engine/pkg/moga_gpu_bg.wasm', 'engine/denoise/pkg/moga_denoise_bg.wasm'];
+
+/** Builds web/dist. `prebuilt` takes the parts that are there, all of them, and builds none. */
+function cmdBuildWeb(hubUrlRaw: string, prebuilt: boolean) {
   const hubUrl = assertUatUrl(hubUrlRaw, 'hub-url');
   const buildEnv: NodeJS.ProcessEnv = {
     ...process.env,
     VITE_MOGA_ENV: 'uat',
     VITE_MOGA_HUB_URL: hubUrl,
   };
-  if (!skipStudio && !process.env.MOGA_WEB_STUDIO) {
-    run('pnpm', ['web:studio'], buildEnv);
+  if (prebuilt) {
+    const missing = WEB_PARTS.filter((f) => !fs.existsSync(path.join(ROOT, f)));
+    if (missing.length) throw new Error(`--prebuilt, but not built: ${missing.join(', ')}`);
+  } else {
+    if (!process.env.MOGA_WEB_STUDIO) run('pnpm', ['web:studio'], buildEnv);
+    // the engine's Wasm build, which the tab draws TSX compositions with (web/src/engine-draw.ts)
+    buildEngineWasm();
+    // and the denoiser's, which it takes a sound's noise out with (web/src/denoise-job.ts)
+    buildDenoiseWasm();
   }
-  // the engine's Wasm build, which the tab draws TSX compositions with (web/src/engine-draw.ts)
-  buildEngineWasm();
-  // and the denoiser's, which it takes a sound's noise out with (web/src/denoise-job.ts)
-  buildDenoiseWasm();
   run('pnpm', ['exec', 'vite', 'build', '--config', 'web/vite.config.ts'], buildEnv);
   const verified = verifyUatWebDist(WEB_DIST, hubUrl);
   console.log(`Verified UAT Studio Web bundle: boot=${verified.bootScript} (${verified.checkedFiles} asset chunks, hub=${hubUrl})`);
@@ -287,7 +294,7 @@ async function main() {
     options: {
       'dry-run': { type: 'boolean', default: false },
       'require-config': { type: 'boolean', default: false },
-      'skip-studio': { type: 'boolean', default: false },
+      prebuilt: { type: 'boolean', default: false },
       'skip-web': { type: 'boolean', default: false },
       'allow-rollback': { type: 'boolean', default: false },
       sha: { type: 'string' },
@@ -313,7 +320,7 @@ async function main() {
     case 'deploy-hub':
       return cmdDeployHub(!!values['dry-run'], values.sha);
     case 'build-web':
-      return cmdBuildWeb(values['hub-url']!, !!values['skip-studio']);
+      return cmdBuildWeb(values['hub-url']!, !!values.prebuilt);
     case 'deploy-web':
       return cmdDeployWeb(!!values['dry-run'], values['hub-url']!, values.sha);
     case 'smoke':
