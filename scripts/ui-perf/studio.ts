@@ -53,6 +53,8 @@ export type Studio = {
   /** errors thrown in the page, and whether the tab crashed */
   errors: string[];
   crashed: () => boolean;
+  /** Frees every garbage object in the page, its frames and its workers (Chromium), so a sample after it is what is held */
+  collectAll: () => Promise<void>;
   sample: () => Promise<Sample>;
   /** Chromium's DevTools session on the page (null in WebKit) */
   cdp: CDPSession | null;
@@ -193,10 +195,11 @@ export async function launch(engine: Engine): Promise<Launched> {
     };
   }
   // CHROMIUM=<path> picks a browser Playwright did not install; WebGPU may draw in software, as the page starts the
-  // Studio only where it has an adapter (web/src/boot.ts), which a machine with no GPU has only so (test/web-chromium.ts)
+  // Studio only where it has an adapter (web/src/boot.ts), which a machine with no GPU has only so (test/web-chromium.ts).
+  // `gc` is for collectAll
   const b: Browser = await chromium.launch({
     ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}),
-    args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader'],
+    args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--js-flags=--expose-gc'],
   });
   return { newContext: (o) => b.newContext(o), close: () => b.close() };
 }
@@ -319,6 +322,16 @@ export async function openStudio(
       .filter((f) => f.url() === 'about:srcdoc' || /stage\.html/.test(f.url()))
       .at(-1);
 
+  // V8 collects in the page and in each worker when it chooses to: after a heavy project opens, up to 500 MB of garbage
+  // goes in steps over some 12 s, and a reading falls on whichever step it meets (#2801). A last-resort collection in
+  // all of them leaves what is held, at once.
+  const collectAll = async () => {
+    if (opts.engine !== 'chromium') return;
+    const collect = () => (globalThis as unknown as { gc: (o: object) => void }).gc({ type: 'major', execution: 'sync', flavor: 'last-resort' });
+    for (const worker of page.workers()) await worker.evaluate(collect);
+    for (const frame of page.frames()) await frame.evaluate(collect);
+  };
+
   const sample = async (): Promise<Sample> => {
     let heapMB: number | null = null;
     if (cdp) {
@@ -397,6 +410,7 @@ export async function openStudio(
       for (const k of Object.keys(ops)) delete ops[k];
       return out;
     },
+    collectAll,
     sample,
     cdp,
     close: () => context.close(),

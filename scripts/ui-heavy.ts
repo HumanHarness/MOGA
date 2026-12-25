@@ -3,7 +3,7 @@
 // and played in a real browser and held to the ceilings in bench/ui-perf.json (`heavy.<browser>`). It is the case where
 // a cost per element per frame (a component rebuilding its DOM, a list searched once per element) turns into a preview
 // that cannot play, which the sample project's few dozen elements never show.
-//   open    the poster opened: time until its preview is ready, memory after
+//   open    the poster opened: time until its preview is ready, memory after (Chromium's with its garbage collected)
 //   frame   ten frames across the poster drawn on the stage one at a time: the middle and the worst, and how many
 //           elements the stage holds
 //   play    the poster played for 6 s: frames the Studio drew a second, frames the stage painted a second (stageFps),
@@ -75,6 +75,7 @@ try {
   const page = s.page;
   const openMs = Date.now() - t0;
   await page.waitForTimeout(3000);
+  await s.collectAll();
   report('open', { shapes, ms: openMs, rssMB: (await s.sample()).rssMB ?? 0 });
 
   const stage = s.stage();
@@ -120,6 +121,7 @@ try {
   const playMs = Date.now() - pt;
   const stageTimes = (await stageFrames()) - f0;
   await page.locator('[data-testid="play"]').first().click();
+  await s.collectAll();
   report('play', {
     framesPerSecond: Math.round(g.length / (playMs / 1000)),
     stageFps: +(stageTimes / (playMs / 1000)).toFixed(1),
