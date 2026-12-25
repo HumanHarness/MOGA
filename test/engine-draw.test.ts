@@ -34,7 +34,7 @@ const film = `export default (
 const standIn = { skip: process.platform === 'win32' && 'the stand-in engine is a script with a #! line' };
 
 // the stand-in: --summary, --out (frames from..to by step), --encode (an MP4 of from..to)
-const fake = (dir: string, mode: 'current' | 'legacy' | 'sound' = 'current') => {
+const fake = (dir: string, mode: 'current' | 'legacy' | 'sound' | 'stuck' = 'current') => {
   const png = path.join(dir, 'frame.png');
   spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=32x18', '-frames:v', '1', png]);
   const bin = path.join(dir, 'moga-gpu');
@@ -79,6 +79,14 @@ if (has('--summary')) {
 const from = Number(v('--from')), to = Number(v('--to'));
 if (mode==='legacy') { console.error('unknown argument --memory-budget'); process.exit(1); }
 if (has('--encode')) {
+  // the first encode never ends: what it wrote so far is there
+  const first = path.join(path.dirname(process.argv[1]), 'first');
+  if (mode === 'stuck' && !fs.existsSync(first)) {
+    fs.writeFileSync(first, '');
+    fs.writeFileSync(v('--encode'), 'half');
+    setInterval(() => {}, 1000);
+    return;
+  }
   const n = to - from + 1;
   const r = spawnSync(${JSON.stringify(ffmpeg())}, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=30', '-frames:v', String(n), '-pix_fmt', 'yuv420p', v('--encode')]);
   if (r.status) process.exit(1);
@@ -192,6 +200,22 @@ test('several videos count their frames as one, from the first to the last', sta
       [1, 9, 10, 11, 29, 30],
     );
     assert.ok(seen.every(([, total]) => total === 30));
+  });
+});
+
+test('a cancelled render is over once its unfinished file is gone, so the next one of that file keeps its own', { ...standIn, timeout: 30_000 }, async (t) => {
+  const { dir, ctx } = project();
+  t.after(() => ctx.renderer.close());
+  await withGpu(fake(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-')), 'stuck'), async () => {
+    const i = { composition: 'film', to: 1, out: 'out/film.mp4' };
+    const out = path.join(dir, 'out');
+    const files = () => (fs.existsSync(out) ? fs.readdirSync(out) : []).filter((f) => f.includes('film'));
+    const job = (await registry.run('render', { ...i, background: true }, { ...ctx, surface: 'http' })) as { id: string };
+    while (!files().length) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(((await registry.run('cancel', { job: job.id }, ctx)) as { status: string }).status, 'cancelled');
+    assert.deepEqual(files(), []);
+    assert.equal(((await registry.run('render', i, ctx)) as { frames: number }).frames, 30);
+    assert.deepEqual(files(), ['film.mp4']);
   });
 });
 
