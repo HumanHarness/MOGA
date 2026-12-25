@@ -1,7 +1,7 @@
 // Every kind of element shown alone (features/alone.ts, alone-header.tsx, alone-sound.tsx; docs/decisions/
 // studio.md#only-compositions-open), on the web target: its tab says whether the picture is the element's or the whole
-// composition's, a sound shows its waveform, and a composition placed here opens as it is placed, its source by a button
-// of its own. Then the same in any order, by seed. Pictures land in out/studio-nsh/tsx-kinds-*.png.
+// composition's, a sound shows its waveform, and a composition placed here opens as it is placed, its source by an icon
+// button on its tab's row or the tab's menu. Then the same in any order, by seed. Pictures land in out/studio-nsh/tsx-kinds-*.png.
 // Against `moga serve --project <a copy of engine/fixture/projects/kinds>` on its default port, its clip made first (Git
 // keeps no .mp4): ffmpeg -f lavfi -i testsrc=size=320x180:rate=30:duration=6 -f lavfi -i sine=duration=6
 // -pix_fmt yuv420p <the copy>/media/clip.mp4
@@ -62,6 +62,17 @@ for (const colorScheme of ['light', 'dark'] as const)
     await alone('intro-02');
     await app.wait(1500);
     await app.screenshot(`../out/studio-nsh/tsx-kinds-placed-${colorScheme}.png`);
+    // the button is on the tab's own row, between its name and its ×
+    const [row, button, close] = [`id:tab-tsx-compositions/kinds.tsx#intro-02`, 'id:alone-source', `id:close-tsx-compositions/kinds.tsx#intro-02`].map((id) =>
+      app.layout(id)!,
+    );
+    expect(button!.y >= row!.y && button!.y + button!.height <= row!.y + row!.height).toBe(true);
+    expect(button!.x + button!.width <= close!.x).toBe(true);
+    // the tab's menu opens it too
+    await app.rightClick(`${COMP}#intro-02`);
+    await app.press('id:open-source');
+    await app.waitFor('id:tsx-layer-planet');
+    await app.press(`${COMP}#intro-02`);
     await app.press('id:alone-source');
     await app.waitFor('id:tsx-layer-planet');
     expect(app.shows('id:alone-header')).toBe(false);

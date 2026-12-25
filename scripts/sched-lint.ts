@@ -81,11 +81,12 @@ function code(text: string): string {
 }
 const lineAt = (text: string, i: number) => text.slice(0, i).split('\n').length;
 
-/** Rust tests live after `#[cfg(test)]`: what a test sizes is not the product's. */
+/** Rust tests live in a `#[cfg(test)] mod … {` at the end: what a test sizes is not the product's. One declared in
+ * a file of its own (`mod testing;`) ends nothing. */
 const productPart = (rel: string, text: string) => {
   if (!rel.endsWith('.rs')) return text;
   if (/_tests?\.rs$|\/tests\//.test(rel)) return '';
-  const at = text.search(/^\s*#\[cfg\(test\)\]\s*\n\s*mod\s/m);
+  const at = text.search(/^\s*#\[cfg\(test\)\]\s*\n\s*mod\s+\w+\s*\{/m);
   return at < 0 ? text : text.slice(0, at);
 };
 

@@ -13,7 +13,9 @@ import { MG } from '../ops/project.ts';
 import { folderFiles } from '../ops/packages.ts';
 import { exampleHash, exampleHashes, nodeHost } from '../engine/convert-host.ts';
 import { convertComposition } from '../engine/convert-core.ts';
-import { compileTsx } from '../ops/tsx-compile.ts';
+import { compileTsx, compileTsxSources } from '../ops/tsx-compile.ts';
+import { sourceFiles } from '../ops/engine-preview.ts';
+import { versionSource } from '../ops/engine-history.ts';
 import { projectNow } from '../agent/project-now.ts';
 import { compositionNow } from '../agent/composition-index.ts';
 import { overview } from '../mcp/server.ts';
@@ -205,7 +207,7 @@ test("in the tab, where only the hashes of MOGA's example components come with t
   fs.rmSync(repo, { recursive: true, force: true });
 });
 
-test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and going back to before it from history puts it back', async () => {
+test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and going back to before it stays in that format', async () => {
   const dir = jsonProject('launch');
   const ctx = createContext(dir);
   const json = ls(dir, 'compositions');
@@ -392,7 +394,7 @@ test('a project a program opens is converted before its first operation; a test 
   assert.match(JSON.stringify(log), /convert_project/);
 });
 
-test('a TSX project of format 1.0 is written in the format of today once: its clock groups gone, its notes on what they held, going back to before it from history puts it back', async () => {
+test('a TSX project of format 1.0 is written in the format of today once: its clock groups gone, its notes on what they held, going back to before it stays in that format', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
   fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'old' }));
@@ -409,7 +411,8 @@ test('a TSX project of format 1.0 is written in the format of today once: its cl
   await registry.run('add_note', { composition: 'film', t: 1.5, element: 'dot@time/dot', text: 'too small' }, ctx);
   const r = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.deepEqual(r.migrated, { from: '1.0', to: FORMAT, files: ['compositions/film.tsx'] });
-  const dot = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children[0]!;
+  const now = fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8');
+  const dot = parseTsx(now).root[0]!.children[0]!;
   // its keys counted from the clock group's start, which is its own now
   assert.deepEqual([dot.id, dot.attrs.start, dot.attrs.duration, dot.attrs.w], ['dot', '{1}', '{2}', '{[{at: 1, value: 10}, {at: 2, value: 40}]}']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
@@ -418,8 +421,9 @@ test('a TSX project of format 1.0 is written in the format of today once: its cl
   // once
   assert.equal(((await registry.run('convert_project', {}, ctx)) as Converted).migrated, undefined);
   await revertConversion(ctx);
-  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, undefined);
+  // back to before it is the project as it was then, in the format of now
+  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), now);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
 });
 
 const errorsIn = (all: { severity: string; message: string }[]) => all.filter((d) => d.severity === 'error').map((d) => d.message);
@@ -460,8 +464,57 @@ test('a TSX project of format 2.0 keeps its groups as folders: what they did goe
   assert.deepEqual(on('stage').targets, [{ element: 'film/stage', kind: stage!.tag }]);
   assert.match(on('stage/in/late').targets[0]!.element!, /^film\/stage\/(.+\/)?late$/);
   await revertConversion(ctx);
-  assert.deepEqual(ls(dir, 'compositions'), ['film.tsx']);
-  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
+  // back to before it is the project as it was then, in the format of now
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
+  assert.deepEqual(errorsIn((await compileTsx(dir, 'compositions/film.tsx')).diagnostics), []);
+});
+
+test('an older version of a project converted since is drawn, copied from and gone back to in the format of now', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-older-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'older', format: '2.0' }));
+  const rel = 'compositions/film.tsx';
+  const film = (fill: string) => `export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={4}>
+    <Group id="card" start={1} duration={2}>
+      <Rect id="plate" w={10} h={10} fill="${fill}" />
+      <Text id="name" text="Hi" size={12} color="#fff" />
+    </Group>
+    <Rect id="dot" x={9} w={4} h={4} fill="#0f0" />
+  </Composition>
+);
+`;
+  const text = () => fs.readFileSync(path.join(dir, rel), 'utf8');
+  const project = () =>
+    (fs.readdirSync(path.join(dir, 'compositions'), { recursive: true }) as string[])
+      .filter((f) => f.endsWith('.tsx'))
+      .sort()
+      .map((f) => [f, fs.readFileSync(path.join(dir, 'compositions', f), 'utf8')]);
+  fs.writeFileSync(path.join(dir, rel), film('#abcdef'));
+  const ctx = createContext(dir);
+  const run = (op: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(op, input, ctx);
+  const older = (await run('snapshot', { name: 'older' })).id as string;
+  await run('convert_project');
+  const then = project();
+  await run('delete_elements', { composition: 'film', elements: ['card'] });
+  assert.doesNotMatch(JSON.stringify(project()), /#abcdef/);
+
+  // the compare's picture of it
+  const { entry, files } = sourceFiles(path.join(dir, rel), { root: dir, read: versionSource(ctx.project, older) });
+  const drawn = await compileTsxSources(entry, files);
+  assert.deepEqual(errorsIn(drawn.diagnostics), []);
+  assert.match(JSON.stringify(files), /#abcdef/);
+  // copied from
+  await run('paste_elements', { composition: 'film', elements: ['card'], fromVersion: older, at: 0 });
+  assert.match(text(), /id="card/);
+  assert.deepEqual(errorsIn((await compileTsx(dir, rel)).diagnostics), []);
+  // gone back to, its composition alone and whole
+  await run('restore', { commit: older, paths: [rel] });
+  assert.deepEqual(project(), then);
+  await run('delete_elements', { composition: 'film', elements: ['card'] });
+  await run('restore', { commit: older });
+  assert.deepEqual(project(), then);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
 });
 
 test('a project whose files are not read yet is not taken for one with nothing in JSON', async () => {

@@ -15,6 +15,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { filmProject } from './helpers.ts';
 import * as history from '../ops/history.ts';
+import { restore } from '../ops/history-restore.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { tsxBoxesAt } from '../ops/tsx-compile.ts';
 import { printTree } from '../core/tsx-tree.ts';
@@ -260,7 +261,7 @@ test('history leaves hidden files, subfolders and symbolic links out of pages', 
   fs.renameSync(pages, pages + '-away');
   fs.symlinkSync(pages + '-away', pages);
   assert.deepEqual(list(), []);
-  assert.throws(() => history.restore(c.project, id), /cannot restore page/);
+  assert.throws(() => restore(c.project, id), /cannot restore page/);
 });
 
 test('a later remote change to the same TSX attribute, or a broken source, is never overwritten', async (t) => {

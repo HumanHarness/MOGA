@@ -52,7 +52,7 @@ test('one deleted since comes back where it was, one that was not there yet is t
   await run('delete_elements', { composition: 'teaser', elements: ['team'] });
   await back(one, 'card2');
   assert.match(readFilm(dir), /\n    <Rect\s+id="card2"/);
-  editFilm(dir, (s) => s.replace('<Rect id="kicker"', '<Rect id="extra" h={10} w={10} />\n      <Rect id="kicker"'));
+  editFilm(dir, (s) => s.replace(/<Rect\s+id="kicker"/, '<Rect id="extra" h={10} w={10} />\n      $&'));
   await back(one, 'extra');
   assert.doesNotMatch(readFilm(dir), /id="extra"/);
 });
@@ -65,13 +65,13 @@ test('one that comes back brings the import it needs, and is refused when that f
   editFilm(dir, (s) =>
     s
       .replace('export const meta', "import Badge from '../components/badge.tsx';\n\nexport const meta")
-      .replace('<Rect id="kicker"', '<Badge id="tag" />\n      <Rect id="kicker"'),
+      .replace(/<Rect\s+id="kicker"/, '<Badge id="tag" />\n      $&'),
   );
   await set('headline', { text: 'one' });
   const one = await last();
   editFilm(dir, (s) => s.replace(/import Badge[^\n]*\n\n?/, '').replace(/ *<Badge[^\n]*\n/, ''));
   await back(one, 'tag');
-  assert.match(readFilm(dir), /import Badge from ["']\.\.\/components\/badge\.tsx["'];[\s\S]*<Badge id="tag" \/>\n {6}<Rect id="kicker"/);
+  assert.match(readFilm(dir), /import Badge from ["']\.\.\/components\/badge\.tsx["'];[\s\S]*<Badge id="tag" \/>\n {6}<Rect\s+id="kicker"/);
   editFilm(dir, (s) => s.replace(/import Badge[^\n]*\n\n?/, '').replace(/ *<Badge[^\n]*\n/, ''));
   fs.rmSync(badge);
   const now = readFilm(dir);

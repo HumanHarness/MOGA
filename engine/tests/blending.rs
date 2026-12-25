@@ -1,6 +1,14 @@
-use moga_gpu::format::{compile, compile_files};
+use moga_gpu::format::{Output, compile_files};
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::{Painter, protocol};
+
+#[path = "../format/src/format/testing.rs"]
+mod testing;
+
+/// The film, whose `<Part>`s are files of their own.
+fn compile(source: &str) -> Output {
+    testing::through(source, compile_files)
+}
 
 fn film(blend: &str, body: &str) -> String {
     format!(
@@ -16,7 +24,7 @@ const LINEAR: &str = r#"blend="linear""#;
 #[test]
 fn composition_and_layer_blends_have_separate_vocabularies() {
     assert!(compile(&film(r#"blend="screen""#, WHITE)).errors() > 0);
-    assert!(compile(&film("", r#"<Group id="g" blend="srgb" />"#)).errors() > 0);
+    assert!(compile(&film("", r#"<Rect id="g" blend="srgb" />"#)).errors() > 0);
     assert!(compile(&film("blend={t => t}", WHITE)).errors() > 0);
 }
 
@@ -37,11 +45,8 @@ fn the_composition_blends_its_contents_and_the_parent_blends_the_result() {
         )
         .unwrap();
     let mut draw = |main: String, child: String| {
-        let out = compile_files("main.tsx", &|file| match file {
-            "main.tsx" => Some(main.clone()),
-            "child.tsx" => Some(child.clone()),
-            _ => None,
-        });
+        let files = testing::expand([("main.tsx", &*main), ("child.tsx", &*child)]);
+        let out = compile_files("main.tsx", &|file| files.get(file).cloned());
         assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
         let frame = out.comp.unwrap().frame(0.);
         pollster::block_on(protocol::read(&mut painter, &mut gpu, &frame, None))
@@ -106,7 +111,7 @@ fn the_composition_blends_its_contents_and_the_parent_blends_the_result() {
     let aa = draw(film(SRGB, &edge), String::new());
     grey(&aa[..4], 127..=128);
 
-    let blur = r##"<Group id="soft" blur={2}><Rect id="black" x={16} y={16} w={32} h={32} fill="#000" /><Rect id="right" x={24} y={16} w={16} h={32} fill="#fff" /></Group>"##;
+    let blur = r##"<Part id="soft" blur={2}><Rect id="black" x={16} y={16} w={32} h={32} fill="#000" /><Rect id="right" x={24} y={16} w={16} h={32} fill="#fff" /></Part>"##;
     let a = draw(film(LINEAR, blur), String::new());
     let b = draw(film(SRGB, blur), String::new());
     assert!(a.chunks_exact(4).any(|p| (100..200).contains(&p[0])));
@@ -142,27 +147,25 @@ fn layer_modes_read_the_backdrop_in_the_parent_space() {
         ("overlay", [48, 32, 224, 255]),
         ("softLight", [59, 40, 207, 255]),
     ] {
-        let group = format!(r#"{base}<Group id="g" blend="{mode}">{top}</Group>"#);
+        let group = format!(r#"{base}<Part id="g" blend="{mode}">{top}</Part>"#);
         let single = format!(
             "{base}{}",
             top.replace("<Rect", &format!(r#"<Rect blend="{mode}""#))
         );
         let pixels = draw(film(SRGB, &group), 0.);
         check(&pixels[..4], expected);
-        let anchored = group.replace("<Group", "<Group x={8} y={6} anchorX={8} anchorY={6}");
+        let anchored = group.replace("<Part", "<Part x={8} y={6} anchorX={8} anchorY={6}");
         assert_eq!(pixels, draw(film(SRGB, &anchored), 0.));
         assert_eq!(pixels, draw(film(SRGB, &single), 0.));
         assert_eq!(draw(film("", &group), 0.), draw(film(LINEAR, &group), 0.));
     }
     // Half opacity over a half-covered backdrop inside a cropped, masked group.
     let masked = r##"export default (<Composition id="f" width={320} height={64} blend="srgb">
-      <Group id="outer" x={240} y={32} opacity={0.8}>
+      <Part id="outer" x={240} y={32} opacity={0.8}>
         <Rect id="under" w={48} h={48} fill="red" opacity={0.5}/>
-        <Group id="mix" blend="overlay" opacity={0.5} mask="alpha">
-          <Rect id="mask" w={16} h={16} fill="white"/>
-          <Rect id="blue" w={48} h={48} fill="blue"/>
-        </Group>
-      </Group>
+        <Rect id="mask" w={16} h={16} fill="white" off/>
+        <Rect id="blue" w={48} h={48} fill="blue" blend="overlay" opacity={0.5} matte={ref("mask")}/>
+      </Part>
     </Composition>);"##;
     let pixels = draw(masked.into(), 0.);
     let at = |x: usize| &pixels[(32 * 320 + x) * 4..][..4];
@@ -293,7 +296,7 @@ fn the_compositing_modes_match_their_reference() {
         "luminosity",
     ] {
         let body = format!(
-            r#"<Rect id="base" x={{16}} y={{16}} w={{32}} h={{32}} fill="{}"/><Group id="g" blend="{mode}"><Rect id="top" x={{16}} y={{16}} w={{32}} h={{32}} fill="{}"/></Group>"#,
+            r#"<Rect id="base" x={{16}} y={{16}} w={{32}} h={{32}} fill="{}"/><Part id="g" blend="{mode}"><Rect id="top" x={{16}} y={{16}} w={{32}} h={{32}} fill="{}"/></Part>"#,
             hex(b),
             hex(s)
         );
@@ -314,7 +317,7 @@ fn the_compositing_modes_match_their_reference() {
             &pixels[..3]
         );
     }
-    let bad = compile(&film("", r#"<Group id="g" blend="dodge" />"#));
+    let bad = compile(&film("", r#"<Rect id="g" blend="dodge" />"#));
     assert!(
         bad.diagnostics
             .iter()

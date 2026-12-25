@@ -16,9 +16,7 @@ export default (
   <Composition id="list-demo" background="{md.sys.color.surface}" duration={4} fps={30} height={1080} width={1920}>
     <Text id="demo-title" align="center" color="{md.sys.color.on-surface}" size={96} text="元素列表" weight={700} x={960} y={260} />
     <Rect id="demo-card" duration={3.733333} fill="{md.sys.color.primary-container}" h={260} radius={32} start={0.266667} w={640} x={960} y={560} />
-    <Group id="demo-shot" scale={0.25} x={1320} y={725}>
-      <TeaserSlash id="c" />
-    </Group>
+    <TeaserSlash id="demo-shot" scale={0.25} x={1320} y={725} />
     <Layer id="demo-inner" duration={2} start={1}>
       <Rect id="demo-inner-card" fill="{md.sys.color.tertiary-container}" h={200} radius={24} w={360} x={960} y={540} />
       <Draw id="demo-inner-draw" in={[ref("demo-inner-card")]} />

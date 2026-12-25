@@ -16,8 +16,8 @@ import { compileTsx } from '../ops/tsx-compile.ts';
 // a red plate half see-through that crosses the frame over a blue background, a green one beside it, and words
 const film = `export default (
   <Composition id="film" width={320} height={180} fps={30} duration={1} background="#0000ff">
-    <Group id="card" start={0.2} duration={0.6}>
-      <Rect id="plate" w={41} h={60} x={[{ at: 0, value: 60 }, { at: 0.6, value: 200 }]} y={90} fill="#ff0000" opacity={0.5} />
+    <Group id="card">
+      <Rect id="plate" start={0.2} duration={0.6} w={41} h={60} x={[{ at: 0, value: 60 }, { at: 0.6, value: 200 }]} y={90} fill="#ff0000" opacity={0.5} />
     </Group>
     <Rect id="other" w={40} h={40} x={290} y={30} fill="#00ff00" />
     <Text id="words" text="Hello" size={40} x={160} y={150} color="#ffffff" />
@@ -82,7 +82,7 @@ test('an element is named by its id or its path, through a track and into a comp
 );
 `,
     );
-  at('cut', ' timeline="tracks"', `<Track id="v1"><Group id="card" duration={1}>${rect('plate', 60)}</Group></Track>`);
+  at('cut', ' timeline="tracks"', `<Track id="v1"><Group id="card">${rect('plate', 60)}</Group></Track>`);
   at(
     'outer',
     "import Cut from './cut.tsx';\n\n",
