@@ -2,7 +2,7 @@
 // whose Draw lists what the group drew, in the same order, and whose Output shows it; a path operation's nested inputs
 // are written above it and named in `in`; a group that is more than shapes stays. Over every TSX file of the engine's
 // format, the layers made break no rule of a layer (core/node-edits.ts `broken`), and the file prints and reads back
-// the same. That they draw the same frames is test/explicit-frames.test.ts, which needs the engine built.
+// the same.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

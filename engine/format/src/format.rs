@@ -3007,6 +3007,13 @@ impl Scope {
         SCOPE.with(|s| s.borrow_mut().push((children.as_ptr(), children.len(), at)));
         Scope
     }
+
+    /// The folders an element drawn in the depth around them is in (the innermost first): what it reads by id is still
+    /// looked for beside it first.
+    fn folders(folders: &[&Node], at: At) -> Vec<Scope> {
+        let outward = folders.iter().rev();
+        outward.map(|f| Scope::enter(&f.children, at)).collect()
+    }
 }
 
 impl Drop for Scope {
@@ -14030,6 +14037,27 @@ impl Node {
             && self.children.iter().any(|c| c.in_front(inner))
     }
 
+    /// Whether it is a `<Group>` that only folds rows: it has no place, time, mask or blend of its own, so what it holds
+    /// is as much its container's. One that holds a camera, or an adjustment (which changes only what is beside it),
+    /// keeps that to itself.
+    fn folds(&self) -> bool {
+        self.kind == Kind::Group
+            && !self.whole
+            && !self.effect_pass
+            && !self.effect_picture
+            && !self.children.is_empty()
+            && self.matte.is_none()
+            && self.parent.is_none()
+            && self
+                .props
+                .keys()
+                .all(|k| *k == "when" || SWITCHES.contains(k))
+            && !self
+                .children
+                .iter()
+                .any(|c| c.kind == Kind::Camera || c.adjusts())
+    }
+
     /// The line in depth this element draws, if it is one or holds only one in a group that is not placed itself.
     fn line(&self, t: At) -> Option<(&Node, At)> {
         if self.kind == Kind::Path && self.points().is_some_and(|p| p.len() > 1) && !self.fixed() {
@@ -15456,6 +15484,7 @@ impl Node {
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
                     m.push(crate::boxes::Mark {
+                        folded: false,
                         effect_pass: self.effect_pass,
                         id: self.id.clone(),
                         track: self.track.clone(),
@@ -16475,6 +16504,28 @@ struct Whole {
     clips: bool,
 }
 
+/// A container's elements as its camera sees them: under a camera with perspective, a folder (`Node::folds`) gives way to
+/// what it holds, each with the folders it is in, the innermost first. A mask stays the one element it is.
+fn unfolded<'a>(
+    children: &'a [Node],
+    inner: At,
+    masked: bool,
+    within: &mut Vec<&'a Node>,
+    out: &mut Vec<(&'a Node, Vec<&'a Node>)>,
+) {
+    for (n, c) in children.iter().enumerate() {
+        if inner.cam.is_some() && !(masked && n == 0) && c.folds() {
+            if c.drawn(inner) {
+                within.insert(0, c);
+                unfolded(&c.children, inner, false, within, out);
+                within.remove(0);
+            }
+        } else {
+            out.push((c, within.clone()));
+        }
+    }
+}
+
 /// A container's elements at its own time: seen through its last camera (or the Studio's viewpoint, for the
 /// composition itself), ordered by depth, the first one the mask when it is masked.
 fn contents(
@@ -16548,10 +16599,16 @@ fn contents(
     // element in front comes after every depth and a fixed one after that, and a line in depth is ordered piece by
     // piece (unless this is the inside of one piece already being drawn)
     let entire = PIECE.with(|c| c.get()).is_none();
+    // what a folder holds stands in this depth, each element at its own: the folder is no one thing to place
+    let mut level: Vec<(&Node, Vec<&Node>)> = vec![];
+    unfolded(children, inner, masked, &mut vec![], &mut level);
     let mut order: Vec<(usize, &Node, Option<usize>)> = vec![];
     let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
     let mut any = false;
-    for (n, c) in children.iter().enumerate() {
+    for (n, (c, folders)) in level.iter().enumerate() {
+        let c = *c;
+        let whole = c;
+        let _folders = Scope::folders(folders, inner);
         if clips && !c.has_video() {
             continue;
         }
@@ -16579,10 +16636,7 @@ fn contents(
         };
         any |= class > 0;
         let key = |d: Option<f64>| (d.unwrap_or(0.0) * 100.0).round() as i64;
-        match c
-            .line(inner)
-            .filter(|_| deep && std::ptr::eq(c, &children[n]))
-        {
+        match c.line(inner).filter(|_| deep && std::ptr::eq(c, whole)) {
             Some((line, at)) => {
                 any = true;
                 for (p, d) in line.piece_depths(at).into_iter().enumerate() {
@@ -16593,7 +16647,7 @@ fn contents(
             None => {
                 let d = c.depth(inner);
                 any |= d.is_some();
-                order.push((n, &children[n], None));
+                order.push((n, whole, None));
                 keys.push((class, key(d), n, 0));
             }
         }
@@ -16665,6 +16719,8 @@ fn contents(
         items.push(Item::MaskEnd);
     }
     for (n, ch, piece) in order {
+        let from = items.len();
+        let _folders = Scope::folders(&level[n].1, inner);
         // a lens of its own: the container has no camera with perspective, and it is switched into depth (`view`)
         let unlensed = inner.cam.is_none();
         let inner = ch.view(inner, flat);
@@ -16736,6 +16792,7 @@ fn contents(
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
                     m.push(crate::boxes::Mark {
+                        folded: false,
                         effect_pass: ch.effect_pass,
                         id: ch.id.clone(),
                         track: ch.track.clone(),
@@ -17049,6 +17106,23 @@ fn contents(
             }
             items.push(steady::keep(key, sampled));
             mark(items);
+        }
+        // each folder it is in is picked, hidden and measured by what it holds, wherever that is drawn
+        if items.len() > from && !level[n].1.is_empty() {
+            MARKS.with(|m| {
+                if let Some(m) = m.borrow_mut().as_mut() {
+                    m.extend(level[n].1.iter().map(|folder| crate::boxes::Mark {
+                        effect_pass: false,
+                        id: folder.id.clone(),
+                        track: folder.track.clone(),
+                        start: from,
+                        end: items.len(),
+                        container: true,
+                        folded: true,
+                        anchor: [0.0; 2],
+                    }));
+                }
+            });
         }
     }
     if flat.is_some() {
@@ -20826,9 +20900,9 @@ export default (<Composition id="main" width={{400}} height={{300}} fps={{30}} d
     </Part>"##,
         );
         let alone = compile_items(
-            r##"<Group id="g">
+            r##"<Part id="g">
       <Rect id="r" x={400} y={200} z={200} w={10} h={10} fill="#000" />
-    </Group>"##,
+    </Part>"##,
         );
         assert_eq!(grouped, alone);
         // a flat layer looks the same
