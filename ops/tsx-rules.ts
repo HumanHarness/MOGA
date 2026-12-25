@@ -2,7 +2,7 @@
 // compositions expect a different document and are never evaluated against a TSX syntax tree.
 import fs from 'node:fs';
 import path from 'node:path';
-import { Ajv } from 'ajv';
+import { Ajv, type ValidateFunction } from 'ajv';
 import type { Lint } from '../core/chat-rpc.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import { valueOf } from '../core/tsx-values.ts';
@@ -65,11 +65,13 @@ export const ruleSchema = {
     },
   },
 };
-const validate = schema.compile<{ rules: Rule[] }>(ruleSchema);
+// made on first use: at load it was a sixth of every start (#2788), and few starts read a rule
+let validate: ValidateFunction<{ rules: Rule[] }> | undefined;
 export const RULE_FILE = 'lint/rules.json';
 
 function parse(source: string): Rule[] {
   const value: unknown = JSON.parse(source);
+  validate ??= schema.compile<{ rules: Rule[] }>(ruleSchema);
   if (!validate(value)) throw Error(schema.errorsText(validate.errors));
   const seen = new Set<string>();
   for (const rule of value.rules) {
@@ -86,6 +88,14 @@ function parse(source: string): Rule[] {
 function configured(dir: string) {
   const file = path.join(dir, RULE_FILE);
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
+}
+/** The ids of the project's rules for TSX compositions; none when the file does not read. */
+export function ruleIds(dir: string): string[] {
+  try {
+    return parse(configured(dir) ?? '{"rules":[]}').map((r) => r.id);
+  } catch {
+    return [];
+  }
 }
 const finding = (r: Rule, fields: Pick<Finding, 'message' | 'fix'> & Partial<Finding>): Finding => ({
   rule: 'project/' + r.id,

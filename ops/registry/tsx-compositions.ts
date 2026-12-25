@@ -1,5 +1,5 @@
 // Composition-level operations on a TSX composition (compositions/<name>.tsx), step 4 batch 3: get_composition reads
-// it (the file as written and its tree, or one element), set_format changes its size and frame rate, delete_composition
+// it (the file as written and its tree, or one element), set_format changes its size, frame rate and background, delete_composition
 // removes it with what was made from it, refused while another composition draws it; rename gives it a new name,
 // and what imports it follows. Part of the operation registry
 // (DP6).
@@ -16,6 +16,7 @@ import { durationSeconds } from '../../core/rate.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
 import { IMPORT, tsxUsedIn } from './tsx-used-in.ts';
+import { metaOf, withMeta, type TsxMeta } from '../tsx-meta.ts';
 import { hasParts, partsFolder, tsxFiles } from '../tsx-files.ts';
 import { printTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
@@ -34,7 +35,7 @@ export function tsxGetComposition(ctx: Context, rel: string, i: { name: string; 
 export function tsxSetFormat(
   ctx: Context,
   rel: string,
-  i: { format?: string; orientation?: string; width?: number; height?: number; fps?: number; duration?: number | string },
+  i: { format?: string; orientation?: string; width?: number; height?: number; fps?: number; duration?: number | string; background?: string },
 ) {
   let tree = readTsx(ctx.project.dir, rel).tree;
   const root = tree.root[0]!;
@@ -47,9 +48,23 @@ export function tsxSetFormat(
   const fps = i.fps ?? num('fps', 30);
   // a duration in frames counts them at the new rate
   const meta = { width: size.width, height: size.height, fps, ...(i.duration !== undefined ? { duration: durationSeconds(i.duration, fps) } : {}) };
-  for (const [attr, v] of Object.entries(meta)) tree = ok(editTree(tree, { edit: 'attr', element: root.id, attr, value: attrSource(v) }));
+  for (const [attr, v] of Object.entries({ ...meta, ...(i.background ? { background: i.background } : {}) }))
+    tree = ok(editTree(tree, { edit: 'attr', element: root.id, attr, value: attrSource(v) }));
   writeTsxTree(ctx.project.dir, rel, tree);
   return { composition: nameOf(rel), meta: { duration: num('duration', 0), ...meta } };
+}
+
+/** `set_label` on a TSX composition: its label and icon are in its meta; null takes one away. */
+export function tsxSetLabel(ctx: Context, rel: string, i: { element?: string; label?: string | null; icon?: string | null }) {
+  if (i.element) throw new Error(`a group of a TSX composition has no colour label or icon: label ${nameOf(rel)} itself, without element`);
+  const { tree } = readTsx(ctx.project.dir, rel);
+  const next = withMeta(tree, {
+    ...(i.label !== undefined ? { label: i.label ?? undefined } : {}),
+    ...(i.icon !== undefined ? { icon: i.icon ?? undefined } : {}),
+  } as Partial<TsxMeta>);
+  writeTsxTree(ctx.project.dir, rel, next);
+  const { label, icon } = metaOf(next);
+  return { composition: nameOf(rel), label: label ?? null, icon: icon ?? null };
 }
 
 export async function tsxDeleteComposition(ctx: Context, rel: string, i: { name: string; examples?: 'keep' | 'delete' }) {

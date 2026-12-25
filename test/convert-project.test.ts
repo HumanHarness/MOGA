@@ -58,7 +58,8 @@ test('conversion reuses one native definition and isolates a project DOM compone
   assert.match(text, /<StatTile\b[^>]*id="first"[^>]*target=\{125\}/);
   assert.match(text, /<StatTile\b[^>]*id="second"[^>]*target=\{725\}/);
   assert.match(text, /<Html\b[^>]*pages\/local-caption\/index\.html/);
-  assert.ok(fs.existsSync(path.join(dir, 'pages/local-caption/index.html')));
+  // the project says nothing of where the MOGA that converted it is
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'pages/local-caption/index.html'), 'utf8'), /(\.\.\/){3}/);
   assert.ok((await compileTsx(dir, 'compositions/reuse.tsx')).composition);
   assert.equal(fs.readFileSync(path.join(dir, 'archive/json/compositions/reuse.json'), 'utf8'), source);
   await revertConversion(ctx);
@@ -122,7 +123,6 @@ for (const kind of ['bundle', 'package']) {
         out: dir.replaceAll('\\', '/'),
         repo,
         from: 'tile',
-        live: true,
         host: { ...host, list: (folder) => (folder.startsWith(repo + '/examples/') ? null : host.list(folder)) },
       });
       assert.equal(
@@ -195,7 +195,6 @@ test("in the tab, where only the hashes of MOGA's example components come with t
     out: dir.replaceAll('\\', '/'),
     repo: repo.replaceAll('\\', '/'),
     from: 'shape',
-    live: true,
     host,
   });
   const text = [...converted.files.values()].filter((v) => typeof v === 'string').join('\n');

@@ -20,12 +20,11 @@ import { randomBytes } from 'node:crypto';
 import { fail, json, now, type Env } from './base.ts';
 import { liveSubAsk, planAsk, type BillingInterval, type PaidPlan, type SubEvent } from './space.ts';
 import { whoIs } from './who.ts';
-import { readPayment, tellStaff, type Amounts } from './billing-amount.ts';
+import { isFullRefund, readPayment, tellStaff, type Amounts } from './billing-amount.ts';
 import {
   CANCEL_PATH,
   CREATE_SESSION_PATH,
   DEFAULT_API,
-  EXPECTED_ORDER_STATUS,
   MERCHANT_ID,
   PERSONAL_OFFERS,
   PRODUCT_ID,
@@ -42,6 +41,7 @@ import {
   type CheckoutBody,
   type SkuKey,
 } from './billing.ts';
+import { EXPECTED_ORDER_STATUS } from './billing-webhook.ts';
 
 export type LiveConfig = {
   /** the Waffo environment: prod, or test on UAT */
@@ -93,7 +93,7 @@ export function liveConfig(env: Env): LiveConfig | null {
   };
 }
 
-const on = (v: string | undefined) => v === 'on' || v === '1' || v === 'true';
+export const on = (v: string | undefined) => v === 'on' || v === '1' || v === 'true';
 
 /** Whether this person may open a live checkout now: the config is complete, sales are open, and they are listed when
  * a list is set. */
@@ -268,16 +268,6 @@ const APPLIED = new Set<string>([
 const UNHANDLED = /^(refund|dispute|chargeback)\.|^subscription\.plan_change/;
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-const amount = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN);
-
-/** A refund that returned all a payment collected: the plan it paid for ends at once (MOGA gives a trial, so a refunded
- * plan is not kept to the period's end). A partial refund changes nothing and is left to MOGA. */
-export function isFullRefund(data: Record<string, unknown>): boolean {
-  if (str(data.refundStatus) && str(data.refundStatus) !== 'succeeded') return false;
-  const got = amount(data.refundedAmount);
-  const max = amount(data.originalChargedAmount);
-  return Number.isFinite(got) && Number.isFinite(max) && max > 0 && got >= max;
-}
 
 /** What one charge took, for the first period or a renewal, against what its checkout quoted. It may come before the
  * event that activates the subscription. An order of no checkout here is nobody's, as before: only a receipt. */

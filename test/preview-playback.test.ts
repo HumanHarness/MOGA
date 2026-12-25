@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
+import { AT_START, moved } from '../studio/features/stage-clock.ts';
 import { stageTune } from '../studio/features/stage-tune.ts';
 
 function bridge(file: string) {
@@ -47,6 +48,8 @@ function studio() {
     geometryQueries: () => ({ reset: noop }),
     holdWhile: noop,
     stageTune,
+    AT_START,
+    moved,
     shown: noop,
     hoverAgain: () => hover.push('again'),
     clearHover: () => hover.push('clear'),
@@ -68,6 +71,7 @@ function studio() {
     activeTab: noop,
     duration: () => 10,
     timeline: () => ({ fps: 30 }),
+    frameRate: () => 30,
     layerSpan: span,
     comparing: noop,
     asset: noop,
@@ -525,7 +529,13 @@ test('two worker pauses separated by a play each resolve on their own frame', as
   }
   const source = readFileSync(new URL('../runtime/engine-client.ts', import.meta.url), 'utf8');
   const { code } = transformSync(source, { loader: 'ts', format: 'cjs', define: { 'import.meta.url': JSON.stringify('https://example.test/client') } });
-  runInNewContext(code, { module, require: () => ({}), URL, Worker });
+  runInNewContext(code, {
+    module,
+    require: () => ({ mogaSheets: () => [] }),
+    URL,
+    Worker,
+    document: { baseURI: 'https://example.test/runtime/engine-stage.html' },
+  });
   const canvas = { transferControlToOffscreen: () => ({}) } as HTMLCanvasElement;
   const client = await module.exports.openEngine(canvas, () => {});
   client.play(0, [], 41);

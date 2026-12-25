@@ -87,3 +87,71 @@ test('a composition in JSON is in TSX when the project opens again in the tab', 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+/** A project from MOGA 0.x with a component of its own, whose colour name and list change after a second: the box is
+ * drawn in the colour the text names, from the left as wide as the list's last number. */
+const own = {
+  'moga.json': JSON.stringify({ name: 'Own', lang: 'en' }),
+  'components/own-state/component.js': `export default class extends HTMLElement {
+  renderAt(t, props) {
+    this.style.cssText = 'display:block;height:100%;width:' + props.parts.at(-1) + '%;background:' + props.state;
+  }
+}
+`,
+  'components/own-state/schema.json': JSON.stringify({ properties: { state: { type: 'string', default: 'white' }, parts: { type: 'array', default: [] } } }),
+  'compositions/own.json': JSON.stringify({
+    version: 2,
+    meta: { width: 640, height: 360, fps: 30, duration: 2, background: '#000000' },
+    elements: [
+      {
+        id: 'own',
+        type: 'component',
+        start: 0,
+        end: 2,
+        props: { tag: 'own-state', x: 320, y: 180, w: 640, h: 360, attrs: { state: 'red', parts: [1, 100] } },
+        anim: [
+          { prop: 'attr:state', from: 'red', to: 'blue', at: '30f', dur: 0.1 },
+          { prop: 'attr:parts', from: [1, 100], to: [2, 50], at: '30f', dur: 0.1 },
+        ],
+      },
+    ],
+  }),
+};
+
+test("a component whose text and list change over time is a page that shows each frame's, and nothing is baked", { timeout: 180_000 }, async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  // the project as the tab keeps it, written while no MOGA runs here
+  await page.goto(new URL('version.json', base).href);
+  await page.evaluate(async (files) => {
+    localStorage.setItem('wrote', '1');
+    for (const [rel, text] of Object.entries(files)) {
+      let d = await navigator.storage.getDirectory();
+      const parts = ['moga', 'project', ...rel.split('/')];
+      for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
+      const w = await (await d.getFileHandle(parts.at(-1)!, { create: true })).createWritable();
+      await w.write(text);
+      await w.close();
+    }
+  }, own);
+  await page.goto(base);
+  const read = await standIn(page);
+  assert.ok(read.ok, read.error);
+  assert.deepEqual(read.result.compositions, ['compositions/own.tsx']);
+  // the later frame first, then back: each as wide and in the colour of its own time
+  const seen = await page.evaluate(async () => {
+    const at = async (t: number) => {
+      const r = await (globalThis as unknown as { op: (n: string, i: unknown) => Promise<Answer> }).op('look', { composition: 'own', t });
+      if (!r.ok) throw new Error(r.error);
+      const pic = await createImageBitmap(await (await fetch('/files/' + r.result.file.replace(/^out\//, ''))).blob());
+      const g = new OffscreenCanvas(pic.width, pic.height).getContext('2d')!;
+      g.drawImage(pic, 0, 0);
+      return [0.25, 0.75].map((x) =>
+        Array.from(g.getImageData(Math.round(x * pic.width), pic.height >> 2, 1, 1).data.slice(0, 3), (v) => (v > 128 ? 1 : 0)).join(''),
+      );
+    };
+    return { late: await at(1.5), early: await at(0.5) };
+  });
+  assert.deepEqual(seen, { late: ['001', '000'], early: ['100', '100'] });
+  await context.close();
+});

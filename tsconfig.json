@@ -15,5 +15,11 @@
     "paths": { "@moga/panel": ["./core/panel-sdk.ts"], "@moga/panel/jsx-runtime": ["./core/panel-jsx.ts"] }
   },
   "include": ["core", "runtime", "ops", "cli", "mcp", "server", "agent", "scripts", "test", "hub", "engine"],
-  "exclude": ["engine/fixture/source/**/*.tsx", "engine/fixture/outside/**/*.tsx", "engine/library/**/*.tsx", "engine/fixture/projects/**"]
+  "exclude": [
+    "engine/fixture/source/**/*.tsx",
+    "engine/fixture/outside/**/*.tsx",
+    "engine/library/**/*.tsx",
+    "engine/fixture/projects/**",
+    "test/fixtures/film/**"
+  ]
 }

@@ -53,19 +53,48 @@ fn block_origin(p: vec2u) -> vec2u {
     return p * vec2u(2u, select(2u, 1u, yuv.k.w > 0.5));
 }
 
+// The same codes as whole 16-bit words, for a plane WebGPU always has (r16uint, rg16uint) where the device has no
+// 16-bit normalised one (a browser's).
 @fragment
-fn y_fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
-    let p = vec2u(at.xy);
+fn y_words_fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
+    return vec4u(round(y_fs_code(vec2u(at.xy)) * 65535.0));
+}
+
+@fragment
+fn uv_words_fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
+    return vec4u(round(uv_fs_code(vec2u(at.xy)) * 65535.0));
+}
+
+fn y_fs_code(p: vec2u) -> vec4f {
     return y_code(rgb(p), p);
 }
 
 @fragment
+fn y_fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    return y_fs_code(vec2u(at.xy));
+}
+
+@fragment
 fn uv_fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
-    let uv = vec2u(at.xy);
+    return uv_fs_code(vec2u(at.xy));
+}
+
+fn uv_fs_code(uv: vec2u) -> vec4f {
     let p = block_origin(uv);
     let pair = rgb(p) + rgb(p + vec2u(1, 0));
     if (yuv.k.w > 0.5) {
         return uv_code(pair * 0.5, uv);
     }
     return uv_code((pair + rgb(p + vec2u(0, 1)) + rgb(p + vec2u(1, 1))) * 0.25, uv);
+}
+
+// The whole frame as 16-bit straight RGBA (Layout::Rgba16): its colours by themselves and how much each covers, as a
+// PNG keeps them. Nothing under a part that covers nothing.
+@fragment
+fn straight_fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
+    let c = output_colour(textureLoad(frame, vec2u(at.xy), 0), yuv.colour);
+    if (c.a <= 0.0) {
+        return vec4u(0u);
+    }
+    return vec4u(round(clamp(vec4f(c.rgb / c.a, c.a), vec4f(0.0), vec4f(1.0)) * 65535.0));
 }

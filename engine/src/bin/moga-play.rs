@@ -726,6 +726,13 @@ fn run() -> Result<(), String> {
                 .map(|d| d.join("runtime"))
                 .find(|r| r.join("stage.html").exists())
         });
+    #[cfg(all(
+        feature = "cef",
+        any(target_os = "macos", target_os = "linux", windows)
+    ))]
+    let sheets = runtime
+        .as_deref()
+        .map_or(Ok(vec![]), moga_gpu::fonts::stage_sheets)?;
     if let Some(runtime) = runtime {
         let mut faces = moga_gpu::fonts::stage_faces(&runtime)?;
         faces.extend(moga_gpu::fonts::library_faces(&runtime));
@@ -742,6 +749,7 @@ fn run() -> Result<(), String> {
             std::path::Path::new(&source)
                 .parent()
                 .unwrap_or(std::path::Path::new(".")),
+            &sheets,
         )?)),
         Some(other) => {
             return Err(format!(

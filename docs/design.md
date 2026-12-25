@@ -104,6 +104,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/openh264.ts`
   - `ops/power-throttling.ts`
   - `ops/codebases.ts`
+  - `core/codebase-files.ts`
   - `ops/sites.ts`
   - `ops/documents.ts`
   - `core/library.ts`
@@ -125,6 +126,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/library-sort.ts`
   - `core/history.ts`
   - `ops/history.ts`
+  - `ops/history-steps.ts`
   - `ops/history-recovery.ts`
   - `ops/history-flush.ts`
   - `ops/history-files.ts`
@@ -202,6 +204,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sync-ask.ts`
   - `core/sync-index.ts`
   - `core/sync-beside.ts`
+  - `core/sync-names.ts`
   - `core/sync-format.ts`
   - `core/project-format.ts`
   - `core/sync-presence.ts`
@@ -216,6 +219,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-attr.ts`
   - `core/tsx-shared.ts`
   - `core/tsx-edits.ts`
+  - `core/media-names.ts`
   - `core/tsx-values.ts`
   - `core/camera-focus.ts`
   - `core/camera-follow.ts`
@@ -244,6 +248,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/node-places.ts`
   - `core/machine.ts`
   - `ops/media-used.ts`
+  - `ops/media-follow.ts`
+  - `ops/media-now.ts`
   - `ops/media-missing.ts`
   - `ops/open-link.ts`
   - `ops/review.ts`
@@ -390,6 +396,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-draw.ts`
   - `ops/engine-run.ts`
   - `ops/tsx-target.ts`
+  - `ops/tsx-alone.ts`
   - `ops/cef.ts`
   - `ops/engine-history.ts`
   - `ops/engine-preview.ts`
@@ -467,6 +474,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/hub-creator.ts`
 - **FR6** Let any actor perform every action through one contract.
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it.
+  - `ops/json-as-tsx.ts`
   - `ops/registry.ts`
   - `ops/search-page.ts`
   - `ops/search-graph.ts`
@@ -589,7 +597,10 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/billing-amount.ts`
   - `hub/billing-dodo.ts`
   - `hub/billing-pay.ts`
+  - `hub/billing-receipts.ts`
+  - `hub/billing-review.ts`
   - `hub/billing-sold.ts`
+  - `hub/billing-webhook.ts`
   - `hub/org-life.ts`
   - `hub/org-pay.ts`
   - `hub/org-recovery.ts`
@@ -656,6 +667,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-exchange.ts`
   - `ops/tsx-meta.ts`
   - `core/tsx-meta.ts`
+  - `core/literal.ts`
   - `ops/tsx-list.ts`
   - `ops/tsx-components.ts`
   - `ops/tsx-nodes.ts`

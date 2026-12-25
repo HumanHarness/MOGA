@@ -43,8 +43,9 @@
 //! without sound, and playing exact, it is the display's. The frame is drawn at the view's size in pixels, the
 //! composition where `view` puts it, or fitted and centred, as moga-play draws it into its window.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -55,7 +56,7 @@ use moga_gpu::frame_cache::disk::{DiskSlot, Store};
 use moga_gpu::frame_cache::{FrameCache, Place, Target, content_key, painted_whole};
 use moga_gpu::gpu::{Making, Renderer};
 use moga_gpu::outside::handed::{Handed, HandedRenderer};
-use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
+use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_on};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step, tune_in_place};
 use moga_gpu::time::Rate;
 
@@ -609,6 +610,8 @@ fn lay_out(drawn: &mut moga_gpu::scene::Frame, sizes: Sizes, placed: Option<Plac
 struct Baked {
     origin: String,
     timeout: Duration,
+    /// the server's word on what it let go of, in milliseconds since 1970 (`x-moga-let-go`); 0 for nothing yet
+    let_go: AtomicU64,
 }
 
 /// Where the frame cache keeps frames on disk: the server at `origin`.
@@ -616,6 +619,7 @@ fn baked_store(origin: &str) -> Arc<dyn Store> {
     Arc::new(Baked {
         origin: origin.to_owned(),
         timeout: Duration::from_secs(5),
+        let_go: Default::default(),
     })
 }
 
@@ -646,12 +650,23 @@ impl Store for Baked {
             .build()
             .send(bytes)
         {
-            Ok(response) => response.status() == 204,
+            Ok(response) => {
+                let gone = response.headers().get("x-moga-let-go");
+                if let Some(ms) = gone.and_then(|v| v.to_str().ok()?.parse().ok()) {
+                    self.let_go.store(ms, Relaxed);
+                }
+                response.status() == 204
+            }
             Err(e) => {
                 log::debug!("stage: frame not kept on disk: {e}");
                 false
             }
         }
+    }
+
+    fn let_go(&self) -> Option<std::time::SystemTime> {
+        let ms = self.let_go.load(Relaxed);
+        (ms > 0).then(|| std::time::SystemTime::UNIX_EPOCH + Duration::from_millis(ms))
     }
 }
 
@@ -1042,6 +1057,8 @@ pub struct Stage {
     /// afresh each draw makes even equal predictions disagree.
     view_epoch: Option<Instant>,
     last_target: Option<Instant>,
+    /// how long the display shows each picture, as NSH last told it (`GpuFrame::refresh_period`); zero where it does not
+    refresh: Duration,
     plays: u64,
     // Props can stay unchanged across a restart even though now() stopped at the end.
     requested_playing: bool,
@@ -1092,8 +1109,9 @@ pub struct Stage {
     paused_read: PausedRead,
     /// fills that kept nothing since the preview began to rest: past [`FILL_TRIES`] it stops filling
     fill_failures: u32,
-    /// the places whose frames the GPU refused as they were filled since then: the fill passes over them
-    unfillable: std::collections::HashSet<u128>,
+    /// the places the fill is done with since then, held or not: their frames are on disk, were filled, or were
+    /// refused by the GPU
+    filled: HashSet<u128>,
     /// it stopped because the cache was full: it goes on once the budget grows ([`Ticker::grown`])
     filled_up: bool,
     /// the composition whose seconds `heavy` counts
@@ -1116,6 +1134,8 @@ pub struct Stage {
     play_corrections: Option<u64>,
     /// how evenly this play's film frames reached the screen, logged when it stops
     stats: crate::play_stats::PlayStats,
+    /// what the caches had done when this play started: its draws' sources, logged when it stops
+    play_sources: Option<crate::play_stats::Sources>,
     /// the tunes taken (`tune`), numbered: a tune the loader answers after a newer one was set here is not drawn
     tunes: u64,
     /// the values tuned set in the composition drawn, in place (`Comp::tune`), with what each replaced
@@ -1713,9 +1733,16 @@ impl Stage {
     }
 
     /// Opening clips, making the renderer and drawing the first image are startup
-    /// work. Start sound and picture together when that image can first be shown.
+    /// work. Start sound and picture together when that image can first be shown: at a refresh, as every later picture
+    /// is. Started at the instant the image was ready, a film's frames began anywhere within a refresh for the whole
+    /// play, and where they began near its middle, predictions a little off showed some a refresh early or late.
     fn start_ready(&mut self, shown_at: Instant, clock: Duration, ready: Instant) -> Instant {
-        let at = shown_at.max(ready);
+        let late = ready.saturating_duration_since(shown_at);
+        let at = shown_at
+            + match late.as_nanos().div_ceil(self.refresh.as_nanos().max(1)) {
+                _ if self.refresh.is_zero() => late,
+                refreshes => self.refresh * refreshes as u32,
+            };
         self.last_target = Some(at);
         self.playback.follow(clock + (at - shown_at), self.heard);
         self.tell_speaker(self.heard, at);
@@ -1770,6 +1797,7 @@ impl Stage {
             _ => None,
         };
         let playing = self.playback.playing();
+        let exact_from = exact;
         let now = self.playback.now(clock, duration, exact);
         if !playing {
             return now.t;
@@ -1781,9 +1809,15 @@ impl Stage {
             events.push(("ended", json!({ "plays": self.plays })));
             return duration;
         }
-        // the frame that holds t, drawn at its start as an export draws it
+        // the frame that holds the middle of the refresh, drawn at its start as an export draws it
         let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
-        let frame = frame_start(now.t, fps);
+        let frame = frame_on(now.t, fps, self.refresh);
+        // exact playing shows every frame: never past the one after the last
+        if let Some((last, _)) = exact_from
+            && !now.wrapped
+        {
+            return frame.clamp(last as f64 / fps, (last + 1) as f64 / fps);
+        }
         // The card can correct across a frame edge between two close predictions.
         // Keep the last picture until the corrected clock catches up. Sound follows
         // the unrounded time above. A seek, restart or replacement clears last.
@@ -1820,21 +1854,23 @@ fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::o
 // sched: exempt a count of layouts, not a resource held here
 const LAYOUTS: usize = 4;
 
-/// Asks for each page at the next film frame that lacks it, laid out as it will be drawn.
+/// Asks for each page at the next film frames that lack it, laid out as they will be drawn: the film is `at` this frame
+/// (and a part of it) now. While an ask is out, one more frame is laid out for the next.
 fn ask_ahead(
     pages: &mut crate::pages::Pages,
     session: &mut Session,
     plan: &crate::pages::Plan,
     origin: &str,
-    (rate, ends, sizes, placed): (RateIn, i64, Sizes, Option<Placed>),
+    (at, rate, ends, sizes, placed): (f64, RateIn, i64, Sizes, Option<Placed>),
     persistent: bool,
     kept: impl Fn(i64) -> bool,
 ) {
-    if !pages.available() {
+    let busy = pages.busy();
+    if !busy && !pages.available() {
         return;
     }
     let mut next = pages.upcoming(plan, ends, persistent, &kept);
-    for n in 0..LAYOUTS {
+    for n in 0..if busy { 1 } else { LAYOUTS } {
         let Some(f) = next.layout.filter(|_| n == 0 || next.asks.is_empty()) else {
             break;
         };
@@ -1846,7 +1882,10 @@ fn ask_ahead(
         pages.laid(f, Handed::preview(&jobs));
         next = pages.upcoming(plan, ends, persistent, &kept);
     }
-    pages.want_ahead(origin, next.asks, |wanted| persistent && plan.holds(wanted));
+    let fps = rate.num as f64 / rate.den.max(1) as f64;
+    pages.want_ahead(origin, next.asks, (at, fps), |wanted| {
+        persistent && plan.holds(wanted)
+    });
 }
 
 fn image_frame(t: f64, fps: f64, frames: Option<i64>) -> i64 {
@@ -1993,8 +2032,8 @@ impl GpuRenderer for Stage {
             "plays" => {
                 self.cancel_pages();
                 self.plays = value.and_then(JsonValue::as_f64).unwrap_or(0.0) as u64;
+                self.playback.seek(self.requested_t);
                 if !self.playback.playing() {
-                    self.playback.seek(self.requested_t);
                     self.starting = self.playback.set_playing(self.requested_playing);
                 }
                 self.playback.restart();
@@ -2175,6 +2214,7 @@ impl GpuRenderer for Stage {
         // the film is then. Where NSH cannot tell, it is shown once drawn.
         let (shown_at, clock) =
             self.display_time(begun, frame.time(), frame.shown_at(), Instant::now());
+        self.refresh = frame.refresh_period().unwrap_or(self.refresh);
         let exact = !self.real_time_now();
         // playing in real time with sound, the sound card is the clock (#2227): the picture shows where the card is
         // when it is shown, and the sound is never moved. Only once the play has drawn a frame (a play or seek
@@ -2221,6 +2261,19 @@ impl GpuRenderer for Stage {
             }
             return;
         };
+        if self.playback.playing() != self.play_sources.is_some() {
+            let now = crate::play_stats::Sources {
+                frames: (shelf.frames.as_ref()).map_or_else(Default::default, FrameCache::stats),
+                layers: gpu.layer_stats(),
+            };
+            match self.play_sources.take() {
+                Some(start) => {
+                    let held = moga_gpu::memory::Ledger::shared().used();
+                    log::info!("{}", now.since(&start, held));
+                }
+                None => self.play_sources = Some(now),
+            }
+        }
         let Some(shown) = &mut self.shown else {
             // nothing loaded yet: the view's background shows through
             clear(frame);
@@ -2290,7 +2343,7 @@ impl GpuRenderer for Stage {
                     session,
                     &self.page_plan,
                     &self.origin,
-                    (*rate, ends, sizes, placed),
+                    (t * fps, *rate, ends, sizes, placed),
                     persistent,
                     kept,
                 );
@@ -2431,9 +2484,7 @@ impl GpuRenderer for Stage {
             }
         };
         // Sample the next layout rather than adding one frame to a page's local clock.
-        if let Some(pages) = &mut self.pages
-            && pages.available()
-        {
+        if let Some(pages) = &mut self.pages {
             let playing = self.playback.playing();
             if playing {
                 let kept = |f: i64| cache.holds_place(place_of(f, sizes, placed, seen));
@@ -2442,7 +2493,7 @@ impl GpuRenderer for Stage {
                     session,
                     &self.page_plan,
                     &self.origin,
-                    (*rate, ends, sizes, placed),
+                    (t * fps, *rate, ends, sizes, placed),
                     persistent,
                     kept,
                 );
@@ -2455,7 +2506,8 @@ impl GpuRenderer for Stage {
                         Handed::preview(&session.painter.layout_only(&drawn).outside)
                     });
                 }
-            } else if let Some(prims) = &prims
+            } else if pages.available()
+                && let Some(prims) = &prims
                 && !prims.outside.is_empty()
             {
                 let wanted = session.handed.borrow_mut().take_wanted();
@@ -2573,7 +2625,7 @@ impl GpuRenderer for Stage {
         }
         if !resting {
             self.rested = None;
-            self.unfillable.clear();
+            self.filled.clear();
         }
         if !self.playback.playing() && shelf.frames.as_ref().is_some_and(FrameCache::reading_back) {
             // The reader wakes the view after posting its result.
@@ -2593,16 +2645,16 @@ impl GpuRenderer for Stage {
             // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back;
             // and once no clip is moving to another file, which wakes the draw through the same arrivals as a fill's
             let moving = (session.painter.media.as_ref()).is_some_and(|m| m.moving());
-            // a frame the cache has, or one the GPU refused as it was filled: neither is filled
-            let unfillable = &self.unfillable;
-            let settled = |c: &FrameCache, f: i64| {
-                held(c, f) || unfillable.contains(&c.place_key(place_of(f, sizes, placed, seen)))
+            let filled = &mut self.filled;
+            let settled = |c: &FrameCache, filled: &HashSet<u128>, f: i64| {
+                held(c, f) || filled.contains(&c.place_key(place_of(f, sizes, placed, seen)))
             };
             let mut page_fill = None;
             let due = rested + Duration::from_secs_f64(REST);
+            // a frame filled takes another's place once memory is full, so the last one is written first
+            let ready = !moving && held(cache, film) && !cache.write_put_off();
             if persistent
-                && !moving
-                && held(cache, film)
+                && ready
                 && let Some(pages) = &mut self.pages
                 && let Some(f) = pages.next(&self.page_plan, film, ends)
             {
@@ -2613,7 +2665,7 @@ impl GpuRenderer for Stage {
                 } else {
                     // One layout per turn; no queue of future captures in front of a live ask. A frame let go from
                     // memory is looked for on disk first: its pages would be drawn again for nothing.
-                    let there = if settled(cache, f) {
+                    let there = if settled(cache, filled, f) {
                         Some(true)
                     } else {
                         cache.on_disk(place_of(f, sizes, placed, seen), size)
@@ -2645,15 +2697,24 @@ impl GpuRenderer for Stage {
                 }
             }
             let next = page_fill.as_ref().map(|(f, _)| *f).or_else(|| {
-                (!moving && held(cache, film))
-                    .then(|| self.heavy.to_fill(film, fps, ends, |f| settled(cache, f)))
+                ready
+                    .then(|| (self.heavy).to_fill(film, fps, ends, |f| settled(cache, filled, f)))
                     .flatten()
             });
             if let Some(f) = next {
-                let due = rested + Duration::from_secs_f64(REST);
+                let place = place_of(f, sizes, placed, seen);
                 if begun < due {
                     if let Some(ticker) = &self.ticker {
                         ticker.at(due);
+                    }
+                } else if page_fill.is_none() && cache.on_disk(place, size) != Some(false) {
+                    // let go from memory, or drawn before the project was opened again: it is read when it is played.
+                    // While the reader looks, it wakes the view with its answer
+                    if cache.on_disk(place, size) == Some(true) {
+                        filled.insert(cache.place_key(place));
+                        if let Some(waker) = &self.waker {
+                            waker.wake();
+                        }
                     }
                 } else if let Ok(mut drawn) = session.frame_at(At {
                     frame: f,
@@ -2672,8 +2733,7 @@ impl GpuRenderer for Stage {
                             ))))
                     });
                     let eligible = prims.outside.is_empty() || outside.is_some();
-                    let kept = eligible
-                        && cache.fill(gpu, place_of(f, sizes, placed, seen), &prims, whole, size);
+                    let kept = eligible && cache.fill(gpu, place, &prims, whole, size);
                     if let Some(live) = outside {
                         gpu.outside = live;
                     }
@@ -2681,14 +2741,16 @@ impl GpuRenderer for Stage {
                         self.fill_failures += 1;
                     } else if kept {
                         self.fill_failures = 0;
+                        if cache.backed() {
+                            filled.insert(cache.place_key(place));
+                        }
                         if let Some(waker) = &self.waker {
                             waker.wake();
                         }
                     } else if gpu.refused_frame().is_some() {
                         // that frame alone is too much for the GPU: more memory would not help it, and the others
                         // are filled
-                        let place = place_of(f, sizes, placed, seen);
-                        self.unfillable.insert(cache.place_key(place));
+                        filled.insert(cache.place_key(place));
                         if let Some(waker) = &self.waker {
                             waker.wake();
                         }
@@ -3350,6 +3412,7 @@ mod tests {
         let store = Baked {
             origin: format!("http://{}", listener.local_addr().unwrap()),
             timeout: Duration::from_millis(100),
+            let_go: Default::default(),
         };
         // The listener queues connections but sends no response. Close it even on regression.
         let (tx, rx) = std::sync::mpsc::channel();
@@ -3687,6 +3750,112 @@ mod tests {
             stage.set_prop("t", Some(&json!(1.)));
             assert!(!stage.starting);
             assert_eq!(stage.now(start + ms(180), &mut events), 1.);
+        }
+    }
+
+    /// The film frames shown at `refreshes` predicted refreshes `period` apart, each off by up to `off` either way,
+    /// from the one the film starts at: the first picture takes up to four of them to draw. With `wakes`, the stage is
+    /// also drawn now and then between two of them, with no prediction.
+    fn frames_shown(
+        (fps, period, off): (u32, Duration, Duration),
+        (tracks, wakes): (bool, bool),
+        refreshes: u32,
+        random: &mut impl FnMut(u64) -> u64,
+    ) -> Vec<i64> {
+        let mut stage = Stage::default();
+        let mut session = Session::new(false);
+        session.comp = format::compile(&format!(
+            r#"export default (<Composition id="c" width={{40}} height={{40}} fps={{{fps}}} duration={{80}}></Composition>);"#
+        ))
+        .comp;
+        stage.shown = Some(Loaded {
+            config: false,
+            session,
+            rate: RateIn { num: fps, den: 1 },
+            tracks,
+        });
+        stage.refresh = period;
+        stage.set_prop("playing", Some(&json!(true)));
+        let origin = Instant::now();
+        let mut start = origin + Duration::from_millis(50);
+        let mut events = vec![];
+        let took = period.mul_f64(random(4001) as f64 / 1000.0);
+        (0..refreshes)
+            .map(|n| {
+                if wakes && n > 0 && random(4) == 0 {
+                    let after = (period - 2 * off).mul_f64(random(1000) as f64 / 1000.0);
+                    let woken = start + period * (n - 1) + off + after;
+                    let (_, clock) = stage.display_time(origin, Duration::ZERO, None, woken);
+                    let film = image_frame(stage.now(clock, &mut events), fps as f64, None);
+                    stage.last = Some((film, Sizes::whole((40, 40)), None, None));
+                }
+                let early = Duration::from_micros(random(2 * off.as_micros() as u64 + 1));
+                let shown = start + period * n + early - off;
+                let (_, clock) = stage.display_time(origin, Duration::ZERO, Some(shown), origin);
+                let film = image_frame(stage.now(clock, &mut events), fps as f64, None);
+                stage.last = Some((film, Sizes::whole((40, 40)), None, None));
+                if n == 0 {
+                    // the display goes on meanwhile: the refreshes counted start where the film does
+                    let at = stage.start_ready(shown, clock, shown + took);
+                    start +=
+                        period * ((at - shown).as_secs_f64() / period.as_secs_f64()).round() as u32;
+                }
+                film
+            })
+            .collect()
+    }
+
+    fn random_from(mut state: u64) -> impl FnMut(u64) -> u64 {
+        move |below| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 33) % below
+        }
+    }
+
+    /// A film whose rate divides the display's, its frames starting exactly as refreshes do: predictions off by a
+    /// fifth of a refresh show none of them early or late, and nor does a draw between two refreshes.
+    #[test]
+    fn a_prediction_a_little_off_shows_no_frame_early_or_late() {
+        for seed in 0..200 {
+            let mut random = random_from(seed);
+            let (fps, each) = [(30, 2), (60, 1), (24, 5), (30, 4), (60, 2)][random(5) as usize];
+            let period = Duration::from_secs(1) / (fps * each);
+            let off = period / 5;
+            let (tracks, wakes) = (random(2) == 0, random(2) == 0);
+            let shown = frames_shown((fps, period, off), (tracks, wakes), 600, &mut random);
+            // the first prediction is where the film starts, off as it may be
+            for (n, film) in shown.iter().enumerate().skip(1) {
+                assert_eq!(
+                    *film,
+                    n as i64 / each as i64,
+                    "seed {seed}: {fps} fps, {each} refreshes each, real time {tracks}, wakes {wakes}, refresh {n}"
+                );
+            }
+        }
+    }
+
+    /// Any film on any display: no frame goes back, and none is passed over on a display as fast as the film.
+    #[test]
+    fn random_displays_show_every_frame_in_order() {
+        for seed in 0..200 {
+            let mut random = random_from(seed);
+            let fps = [12, 24, 25, 30, 50, 60][random(6) as usize];
+            let hz = [30.0, 50.0, 59.94, 60.0, 75.0, 119.88, 144.0, 240.0][random(8) as usize];
+            let period = Duration::from_secs_f64(1.0 / hz);
+            // two predictions are never further apart than a film frame lasts, where the display is the faster
+            let room = (1.0 / fps as f64 - 1.0 / hz).max(0.0) / 2.0;
+            let off = Duration::from_secs_f64(room.min(0.25 / hz) * 0.9);
+            let playing = (random(2) == 0, random(2) == 0);
+            let shown = frames_shown((fps, period, off), playing, 400, &mut random);
+            assert_eq!(shown[0], 0, "seed {seed}");
+            for two in shown.windows(2) {
+                let on = two[1] - two[0];
+                assert!(on >= 0, "seed {seed}: back from {two:?}");
+                assert!(
+                    on <= 1 || hz < fps as f64,
+                    "seed {seed}: {fps} at {hz}: {two:?}"
+                );
+            }
         }
     }
 
@@ -4059,6 +4228,8 @@ mod tests {
 #[cfg(test)]
 mod unload;
 
+#[cfg(test)]
+mod fill_disk;
 #[cfg(test)]
 mod give_back;
 

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { formatFile } from '../core/sync-patch.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import type { Lint } from '../core/chat-rpc.ts';
-import { file, member, ready, until } from './collaboration-member.ts';
+import { file, member, ready, until, type Member } from './collaboration-member.ts';
 import { memoryRoom, virtualClock } from './live-room.ts';
 
 virtualClock();
@@ -230,3 +230,160 @@ test('a pending rename restored from a full state retains the latest attributes'
   const card = parseTsx(formatFile(file, room.saved.files[file])).root[0]!.children[0]!.children[0]!;
   assert.deepEqual([card.id, card.attrs.x], ['card', '{20}']);
 });
+
+// A removal made while another copy moved the element (#2647): it goes to the element's new place, or its copy is told.
+const peers = {
+  move: { op: 'edit_tsx', args: { path: file, edit: actions.move } },
+  rename: { op: 'edit_tsx', args: { path: file, edit: actions.rename } },
+  // no single relocation: the group is new, with the elements inside it
+  group: { op: 'group_elements', args: { composition: 'main', elements: ['left/box', 'left/sibling'], name: 'pair' } },
+};
+const ids = (text: string) => {
+  const all: string[] = [];
+  const walk = (list: { id: string; children: never[] }[]) => list.forEach((e) => (all.push(e.id), walk(e.children)));
+  walk(parseTsx(text).root as never);
+  return all;
+};
+/** The project once nothing is on its way, the same on every copy. */
+const settled = async (room: Parameters<typeof ready>[0], both: Member[]) => {
+  const quiet = (m: Member) => {
+    const s = m.sync.status();
+    return s.state === 'live' && s.rev === room.saved.rev && !s.pending?.length && !s.unconfirmed?.length;
+  };
+  await until(both, () => both.every(quiet));
+  await Promise.all(both.map((m) => m.sync.idle()));
+  const text = formatFile(file, room.saved.files[file]);
+  for (const m of both) assert.equal(fs.readFileSync(path.join(m.dir, file), 'utf8'), text, m.name);
+  return text;
+};
+for (const kind of Object.keys(peers) as (keyof typeof peers)[])
+  for (const route of ['on its way', 'heard first, then sent', 'sent before a restart', 'offline', 'from a full state'])
+    test(`a removal ${route} while another copy did a ${kind} is not lost without a word`, async (t) => {
+      const { room, a, b, both } = await stage(t, route === 'from a full state' ? 1 : undefined);
+      const remove = () => a.run('edit_tsx', { path: file, edit: actions.delete });
+      const peer = () => b.run(peers[kind].op, peers[kind].args);
+      if (['on its way', 'heard first, then sent', 'sent before a restart'].includes(route)) {
+        a.hold(true);
+        await remove();
+        await until(both, () => a.up.length === 1);
+        await peer();
+        await until(both, () => a.down.length === 1);
+        if (route === 'heard first, then sent') {
+          a.down.shift()!();
+          await ready(room, both, 3);
+        }
+        if (route === 'sent before a restart') a.restart();
+        a.hold(false);
+      } else {
+        a.sync.stop();
+        await remove();
+        await peer();
+        await ready(room, [b], 3);
+        if (route === 'from a full state') {
+          await b.run('set_tsx_attr', { path: file, element: 'anchor', attr: 'x', value: '{16}' });
+          await ready(room, [b], 4);
+        }
+        a.restart();
+      }
+      const text = await settled(room, both);
+      const gone = !ids(text).some((id) => id === 'box' || id === 'card');
+      const told = !!a.sync.status().dropped;
+      assert.ok(gone || told, `still there, nothing said: ${ids(text)} ${JSON.stringify(a.sync.status())}`);
+      assert.ok(!(gone && told), 'the removal landed, so nothing is said');
+      if (kind !== 'group' && route !== 'from a full state') assert.ok(gone, 'one relocation is followed');
+      assert.ok(ids(text).includes('sibling'));
+    });
+
+const together = { composition: 'main', elements: ['left/box', 'left/sibling'], name: 'pair' };
+/** What each copy does while the other has not heard it, a's sent last. */
+const crossed = async (t: TestContext, first: ((m: Member) => Promise<unknown>) | null, mine: (m: Member) => Promise<unknown>, theirs: object[]) => {
+  const { room, a, b, both } = await stage(t);
+  if (first) await first(a);
+  if (first) await ready(room, both, 3);
+  a.hold(true);
+  await mine(a);
+  await until(both, () => a.up.length === 1);
+  for (const edit of theirs) {
+    await b.run('edit_tsx', { path: file, edit });
+    await until(both, () => b.sync.status().rev === room.saved.rev && !b.sync.status().pending?.length && !b.sync.status().unconfirmed?.length);
+  }
+  a.hold(false);
+  const all = ids(await settled(room, both));
+  return { all, dropped: a.sync.status().dropped };
+};
+const removes = (element: string) => (m: Member) => m.run('edit_tsx', { path: file, edit: { edit: 'delete', elements: [element] } });
+
+test('a removal follows a rename and then a move', async (t) => {
+  const { all, dropped } = await crossed(t, null, removes('left/box'), [actions.rename, { edit: 'move', element: 'card', to: 'right' }]);
+  assert.deepEqual([all, dropped], [['main', 'left', 'sibling', 'right', 'anchor'], undefined]);
+});
+test('a removal of what is inside a moved element removes it at its new place', async (t) => {
+  const { all, dropped } = await crossed(t, (a) => a.run('group_elements', together), removes('left/pair/box'), [
+    { edit: 'move', element: 'left/pair', to: 'right' },
+  ]);
+  assert.deepEqual([all, dropped], [['main', 'left', 'right', 'anchor', 'pair', 'sibling'], undefined]);
+});
+test('elements grouped here while another copy moved one of them are in the group once', async (t) => {
+  const { all } = await crossed(t, null, (a) => a.run('group_elements', together), [actions.move]);
+  assert.equal(all.filter((id) => id === 'box').length, 1);
+});
+test('both copies remove an element: nothing is said, a copy of it made elsewhere stays', async (t) => {
+  const { all, dropped } = await crossed(t, null, removes('left/box'), [
+    { edit: 'add', parent: 'right', element: { id: 'box', tag: 'Rect', attrs: { x: '{0}', w: '{60}', h: '{100}' } } },
+    { edit: 'delete', elements: ['left/box'] },
+  ]);
+  assert.deepEqual([all, dropped], [['main', 'left', 'sibling', 'right', 'anchor', 'box'], undefined]);
+});
+
+schedules(
+  'a removal and random moves, renames and groupings of the same elements',
+  async (_seed, random, t) => {
+    const { room, a, b, both } = await stage(t, random() < 0.3 ? 1 : undefined);
+    const pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]!;
+    const paths = (m: Member) => {
+      const out: string[] = [];
+      const walk = (list: { id: string; children: never[] }[], at: string) => list.forEach((e) => (out.push(at + e.id), walk(e.children, at + e.id + '/')));
+      walk(parseTsx(fs.readFileSync(path.join(m.dir, file), 'utf8')).root[0]!.children as never, '');
+      return out;
+    };
+    // the marked attribute goes with an element wherever it is put, whatever it is called
+    const marks = (text: string) => [...text.matchAll(/w=\{(\d+)\}/g)].map((x) => x[1]!);
+    const marked = { box: '60', sibling: '20', anchor: '10' };
+    for (let round = 0; round < 3; round++) {
+      const target = pick(paths(a).filter((p) => p.split('/').at(-1)! in marked));
+      if (!target) break;
+      const mark = marked[target.split('/').at(-1) as keyof typeof marked];
+      let before = a.sync.status().dropped ?? 0;
+      const how = pick(['held', 'heard', 'restart', 'offline']);
+      if (how === 'offline') a.sync.stop();
+      else a.hold(true);
+      await a.run('edit_tsx', { path: file, edit: { edit: 'delete', elements: [target] } });
+      if (how !== 'offline') await until(both, () => a.up.length === 1);
+      for (let n = 1 + Math.floor(random() * 3); n > 0; n--) {
+        const all = paths(b);
+        const el = pick(all.filter((p) => p.includes('/')));
+        if (!el) break;
+        const parent = el.slice(0, el.lastIndexOf('/'));
+        const to = pick(all.filter((p) => !p.startsWith(el) && p !== parent && !/box|sibling|anchor|card/.test(p.split('/').at(-1)!)));
+        const step = pick(['move', 'rename', 'group']);
+        const edit = step === 'rename' ? { edit: 'rename', element: el, to: `card${round}${n}` } : step === 'move' && to && { edit: 'move', element: el, to };
+        if (edit) await b.run('edit_tsx', { path: file, edit });
+        else await b.run('group_elements', { composition: 'main', elements: [el], name: `pair${round}${n}` });
+        await until(both, () => !b.sync.status().pending?.length && !b.sync.status().unconfirmed?.length && b.sync.status().rev === room.saved.rev);
+      }
+      if (how === 'heard') while (a.down.length) a.down.shift()!();
+      if (how === 'restart' || how === 'offline') {
+        a.restart();
+        before = 0; // the count is of this run of the copy
+      }
+      a.hold(false);
+      const text = await settled(room, both);
+      const still = marks(text).includes(mark);
+      const told = (a.sync.status().dropped ?? 0) > before;
+      assert.ok(!still || told, `${target} removed (${how}), still there and nothing said:\n${text}`);
+      if (!still) for (const m of Object.values(marked)) assert.ok(marks(text).filter((x) => x === m).length <= 1);
+      for (const key of Object.keys(marked)) if (!marks(text).includes(marked[key as keyof typeof marked])) delete marked[key as keyof typeof marked];
+    }
+  },
+  6,
+);
