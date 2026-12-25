@@ -244,7 +244,7 @@ export function upstream(g: Graph, id: string): Set<string> {
   return seen;
 }
 
-/** The text's attributes that place it in its composition and time (the engine's PLACE and its time).
+/** The attributes that place a layer in its composition and time (the engine's PLACE and its time).
  * When a Layer or Units draws the text, that container takes these attributes. */
 export const TEXT_PLACEMENT = [
   'start',
@@ -283,23 +283,30 @@ export const TEXT_PLACEMENT = [
   'label',
 ];
 
-/** The first picture effect on a text makes its drawing explicit. The layer keeps its identity, time,
- * switches and placement. Its sole vector node keeps the editable words, typography and animator. */
-function textLayer(text: TsxEl, taken = new Set<string>()): TsxEl {
+/** Whether an element of the composition is drawn as a layer of one node: a text, or a component of a file placed in it
+ * (another composition nested here is one). */
+export const oneDrawing = (el: TsxEl, tree?: TsxTree) => el.tag === 'Text' || !!tree?.definitions?.[el.tag];
+
+/** The first picture effect on a text or a placed component makes its drawing explicit. The layer keeps its identity,
+ * time, switches and placement. Its sole node keeps the rest: the editable words, typography and animator, or the
+ * component's parameters (one named as a switch is stays its parameter), its speed and its box. */
+function layerDrawing(el: TsxEl, tree?: TsxTree): TsxEl {
+  const taken = tree ? idsIn(tree) : new Set<string>();
+  const params = tree?.definitions?.[el.tag]?.inputs ?? {};
   const attrs: TsxEl['attrs'] = {};
-  const words: TsxEl['attrs'] = {};
-  for (const [name, src] of Object.entries(text.attrs)) (name === 'blend' || TEXT_PLACEMENT.includes(name) ? attrs : words)[name] = src;
-  const node = { id: freeId(text.id + '-text', taken), tag: 'Text', attrs: words, children: [] };
-  return rebuild({ ...text, ...newLayer(text.id, attrs, taken) }, [node], [node.id]);
+  const own: TsxEl['attrs'] = {};
+  for (const [name, src] of Object.entries(el.attrs)) (!(name in params) && (name === 'blend' || TEXT_PLACEMENT.includes(name)) ? attrs : own)[name] = src;
+  const node = { id: freeId(el.id + (el.tag === 'Text' ? '-text' : '-comp'), taken), tag: el.tag, attrs: own, children: [] };
+  return rebuild({ ...el, ...newLayer(el.id, attrs, taken) }, [node], [node.id]);
 }
 
 /** add_nodes: a node of `kind` written last among the nodes. A path operation takes `inputs` (the picked nodes), which
  * leave Draw's list; the new node goes into it, at the top of the stacking. */
-export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: Record<string, string> }, inputs: string[] = [], taken?: Set<string>): Written {
-  if (layer.tag === 'Text') {
+export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: Record<string, string> }, inputs: string[] = [], tree?: TsxTree): Written {
+  if (oneDrawing(layer, tree)) {
     if (layer.children.length || !EFFECTS.has(node.tag) || node.tag === 'Displace' || inputs.length)
-      return refuse('a text layer takes a picture effect with no other inputs');
-    return addNode(textLayer(layer, taken), node);
+      return refuse(`\`${layer.id}\` (<${layer.tag}>) takes a picture effect with no other inputs`);
+    return addNode(layerDrawing(layer, tree), node);
   }
   const g = graphOf(layer);
   if (layer.children.some((c) => c.id === node.id)) return refuse(`\`${node.id}\` is taken in layer \`${layer.id}\``);
