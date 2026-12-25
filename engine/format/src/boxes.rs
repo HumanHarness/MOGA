@@ -370,7 +370,7 @@ fn spills(frame: &Frame, marks: &[Mark], m: &Mark) -> bool {
         | Item::Video { stroke, .. } => stroke.is_none(),
         Item::Shader { .. } | Item::Outside { .. } | Item::MaskEnd | Item::Pop => true,
         Item::Push { .. } => keeps(item),
-        Item::Text { .. } | Item::Steady { .. } | Item::Backdrop => false,
+        Item::Text { .. } | Item::Steady { .. } | Item::Backdrop | Item::Ground => false,
     };
     let mut around: Vec<&Item> = vec![];
     for item in &frame.items[..m.start] {
@@ -867,7 +867,7 @@ fn kept(frame: &Frame, marks: &[Mark], solo: &[&str], hidden: &[&str]) -> Vec<bo
                 Item::Pop => {
                     masking.pop();
                 }
-                Item::Backdrop => {}
+                Item::Backdrop | Item::Ground => {}
                 _ => {
                     if !soloed[k] && !masking.iter().any(|&m| m) {
                         keep[k] = false;

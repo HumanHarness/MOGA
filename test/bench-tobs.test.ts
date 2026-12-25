@@ -36,7 +36,7 @@ test('the Tobs checks require complete edits, untouched neighbours and exact JSO
     const keys = title.unitY!;
     title.unitY = keys.replace('value: 0', 'value: 1');
     assert.notEqual(task.done(edited, base), true);
-    title.unitY = keys.replace('out(3)', 'linear');
+    title.unitY = keys.replace('{video.motion.ease.char}', 'linear');
     assert.notEqual(task.done(edited, base), true);
     title.unitY = keys;
     title.x = '{812}';

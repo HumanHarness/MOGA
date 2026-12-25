@@ -49,12 +49,11 @@ const SPRING_RANGE = {
 };
 
 /** How a 0.x ease is written in the source format, or null when the source format has no way to say it. */
-function written(ease: Segment['ease'] | undefined, spec: EaseSpec): string | null {
+function written(ease: Segment['ease'] | undefined, spec: EaseSpec, named: (ref: string) => boolean): string | null {
   const e = ease || DEFAULT_EASE;
   if (spec.kind === 'linear') return '';
-  // M3's motion tokens are the engine's own (Ease::token); any other token is written as what it resolves to
-  if (typeof e === 'string' && isRef(e) && /^\{md\.sys\.motion\.(spring|easing)\./.test(e))
-    return spec.kind === 'spring' ? `spring: ${JSON.stringify(e)}` : spec.kind === 'bezier' ? `ease: ${JSON.stringify(e)}` : null;
+  // a token the engine does not know is written as what it resolves to
+  if (typeof e === 'string' && isRef(e) && named(e)) return `${spec.kind === 'spring' ? 'spring' : 'ease'}: ${JSON.stringify(e)}`;
   if (typeof e === 'object' && 'bounce' in e) {
     const [bounce, duration] = [Number(num(Number(e.bounce))), Number(num(Number(e.dur)))];
     if (SPRING_RANGE.bounce(bounce) && SPRING_RANGE.duration(duration)) return `spring: { bounce: ${bounce}, duration: ${duration} }`;
@@ -70,9 +69,9 @@ function written(ease: Segment['ease'] | undefined, spec: EaseSpec): string | nu
 
 /**
  * The keys of `prop` as `l`'s segments write it, at times from `t0` (the converted element's own zero), or null
- * when it has none, its values are not numbers, or an ease has no source form.
+ * when it has none, its values are not numbers, or an ease has no source form. `named`: whether the engine knows a token.
  */
-export function authoredKeys(l: CompiledLayer, prop: string, c: Compiled, theme: string, t0: number): Key[] | null {
+export function authoredKeys(l: CompiledLayer, prop: string, c: Compiled, theme: string, t0: number, named: (ref: string) => boolean): Key[] | null {
   const segs = l.anim.filter((s) => s.prop === prop).sort((a, b) => a.at - b.at);
   if (!segs.length || l.path?.length) return null;
   const n = (v: unknown) => {
@@ -87,7 +86,7 @@ export function authoredKeys(l: CompiledLayer, prop: string, c: Compiled, theme:
     const spec = easeSpec(seg, c.tokens);
     const to = n(seg.to);
     if (!spec || to === null) return null;
-    const how = written(seg.ease, spec);
+    const how = written(seg.ease, spec, named);
     if (how === null) return null;
     const at = seg.at + shift;
     const from = seg.from !== undefined ? n(seg.from) : value;
