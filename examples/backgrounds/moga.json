@@ -1,1 +1,12 @@
-{ "name": "Backgrounds", "lang": "en" }
+{
+  "name": "Backgrounds",
+  "lang": "en",
+  "format": "3.0",
+  "packages": {
+    "@moga/backgrounds": {
+      "name": "@moga/backgrounds",
+      "version": "1.0.0",
+      "hash": "sha256-8bfdf70261115d00416e1b2eabbb2d45d07ce940f72a0af7656352d3ea796d34"
+    }
+  }
+}

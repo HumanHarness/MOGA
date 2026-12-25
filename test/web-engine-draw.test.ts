@@ -16,6 +16,8 @@ import { build, preview } from 'vite';
 import { chromium, type Page } from 'playwright';
 import { ffmpeg } from '../ops/ffmpeg.ts';
 import { engineBinary } from '../ops/engine-render.ts';
+import { createContext } from '../ops/context.ts';
+import { registry } from '../ops/registry.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const gpu = engineBinary();
@@ -35,9 +37,7 @@ const film = `export default (
     <Video id="clip" src="media/testsrc.webm" x={470} y={130} w={240} h={135} radius={12} />
     <Rect id="bar" w={200} h={24} x={[{ at: 0, value: 340 }, { at: 2, value: 520 }]} y={300} fill="#3050c8" radius={12} />
     <Text id="title" text="Engine 引擎 draws" x={470} y={240} size={30} color="#1b1b1f" />
-    <Group id="later" start={0.5}>
-      <Audio id="tone" src="media/tone.wav" volume={0.5} fadeOut={0.5} />
-    </Group>
+    <Audio id="tone" src="media/tone.wav" start={0.5} volume={0.5} fadeOut={0.5} />
   </Composition>
 );
 `;
@@ -245,6 +245,15 @@ test(
       seen['half worst'] = Math.min(...halves);
       assert.ok(Math.min(...halves) >= 32, `the half-size film: ${halves.join(', ')} dB`);
 
+      // exported again, it is the same film frame for frame (#2638). Held at this size: Chromium's H.264 encoder does not
+      // write a 1080p film the same way twice, whatever draws it
+      const again = await op(page, 'render', { composition: 'film', quality: 'final', scale: 0.5, out: 'out/again.mp4' });
+      assert.ok(again.ok, JSON.stringify(again).slice(0, 600));
+      const againMp4 = path.join(tmp, 'again.mp4');
+      fs.writeFileSync(againMp4, await stored(page, 'out/again.mp4'));
+      const other = frameList(againMp4, 320, 180).flatMap((f, i) => (f.equals(small[i]!) ? [] : [i]));
+      assert.deepEqual(other, [], 'frames that differ between two exports');
+
       // an <Html> page: in the still and the film, at its frame, its stylesheet loaded from beside it
       const pagedStills = await op(page, 'still', { composition: 'paged', t: ['0f', '30f'] });
       assert.ok(pagedStills.ok, JSON.stringify(pagedStills).slice(0, 600));
@@ -275,6 +284,69 @@ test(
       assert.equal(pagedFrames.length, 60);
       seen['page in the film, frame 30'] = psnr(pagedFrames[30]!, raw420(f30));
       assert.ok(seen['page in the film, frame 30'] >= 35, `the film's frame 30 against its still: ${seen['page in the film, frame 30']} dB`);
+      // Display P3, and a display's view of the project's colour configuration (docs/decisions/colour.md): a film and a
+      // still leave as moga-gpu writes them; HDR where this browser writes 10-bit H.265, else a refusal in words
+      const wide = await op(page, 'render', { composition: 'film', quality: 'final', encode: { colour: 'p3' }, out: 'out/p3.mp4' });
+      assert.ok(wide.ok, JSON.stringify(wide).slice(0, 600));
+      const filmPair = async (rel: string, name: string, ...args: string[]) => {
+        const web = path.join(tmp, `web-${name}.mp4`);
+        const desktop = path.join(tmp, `native-${name}.mp4`);
+        fs.writeFileSync(web, await stored(page, rel));
+        native('--from', '0', '--to', '59', '--encode', desktop, '--encoder', 'ffmpeg', '--crf', '18', '--keyframe', '2', ...args);
+        const [w, d] = [frameList(web, 640, 360), frameList(desktop, 640, 360)];
+        assert.equal(w.length, 60, name);
+        seen[`${name} worst`] = Math.min(...w.map((f, i) => psnr(f, d[i]!)));
+        assert.ok(seen[`${name} worst`]! >= 36, `${name}: ${seen[`${name} worst`]} dB from the desktop's`);
+        return { tags: tags(web), desktop: tags(desktop), frames: w };
+      };
+      const p3 = await filmPair('out/p3.mp4', 'p3', '--codec', 'h264', '--colour', 'p3');
+      assert.deepEqual(p3.tags, p3.desktop);
+      assert.equal(p3.tags.color_primaries, 'smpte432');
+      const hdr10 = await op(page, 'render', { composition: 'film', quality: 'final', encode: { codec: 'h265', colour: 'pq' }, out: 'out/pq.mp4' });
+      if (hdr10.ok) {
+        const pq = await filmPair('out/pq.mp4', 'pq', '--codec', 'h265', '--colour', 'pq');
+        assert.deepEqual(pq.tags, pq.desktop);
+      } else assert.match(hdr10.error, /H\.265/);
+      seen['hdr encoded'] = Number(hdr10.ok);
+
+      const config = path.join(repo, 'engine/fixture/ocio/mini-v1');
+      const desktop = createContext(desk);
+      await registry.run('set_project_colour', { config, working: 'ACEScg' }, desktop);
+      await registry.run('set_delivery_view', { display: 'sRGB', view: 'Film' }, desktop);
+      const colour = JSON.parse(fs.readFileSync(path.join(desk, 'moga.json'), 'utf8')).colour as { config: string; fromBt709: number[][] };
+      const at = path.dirname(colour.config);
+      const put = ['moga.json', ...fs.readdirSync(path.join(desk, at), { recursive: true }).map((f) => `${at}/${String(f).split(path.sep).join('/')}`)]
+        .filter((f) => fs.statSync(path.join(desk, f)).isFile())
+        .map((f) => [f, fs.readFileSync(path.join(desk, f)).toString('base64')] as const);
+      await page.evaluate(async (put) => {
+        for (const [f, b64] of put) {
+          let d = await navigator.storage.getDirectory();
+          const names = ['moga', 'project', ...f.split('/')];
+          for (const n of names.slice(0, -1)) d = await d.getDirectoryHandle(n, { create: true });
+          const w = await (await d.getFileHandle(names.at(-1)!, { create: true })).createWritable();
+          await w.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+          await w.close();
+        }
+      }, put);
+      await page.reload();
+      await started(page);
+      const view = ['--working', colour.fromBt709.flat().join(','), '--view'];
+      view.push(JSON.stringify({ config: path.join(desk, colour.config), from: 'ACEScg', display: 'sRGB', view: 'Film' }));
+      const seenThrough = await op(page, 'export_frame', { composition: 'film', t: '30f', out: 'out/film-view.png' });
+      assert.ok(seenThrough.ok, JSON.stringify(seenThrough).slice(0, 600));
+      assert.deepEqual(seenThrough.result.view, { display: 'sRGB', view: 'Film', chosen: 'project' });
+      const viewDir = path.join(tmp, 'native-view');
+      fs.mkdirSync(viewDir);
+      native('--from', '30', '--to', '30', '--out', viewDir, ...view);
+      const viewed = path.join(tmp, 'web-view.png');
+      fs.writeFileSync(viewed, await stored(page, 'out/film-view.png'));
+      seen['still through the view'] = psnr(raw(viewed, 'rgb24'), raw(path.join(viewDir, '00030.png'), 'rgb24'));
+      assert.ok(seen['still through the view'] >= 40, `the still through the view: ${seen['still through the view']} dB from moga-gpu's`);
+      assert.ok(psnr(raw(viewed, 'rgb24'), raw(path.join(nativeDir, '00030.png'), 'rgb24')) < 30, 'the view changes the picture');
+      const through = await op(page, 'render', { composition: 'film', quality: 'final', out: 'out/view.mp4' });
+      assert.ok(through.ok, JSON.stringify(through).slice(0, 600));
+      await filmPair('out/view.mp4', 'film through the view', '--codec', 'h264', ...view);
+
       // a browser without HTML-in-Canvas (Firefox and Safari today) says so, in place of a frame without the page
       await page.addInitScript(() => delete (CanvasRenderingContext2D.prototype as { drawElementImage?: unknown }).drawElementImage);
       await page.reload();
@@ -320,6 +392,23 @@ async function stored(page: Page, rel: string): Promise<Buffer> {
     if (i > 100) throw new Error(`${rel} never reached browser storage`);
     await page.waitForTimeout(100);
   }
+}
+
+/** What a film says its colour is. */
+function tags(file: string): Record<string, string> {
+  const r = spawnSync('ffprobe', [
+    '-v',
+    'error',
+    '-select_streams',
+    'v',
+    '-show_entries',
+    'stream=color_primaries,color_transfer,color_space',
+    '-of',
+    'json',
+    file,
+  ]);
+  assert.equal(r.status, 0, r.stderr?.toString());
+  return JSON.parse(r.stdout.toString()).streams[0];
 }
 
 /** A picture's pixels as ffmpeg reads them. */

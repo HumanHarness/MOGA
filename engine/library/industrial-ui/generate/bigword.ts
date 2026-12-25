@@ -13,7 +13,7 @@ ind(
 export const params = {
   letters: { type: 'list', default: ['M', 'O', 'T', 'I', 'O', 'N'], group: 'Text' },
   hollow: { type: 'number', default: 1, min: 0, group: 'Look' },
-  cn: { type: 'string', default: '', group: 'Text' },
+  cn: { type: 'string', default: '', group: 'Text', translate: true },
   index: { type: 'string', default: '', group: 'Text' },
   segments: { type: 'number', default: 8, min: 1, max: 24, group: 'Look' },
   progress: { type: 'number', default: -1, min: -1, max: 1, group: 'Timing' },
@@ -86,4 +86,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(3, `</Repeat>`);
 });
 ind(0, `);`);
-write('big-word.tsx', L);
+write('big-word.tsx', L, 3);

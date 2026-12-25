@@ -1,7 +1,9 @@
 // 生成字幕 on a clip's and a track's menu (add_captions, docs/decisions/media.md#captions): what the clips still say
 // put on a track of its own as texts. A recording not written down yet is transcribed first, followed in the library
 // like any other, and the captions are made when the last is done. With captions on the timeline already, they are made
-// again in their place, in the look given to them, once the person agrees to lose what they typed over.
+// again in their place, in the look given to them, once the person agrees to lose what they typed over. A subtitle file
+// let go on the timeline becomes captions the same way, at its own times (placeSubtitles), and a captions track's menu
+// writes it out as an SRT or a VTT file to upload beside the film (trackSubtitles).
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
@@ -9,6 +11,7 @@ import { rpc, stillInProject } from '../api';
 import { isOpen, openSide } from '../panels';
 import { here } from '../scope';
 import { refresh, selection, tell, tellError, timelineComposition } from '../store';
+import { deliverExport } from './export-delivery';
 import { askFirst } from '../ui/ask';
 import type { MenuEntries } from '../ui/menu';
 import { deletable } from './delete-elements';
@@ -71,4 +74,65 @@ export function trackCaptions(r: TimelineRow, w = here()): MenuEntries {
       testID: `menu-timeline-captions-${r.id}`,
     },
   ];
+}
+
+/** Subtitle files (each `media:<id>` or its path in the project) let go on the timeline at `t` seconds, over `clip` (a clip there that is heard, or
+ * none): each file's lines as captions on a track of their own. Over a clip they follow its cut, at the times of the
+ * file it plays; elsewhere they count from the drop. What the file held that captions do not (an ASS file's look,
+ * bold or italic) is said, never shown as brought in. */
+export async function placeSubtitles(files: string[], t: number, clip: string | null, w = here()) {
+  const composition = untracked(timelineComposition);
+  if (!composition || !files.length) return;
+  const current = stillInProject(w);
+  let n = 0;
+  let left = false;
+  try {
+    for (const subtitles of files) {
+      const made = await rpc('add_captions', { composition, subtitles, ...(clip ? { elements: [clip] } : { at: t }) }, w);
+      if (!current()) return;
+      n += made.tracks.reduce((k, x) => k + x.lines, 0);
+      left ||= !!made.left_out?.length;
+    }
+    w.run(() => tell(left ? tr('captions.placed_left_out', { n }) : tr('captions.placed', { n })));
+  } catch (e) {
+    if (current()) w.run(() => tellError(errorWords(e), e));
+  }
+  if (current()) await w.run(refresh);
+}
+
+/** The clip at `t` on a row that a subtitle file let go there follows: one that is heard. */
+export function heardAt(row: string | null, t: number) {
+  const r = untracked(rows)?.rows.find((x) => x.id === row);
+  return r?.clips.find((c) => heard(c) && c.start <= t && t < c.end)?.element ?? null;
+}
+
+/** A captions track's entries: its texts written out as a subtitle file, SRT or VTT. */
+export function trackSubtitles(r: TimelineRow, w = here()): MenuEntries {
+  if (!r.clips.some((c) => c.type === 'Text')) return [];
+  return [
+    {
+      label: tr('captions.export'),
+      icon: 'download',
+      submenu: (['srt', 'vtt'] as const).map((format) => ({
+        label: tr(`captions.export_${format}`),
+        icon: 'file-text' as const,
+        onSelect: () => void w.run(() => writeOut(r.id, format)),
+        testID: `menu-timeline-subtitles-${format}-${r.id}`,
+      })),
+      testID: `menu-timeline-subtitles-${r.id}`,
+    },
+  ];
+}
+
+async function writeOut(track: string, format: 'srt' | 'vtt') {
+  const w = here();
+  const composition = untracked(timelineComposition);
+  if (!composition) return;
+  try {
+    const out = await rpc('export_captions', { composition, track, format }, w);
+    await w.run(() => deliverExport(out.out));
+    if (out.skipped) w.run(() => tell(tr('captions.export_skipped', { n: out.skipped! })));
+  } catch (e) {
+    w.run(() => tellError(errorWords(e), e));
+  }
 }

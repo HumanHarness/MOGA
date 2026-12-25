@@ -48,6 +48,23 @@ test('a tab reads its file, writes an edit, and says what it is doing at each st
   assert.equal(s.why, 'syntax: Unexpected token');
 });
 
+test('a read that answers what is held keeps the tree held; other text, or other imports under the same text, is taken', () => {
+  let s: TsxState = CLOSED;
+  const read = (t: TsxTree, text: string) => {
+    [s] = step(s, { type: 'reread' });
+    [s] = step(s, { type: 'read', n: s.flight!.n, tree: t, text });
+  };
+  [s] = step(s, { type: 'open', path: 'compositions/a.tsx' });
+  [s] = step(s, { type: 'read', n: 1, tree: tree('v0'), text: 'v0' });
+  const held = s.tree;
+  read(tree('v0'), 'v0');
+  assert.equal(s.tree, held);
+  read({ ...tree('v0'), importErrors: { Card: 'components/card.tsx' } }, 'v0');
+  assert.deepEqual(s.tree?.importErrors, { Card: 'components/card.tsx' });
+  read(tree('v1'), 'v1');
+  assert.equal(s.tree?.root[0]!.id, 'v1');
+});
+
 test('a change heard before a read was sent is not read again; one heard after it is', () => {
   let s: TsxState = CLOSED;
   let out: TsxSend[];
@@ -138,6 +155,8 @@ for (let seed = 1; seed <= SEEDS; seed++) {
         notices.push(r() < 0.5 ? s.asked : undefined);
       } else if (c < 0.6 && notices.length) {
         const after = notices.shift();
+        // some are told again later with the same number, as an undo is (store.ts loadProject)
+        if (r() < 0.3) notices.push(after);
         apply({ type: 'reread', ...(after !== undefined ? { after } : {}) });
       } else if (coming.length) apply(coming.splice(Math.floor(r() * coming.length), 1)[0]!);
     }

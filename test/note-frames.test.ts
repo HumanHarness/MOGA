@@ -8,9 +8,9 @@ import path from 'node:path';
 import { clipsSettled, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { Library } from '../ops/library.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 after(() => ctx.renderer.close());
 const listed = async (id: string) => (await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === id);

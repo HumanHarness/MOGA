@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ImportedFile } from '../../core/file-import-rpc.ts';
 import { filesIn, modelIn } from '../kept-files.ts';
-import { idOf } from '../media-ids.ts';
+import { awaited, broughtIn, idOf, tsxSrc } from '../media-ids.ts';
 import { halfCopy, relPath } from '../rel.ts';
 import { sameBytes } from './file-bytes.ts';
 
@@ -48,6 +48,8 @@ export async function importFolder(dir: string, from: string, replace = false): 
     const there = filesIn(to);
     return there.length === files.length && there.every((f, k) => f === files[k] && sameBytes(path.join(to, f), path.join(from, f)));
   };
+  if (!replace && !fs.existsSync(to) && files.some((f) => awaited(dir, path.join(to, f), path.join(from, f))))
+    throw new Error(`${rel} exists already, still on its way here (replace=true to replace it)`);
   if (!fs.existsSync(to) || (!same() && replace)) {
     if (fs.existsSync(to) && !replace) throw new Error(`${rel} exists already (replace=true to replace it)`);
     // copied beside its place and swapped in whole, so a stopped copy never leaves half a model; on a disk that
@@ -68,8 +70,8 @@ export async function importFolder(dir: string, from: string, replace = false): 
   } else if (!same()) throw new Error(`${rel} exists already (replace=true to replace it)`);
   const size = (f: string) => fs.statSync(path.join(to, f)).size;
   const main = modelIn(files) ?? [...files].sort((a, b) => size(b) - size(a))[0]!;
-  for (const f of files) idOf(dir, relPath(dir, path.join(to, f)));
+  for (const f of files) broughtIn(dir, relPath(dir, path.join(to, f)));
   const p = relPath(dir, path.join(to, main));
   const id = idOf(dir, p)!;
-  return { kind: 'file', name: path.basename(main), path: p, id, src: `media:${id}`, folder: rel, files: files.length };
+  return { kind: 'file', name: path.basename(main), path: p, id, src: tsxSrc(dir, p), folder: rel, files: files.length };
 }

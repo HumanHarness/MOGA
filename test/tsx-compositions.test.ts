@@ -1,11 +1,12 @@
 import { operationBody } from '../studio/operation-client.ts';
 import { runRpcOperation } from '../ops/operation.ts';
-// get_composition, set_format and delete_composition on a TSX composition (ops/registry/tsx-compositions.ts).
+// get_composition, set_format and delete_composition on a TSX composition (ops/registry/tsx-compositions.ts), and
+// move_elements into another element's row (ops/registry/tsx-timeline.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmpProject } from './helpers.ts';
+import { filmProject, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
@@ -44,6 +45,46 @@ test('set_format changes the size and frame rate', async () => {
   assert.deepEqual([root.attrs.width, root.attrs.height, root.attrs.fps], ['{1080}', '{1920}', '{60}']);
 });
 
+test('set_label gives a TSX composition its label and icon, shown in info and the library; null takes one away', async () => {
+  const { dir, ctx } = project();
+  const run = (name: string, i: Record<string, unknown>): Promise<any> => registry.run(name, i, ctx);
+  const shown = async () => {
+    const info = (await run('info', {})).compositions.find((c: any) => c.name === 'film');
+    const row = (await run('browse', {})).items.find((r: any) => r.kind === 'composition' && r.name === 'film');
+    assert.deepEqual([row.label, row.icon], [info.label, info.icon]);
+    return [info.label, info.icon];
+  };
+  assert.deepEqual(await shown(), ['blue', 'layers']);
+  assert.deepEqual(await run('set_label', { composition: 'film', label: 'red', icon: 'rocket' }), { composition: 'film', label: 'red', icon: 'rocket' });
+  assert.deepEqual(await shown(), ['red', 'rocket']);
+  assert.deepEqual(await run('set_label', { composition: 'film', label: null }), { composition: 'film', label: null, icon: 'rocket' });
+  assert.deepEqual(await shown(), ['blue', 'rocket']);
+  const file = path.join(dir, 'compositions', 'film.tsx');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"rocket"', '"cat"'));
+  const found = (await run('lint', { composition: 'film' })).issues.filter((x: any) => x.rule === 'composition/label');
+  assert.match(found[0].message, /cat/);
+  await run('new_composition', { name: 'cut', timeline: 'tracks' });
+  assert.equal((await run('info', {})).compositions.find((c: any) => c.name === 'cut').icon, 'track-composition');
+});
+
+test('set_format changes the background too, and only what it is given', async () => {
+  const { dir, ctx } = project();
+  await registry.run('set_format', { composition: 'film', background: '{md.sys.color.surface}' }, ctx);
+  const root = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!;
+  assert.equal(root.attrs.background, '"{md.sys.color.surface}"');
+  assert.deepEqual([root.attrs.width, root.attrs.fps], ['{1280}', '{30}']);
+});
+
+test('move_elements takes an element into the row of another: above it from below, below it from above', async () => {
+  const { dir, ctx } = project();
+  const order = () => parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children.map((c) => c.id);
+  await registry.run('move_elements', { composition: 'film', elements: ['ground'], by: 0, row: 'end' }, ctx);
+  assert.deepEqual(order(), ['end', 'ground']);
+  await registry.run('move_elements', { composition: 'film', elements: ['ground'], by: 0, row: 'end' }, ctx);
+  assert.deepEqual(order(), ['ground', 'end']);
+  await assert.rejects(registry.run('move_elements', { composition: 'film', elements: ['ground', 'end'], by: 0, row: 'end' }, ctx), /row moves one element/);
+});
+
 test('delete_composition removes a TSX composition, refused while another draws it', async () => {
   const { dir, ctx } = project();
   await assert.rejects(registry.run('delete_composition', { name: 'end-card' }, ctx), /drawn in compositions\/film\.tsx/);
@@ -69,6 +110,40 @@ test('rename moves a TSX composition to its new name, and what imports it follow
   const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as { errors: number };
   assert.equal(lint.errors, 0);
   await assert.rejects(registry.run('rename', { kind: 'composition', from: 'outro', to: 'film' }, ctx), /already/);
+});
+
+test('the parts of a composition go with it: what they place is a use, rename and delete take them along', async () => {
+  const { dir, ctx } = project();
+  const at = (f: string) => path.join(dir, 'compositions', f);
+  fs.mkdirSync(at('film'));
+  fs.writeFileSync(
+    at('film.tsx'),
+    comp('film', '\n    <Outro id="outro" start={2} duration={2} />').replace('import EndCard from "./end-card.tsx"', 'import Outro from "./film/outro.tsx"'),
+  );
+  fs.writeFileSync(
+    at('film/outro.tsx'),
+    'import EndCard from "../end-card.tsx";\n\nexport default () => (\n  <Group id="root">\n    <EndCard id="end" start={0.5} duration={1} />\n  </Group>\n);\n',
+  );
+  assert.deepEqual(await registry.run('used_in', { composition: 'end-card' }, ctx), [
+    { composition: 'compositions/film.tsx', element: 'outro/end', in: 'outro', start: 2.5, end: 3.5 },
+  ]);
+  const [use] = (await registry.run('used_in', { composition: 'end-card', t: 0.5 }, ctx)) as { at?: number }[];
+  assert.equal(use!.at, 3, 'a time of it is counted through the part');
+  const { compositions } = (await registry.run('info', {}, ctx)) as { compositions: { name: string; nests?: string[] }[] };
+  assert.deepEqual(compositions.find((c) => c.name === 'film')?.nests, ['end-card'], 'the film, not what its part places, is what opens first');
+  await assert.rejects(registry.run('delete_composition', { name: 'end-card' }, ctx), /drawn in compositions\/film\.tsx/);
+
+  await registry.run('rename', { kind: 'composition', from: 'film', to: 'movie' }, ctx);
+  await registry.run('rename', { kind: 'composition', from: 'end-card', to: 'close' }, ctx);
+  assert.ok(!fs.existsSync(at('film')));
+  assert.match(fs.readFileSync(at('movie.tsx'), 'utf8'), /import Outro from "\.\/movie\/outro\.tsx"/);
+  assert.match(fs.readFileSync(at('movie/outro.tsx'), 'utf8'), /import EndCard from "\.\.\/close\.tsx"/);
+  assert.equal(((await registry.run('lint', { composition: 'movie' }, ctx)) as { errors: number }).errors, 0);
+  const listed = (await registry.run('history', { composition: 'movie' }, ctx)) as { op: string }[];
+  assert.equal(listed.length, 2, 'a change to a part is a change to the composition');
+
+  await registry.run('delete_composition', { name: 'movie' }, ctx);
+  assert.ok(!fs.existsSync(at('movie')));
 });
 
 test('an edit from before an offline rename cannot write the replacement at the original path', async () => {
@@ -109,6 +184,31 @@ test('read_tsx confirms a library open before info and guarded HTTP edits surviv
   assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), replacement);
   await registry.run('set_tsx_attr', operationBody('set_tsx_attr', { ...edit, value: '{30}', path: 'compositions/intro.tsx', ifOrigin: read.origin }), http);
   assert.match(fs.readFileSync(path.join(dir, 'compositions/intro.tsx'), 'utf8'), /x=\{30\}/);
+});
+
+test('a composition written outside MOGA keeps its origin once the history records it', async () => {
+  const { dir, ctx } = project();
+  const at = (name: string) => path.join(dir, `compositions/${name}.tsx`);
+  const origin = async (name: string) => (await runRpcOperation('info', {}, ctx)).tsxOrigins?.[`compositions/${name}.tsx`];
+  const record = () => registry.run('snapshot', { name: 'recorded' }, ctx);
+  await record();
+
+  fs.writeFileSync(at('added'), comp('added'));
+  const added = await origin('added');
+  assert.ok(added);
+  await record();
+  assert.equal(await origin('added'), added);
+
+  fs.renameSync(at('added'), at('moved'));
+  assert.equal(await origin('moved'), added);
+  await record();
+  assert.equal(await origin('moved'), added);
+
+  fs.writeFileSync(at('added'), comp('added', '\n    <Circle id="dot" r={9} />'));
+  const again = await origin('added');
+  assert.notEqual(again, added);
+  await record();
+  assert.equal(await origin('added'), again);
 });
 
 const operations = ['new_composition', 'rename', 'delete_composition', 'info', 'history', 'set_tsx_attr', 'read_tsx'] as const;
@@ -188,4 +288,44 @@ test('each guarded Studio write lacks its required target on a Host that ignores
     assert.ok(target, op.name);
     assert.equal(Object.hasOwn(body, target), false, op.name);
   }
+});
+
+test('a TSX composition takes a description, which goes stale when its file changes', async () => {
+  const film = createContext(filmProject());
+  const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, film);
+  await go('describe', { ref: 'composition:teaser', text: 'Product launch film' });
+  assert.equal((await go('search', { q: 'product launch', kind: 'composition' }))[0].ref, 'composition:teaser');
+  assert.equal((await go('lookup', { ref: 'composition:teaser' })).described.stale, undefined);
+  await go('set_props', { composition: 'teaser', layer: 'cta', props: { y: 700 } });
+  assert.equal((await go('lookup', { ref: 'composition:teaser' })).described.stale, true);
+});
+
+test('the library lists a TSX composition with its length, its times and its marks, so it sorts among the rest', async () => {
+  const film = createContext(filmProject());
+  const file = (n: string) => path.join(film.project.dir, 'compositions', n + '.tsx');
+  fs.writeFileSync(file('short'), 'export default <Composition id="short" width={640} height={360} duration={2} fps={30} />;\n');
+  const hourAgo = new Date(Date.now() - 3600e3);
+  fs.utimesSync(file('teaser'), hourAgo, hourAgo);
+  const list = async (i: object): Promise<any[]> => ((await registry.run('browse', { kind: ['composition'], ...i }, film)) as any).items;
+  assert.deepEqual(
+    (await list({ sort: 'modified' })).map((r) => r.name),
+    ['short', 'teaser'],
+  );
+  assert.deepEqual(
+    (await list({ sort: 'duration', order: 'desc' })).map((r) => r.name),
+    ['teaser', 'short'],
+  );
+  await registry.run('mark_example', { composition: 'teaser', scope: 'element', element: 'cta', verdict: 'good', note: 'calm', still: false }, film);
+  assert.equal((await list({})).find((r) => r.name === 'teaser').good, 1);
+});
+
+test("a search for a token finds a TSX composition's own background too", async () => {
+  const film = createContext(filmProject());
+  const hits: any[] = (await registry.run('search', { kind: 'element', q: '/\\.surface}/' }, film)) as any;
+  assert.deepEqual(hits, [{ kind: 'element', composition: 'teaser', id: 'meta', path: '/teaser', matched: ['background: {md.sys.color.surface}'] }]);
+});
+
+test('a composition that is not there is refused with the TSX ones that are', async () => {
+  const film = createContext(filmProject());
+  await assert.rejects(registry.run('timeline', { composition: 'nope' }, film), /composition "nope" not found\. The compositions: teaser$/);
 });

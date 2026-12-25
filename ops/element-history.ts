@@ -14,9 +14,11 @@ import { conflictsIn, type Conflict } from './change-conflicts.ts';
 import { changes, fileAt, record, setAt, textOf, type Version } from './review.ts';
 import { valueAt } from './trail.ts';
 import * as history from './history.ts';
+import { restore } from './history-restore.ts';
 import type { Commit, ListedCommit } from '../core/history.ts';
 import type { Project } from './project.ts';
 import { compiles } from './history-check.ts';
+import { partsFolder } from './tsx-files.ts';
 
 const fileOf = (composition: string) => `compositions/${composition}.json`;
 
@@ -37,10 +39,12 @@ function* matching(p: Project, page: Page) {
 /** `history`'s list: every commit newest first, or those that changed a file, a composition or one element of it. */
 export function listed(p: Project, i: Page & { path?: string; composition?: string; element?: string; snapshots?: boolean; limit?: number }): ListedCommit[] {
   if (i.composition && i.element) return elementCommits(p, i.composition, i.element, i.limit ?? 50, i);
-  const files = i.path ? [i.path] : i.composition ? [fileOf(i.composition), `compositions/${i.composition}.tsx`] : undefined;
+  // a composition's files are its own in either format, and its parts (ops/tsx-files.ts)
+  const tsx = `compositions/${i.composition}.tsx`;
+  const own = (f: string) => (i.path ? f === i.path : f === fileOf(i.composition!) || f === tsx || f.startsWith(`${partsFolder(tsx)}/`));
   const out: ListedCommit[] = [];
   for (const c of matching(p, i)) {
-    if (files && !c.changes.some((x) => files.includes(x.path))) continue;
+    if ((i.path || i.composition) && !c.changes.some((x) => own(x.path))) continue;
     if (i.snapshots && !c.snapshot) continue;
     const { tree: _tree, ...rest } = c;
     out.push(rest);
@@ -52,7 +56,7 @@ export function listed(p: Project, i: Page & { path?: string; composition?: stri
 export const restoreIn = (p: Project, i: { commit: string; before?: boolean; paths?: string[]; composition?: string; element?: string }) =>
   i.composition && i.element
     ? restoreElement(p, i.commit, i.composition, i.element, { before: i.before })
-    : history.restore(p, i.commit, { before: i.before, paths: i.paths });
+    : restore(p, i.commit, { before: i.before, paths: i.paths });
 
 /** Whether a field path, as history diffs name them (/elements/intro/elements/logo/props/y), is inside element `id`
  * (or is it): a group's history holds its own elements' changes. */
@@ -152,7 +156,7 @@ export function restoreElement(p: Project, commit: string, composition: string, 
     const dir = `components/${tag}/`;
     const there = at ? Object.keys(history.get(p, at).tree) : [];
     const paths = [...new Set([...history.tracked(p), ...there])].filter((f) => f.startsWith(dir));
-    if (paths.length) files.push(...history.restore(p, commit, { before: o.before, paths }).files);
+    if (paths.length) files.push(...restore(p, commit, { before: o.before, paths }).files);
   }
   return { to: at, composition, element: id, files };
 }

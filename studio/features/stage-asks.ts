@@ -1,11 +1,11 @@
-// What the preview's stage asks the Studio for when it cannot reach MOGA itself (runtime/app-fetch.ts): the phone app's
-// stage (studio/in-app.ts inAppStage) has no service worker to the engine page, so the Studio hands it its document and
-// media as the web version's does, and fetches the files it asks for (a baked second, its index) from MOGA for it.
-import { base, inAppStage, WEB } from '../api';
+// What the preview's stage asks the Studio for when it cannot reach MOGA itself (runtime/app-fetch.ts): the web version's
+// engine page, in a frame of no origin, asks for every file it reads. The phone app's stage (studio/in-app.ts
+// inAppStage) has no service worker to the engine page either, and is handed its document and media.
+import { base, inAppStage } from '../api';
 import { base64 } from './base64';
 
-/** Whether the stage gets its document and media from the Studio instead of fetching them. */
-export const handsDoc = () => WEB || !!inAppStage(base());
+/** Whether the stage gets its document and media from the Studio instead of fetching them (the phone app's). */
+export const handsDoc = () => !!inAppStage(base());
 
 /** The document the Studio hands to a stage with no engine connection, with any new media files. */
 export async function stageDocument(server: string, query: URLSearchParams, handed: ReadonlyMap<string, string>) {
@@ -40,7 +40,7 @@ export function answerAsk(
 }
 
 /**
- * The web version's media for the stage's frame, which has no origin to fetch from and is sent strings only: each file
+ * The media for a stage handed its document, which cannot fetch and is sent strings only: each file
  * it does not have yet (by path and stamp, size and time) as a data: URL, which the frame turns into a blob: URL once
  * and keeps (runtime/host.ts "files"). A file goes over once per page, not with every load as when the document carried
  * its media inline.

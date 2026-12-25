@@ -1,0 +1,221 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <base href="../../" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+        }
+      }
+    </script>
+    <script>
+      (function (cfg) {
+        var W = window,
+          m = W.moga,
+          rs = cfg.seed >>> 0 || 1,
+          at = 0;
+        Math.random = function () {
+          rs = (rs + 0x6d2b79f5) | 0;
+          var x = Math.imul(rs ^ (rs >>> 15), 1 | rs);
+          x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+          return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+        };
+        function bezier(u, p) {
+          if (!(u > 0)) return 0;
+          if (u >= 1) return 1;
+          var x1 = p[0] || 0,
+            y1 = p[1] || 0,
+            x2 = p[2] == null ? 1 : p[2],
+            y2 = p[3] == null ? 1 : p[3],
+            lo = 0,
+            hi = 1;
+          function bx(s) {
+            return 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
+          }
+          for (var i = 0; i < 40; i++) {
+            var mid = (lo + hi) / 2;
+            if (bx(mid) < u) lo = mid;
+            else hi = mid;
+          }
+          var s = (lo + hi) / 2;
+          return 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
+        }
+        W.MOGA_CODE = {
+          fps: cfg.fps,
+          width: cfg.width,
+          height: cfg.height,
+          logicalWidth: cfg.width,
+          logicalHeight: cfg.height,
+          previewScale: 1,
+          seed: cfg.seed,
+          theme: cfg.theme,
+          colors: cfg.colors,
+          bezier: bezier,
+          get t() {
+            return at;
+          },
+          get params() {
+            return m ? m.params : {};
+          },
+        };
+        var own,
+          renderAt,
+          pending,
+          stepped = cfg.drive === 'clock';
+        function seek(t) {
+          at = t;
+          var r = (own || renderAt)(t, m ? m.params : {});
+          if (r && typeof r.then === 'function') pending = r;
+        }
+        Object.defineProperty(W, 'seek', {
+          configurable: true,
+          get: function () {
+            return !stepped && (own || renderAt) ? seek : undefined;
+          },
+          set: function (f) {
+            own = f;
+          },
+        });
+        Object.defineProperty(W, 'renderAt', {
+          configurable: true,
+          get: function () {
+            return renderAt;
+          },
+          set: function (f) {
+            renderAt = f;
+          },
+        });
+        if (m)
+          m.onFrame(function (t) {
+            at = t;
+            var r = pending;
+            pending = undefined;
+            return r;
+          });
+      })({
+        fps: 30,
+        width: 1600,
+        height: 800,
+        seed: 7,
+        drive: 'auto',
+        theme: 'light',
+        colors: {
+          'md.ref.seed.classic-blue': '#3466db',
+          'md.ref.seed.mist-purple': '#7957c9',
+          'md.ref.seed.forest-green': '#287454',
+          'md.ref.seed.warm-amber': '#94600d',
+          'md.sys.color.background': '#faf8fe',
+          'md.sys.color.on-background': '#30323b',
+          'md.sys.color.surface': '#faf8fe',
+          'md.sys.color.surface-dim': '#d9d9e4',
+          'md.sys.color.surface-bright': '#faf8fe',
+          'md.sys.color.surface-container-lowest': '#ffffff',
+          'md.sys.color.surface-container-low': '#f4f3fa',
+          'md.sys.color.surface-container': '#eeedf6',
+          'md.sys.color.surface-container-high': '#e8e7f1',
+          'md.sys.color.surface-container-highest': '#e1e2ed',
+          'md.sys.color.on-surface': '#30323b',
+          'md.sys.color.on-surface-variant': '#5d5f68',
+          'md.sys.color.outline': '#797a84',
+          'md.sys.color.outline-variant': '#b0b1bc',
+          'md.sys.color.inverse-surface': '#0d0e12',
+          'md.sys.color.inverse-on-surface': '#9d9ca2',
+          'md.sys.color.primary': '#4e5e8c',
+          'md.sys.color.primary-dim': '#42517f',
+          'md.sys.color.on-primary': '#f9f8ff',
+          'md.sys.color.primary-container': '#b0bff4',
+          'md.sys.color.on-primary-container': '#2b3b66',
+          'md.sys.color.primary-fixed': '#b0bff4',
+          'md.sys.color.primary-fixed-dim': '#a2b2e5',
+          'md.sys.color.on-primary-fixed': '#152550',
+          'md.sys.color.on-primary-fixed-variant': '#344470',
+          'md.sys.color.inverse-primary': '#b0bff4',
+          'md.sys.color.secondary': '#595e72',
+          'md.sys.color.secondary-dim': '#4d5266',
+          'md.sys.color.on-secondary': '#f9f8ff',
+          'md.sys.color.secondary-container': '#dde1f9',
+          'md.sys.color.on-secondary-container': '#4c5164',
+          'md.sys.color.secondary-fixed': '#dde1f9',
+          'md.sys.color.secondary-fixed-dim': '#cfd3eb',
+          'md.sys.color.on-secondary-fixed': '#393f51',
+          'md.sys.color.on-secondary-fixed-variant': '#555b6f',
+          'md.sys.color.tertiary': '#6c567f',
+          'md.sys.color.tertiary-dim': '#604a72',
+          'md.sys.color.on-tertiary': '#fff6fe',
+          'md.sys.color.tertiary-container': '#e9cdfd',
+          'md.sys.color.on-tertiary-container': '#574269',
+          'md.sys.color.tertiary-fixed': '#e9cdfd',
+          'md.sys.color.tertiary-fixed-dim': '#dabfee',
+          'md.sys.color.on-tertiary-fixed': '#442f55',
+          'md.sys.color.on-tertiary-fixed-variant': '#614c73',
+          'md.sys.color.error': '#a83836',
+          'md.sys.color.error-dim': '#67040d',
+          'md.sys.color.on-error': '#fff7f6',
+          'md.sys.color.error-container': '#fa746f',
+          'md.sys.color.on-error-container': '#6e0a12',
+          'md.sys.color.shadow': '#000000',
+          'md.sys.color.scrim': '#000000',
+        },
+      });
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <script>
+      // clock mode: an ordinary rAF loop with state and randomness; MOGA steps its clock one frame at a time
+      const { width, height, colors } = window.MOGA_CODE;
+      const cv = document.getElementById('c');
+      cv.width = width;
+      cv.height = height;
+      const g = cv.getContext('2d');
+      const dots = [];
+      let last = performance.now();
+      function spawn() {
+        dots.push({
+          x: width / 2,
+          y: height * 0.8,
+          vx: (Math.random() - 0.5) * 520,
+          vy: -380 - Math.random() * 520,
+          r: 6 + Math.random() * 12,
+          hue: Math.random() < 0.5,
+        });
+      }
+      function frame(now) {
+        const dt = (now - last) / 1000;
+        last = now;
+        for (let i = 0; i < 6; i++) spawn();
+        g.clearRect(0, 0, width, height);
+        for (const d of dots) {
+          d.vy += 900 * dt;
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+          if (d.y > height - d.r) {
+            d.y = height - d.r;
+            d.vy *= -0.55;
+          }
+          g.fillStyle = d.hue ? colors['md.sys.color.primary'] : colors['md.sys.color.tertiary'];
+          g.beginPath();
+          g.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+          g.fill();
+        }
+        while (dots.length > 900) dots.shift();
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    </script>
+  </body>
+</html>

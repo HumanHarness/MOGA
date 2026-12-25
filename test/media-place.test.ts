@@ -1,6 +1,7 @@
 // Media work when the memory pool has no room for it (docs/decisions/resources.md#media-place): one ffmpeg and one ffprobe
 // on the device always go on, the rest wait their turn or say so, and nothing learned from a refusal outlives it.
 import child, { ChildProcess, spawn } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -168,7 +169,7 @@ test("an export's sound is written with the encoder's own memory", async (t) => 
   encoder.emit('close', 0);
   // between the picture and its sound nothing else can take it
   assert.equal(claims().length, 1);
-  assert.throws(() => startFfmpeg('ffmpeg', () => assert.fail('taken')), FfmpegMemoryError);
+  assert.throws(() => holdFfmpeg('ffmpeg'), FfmpegMemoryError);
   await job.run(async () => {
     await runFfmpeg(probe, quick);
     assert.equal(ffmpegSync(node, quick).status, 0);
@@ -335,6 +336,7 @@ test('a refusal is not remembered as a file with no length, and finding media st
   const { sortRows } = await import('../ops/library-sort.ts');
   const { fileLength } = await import('../ops/registry/tsx-read.ts');
   const { findMedia } = await import('../ops/references.ts');
+  const { probeMedia } = await import('../ops/media-read.ts');
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
   const sound = path.join(dir, 'media', 'a.wav');
   const video = path.join(dir, 'media', 'b.mp4');
@@ -351,9 +353,64 @@ test('a refusal is not remembered as a file with no length, and finding media st
   assert.deepEqual(found.map((m) => m.name).sort(), ['a.wav', 'b.mp4']);
   assert.ok(found.every((m) => m.duration === undefined));
   busy.emit('close', 0);
-  assert.equal(fileLength(video), 2);
   assert.equal(findMedia(path.join(dir, 'media')).find((m) => m.name === 'b.mp4')?.duration, 2);
+  for (const f of [sound, video]) assert.equal(probeMedia(f).duration, 2);
+  assert.equal(fileLength(video), 2);
   assert.equal((await sortRows(rows(), dir))[0]!.duration, 2);
+});
+
+test('files that cannot be read for want of memory take one wait together, and are read when asked again', { timeout: 30000 }, async (t) => {
+  const { knownMedia, probeMedia, readAhead } = await import('../ops/media-read.ts');
+  if (child.spawnSync('ffprobe', ['-version']).error) return t.skip('no ffprobe');
+  const files = Array.from({ length: 20 }, (_, i) => path.join(dir, `many-${i}.wav`));
+  // a second of silence: 8 kHz, mono, 16 bits
+  const wav = Buffer.alloc(44 + 16000);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(16000, 40);
+  for (const f of files) fs.writeFileSync(f, wav);
+  cap(t, UI_GIB);
+  const busy = startFfmpeg('ffprobe', () => new ChildProcess());
+  const began = Date.now();
+  await readAhead(files);
+  const waited = Date.now() - began;
+  assert.ok(files.every((f) => knownMedia(f) === undefined));
+  // every file waiting its turn would be five waits, one after another
+  await assert.rejects(runFfmpeg(probe, quick, { waitMs: 5000 }), { code: 'media/memory' });
+  assert.ok(waited < 2 * (Date.now() - began - waited), `20 files waited ${waited} ms`);
+  busy.emit('close', 0);
+  await readAhead(files);
+  assert.ok(files.every((f) => knownMedia(f)?.duration === 1));
+  assert.equal(probeMedia(files[0]!).duration, 1);
+});
+
+test('an export that keeps its ffmpeg leaves the place to short jobs, and a second export waits for the first', { timeout: 20000 }, async (t) => {
+  const { holdFfmpegSoon } = await import('../ops/ffmpeg.ts');
+  cap(t, UI_GIB);
+  const film = await holdFfmpegSoon('ffmpeg');
+  t.after(film.release);
+  assert.equal(ffmpegSync(node, quick).status, 0);
+  // a contact sheet running beside it holds the other place
+  startFfmpeg('ffmpeg', () => new ChildProcess()).emit('close', 0);
+  let second = false;
+  const next = holdFfmpegSoon('ffmpeg').then((job) => ((second = true), job));
+  await sleep(400);
+  assert.equal(second, false);
+  // the film's own sound runs in what it holds
+  assert.equal(film.run(() => ffmpegSync(node, ['-e', 'process.stdout.write("sound")'], { encoding: 'utf8' })).stdout, 'sound');
+  film.release();
+  (await next).release();
+  assert.deepEqual(claims(), []);
+  assert.equal(reservedMiB(), 0);
 });
 
 const still = ['-e', 'setInterval(() => {}, 1000)'];
@@ -421,7 +478,8 @@ test('a probe that was killed is not remembered as a file with no length or no s
   assert.equal(fileLength(file), undefined);
   assert.equal(hasSound(file), false);
   answer = { status: 0, stdout: '{"format":{"duration":"2"}}' };
-  assert.equal(fileLength(file), 2);
   assert.equal(hasSound(file), true);
+  assert.equal(probeMedia(file).duration, 2);
+  assert.equal(fileLength(file), 2);
   assert.deepEqual(claims(), []);
 });

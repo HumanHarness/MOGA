@@ -4,10 +4,11 @@ import { mock } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ACCESS_ENDED, projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
+import { ACCESS_ENDED, projectDependency, sourceGroups, supportOf } from '../ops/sync-kinds.ts';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { forProject, joinedAs, LOG, RoomCore, type FromRoom, type RoomStore, type Seen, type ToRoom } from '../hub/room.ts';
-import type { Applied, Files, Kept } from '../core/sync-patch.ts';
+import { readOnly, type Applied, type Files, type Kept } from '../core/sync-patch.ts';
+import { forReader } from '../hub/room-seat.ts';
 let virtual = false;
 /** Runs this test file on a clock of its own: setTimeout, setInterval and Date move only when the file ticks, so a
  * wait of live sync's (a retry, a look for stamps, an answer's deadline) takes no real time, and a settle costs what
@@ -33,6 +34,7 @@ export async function settle() {
 export async function ticking<T>(p: Promise<T>): Promise<T> {
   let done = false;
   const out = p.finally(() => (done = true));
+  out.catch(() => {}); // the caller hears of it below, once the clock has stopped moving
   while (!done) await tick();
   return out;
 }
@@ -98,6 +100,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
       keys?: boolean;
       projectFiles?: boolean;
       projectSources?: boolean;
+      reads?: string;
       /** its copy's name in the room, the process its hello named, and whether it only views (Room's `read`) */
       name?: string;
       proc?: string;
@@ -106,6 +109,11 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   >();
   let chain = Promise.resolve();
   let n = 0;
+  /** The others hear that this copy left, as Room.webSocketClose tells them. */
+  const left = (copy: string | undefined) => {
+    if (!copy || [...sockets.values()].some((x) => x.joined && x.name === copy)) return;
+    for (const x of sockets.values()) if (x.joined) deliver(x.s, { t: 'presence', by: copy, list: [] });
+  };
   /** People the organization let go: their hellos are refused (no membership), until admitted again. */
   const gone = new Set<string>();
   const tokens = new Map<string, string | undefined>();
@@ -148,6 +156,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
       for (const [id, x] of sockets)
         if (x.joined && tokens.get(id) === `person:${person}`) {
           sockets.delete(id);
+          left(x.name);
           deliver(x.s, ACCESS_ENDED);
           setTimeout(() => x.s.onclose?.(), 0);
         }
@@ -177,6 +186,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
           const was = sockets.get(id);
           if (!was) return;
           sockets.delete(id);
+          left(was.name);
           setTimeout(() => s.onclose?.(), 0);
           // as Room.webSocketClose: the asks waiting for its device hear it is away, if no copy of it is left
           const device = was.device;
@@ -214,8 +224,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
             if (m.t === 'hello') {
               sockets.get(id)!.device = m.device?.id;
               sockets.get(id)!.proc = m.proc;
-              sockets.get(id)!.projectFiles = m.projectFiles === true;
-              sockets.get(id)!.projectSources = m.projectSources === true;
+              Object.assign(sockets.get(id)!, { reads: undefined }, supportOf(m));
             }
             // a copy from before (old: its hello leaves out keys) hears what it can apply, as Room sends it
             if (m.t === 'hello') sockets.get(id)!.keys = m.keys === true && !old;
@@ -224,16 +233,22 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
               return x.length ? x.every((y) => !!y.read) : undefined;
             };
             const me = sockets.get(id)!;
-            const out = await core.receive(m.t === 'hello' ? id : name, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d), {
+            // as Room.handle: a socket that only views says only what a reader may
+            const said = me.read && m.t !== 'hello' ? forReader(m) : m;
+            if (said === null) return;
+            if (said === 'refuse') return void deliver(me.s, { t: 'error', error: readOnly(1), code: 'read' });
+            const out = await core.receive(m.t === 'hello' ? id : name, who, said, (d) => [...sockets.values()].some((x) => x.joined && x.device === d), {
               device: me.device,
               proc: me.proc,
               reads,
+              reader: !!me.read,
             });
             if (m.t === 'hello') name = me.name = joinedAs(out) ?? id;
             if (m.t === 'hello') joins.push(...out.map((o) => o.msg.t));
             if (m.t === 'hello' && !out.some((o) => o.msg.t === 'error')) sockets.get(id)!.joined = true;
             for (const { to, msg, legacy } of out) {
-              const targets = to === 'all' ? [...sockets.values()].filter((x) => x.joined) : [sockets.get(id)!];
+              // a socket that closed while the room worked hears nothing
+              const targets = [...sockets].filter(([k, x]) => (to === 'all' ? x.joined : k === id)).map(([, x]) => x);
               for (const t of targets) {
                 let say = t.keys || !legacy ? msg : legacy;
                 // a room from before, to a copy from before: it never said keys

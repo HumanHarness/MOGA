@@ -11,10 +11,10 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { createHandler, failed, listen } from '../server/http.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 test('folders that come and go under the project do not crash the live-update stream', async (t) => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const srv = await listen(createHandler(ctx.project, { ctx }));
   const crashes: Error[] = [];
   const onCrash = (e: Error) => crashes.push(e);
@@ -67,7 +67,7 @@ test('folders that come and go under the project do not crash the live-update st
 });
 
 test('a clip replaced under its name from outside MOGA is told, a copy still being made is not', async (t) => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const srv = await listen(createHandler(ctx.project, { ctx }));
   const port = (srv.address() as { port: number }).port;
   const req = http.get(`http://127.0.0.1:${port}/api/events`);
@@ -91,6 +91,34 @@ test('a clip replaced under its name from outside MOGA is told, a copy still bei
     { timeout: 20_000, interval: 250 },
   );
   assert.doesNotMatch(events, /part-123/);
+});
+
+test("a page's files written from outside MOGA are told, hidden ones are not", async (t) => {
+  const ctx = createContext(jsonProject());
+  const srv = await listen(createHandler(ctx.project, { ctx }));
+  const port = (srv.address() as { port: number }).port;
+  const req = http.get(`http://127.0.0.1:${port}/api/events`);
+  t.after(async () => {
+    req.destroy();
+    await ctx.renderer.close();
+    srv.close();
+  });
+  let events = '';
+  req.on('response', (res) => res.on('data', (d) => (events += d)));
+  await new Promise((r) => req.once('response', r));
+  const page = path.join(ctx.project.dir, 'pages', 'ring');
+  fs.mkdirSync(page, { recursive: true });
+  let n = 0;
+  await t.waitFor(
+    () => {
+      fs.writeFileSync(path.join(page, '.draft.html'), String(n));
+      fs.writeFileSync(path.join(page, 'index.html'), `<p>${n}</p>`);
+      fs.writeFileSync(path.join(page, 'scene.js'), `// ${n++}`);
+      for (const file of ['index\\.html', 'scene\\.js']) assert.match(events, new RegExp(`data: \\{"file":"pages[\\\\/]+ring[\\\\/]+${file}"\\}`));
+    },
+    { timeout: 20_000, interval: 250 },
+  );
+  assert.doesNotMatch(events, /draft/);
 });
 
 test('a request that fails after its answer began is cut off, not answered twice (which would end the server)', async () => {
@@ -126,7 +154,7 @@ test('a request that fails after its answer began is cut off, not answered twice
 });
 
 test('a TSX composition reported by another device reaches Studio even without native notifications', async (t) => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   t.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close() {} }));
   const srv = await listen(createHandler(ctx.project, { ctx }));
   const port = (srv.address() as { port: number }).port;
@@ -162,7 +190,7 @@ test('a TSX composition reported by another device reaches Studio even without n
 });
 
 test('a stream with nothing to tell is still heard from within a minute, whether its project is there or gone', async (t) => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const srv = await listen(createHandler(ctx.project, { ctx }));
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { port } = srv.address() as { port: number };

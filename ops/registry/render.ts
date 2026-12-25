@@ -19,7 +19,8 @@ import { claimOutputs, writerOf } from '../render-outputs.ts';
 import { PRESENTATION_DECK_OPERATIONS } from './presentation-deck.ts';
 import { EXPORT_SOUND } from './export-sound.ts';
 import { pagesFor } from '../memory.ts';
-import { tsxTarget } from '../tsx-target.ts';
+import { drawnLang, tsxTarget } from '../tsx-target.ts';
+import { alone, noGround } from '../tsx-alone.ts';
 import { deliveryFor, viewAnswer } from '../colour-views.ts';
 import { NO_VIEW } from '../../core/project-colour.ts';
 
@@ -52,8 +53,6 @@ export const RENDER_OPERATIONS: Operation[] = [
       if (sound) throw new Error(sound);
       if (i.encode?.colour && i.encode.colour !== 'sdr' && (i.alone || (i.scale ?? 1) !== 1))
         throw new Error(`${i.encode.colour} is drawn by MOGA's engine, which renders the whole frame at scale 1: leave out alone and scale`);
-      if (i.encode?.colour && i.encode.colour !== 'sdr' && i.lang && i.lang !== ctx.project.sourceLang)
-        throw new Error(`${i.encode.colour} is drawn by MOGA's engine, which draws a composition in its own language (${ctx.project.sourceLang}) only so far`);
       // the display and view it is written through, checked against its colour before anything is drawn
       const view = await deliveryFor(ctx.project, i.view, i.encode?.colour);
       if (view && view.colour !== 'sdr' && (i.alone || (i.scale ?? 1) !== 1))
@@ -61,21 +60,21 @@ export const RENDER_OPERATIONS: Operation[] = [
       const ext = videoExt(codec);
       if (i.out && path.extname(i.out).toLowerCase() !== '.' + ext) throw new Error(`a ${codec} video is a .${ext} file: name out <name>.${ext}`);
       const encode = i.encode || i.transparent || view ? { ...i.encode, codec, ...(view ? { colour: view.colour } : {}) } : undefined;
-      // a TSX composition is drawn by the engine (ops/engine-draw.ts) as its file is now: no pin, one language, all of it
-      const tsx = !!tsxTarget(ctx.project.dir, { composition: i.composition });
+      // a TSX composition is drawn by the engine (ops/engine-draw.ts) as its file is now: no pin, all of it
+      const tsx = tsxTarget(ctx.project.dir, { composition: i.composition });
       if (!tsx && i.encode?.colour && i.encode.colour !== 'sdr')
         throw new Error(
           `${i.encode.colour} is drawn by MOGA's engine, which draws TSX: this composition is still JSON, convert the project first (convert_project)`,
         );
       if (!tsx && view) throw new Error(NO_VIEW);
-      if (tsx && (i.alone || i.transparent || i.lang))
-        throw new Error('a TSX composition renders whole, opaque and as written: leave out alone, transparent and lang');
       // a composition with no ground keeps its transparency in a video that can hold it; an MP4 shows black there, and
       // so does a film in a colour only the engine writes (its ProRes is 422 HQ, without alpha)
       const wide = !!i.encode?.colour && i.encode.colour !== 'sdr';
       const alpha =
         !!i.transparent ||
-        (!tsx && ALPHA_CODECS.includes(codec) && !wide && isClear(groundOf(ctx.project.compiled({ composition: i.composition }).meta.background)));
+        (ALPHA_CODECS.includes(codec) &&
+          !wide &&
+          (tsx ? noGround(ctx.project.dir, tsx) : isClear(groundOf(ctx.project.compiled({ composition: i.composition }).meta.background))));
       const all = i.lang === 'all';
       if (all && i.out) throw new Error(`out names one file; with lang "all" the videos go to out/<name>-<lang>.${ext}`);
       const pinned = ctx.project.isPinned(i.composition);
@@ -87,7 +86,7 @@ export const RENDER_OPERATIONS: Operation[] = [
       // alone and transparent render a changed copy of the composition: a pin of their own (of the pin given, if it is one)
       const changed = i.alone || i.transparent ? { only: i.alone ? i.element : undefined, transparent: !!i.transparent } : null;
       if (pinned && changed) pins.push(i.composition);
-      const items = langs.map((lang) => {
+      const draw = async (lang: string | undefined) => {
         const composition = tsx
           ? i.composition
           : changed
@@ -96,12 +95,17 @@ export const RENDER_OPERATIONS: Operation[] = [
               ? i.composition
               : ctx.project.pin(i.composition, lang);
         if (!tsx) pins.push(composition);
-        // a pin is already in its language
-        const one = { ...i, composition, lang: undefined };
+        // a pin is already in its language; a TSX composition is compiled in it
+        const drawn = tsx ? drawnLang(ctx.project, lang) : undefined;
+        const one = { ...i, composition, lang: drawn };
         const rg = range(ctx, one);
-        const part = i.alone ? `-${i.element}` : i.element || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
-        const pinLang = Project.pinLang(composition);
-        const suffix = pinLang ? '-' + pinLang : '';
+        const part = i.alone
+          ? `-${i.element!.replaceAll('/', '-')}`
+          : i.element || i.from !== undefined || i.to !== undefined
+            ? `-f${rg.fromFrame}-${rg.toFrame}`
+            : '';
+        const named = tsx ? lang : Project.pinLang(composition);
+        const suffix = named ? '-' + named : '';
         const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${name}${suffix}${part}${i.theme ? '-' + i.theme : ''}.${ext}`));
         return {
           rg,
@@ -115,12 +119,16 @@ export const RENDER_OPERATIONS: Operation[] = [
             fast: i.quality === 'draft',
             encode,
             alpha,
-            crop: i.alone ? boxOf(ctx, target(one), i.element!) : undefined,
+            ...(!i.alone ? {} : tsx ? await alone(ctx.project.dir, tsx, i.element!, rg, drawn) : { crop: boxOf(ctx, target(one), i.element!) }),
             ...(view ? { view } : {}),
           },
         };
-      });
+      };
       const release = () => pins.forEach((p) => ctx.project.unpin(p));
+      const items = await Promise.all(langs.map(draw)).catch((e: unknown) => {
+        release();
+        throw e;
+      });
       // one file, one render at a time: two encoders writing it at once spoil it and each other
       const key = JSON.stringify({ ...i, background: undefined });
       for (const { options } of items) {
@@ -228,6 +236,15 @@ async function settle(ctx: Context, id: string, ms: number): Promise<Job> {
   return ctx.renderer.describe(id);
 }
 
+/** A job, with what it is paused for where that takes a person (the web version's web/src/tab-behind.ts). */
+const paused = (j: Job): NotedJob =>
+  j.reason === 'background'
+    ? {
+        ...j,
+        note: 'paused: the MOGA tab is in the background, where the browser does not paint <Html> layers. It goes on by itself once a person brings the tab to the front: ask them to. Do not start it again.',
+      }
+    : j;
+
 /** How long an MCP call waits for a render before handing back its job: clients give up on a call after a minute
  * (Claude Code's default), while the render goes on, and an agent that took that for a failure rendered again. */
 export const MCP_WAIT_MS = Number(process.env.MOGA_MCP_WAIT_MS) || 45_000;
@@ -239,6 +256,7 @@ export async function asJob<R = unknown>(ctx: Context, job: Job, ms = MCP_WAIT_M
   if (j.status === 'done') return j.result as R;
   if (j.status === 'failed') throw Object.assign(new Error(j.error), errorCode(j));
   if (j.status === 'cancelled') return j;
+  if (j.reason === 'background') return paused(j);
   return {
     ...j,
     note: `still running after ${Math.round(ms / 1000)} s, so it goes on in the background: jobs { job: "${j.id}", wait: true } waits for it (and answers with the result), cancel { job: "${j.id}" } stops it. Do not start it again.`,
@@ -258,9 +276,10 @@ export const JOB_OPERATIONS: Operation[] = [
       const id = i.job ?? i.id;
       if (!id) return ctx.renderer.list();
       if (i.cancel) return ctx.renderer.cancel(id);
-      if (!i.wait) return ctx.renderer.describe(id);
+      if (!i.wait) return paused(ctx.renderer.describe(id));
       if (ctx.surface !== 'mcp') return ctx.renderer.wait(id);
       const j = await settle(ctx, id, MCP_WAIT_MS);
+      if (j.reason === 'background') return paused(j);
       return j.status === 'running' ? { ...j, note: `still running after ${MCP_WAIT_MS / 1000} s: call jobs { job: "${id}", wait: true } again` } : j;
     },
   }),

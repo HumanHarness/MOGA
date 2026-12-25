@@ -9,7 +9,7 @@ import * as hub from '../hub.ts';
 import type { Project } from '../project.ts';
 import { keepDescribedTags, readDescriptions, writeDescription } from '../descriptions.ts';
 import { describedAs, describedOf, tagReader } from '../item-tags.ts';
-import { folderOf, folderPath, KINDS, makeFolder, moveTo, removeFolder, renameFolder, tag, tagged, type Item, type Kind } from '../organize.ts';
+import { folderOf, folderPath, forgetGone, KINDS, makeFolder, moveTo, removeFolder, renameFolder, tag, tagged, type Item, type Kind } from '../organize.ts';
 import { mediaTable } from '../media-ids.ts';
 import { AGENT_TAGS, normaliseTags, packageTags, TAG_MAX, TAGS_PER_ITEM } from '../tags.ts';
 import { bundleTags, contentsOf, folderContents } from '../bundles.ts';
@@ -180,14 +180,14 @@ export const DESCRIBE_OPERATION = rpcOperation('describe', {
 
 /** Describes and tags a media file just brought in, as import_file was asked to: the answer without its "not described
  * yet" hint once it is described, undefined when nothing was said of it. */
-export function aboutImported<R extends { kind: string | null; path: string; src: string }>(
+export function aboutImported<R extends { kind: string | null; path: string; id: string }>(
   p: Project,
   r: R,
   i: { description?: string; tags?: unknown },
 ): R | undefined {
   if (i.tags) tagMade(p, r.kind === 'video' ? 'reference' : 'media', r.path, i.tags);
   if (!i.description?.trim()) return undefined;
-  writeDescription(p, r.src, { text: i.description });
+  writeDescription(p, `media:${r.id}`, { text: i.description });
   return r;
 }
 
@@ -216,6 +216,7 @@ export function filingImports<I extends { folder?: string }, R>(run: (ctx: Conte
   return async (ctx, i) => {
     // checked first: a folder that cannot be made must not leave the file in at the top
     const folder = i.folder ? folderPath(i.folder) : '';
+    if (folder) forgetGone(ctx.project);
     const known = folder ? new Set(Object.keys(mediaTable(ctx.project.dir))) : undefined;
     const got = await run(ctx, i);
     if (!known) return got;

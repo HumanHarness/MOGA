@@ -287,3 +287,33 @@ export async function stillView(p: Project, tg: Target, ask?: ViewAsk): Promise<
   if (view && !tsxTarget(p.dir, tg)) throw new Error(NO_VIEW);
   return view;
 }
+
+/** What this computer's preview draws through (the engine's `view`, runtime/engine-stage.ts and the native stage): its
+ * monitor view, or null for MOGA's own output (bypass, no config, or no view MOGA can draw). Asked at every load of
+ * the preview, so kept until the project's moga.json, its config file or this computer's choice changes. */
+export async function previewView(p: Project): Promise<DisplayView | null> {
+  // by what the two files say, not when they were written: two choices within a millisecond are two keys
+  const text = (f: string) => {
+    try {
+      return fs.readFileSync(f, 'utf8');
+    } catch {
+      return '';
+    }
+  };
+  const k = JSON.stringify([
+    text(path.join(p.dir, 'moga.json')),
+    storedMonitor(p) ?? null,
+    text(path.join(p.dir, ...(colourSetting(p)?.config ?? '').split('/'))),
+  ]);
+  const kept = previews.get(key(p));
+  if (kept?.k === k) return kept.view;
+  let view: DisplayView | null = null;
+  const c = colourSetting(p) && (await configOf(p).catch(() => null));
+  if (c) {
+    const m = monitorOf(p, (await viewChoices(c.b, c.s.working)).views);
+    view = m.bypass || !m.display ? null : { display: m.display, view: m.view };
+  }
+  previews.set(key(p), { k, view });
+  return view;
+}
+const previews = new Map<string, { k: string; view: DisplayView | null }>();

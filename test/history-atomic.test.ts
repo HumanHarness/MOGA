@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { atomicWrites, tempBeside, writeFileAtomic } from '../ops/write-atomic.ts';
@@ -18,7 +18,7 @@ import { sweepTemps } from '../ops/history-files.ts';
 import { putAsideBack, setAside } from '../ops/history-aside.ts';
 
 test('a commit log line another process is still appending is not read, and nothing fails on it', () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const log = path.join(dir, 'history', 'commits.jsonl');
@@ -36,7 +36,7 @@ test('a commit log line another process is still appending is not read, and noth
 });
 
 test('an object is written beside its place and renamed in, so a reader never opens one half written', () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const objects = path.join(dir, 'history', 'objects');
@@ -72,7 +72,7 @@ test('an object is written beside its place and renamed in, so a reader never op
 });
 
 test('a commit line cut short by a crash is cut off before the next commit, and a bad line never hides the rest', () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const log = path.join(dir, 'history', 'commits.jsonl');
@@ -103,7 +103,7 @@ test('a commit line cut short by a crash is cut off before the next commit, and 
 });
 
 test('an object cut short (left empty by a power cut before it reached the disk) is written again by the next commit', () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const file = path.join(dir, 'compositions', 'teaser.json');
@@ -120,7 +120,7 @@ test('an object cut short (left empty by a power cut before it reached the disk)
 });
 
 test('a read outside a change never writes back over a file another process wrote after it read', () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   const file = path.join(dir, 'compositions', 'teaser.json');
   const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -165,7 +165,7 @@ function failNextCommit() {
 }
 
 test("an unlocked operation whose commit fails puts back only what it wrote, never another operation's or a person's change", async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const at = (f: string) => path.join(dir, f);
@@ -201,7 +201,7 @@ test("an unlocked operation whose commit fails puts back only what it wrote, nev
 });
 
 test("a write after an operation ended, from a timer its writes set (live sync's apply), is not kept as that operation's", async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const at = (f: string) => path.join(dir, f);
@@ -231,7 +231,7 @@ test("a write after an operation ended, from a timer its writes set (live sync's
 });
 
 test("a temporary file a killed write left beside a project file is not history's or sync's, and is swept once a minute old", async (t) => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   const at = (f: string) => path.join(dir, f);
   const dead = 2 ** 22 + 7;
@@ -273,7 +273,7 @@ test("a temporary file a killed write left beside a project file is not history'
 test("a file kept aside by a running operation of another process is not swept, though its body's time is old", () => {
   // a hard link to the file it replaces: its modification time is that file's, maybe days old, while it was made a
   // moment ago. The pid says nothing across containers, WSL or a shared folder: only its age keeps it
-  const dir = tmpProject();
+  const dir = jsonProject();
   const file = path.join(dir, 'assets', 'cardLabel.json');
   const hourAgo = new Date(Date.now() - 60 * 60_000);
   fs.utimesSync(file, hourAgo, hourAgo);
@@ -298,7 +298,7 @@ function failTempOf(name: string) {
 
 for (const locked of [true, false])
   test(`an operation whose second file's write meets a full disk puts back its first (${locked ? 'locked' : 'unlocked'})`, async () => {
-    const dir = tmpProject();
+    const dir = jsonProject();
     const p = createContext(dir).project;
     history.checkpoint(p);
     const at = (f: string) => path.join(dir, f);
@@ -323,7 +323,7 @@ for (const locked of [true, false])
   });
 
 test("a commit that fails to flush cuts off only its own line, never another process's appended after it", () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const log = path.join(dir, 'history', 'commits.jsonl');
@@ -346,7 +346,7 @@ test("a commit that fails to flush cuts off only its own line, never another pro
 });
 
 test('a commit cut short by a full disk is cut off again', () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const log = path.join(dir, 'history', 'commits.jsonl');
@@ -367,7 +367,7 @@ test('a commit cut short by a full disk is cut off again', () => {
 });
 
 test('a commit naming a file in new folders flushes each folder up to the project before it', () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const file = path.join(dir, 'components', 'fresh', 'parts', 'a.ts');
@@ -397,7 +397,7 @@ test('a file an operation wrote that another writer rewrote in place with the sa
   // writeFileAtomic flushed the body as its temporary file, so the commit flushes only its folder. In an unlocked turn
   // another writer that does not flush (an agent's Edit tool, an editor saving in place) may put the same bytes back
   // in place: the hash still matches, but a power cut can leave that file empty while the commit names it
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const open = fs.openSync;
@@ -446,7 +446,7 @@ function refuseRenames() {
 }
 
 test('an operation whose rename Windows keeps refusing fails with the file as it was, never written in place', async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const file = path.join(dir, 'assets', 'cardLabel.json');
@@ -477,7 +477,7 @@ test('an operation whose rename Windows keeps refusing fails with the file as it
 
 for (const locked of [true, false])
   test(`an operation that writes a file twice, its second rename refused, puts the file back as it was (${locked ? 'locked' : 'unlocked'})`, async () => {
-    const dir = tmpProject();
+    const dir = jsonProject();
     const p = createContext(dir).project;
     history.checkpoint(p);
     const file = path.join(dir, 'assets', 'cardLabel.json');
@@ -588,7 +588,7 @@ function fillDiskAtCommit() {
 
 for (const locked of [true, false])
   test(`a commit failing on a full disk puts the operation's files back with no new space (${locked ? 'locked' : 'unlocked'})`, async () => {
-    const dir = tmpProject();
+    const dir = jsonProject();
     const p = createContext(dir).project;
     history.checkpoint(p);
     const at = (f: string) => path.join(dir, f);

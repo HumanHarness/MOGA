@@ -7,9 +7,9 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { normaliseTag, normaliseTags, packageTags, TAG_MAX } from '../ops/tags.ts';
-import { seedComponent, legacyComponent, tmpProject } from './helpers.ts';
+import { seedComponent, legacyComponent, jsonProject } from './helpers.ts';
 
-const dir = tmpProject('components');
+const dir = jsonProject('components');
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const rowOf = (b: any, kind: string, name: string) => b.items.find((r: any) => r.kind === kind && r.name === name);
@@ -89,8 +89,8 @@ test("an asset's tags from put_asset, and a description's tags show on its row a
 });
 
 test("a package carries its items' tags, outside its hash, and import puts them on what it brings", async () => {
-  const from = createContext(tmpProject());
-  const to = createContext(tmpProject());
+  const from = createContext(jsonProject());
+  const to = createContext(jsonProject());
   const on = (c: typeof from, name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, c);
   seedComponent(from.project.dir, { ...legacyComponent, tag: 'tag-ticker' });
   await on(from, 'tag', { items: [{ kind: 'component', name: 'tag-ticker' }], add: ['Ticker', 'Finance'] });

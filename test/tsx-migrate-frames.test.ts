@@ -1,12 +1,13 @@
 // The 1.0 → 2.0 step draws the same frames (core/tsx-migrate.ts, docs/decisions/tsx-format.md#versions): each case of
 // the step's space, every engine fixture and every example converted, drawn by the engine of format 1.0 as written and
-// by today's engine once migrated, gives the same display list on every frame (cases) or every tenth (projects). The
+// by the engine of format 2.0 once migrated, gives the same display list on every frame (cases) or every tenth (projects). The
 // fixtures are read as they were in 1.0, from a checkout of then. Needs both engines built, so it is run by hand:
 //   git worktree add /tmp/moga-1.0 <the commit before format 2.0>
 //   (cd /tmp/moga-1.0/engine && cargo build --release --bin moga-gpu)
-//   (cd engine && cargo build --release --bin moga-gpu)
-//   MOGA_1=/tmp/moga-1.0 node --test test/tsx-migrate-frames.test.ts
-// MOGA_GPU_1 names another build of 1.0's moga-gpu, MOGA_GPU another of today's.
+//   git worktree add /tmp/moga-2.0 <the commit before format 3.0>
+//   (cd /tmp/moga-2.0/engine && cargo build --release --bin moga-gpu)
+//   MOGA_1=/tmp/moga-1.0 MOGA_GPU_2=/tmp/moga-2.0/engine/target/release/moga-gpu node --test test/tsx-migrate-frames.test.ts
+// MOGA_GPU_1 names another build of 1.0's moga-gpu.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -17,12 +18,15 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { migrateTree } from '../core/tsx-migrate.ts';
 import { comp } from './tsx-migrate.test.ts';
-import { engineBinary } from '../ops/engine-render.ts';
 
-const now = engineBinary();
+const now = process.env.MOGA_GPU_2 ?? '';
 const old = process.env.MOGA_1 ?? '';
 const then = process.env.MOGA_GPU_1 ?? path.join(old, 'engine/target/release/moga-gpu');
-const skip = !fs.existsSync(now) ? `no ${now}` : !old || !fs.existsSync(then) ? 'MOGA_1 names no checkout of format 1.0 with its engine built' : false;
+const skip = !fs.existsSync(now)
+  ? 'MOGA_GPU_2 names no engine of format 2.0'
+  : !old || !fs.existsSync(then)
+    ? 'MOGA_1 names no checkout of format 1.0 with its engine built'
+    : false;
 
 const items = (bin: string, file: string, step: number) => {
   const r = spawnSync(bin, ['--source', file, '--items', '--step', String(step)], { encoding: 'utf8', maxBuffer: 1 << 30 });
@@ -31,7 +35,7 @@ const items = (bin: string, file: string, step: number) => {
 
 /** A push that changes nothing drawn inside it. */
 const IDENTITY =
-  /^Push \{ matrix: \[1(\.0)?, 0(\.0)?, 0(\.0)?, 1(\.0)?, 0(\.0)?, 0(\.0)?\], opacity: 1(\.0)?, clip: None, corners: None, grade: None, blend: Normal, mask: None, streak: None, blur: 0(\.0)?, warp: None, filter: None, displace: None \}$/;
+  /^Push \{ matrix: \[1(\.0)?, 0(\.0)?, 0(\.0)?, 1(\.0)?, 0(\.0)?, 0(\.0)?\], opacity: 1(\.0)?, clip: None, corners: None, grade: None, blend: Normal, (blend_space: None, )?mask: None, streak: None, blur: 0(\.0)?, warp: None, filter: None, displace: None \}$/;
 
 /** A frame's display list as what it draws: numbers to a millionth, and the pushes that change nothing (a group of 1.0
  * with no place of its own pushed one; a layer of 2.0 does not) or hold nothing left out with their pops. */
@@ -47,7 +51,16 @@ export function picture(out: string): string {
         const items: string[] = [];
         let depth = 0,
           from = 0;
-        const body = m[2]!.replace(/-?\d+\.\d+(e-?\d+)?/g, (n) => String(+Number(n).toFixed(6) || 0));
+        const body = m[2]!
+          .replace(/-?\d+\.\d+(e-?\d+)?/g, (n) => String(+Number(n).toFixed(6) || 0))
+          .replace(
+            /uniforms: \[(.*?\]\))\]/g,
+            (_, u: string) =>
+              `uniforms: [${u
+                .split(/, (?=\(")/)
+                .sort()
+                .join(', ')}]`,
+          );
         for (let i = 0; i <= body.length; i++) {
           const c = body[i];
           if (c === '{' || c === '[' || c === '(') depth++;

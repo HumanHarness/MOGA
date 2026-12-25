@@ -10,9 +10,8 @@
 // `focused`, `typed` …) are keyframeable here as there, and below 0 they run on the layer's own clock, so the layer
 // plays a short demo of itself where it is placed. `zoom` scales the whole layer (1 is the stage's dp size; 2 suits a
 // 1080p film).
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
 import path from 'node:path';
+import { writeComponents } from '../../write.ts';
 import { ICONS } from '../../../../packages/m3e/m3e-button/icons.ts';
 import { SIZES } from '../../../../packages/m3e/m3e-button/m3e.ts';
 import { shapePoints } from '../../../../examples/components/components/shape-beat/shapes.ts';
@@ -169,7 +168,7 @@ const cornerOf = (h: string, sq: string, pressedR: string) =>
 
 const buttonParams = (
   label: boolean,
-) => `${label ? "  label: { type: 'string', default: 'Get started', group: 'Text' },\n" : ''}  icon: { type: 'string', default: '${label ? '' : 'heart'}', group: 'Text' },
+) => `${label ? "  label: { type: 'string', default: 'Get started', group: 'Text', translate: true },\n" : ''}  icon: { type: 'string', default: '${label ? '' : 'heart'}', group: 'Text' },
   variant: { type: 'string', default: 'filled', group: 'Look' },
   size: { type: 'string', default: 's', group: 'Look' },
 ${label ? '' : "  width: { type: 'string', default: 'default', group: 'Look' },\n"}  shape: { type: 'string', default: 'round', group: 'Look' },
@@ -288,7 +287,7 @@ const chip = `// <chip> (packages/m3e/m3e-chip), written by generate/m3e-ui.ts: 
 export const meta = {"preview":{"duration":3}};
 export const params = {
   kind: { type: 'string', default: 'filter', group: 'Look' },
-  label: { type: 'string', default: '工程师', group: 'Text' },
+  label: { type: 'string', default: '工程师', group: 'Text', translate: true },
   icon: { type: 'string', default: '', group: 'Text' },
   selected: { type: 'number', default: -1, min: -1, max: 1, group: 'State' },
   elevated: { type: 'number', default: 0, min: 0, max: 1, group: 'Look' },
@@ -365,7 +364,7 @@ const list = `// <list> (packages/m3e/m3e-list), written by generate/m3e-ui.ts: 
 // prettier-ignore
 export const meta = {"preview":{"duration":3}};
 export const params = {
-${DEF.map(([ic, h, l], j) => `  icon${j + 1}: { type: 'string', default: '${ic}', group: 'Row ${j + 1}' },\n  headline${j + 1}: { type: 'string', default: '${h}', group: 'Row ${j + 1}' },\n  line${j + 1}: { type: 'string', default: '${l}', group: 'Row ${j + 1}' },`).join('\n')}
+${DEF.map(([ic, h, l], j) => `  icon${j + 1}: { type: 'string', default: '${ic}', group: 'Row ${j + 1}' },\n  headline${j + 1}: { type: 'string', default: '${h}', group: 'Row ${j + 1}', translate: true },\n  line${j + 1}: { type: 'string', default: '${l}', group: 'Row ${j + 1}', translate: true },`).join('\n')}
   active: { type: 'number', default: -1, min: -1, group: 'State' },
   width: { type: 'number', default: 320, min: 0, group: 'Look' },
   segmented: { type: 'number', default: 1, min: 0, max: 1, group: 'Look' },
@@ -493,12 +492,12 @@ const textField = `// <text-field> (packages/m3e/m3e-text-field), written by gen
 export const meta = {"preview":{"duration":3}};
 export const params = {
   variant: { type: 'string', default: 'outlined', group: 'Look' },
-  label: { type: 'string', default: 'Bot 名字', group: 'Text' },
-  value: { type: 'string', default: '测试工程师', group: 'Text' },
+  label: { type: 'string', default: 'Bot 名字', group: 'Text', translate: true },
+  value: { type: 'string', default: '测试工程师', group: 'Text', translate: true },
   typed: { type: 'number', default: -1, min: -1, max: 1, group: 'State' },
   focused: { type: 'number', default: -1, min: -1, max: 1, group: 'State' },
   phase: { type: 'number', default: -1, group: 'State' },
-  supporting: { type: 'string', default: '', group: 'Text' },
+  supporting: { type: 'string', default: '', group: 'Text', translate: true },
   icon: { type: 'string', default: '', group: 'Text' },
   width: { type: 'number', default: 280, min: 0, group: 'Look' },
   zoom: { type: 'number', default: 2, min: 0, group: 'Look' },
@@ -572,9 +571,4 @@ const files: Record<string, string> = {
   shape: shape.replace('// prettier-ignore', IMPORT + '// prettier-ignore'),
   'text-field': textField.replace('// prettier-ignore', IMPORT + '// prettier-ignore'),
 };
-for (const [name, src] of Object.entries(files)) {
-  const file = path.join(OUT, `${name}.tsx`);
-  fs.writeFileSync(file, src);
-  // laid out as every file of the repository is
-  execFileSync('npx', ['oxfmt', file], { stdio: 'inherit' });
-}
+writeComponents(Object.entries(files).map(([name, src]) => ({ file: path.join(OUT, `${name}.tsx`), src })));

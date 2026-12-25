@@ -4,10 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { hitNamed, ownId, type ElementHit } from '../core/element-search.ts';
 import { matcher } from '../ops/element-search.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (input: Record<string, unknown>) => registry.run('search', { kind: 'element', ...input }, ctx) as Promise<any[]>;
 
 test('a token finds every element that takes it, with its path, the group it is in and when it shows', async () => {
@@ -91,4 +92,51 @@ test("a composition written in TSX is searched too: its layers by their attribut
   assert.deepEqual([badge.id, badge.type, badge.path, badge.clip], ['badge', 'layer', '/layers/badge', undefined]);
   const [slate] = await run({ q: 'Clapboard' });
   assert.deepEqual([slate.composition, slate.id, slate.text, slate.clip], ['reel', 'slate', 'Clapboard', true]);
+});
+
+test('an element of a TSX composition that places another names it; one that places a component does not', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const dir = path.join(ctx.project.dir, 'compositions');
+  const at = new URL('../engine/fixture/projects/kinds/compositions/', import.meta.url);
+  fs.cpSync(at, dir, { recursive: true });
+  const [placed] = await run({ q: 'id: intro-02', composition: 'kinds' });
+  assert.deepEqual([placed.type, placed.shows], ['composition', 'intro']);
+  const [badge] = await run({ q: 'id: nameplate', composition: 'kinds' });
+  assert.deepEqual([badge.type, badge.shows], ['badge', undefined]);
+});
+
+test('an element of a component the composition places is found by the id it had before it was moved there', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const dir = jsonProject();
+  fs.mkdirSync(path.join(dir, 'compositions/film'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'compositions/film.tsx'),
+    `import Shot from './film/shot.tsx';
+export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={4}>
+    <Shot id="shot" start={1} duration={2} opacity={0.5} />
+    <Rect id="ground" w={320} h={180} fill="#202020" />
+  </Composition>
+);
+`,
+  );
+  fs.writeFileSync(
+    path.join(dir, 'compositions/film/shot.tsx'),
+    `export default () => (
+  <Group id="root">
+    <Rect id="cta" w={40} h={20} fill="#ffffff" />
+    <Rect id="ground" w={20} h={20} fill="#ffffff" />
+  </Group>
+);
+`,
+  );
+  const hits = (await registry.run('search', { kind: 'element', q: '/^id: /', composition: 'film' }, createContext(dir))) as ElementHit[];
+  const cta = hitNamed(hits, 'cta')!;
+  assert.deepEqual([cta.file, ownId(cta)], ['compositions/film/shot.tsx', 'cta']);
+  assert.equal(hitNamed(hits, cta.id), cta);
+  // one of the composition itself comes first
+  assert.equal(hitNamed(hits, 'ground')!.file, undefined);
+  assert.equal(hitNamed(hits, 'gone'), undefined);
 });

@@ -20,7 +20,7 @@ const num = (el: TsxEl, attr: string): number | undefined => {
   return v.kind === 'number' ? v.n : undefined;
 };
 
-/** The compositions a file imports, by tag: their project paths. */
+/** The compositions and components a file imports, by tag: their project paths. */
 function importsOf(rel: string, tree: TsxTree): Map<string, string> {
   const dir = rel.slice(0, rel.lastIndexOf('/') + 1);
   const out = new Map<string, string>();
@@ -94,12 +94,13 @@ export function tsxWorld(
         keys: (value) => keysOf(here, value).map((t) => +((timed ? start : zero) + t / rate - start).toFixed(6)),
       };
       if (k === ids.length - 1) break;
-      // into what it holds: a group's children, or the composition it imports
+      // into what it holds: a group's children, or the file it draws
       const nested = importsOf(file, at).get(el.tag);
       clock = inside(el, clock);
       if (nested) {
         const t = read(nested);
-        const r = t?.root.find((e) => e.tag === 'Composition');
+        // a component's own element is no part of the path, as a composition is not
+        const r = t?.root.find((e) => e.tag === 'Composition') ?? t?.root[0];
         if (!t || !r) return undefined;
         file = nested;
         at = t;

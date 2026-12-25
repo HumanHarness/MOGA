@@ -2,14 +2,14 @@
 
 ## Sub-features
 
-- `speed` on a `<Video>` (0 to 100): the source time is the speed integrated over time (`Node::own_time`), so keyframes on `speed` ease from one speed to the next and a stretch at 0 holds a frame. `time` (keyed) shows a source second directly, as a time remap. A `<Group>`'s `speed` is integrated the same way ([decision](../../../../docs/decisions/media.md#speed)).
-- `set_speed { composition, element, speed, keep }`: a constant speed. `keep: "source"` (default) shows the same stretch of the file, so the clip's time group ends sooner or later and its keyframes are drawn together or apart; `keep: "duration"` keeps its length. A keyed speed or a remapped time is refused with why.
-- Timeline edits (head trim, cut) move `offset` on by the source seconds played at the clip's speed; a clip with a keyed speed keeps a start before its group's instead.
+- `speed` on a `<Video>` (0 to 100): the source time is the speed integrated over time (`Node::own_time`), so keyframes on `speed` ease from one speed to the next and a stretch at 0 holds a frame. `time` (keyed) shows a source second directly, as a time remap. The `speed` of a placed composition or component is integrated the same way ([decision](../../../../docs/decisions/media.md#speed)).
+- `set_speed { composition, element, speed, keep }`: a constant speed. `keep: "source"` (default) shows the same stretch of the file, so the clip ends sooner or later and its keyframes are drawn together or apart; `keep: "duration"` keeps its length. A keyed speed or a remapped time is refused with why.
+- Timeline edits (head trim, cut) move `offset` on by the source seconds played at the clip's speed; a clip with a keyed speed keeps a start before that of what it is in instead.
 - Studio: a picked video's values show `speed` (1 where the file writes none), a number field with 0.5×, 1×, 2×, 3×, 4× and 5× chips under it (`tsx-value-<id>-speed-field`, `tsx-value-<id>-speed-speed-2`). Both write set_speed (keep source); a speed with keyframes is edited as any keyed number, with its diamond.
 - `freeze_frame { composition, element, at, duration = 2 }`: the frame at `at` held; the clip is cut there, a clip of the same file at speed 0 comes in, the rest comes on later. At the clip's first frame the whole clip comes later; at its end its last frame is held after it. Refused for a keyed speed or a remapped time.
 - Timeline: right-click a video clip with the playhead over it, 定格当前帧 (`menu-clip-freeze-<row id>`). A clip at speed 0, and a clip's stretch past the end of its file, are hatched and marked 定格 (`timeline-hold-<row id>`).
 - Sound: a video's own sound and an `<Audio>` at another speed play along a time map (`Sound.map`), pitch kept (`pitch="keep"`, the default) or moved (`pitch="shift"`); silent where held (speed 0). The Studio's values show `pitch` once the speed is not 1.
-- The preview (native and browser) plays the engine's own track: a keyed speed, a remapped time and a group at another speed are heard as an export mixes them.
+- The preview (native and browser) plays the engine's own track: a keyed speed, a remapped time and a placed composition at another speed are heard as an export mixes them.
 
 ## How to get to it (user POV)
 

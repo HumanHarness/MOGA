@@ -8,6 +8,7 @@
 
 import { FAILED, framed, LATE, MARKER, pageDocument, PROJECT, type PageParts } from './page-document.ts';
 import { pageFiles, readPage } from './page-files.ts';
+import type { MogaSheets } from './stage-fonts.ts';
 
 /** A page the engine wants drawn: engine/src/outside/handed.rs `Wanted`, as a draw answers it. */
 export type PageWanted = {
@@ -33,7 +34,8 @@ export type PageWanted = {
 export type PagesDrawn = {
   /** `folder`: the hash of the page's folder when the page was read, where the drawer can ask for it */
   /** `missing`: files the page names that the project does not have, which it was drawn without */
-  drawn: { key: string; frame: number; bitmap: ImageBitmap; folder?: string | null; missing?: string[] }[];
+  /** `live`: what the page does that its clock does not reach: it may draw this frame otherwise the next time */
+  drawn: { key: string; frame: number; bitmap: ImageBitmap; folder?: string | null; missing?: string[]; live?: string }[];
   errors: { key: string; error: string }[];
 };
 
@@ -173,7 +175,7 @@ function captureDocument(html: string, shim: string, nonce: string) {
           g.globalAlpha = Number(getComputedStyle(surface).opacity);
           g.drawImage(surface,0,0,surface.width,surface.height*(innerHeight-${MARKER})/innerHeight,0,0,width,height);
           const bitmap = target.transferToImageBitmap();
-          try { port.postMessage({generation,frame,width,height,bitmap},[bitmap]); }
+          try { port.postMessage({generation,frame,width,height,bitmap,live:clock.live()},[bitmap]); }
           catch (error) { bitmap.close(); throw error; }
         } catch { fail('page capture failed'); }
       };
@@ -214,9 +216,26 @@ export const letGo = 'closed';
 /** The error of a page that has not shown the frame yet: it stays open, and goes on. */
 export const unfinished = 'the page has not shown this frame yet';
 
+/** Calls `late` once this document has been shown for `ms` on end: a hidden tab is not painted, so nothing in it is late. */
+function shownFor(ms: number, late: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const start = () => {
+    clearTimeout(timer);
+    if (!document.hidden) timer = setTimeout(late, ms);
+  };
+  document.addEventListener('visibilitychange', start);
+  start();
+  return () => {
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', start);
+  };
+}
+
 export type DrawerOptions = {
   /** Where the three.js MOGA ships is. */
   three?: string;
+  /** The style sheets MOGA ships (runtime/stage-fonts.ts mogaSheets). */
+  sheets?: MogaSheets;
   /** Answers the hash of a page's folder now, for a caller that keeps frames: each frame drawn says the one its page
    * was read from, and a page read from another is read again. */
   folder?: (src: string) => Promise<string | null>;
@@ -234,12 +253,18 @@ export type DrawerOptions = {
  * (runtime/page-document.ts) and hands its picture over a private port.
  */
 export function pageDrawer(url: (src: string) => string, shim: string, device?: string | VerifiedPage, o: DrawerOptions = {}) {
-  // laid out and painted, but under the stage and never pressed
+  // On top of the stage, too faint to see and never pressed. Each page is laid out and painted whole, and shows one
+  // pixel no other covers: Chromium paints a frame that is covered whole once a second, and a picture waits for a paint.
   const holder = document.createElement('div');
-  holder.style.cssText = 'position:fixed;left:0;top:0;z-index:-1;pointer-events:none';
+  holder.style.cssText = 'position:fixed;left:0;top:0;opacity:0.001;z-index:2147483647;pointer-events:none';
   document.body.appendChild(holder);
   let disposed = false,
     generation = 0;
+  // a page that has not opened yet could not while the tab was hidden: it has as long again
+  const shownAgain = () => {
+    if (!document.hidden) for (const p of pages.values()) if (!p.shown) p.opened = performance.now();
+  };
+  document.addEventListener('visibilitychange', shownAgain);
   type Job = { key: string; id: number; picture: Promise<ImageBitmap>; end(bitmap?: ImageBitmap, error?: string): void };
   type Page = {
     src: string;
@@ -256,7 +281,9 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     shown: boolean;
     failed?: string;
     folder?: string | null;
+    files?: ReturnType<typeof pageFiles>;
     missing: Set<string>;
+    live?: string;
     release: () => void;
   };
   const pages = new Map<string, Page>();
@@ -281,6 +308,9 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
   const open = (w: PageWanted): Page => {
     const iframe = document.createElement('iframe');
     iframe.setAttribute('sandbox', 'allow-scripts');
+    const pixel = document.createElement('div');
+    pixel.style.cssText = 'position:relative;width:1px;height:1px;overflow:hidden';
+    pixel.appendChild(iframe);
     const channel = new MessageChannel();
     const controller = new AbortController();
     const p: Page = {
@@ -298,7 +328,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         iframe.onload = null;
         channel.port2.close();
         channel.port1.close();
-        iframe.remove();
+        pixel.remove();
       },
     };
     pages.set(w.key, p);
@@ -314,7 +344,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
           p.job?.end(undefined, p.failed);
         }
       };
-      holder.appendChild(iframe);
+      holder.appendChild(pixel);
     };
     let files: ReturnType<typeof pageFiles> | undefined;
     p.port.onmessage = ({ data }) => {
@@ -336,6 +366,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       const [, , width, height, frame] = JSON.parse(job.key) as [number, unknown, number, number, number];
       const b: unknown = data?.bitmap;
       const said = typeof device === 'string' || (data?.width === width && data?.height === height);
+      if (typeof data?.live === 'string') p.live ??= data.live.slice(0, 200);
       if (b instanceof ImageBitmap && said && data.frame === frame && b.width === width && b.height === height) return job.end(b);
       if (b instanceof ImageBitmap) b.close();
       job.end(
@@ -357,7 +388,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       // hash asked after could name the page read before them
       const folder = await o.folder?.(w.src).catch(() => undefined);
       if (signal.aborted) throw new Error(letGo);
-      const files = pageFiles({ read: local, three: o.three ?? '', own: own(), signal, web: o.web });
+      const files = pageFiles({ page: at, read: local, three: o.three ?? '', sheets: o.sheets, own: own(), signal, web: o.web });
       const page = await files.file(at);
       if (!page) throw new Error(`${w.src}: 404`);
       return { html: await page.blob.text(), from: page.url, files, folder };
@@ -370,7 +401,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       }
       const r = await reading;
       p.folder = r.folder;
-      files = r.files;
+      files = p.files = r.files;
       if (controller.signal.aborted) throw new Error(letGo);
       if (r.html.startsWith(captureHeader)) {
         if (!transfersPages()) throw new Error(unsupported);
@@ -478,7 +509,6 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       close(w.key);
       p = undefined;
     }
-    const until = performance.now() + budget;
     for (;;) {
       p ??= open(w);
       const [cw, ch] = w.css;
@@ -486,12 +516,12 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       if (p.iframe.style.cssText !== style) p.iframe.style.cssText = style;
       const page: Page = p;
       const job = ask(page, w);
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let stop = () => {};
       try {
         const bitmap = await Promise.race([
           job.picture,
           new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error(unfinished)), Math.max(0, until - performance.now()));
+            stop = shownFor(budget, () => reject(new Error(unfinished)));
           }),
         ]);
         if (page.job === job) page.job = undefined;
@@ -512,15 +542,16 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         }
         throw e;
       } finally {
-        clearTimeout(timer);
+        stop();
       }
     }
   };
 
   /** The files the page was drawn without. */
   const without = (key: string) => {
-    const missing = pages.get(key)?.missing;
-    return missing?.size ? { missing: [...missing] } : {};
+    const p = pages.get(key);
+    const live = p?.live ?? p?.files?.live();
+    return { ...(p?.missing.size ? { missing: [...p.missing] } : {}), ...(live ? { live } : {}) };
   };
 
   /** Draws each page whose frame is owed, within `budget` ms each; pages no longer wanted are let go. */
@@ -553,6 +584,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
   const dispose = () => {
     disposed = true;
     over.abort();
+    document.removeEventListener('visibilitychange', shownAgain);
     kept.clear();
     for (const key of pages.keys()) close(key);
     holder.remove();

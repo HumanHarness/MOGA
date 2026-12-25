@@ -1,6 +1,6 @@
 # Project components
 
-Four components written for this project (`components/<tag>/component.tsx` + `schema.json`), each moved by M3 Expressive's own springs, tokens and shapes, and placed in `compositions/showcase.json` like kit components:
+Four components written for this project (`components/<tag>/component.tsx` + `schema.json`), each moved by M3 Expressive's own springs, tokens and shapes, and placed in `compositions/showcase.tsx` like kit components:
 
 - `stat-tile`: the tile springs in, the number counts up and the bar fills; its badge is an `expressive-shape` layer of its own, sitting on it (`"on": "tile"`).
 - `stagger-list`: rows enter one after another on the expressive spatial spring; the layer keyframes `selected` to move the selection.

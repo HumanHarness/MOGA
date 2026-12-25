@@ -313,6 +313,7 @@ test('deploy-uat.yml workflow follows feature/wgpu only, serialized, pinned to t
       string,
       {
         if?: string;
+        needs?: string;
         concurrency?: { group?: string; 'cancel-in-progress'?: boolean };
         environment?: { name?: string; url?: string };
       }
@@ -333,15 +334,20 @@ test('deploy-uat.yml workflow follows feature/wgpu only, serialized, pinned to t
   assert.match(raw, /git merge-base --is-ancestor "\$TARGET_SHA" origin\/feature\/wgpu/);
   assert.ok(!raw.includes('origin/main'), 'deploy-uat.yml must not deploy commits from main');
 
-  // Plan gate trusts only a successful push on feature/wgpu from the same repo, or workflow_dispatch from main or feature/wgpu
-  const planIf = doc.jobs.plan?.if ?? '';
-  assert.match(planIf, /workflow_run\.event == 'push'/);
-  assert.match(planIf, /workflow_run\.conclusion == 'success'/);
-  assert.match(planIf, /workflow_run\.head_branch == 'feature\/wgpu'/);
-  assert.match(planIf, /workflow_run\.head_repository\.full_name == github\.repository/);
-  assert.match(planIf, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(planIf, /github\.ref == 'refs\/heads\/feature\/wgpu'/);
-  assert.equal(doc.jobs.plan?.environment, undefined, 'plan job must not load uat environment credentials');
+  // The first job trusts only a successful push on feature/wgpu from the same repo, or workflow_dispatch from main or feature/wgpu
+  const buildIf = doc.jobs['build-web']?.if ?? '';
+  assert.match(buildIf, /workflow_run\.event == 'push'/);
+  assert.match(buildIf, /workflow_run\.conclusion == 'success'/);
+  assert.match(buildIf, /workflow_run\.head_branch == 'feature\/wgpu'/);
+  assert.match(buildIf, /workflow_run\.head_repository\.full_name == github\.repository/);
+  assert.match(buildIf, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(buildIf, /github\.ref == 'refs\/heads\/feature\/wgpu'/);
+  // Two runners to wait for, not one: what builds the site never shares a runner with the Cloudflare token
+  assert.deepEqual(Object.keys(doc.jobs), ['build-web', 'deploy']);
+  assert.equal(doc.jobs['build-web']?.environment, undefined, 'build-web must not load uat environment credentials');
+  assert.ok(!JSON.stringify(doc.jobs['build-web']).includes('secrets.'), 'build-web must not read a secret');
+  assert.equal(doc.jobs.deploy?.needs, 'build-web');
+  assert.equal(doc.jobs.deploy?.if, undefined, 'deploy must not run after a skipped or failed build');
 
   // Deploy job is serialized, scoped to uat environment, uses fixed custom domains and WORKOS_STAGING_ADMIN_ORG
   assert.equal(doc.jobs.deploy?.concurrency?.group, 'deploy-uat');
@@ -546,4 +552,21 @@ test('a run that deploys nothing warns so, with why; one that deploys, or a dry 
   assert.equal(warned({ DECISION: 'skip-duplicate' }), `Nothing deployed: UAT already runs this commit${end}`);
   assert.equal(warned({ DECISION: 'unverified' }), `Nothing deployed: its push CI run, or its place on feature/wgpu, could not be verified${end}`);
   assert.equal(warned({ DECISION: '' }), `Nothing deployed: the decision was missing${end}`);
+});
+
+test('the site is made of what the push CI built: every part it needs is in the artifact, and kept from a push only', () => {
+  type Step = { if?: string; run?: string; with?: Record<string, string> };
+  const steps = (file: string, job: string): Step[] => parseYaml(fs.readFileSync(path.join(REPO, '.github/workflows', file), 'utf8')).jobs[job].steps;
+  const kept = steps('ci.yml', 'ui-perf').find((s) => s.with?.name === 'web-parts');
+  assert.ok(steps('deploy-uat.yml', 'build-web').some((s) => s.with?.name === 'web-parts'));
+  assert.equal(kept?.if, "github.event_name == 'push'");
+  const folders = kept!.with!.path!.trim().split(/\s+/);
+  const script = fs.readFileSync(path.join(REPO, 'scripts/uat-deploy.ts'), 'utf8');
+  const parts = [...script.match(/WEB_PARTS = \[(.*)\]/)![1]!.matchAll(/'(.*?)'/g)].map((m) => m[1]!);
+  assert.ok(parts.length);
+  for (const part of parts)
+    assert.ok(
+      folders.some((f) => part.startsWith(f)),
+      `ci.yml's web-parts has no ${part}`,
+    );
 });

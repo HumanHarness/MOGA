@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
+import { jsonProject } from '../test/helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const arg = (name: string) => {
@@ -87,8 +88,7 @@ type Row = { project: string; case: string; tool: string; first: number; median:
 const rows: Row[] = [];
 
 for (const p of PROJECTS) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `moga-bench-tools-${p.key}-`));
-  fs.cpSync(path.join(REPO, p.src), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const dir = jsonProject(p.key);
   const ctx = createContext(dir);
   for (const k of p.cases(ctx)) {
     if (ONLY && !k.name.includes(ONLY)) continue;

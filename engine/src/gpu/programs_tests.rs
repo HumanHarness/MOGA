@@ -472,10 +472,90 @@ fn a_frame_whose_configuration_the_device_refuses_says_why() {
                 "@vertex fn picture_vs() -> @builtin(position) vec4f { return vec4f(); }".into(),
             ),
         });
-    gpu.config_pictures = pipelines::Config::new(&gpu.device, &broken, &gpu.with_picture);
+    gpu.config_pictures = pipelines::Apart::config(&gpu.device, &broken, &gpu.with_picture);
     gpu.draw_target(&configured, &target);
     let why = gpu.refused_frame().expect("the frame is refused");
     assert!(why.contains("config_picture_fs"), "{why}");
     gpu.draw_target(&frame(None), &target);
+    assert_eq!(gpu.refused_frame(), None);
+}
+
+/// And one that will not build the shader of the blend modes that read their backdrop, which no frame waits for unless
+/// it draws with it (#2401).
+#[test]
+fn a_frame_whose_blend_mode_the_device_refuses_says_why() {
+    let mut gpu = renderer();
+    let frame = |blend: crate::scene::LayerBlend| {
+        let picture = || {
+            Op::Picture(PicturePrim {
+                log: None,
+                cst: None,
+                paint: None,
+                stroke_paint: None,
+                transform: Affine::IDENTITY,
+                size: [8.0, 8.0],
+                radius: 0.0,
+                border: 0.0,
+                fill: [0.0; 4],
+                stroke: [0.0; 4],
+                opacity: 1.0,
+                picture: 0,
+                uv: [0.125, 0.0, 0.0, 0.125, 0.0, 0.0],
+                dest: [0.0, 0.0, 8.0, 8.0],
+            })
+        };
+        let push = Op::Push {
+            opacity: 1.0,
+            clip: None,
+            grade: None,
+            blend,
+            blend_space: None,
+            mask: None,
+            streak: None,
+            blur: 0.0,
+            warp: None,
+            filter: None,
+            displace: [0.0; 2],
+            cached: None,
+        };
+        Prims {
+            width: 8,
+            height: 8,
+            ops: vec![picture(), push, picture(), Op::Pop],
+            pictures: vec![std::sync::Arc::new(crate::media::Picture::new(
+                8,
+                8,
+                crate::media::Layout::Rgba8,
+                vec![128; 8 * 8 * 4],
+                0,
+            ))],
+            ..Default::default()
+        }
+    };
+    let target = gpu.target(8, 8).create_view(&Default::default());
+    // the GPU's own blending does this one: a film with no other never has the shader made (#2712)
+    gpu.draw_target(&frame(crate::scene::LayerBlend::Screen), &target);
+    assert!(!gpu.blend.is_made());
+    gpu.draw_target(&frame(crate::scene::LayerBlend::Difference), &target);
+    assert_eq!(gpu.refused_frame(), None);
+    assert!(gpu.blend.is_made());
+
+    // a shader without the entry stands for one the backend's compiler refuses
+    let broken = gpu
+        .device
+        .create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(
+                "@vertex fn layer_vs() -> @builtin(position) vec4f { return vec4f(); }".into(),
+            ),
+        });
+    gpu.blend = pipelines::Apart::blend(&gpu.device, &broken, &gpu.with_layer);
+    gpu.draw_target(&frame(crate::scene::LayerBlend::Difference), &target);
+    let why = gpu.refused_frame().expect("the frame is refused");
+    assert!(
+        why.contains("the blend modes") && why.contains("blend_fs"),
+        "{why}"
+    );
+    gpu.draw_target(&frame(crate::scene::LayerBlend::Screen), &target);
     assert_eq!(gpu.refused_frame(), None);
 }

@@ -27,6 +27,8 @@ impl Compiler<'_, '_> {
                 el,
                 path,
             )?;
+            let color = self.own_css(&color).unwrap_or(color);
+            let text = self.words(&text, path);
             marks.push((collapse_spaces(&text), color));
         }
         Some(Param::Fixed(Value::Marks(Arc::new(marks))))

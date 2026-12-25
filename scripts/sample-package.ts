@@ -9,7 +9,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { layersOf } from '../core/core.ts';
 import { buildError, readProjectComponents } from '../ops/components.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { REPO } from '../ops/project.ts';
@@ -38,12 +37,11 @@ export const SAMPLES = [
 ] as const;
 
 /**
- * What keeps a sample from drawing all it shows: a component that does not load or build, and a layer, in any
- * composition or one nested in it, naming a component the project does not have (lint component/unknown) or that the
- * stage is not given (component/build), so it draws nothing. Packing refuses a sample with any, and
+ * What keeps a sample from drawing all it shows: a component that does not load or build, and what lint calls an error
+ * in any composition (a component, picture or file it names that is not there). Packing refuses a sample with any, and
  * test/sample-package.test.ts opens each packed sample in a fresh MOGA home and asks.
  */
-export function sampleProblems(ctx: Context): string[] {
+export async function sampleProblems(ctx: Context): Promise<string[]> {
   const out: string[] = [];
   const dir = ctx.project.dir;
   const { components, problems } = readProjectComponents(dir);
@@ -52,15 +50,12 @@ export function sampleProblems(ctx: Context): string[] {
     const why = buildError(dir, c.tag);
     if (why) out.push(`components/${c.tag}: ${why}`);
   }
-  const known = ctx.project.components();
-  for (const name of ctx.project.list('compositions')) {
-    const c = ctx.project.compiled({ composition: name });
-    for (const l of [c, ...Object.values(c.nested ?? {})].flatMap(layersOf)) {
-      if (l.type !== 'component') continue;
-      const tag = String(l.props.tag ?? '');
-      if (!known[tag]) out.push(`${name} ${l.id}: component/unknown <${tag}> is not one of the project's components`);
-      else if (!c.doc.components?.[tag]) out.push(`${name} ${l.id}: component/build <${tag}> is not given to the stage`);
-    }
+  const compositions = (await registry.run('list_compositions', {}, ctx)) as { name: string }[];
+  for (const { name } of compositions) {
+    const { issues } = (await registry.run('lint', { composition: name, render: false }, ctx)) as {
+      issues: { rule: string; severity: string; message: string; element?: string }[];
+    };
+    for (const i of issues) if (i.severity === 'error') out.push(`${name} ${i.element ?? ''}: ${i.rule} ${i.message}`);
   }
   return out;
 }
@@ -81,7 +76,7 @@ async function main() {
     const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-sample-'));
     fs.cpSync(path.join(REPO, s.dir), copy, { recursive: true, filter: (f) => !f.includes(`${path.sep}out`) && !f.includes(`${path.sep}golden`) });
     const ctx = createContext(copy);
-    const problems = sampleProblems(ctx);
+    const problems = await sampleProblems(ctx);
     if (problems.length) throw new Error(`${s.name} does not draw all it shows:\n  ${problems.join('\n  ')}`);
     const input = { whole_project: true, version, name: s.name, title: s.title, description: s.description, composition: s.composition, tags: [...s.tags] };
     const r = (await registry.run(publish ? 'hub_publish' : 'pack_project_package', input, ctx)) as {

@@ -6,14 +6,22 @@ import { askFirst } from '../ui/ask';
 import type { MenuEntries } from '../ui/menu';
 import { exportDestination } from './folder';
 import { deliverExport } from './export-delivery';
+import { openLayer, opensLayer, sourceEntry } from './open-layer';
 import { startPublishLayer } from './publish';
 import { tsxState } from './tsx-open';
 import { errorWords } from './error-words';
 
 export function layerMenu(element: string): MenuEntries {
   const { phase, path, flight, queue } = tsxState();
+  const open = opensLayer('', element) && {
+    label: tr('preview.inspect_element'),
+    icon: 'app-window' as const,
+    testID: 'open-layer-alone',
+    onSelect: () => openLayer('', element),
+  };
   const composition = /^compositions\/(.+)\.tsx$/.exec(path ?? '')?.[1];
-  if (!composition || phase !== 'ready' || flight || queue.length) return [];
+  const source = sourceEntry(element);
+  if (!composition || phase !== 'ready' || flight || queue.length) return [open, source];
   const pick = { composition, element };
   const w = here();
   async function prepare(publish: boolean) {
@@ -33,6 +41,8 @@ export function layerMenu(element: string): MenuEntries {
     }
   }
   return [
+    open,
+    source,
     { label: tr('publish.export_layer'), icon: 'download', testID: 'export-layer', onSelect: () => void prepare(false) },
     { label: tr('publish.share_layer'), icon: 'cloud-upload', testID: 'publish-layer', onSelect: () => void prepare(true) },
   ];

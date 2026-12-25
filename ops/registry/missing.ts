@@ -4,20 +4,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Doc } from '../../core/types.ts';
-import { forget as forgetMedia, mediaTable, moved, resolveMedia } from '../media-ids.ts';
+import { filePath, forget as forgetMedia, mediaTable, moved, resolveMedia, tsxSrc } from '../media-ids.ts';
+import { followMoves, renameInFilms } from '../media-follow.ts';
 import type { Reference } from '../references.ts';
 import { rpcOperation, runOperation } from '../operation.ts';
 import { reportTo } from '../download.ts';
 import { missingMedia, refetchMedia, relinkMedia, type Replacement } from '../media-missing.ts';
+import { tsxCompositionNames, tsxPlays } from '../media-used.ts';
 import { MG } from '../project.ts';
+import { TsxError } from '../tsx-format-reader.ts';
 import type { Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { mutateComposition } from './editing.ts';
 import { takeUpload } from './files.ts';
+import { writeFileAtomic } from '../write-atomic.ts';
 
 /** Every composition that still names a file by an old path names it by its new id instead. */
 function rewriteIn(ctx: Context) {
   return (from: string, to: string) => {
+    // a TSX file names it by its path
+    const now = filePath(ctx.project.dir, to);
+    renameInFilms(ctx.project.dir, [from], (name) => (name === from ? tsxSrc(ctx.project.dir, now) : undefined));
     for (const n of ctx.project.list('compositions')) {
       const d = ctx.project.get('compositions', n);
       if (!JSON.stringify(d).includes(JSON.stringify(from))) continue;
@@ -35,6 +42,17 @@ function rewriteIn(ctx: Context) {
     }
   };
 }
+
+/** The compositions in TSX that use the linked video at `file`. */
+const filmsUsing = (dir: string, file: string) =>
+  tsxCompositionNames(dir).filter((n) => {
+    try {
+      return tsxPlays(dir, n, file);
+    } catch (e) {
+      if (e instanceof TsxError) return false; // it does not parse: lint says so
+      throw e;
+    }
+  });
 
 /** The linked videos (absolute paths) a composition's video layers use. */
 const clipsOf = (dir: string, d: Doc) =>
@@ -57,7 +75,10 @@ export const MISSING_OPERATIONS: Operation[] = [
         .map((f) => ({
           path: f,
           name: path.basename(f),
-          compositions: ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(f)),
+          compositions: [
+            ...ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(f)),
+            ...filmsUsing(ctx.project.dir, f),
+          ],
         })),
   },
   {
@@ -83,12 +104,12 @@ export const MISSING_OPERATIONS: Operation[] = [
       if (known && known !== r.id) {
         forgetMedia(ctx.project.dir, r.id);
         moved(ctx.project.dir, known, r.path);
-        Object.assign(r, { id: known, src: `media:${known}` });
+        Object.assign(r, { id: known, src: tsxSrc(ctx.project.dir, r.path) });
       }
       const f = path.join(ctx.project.dir, 'moga.json');
       const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
       cfg.references = (cfg.references as string[]).filter((x) => path.resolve(ctx.project.dir, x) !== from);
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      writeFileAtomic(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
       for (const n of ctx.project.list('compositions'))
         if (clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(from))
@@ -96,6 +117,7 @@ export const MISSING_OPERATIONS: Operation[] = [
             for (const { layer: l } of MG.docLayers(d, false))
               if (l.type === 'video' && path.isAbsolute(String(l.props?.src)) && path.resolve(String(l.props!.src)) === from) l.props!.src = r.path;
           });
+      followMoves(ctx.project.dir);
       return r;
     },
   },

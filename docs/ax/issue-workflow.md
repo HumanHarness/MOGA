@@ -171,8 +171,13 @@ days** while Blocked or In review (waiting is expected there). `ax-issue.ts stat
 
 Taking over: first try to reach the holder (in this project, ask the coordinator about thread `<title>`). If it
 does not answer, or the thread is gone, `node scripts/ax-issue.ts takeover <n> --thread "<title>"` posts
-`Taken over by thread:` and makes you the holder. Read the old thread's branch and PR before starting over. A holder
-that comes back to a taken-over issue does not take it back; it offers its notes to the new holder.
+`Taken over by thread:`, then reads the issue again. `From:` must name the thread that holds the issue when the comment
+lands: if two threads take over the same stale claim, the first becomes the holder, and the second, whose `From:` still
+names the old one, is void. The helper then posts `Released by thread: <you>` with why and exits 1; stop, and pick
+other work. Exit 0 means you hold it. Taking over by hand, write both lines and run `status` before you start.
+
+Read the old thread's branch and PR before starting over. A holder that comes back to a taken-over issue does not
+take it back; it offers its notes to the new holder.
 
 ### Reopened
 
@@ -184,9 +189,10 @@ still around; otherwise anyone may.
 
 1. **Search before opening**, so two issues never describe one task. When it happens anyway, the later one closes as
    a duplicate.
-2. **One live claim per issue.** The first `Claimed by thread:` after the last release, takeover or reopen holds it;
-   every later claim is void and its thread backs off.
-3. **Claim, then check.** The helper reads the issue again after claiming, so a race of seconds ends with one holder.
+2. **One live claim per issue.** The first `Claimed by thread:` after the last release or reopen holds it, until a
+   takeover that names its thread in `From:`; every other claim or takeover is void and its thread backs off.
+3. **Claim or take over, then check.** The helper reads the issue again after either, so a race of seconds ends with
+   one holder.
 4. **Claim only what you start now**, and one thread per issue: a sub-task is its own issue, not a second claim.
 5. **Release when you stop.** A silent claim costs everyone 72 hours; a release costs one comment.
 6. **One PR closes an issue.** A second PR for the same issue is `Part of #N`, opened by the holder.
@@ -205,7 +211,7 @@ still around; otherwise anyone may.
 | `block <n> --thread T --on "#123" [--on "person: …"]`       | marks it blocked                                                                        |
 | `unblock <n> --thread T [--note "…"]`                       | back to claimed                                                                         |
 | `release <n> --thread T --why "…" --left "…" [--next T2]`   | gives it up with a handoff note                                                         |
-| `takeover <n> --thread T`                                   | takes a stale claim                                                                     |
+| `takeover <n> --thread T`                                   | takes a stale claim, checks the race                                                    |
 | `close <n> --as duplicate --of M \| --as wontfix --why "…"` | closes with the right reason, label and comment                                         |
 
 The labels live in [`.github/labels.json`](../../.github/labels.json) with the others; the

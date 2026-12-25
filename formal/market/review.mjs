@@ -14,10 +14,12 @@ import { drawerScript } from '../../test/page-drawer.ts';
 function fragment(file, start, end, prefix = '', suffix = '') {
   const text = readFileSync(new URL('../../' + file, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const a = text.indexOf(start);
-  const b = text.indexOf(end, a);
+  const b = end ? text.indexOf(end, a) : text.length;
   assert.ok(a >= 0 && b > a, file);
   return stripTypeScriptTypes(prefix + text.slice(a, b) + suffix);
 }
+/** A phone's app: neither the web version nor a desktop. */
+const PHONE = { WEB: false };
 const body = fragment('studio/features/market-stage.tsx', '  let web: WebViewRef', '  const meta =');
 const item = { package: { name: '@moga/backgrounds' }, kind: 'layer', name: 'dot-field' };
 function mount(i = item, native = false, detail = {}, frames = {}) {
@@ -71,8 +73,8 @@ function mount(i = item, native = false, detail = {}, frames = {}) {
       marketStageTarget,
       readLayer,
       splashDone,
-      ...frames,
       WEB: !native,
+      ...frames,
       native: () => native,
       html: signal('stage'),
       rpc: () => new Promise((resolve, reject) => asks.push((error) => (error ? reject(error) : resolve({ doc: {}, tokens: {} })))),
@@ -101,7 +103,7 @@ function mount(i = item, native = false, detail = {}, frames = {}) {
         .forEach((fn) => fn()),
   };
 }
-test('legacy web, phone and native routing', () => {
+test('web, phone and native routing', () => {
   for (const kind of ['component', 'composition', 'layer']) {
     const i = { ...item, kind };
     for (const [web, native] of [
@@ -110,8 +112,8 @@ test('legacy web, phone and native routing', () => {
       [false, false],
     ]) {
       const route = marketStageTarget(i, web, native);
-      assert.equal(route.engine, native || (web && kind === 'layer'));
-      assert.equal(route.page, web && kind === 'layer' ? 'engine-stage' : 'stage');
+      assert.equal(route.engine, native || web);
+      assert.equal(route.page, web ? 'engine-stage' : 'stage');
       assert.equal(route.target.item, (kind === 'layer' ? 'component' : kind) + ':' + i.name);
     }
   }
@@ -279,6 +281,7 @@ test('late frame failure cannot replace the next theme', async () => {
   let deliver, answer;
   const listener = fragment('runtime/engine-stage.ts', "addEventListener('message'", 'void boot();');
   runInNewContext(listener, {
+    leaving: false,
     boot: async () => ({}),
     addEventListener: (_, fn) => {
       deliver = fn;
@@ -303,7 +306,7 @@ test('late frame failure cannot replace the next theme', async () => {
   s.dispose();
 });
 function transportState() {
-  return { transport: 0, running: false, playId: undefined, loadGen: 0, t: 0 };
+  return { transport: 0, running: false, playId: undefined, loadGen: 0, t: 0, bare: false };
 }
 
 test('engine echoes the frame request and load sequence on success', async () => {
@@ -333,6 +336,8 @@ test('engine echoes the frame request and load sequence on success', async () =>
   assert.equal(await late, undefined);
   assert.deepEqual({ ...latest }, { type: 'shown', t: 1.5, seq: 3, request: 21 });
 });
+/** Values made in the other realm, as this one's. */
+const plain = (v) => JSON.parse(JSON.stringify(v));
 test('a second frame at the same time or a new load supersedes pending boxes and shown', async () => {
   const code =
     fragment(stage, 'async function reportBoxes(', '/** Every pickable') +
@@ -344,6 +349,7 @@ test('a second frame at the same time or a new load supersedes pending boxes and
     const delayed = Promise.withResolvers();
     const boot = Promise.withResolvers();
     const replies = [];
+    const loads = [];
     let calls = 0;
     const handle = runInNewContext(code, {
       ...transportState(),
@@ -351,7 +357,7 @@ test('a second frame at the same time or a new load supersedes pending boxes and
       draw: async () => {},
       comparison: { load() {} },
       boot: () => boot.promise,
-      source: async () => null,
+      source: async () => (loads.push('source'), null),
       follow: [{ scene: 'scene', layer: 'a' }],
       followedBoxes,
       boxesAt: async () => {
@@ -366,11 +372,13 @@ test('a second frame at the same time or a new load supersedes pending boxes and
     const frame = { type: 'frame', t: 1, request: 1, seq: 3 };
     const late = handle(frame);
     await started.promise;
-    const next = handle(replace === 'frame' ? { ...frame, request: 2 } : { type: 'load', seq: 4 });
-    boot.resolve({});
+    const next = handle(replace === 'frame' ? { ...frame, request: 2 } : { type: 'load', seq: 4, previewScale: 0.5, motion: 'off' });
+    boot.resolve({ ask: async (m) => (loads.push(m), { answer: {} }) });
     await next;
     delayed.resolve([{ id: 'a', box: 'old' }]);
     await late;
+    // the picked quality is known before anything of the source is read or drawn
+    assert.deepEqual(plain(loads), replace === 'frame' ? [] : [{ op: 'quality', scale: 0.5, still: true }, 'source']);
     assert.deepEqual(
       replies.map((m) => [m.type, m.boxes?.[0]?.box ?? m.request]),
       replace === 'frame'
@@ -437,9 +445,9 @@ test('same name in another package has independent replies and disposal', async 
   b.dispose();
 });
 
-test('desktop and legacy documents keep untagged frames', async () => {
+test('desktop and phone documents keep untagged frames', async () => {
   for (const native of [true, false]) {
-    const s = mount({ ...item, kind: 'component' }, native);
+    const s = mount({ ...item, kind: 'component' }, native, {}, native ? {} : PHONE);
     s.send({ type: 'hello' });
     if (!native) {
       s.asks[0]();
@@ -453,7 +461,7 @@ test('desktop and legacy documents keep untagged frames', async () => {
     s.dispose();
     assert.equal(s.timers.size, 0);
   }
-  const old = mount({ ...item, kind: 'component' });
+  const old = mount({ ...item, kind: 'component' }, false, {}, PHONE);
   old.dispose();
   old.asks[0]();
   await new Promise((resolve) => setImmediate(resolve));
@@ -461,6 +469,7 @@ test('desktop and legacy documents keep untagged frames', async () => {
 });
 
 const stage = 'runtime/engine-stage.ts';
+const faces = 'runtime/stage-faces.ts';
 test('source files follow a relative icon import inside a package', () => {
   const files = new Map([
     ['moga.json', '{}'],
@@ -485,7 +494,7 @@ test('Saira bytes reach the engine, absent package fonts never fetch from a proj
     sourceDir: () => root,
   });
   assert.deepEqual(Object.keys(fonts.files), ['saira.woff2']);
-  const add = runInNewContext(fragment(stage, 'const sheetsAdded', "/** The stage's faces") + 'addSheet', { atob });
+  const add = runInNewContext(fragment(faces, 'const sheetsAdded', "/** The stage's faces").replace('export async', 'async') + 'addSheet', { atob });
   const calls = [];
   await add(
     {
@@ -503,7 +512,7 @@ test('Saira bytes reach the engine, absent package fonts never fetch from a proj
   assert.deepEqual(calls, [fs.readFileSync(path.join(root, 'saira.woff2'))]);
 });
 test('Home and an open project forward the same package query under their own base', async () => {
-  const bridge = fragment('studio/features/stage-asks.ts', 'const kept', '/**\n * The web version').replace('export function', 'function');
+  const bridge = fragment('studio/features/stage-asks.ts', 'const kept', '/**\n * The media for a stage').replace('export function', 'function');
   for (const prefix of ['', '/p/open']) {
     let url;
     const ask = runInNewContext(bridge + 'answerAsk', {
@@ -526,16 +535,19 @@ test('Home and an open project forward the same package query under their own ba
 test('built stage registers Latin once, then only the additional subset for a second source', async () => {
   const helpers = await import('../../runtime/stage-fonts.ts');
   const requests = [];
-  const add = runInNewContext(fragment(stage, 'const sheetsAdded', '/** What is loaded:').replaceAll('import.meta.url', 'document.baseURI') + 'addFonts', {
-    ...helpers,
-    URL,
-    document: { baseURI: 'https://example.test/runtime/engine-stage.html' },
-    served: () => false,
-    fetch: async (url) => {
-      requests.push(new URL(url).pathname);
-      return new Response(String(url).endsWith('/stage.html') ? '<link rel="stylesheet" crossorigin href="/assets/stage.css">' : 'bytes');
+  const add = runInNewContext(
+    fragment(faces, 'const sheetsAdded').replaceAll('export async', 'async').replaceAll('import.meta.url', 'document.baseURI') + 'addFonts',
+    {
+      ...helpers,
+      URL,
+      document: { baseURI: 'https://example.test/runtime/engine-stage.html' },
+      served: () => false,
+      fetch: async (url) => {
+        requests.push(new URL(url).pathname);
+        return new Response(String(url).endsWith('/stage.html') ? '<link rel="stylesheet" crossorigin href="/assets/stage.css">' : 'bytes');
+      },
     },
-  });
+  );
   const added = [];
   const engine = {
     ask: async (m) => {
@@ -653,7 +665,7 @@ test('the package load brackets its first engine draw so Back can release withou
   const painting = Promise.withResolvers();
   const done = Promise.withResolvers();
   const load = runInNewContext(
-    fragment(stage, 'async function stop(', 'const comparison =') + fragment(stage, 'async function load(', 'async function handle(') + 'load',
+    fragment(stage, 'async function stop(', 'const comparison =') + fragment(stage, 'const soundTrack', 'async function handle(') + 'load',
     {
       ...transportState(),
       comparison: { load() {} },
@@ -842,6 +854,7 @@ test('market draws wait for HTML and fail closed without consulting the project'
       media: { want() {} },
       playingNow: false,
       market: true,
+      quality: {},
       shim: 'clock',
       queue: Promise.resolve(),
       drawPages,
@@ -871,17 +884,13 @@ test('packaged page drawer uses an opaque frame and cancels a pending clock on d
   const attrs = {};
   let iframe,
     removed = 0;
-  const createElement = () => ({
-    setAttribute: (k, v) => (attrs[k] = v),
-    style: {},
-    getContext: () => ({}),
-    appendChild: (el) => {
-      iframe = el;
-    },
-    remove: () => removed++,
-  });
+  const createElement = (tag) => {
+    const el = { setAttribute: (k, v) => (attrs[k] = v), style: {}, getContext: () => ({}), appendChild() {}, remove: () => removed++ };
+    if (tag === 'iframe') iframe = el;
+    return el;
+  };
   const drawer = runInNewContext(body + 'pageDrawer', {
-    document: { createElement, body: { appendChild() {} } },
+    document: { createElement, body: { appendChild() {} }, addEventListener() {}, removeEventListener() {} },
     MessageChannel,
     AbortController,
     performance,
@@ -975,7 +984,7 @@ test('the device clock drops a late bitmap on timeout or a failed send', async (
       remove() {},
     });
     const drawer = runInNewContext(body + 'pageDrawer', {
-      document: { createElement, body: { appendChild() {} } },
+      document: { createElement, body: { appendChild() {} }, addEventListener() {}, removeEventListener() {} },
       MessageChannel: Channel,
       AbortController,
       ImageBitmap: Bitmap,
@@ -1030,17 +1039,13 @@ test('canvas-v1 binds a private channel and releases wrong, late and duplicate f
       port1 = port;
       port2 = { close() {} };
     }
-    const createElement = () => ({
-      style: {},
-      setAttribute() {},
-      getContext: () => ({}),
-      appendChild(el) {
-        iframe = el;
-      },
-      remove() {},
-    });
+    const createElement = (tag) => {
+      const el = { style: {}, setAttribute() {}, getContext: () => ({}), appendChild() {}, remove() {} };
+      if (tag === 'iframe') iframe = el;
+      return el;
+    };
     const { pageDrawer, captureHeader } = runInNewContext(body + ';({pageDrawer,captureHeader})', {
-      document: { createElement, body: { appendChild() {} } },
+      document: { createElement, body: { appendChild() {} }, addEventListener() {}, removeEventListener() {} },
       performance,
       setTimeout,
       clearTimeout,

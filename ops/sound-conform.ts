@@ -19,25 +19,45 @@ function conformDir(dir: string, f: string) {
   return path.join(dir, 'out', 'footage', `${path.basename(f).replace(/[^A-Za-z0-9_.-]/g, '_')}-${st.size}-${Math.round(st.mtimeMs)}.pcm`);
 }
 
-const making = new Map<string, Promise<Conformed>>();
-/** The sound file `f`'s samples, decoded the first time (written aside and moved in, so a file there is whole). */
-export function conformSound(dir: string, f: string): Promise<Conformed> {
+type Making = { made: Promise<Conformed>; stop: AbortController; asking: number };
+const making = new Map<string, Making>();
+/** The sound file `f`'s samples, decoded the first time (written aside and moved in, so a file there is whole). Those
+ * who ask for one file share its decode, and it is stopped once all of them have stopped asking (`signal`). */
+export async function conformSound(dir: string, f: string, signal?: AbortSignal): Promise<Conformed> {
+  signal?.throwIfAborted();
   const out = conformDir(dir, f);
   const pcm = path.join(out, 'pcm.f32');
+  // one that was stopped still writes until its ffmpeg is gone
+  for (let old = making.get(out); old?.stop.signal.aborted; old = making.get(out)) await old.made.catch(() => {});
   if (fs.existsSync(pcm)) {
     usedClip(out);
-    return Promise.resolve(described(pcm));
+    return described(pcm);
   }
-  let p = making.get(out);
-  if (p) return p;
-  p = (async () => {
+  const run = making.get(out) ?? make(f, out, pcm);
+  run.asking++;
+  let leave: (() => void) | undefined;
+  try {
+    if (!signal) return await run.made;
+    const left = new Promise<never>((_, reject) => signal.addEventListener('abort', (leave = () => reject(signal.reason)), { once: true }));
+    return await Promise.race([run.made, left]);
+  } finally {
+    if (leave) signal!.removeEventListener('abort', leave);
+    if (!--run.asking) run.stop.abort();
+  }
+}
+
+function make(f: string, out: string, pcm: string): Making {
+  const stop = new AbortController();
+  const made = (async () => {
     fs.mkdirSync(out, { recursive: true });
-    await decodeSound(f, pcm);
+    await decodeSound(f, pcm, stop.signal);
     addedToClip(out, fs.statSync(pcm).size);
     return described(pcm);
   })().finally(() => making.delete(out));
-  making.set(out, p);
-  return p;
+  made.catch(() => {}); // whoever asked hears of it, unless all have gone
+  const run = { made, stop, asking: 0 };
+  making.set(out, run);
+  return run;
 }
 
 const described = (file: string): Conformed => ({ file, frames: Math.floor(fs.statSync(file).size / FRAME_BYTES), rate: RATE, channels: CHANNELS });

@@ -1,5 +1,6 @@
 // Frames written through a display and view (docs/decisions/colour.md#views): render and export_frame draw the
-// project's delivery view once on the finished frame, the pixels match MOGA's CPU evaluation of the same view (itself
+// project's delivery view once on the finished frame, the preview its monitor view through the engine protocol's
+// `view`, the pixels match MOGA's CPU evaluation of the same view (itself
 // checked against OpenColorIO, test/colour-views.test.ts), and changing this computer's monitor view never changes them.
 // Needs moga-gpu built (cd engine && cargo build --release --bin moga-gpu, or MOGA_GPU) and ffmpeg for the film.
 import { test } from 'node:test';
@@ -12,6 +13,9 @@ import { REPO, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
+import { Effect } from 'effect';
+import { sessionStills } from '../ops/engine-session.ts';
+import { previewView } from '../ops/colour-views.ts';
 
 const real = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu');
 const skip = !fs.existsSync(real) && 'moga-gpu is not built';
@@ -155,5 +159,50 @@ test('stills and covers are drawn through the delivery view, and a cover kept fo
   assert.ok(
     PNG.sync.read(fs.readFileSync(path.join(ctx.project.dir, plain.file))).data.equals(PNG.sync.read(fs.readFileSync(path.join(ctx.project.dir, own))).data),
   );
+  await ctx.renderer.close();
+});
+
+test('the preview draws through this computer’s monitor view, found by the engine in the project’s config', { skip }, async () => {
+  const ctx = await project();
+  const dir = ctx.project.dir;
+  // the view the preview starts on: the config's first active display's first active view
+  assert.deepEqual(await previewView(ctx.project), { display: 'sRGB', view: 'Film' });
+  await run(ctx, 'set_monitor_view', { display: 'sRGB', view: 'Film (trilinear)' });
+  const monitor = await previewView(ctx.project);
+  assert.deepEqual(monitor, { display: 'sRGB', view: 'Film (trilinear)' });
+  // drawn by the engine kept running, spoken to in the protocol the Studio's stage speaks (`view` after the config)
+  const frame = async (view: { display: string; view: string } | null) => {
+    const [s] = (await Effect.runPromise(
+      sessionStills(dir, 'compositions/film.tsx', [0], {
+        outDir: fs.mkdtempSync(path.join(dir, 'p-')),
+        ...(view ? { view: { config: '', from: '', fingerprint: '', ...view } } : {}),
+      }),
+    ))!;
+    return PNG.sync.read(fs.readFileSync(s!.file));
+  };
+  const png = await frame(monitor);
+  const want = await expected(
+    ctx,
+    'Film (trilinear)',
+    PATCHES.map((p) => working(ctx, p.hex)),
+  );
+  PATCHES.forEach((p, k) => near(at(png, p.x + 40, p.y + 40).slice(0, 3), want[k]!, 2, `${p.id} previewed through Film (trilinear)`));
+  // bypassed: MOGA's own output, from the same engine
+  await run(ctx, 'set_monitor_view', { bypass: true });
+  assert.equal(await previewView(ctx.project), null);
+  const own = await frame(null);
+  const ownExport = await run(ctx, 'export_frame', { composition: 'film', view: 'none', out: 'out/own.png' });
+  assert.ok(own.data.equals(PNG.sync.read(fs.readFileSync(path.join(dir, ownExport.out))).data), 'bypass is MOGA’s own output exactly');
+  // a view the config lacks is refused, and the engine draws none after it
+  await assert.rejects(
+    Effect.runPromise(
+      sessionStills(dir, 'compositions/film.tsx', [0], {
+        outDir: fs.mkdtempSync(path.join(dir, 'p-')),
+        view: { config: '', from: '', fingerprint: '', display: 'sRGB', view: 'Nope' },
+      }),
+    ),
+    /Nope/,
+  );
+  assert.ok((await frame(null)).data.equals(own.data));
   await ctx.renderer.close();
 });

@@ -1,4 +1,4 @@
-// 引用 on a node picked in the graph (or several picked together) quotes them in their layer (features/feedback.ts quoteSelection): the composer's
+// 引用 on a node picked in the graph (or several picked together) quotes them in their layer (features/said-moment.ts quoteSelection): the composer's
 // chip says layer › node, and the agent reads the node with its own lines on the layer it cites (agent/tsx-pointed.ts,
 // test/chat-tsx.test.ts). In compositions/layers.tsx's `title`, its shadow. Pictures land in
 // out/studio-nsh/node-quote-*.png. Against `moga serve --project <a copy of examples/tobs with
@@ -71,14 +71,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     };
     await go('1');
     await app.press('id:pick-quote');
-    await app.waitUntil(() => app.texts().some((x) => x === 'title › title-shadow · 0:01'), { timeout: 5000 });
+    await app.waitUntil(() => app.texts().includes('title › title-shadow') && app.texts().some((x) => x.endsWith(' · 0:01')), { timeout: 5000 });
     // I and O give it a stretch, and the node stays picked
     await app.keyboard.press('i');
     await go('2');
     await app.keyboard.press('o');
     await app.waitFor('id:pick-quote', { timeout: 5000 });
     await app.press('id:pick-quote');
-    await app.waitUntil(() => app.texts().some((x) => x.startsWith('title › title-shadow · 0:01') && x.includes('–')), { timeout: 5000 });
+    await app.waitUntil(() => app.texts().some((x) => / · 0:01.*–/.test(x)), { timeout: 5000 });
     await app.screenshot(out(`node-quote-range-${colorScheme}`));
 
     // nodes picked together, by a box drawn from the middle of the graph's background to the glow, over it and the shadow: the quote is

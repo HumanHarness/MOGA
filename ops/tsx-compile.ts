@@ -45,7 +45,17 @@ export type TsxSummary = {
   /** null when the file does not compile (diagnostics say why) */
   composition: { id: string; width: number; height: number; fps: number; duration: number; elements: TsxElement[] } | null;
   diagnostics: TsxDiagnostic[];
+  words?: TsxWords[];
+  files?: TsxFile[];
 };
+
+/** A file an element names (its src, or a grade's lut), as the source writes it (engine/format summary.rs `Named`). */
+export type TsxFile = { element: string; attr: string; name: string };
+
+/** Words a person reads as the source writes them (engine/format `Words`): a <Text>'s, or a parameter's that says
+ * `translate: true`. path: `title/text`, `badge/label`, `params/label`; file: none for the composition's own;
+ * missing: the language asked has no translation of them. */
+export type TsxWords = { source: string; path: string; file?: string; missing?: boolean };
 
 /** An element drawn on a frame (core/preview-boxes.ts PreviewBox): its own box, the matrix to frame pixels, and the
  * box's corners in frame pixels (top left, top right, bottom right, bottom left). */
@@ -61,23 +71,46 @@ export type TsxBox = {
   parent: number[];
   flat: boolean;
   visible: boolean;
+  /** drawn at all, on the frame or off it */
+  drawn: boolean;
+  /** it may paint outside `quad` (engine/format boxes.rs) */
+  spills?: boolean;
 };
 
-function files(dir: string, at: string) {
+function files(dir: string, at: string, lang?: string) {
   const file = path.resolve(dir, at);
   // a path this computer wrote (path.join, path.relative) has its own separators: backslashes on Windows
   const rel = at.split(path.sep).join('/');
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
-  return sourceFiles(file);
+  const got = sourceFiles(file, undefined, lang);
+  Object.assign(got.files, pagesOf(dir, got.files));
+  return got;
 }
 
-/** The composition at `rel` compiled with the files it imports. Pass proposed source to check an edit before writing it. */
-export async function compileTsx(dir: string, rel: string, proposed?: string): Promise<TsxSummary> {
+/** The pages the <Html> elements of `files` name, which the compiler checks them against (engine/format `page_check`):
+ * their parameters, and what a page loads or runs that would differ from render to render. */
+function pagesOf(dir: string, files: Record<string, string>): Record<string, string> {
+  const pages: Record<string, string> = {};
+  for (const text of Object.values(files)) {
+    if (!text.includes('<Html')) continue;
+    for (const [, src] of text.matchAll(/\ssrc=["']([^"':]+)["']/g)) {
+      const at = path.resolve(dir, src!);
+      if (path.relative(dir, at).startsWith('..')) continue;
+      const page = at.endsWith('.html') ? at : path.join(at, 'index.html');
+      if (fs.existsSync(page)) pages[page.split(path.sep).join('/')] ??= fs.readFileSync(page, 'utf8');
+    }
+  }
+  return pages;
+}
+
+/** The composition at `rel` compiled with the files it imports. Pass proposed source to check an edit before writing it,
+ * lang to compile it in another language (`locales/<lang>.json`). */
+export async function compileTsx(dir: string, rel: string, proposed?: string, lang?: string): Promise<TsxSummary> {
   const m = await load();
-  const got = files(dir, rel);
+  const got = files(dir, rel, lang);
   if (proposed !== undefined) got.files[got.entry] = proposed;
-  return JSON.parse(m.compile(got.entry, JSON.stringify(got.files))) as TsxSummary;
+  return JSON.parse(m.compile(got.entry, JSON.stringify(got.files), lang)) as TsxSummary;
 }
 
 /** Compile a pinned project version without consulting any files in the working project. */
@@ -88,10 +121,10 @@ export async function compileTsxSources(entry: string, sources: Record<string, s
 
 /** At each time (seconds), every element drawn then and where, in drawing order; the diagnostics instead when the
  * composition does not compile. */
-export async function tsxBoxesAt(dir: string, rel: string, times: number[]): Promise<{ frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] }> {
+export async function tsxBoxesAt(dir: string, rel: string, times: number[], lang?: string): Promise<{ frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] }> {
   const m = await load();
-  const got = files(dir, rel);
-  return JSON.parse(m.at(got.entry, JSON.stringify(got.files), JSON.stringify(times))) as { frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] };
+  const got = files(dir, rel, lang);
+  return JSON.parse(m.at(got.entry, JSON.stringify(got.files), JSON.stringify(times), lang)) as { frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] };
 }
 
 /** An attribute as the compiler read it: its kind (number, text, switch, keys, expression, colour keys…), its value at

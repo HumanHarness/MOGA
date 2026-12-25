@@ -20,14 +20,14 @@ uses and `ops/references.ts` (framesOf) gives the stage, so every backend shows 
 `moga-media` (and `engine/media-check.ts` for the fixtures) holds a backend to ffmpeg's stills frame by frame, forward
 and shuffled.
 
-| platform   | decoder                                    | state                                                                                                                                   |
-| ---------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                                        |
-| Windows    | Media Foundation (`windows.rs`)            | exact; ProRes and DNx in process (`craft.rs`), HEVC to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF) |
-| Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); built with the `libav` feature, else the ffmpeg process                    |
-| others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact; ProRes and DNx in process (`craft.rs`)                                                                                           |
-| Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                  |
-| the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                              |
+| platform   | decoder                                    | state                                                                                                                                    |
+| ---------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                                         |
+| Windows    | Media Foundation (`windows.rs`)            | exact; ProRes and DNx in process (`craft.rs`), HEVC to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF)  |
+| Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); the app carries its own (`libav-static`); a source build links the system's |
+| others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact; ProRes and DNx in process (`craft.rs`)                                                                                            |
+| Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                   |
+| the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                               |
 
 <a id="ffmpeg-fallback"></a>
 On a desktop Mac ffmpeg takes over a clip AVFoundation cannot read, and one it fails on after `isDecodable` said yes, as
@@ -60,7 +60,7 @@ next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is w
 
 On Windows, Media Foundation's DXGI device manager decodes into D3D11 NV12 textures. Each frame is split there, by a
 compute shader, into a Y′ texture (R8) and a CbCr one (R8G8). Each plane is shared through an NT handle and opened once
-by the renderer's device, Vulkan (Windows' default; `VK_KHR_external_memory_win32`) or D3D12 (`OpenSharedHandle`), then
+by the renderer's device, Vulkan (exports; `VK_KHR_external_memory_win32`) or D3D12 (the preview; `OpenSharedHandle`), then
 turned into RGB by the same pass (`windows_surface`). The planes are shared as plain textures because Vulkan's import of
 a whole NV12 texture makes a two-plane image in the driver's own layout: on an RTX 3090 a 640×360 frame came out in
 shifted blocks with a green bottom third, a 4K frame came out blank, and multi-clip playback lost the device (#1403).
@@ -107,6 +107,9 @@ the decoding pool decoded 15.9 times a second throttled, all of it on the 4 effi
 and 74.5 with the throttling off. Decoders are what the player and an export wait on, so each keeps its lower priority
 and opts out: Windows' execution speed throttling off for each decoding thread and the ffmpeg process, user-initiated
 quality of service on Apple (under the drawing thread's user-interactive, above utility).
+The Studio itself opts out as it starts (#2770): Windows takes a process whose window other windows cover for background
+work too, at whatever priority its threads run. On BEAR-PC with the efficiency cores kept busy, a project opened under
+another window took 59 s to over a minute, and 11 to 13 s with the throttling off.
 
 **Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
 (`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen
@@ -220,7 +223,7 @@ D3D11 device is flushed then too, as it destroys nothing before (`windows::free_
 moves (its reader is the one asked for it), and a play drops a move half done. Frames already in the cache stay as they
 were drawn: their keys do not say which file a clip was read from, before this too.
 
-A jump within a clip that stays in view (a seek, a scrub) never waits: the frame shown stays while the reader seeks, so the drawing thread never waits 150–250 ms on Media Foundation's seek to a keyframe. Only frames the caller let go are decoded again; one still decoding is never started twice (the first Windows run of this decoded a frame twice on every cut and made a film of cuts export 2.5× slower). A clip coming back into view after a cut (not asked for on the frame drawn before, `Media::next_frame`) waits for its own frame instead: the one it showed last time is from elsewhere in it and flashed up wrong for 2 to 7 frames on BEAR-PC. That wait (one seek, up to about 250 ms with Media Foundation) is taken ahead of time: a player (`moga-play`, the Studio's native stage) plays through `Playback` (`engine/src/playback.rs`: the play's clock, exact playing's hold, cueing a play and reading ahead), whose `read_ahead` samples the film at half-second intervals up to 1.5 seconds ahead (one of those times a draw at most, each again once the film has moved an eighth of a second, and none in a film without clips: each is a whole frame sampled, and sampling all three every draw cost a frame the cache held 95 ms of its 96 on BEAR-PC) and hands the clips it shows to `Painter::preroll`, which pins the cut's first three frames in the clip's reader (`Media::preroll`). Pinned frames are read behind the ones asked for (first, for a clip out of view), kept through going back, and let go once shown; a clip read ahead before it is ever shown is opened then, on a thread of its own, so neither its first appearance nor the drawing thread waits on opening it. Samples slide past a cut before it comes (the first one to see it may already be a frame in), so pins made for a cut are kept rather than replaced by later samples of it, and the frame before the one sampled is pinned too. (The first BEAR-PC run replaced pins each sample: the cut's first frame was never pinned, and asking for it after the next one was a seek back, so most cuts still waited 50–180 ms.) On the second run the film of cuts played at 109 fps against 84 before, with a cut's median wait on the drawing thread about 1 ms. Pins are kept for up to two seconds of the clip (the first cuts of a run, with decoders still cold, had lost theirs after 12 frames). A sample can also land far past a cut: after the drawing thread stalls (opening the film's first clip, a cut that waited), the first one to see a cut may be 10 frames into it, and with a 2 s GOP the cut's first frame is a seek back of 40–50 frames (126–145 ms on BEAR-PC, the worst cut of every build). So `Painter::preroll_from` finds where a cut it sees begins, sampling the time between the frame drawn and the one sampled (a few samples, once a cut), and pins from that frame. Exports read cuts ahead the same way (`moga-gpu` pre-rolls the frame half a second on): a film of cuts exports about 20 % faster in the container, frame for frame the same. `Pace::Asked` (the default, `moga-media`) decodes
+A jump within a clip that stays in view (a seek, a scrub) never waits: the frame shown stays while the reader seeks, so the drawing thread never waits 150–250 ms on Media Foundation's seek to a keyframe. Only frames the caller let go are decoded again; one still decoding is never started twice (the first Windows run of this decoded a frame twice on every cut and made a film of cuts export 2.5× slower). A clip coming back into view after a cut (not asked for on the frame drawn before, `Media::next_frame`) waits for its own frame instead: the one it showed last time is from elsewhere in it and flashed up wrong for 2 to 7 frames on BEAR-PC. That wait (one seek, up to about 250 ms with Media Foundation) is taken ahead of time: a player (`moga-play`, the Studio's native stage) plays through `Playback` (`engine/src/playback.rs`: the play's clock, exact playing's hold, cueing a play and reading ahead), whose `read_ahead` samples the film at half-second intervals up to 1.5 seconds ahead (one of those times a draw at most, each again once the film has moved an eighth of a second, and none in a film without clips: each is a whole frame sampled, and sampling all three every draw cost a frame the cache held 95 ms of its 96 on BEAR-PC) and hands the clips it shows to `Painter::preroll`, which pins the cut's first three frames in the clip's reader (`Media::preroll`). A clip seen ahead stays open from look to look (`Media::look_ahead`): it is let go once two rounds of looks have not seen it again, or the player stops reading ahead or plays from elsewhere, never by how many draws went by. (Let go after two draws, as a clip on screen is, it was closed between two looks and opened again at the next, and most cuts began late: #2778.) Pinned frames are read behind the ones asked for (first, for a clip out of view), kept through going back, and let go once shown; a clip read ahead before it is ever shown is opened then, on a thread of its own, so neither its first appearance nor the drawing thread waits on opening it. Samples slide past a cut before it comes (the first one to see it may already be a frame in), so pins made for a cut are kept rather than replaced by later samples of it, and the frame before the one sampled is pinned too. (The first BEAR-PC run replaced pins each sample: the cut's first frame was never pinned, and asking for it after the next one was a seek back, so most cuts still waited 50–180 ms.) On the second run the film of cuts played at 109 fps against 84 before, with a cut's median wait on the drawing thread about 1 ms. Pins are kept for up to two seconds of the clip (the first cuts of a run, with decoders still cold, had lost theirs after 12 frames). A sample can also land far past a cut: after the drawing thread stalls (opening the film's first clip, a cut that waited), the first one to see a cut may be 10 frames into it, and with a 2 s GOP the cut's first frame is a seek back of 40–50 frames (126–145 ms on BEAR-PC, the worst cut of every build). So `Painter::preroll_from` finds where a cut it sees begins, sampling the time between the frame drawn and the one sampled (a few samples, once a cut), and pins from that frame. Exports read cuts ahead the same way (`moga-gpu` pre-rolls the frame half a second on): a film of cuts exports about 20 % faster in the container, frame for frame the same. `Pace::Asked` (the default, `moga-media`) decodes
 
 <a id="real-time"></a>
 **Real time and exact (#1534).** That wait is right for a layer composition, which is After Effects' kind of film: every frame shows every clip at its own frame, and playback falls behind the clock rather than show anything else. A track composition is an editor's film (Resolve, Premiere): the clock goes on and a track that cannot keep up holds its picture. On BEAR-PC eight 4K H.264 clips (six on the GPU, `GPU_CLIPS`, two in software at 3–4 cores) left a cut's pinned first frame undecoded, and the wait stopped all eight tracks for about 11 frames (8-track original cuts 17–18 % late, the cut's first sample p95 410–428 ms; the 720p proxy and two tracks 0 %). So a live preview has two modes (`Media::set_real_time`; `moga-play --real-time`). Exact, the default, waits as above. Real time never waits on a clip coming into view: `Reader::enter` urges the frame it came in at and answers at once, the element draws nothing of its own until a frame from there is back (never one from before it), and its track (`<Video track>`, written by the converter for a track composition) shows the picture it showed in the draw before (`Painter`). A video on no track holds only its own picture, so one new in view shows when its frame comes. While a clip waits so, clips playing on ask for no more than the frame they show next, so the decoders go to the clip cut to first, and a clip not open yet is opened off the drawing thread, as a coming cut's is. Seats: the 16 live readers bound the decoders at work, retiring ones included (a retiring reader finishes the frame it is decoding, a seek from a key frame included). Past them a clip drawn is decoded on the drawing thread in exact, as before, and waits for a seat in real time, its track holding. Letting a clip drawn past the seats instead put some 50 decoders on the Mac mini's one 4K hardware decoder with eight tracks of cuts, and every track froze; what to decode first is a scheduler's job (#1542): decodes take turns (`Turns`, per backend through `Backend::turns`), due first, and a reader that goes cancels the seek its decoder is in (`Decoder::cancel_with`). Scheduling cannot make up for throughput, though. Eight 4K tracks cutting every 0.77 s ask the Mac mini for about 590 4K frames a second (240 to play on, about 34 from a key frame for each cut) where its decoder gives about 300 (ffmpeg VideoToolbox, saturated at four streams); fewer turns at once (2, 4 or 8) only moved decoding between the tracks playing on and the clips cut to, and 92–95 of 104 segments never showed a frame of their own. So a live preview plays a 4K original from its proxy, in either mode: preview's `auto` setting (the default) proxies any source over 1280 px (`ops/proxy.ts`), and a live reader opens a ready proxy in its place (`proxy::select`); 8-track 720p is fully fresh in both modes. Exports read the originals and are exact whatever the mode. In the Studio the native stage (`studio/ext/moga-native/src/stage.rs`) plays a composition whose videos are on tracks in real time and any other exact, and the play bar's switch (`play-options.tsx`, kept per thing shown for the session) overrides it either way (`realTime`). Exact there plays every frame: past the frame after the one last drawn, the film's start moves on by as much and it falls behind the clock rather than skip, and the stage says so (`waiting`), the hook its sound will mute on once the native stage plays sound. A film whose frames take longer than one each does not run at full rate between holds (#2093): its pace (`Playback::aim_pace`, a fraction of its rate between an eighth and the whole) follows, over half a second (`pace_for`, EffectCraft's), the rate at which the next half second of frames can be shown: `FrameCosts` keeps what a frame drawn and a frame found in the frame cache have cost lately, and the frames ahead count each as one or the other, as EffectCraft paces by the frames its prefetch has ready. A frame's cost is its render's time, or, when the next frame was behind, the time until that next one began (the GPU's share and the wait for the display included). So a stretch the cache kept plays at full rate, and one it has to draw slows evenly; the hold is left for what the pace did not see coming. While slowed the stage says `waiting` too and its sound mutes, as it does while held: sound slowed with it would drop in pitch. In a host simulation of frames costing 40–50 ms at 30 fps, both play at the same 45 ms a frame with the same spread (3.1 ms), and the paced one holds 1 frame against 69, each hold having stopped the sound.
@@ -416,6 +419,14 @@ the view (`FrameCache::fill`), and so to disk, and stops when anything is asked 
 room, or after 30 fills that kept nothing; it fills only once the frame shown is kept, so filling never moves the
 clips away from a frame still to be drawn.
 
+A film of more frames than memory holds is filled to its end as well (#2385). With memory full, a frame filled takes
+the place of one outside the window around the playhead, and only once the last write put off has gone, so no frame
+leaves memory before the disk has it. A frame the disk has already is not drawn again: it is read when it is played.
+The filling ends where the disk is full of this film too, which is when a write fails or the store lets go of a frame
+used since the film has stood as it does (`Disk::crowded`; the server says when the last frame it let go of had been
+used, `x-moga-let-go`). Filling on would trade the frames nearest the playhead for ones further away, at every rest
+again (`formal/frame-disk/FillAhead.tla`).
+
 <a id="clocks"></a>
 **Which clock a play runs on (#2225, #2226, #2227).** The native stage runs on the display's clock while it plays
 (`GpuRenderer::animating`): each display frame shows the film frame due when that display frame reaches the screen
@@ -542,7 +553,7 @@ where the map puts it to the place that best continues the grain before. Grains 
 from where the map puts the one before, so a stretch mixed alone is the same as in the whole mix, and a player that
 jumps lays at most 16 grains to start again. `pitch="shift"` reads the file along the map instead, higher when faster.
 Where the map holds still (speed 0, a frozen frame) the sound is silent. A clock at another speed above a sound (a
-group's `speed` or `time`) is part of its map: each group's own time is applied on the way down, sampled 60 times a
+component's `speed` or `time`) is part of its map: each component's own time is applied on the way down, sampled 60 times a
 second where it does not run at the film's pace. That track (`sounds::track`, a video's own sound marked `video`) is
 the only one: an export mixes it, the native preview takes it from the composition it compiled, and the browser tab
 asks its engine (`sounds`) and has its engine mix each sound at another speed a window at a time
@@ -585,6 +596,53 @@ composition clip that plays it (a press opens it there), 没有合成用到这�
 could not be read to say. Enter opens a caption in its composition at that moment and a transcribed file in its tab at
 that second. A subtitle file's line has no tab of its own: placed on a timeline (`add_captions`) its lines are found
 again as that composition's captions.
+
+**The index is kept in the web version too (#2437).** Search's inverted index (`ops/search-index.ts`, SQLite FTS5 with
+trigram tokens) runs the same queries everywhere: node:sqlite in memory on the desktop, SQLite's WebAssembly build
+(`@sqlite.org/sqlite-wasm`, 909 KB, loaded as the Studio's search opens or on the first search, never at start) in the web version, its databases in browser storage
+through the opfs-sahpool VFS (no cross-origin isolation needed). The tab no longer goes through every line on each
+search, and after a reload the index is there: what each key was indexed with is kept beside it, so only lines whose
+words changed are worked out again. That VFS holds its files open, so the tabs of one browser take turns: a tab that
+wants the index says so and takes a lock, and the tab that has it lets it go after its own search
+(`web/src/search-db.ts`; `formal/search-index` checks that no two tabs have the files at once, that no tab writes from an index another has changed since, and that a search ends unless its own tab is frozen). With the engine in the page, where that VFS cannot run, the index is in memory for the visit. The index is only a cache: a file that fails (storage full, damaged) is removed and that project's searches read an index in memory until the next visit builds it again, and the pool keeps the indexes of the 16 scopes (8 projects) used last, so a deleted or long-unopened project's index does not stay.
+In Chromium on 4 cores, 120,000 lines: building the index 9.9 s (pinyin forms most of it, as on the desktop), loading
+SQLite 0.1 to 0.3 s, the first search after a reload 0.3 to 0.45 s (12,000 lines: 0.07 s) where it was a whole build before.
+
+**A search costs what it finds, not what the project holds (#2588).** At 120,000 lines a search after the first one
+still went through every line three times: telling which had changed, reading back each line the words found a row at
+a time, and scoring and writing out every hit before keeping a page of them. Each of the three is gone:
+
+- What is said comes as one source a file (a transcript, a subtitle file, a composition's captions track), stamped by a
+  hash of its bytes, or a caption track's by one of its lines (`ops/search-said.ts`). The index keeps each source's stamp and rows (`ops/search-index.ts` `Source`)
+  and passes over a source whose stamp it has, unread; one whose stamp changed is taken again whole, and one gone has its
+  rows removed. The stamp is of what is written and not of the file's time, because the web version writes its files into
+  memory again on every visit: stamped by time, each reload took the whole index again (42 s at 120,000 lines).
+- A match is read back as one text of row numbers, and a row's key and words the first time it is found.
+- A word of one or two letters or digits is found by a second FTS5 table of the pairs side by side (`pair`, contentless,
+  no positions), where it read every body by LIKE before. Pinyin initials (jt) are often that short.
+- Only the page shown is written out, and each line's fields as scored (normalized, their pinyin) stay with the line:
+  with 120,000 lines the pinyin cache was too small to hold them, so a word with a Latin alternative (镜头, shot) worked
+  out the pinyin of every line it found again on each search.
+
+Measured in Chromium on 4 cores through the whole `search` operation in the web build, with 30 subtitle files of 4,000
+lines (before, then after): a word in one line 150 to 225 ms, then 15 to 35 ms; a word in none 160 to 185 ms, then 19 to
+34 ms; a word in a third of the lines 230 to 730 ms, then 61 to 100 ms; the first search after a reload 2.4 s, then 1.8 s;
+the index alone for a word in a tenth of the lines 53 to 80 ms, then 9 to 15 ms; one file of 4,000 lines changed 5.7 s,
+then 2.4 s. Building the index whole takes as long as before (13 s). What a search for a very common word still costs
+is scoring each line it finds, to order them.
+
+**The first search after a reload costs what it finds too (#2437).** It took 1.8 s at 120,000 lines, to learn that
+nothing had changed: 0.9 s reading every line's key and row back from the index, and 0.4 s reading every subtitle file
+into lines to hash them. Now a source's rows are one run, kept as its first and last row; a line's key and words are
+kept by row (`line`) and read only for the rows a search finds, and its hit is made of them, so a file whose bytes have
+the stamp indexed is not read into lines at all. The Studio's search, as it opens, asks for what is said by no words,
+which finds nothing and has SQLite loaded and the project's index open for the first word typed. The index's file has
+32 KB pages and up to 64 MB of them kept in memory while it is open: each page read or written is a call to the
+browser's storage, and SQLite's own 4 KB pages and 2 MB made up more than half of building the index.
+
+Measured as above: a line said once, 34 to 53 ms after a reload with the search open, 0.45 s when nothing opened the
+index first (an agent's search); a word in an eighth of the lines 0.3 s; building the index whole 7.6 to 8.8 s where it
+took 19 s in the same run. A search after three seconds with none opens the index's file again (70 to 95 ms).
 
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
@@ -700,9 +758,19 @@ through the clips' maps as a transcript's words do and follow the cut; without, 
 composition's clock. Lines on screen at once get a track each. A `<Text>` has no runs, so italic, bold and underline are
 taken out, and an ASS or SSA file's look (styles and override tags: fonts, colours, outlines, positions, moves,
 karaoke) is not read: its animation is per-line commands, not keyframes, and half a conversion would look wrong. The
-answer's `left_out` says each of these, so a file is never said to have come in whole. `export_captions` writes a
+answer's `left_out` says each of these, so a file is never said to have come in whole. A subtitle file beside a video
+or sound (same folder and name, as a player looks for one: `talk.srt` or `talk.zh.vtt` beside `talk.mp4`) is what that
+file says when it has no transcript (`ops/transcripts.ts` `besideCues`; an empty file, or one that does not read, counts as
+none, so the recording is transcribed as usual): `transcribe` answers its lines at once
+(`by: subtitles`) and transcribes only with `replace`, `transcript` reads them with their times (a line is one entry,
+as the file gives no finer times), the library marks the file as written down (one pass over
+`media/`, each file looked up once in its folder's table of subtitle names, as it runs on every listing), and `add_captions` without `subtitles`
+captions it from those lines, as written, following the cut. `export_captions` writes a
 captions track (or group) back out as `.srt` or `.vtt` to upload beside the film; a round trip gives the same texts and
-frames.
+frames. In the Studio a subtitle file carried from the library, or from the computer, and let go on the timeline is
+placed this way: let go on a clip that is heard, its lines follow that clip's cut (`elements`); elsewhere they start
+where it was let go (`at`); the notice says when the file's own look was left behind. A captions track's menu has
+导出字幕文件 with SRT and WebVTT, delivered as any export is (saved in `out/` on the desktop, downloaded on the web).
 
 Each caption keeps its own look, and `apply_look` gives one caption's look to more of them in one write and one undo
 step, as a slide transition is set on one slide and applied to the rest: the texts named, its track (its group in a
@@ -715,7 +783,7 @@ many texts it reaches; the font for the whole project asks first, with how many 
 Why: a caption element that read the transcript as it drew would follow the cut by itself, but one line could not be
 corrected, moved or styled, and an agent could not see its words in the file.
 
-Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`, `studio/test/apply-look.test.tsx`,
+Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`, `studio/test/subtitle-drop.test.tsx`, `studio/test/apply-look.test.tsx`,
 `engine/format/src/captions.rs` (its tests).
 
 <a id="loudness"></a>
@@ -988,7 +1056,7 @@ until the dip is laid along its time map.
    `libav` feature, linking the system's libavcodec): a demuxer and decoder kept open a clip, a seek a jump to the key
    frame before (open 134 → 17 ms, a shuffled seek's median 123 → 71 ms in the cloud container, software), and one
    hardware device for the process shared by every clip, CUDA where NVIDIA's driver is loaded and VA-API elsewhere
-   (`MOGA_HWDEC=cuda|vaapi|off`), six regular sessions and up to three for preview cuts. Frames are copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
+   (`MOGA_HWDEC=cuda|vaapi|off`), six regular sessions and up to three for preview cuts. Frames are copied back as NV12, or P010 for 10 bits (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
    into the GPU yet): VA-API on Intel and AMD, NVDEC on NVIDIA, for 8-bit H.264 and HEVC (Main 10 where the GPU has
    it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264 (`encode/ffmpeg.rs`, still one ffmpeg process an export, which costs
    nothing measurable): on the G15 a film of cuts exports at 129 fps with NVENC against 121 with libx264, on about one
@@ -1061,12 +1129,18 @@ until the dip is laid along its time map.
     and write 10-bit HDR (BT.2020 PQ or HLG, in HEVC or ProRes), with footage converted from its own tags. It changes
     how films look, so preview and export switch together on the wgpu line.
 11. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
-12. **Linux packages, once Linux is stable** (the owner's call, 2026-12-13): a person installs MOGA and configures
-    nothing. The app carries its own FFmpeg decode libraries, built in CI under the LGPL with VA-API and NVDEC (the
-    `libav` feature then links those, not the system's; the -dev packages and clang are for building only). NVIDIA
-    decodes through the driver's own libcuda and libnvcuvid, loaded at run time; Intel and AMD through VA-API, which
-    their Mesa drivers bring. With no device, an old driver or a failure, software. A driver updated but not yet
-    loaded (NVML "version mismatch") says to restart and decodes in software meanwhile. Channels, in order: an
-    AppImage on GitHub Releases behind the Studio's own updater (0008-studio-updates.md); then a signed apt
-    repository (.deb from CI, updates left to apt, the in-app updater off); then Flathub. Before any of them, export
-    must not ship GPL x264: NVENC or VA-API encode, or x264 kept out of the package.
+12. **Linux packages** (#1257; the owner's call, 2026-12-13): a person installs MOGA and configures nothing.
+    - **Done: the app carries its own FFmpeg.** `scripts/linux-ffmpeg.sh` builds FFmpeg and what it links from pinned
+      sources under the LGPL, with NVDEC, NVENC and VA-API and no x264 or x265 (CI job `linux-ffmpeg`). `moga-gpu` and
+      the Studio link its decoders (`libav-static`), and `bin/ffmpeg` is the same build. NVIDIA's libcuda and libnvcuvid
+      are opened at run time and need driver 470 or later; Intel and AMD go through the VA-API driver of the system's
+      Mesa or intel-media-driver, looked for where Debian, Fedora and Arch put it. With no device, an old driver or a
+      failure, software. A driver updated but not yet loaded (NVML "version mismatch") says to restart and decodes in
+      software meanwhile.
+    - **H.264 with no GPU encoder is OpenH264's**, chosen by asking the ffmpeg which encoders it has, so a system
+      ffmpeg with x264 still uses that. OpenH264 has no constant quality: its quantizer is held instead, at
+      `1.2 × CRF − 4.5`, fitted to x264's VMAF on four 1080p clips, for 1.1 to 1.6 times the bytes (0.3 to 0.7 on a
+      noisy one). It takes no picture over 4096×2304 (9,437,184 pixels in
+      whole 16×16 blocks, any shape), so such an export stops first and says to use a smaller size. H.265 needs a GPU encoder and says so.
+    - **Next**, in order: an AppImage on GitHub Releases behind the Studio's own updater (0008-studio-updates.md); then a
+      signed apt repository (.deb from CI, updates left to apt, the in-app updater off); then Flathub.

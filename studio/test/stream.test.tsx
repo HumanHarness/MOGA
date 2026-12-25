@@ -1,6 +1,7 @@
 // A live turn, streamed: needs `moga serve` on its default port with an agent available (OPENCODE_GO_API_KEY).
 // nsh test --target web test/stream.test.tsx
-import { open, test } from 'nsh/test';
+import { test } from 'nsh/test';
+import { open } from './studio';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -11,8 +12,7 @@ test('a reply streams in: the operations the agent runs show before its answer',
     width: 1440,
     height: 900,
     colorScheme: 'light',
-    network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.settings': ZH },
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.press('id:new-chat');

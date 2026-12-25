@@ -9,10 +9,13 @@
 // its length, with the stage's small fixed wobble from `hash`), and stops 28 px short. The note pops `delay` seconds
 // in, the arrow draws 0.35 s later at a hand's pace; it holds 1.5 s at least (or `hold` seconds), then the note fades
 // and the arrow retracts so they are gone at the element's end.
+import ArrowNoteStage from './arrow-note/stage.tsx';
+
 // prettier-ignore
 export const meta = {"preview":{"duration":3}};
+
 export const params = {
-  text: { type: 'string', default: 'New in 2.0', group: 'Text' },
+  text: { type: 'string', default: 'New in 2.0', group: 'Text', translate: true },
   tx: { type: 'number', default: 1200, group: 'Target' },
   ty: { type: 'number', default: 790, group: 'Target' },
   lx: { type: 'number', default: 1500, group: 'Note' },
@@ -29,7 +32,7 @@ export default function ArrowNote() {
   // where the arrow leaves the note: on its box's edge toward the target, 22 px out
   const dx = tx - lx;
   const dy = ty - ly;
-  const out0 = 1 / max(max(abs(dx) / max(1, size('note').w / 2), abs(dy) / max(1, size('note').h / 2)), 0.000001);
+  const out0 = 1 / max(max(abs(dx) / max(1, size('stage/note').w / 2), abs(dy) / max(1, size('stage/note').h / 2)), 0.000001);
   const dl = max(0.000001, hypot(dx, dy));
   const ax = lx + dx * out0 + (dx / dl) * 22;
   const ay = ly + dy * out0 + (dy / dl) * 22;
@@ -60,52 +63,24 @@ export default function ArrowNote() {
   const hk = clamp(ease('out(3)', t - drawAt - drawDur * 0.9, 0.18), 0, 1) * (1 - l);
   const drift = clamp((t - landed) / max(1, leave - landed + 1), 0, 1);
   return (
-    <Group
-      id="stage"
-      y={54}
-      scale={(1 + 0.015 * (0.5 - cos(PI * drift) / 2)) * (0.94 + 0.06 * clamp(focus, 0, 1))}
-      opacity={0.3 + 0.7 * clamp(focus, 0, 1)}
-      blur={(1 - clamp(focus, 0, 1)) * 10}
-    >
-      <Group id="frame" x={-960} y={-594}>
-        <Path id="shaft" d={`M${ax},${ay} Q${cx},${cy} ${bx},${by}`} stroke="{md.sys.color.primary}" strokeWidth={7} trimEnd={k} opacity={k > 0.001 ? 1 : 0} />
-        <Path
-          id="head"
-          d={`M${h1x},${h1y} L${bx},${by} L${h2x},${h2y}`}
-          stroke="{md.sys.color.primary}"
-          strokeWidth={7}
-          trimEnd={hk}
-          opacity={hk > 0.001 ? 1 : 0}
-        />
-        <Row
-          id="note"
-          x={lx}
-          y={ly}
-          paddingX={look === 'pill' ? 51.2 : 0}
-          paddingY={look === 'pill' ? 20.48 : 0}
-          radius={999}
-          fill={look === 'pill' ? '{md.sys.color.primary}' : 'rgba(0, 0, 0, 0)'}
-          scale={(0.6 + 0.4 * pop) * (1 - l * 0.2)}
-          opacity={clamp(ease('out(2)', t - delay, 0.45), 0, 1) * (1 - l)}
-        >
-          <Text
-            id="words"
-            text={text}
-            font="flex"
-            tabular
-            size={64}
-            weight={700}
-            lineHeight={1.15}
-            letterSpacing={-0.01}
-            w={620}
-            wrap
-            balance
-            hug
-            align="center"
-            color={look === 'pill' ? '{md.sys.color.on-primary}' : '{md.sys.color.on-surface}'}
-          />
-        </Row>
-      </Group>
+    <Group id="root">
+      <ArrowNoteStage
+        id="stage"
+        bend={bend}
+        blur={(1 - clamp(focus, 0, 1)) * 10}
+        delay={delay}
+        exit={exit}
+        focus={focus}
+        hold={hold}
+        look={look}
+        lx={lx}
+        ly={ly}
+        scale={(1 + 0.015 * (0.5 - cos(PI * drift) / 2)) * (0.94 + 0.06 * clamp(focus, 0, 1))}
+        text={text}
+        tx={tx}
+        ty={ty}
+        y={54}
+      />
     </Group>
   );
 }

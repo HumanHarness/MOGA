@@ -60,12 +60,15 @@ It needs `java`. It uses `TLA2TOOLS=<tla2tools.jar>` when set. Otherwise it down
 | `ResetAtHello.cfg` | the code, with the restart count reset at each hello | `EventuallyReady` broken |
 | `NoHold.cfg` | the code, without `holdWhile` | `CoverWaits` broken |
 | `NoRelease.cfg` | the code, with a web view that goes leaving `st().web` set | `CoversDrawn` broken |
+| `NativeStage.cfg` | a desktop's stage, drawn in the Studio's own process | every property holds, and it is never started again |
+| `NativeWatched.cfg` | the same stage, watched as a page is (before #2770) | `NeverCut` broken |
 
 These are the rules the code keeps, each with the config that shows it is needed:
 - **A watchdog, not a timer** (`Watch`; `PR574`, `Timers`). Every second, while the preview has a page (`st().web`), it checks whether the page owes an answer (`owed()`: its hello, or the answer to the newest load handed to it) and has said nothing for `helloWait`. If so, it starts the page again (`helloAt = 0`, `retry`), with no limit. Any message from the page counts as life, and silence is measured from the page's start, its last message or the last load sent, whichever is latest. A timer armed per fetch ran out on the start screen; a timer for the hello alone never caught a page that stopped after it.
 - **A wait that keeps growing** (`Grow`, `NoGrow`). `helloWait` doubles from 8 s up to 2 min, and a load gets one step more (16 s to start). With a 30 s ceiling, a page that needed longer was cut every time.
 - **The count resets only once the page draws** (`ResetAtHello`). `restarts` goes back to 0 at `loaded` (or at a hello when there is nothing to show). Reset at every hello, a load slower than the wait would be cut, start again, say hello, and be cut again forever.
 - **A web view that goes is released** (`Release`, `NoRelease`). `StageView` (`studio/features/stage-view.tsx`) calls `releaseStage` on unmount, which clears `st().web`, `helloAt` and `ready` unless a newer web view has already attached. Otherwise the covers' hold kept waiting on a page that was gone.
+- **A desktop's stage is not watched** (`Native`, `NativeWatched`). It is no page (`nativeStageShown`): it has nothing to fetch, no process of its own, and says hello at once. It answers a load only once its renderer is made, which can take a minute on a busy PC, and a restart would drop the renderer half made.
 - **Covers hold while the preview loads** (`Hold`, `NoHold`). `holdWhile` in `preview-stage.ts` counts as busy any preview that has a web view and a target, is not ready, has not failed, and is not comparing.
 
 ## Replay on a real build

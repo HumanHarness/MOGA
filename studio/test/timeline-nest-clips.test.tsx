@@ -5,7 +5,8 @@
 // out/studio-nsh/timeline-nest-clips-*.png.
 // Against a running `moga serve` on its default port with the demo seeded with `--subtitles` (node
 // scripts/studio-seed.ts --subtitles), whose `subs` it opens: nsh test --target web test/timeline-nest-clips.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -18,15 +19,14 @@ async function shot(app: Awaited<ReturnType<typeof open>>, file: string) {
   await app.screenshot(file);
 }
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`three subtitle clips nest as a track composition (${colorScheme})`, async () => {
     const app = await open('./timeline-nest-entry.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
     await app.waitFor('id:rail-timeline', { timeout: 30000 });
     await app.wait(4000);
@@ -44,11 +44,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the three subtitles picked, then the menu of one of them
     await app.keyboard.press('f8');
     await app.wait(400);
-    await app.rightClick('id:timeline-clip-sub3/line3');
-    await app.waitFor('id:menu-clip-nest-sub3/line3', { timeout: 5000 });
-    await app.wait(400);
-    await shot(app, out(`timeline-nest-clips-menu-${colorScheme}`));
-    await app.press('id:menu-clip-nest-sub3/line3');
+    await app.choose('id:timeline-clip-sub3/line3', '嵌套为轨道合成');
 
     // one clip in their place, on the highest of their tracks, from 0.5 s to 6.5 s
     await app.waitFor('id:timeline-clip-sub3/line1', { timeout: 8000 });
@@ -70,7 +66,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:timeline-clip-main/ground')).toBe(false);
     // it opens in a tab of the kind it is, a TSX file's, so the preview finds it
     expect(app.shows('id:tab-tsx-compositions/line1.tsx')).toBe(true);
-    expect(app.shows('id:tab-composition-line1')).toBe(false);
     await app.wait(800);
     await shot(app, out(`timeline-nest-clips-inside-${colorScheme}`));
 

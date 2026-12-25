@@ -8,7 +8,7 @@
 // `locked` track changes (I7). A refusal throws with why, in words the Studio shows as they are. Pure:
 // ops/registry/tsx-tracks.ts reads the file and writes the tree this answers.
 import { editTree } from './tsx-edits.ts';
-import { isFolder, isTrackTree, numberOf, timeEdit, type TimeEdit } from './tsx-time.ts';
+import { isTrackTree, numberOf, spanOf, timeEdit, type TimeEdit } from './tsx-time.ts';
 import { swapAt } from './tsx-attr.ts';
 import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
@@ -16,7 +16,8 @@ import type { AttrWritten } from './tsx-attr.ts';
 import { coded, refused } from './error-code.ts';
 
 /** A clip on a track, from its first frame to the frame after its last, on the composition's clock. */
-export type Clip = { id: string; track: string; from: number; to: number };
+/** `locked`: the element itself is locked (set_layers), whatever its track. */
+export type Clip = { id: string; track: string; from: number; to: number; locked?: boolean };
 /** A track, numbered from the bottom (track 1 is the main track), with its clips in time order. */
 export type Lane = { id: string; number: number; locked: boolean; sync: boolean; clips: Clip[] };
 
@@ -39,6 +40,11 @@ export function layerOnly(tree: TsxTree, what: string) {
  * (docs/decisions/tsx-format.md#switches): four switches and a label colour. */
 export const LAYER_SWITCHES = ['off', 'solo', 'muted', 'locked', 'label'] as const;
 
+/** What a text keeps as its own: its words, its clock, its name, its switches, the layer it is parented to and its matte. The rest
+ * is its look: what apply_look copies (ops/registry/apply-look.ts), add_captions keeps when it makes captions again,
+ * and a text added on a track takes from the one before it (ops/registry/tsx-add.ts). */
+export const OWN = new Set<string>(['text', 'start', 'duration', 'speed', 'offset', 'time', 'name', 'parent', 'matte', 'matteMode', ...LAYER_SWITCHES]);
+
 /** A switch as written: `{true}` or `{false}`, undefined when left out or written another way. */
 export function switchOf(el: TsxEl, name: string): boolean | undefined {
   const src = el.attrs[name];
@@ -49,13 +55,12 @@ export function switchOf(el: TsxEl, name: string): boolean | undefined {
 
 export const fpsOf = (tree: TsxTree) => numberOf(tree.root[0]!, 'fps') ?? 30;
 
-/** The ids from a clip down to what carries its time, the clip's own first. A clip mostly carries its own; a nested
- * composition put on a track is a wrapping (engine/convert-core.ts `composition`: its box, its fit, a crop, then the
- * clock that plays it) of groups with no time of their own around the one element that has one. That element's start
- * and duration are the clip's, as a folder's span is what it holds (core/tsx-time.ts windowOf), and the timeline moves,
- * trims and cuts it there. What else the wrapping holds (a mask's shape, a shadow) has no time and stays as it is. */
+/** The ids from a clip down to what carries its time, the clip's own first. A clip mostly carries its own; a layer shown
+ * through a matte is a folder of the two, and the one of them that has a time is the clip's, as a folder's span is what
+ * it holds (core/tsx-time.ts windowOf): the timeline moves, trims and cuts it there, and the other stays as it is. A
+ * folder of several with a time is the clip whole. */
 function clockPath(clip: TsxEl): TsxEl[] {
-  if (clip.tag !== 'Group' || !isFolder(clip)) return [clip];
+  if (clip.tag !== 'Group') return [clip];
   const timed: TsxEl[][] = [];
   const walk = (e: TsxEl, at: TsxEl[]) => {
     for (const c of e.children) {
@@ -77,11 +82,15 @@ export function clipSpan(tree: TsxTree, c: TsxEl): { from: number; to: number } 
   const fps = fpsOf(tree);
   const fr = (s: number) => Math.round(s * fps + 1e-9);
   const clock = clockOf(c);
+  const length = numberOf(tree.root[0]!, 'duration');
+  const end = typeof length === 'number' ? fr(length) : Infinity;
+  if (clock.tag === 'Group') {
+    const held = spanOf(clock.children, 0, Infinity);
+    return held && { from: fr(held[0]), to: held[1] === Infinity ? end : fr(held[1]) };
+  }
   const s = numberOf(clock, 'start');
   const d = numberOf(clock, 'duration');
   if (s === null || d === null) return null;
-  const length = numberOf(tree.root[0]!, 'duration');
-  const end = typeof length === 'number' ? fr(length) : Infinity;
   return { from: fr(s ?? 0), to: d === undefined ? end : fr((s ?? 0) + d) };
 }
 
@@ -100,7 +109,7 @@ export function lanes(tree: TsxTree): Lane[] {
         .map((c) => {
           const span = clipSpan(tree, c);
           if (!span) throw unreadTime(c);
-          return { id: c.id, track: t.id, ...span };
+          return { id: c.id, track: t.id, ...span, ...(switchOf(c, 'locked') === true ? { locked: true } : {}) };
         })
         .sort((a, b) => a.from - b.from),
     }));
@@ -130,14 +139,22 @@ export function clipOf(tree: TsxTree, name: string): { clip: Clip; lane: Lane } 
   throw coded('element/missing', { id: name }, `\`${name}\` is not a clip on a track: a track composition's timeline edits the clips its tracks hold`);
 }
 
-/** Refuses a change to what is on a locked track (I7). */
-export function unlocked(lane: Lane, clip?: string, what = 'it'): void {
+/** Refuses a timing edit of an element that is locked itself (set_layers locked), as the JSON timeline operations do
+ * (#1844): moving, trimming, slipping, cutting or taking it out. Its values may still be set. */
+export function elementUnlocked(el: TsxEl): void {
+  if (switchOf(el, 'locked') === true) throw coded('element/locked', { id: el.id }, `\`${el.id}\` is locked: unlock it first (set_layers locked false)`);
+}
+
+/** Refuses a change to `clip` when it or its track is locked (I7), or, with no clip, any change to what is on the track. */
+export function unlocked(lane: Lane, clip?: Clip, what = 'it'): void {
+  if (clip?.locked)
+    throw coded('element/locked', { id: clip.id }, `\`${clip.id}\` is locked, and ${what} would change it: unlock it first (set_layers locked false)`);
   if (!lane.locked) return;
   if (clip)
     throw coded(
       'element/on_locked_track',
-      { id: clip, n: lane.number },
-      `\`${clip}\` is on ${trackName(lane)}, which is locked, and ${what} would change it: unlock the track first (set_track locked false)`,
+      { id: clip.id, n: lane.number },
+      `\`${clip.id}\` is on ${trackName(lane)}, which is locked, and ${what} would change it: unlock the track first (set_track locked false)`,
     );
   throw coded('track/locked', { n: lane.number }, `${trackName(lane)} is locked: unlock it first (set_track locked false)`);
 }
@@ -234,10 +251,7 @@ export function onTrack(tree: TsxTree, c: Pick<Clip, 'id' | 'track'>, track: str
 /** Each track's clips written in the order they play (what is never drawn keeps its place among them), as the file
  * keeps them (`track/order`). */
 export function inOrder(tree: TsxTree): TsxTree {
-  const start = (c: TsxEl) => {
-    const s = numberOf(clockOf(c), 'start');
-    return typeof s === 'number' ? s : 0;
-  };
+  const start = (c: TsxEl) => clipSpan(tree, c)?.from ?? 0;
   const root = tree.root[0]!;
   let changed = false;
   const children = root.children.map((t) => {
@@ -281,7 +295,7 @@ export function takeOut(tree: TsxTree, track: string, from: number, to: number, 
   const changed: string[] = [];
   const split: [string, string][] = [];
   for (const x of lane.clips.filter((c) => !but.has(c.id) && c.from < to && c.to > from)) {
-    unlocked(lane, x.id, 'the overwrite');
+    unlocked(lane, x, 'the overwrite');
     if (x.from >= from && x.to <= to) {
       t = done(editTree(t, { edit: 'delete', elements: [pathOf(t, x)] }));
       removed.push(x.id);
@@ -311,7 +325,7 @@ export function pushFrom(tree: TsxTree, track: string, at: number, by: number, b
   const changed: string[] = [];
   for (const l of lanes(tree).filter((x) => moves(x, track)))
     for (const x of l.clips.filter((c) => !but.has(c.id) && c.to > at)) {
-      unlocked(l, x.id, 'the insert');
+      unlocked(l, x, 'the insert');
       if (x.from < at) {
         const cut = cutClip(t, x, at);
         t = moveClip(cut.tree, { id: cut.part, track: x.track }, by);
@@ -334,7 +348,7 @@ export function shiftAfter(tree: TsxTree, track: string, at: number, by: number,
     const moving = l.clips.filter((c) => !but.has(c.id) && c.from >= at);
     const staying = l.clips.filter((c) => !but.has(c.id) && c.from < at);
     for (const x of moving) {
-      unlocked(l, x.id, 'the ripple');
+      unlocked(l, x, 'the ripple');
       if (x.from + by < 0) throw coded('timeline/before_zero', { id: x.id }, `the ripple would move \`${x.id}\` before the composition`);
       const last = staying.reduce<Clip | null>((m, c) => (!m || c.to > m.to ? c : m), null);
       if (by < 0 && last && x.from + by < last.to)

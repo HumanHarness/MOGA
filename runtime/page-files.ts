@@ -7,6 +7,7 @@
 import type { ImportSpecifier } from 'es-module-lexer/minimal';
 import { bodyScript, headScript, PROJECT, type PageParts } from './page-document.ts';
 import { THREE_VERSION } from './code.ts';
+import { mogaSheet, type MogaSheets } from './stage-fonts.ts';
 
 const MB = 1024 * 1024;
 const LIMITS = { files: 2000, asks: 5000, bytes: 1024 * MB, webFile: 64 * MB, webFiles: 300, webMs: 20_000 };
@@ -38,6 +39,14 @@ const TYPES: Record<string, string> = {
   ogg: 'audio/ogg',
 };
 const extension = (u: URL) => /\.([a-z0-9]+)$/i.exec(u.pathname)?.[1]?.toLowerCase() ?? '';
+/** Whether a face's `unicode-range` holds a character: `U+20-7E`, `U+41`, or `U+4??` as CSS writes sixteen at a time. */
+const holds = (range: string, char: number) =>
+  [...range.matchAll(/U\+([0-9a-f]*)(\?*)(?:-([0-9a-f]+))?/gi)].some(([, from, any, to]) => {
+    const low = parseInt(from + any!.replaceAll('?', '0'), 16);
+    return low <= char && char <= (to ? parseInt(to, 16) : parseInt(from + any!.replaceAll('?', 'f'), 16));
+  });
+/** Where the faces read as they are needed are, as a page sees them. */
+const FACES = `${PROJECT}.faces/`;
 const NOTHING = /^(data|blob|about|javascript|mailto):|^#|^$/i;
 
 /** Where the web version keeps the three.js MOGA ships (web/vite.config.ts `threeFiles`), read only when a page asks. */
@@ -49,8 +58,10 @@ const THREE = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'].map((cdn) 
 export function projectPath(u: URL): string {
   const parts = u.pathname.slice(1).split('/').map(decodeURIComponent);
   const bad = parts.some((p) => !p || p.startsWith('.') || /[/\\\0]/.test(p));
+  // the pages made of a composition still in JSON (ops/json-as-tsx.ts) are the project's as those in pages/ are
+  const page = parts.length > 4 && u.pathname.startsWith('/out/engine/pages/');
   // what MOGA keeps in a project beside its pages and media: its own files at the root, and what it makes
-  const own = ['out', 'node_modules', 'chats'].includes(parts[0]!) || (parts.length === 1 && /\.(json|jsonl|lock)$/i.test(parts[0]!));
+  const own = !page && (['out', 'node_modules', 'chats'].includes(parts[0]!) || (parts.length === 1 && /\.(json|jsonl|lock)$/i.test(parts[0]!)));
   if (bad || own) throw new Error(`${u.pathname.slice(1)}: a page cannot read this file`);
   return parts.join('/');
 }
@@ -79,11 +90,24 @@ export function webAddress(u: URL, own: string[]): boolean {
   return host.includes('.') && !/\.(localhost|local|internal|intranet|lan|home|corp|home\.arpa|test|invalid)$/.test(host);
 }
 
+/** Whether what is at this address never changes: a published version of a package, at a host that never changes one.
+ * The page's own files name it, so their hash says what it is. The same rule as `fixed_address` in
+ * engine/src/outside/mod.rs (engine/fixture/outside/addresses.json holds both to it). */
+export function fixedAddress(at: string): boolean {
+  const version = String.raw`\d+\.\d+\.\d+(?:[-+][^/?#]*)?(?=[/?#]|$)`;
+  const name = String.raw`(?:@[^/?#]+/)?[^/@?#]+@`;
+  return new RegExp(`^https://(?:(?:cdn\\.jsdelivr\\.net/npm|unpkg\\.com)/${name}|cdnjs\\.cloudflare\\.com/ajax/libs/[^/?#]+/)${version}`).test(at);
+}
+
 export type PageReader = {
+  /** The page whose files these are: a project's page is named by its own folder, and no file outside it. */
+  page?: URL;
   /** A file of the project, by its path in it. */
   read(path: string): Promise<Response>;
   /** Where the three.js MOGA ships is. */
   three: string;
+  /** The style sheets MOGA ships, which a converted component's page names. */
+  sheets?: MogaSheets;
   /** Hosts that are MOGA's own: never read from as the web. */
   own: string[];
   signal?: AbortSignal;
@@ -91,12 +115,19 @@ export type PageReader = {
   web?: typeof fetch;
 };
 
-type Got = { blob: Blob; type: string; url: URL } | null;
+/** `ours`: one of MOGA's own, which may name others of its own. */
+type Got = { blob: Blob; type: string; url: URL; ours?: boolean } | null;
 
 /** Reads one page's files, counted together. */
 export function pageFiles(o: PageReader) {
   const web = o.web ?? fetch;
   const got = new Map<string, Promise<Got>>();
+  /** The files of faces that say which characters they hold, by the address each has in the page (`face`). */
+  const faces = new Map<string, { at: URL; ours: boolean }>();
+  /** What was read first that may be another the next time under the same name: from the web, or from elsewhere in the
+   * project (engine/src/outside/cef.rs says the same of a page it draws). */
+  let live: string | undefined;
+  const folder = o.page?.href.startsWith(PROJECT) ? new URL('.', o.page).href : PROJECT;
   let bytes = 0,
     webFiles = 0,
     asks = 0;
@@ -106,6 +137,7 @@ export function pageFiles(o: PageReader) {
 
   const fromWeb = async (u: URL): Promise<Got> => {
     if (!webAddress(u, o.own)) throw new Error(`${u.href}: a page's files come from its project or from a public https address`);
+    if (!fixedAddress(u.href)) live ??= `loads ${u.href.slice(0, 200)}`;
     if (++webFiles > LIMITS.webFiles) throw new Error(`the page names over ${LIMITS.webFiles} files on the web`);
     const over = AbortSignal.timeout(LIMITS.webMs);
     const signal = o.signal ? AbortSignal.any([o.signal, over]) : over;
@@ -139,7 +171,14 @@ export function pageFiles(o: PageReader) {
     return { blob: new Blob(parts), type, url: end };
   };
   const fromProject = async (u: URL): Promise<Got> => {
+    // MOGA's own, by the path it had where the page was written: not a file of the project, unless it has one there
+    const sheet = o.sheets && mogaSheet(u.pathname);
+    if (sheet && (/\/node_modules\//.test(u.pathname) || (await o.read(projectPath(u))).status === 404)) {
+      const text = await o.sheets!(sheet);
+      return text === null ? null : { blob: new Blob([text]), type: 'text/css', url: u, ours: true };
+    }
     const path = projectPath(u);
+    if (!u.href.startsWith(folder)) live ??= `reads ${path.slice(-200)} from outside its folder`;
     const res = await o.read(path);
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`${path}: ${res.status}`);
@@ -163,12 +202,36 @@ export function pageFiles(o: PageReader) {
     got.set(at, f);
     return f;
   };
+  /** A face's file, read once: MOGA's own from where its sheet says, any other as the page's other files. */
+  const face = (at: string): Promise<Got> => {
+    const f = faces.get(at)!;
+    if (!f.ours) return file(f.at);
+    let g = got.get(at);
+    if (!g)
+      got.set(
+        at,
+        (g = web(f.at.href, { signal: o.signal }).then(async (r) => {
+          if (!r.ok) throw new Error(`${f.at.href}: HTTP ${r.status}`);
+          return { blob: await r.blob(), type: 'font/woff2', url: f.at };
+        })),
+      );
+    return g;
+  };
   return {
     file,
+    /** The address a page has for the file of a face with a range of characters, read when the page first shows one of
+     * them: a sheet for Chinese names over a hundred, of which a page needs a few. */
+    face(at: URL, ours: boolean): string {
+      const name = `${FACES}${encodeURIComponent(at.href)}`;
+      faces.set(name, { at, ours });
+      return name;
+    },
+    /** What was read that its address does not hold to one content, if anything. */
+    live: () => live,
     /** A project file the page asks for while it runs; null when there is none it may have. */
     async later(at: string): Promise<Blob | null> {
       if (++asks > LIMITS.asks || !at.startsWith(PROJECT)) return null;
-      const f = await file(new URL(at)).catch(() => null);
+      const f = await (faces.has(at) ? face(at) : file(new URL(at))).catch(() => null);
       return f && f.blob.slice(0, f.blob.size, f.type);
     },
   };
@@ -219,7 +282,7 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
   const written = doc.querySelector('base[href]')?.getAttribute('href');
   const base = written ? new URL(written, at) : at;
   for (const b of doc.querySelectorAll('base, meta[http-equiv="refresh" i], meta[http-equiv="content-security-policy" i]')) b.remove();
-  const parts: PageParts = { html: '', token, files: [], addresses: {}, modules: [], missing: [] };
+  const parts: PageParts = { html: '', token, files: [], addresses: {}, modules: [], faces: {}, missing: [] };
   const add = (type: string, body: Blob | string) => parts.files.push({ type, body }) - 1;
   const name = (i: number) => `${token}${i};`;
   const resolve = (raw: string, from: URL) => {
@@ -264,15 +327,40 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
     return i < 0 ? u.href : name(i) + u.hash;
   };
 
-  const css = async (text: string, from: URL, inside: string[]): Promise<string> => {
+  /** A sheet whose faces on the web that say which characters they hold name an empty file, their own listed for the page
+   * to ask for (`parts.faces`). A face in the project is read with the page, as its other files are. */
+  const ranged = (text: string, from: URL, ours: boolean): string =>
+    text.replace(/@font-face\s*\{[^}]*\}/gi, (block) => {
+      const range = /unicode-range\s*:/i.test(block) && !/url\(\s*["']?data:/i.test(block);
+      // the first file is the one a browser takes: the others are for browsers that cannot read it
+      const raw = range && /\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)/i.exec(block);
+      const u = raw && resolve(raw[1] ?? raw[2] ?? raw[3] ?? '', from);
+      if (!u || u.href.startsWith(PROJECT)) return block;
+      const of = (name: string) => new RegExp(`[{;]\\s*${name}\\s*:\\s*([^;}]+)`, 'i').exec(block)?.[1]?.trim();
+      const set = { weight: of('font-weight'), style: of('font-style'), stretch: of('font-stretch'), unicodeRange: of('unicode-range') };
+      // the one with the space in it is read with the page: a family is measured by it, and a browser refused it tries
+      // the family's others one after another
+      const space = holds(set.unicodeRange ?? '', 0x20);
+      if (space && !ours) return block;
+      const at = files.face(u, ours);
+      if (!space) parts.faces[at] = { family: (of('font-family') ?? '').replace(/^["']|["']$/g, ''), ...set };
+      // a file each: of faces that name one file, a browser takes all to have failed with the first
+      return block.replace(/\bsrc\s*:[^;}]*/gi, `src:url("${space ? at : name(add('font/woff2', ''))}")`);
+    });
+  const css = async (written: string, from: URL, inside: string[], ours = false): Promise<string> => {
+    const text = ranged(written, from, ours);
     const out: (string | Promise<string>)[] = [];
     let last = 0;
     for (const m of text.matchAll(CSS_URL)) {
       const raw = m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6];
-      if (raw === undefined) continue;
+      if (raw === undefined || raw.startsWith(token)) continue;
       out.push(text.slice(last, m.index));
       last = m.index + m[0].length;
-      if (m[1] || m[5] !== undefined || m[6] !== undefined) out.push(sheet(raw, from, inside).then((s) => `${m[1] ?? ''}url("${s}")`));
+      if (raw.startsWith(FACES)) {
+        out.push(
+          files.later(raw).then((f) => (f ? `url("${name(add(f.type, f))}")` : Promise.reject(new Error(`${from.href}: a font of MOGA's could not be read`)))),
+        );
+      } else if (m[1] || m[5] !== undefined || m[6] !== undefined) out.push(sheet(raw, from, inside).then((s) => `${m[1] ?? ''}url("${s}")`));
       else out.push(put(raw, from).then((s) => `url("${s}")`));
     }
     out.push(text.slice(last));
@@ -293,7 +381,7 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
         gone(u);
         return u.href;
       }
-      const i = add('text/css', await css(await f.blob.text(), f.url, [...inside, key]));
+      const i = add('text/css', await css(await f.blob.text(), f.url, [...inside, key], f.ours));
       parts.addresses[key] ??= i;
       return name(i);
     });
@@ -337,6 +425,12 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
       }
       const spec = i.n;
       if (spec === undefined) {
+        // an address worked out from a path written there, as `new URL('./x.js', import.meta.url)`: that module
+        const said = text.slice(i.s, i.e);
+        for (const m of said.matchAll(PATHS)) {
+          const u = /\.m?js$/.test(m[2]!) && resolve(m[2]!, /import\.meta\.url/.test(said) ? from : base);
+          if (u) module(u, by);
+        }
         out += text.slice(last, i.s) + `self.__mogaModule(${text.slice(i.s, i.e)}, ${JSON.stringify(from.href)})`;
         last = i.e;
         continue;

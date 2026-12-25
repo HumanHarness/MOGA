@@ -7,16 +7,17 @@ import { t as tr } from 'nsh/i18n';
 import { compLayers } from '../../core/tsx-dependencies.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { Chip } from '../ui/chip';
+import { oneDrawing } from '../../core/node-edits.ts';
 import { effectFits, applyEffect } from './palette-effects';
 import { isSoundEffect } from './palette-sounds';
 import { nodeIcon } from './node-look';
 import { tsxOpen } from './tsx-open';
-import { reveal } from './tsx-nodes';
+import { reveal } from './tsx-opened';
 
 export function EffectTargets(props: { effect: () => string | undefined; done: () => void }) {
   const layers = () => {
     const tree = tsxOpen()?.tree;
-    return tree ? compLayers(tree).filter((l) => ['Layer', 'Text', 'Image', 'Video', 'Audio'].includes(l.tag)) : [];
+    return tree ? compLayers(tree).filter((l) => ['Layer', 'Image', 'Video', 'Audio'].includes(l.tag) || oneDrawing(l, tree)) : [];
   };
   const sound = () => isSoundEffect(props.effect() ?? '');
   const takes = (l: TsxEl) => effectFits(props.effect() ?? '', l);

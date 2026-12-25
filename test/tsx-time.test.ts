@@ -22,8 +22,8 @@ import { tsxBoxesAt, tsxProps } from '../ops/tsx-compile.ts';
 
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={4}>
-    <Group id="card" start={1} duration={2}>
-      <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 1, value: 600 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={2} w={200} h={100} x={[{ at: 0, value: 200 }, { at: 1, value: 600 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
     </Group>
     <Video id="clip" src="media/a.mp4" offset={2} start={0.5} duration={3} />
   </Composition>
@@ -49,18 +49,18 @@ const stops = (t: TsxTree, name: string, attr: string) => {
 test('a move changes where an element starts, and its keyframes go with it', () => {
   const t = ok(timeEdit(parseTsx(SOURCE), { edit: 'move', elements: ['card'], by: 0.5 }));
   assert.deepEqual(win(t, 'card'), { start: 1.5, end: 3.5, parentStart: 0 });
-  assert.deepEqual(win(t, 'plate'), { start: 1.5, end: 3.5, parentStart: 1.5 });
+  assert.deepEqual(win(t, 'plate'), { start: 1.5, end: 3.5, parentStart: 0 });
   assert.deepEqual(stops(t, 'plate', 'x'), stops(parseTsx(SOURCE), 'plate', 'x'));
   const r = timeEdit(parseTsx(SOURCE), { edit: 'move', elements: ['card'], by: -2 });
   assert.ok(!r.ok && /before the composition/.test(r.why));
 });
 
-test('a group with no time of its own moves by what it is moved, with its keyframes, wherever what it holds starts, and one undo restores the file', async () => {
+test('a folder moves what it holds by what it is moved, wherever what it holds starts, and one undo restores the file', async () => {
   for (const first of [0, 1]) {
     const src = `export default <Composition id="film" width={640} height={480} fps={30} duration={6}>
-    <Group id="folder" opacity={[{ at: ${first}, value: 0 }, { at: ${first + 1}, value: 1 }]}>
+    <Group id="folder">
       <Rect id="a" start={${first}} duration={1} w={40} h={20} x={[{ at: 0, value: 0 }, { at: 1, value: 100 }]} />
-      <Group id="inner" y={[{ at: ${first + 1}, value: 0 }, { at: ${first + 2}, value: 50 }]}>
+      <Group id="inner">
         <Rect id="b" start={${first + 1}} duration={1} w={40} h={20} />
       </Group>
     </Group>
@@ -76,19 +76,79 @@ test('a group with no time of its own moves by what it is moved, with its keyfra
     const t = parseTsx(fs.readFileSync(file, 'utf8'));
     for (const id of ['folder', 'a', 'inner', 'b']) assert.equal(win(t, id).start, win(was, id).start + 2, `${id}, first at ${first} s`);
     assert.deepEqual(stops(t, 'a', 'x'), stops(was, 'a', 'x'), 'keyframes go with what holds them');
-    // a folder's own keyframes are on its parent's clock, as is a folder's in it: they move as far
-    for (const [id, attr] of [
-      ['folder', 'opacity'],
-      ['inner', 'y'],
-    ] as const)
-      assert.deepEqual(
-        stops(t, id, attr),
-        stops(was, id, attr).map(([at, v]) => [(at as number) + 2, v]),
-        `${id}'s ${attr}, first at ${first} s`,
-      );
     await registry.run('undo', {}, ctx);
     assert.equal(fs.readFileSync(file, 'utf8'), src);
   }
+});
+
+const FOLDER = `export default (
+  <Composition id="film" width={640} height={480} fps={30} duration={6}>
+    <Group id="folder" locked={false}>
+      <Rect id="early" start={1} duration={1} w={9} h={9} />
+      <Group id="inner">
+        <Rect id="long" start={1} duration={4} w={9} h={9} x={[{ at: 0, value: 0 }, { at: 4, value: 400 }]} />
+      </Group>
+      <Rect id="late" start={3} duration={2} w={9} h={9} />
+    </Group>
+  </Composition>
+);
+`;
+
+test('a folder is trimmed at the layers on its edge: in, all that reach past it; out, those that are at it', () => {
+  const spans = (e: Parameters<typeof timeEdit>[1]) => {
+    const t = ok(timeEdit(parseTsx(FOLDER), e));
+    assert.deepEqual(Object.keys(el(t, 'folder').el.attrs), ['locked'], 'a folder has no time');
+    return ['folder', 'early', 'long', 'late'].map((id) => [win(t, id).start, win(t, id).end]);
+  };
+  const trim = (edge: 'head' | 'tail', by: number) => spans({ edit: 'trim', elements: ['folder'], edge, by });
+  assert.deepEqual(trim('tail', -1), [
+    [1, 4],
+    [1, 2],
+    [1, 4],
+    [3, 4],
+  ]);
+  assert.deepEqual(trim('tail', 0.5), [
+    [1, 5.5],
+    [1, 2],
+    [1, 5.5],
+    [3, 5.5],
+  ]);
+  assert.deepEqual(trim('head', 0.5), [
+    [1.5, 5],
+    [1.5, 2],
+    [1.5, 5],
+    [3, 5],
+  ]);
+  assert.deepEqual(trim('head', -0.5), [
+    [0.5, 5],
+    [0.5, 2],
+    [0.5, 5],
+    [3, 5],
+  ]);
+  const gone = timeEdit(parseTsx(FOLDER), { edit: 'trim', elements: ['folder'], edge: 'tail', by: -2.5 });
+  assert.ok(!gone.ok && /`late` would last less than a frame/.test(gone.why));
+});
+
+test('a folder cut in two holds on each side what is there, and cuts what is on both', () => {
+  const t = ok(timeEdit(parseTsx(FOLDER), { edit: 'split', element: 'folder', at: 2.5 }));
+  const held = (name: string) => el(t, name).el.children.map((c) => [c.id, c.children.map((x) => x.id)]);
+  assert.deepEqual(held('folder'), [
+    ['early', []],
+    ['inner', ['long']],
+  ]);
+  assert.deepEqual(held('folder-2'), [
+    ['inner', ['long']],
+    ['late', []],
+  ]);
+  assert.deepEqual(
+    [win(t, 'folder'), win(t, 'folder-2')].map((w) => [w.start, w.end]),
+    [
+      [1, 2.5],
+      [2.5, 5],
+    ],
+  );
+  assert.deepEqual(win(t, 'film/folder-2/inner/long'), { start: 2.5, end: 5, parentStart: 0 });
+  assert.equal(el(t, 'folder-2').el.attrs.locked, '{false}');
 });
 
 test('a head trim keeps what is on screen at its time; a tail trim changes the length', () => {
@@ -97,8 +157,7 @@ test('a head trim keeps what is on screen at its time; a tail trim changes the l
   assert.equal(el(t, 'clip').el.attrs.offset, '{3}', 'the clip shows from a second further in');
   // plate starts later, its keyframes earlier on its own clock, so they stay at their times
   const k = ok(timeEdit(parseTsx(SOURCE), { edit: 'trim', elements: ['film/card/plate'], edge: 'head', by: 0.5 }));
-  assert.equal(el(k, 'plate').el.attrs.start, '{0.5}');
-  assert.deepEqual(win(k, 'plate'), { start: 1.5, end: 3, parentStart: 1 });
+  assert.deepEqual(win(k, 'plate'), { start: 1.5, end: 3, parentStart: 0 });
   assert.deepEqual(stops(k, 'plate', 'x'), [
     [-0.5, 200],
     [0.5, 600],
@@ -120,10 +179,9 @@ test('a cut makes two elements that play as the one did', () => {
   assert.deepEqual(win(t, 'clip-2'), { start: 1.5, end: 3.5, parentStart: 0 });
   assert.equal(el(t, 'clip-2').el.attrs.offset, '{3}');
   const k = ok(timeEdit(parseTsx(SOURCE), { edit: 'split', element: 'card', at: 2 }));
-  // what the second half holds has its keyframes a second earlier on its clock, so it stays at its time
-  assert.equal(el(k, 'film/card-2/plate').el.attrs.start, undefined);
+  // what the second half holds plays on from where it was cut
+  assert.deepEqual(win(k, 'film/card-2/plate'), { start: 2, end: 3, parentStart: 0 });
   assert.deepEqual(stops(k, 'film/card-2/plate', 'x'), [
-    [-1, 200],
     [0, 600],
     [1, 1000],
   ]);
@@ -544,7 +602,7 @@ for (const effects of ['plain', 'glow', 'shadow', 'both', 'displace', 'grade, di
     fs.writeFileSync(
       path.join(dir, rel),
       `export default <Composition id="film" width={640} height={480} duration={6} fps={30}>
-      <Group id="g" duration={5}>${layer('card', 0)}${layer('card-2', 1)}</Group>
+      <Group id="g">${layer('card', 0)}${layer('card-2', 1)}</Group>
     </Composition>`,
     );
     const ctx = createContext(dir);
@@ -590,4 +648,54 @@ test('ordinary groups named like effect wrappers keep their children and timelin
       ['s', 'b:picture', 30],
     ],
   );
+});
+
+test('a Noise is the engine’s own: trimming and splitting it writes no offset, and the film still compiles', async () => {
+  const dir = tmpProject();
+  const file = path.join(dir, 'compositions/film.tsx');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    `export default (
+    <Composition id="film" width={320} height={180} duration={6} fps={30}>
+      <Noise id="grain" w={320} h={180} start={1} duration={4} type="grain" />
+    </Composition>);`,
+  );
+  const ctx = createContext(dir);
+  await registry.run('trim_elements', { composition: 'film', elements: ['grain'], edge: 'head', by: 1 }, ctx);
+  await registry.run('split_element', { composition: 'film', element: 'grain', at: 3 }, ctx);
+  const tree = parseTsx(fs.readFileSync(file, 'utf8'));
+  for (const el of tree.root[0]!.children) assert.equal(el.attrs.offset, undefined, el.id);
+  assert.deepEqual(
+    tree.root[0]!.children.map((c) => c.id),
+    ['grain', 'grain-2'],
+  );
+});
+
+test('a Noise keys only what the engine keys: its type, colour, seed, resolution, speed and rate are one value each', async () => {
+  const dir = tmpProject();
+  const file = path.join(dir, 'compositions/film.tsx');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    `export default (
+    <Composition id="film" width={320} height={180} duration={6} fps={30}>
+      <Noise id="n" w={320} h={180} seed={2} resolution={0.5} speed={1} rate={12} contrast={1} />
+    </Composition>);`,
+  );
+  const ctx = createContext(dir);
+  const key = (name: string, value: number | string) => registry.run('set_param', { composition: 'film', element: 'n', name, value, t: 1 }, ctx);
+  const before = fs.readFileSync(file, 'utf8');
+  for (const [name, value] of [
+    ['seed', 3],
+    ['resolution', 1],
+    ['speed', 2],
+    ['rate', 24],
+    ['color', 'rgb'],
+    ['type', 'cells'],
+  ] as const)
+    await assert.rejects(key(name, value), /cannot be keyframed/, name);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  await key('contrast', 2);
+  assert.match(fs.readFileSync(file, 'utf8'), /contrast=\{\[/);
 });

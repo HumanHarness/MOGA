@@ -26,6 +26,8 @@ import { testArgs, testFiles } from './tests.ts';
 process.env.MOGA_FILE_MANAGER = 'off';
 
 const REPO = path.resolve(import.meta.dirname, '..');
+// the tests and scene CI still draw projects in JSON, which needs the Chromium that doctor downloads (ops/chromium.ts)
+process.env.MOGA_JSON_STAGE ??= '1';
 const all = process.argv.includes('--all');
 const files = all ? null : changedFiles();
 const scenes = files ? reached(files) : PROJECTS;
@@ -97,6 +99,16 @@ const steps: Step[] = [
   {
     name: 'denoise',
     cmd: ['cargo', 'build', '--release', '-p', 'moga-denoise', '--manifest-path', 'engine/Cargo.toml'],
+    run: render,
+    why: 'nothing renders',
+    limit: 20 * MIN,
+  },
+  // the engine's browser build, which the render tests of the web version load. Git does not carry it, so on a machine
+  // that never built it, or built it before the engine changed, they failed at the very end of the check. Cargo builds
+  // only what changed.
+  {
+    name: 'engine for the browser',
+    cmd: ['node', 'scripts/engine-wasm.ts'],
     run: render,
     why: 'nothing renders',
     limit: 20 * MIN,

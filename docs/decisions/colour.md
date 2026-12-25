@@ -119,12 +119,26 @@ VideoToolbox writes the levels and the mastering display only in the sample entr
 SEI in the HEVC stream, so a player or remux that reads only the stream (to .ts, say) does not see them; x265's files
 carry both. Not yet run on Windows.
 
+<a id="alpha"></a>
+**A film can be written with its alpha (#2786)**, for laying it over other footage: `transparent: true`, a film with
+no background of its own, or one element (`alone`), as VP9 in a WebM or ProRes 4444 in a .mov. MP4 and HDR refuse it.
+The frame is drawn with no ground and blended in linear light as always. Colours leave the engine straight, not
+premultiplied: the encoder's shader divides by alpha while the values are linear, then writes the transfer curve
+(`encode/nv12.wgsl` `straight_fs`), so a half-transparent edge laid over any colour has no dark or light fringe. They go
+to ffmpeg as 16-bit RGBA, one plane, on every platform (libvpx-vp9, `prores_aw` profile 4), since no hardware encoder
+takes VP9 or alpha here. A crop is cut there too.
+
 **`render` takes it** as `encode.colour`: `sdr` (the default), `p3`, `pq` or `hlg`. Only the engine writes anything
 but `sdr`, so such a render is of a TSX composition and never falls back to Chromium: one still in JSON is refused
 with the advice to convert the project, a composition the engine cannot draw fails with the reason, and so do a transparent, scaled, `alone` or
 translated render. HDR needs `h265` or `prores` (H.264 is 8-bit on every hardware encoder; `p3` may be H.264), never
-`vp9`. ProRes goes through the engine route too (422 HQ; a clear ground is black there, as in an MP4) when it takes
-it. The web version refuses anything but `sdr`. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
+`vp9`. ProRes goes through the engine route too: 422 HQ, or 4444 with [alpha](#alpha). The web version writes
+`sdr` and `p3` in H.264 or H.265, and `pq` and `hlg` in H.265 where the browser encodes 10 bits (HEVC Main 10; no Chromium without a hardware encoder does, and the render is refused in words there): its
+engine is told the colour and the display view (`deliver` in the protocol) and reads back the same planes, 10-bit ones
+as 16-bit integer textures, since WebGPU has no 16-bit normalised ones everywhere. A web HDR10 film has the colour tags
+but no mastering display or content light level. Against the desktop's film: `p3` 46 dB with the same tags, a film
+through a view 46 dB, a still through it 65 dB (`test/web-engine-draw.test.ts`); no browser's Main 10 encoder has been
+run yet. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
 `p3` H.264 and `hlg` ProRes come out tagged as the table says, HDR10's mastering display in the HEVC stream, and keep
 the tags and SEI through the sound mixed in afterwards; an `sdr` render through the engine is byte-identical to
 before.
@@ -325,6 +339,9 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   400, 570). On ARRI's own reference frames ("Helen & John", ALEXA 35 LogC4 and ALEXA Mini LF LogC3 TIFFs against the
   ACES EXRs ARRI made of them), the decode lands within 0.3 % of ARRI's on average per channel; single pixels scatter
   by about 2 % because ARRI rendered the two files separately.
+  On two Sony XAVC originals in S-Log3 / S-Gamut3.Cine (2026-12-24, whole frames, 1920 × 1080 and 4096 × 2160), the
+  frame drawn into sRGB is 0.37 of 255 from OpenColorIO's decode with the same roll-off on average, 1.2 at the 95th
+  percentile, most of it where chroma is interpolated; a thumbnail is 0.32 from the frame (#2519).
 - **Two code scales.** Sony, Panasonic, ARRI, DJI and Fujifilm state their curves on `code / 1023` (S-Log3's grey at
   code 420); Canon and Apple on the video-range signal `(code − 64) / 876`, their "IRE" (Canon Log 3's grey at 34.3 %).
   The functions take `code / 1023` for all and convert, so a Log picture's texture holds the code itself: the
@@ -343,7 +360,8 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   (ffmpeg squeezed it into limited range, code 1000 back as 923), so a proxy reads the same codes as its source;
   ProRes and DNxHR proxies are limited range by their encoders, so a full-range Log clip's codes are squeezed there.
   The Y′CbCr matrix stays the file's own (cameras record their gamuts with BT.709's, Fujifilm's F-Log on BT.2020
-  included), BT.709 when untagged, never one implied by the interpretation's primaries.
+  included), BT.709 when untagged, never one implied by the interpretation's primaries. Sony's XAVC in MXF reads
+  as untagged, though its H.264 stream says BT.709 (#2669).
 - **Scene light as the working space's light.** A Log curve decodes to scene-linear light with an 18 % grey card at
   0.18, taken as it is: grey at 0.18 of reference white, a 90 % reflector about at it. In an SDR film the highlights
   then roll off with the HDR footage's BT.2390 EETF (section 2) from `LOG_PEAK`, 4000 cd/m² (FilmCraft's); an HDR
@@ -403,6 +421,9 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
     and ALEXA 35 `SM0001C026_231013_150841_p12SO.mxf`. A large fill item after the descriptor is harmless.
     [FUJIFILM GFX ETERNA, p. 22](https://dl.fujifilm-x.com/support/lut/GFX_ETERNA_WhitePaper_260206_v101.pdf#page=22)
     gives the labels for F-Log and F-Log2. F-Log2 C shares F-Log2's transfer characteristic, so the gamut is required.
+    Sony's labels are its own, one transfer label for S-Log3 in S-Gamut3 and another in S-Gamut3.Cine
+    ([MediaInfo](https://github.com/MediaArea/MediaInfoLib/blob/master/Source/MediaInfo/Multiple/File_Mxf.cpp)); two
+    XAVC Intra originals from a Sony cinema camera carry them, and their XML says the same (#2666).
   - Sony MP4/MOV/M4V uses the capture gamma and colour primaries in the same NonRealTimeMeta camera group.
     A file imported by path can also bring this information from its sibling
     [M01.XML](https://huggingface.co/marcosprun/videos/blob/31aeb8311ff68bd7a8609a04fc77afe78f5be061/C0765M01.XML).
@@ -734,9 +755,16 @@ and runs its ops in a loop over a `switch`; there is no WGSL written per convers
   configuration, and `present_fs`, for a frame with a display view. A compiler inlines all of it into any shader that
   may call it, whatever the uniform says: on D3D12, whose compiled shaders are not kept from one start to the next, it
   was 1.8 s of the 2.6 s the renderer's shaders took DXC, on every start of every project (#2401). A project with a
-  configuration has `config_picture_fs` made on a thread of its own there as it opens (`Renderer::expect_colour_config`),
-  the view's present is made with the first frame that has one, and on D3D12 the pipelines every film may need are made
-  on a thread each (`gpu/pipelines.rs`).
+  configuration has `config_picture_fs` made on a thread of its own there and on Metal as it opens
+  (`Renderer::expect_colour_config`), the view's present is made with the first frame that has one, and on D3D12 the
+  pipelines every film may need are made on a thread each (`gpu/pipelines.rs`). The one for the blend modes that read
+  their backdrop is made only for a film that has one (`Comp::may_read_backdrop`), found as the film opens
+  (`Renderer::expect_blend_modes`), or once the Studio opens a menu of blend modes, on D3D12 and Metal, where a thread
+  of its own makes it (`Renderer::offer_blend_modes`; on Vulkan no thread may call the driver, `gpu/pipelines.rs`
+  `on_threads`, and the first frame with one makes it): DXC takes 0.4 to 1.2 s over it on an i5-12600KF, more than
+  over any other, and most films never draw with it (#2712). A frame that needs it sooner waits for it, so the first
+  such mode picked in a film that had none may hold the preview that long, once for each start of the app; no frame is
+  drawn without it.
 - **Unfiltered reads.** Tables are read with `textureLoad` and interpolated in the shader (linear 1D, trilinear or
   tetrahedral 3D, a binary search for an inverted 1D table), as the CPU does, so the result does not depend on a
   device's filtering precision and float textures need no filterable feature.
@@ -846,11 +874,13 @@ spaces are section 9's ([input space](#input-space)).
 _Accepted (2026-12-18, #2006). Built: the conversion (`engine/format/src/ocio/view.rs`), the operations `colour_views`,
 `set_monitor_view`, `set_delivery_view` and `convert_colour { display, view }` (`ops/colour-views.ts`), set_project_colour's
 check, and the Studio's monitor view chip (`studio/features/monitor-view.tsx`) and 交付视图 (`project-colour.tsx`).
-The engine draws a view once on the finished frame on the GPU processor of #2096 (`engine/src/gpu.rs` `set_view`, the
-present pass's `present_colour`), and `render`, `export_frame`, `still`, `look` and covers draw through the delivery
-view with `moga-gpu --view` (`ops/engine-draw.ts`). Not yet: the Studio's preview drawing through the monitor view,
-and stills through a view on the kept engine (each such still is a `moga-gpu` run of its own), which wait for the engine
-protocol to carry the project's config (#2004)._
+The engine draws a view once on the finished frame on the GPU processor of #2096: the painter's view travels with
+each frame it paints (`Painter::view`, `Prims::view`), and the present pass runs it in place of the output transform
+(`present_colour`). The engine protocol's `view { display, view }` finds it in the config the engine reads (#2004's
+`colourConfig`; natively the project's moga.json) and finds it again when that config changes. `render` and
+`export_frame` draw through the delivery view with `moga-gpu --view`, `still`, `look` and covers on the kept engine
+(`ops/engine-session.ts`), and the Studio's preview, web and native, through this computer's monitor view, which the
+engine source answers (`monitorView`, `ops/colour-views.ts` previewView) and a choice in the chip loads again._
 
 A configuration's displays each list views: a view transform (scene light to a display's light, the tone scale and
 gamut mapping) and the display's colour space (that light encoded for the screen), with looks before them. A person
@@ -918,7 +948,12 @@ within 2, an H.264 film decoded back within 4 (8-bit 4:2:0 at CRF 18), neutral U
 (`engine/src/gpu/view_tests.rs`, lavapipe) every patch within 1.6 codes, twice white added over white reaching the view
 as a highlight rather than clipped, and the encoder writing the view's codes without a second output transform. A
 cover's name holds the view's fingerprint, so a cover kept for one delivery view is never shown for another or for
-none. The preview's pixels come with the Studio drawing through the monitor view.
+none. The preview, drawn by the engine in the protocol the stage speaks, is within 2 codes of the CPU through the
+monitor view, and bypassed is MOGA's own output byte for byte as an export without a view; a view the config lacks is
+refused and nothing is kept. A baked frame's key names the view, and a baked frame shown again (its pixels already
+the view's codes, `Frame::codes`) leaves through none, so a view never runs twice. The native stage's kept frames, in
+memory and on disk, are under a stamp that names the view's program too (`Stage::restamp`): choosing another view lets
+those in memory go, and choosing it again finds its own on disk (`formal/monitor-view`).
 
 ## 9. A file's input colour space from the config
 

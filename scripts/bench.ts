@@ -29,6 +29,9 @@ import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { accept, baselineOf, commit, compare, machine, print, type Metrics } from './baseline.ts';
 import { observePlayback, playbackMetrics } from './bench-playback.ts';
+import { jsonProject } from '../test/helpers.ts';
+
+process.env.MOGA_JSON_STAGE ??= '1'; // it measures the JSON stage
 
 process.env.MOGA_FILE_MANAGER = 'off';
 const windows = process.platform === 'win32' ? await import('./bench-windows.ts') : undefined;
@@ -39,8 +42,7 @@ const update = process.argv.includes('--update');
 const outDir = path.join(REPO, 'out/bench');
 fs.mkdirSync(outDir, { recursive: true });
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-'));
-fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+const dir = jsonProject();
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
@@ -247,8 +249,7 @@ async function edits(browser: import('playwright').Browser) {
   ];
   const LOADS = 20;
   for (const { example, composition } of EDITS) {
-    const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-edit-'));
-    fs.cpSync(path.join(REPO, 'examples', example), copy, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+    const copy = jsonProject(example);
     const srv = await listen(createStageHandler(createContext(copy).project), 0);
     const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
     try {

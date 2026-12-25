@@ -29,7 +29,7 @@ export const WINDOW = 'window';
 const dir = () => path.join(home(), 'memory');
 const own = () => path.join(dir(), `${process.pid}.json`);
 
-const alive = (pid: number) => {
+export const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -64,6 +64,18 @@ function withdraw(file: string) {
  * giving back is ordinary traffic, not a full account. */
 const RESCANS = 8;
 
+/** The account read whole, again while another process moves it. Throws where it cannot be read, or never stood still. */
+function settled(): Holding[] {
+  for (let left = RESCANS; ; left--) {
+    try {
+      return scan(Date.now(), true);
+    } catch (error) {
+      // It changed, or a report went as it was read.
+      if (left <= 1) throw error;
+    }
+  }
+}
+
 /** Publish before taking a fresh snapshot. Two competing claims can both withdraw, never both
  * spend the same balance: the last to publish sees every earlier claim still in use.
  * A MOGA home that cannot be written holds no account to share: this process then counts by itself, as it did before
@@ -76,13 +88,11 @@ export function claimMiB(amount: number, room: number): (() => void) | undefined
   } catch {
     return amount + countedMiB(others()) <= room ? () => {} : undefined;
   }
-  for (let left = RESCANS; left > 0; left--) {
-    try {
-      if (amount + countedMiB(scan(Date.now(), true)) <= room) return () => withdraw(file);
-      break;
-    } catch {
-      // It changed, or a report went as it was read. The claim stays published meanwhile.
-    }
+  try {
+    // The claim stays published while the account is read.
+    if (amount + countedMiB(settled()) <= room) return () => withdraw(file);
+  } catch {
+    // No reading to check it against.
   }
   withdraw(file);
 }
@@ -173,13 +183,29 @@ function scan(now: number, admission: boolean): Holding[] {
   return out;
 }
 
-/** MiB of this process's pool that the others' grants cover right now, theirs for later included: what a claim meets. */
-export function grantedMiB(): number {
+/** MiB of this process's pool that the others' grants cover right now, theirs for later included: what a claim meets.
+ * Undefined while the others move the account faster than it can be read: they hold something, and how much is not
+ * known. A MOGA home with no account to read holds only what the reports say. */
+export function grantedMiB(): number | undefined {
   try {
-    return countedMiB(scan(Date.now(), true));
+    return countedMiB(settled());
   } catch {
-    return countedMiB(others());
+    return fs.existsSync(dir()) ? undefined : countedMiB(others());
   }
+}
+
+/** What each process that lives holds by its file, in MiB, by pid, as a pool counts it (countedMiB); undefined while they
+ * move it faster than it can be read. For the broker (ops/broker/process.ts). */
+export function heldByPid(): Map<number, number> | undefined {
+  let all: Holding[];
+  try {
+    all = settled();
+  } catch {
+    if (fs.existsSync(dir())) return;
+    all = [];
+  }
+  const pids = new Set(all.map((h) => h.pid));
+  return new Map([...pids].map((pid) => [pid, countedMiB(all.filter((h) => h.pid === pid))]));
 }
 
 /** What `holdings` take from this process's pool, in MiB: what each holds less what it holds for later (it gives that
@@ -225,9 +251,10 @@ export function reserveChild(mib: number): () => void {
 /** Places past the pool, one of each on the device, so work goes on when the pool is full or smaller than one job:
  * a page to draw in, an ffmpeg, and an ffprobe (a hundred MiB, so facts are still read beside a long encode). Work
  * nobody waits on has a place of its own: the system may leave it without a core for minutes (#2396), and what a person
- * asked for never waits on it. The
- * letter starts the claim's nonce, where native claims have `a-` and `e-`. */
-const PLACES = { page: 'f-', ffmpeg: 'd-', ffprobe: 'c-', background: 'b-' } as const;
+ * asked for never waits on it. An export that keeps its ffmpeg to the end has one too, so nothing short waits for a film
+ * (#2408). The mark starts the claim's nonce, hexadecimal as all of it (claimName), where native claims have `a-` and
+ * `e-`. */
+const PLACES = { page: 'f-', ffmpeg: 'd-', export: '1-', ffprobe: 'c-', background: 'b-' } as const;
 export type Place = keyof typeof PLACES;
 /** The places this isolate holds. Without a writable account they are all there is to check. */
 const placesHere = new Set<Place>();
@@ -274,26 +301,81 @@ export function reservePlace(place: Place, mib: number): (() => void) | undefine
 }
 
 // ---- asking other processes to give back. A `<pid>.want` file says this process waits for room, for as long as it
-// waits. It grants nothing and admission does not read it: a process that keeps something only for later (a renderer's
-// warm pages, the Studio's window its preview's frames) looks for one and lets go.
+// waits. A process that keeps something only for later (a renderer's warm pages, the Studio's window its preview's
+// frames) looks for one and lets go. The file also says how much each caller waits for, and that is a queue across the
+// device's processes: whoever comes later, or for less pressing work, leaves that much room free (aheadMiB). Without it
+// a large borrowing never found its room while small ones came and went: each took what the last gave back.
+
+/** A borrowing that was refused and is tried again. `rank`: how pressing, 0 the most; `since`: when it was refused. */
+export type Need = { rank: number; mib: number; since: number };
+const needs = new Set<Need>();
+/** Whose try runs now (tryFor). */
+let trying: Need | undefined;
 let wants = 0;
-const wantFile = () => path.join(dir(), `${process.pid}.want`);
-/** Says this process waits for memory, until the function it answers is called. */
-export function wantMemory(): () => void {
-  if (!wants++) {
-    try {
-      fs.mkdirSync(dir(), { recursive: true });
-      fs.writeFileSync(wantFile(), '');
-    } catch {
-      // unseen: what the others keep ends by itself
-    }
+// a thread waits by itself (ops/broker/process.ts)
+const thread = process.getBuiltinModule?.('node:worker_threads').threadId;
+const wantFile = () => path.join(dir(), `${process.pid}${thread ? `.${thread}` : ''}.want`);
+function writeWants(): void {
+  try {
+    if (!wants) return void fs.rmSync(wantFile(), { force: true });
+    fs.mkdirSync(dir(), { recursive: true });
+    writeFileAtomic(wantFile(), JSON.stringify([...needs]));
+  } catch {
+    // unseen: what the others keep ends by itself
   }
+}
+/** Says this process waits for memory, until the function it answers is called. With `need` it has a place in the queue
+ * meanwhile, and what it takes in tryFor goes by that place. */
+export function wantMemory(need?: Need): () => void {
+  wants++;
+  if (need) needs.add(need);
+  if (need || wants === 1) writeWants();
   let live = true;
   return () => {
     if (!live) return;
     live = false;
-    if (!--wants) unwant();
+    wants--;
+    if (need) needs.delete(need);
+    if (need || !wants) writeWants();
   };
+}
+/** Runs `take`, which borrows without waiting, as the next try of `need`. */
+export function tryFor<T>(need: Need, take: () => T): T {
+  const outer = trying;
+  trying = need;
+  try {
+    return take();
+  } finally {
+    trying = outer;
+  }
+}
+/** MiB the queue has before a borrowing of `rank`: what is more pressing, or as pressing and waits longer. One that is
+ * larger than `pool` can never be met and holds nobody up. */
+export function aheadMiB(rank: number, pool: number): number {
+  const mine = trying && needs.has(trying) ? trying : undefined;
+  const since = mine?.since ?? Infinity;
+  const at = mine?.rank ?? rank;
+  let sum = 0;
+  for (const n of [...needs, ...othersNeeds()]) if (n !== mine && n.mib <= pool && (n.rank < at || (n.rank === at && n.since < since))) sum += n.mib;
+  return sum;
+}
+/** What callers in the other processes wait for. A reader of the account takes the file of one that died away first
+ * (others). */
+function othersNeeds(): Need[] {
+  try {
+    return fs.readdirSync(dir()).flatMap((name) => {
+      const pid = Number(/^(\d+)(?:\.\d+)?\.want$/.exec(name)?.[1]);
+      if (!pid || pid === process.pid) return [];
+      try {
+        return JSON.parse(fs.readFileSync(path.join(dir(), name), 'utf8')) as Need[];
+      } catch {
+        // gone since, or an older MOGA's, which says only that it waits
+        return [];
+      }
+    });
+  } catch {
+    return [];
+  }
 }
 /** How long a caller that is refused, and asks again on its own time, is said to wait: past its next try. */
 const BRIEF_MS = 3000;
@@ -308,11 +390,6 @@ export function wantBriefly(): void {
   timer.unref();
   brief = { timer, end };
 }
-function unwant() {
-  try {
-    fs.rmSync(wantFile(), { force: true });
-  } catch {}
-}
 /** Whether another process waits for memory. */
 export function memoryWanted(): boolean {
   let names: string[];
@@ -322,7 +399,7 @@ export function memoryWanted(): boolean {
     return false;
   }
   return names.some((name) => {
-    const pid = Number(/^(\d+)\.want$/.exec(name)?.[1]);
+    const pid = Number(/^(\d+)(?:\.\d+)?\.want$/.exec(name)?.[1]);
     if (!pid || pid === process.pid) return false;
     if (alive(pid)) return true;
     withdraw(path.join(dir(), name));
@@ -345,8 +422,11 @@ function reservation(mib: number, file?: string) {
 
 const mine = { mib: 0, cores: 0, what: 'node' };
 let written = '';
+/** Told each time what this process holds has changed (ops/memory-pool.ts tells the broker). */
+export const holding = { changed: () => {} };
 let exiting = false;
 function say(): void {
+  holding.changed();
   const mib = mine.mib + reserved;
   const covered = [...active].map((f) => path.basename(f));
   const text = mib > 0 || mine.cores > 0 ? JSON.stringify({ ...mine, mib, covered, cores: mine.cores || undefined }) : '';
@@ -377,10 +457,10 @@ export function coresNow(cores: number): void {
 process.once('exit', () => {
   exiting = true;
   for (const file of active) withdraw(file);
-  if (wants) unwant();
-  try {
-    fs.rmSync(own(), { force: true });
-  } catch {}
+  for (const file of [wantFile(), own()])
+    try {
+      fs.rmSync(file, { force: true });
+    } catch {}
 });
 
 /** Forgets the last read (tests). */

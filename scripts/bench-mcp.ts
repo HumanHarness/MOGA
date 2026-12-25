@@ -7,7 +7,6 @@
 // tasks.json is a list of { text, reply?: regex source, doc?: { composition, element, prop, is?, not?, min?, max? }, before?: [{ name, arguments }] }
 // (before: tool calls made first, as earlier changes the task is about).
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -16,6 +15,7 @@ import { createMcpServer } from '../mcp/server.ts';
 import { createContext } from '../ops/context.ts';
 import { DEEPSEEK } from '../agent/engines.ts';
 import { modelKey, prices } from '../ops/pricing.ts';
+import { jsonProject } from '../test/helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 type Check = { composition: string; element: string; prop: string; is?: unknown; not?: unknown; min?: number; max?: number };
@@ -144,8 +144,7 @@ async function post(body: unknown) {
 }
 
 async function run(task: Task) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-mcp-'));
-  fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const dir = jsonProject();
   const ctx = createContext(dir);
   const { server } = createMcpServer(ctx);
   const [a, b] = InMemoryTransport.createLinkedPair();

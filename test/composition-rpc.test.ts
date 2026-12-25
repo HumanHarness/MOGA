@@ -9,12 +9,12 @@ import path from 'node:path';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 test('the format dialog and the library make, read, resize, copy in and delete through HTTP and Hono', async () => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
-  const ctx = createContext(tmpProject());
-  const other = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
+  const other = createContext(jsonProject());
   const mine = (await registry.run('open_project', { dir: ctx.project.dir }, ctx)) as { id: string };
   const e = (await registry.run('open_project', { dir: other.project.dir }, ctx)) as { id: string };
   const srv = await listen(
@@ -118,7 +118,7 @@ test('the format dialog and the library make, read, resize, copy in and delete t
 
 test('new_composition opens with the chosen timeline and a first empty track only for tracks', async (t) => {
   const { createHandler, listen } = await import('../server/http.ts');
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const srv = await listen(createHandler(ctx.project, { registry, ctx }));
   t.after(async () => {
     srv.close();

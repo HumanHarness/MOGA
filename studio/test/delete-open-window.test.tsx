@@ -1,14 +1,15 @@
 // A project open in a window of its own is deleted from the first window's start screen: the question says its
 // windows close; on yes its window closes, is not opened again at the next launch, and the project leaves the list.
 // Windows need a desktop: nsh test test/delete-open-window.test.tsx (headless, as macOS). Live: `moga serve` on :8790.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-const settings = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.setup': 'done', 'moga.seen-version': '9.9.9' };
+const settings = { 'moga.settings': ZH };
 const projectWindows = (ids: string[]) => ids.filter((x) => x.startsWith('project-'));
 
 test('deleting a project open in another window closes that window', async () => {
-  const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, network: 'live', platform: 'macos', storage: settings });
+  const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, platform: 'macos', storage: settings });
   await app.waitFor('id:stage', { timeout: 20000 });
   await app.press('id:rail-home');
   await app.waitFor('id:launch-back');

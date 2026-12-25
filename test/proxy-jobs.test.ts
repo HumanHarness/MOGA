@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
-import { test } from 'node:test';
+import child from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { test, type TestContext } from 'node:test';
 import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises';
 import { setMemoryCap } from '../ops/memory.ts';
 import { holdPages, poolState } from '../ops/memory-lease.ts';
@@ -11,7 +13,30 @@ import { JobRunner, type Job } from '../ops/render-jobs.ts';
 import { claimOutputs } from '../ops/render-outputs.ts';
 import { Renderer } from '../ops/render.ts';
 import { Project } from '../ops/project.ts';
+import { reservedMiB } from '../ops/memory-ledger.ts';
+import { schedules } from './collaboration-seeds.ts';
 import { tmpProject } from './helpers.ts';
+
+/** Other programs hold this machine's memory. */
+function shortOfMemory(t: TestContext) {
+  const read = fs.readFileSync;
+  const run = child.execFileSync;
+  const mocks = [
+    t.mock.method(os, 'freemem', () => 2 ** 28),
+    t.mock.method(fs, 'readFileSync', (f: fs.PathOrFileDescriptor, o?: BufferEncoding) =>
+      f === '/proc/meminfo' ? 'MemAvailable: 262144 kB' : read(f, o as BufferEncoding),
+    ),
+    // macOS says it as a percent of the machine's own memory
+    t.mock.method(child, 'execFileSync', (...a: Parameters<typeof run>) =>
+      (a[1] as string[] | undefined)?.includes('kern.memorystatus_level') ? '1\n' : run(...a),
+    ),
+  ];
+  syncBuiltinESMExports();
+  return () => {
+    for (const m of mocks) m.mock.restore();
+    syncBuiltinESMExports();
+  };
+}
 
 class Window extends JobRunner {
   close() {
@@ -280,4 +305,44 @@ test('manual creation promotes an automatic request even during probing', async 
   assert.equal(same.id, job.id);
   release();
   assert.equal((await a.wait(job.id)).result, true);
+});
+
+schedules('with the device short of memory for good, proxies go on one at a time and none is left waiting', async (seed, r, t) => {
+  t.mock.method(os, 'availableParallelism', () => 8);
+  setMemoryCap(4);
+  t.after(() => setMemoryCap(0));
+  t.after(shortOfMemory(t));
+  // the reading of free memory is kept for a second
+  await sleep(1100);
+  const windows = [new Window(), new Window()];
+  let active = 0,
+    peak = 0,
+    ran = 0;
+  const waits: Promise<Job>[] = [];
+  for (let i = 0; i < 24; i++) {
+    const runner = windows[Math.floor(r() * 2)]!;
+    const software = r() < 0.3;
+    const encode = async () => {
+      peak = Math.max(peak, ++active);
+      await sleep(r() * 8);
+      active--;
+    };
+    const task = work(`short-${seed}-${i}.mp4`, async ({ beforeEncode, software: again }) => {
+      await beforeEncode();
+      await encode();
+      if (software) await again(encode);
+      ran++;
+    });
+    task.manual = r() < 0.3;
+    const job = queueProxy(runner, task)!;
+    waits.push(runner.wait(job.id));
+    if (r() < 0.2) void runner.cancel(job.id);
+    if (r() < 0.4) await sleep(r() * 10);
+  }
+  const ended = await Promise.all(waits);
+  assert.ok(ended.every((j) => j.status === 'done' || j.status === 'cancelled'));
+  assert.ok(ran >= ended.filter((j) => j.status === 'done').length && ran > 0);
+  assert.equal(peak, 1);
+  assert.equal(poolState().held, 0);
+  assert.equal(reservedMiB(), 0);
 });

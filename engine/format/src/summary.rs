@@ -48,6 +48,36 @@ pub struct Summary<'a> {
     /// none when the file did not compile (the diagnostics say why)
     pub composition: Option<Composition>,
     pub diagnostics: &'a [Diagnostic],
+    /// the words a person reads, as written (`crate::format::Words`)
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub words: &'a [crate::format::Words],
+    /// the files its elements name, as they name them: whether they are there is the host's to say
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Named>,
+}
+
+/// A file an element draws or plays, as its attribute names it.
+#[derive(Debug, Serialize)]
+pub struct Named {
+    pub element: String,
+    pub attr: &'static str,
+    pub name: String,
+}
+
+/// Every file `nodes` and what they hold name.
+fn named(nodes: &[Node], out: &mut Vec<Named>) {
+    for n in nodes {
+        for attr in ["src", "lut"] {
+            if let Some(Param::Fixed(Value::Str(name))) = n.props.get(attr) {
+                out.push(Named {
+                    element: n.id.clone(),
+                    attr,
+                    name: name.clone(),
+                });
+            }
+        }
+        named(&n.children, out);
+    }
 }
 
 fn number(n: &Node, k: &str) -> Option<f64> {
@@ -197,9 +227,15 @@ pub fn at(c: &Comp, t: f64) -> Vec<crate::boxes::PreviewBox> {
 
 /// What a compile gives the read operations.
 pub fn summary(out: &Output) -> Summary<'_> {
+    let mut files = vec![];
+    if let Some(c) = &out.comp {
+        named(&c.nodes, &mut files);
+    }
     Summary {
         composition: out.comp.as_ref().map(composition),
         diagnostics: &out.diagnostics,
+        words: &out.words,
+        files,
     }
 }
 
@@ -257,22 +293,21 @@ export default <Composition id="wrapper" width={320} height={180} fps={30} durat
   <End id="inner" start={1}/>
 </Composition>;"#;
         let end = r#"export default <Composition id="end" width={320} height={180} fps={30} duration={10}>
-  <Group id="shift" start={1} speed={2}><Rect id="g" w={(t)=>40+t} h={10}/></Group>
+  <Part id="shift" start={1} speed={2}><Rect id="g" w={(t)=>40+t} h={10}/></Part>
 </Composition>;"#;
-        let out = crate::format::compile_files("main.tsx", &|p| match p {
-            "main.tsx" => Some(main.into()),
-            "wrapper.tsx" => Some(wrapper.into()),
-            "end.tsx" => Some(end.into()),
-            _ => None,
-        });
+        let out = crate::format::compile_parts_of([
+            ("main.tsx", main),
+            ("wrapper.tsx", wrapper),
+            ("end.tsx", end),
+        ]);
         assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
         let c = out.comp.unwrap();
         for (id, w) in [
             ("g", 11.),
             ("left/g", 11.),
             ("right/g", 22.),
-            ("end/g", 46.),
-            ("outer/inner/g", 42.),
+            ("end/shift/g", 46.),
+            ("outer/inner/shift/g", 42.),
         ] {
             let expected = Some(serde_json::json!(w));
             assert_eq!(c.value_at(id, "w", 5.), expected, "{id}");

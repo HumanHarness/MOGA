@@ -2,22 +2,22 @@
 // composition is in front and while another one is, the @ list, the chips in the composer and the search (⌘K).
 // Against a running `moga serve` on its default port: nsh test --target web test/element-icons.test.tsx
 // Pictures land in out/studio-nsh/element-icons-*.png.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`an element shows its own icon everywhere (${colorScheme})`, async () => {
     const app = await open('./element-icons-entry.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 320 }) },
+      storage: { 'moga.settings': ZH, 'moga.tabs': JSON.stringify({ width: 320 }) },
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.staged({ timeout: 30000 });
     await app.keyboard.press('f6');
     try {
       await app.waitUntil(() => app.texts().includes('wave'), { timeout: 15000 });

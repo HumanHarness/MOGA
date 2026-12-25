@@ -2,20 +2,20 @@
 // picked (the project's cloud sync is the rail's: cloud-panel-shots.test.tsx).
 // Against `moga serve --project <a copy of examples/tobs>`:
 // nsh test --target web test/library-controls-shots.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`library controls ${colorScheme}`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+      storage: { 'moga.settings': ZH, 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage', { timeout: 20000 });
     await app.press('id:rail-library');

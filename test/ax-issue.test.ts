@@ -52,6 +52,25 @@ test('a claim goes stale after 72 hours of quiet, or 14 days while it waits', ()
   assert.equal(isStale(c, ['status:in-review'], t0 + STALE_WAITING_MS + 1), true);
 });
 
+test('of two threads that take over the same stale claim, the first holds the issue and the second is void', () => {
+  const race = [say(0, 'Claimed by thread: A'), say(100, 'Taken over by thread: B\nFrom: A'), say(100.01, 'Taken over by thread: C\nFrom: A')];
+  const c = readClaim(race);
+  assert.equal(c.holder, 'B');
+  assert.equal(c.lastActivity, at(100));
+  assert.deepEqual(c.void, ['C']);
+  // the loser backs off without freeing the winner's claim, and may take it over later, once it names the winner
+  const later = [...race, say(100.02, 'Released by thread: C\nWhy: lost the takeover race')];
+  assert.equal(readClaim(later).holder, 'B');
+  assert.equal(readClaim([...later, say(200, 'Taken over by thread: C\nFrom: B')]).holder, 'C');
+});
+
+test('a takeover that names no holder, or lands after the holder released, takes nothing', () => {
+  assert.equal(readClaim([say(0, 'Claimed by thread: A'), say(100, 'Taken over by thread: B')]).holder, 'A');
+  const handedOn = [say(0, 'Claimed by thread: A'), say(100, 'Released by thread: A\nNext: D'), say(100.01, 'Taken over by thread: B\nFrom: A')];
+  assert.equal(readClaim(handedOn).holder, null);
+  assert.equal(readClaim([...handedOn, say(101, 'Claimed by thread: D')]).holder, 'D');
+});
+
 test('a takeover replaces the holder, and a reopen voids every claim', () => {
   const taken = readClaim([say(0, 'Claimed by thread: A'), say(100, 'Taken over by thread: B\nFrom: A')]);
   assert.equal(taken.holder, 'B');

@@ -1,5 +1,5 @@
 //! The fallback backend: the planes (NV12, P010 or P210) read back and piped to `ffmpeg` as raw video, encoded by
-//! libx264, libx265 or prores_ks with the arguments `render` uses (ops/encode.ts), and tagged with the export's colour
+//! libx264 (OpenH264 where ffmpeg has no x264), libx265 or prores_ks with the arguments `render` uses (ops/encode.ts), and tagged with the export's colour
 //! space. Its input is exactly the hardware backends' input, so comparing their files compares only the encoders.
 //!
 //! On Linux the same pipe is the hardware backend ([`Ffmpeg::hardware`]): ffmpeg encodes with NVENC on an NVIDIA GPU or
@@ -28,6 +28,7 @@ pub struct Ffmpeg {
     planes: Readback,
     s: Settings,
     hardware: Option<Hardware>,
+    encoder: &'static str,
     child: mux::Process,
     stdin: Option<ChildStdin>,
     frames: u64,
@@ -49,16 +50,78 @@ fn ffmpeg_bin() -> String {
 }
 
 /// ffmpeg's encoder for `codec` on `hw`.
-fn encoder(codec: Codec, hw: Option<&Hardware>) -> &'static str {
+fn encoder(codec: Codec, hw: &Hardware) -> &'static str {
     match (codec, hw) {
-        (Codec::H264, None) => "libx264",
-        (Codec::Hevc, None) => "libx265",
-        (Codec::H264, Some(Hardware::Nvenc)) => "h264_nvenc",
-        (Codec::Hevc, Some(Hardware::Nvenc)) => "hevc_nvenc",
-        (Codec::H264, Some(Hardware::Vaapi(_))) => "h264_vaapi",
-        (Codec::Hevc, Some(Hardware::Vaapi(_))) => "hevc_vaapi",
+        (Codec::H264, Hardware::Nvenc) => "h264_nvenc",
+        (Codec::Hevc, Hardware::Nvenc) => "hevc_nvenc",
+        (Codec::H264, Hardware::Vaapi(_)) => "h264_vaapi",
+        (Codec::Hevc, Hardware::Vaapi(_)) => "hevc_vaapi",
         (Codec::ProRes, _) => "prores_ks",
+        (Codec::Vp9, _) => VPX,
     }
+}
+
+const OPENH264: &str = "libopenh264";
+const VPX: &str = "libvpx-vp9";
+/// The largest picture OpenH264 takes, in pixels of whole 16×16 blocks: 4096×2304, in any shape.
+const OPENH264_PIXELS: u64 = 4096 * 2304;
+
+/// The software encoder for `codec` at `size` among those this ffmpeg was built with (`ffmpeg -encoders`). The Linux
+/// app's has no GPL part (scripts/linux-ffmpeg.sh), so OpenH264 stands in for libx264 there, and nothing for libx265.
+/// ops/ffmpeg.ts checkSoftware says the same of a render's frames.
+fn software(codec: Codec, size: (u32, u32), encoders: &str) -> Result<&'static str, String> {
+    let has = |name: &str| encoders.split_whitespace().any(|w| w == name);
+    match codec {
+        Codec::ProRes => Ok("prores_ks"),
+        Codec::Vp9 if has(VPX) => Ok(VPX),
+        Codec::Vp9 => Err("this ffmpeg has no VP9 encoder (libvpx)".into()),
+        Codec::H264 if !has("libx264") && has(OPENH264) => {
+            let (w, h) = size;
+            if u64::from(w.next_multiple_of(16)) * u64::from(h.next_multiple_of(16))
+                > OPENH264_PIXELS
+            {
+                return Err(format!(
+                    "H.264 larger than 4096×2304 is written by the GPU here, and this one has no encoder for {w}×{h}: \
+                     export a smaller size"
+                ));
+            }
+            Ok(OPENH264)
+        }
+        Codec::H264 => Ok("libx264"),
+        Codec::Hevc if has("libx265") => Ok("libx265"),
+        Codec::Hevc => Err(
+            "H.265 is written by the GPU here, and this one has no encoder for it: export H.264"
+                .into(),
+        ),
+    }
+}
+
+/// What `ffmpeg -encoders` printed, or why it failed.
+fn listed(out: &std::process::Output) -> Result<String, String> {
+    if !out.status.success() {
+        let said = String::from_utf8_lossy(&out.stderr);
+        return Err(format!(
+            "ffmpeg could not list its encoders ({}): {}",
+            out.status,
+            said.trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The encoders ffmpeg lists, asked once a process; a failure is asked again.
+fn encoders() -> Result<&'static str, String> {
+    static LIST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if let Some(list) = LIST.get() {
+        return Ok(list);
+    }
+    let out = Command::new(ffmpeg_bin())
+        .args(["-v", "error", "-encoders"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("ffmpeg: {e}"))?;
+    let list = listed(&out)?;
+    Ok(LIST.get_or_init(|| list))
 }
 
 /// NVENC's constant quality (`-cq`, 0 to 51) for a CRF: the one whose VMAF equals libx264's (H.264) or libx265's (HEVC)
@@ -86,9 +149,21 @@ pub fn vaapi_qp_for_crf(crf: f32) -> f32 {
     crf.clamp(0.0, 51.0)
 }
 
+/// OpenH264's target rate while its QP is held; past 288 Mbps, its highest level's, it refuses to start.
+const OPENH264_RATE: &str = "200M";
+
+/// OpenH264's QP for an x264 CRF: the one whose VMAF equals libx264's (veryfast) at that CRF. Fitted on 1080p stretches
+/// of four camera clips (DJI X9 and Ronin 4D, Panasonic GH6 in daylight and at ISO 6400), CRF 18 to 30: within 1.8 of
+/// the matched QP but for the noisy clip at CRF 18 (2.6), at 1.1 to 1.6 times x264's bytes (half of them on the noisy
+/// clip).
+pub fn openh264_qp_for_crf(crf: f32) -> f32 {
+    (1.2 * crf - 4.5).clamp(1.0, 51.0)
+}
+
 #[cfg(target_os = "linux")]
-/// Whether ffmpeg encodes `codec` (in `layout`) on `hw`: two frames of a small clip, tried once a process.
-fn works(hw: &Hardware, codec: Codec, layout: Layout) -> bool {
+/// Whether ffmpeg encodes `codec` (in `layout`) at `size` on `hw`: two frames, tried once a process. Each GPU has its
+/// own largest and smallest picture for each codec.
+fn works(hw: &Hardware, codec: Codec, layout: Layout, size: (u32, u32)) -> bool {
     use std::collections::HashMap;
     use std::sync::Mutex;
     static TRIED: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
@@ -101,7 +176,7 @@ fn works(hw: &Hardware, codec: Codec, layout: Layout) -> bool {
             "-f",
             "lavfi",
             "-i",
-            "color=c=gray:s=256x256:r=30",
+            &format!("color=c=gray:s={}x{}:r=30", size.0, size.1),
             "-frames:v",
             "2",
             "-pix_fmt",
@@ -112,7 +187,7 @@ fn works(hw: &Hardware, codec: Codec, layout: Layout) -> bool {
     if let Hardware::Vaapi(_) = hw {
         args.extend(["-vf".into(), format!("format={},hwupload", layout.ffmpeg())]);
     }
-    args.extend(["-c:v", encoder(codec, Some(hw))].map(String::from));
+    args.extend(["-c:v", encoder(codec, hw)].map(String::from));
     if layout == Layout::P010 {
         args.extend(["-profile:v", "main10"].map(String::from));
     }
@@ -134,7 +209,7 @@ fn works(hw: &Hardware, codec: Codec, layout: Layout) -> bool {
 }
 
 impl Ffmpeg {
-    /// Software: libx264, libx265 or prores_ks.
+    /// Software: libx264 (or OpenH264), libx265 or prores_ks.
     pub fn open(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -154,8 +229,8 @@ impl Ffmpeg {
         usage: wgpu::TextureUsages,
     ) -> Result<Self, String> {
         let layout = s.layout()?;
-        if s.codec == Codec::ProRes {
-            return Err("no GPU encodes ProRes".into());
+        if s.codec == Codec::ProRes || !s.on_hardware() {
+            return Err("no GPU encodes ProRes, VP9 or transparency here".into());
         }
         let mut found = Vec::new();
         if crate::linux_gpu::nvidia() {
@@ -169,8 +244,13 @@ impl Ffmpeg {
         }
         let hw = found
             .iter()
-            .find(|hw| works(hw, s.codec, layout))
-            .ok_or_else(|| format!("ffmpeg could not encode {:?} on {found:?}", s.codec))?;
+            .find(|hw| works(hw, s.codec, layout, (s.width, s.height)))
+            .ok_or_else(|| {
+                format!(
+                    "ffmpeg could not encode {:?} at {}×{} on {found:?}",
+                    s.codec, s.width, s.height
+                )
+            })?;
         Self::with(device, queue, s, usage, Some(hw.clone()))
     }
 
@@ -185,6 +265,10 @@ impl Ffmpeg {
         let layout = s.layout()?;
         let rate = crate::time::Rate::from_f64(s.fps);
         let g = ((s.fps * s.keyframe).round() as u32).max(1).to_string();
+        let lib = match &hardware {
+            Some(hw) => encoder(s.codec, hw),
+            None => software(s.codec, (w, h), encoders()?)?,
+        };
         let mut args: Vec<String> = ["-y", "-v", "error"].map(String::from).to_vec();
         if let Some(Hardware::Vaapi(node)) = &hardware {
             args.extend(["-vaapi_device".into(), node.to_string_lossy().into_owned()]);
@@ -196,10 +280,12 @@ impl Ffmpeg {
         // with ffmpeg 9.1)
         let [primaries, transfer, matrix] = s.colour.ffmpeg_tags();
         args.extend([format!("{w}x{h}"), "-r".into(), rate.to_string()]);
-        args.extend(["-colorspace", matrix, "-color_range", "tv"].map(String::from));
-        if s.colour != Output::Srgb {
-            args.extend(["-color_primaries", primaries, "-color_trc", transfer].map(String::from));
+        // (straight RGBA is in no matrix yet: the filter below puts it in the export's)
+        if layout != Layout::Rgba16 {
+            args.extend(["-colorspace", matrix, "-color_range", "tv"].map(String::from));
         }
+        // these too: ffmpeg 9 writes a frame's own tags, unspecified ones included, over the output's
+        args.extend(["-color_primaries", primaries, "-color_trc", transfer].map(String::from));
         args.extend(["-i", "-"].map(String::from));
         mux::audio(
             &mut args,
@@ -207,12 +293,44 @@ impl Ffmpeg {
             s.frame_count,
             rate,
             s.audio_kbps,
+            // a WebM holds Opus, not AAC
+            if s.codec == Codec::Vp9 {
+                "libopus"
+            } else {
+                "aac"
+            },
         );
-        let lib = encoder(s.codec, hardware.as_ref());
+        let mut filters = vec![];
+        if let Some([x, y, w, h]) = s.crop {
+            filters.push(format!("crop={w}:{h}:{x}:{y}"));
+        }
+        if layout == Layout::Rgba16 {
+            filters.push(format!(
+                "scale=out_color_matrix={matrix}:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int"
+            ));
+        }
+        if !filters.is_empty() {
+            args.extend(["-vf".into(), filters.join(",")]);
+        }
         match (s.codec, &hardware) {
             (Codec::ProRes, _) => {}
+            // libvpx's realtime mode at x264's veryfast, as a render's frames are encoded (ops/encode.ts VPX_SPEED)
+            (Codec::Vp9, _) => {
+                args.extend(["-c:v", lib, "-g", &g, "-deadline", "realtime"].map(String::from));
+                args.extend(["-cpu-used", "6", "-row-mt", "1"].map(String::from));
+                if s.alpha {
+                    args.extend(["-auto-alt-ref", "0"].map(String::from));
+                }
+                if let Some(n) = s.threads {
+                    args.extend(["-threads".into(), n.to_string()]);
+                }
+            }
             (_, None) => {
-                args.extend(["-c:v", lib, "-preset", "veryfast", "-g", &g].map(String::from));
+                args.extend(["-c:v", lib, "-g", &g].map(String::from));
+                args.extend(match lib {
+                    OPENH264 => ["-profile:v", "high"].map(String::from),
+                    _ => ["-preset", "veryfast"].map(String::from),
+                });
                 // sched: asked via cores
                 if let Some(n) = s.threads {
                     args.extend(["-threads".into(), n.to_string()]);
@@ -233,7 +351,11 @@ impl Ffmpeg {
             ]),
         }
         match s.codec {
-            Codec::H264 | Codec::Hevc => {}
+            Codec::H264 | Codec::Hevc | Codec::Vp9 => {}
+            // ProRes 4444, by the encoder that keeps its alpha exact at 8 bits (ops/encode.ts)
+            Codec::ProRes if s.alpha => args.extend(
+                ["-c:v", "prores_aw", "-profile:v", "4", "-vendor", "apl0"].map(String::from),
+            ),
             // ProRes 422 HQ, as Apple's own encoder writes it; every frame is a keyframe and its rate is its profile's
             Codec::ProRes => args.extend(
                 ["-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0"].map(String::from),
@@ -266,15 +388,36 @@ impl Ffmpeg {
                 args.extend(["-rc_mode", "CQP", "-qp"].map(String::from));
                 args.push(format!("{}", vaapi_qp_for_crf(c).round()));
             }
-            (_, Some(c), None) => args.extend(["-crf".into(), format!("{c}")]),
-            (Rate::Bitrate(k), _, _) => args.extend([
-                "-b:v".into(),
-                format!("{k}k"),
-                "-maxrate".into(),
-                format!("{}k", k * 3 / 2),
-                "-bufsize".into(),
-                format!("{}k", k * 2),
-            ]),
+            // it has no constant quality of its own: a QP held at both ends, under a rate it never meets
+            (rate, Some(c), None) if lib == OPENH264 => {
+                let qp = match rate {
+                    Rate::Crf(_) => openh264_qp_for_crf(c),
+                    _ => c.max(1.0),
+                };
+                let qp = qp.round().to_string();
+                args.extend(["-rc_mode", "bitrate", "-b:v", OPENH264_RATE].map(String::from));
+                args.extend(["-qmin", &qp, "-qmax", &qp].map(String::from));
+            }
+            (_, Some(c), None) => {
+                args.extend(["-crf".into(), format!("{c}")]);
+                // a constant quality in libvpx is a CRF with no rate over it
+                if lib == VPX {
+                    args.extend(["-b:v", "0"].map(String::from));
+                }
+            }
+            (Rate::Bitrate(k), _, _) => {
+                if lib == OPENH264 {
+                    args.extend(["-rc_mode", "bitrate"].map(String::from));
+                }
+                args.extend([
+                    "-b:v".into(),
+                    format!("{k}k"),
+                    "-maxrate".into(),
+                    format!("{}k", k * 3 / 2),
+                    "-bufsize".into(),
+                    format!("{}k", k * 2),
+                ]);
+            }
             _ => {}
         }
         if s.codec == Codec::Hevc {
@@ -293,7 +436,7 @@ impl Ffmpeg {
             }
         }
         // NTSC rates as their exact fractions, with drop-frame timecode as editors expect (ops/encode.ts does the same)
-        if rate.drop_frame() {
+        if rate.drop_frame() && s.codec != Codec::Vp9 {
             args.extend(["-timecode", "00:00:00;00"].map(String::from));
         }
         // a hardware encoder takes the planes as they are (VA-API's are on the GPU by now)
@@ -303,6 +446,8 @@ impl Ffmpeg {
             (Layout::Nv12, None) => Some("yuv420p"),
             (Layout::P010, None) => Some("yuv420p10le"),
             (Layout::P210, None) => Some("yuv422p10le"),
+            (Layout::Rgba16, None) if s.codec == Codec::Vp9 => Some("yuva420p"),
+            (Layout::Rgba16, None) => Some("yuva444p10le"),
         };
         if let Some(f) = pix_fmt {
             args.extend(["-pix_fmt", f].map(String::from));
@@ -317,11 +462,12 @@ impl Ffmpeg {
                 transfer,
                 "-color_range",
                 "tv",
-                "-movflags",
-                "+faststart",
             ]
             .map(String::from),
         );
+        if s.codec != Codec::Vp9 {
+            args.extend(["-movflags", "+faststart"].map(String::from));
+        }
         args.push(s.path.to_string_lossy().into_owned());
         let mut command = Command::new(ffmpeg_bin());
         command.args(&args).stdin(Stdio::piped());
@@ -338,6 +484,7 @@ impl Ffmpeg {
             planes: Readback::new(device, queue, layout, w, h, usage),
             s: s.clone(),
             hardware,
+            encoder: lib,
             child: mux::Process(child),
             stdin,
             frames: 0,
@@ -349,7 +496,7 @@ impl Backend for Ffmpeg {
     fn name(&self) -> String {
         format!(
             "ffmpeg {} ({})",
-            encoder(self.s.codec, self.hardware.as_ref()),
+            self.encoder,
             if self.hardware.is_some() {
                 "hardware"
             } else {
@@ -398,8 +545,13 @@ impl Backend for Ffmpeg {
 mod tests {
     use super::super::{Codec, Encoder, Prefer, Settings, open};
 
-    /// `n` frames of one colour through `prefer`'s encoder: the encoder's name, and the file's first frame as RGB.
-    fn export(codec: Codec, prefer: Prefer, path: &std::path::Path) -> (String, Vec<u8>) {
+    /// 10 frames of one colour (linear, premultiplied) through `prefer`'s encoder: its name, or why it was refused.
+    fn encoded(
+        colour: wgpu::Color,
+        prefer: Prefer,
+        path: &std::path::Path,
+        set: impl FnOnce(&mut Settings),
+    ) -> Result<String, String> {
         let instance = wgpu::Instance::default();
         let (adapter, device, queue) =
             pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
@@ -426,12 +578,7 @@ mod tests {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: 0.2,
-                        g: 0.5,
-                        b: 0.8,
-                        a: 1.0,
-                    }),
+                    load: wgpu::LoadOp::Clear(colour),
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -439,8 +586,8 @@ mod tests {
         });
         queue.submit([enc.finish()]);
         let mut s = Settings::new(path, w, h, 30.0);
-        s.codec = codec;
-        let backend = open(&adapter, &device, &queue, &s, prefer).unwrap();
+        set(&mut s);
+        let backend = open(&adapter, &device, &queue, &s, prefer)?;
         let mut encoder = Encoder::new(&device, backend, &s);
         for n in 0..10 {
             encoder.frame(&device, &queue, &frame, n).unwrap();
@@ -448,6 +595,19 @@ mod tests {
         let name = encoder.name();
         let (summary, _) = encoder.finish(&device, &queue).unwrap();
         assert_eq!(summary.frames, 10);
+        Ok(name)
+    }
+
+    /// One colour through `prefer`'s encoder: the encoder's name, and the file's first frame as RGB.
+    fn export(codec: Codec, prefer: Prefer, path: &std::path::Path) -> (String, Vec<u8>) {
+        let (w, h) = (256, 144);
+        let colour = wgpu::Color {
+            r: 0.2,
+            g: 0.5,
+            b: 0.8,
+            a: 1.0,
+        };
+        let name = encoded(colour, prefer, path, |s| s.codec = codec).unwrap();
         let rgb = std::process::Command::new(super::ffmpeg_bin())
             .args(["-v", "error", "-i"])
             .arg(path)
@@ -460,11 +620,59 @@ mod tests {
     }
 
     #[test]
+    fn software_is_what_this_ffmpeg_was_built_with() {
+        use super::software;
+        let full =
+            " V....D libx264  x\n V....D libx264rgb  x\n V....D libopenh264  x\n V....D libx265  x";
+        let hd = (1920, 1080);
+        let huge = (7680, 4320);
+        assert_eq!(software(Codec::H264, huge, full), Ok("libx264"));
+        assert_eq!(software(Codec::Hevc, hd, full), Ok("libx265"));
+        let app = " V....D libopenh264  x\n V....D hevc_nvenc  x";
+        for fits in [hd, (4096, 2304), (2160, 4096)] {
+            assert_eq!(software(Codec::H264, fits, app), Ok("libopenh264"));
+        }
+        // the second is a block over in height alone
+        for over in [huge, (4096, 2306)] {
+            let e = software(Codec::H264, over, app).unwrap_err();
+            assert!(e.contains("smaller size") && e.contains("GPU"), "{e}");
+        }
+        assert!(
+            software(Codec::Hevc, hd, app)
+                .unwrap_err()
+                .contains("H.264")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_ffmpeg_that_cannot_list_its_encoders_says_why() {
+        let run = |script: &str| {
+            let out = std::process::Command::new("sh")
+                .args(["-c", script])
+                .output()
+                .unwrap();
+            super::listed(&out)
+        };
+        let e = run("echo 'libva.so.2: cannot open' >&2; exit 127").unwrap_err();
+        assert!(e.contains("libva.so.2: cannot open"), "{e}");
+        assert_eq!(
+            run("echo ' V....D libx264  x'").unwrap().trim(),
+            "V....D libx264  x"
+        );
+    }
+
+    #[test]
     fn an_export_encodes_on_the_gpu_where_there_is_one_and_shows_what_software_shows() {
         let gpu = crate::linux_gpu::nvidia() || crate::linux_gpu::vaapi().is_some();
         let dir = std::env::temp_dir().join(format!("moga-hwenc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for codec in [Codec::H264, Codec::Hevc] {
+        let codecs = [Codec::H264, Codec::Hevc];
+        let here = super::encoders().unwrap();
+        for codec in codecs
+            .into_iter()
+            .filter(|c| super::software(*c, (256, 256), here).is_ok())
+        {
             let (soft, want) = export(codec, Prefer::Ffmpeg, &dir.join("soft.mp4"));
             assert!(soft.ends_with("(software)"), "{soft}");
             // a test that passes on software alone would hide a hardware lane that never engaged
@@ -480,6 +688,59 @@ mod tests {
                 worst <= 3,
                 "{codec:?} on {auto}: a pixel {worst} off software's"
             );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_film_keeps_its_transparency_in_vp9_and_prores_and_is_cut_to_a_part() {
+        let dir = std::env::temp_dir().join(format!("moga-alpha-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // half a pure red
+        let colour = wgpu::Color {
+            r: 0.5,
+            g: 0.0,
+            b: 0.0,
+            a: 0.5,
+        };
+        let set = |codec| {
+            move |s: &mut Settings| {
+                s.codec = codec;
+                s.alpha = true;
+                s.crop = Some([2, 4, 128, 72]);
+            }
+        };
+        // libvpx reads a WebM's alpha, which ffmpeg's own VP9 decoder leaves out
+        let read: [(Codec, &str, &[&str]); 2] = [
+            (Codec::Vp9, "a.webm", &["-c:v", "libvpx-vp9"]),
+            (Codec::ProRes, "a.mov", &[]),
+        ];
+        for (codec, file, decoder) in read {
+            let path = dir.join(file);
+            encoded(colour, Prefer::Auto, &path, set(codec)).unwrap();
+            let out = std::process::Command::new(super::ffmpeg_bin())
+                .args(["-v", "error"])
+                .args(decoder)
+                .arg("-i")
+                .arg(&path)
+                .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+                .output()
+                .unwrap()
+                .stdout;
+            assert_eq!(out.len(), 128 * 72 * 4, "{codec:?}: cut to its part");
+            for px in out.chunks(4) {
+                let far = px
+                    .iter()
+                    .zip([255u8, 0, 0, 128])
+                    .map(|(a, b)| a.abs_diff(b))
+                    .max()
+                    .unwrap();
+                assert!(far <= 4, "{codec:?}: {px:?}");
+            }
+        }
+        for codec in [Codec::H264, Codec::Hevc] {
+            let e = encoded(colour, Prefer::Auto, &dir.join("a.mp4"), set(codec)).unwrap_err();
+            assert!(e.contains("no transparency"), "{e}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

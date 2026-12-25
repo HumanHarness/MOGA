@@ -42,7 +42,11 @@ type Wire = {
   outer: Socket;
   /** the copy has let this connection go, or never hears it again */
   dead: boolean;
-  /** when the last message each way is due (a socket delivers in order) */
+  /** what is on its way, first sent first: each timer that fires delivers the next, since timers of different lengths
+   * due at once can fire in either order on a busy machine, and a socket never does */
+  upQueue: string[];
+  downQueue: string[];
+  /** when the last message each way is due */
   upAt: number;
   downAt: number;
   /** messages scheduled on this wire, either way, and those held by a partition */
@@ -61,6 +65,8 @@ type Link = {
 
 export type NetStats = {
   messages: number;
+  /** timers that fired in another order than their messages were sent (delivered in order all the same) */
+  turned: number;
   dupes: number;
   cuts: number;
   ackCuts: number;
@@ -79,6 +85,7 @@ export function weakNet(room: Room, stream: (i: number) => () => number, trace: 
   const links: Link[] = [];
   const stats: NetStats = {
     messages: 0,
+    turned: 0,
     dupes: 0,
     cuts: 0,
     ackCuts: 0,
@@ -102,12 +109,15 @@ export function weakNet(room: Room, stream: (i: number) => () => number, trace: 
     inFlight += by;
     stats.backlog = Math.max(stats.backlog, inFlight);
   };
-  const up = (link: Link, w: Wire, text: string) => {
+  const up = (link: Link, w: Wire, sent: string) => {
     const at = (w.upAt = Math.max(w.upAt, Date.now() + wait(link)));
     busy(w, 1);
+    w.upQueue.push(sent);
     setTimeout(() => {
       busy(w, -1);
+      const text = w.upQueue.shift()!;
       stats.messages++;
+      if (text !== sent) stats.turned++;
       w.inner.send(text);
       if (!text.startsWith('{"t":"change"')) return;
       if (link.random() < weather.dupe) {
@@ -120,11 +130,14 @@ export function weakNet(room: Room, stream: (i: number) => () => number, trace: 
       }
     }, at - Date.now());
   };
-  const down = (link: Link, w: Wire, data: string) => {
+  const down = (link: Link, w: Wire, sent: string) => {
     const at = (w.downAt = Math.max(w.downAt, Date.now() + wait(link)));
     busy(w, 1);
+    w.downQueue.push(sent);
     setTimeout(() => {
       busy(w, -1);
+      const data = w.downQueue.shift()!;
+      if (data !== sent) stats.turned++;
       if (w.dead) return;
       stats.messages++;
       const m = JSON.parse(data) as FromRoom;
@@ -204,6 +217,8 @@ export function weakNet(room: Room, stream: (i: number) => () => number, trace: 
           inner,
           outer,
           dead: false,
+          upQueue: [],
+          downQueue: [],
           upAt: 0,
           downAt: 0,
           pending: 0,

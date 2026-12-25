@@ -22,8 +22,14 @@ cef = ["dep:cef"]
 # video decoded in process by the system's FFmpeg libraries (src/media/libav.rs): one decoder a clip kept open, hardware
 # decoding through VA-API or CUDA. Needs libavcodec, libavformat, libavutil and libswscale with their headers (Debian
 # and Ubuntu: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev) and clang. Without it the ffmpeg process.
-# On Linux NVDEC's frames stay on the GPU (src/linux_surface.rs): Vulkan through ash, CUDA's driver through libloading.
-libav = ["dep:ffmpeg-sys-next", "dep:ash", "dep:libloading"]
+# On Linux NVDEC's frames stay on the GPU (src/linux_surface.rs): Vulkan through ash, CUDA's driver opened by libloading.
+libav = ["dep:ffmpeg-sys-next", "dep:libloading"]
+# the same with FFmpeg linked in, as the Linux app carries it: PKG_CONFIG_PATH names the static libraries
+# scripts/linux-ffmpeg.sh builds
+libav-static = ["libav", "ffmpeg-sys-next/static"]
+
+[build-dependencies]
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 [dependencies]
 moga-format = { path = "format" }
@@ -203,6 +209,7 @@ windows = { version = "0.62", features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_IO",
   "Win32_System_JobObjects",
   "Win32_System_Ole",
   "Win32_System_Performance",
@@ -247,10 +254,11 @@ wasm-bindgen-test = "0.3.80"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 ocio = "=0.3.1"
 
-# libav's CUDA frames copied into Vulkan memory on the GPU (src/linux_surface.rs): ash as wgpu-hal 31 binds it, and
+# the memory budget Vulkan gives a process (src/memory/video.rs), and libav's CUDA frames copied into Vulkan memory on
+# the GPU (src/linux_surface.rs): ash as wgpu-hal 31 binds it, and
 # libcuda opened at run time, as libav opens it, so a machine without NVIDIA's driver still starts
 [target.'cfg(target_os = "linux")'.dependencies]
-ash = { version = "0.38", optional = true }
+ash = "0.38"
 # the decoding pool's threads lowered below the drawing thread's priority (src/media/craft.rs)
 libc = "0.2"
 

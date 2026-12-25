@@ -2,20 +2,20 @@
 // drag along the bar picks another, drawn once the bar rests; 回到播放头 brings the playhead's frame back.
 // nsh test --target web test/export-any-frame.test.tsx, against a running `moga serve` on a project whose first
 // composition is longer than one frame (examples/kinetic-type).
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const) {
+for (const colorScheme of THEMES) {
   test(`export any frame ${colorScheme}`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.press('id:rail-exports');

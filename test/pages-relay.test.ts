@@ -52,6 +52,25 @@ test('the relay frames asks for the page server and hands back its answers whole
   }
 });
 
+test('a page server that says nothing is ended, and the next ask starts another', async () => {
+  // stuck on what it is told to be, answering late even once it is told to end
+  const stuck =
+    `${STAND_IN.replace('if (ask.stop) process.exit(3);', "if (ask.stop) { process.on('SIGTERM', () => {}); setTimeout(() => process.exit(0), 400); }")}`.replace(
+      'setTimeout(() => process.stdout.write(out.subarray(5)), 5);',
+      'setTimeout(() => process.stdout.write(out.subarray(5)), ask.stop ? 300 : 5);',
+    );
+  const s = pageServer(process.execPath, ['-e', stuck], process.cwd(), undefined, 200);
+  try {
+    // its process starts within the limit or not: only the ask after the stuck one matters
+    const first = s.ask({ stop: true, pages: [{ key: 'old.html#0' }] });
+    const next = s.ask({ pages: [{ key: 'c.html#0' }] }).catch(() => s.ask({ pages: [{ key: 'c.html#0' }] }));
+    await assert.rejects(first, /did not answer in 0\.2 s/);
+    assert.deepEqual(read(await next).json.pages, ['c.html#0']);
+  } finally {
+    await s.close();
+  }
+});
+
 test('a framed message is its JSON and its bytes, each after its length', () => {
   const b = frame({ error: 'x' }, new Uint8Array([1, 2]));
   assert.deepEqual(read(b).json, { error: 'x' });
@@ -154,4 +173,102 @@ test('closing the project cancels a waiting page and prevents queued requests fr
   await new Promise<void>((resolve) => setImmediate(resolve));
   await s.close();
   await Promise.all(requests);
+});
+
+// a stand-in that answers in parts: each page of the ask in a message of its own, a while apart, until told to stop
+const IN_PARTS = `
+let buf = Buffer.alloc(0);
+let ask, at = 0, queue = [];
+const say = (json, bytes = Buffer.alloc(0)) => {
+  const j = Buffer.from(JSON.stringify(json));
+  const head = Buffer.alloc(4), mid = Buffer.alloc(4);
+  head.writeUInt32LE(j.length); mid.writeUInt32LE(bytes.length);
+  process.stdout.write(Buffer.concat([head, j, mid, bytes]));
+};
+const step = () => {
+  if (!ask) {
+    ask = queue.shift(); at = 0;
+    if (!ask) return;
+    if (ask.stop) { ask = undefined; return step(); }
+    if (!ask.gone) { say({ pages: ask.pages, errors: [] }); ask = undefined; return step(); }
+  }
+  if (at === ask.dies) process.exit(3);
+  if (at === ask.pages.length || queue.length) { say({ pages: [], errors: [], last: true }); ask = undefined; return step(); }
+  say({ pages: [ask.pages[at]], errors: [] }, Buffer.from([at++]));
+  setTimeout(step, ask.each);
+};
+process.stdin.on('data', (d) => {
+  buf = Buffer.concat([buf, d]);
+  while (buf.length >= 4 && buf.length >= 8 + buf.readUInt32LE(0)) {
+    const n = buf.readUInt32LE(0);
+    queue.push(JSON.parse(buf.subarray(4, 4 + n).toString()));
+    buf = buf.subarray(8 + n);
+    if (!ask) step();
+  }
+});`;
+
+/** Any order of asks in parts and whole ones, heard to their end, left at any time or cut off by a page server that
+ * stops: each hears its own pages in order and nobody else's, nothing once it left, and the next is answered. */
+test('page asks answered in parts, left and cut off in any order, never hear another ask', async () => {
+  let seed = 2643;
+  const r = (n: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 8) % n;
+  };
+  const s = pageServer(process.execPath, ['-e', IN_PARTS], process.cwd());
+  const seen = { heard: 0, left: 0, cut: 0, whole: 0 };
+  try {
+    for (let round = 0; round < 40; round++) {
+      const asks = Array.from({ length: 1 + r(3) }, async (_, n) => {
+        const pages = Array.from({ length: 1 + r(8) }, (_, i) => `${round}.${n}#${i}`);
+        if (r(4) === 0) {
+          const { json } = read(await s.ask({ pages }));
+          assert.deepEqual(json.pages, pages);
+          seen.whole++;
+          return;
+        }
+        const leaves = r(3) === 0 ? r(pages.length + 1) : -1;
+        const dies = r(8) === 0 ? r(pages.length + 1) : -1;
+        const left = new AbortController();
+        const heard: string[] = [];
+        const part = (b: Buffer) => {
+          assert.ok(!left.signal.aborted, 'told after it left');
+          heard.push(...read(b).json.pages);
+          if (heard.length === leaves) left.abort();
+        };
+        if (leaves === 0) left.abort();
+        const end = await s.ask({ pages, gone: [1], each: r(4), dies }, { part, left: left.signal }).then(
+          (b) => read(b).json,
+          (e: Error) => e.message,
+        );
+        assert.deepEqual(heard, pages.slice(0, heard.length));
+        if (left.signal.aborted) seen.left++;
+        else if (dies >= 0) {
+          assert.match(end, /page server stopped \(3\)/);
+          assert.equal(heard.length, dies);
+          seen.cut++;
+        } else {
+          assert.equal(end.last, true);
+          assert.equal(heard.length, pages.length);
+          seen.heard++;
+        }
+      });
+      await Promise.all(asks);
+    }
+  } finally {
+    await s.close();
+  }
+  assert.ok(seen.heard > 10 && seen.left > 5 && seen.cut > 2 && seen.whole > 5, JSON.stringify(seen));
+});
+
+test('an ask in parts is timed out by silence, not by how long all its parts take', async () => {
+  const s = pageServer(process.execPath, ['-e', IN_PARTS], process.cwd(), undefined, 1500);
+  try {
+    let heard = 0;
+    const pages = Array.from({ length: 5 }, (_, i) => `a#${i}`);
+    await s.ask({ pages, gone: [1], each: 500 }, { part: () => heard++ });
+    assert.equal(heard, 5);
+  } finally {
+    await s.close();
+  }
 });

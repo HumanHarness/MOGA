@@ -89,7 +89,7 @@ async function serve(leaves: boolean, idle: number) {
   const shared = sharedServe({
     info: () => info,
     leaves,
-    uses: { sessions: () => at.sessions, jobs: () => at.jobs, unsent: () => at.unsent },
+    uses: { sessions: () => at.sessions, borrowers: () => 0, jobs: () => at.jobs, unsent: () => at.unsent },
     handingOver: () => (closed = true),
     pace: { idle, look: 5, gone: 30, beat: 20 },
   });

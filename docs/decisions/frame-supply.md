@@ -243,12 +243,13 @@ opens no project. It keeps memory first; cores, decoder places and the disk swee
 at a time") move to it later, each as its own step, and nothing in the protocol below is about memory alone.
 
 **One at a time.** A broker holds a lock the system itself releases when the process ends (an exclusive lock on
-`<home>/broker.lock`; on Windows the first instance of a named pipe does the same), and only the holder listens: a
+`<home>/serve/broker.lock`), and only the holder listens: a
 socket in the MOGA home, a named pipe on Windows. A process that cannot connect finds or starts the serve, and the
 broker comes with it; of two started at once, one takes the lock and the other leaves at once (`TwoBrokers`). If the
 thread ends while the serve lives, the serve lets the lock go and starts the thread again: to a client that is a
 broker that died, and the next has a higher term. Each broker has a **term**, one more than the
-last, kept in the lock file and written under the lock; every message carries it.
+last, kept in `broker.json` beside the lock, with where the broker listens, and written under the lock; `welcome` and
+`lent` carry it.
 
 **Who may speak.** Only the same user: the socket sits in the MOGA home with the home's rights, the pipe's rights
 name the user alone. Nothing leaves the device, and nothing in a message is a path or a command.
@@ -258,8 +259,8 @@ name the user alone. Nothing leaves the device, and nothing in a message is a pa
 | Message     | From   | Carries                                                                                                                                                 | Answer                                                                                     |
 | ----------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `hello`     | client | the versions it speaks (lowest, highest), pid, when it started, its role, **the least it can run on, the most it will use, what it holds now by class** | the version chosen, the term, the budget; or `refused` with the versions the broker speaks |
-| `ask`       | client | class, MiB, an id                                                                                                                                       | `lent` (MiB, id, term), or `wait`, or `refused` with a reason (FR18.7)                     |
-| `give back` | broker | MiB, the class it is wanted for                                                                                                                         | `gave` (MiB) once it is freed                                                              |
+| `ask`       | client | class, MiB, the least it takes, an id                                                                                                                   | `lent` (MiB, id, term), or `wait`, or `refused` with a reason (FR18.7)                     |
+| `give back` | broker | MiB, the class it is wanted for                                                                                                                         | `back` (MiB) once it is freed                                                              |
 | `back`      | client | MiB, class: returned unasked                                                                                                                            | none                                                                                       |
 | `holds`     | client | what it holds by class and what it measures of itself, on a change and at least every few seconds                                                       | none                                                                                       |
 | `bye`       | either | nothing: leaving in order                                                                                                                               | none                                                                                       |
@@ -269,8 +270,9 @@ priority is the class of §2.1, per holding, not one figure per program.
 
 **Rules**, each a switch of the model:
 
-1. **Asked back is lent again only once given** (`LendBeforeGiven`). `give back` takes nothing off the book; `gave`
-   does. A client that does not answer within the time a draw may take is treated as rule 5 treats the lost.
+1. **Asked back is lent again only once given** (`LendBeforeGiven`). `give back` takes nothing off the book; `back`
+   does. A client that does not answer within the time a draw may take stays counted in full; others are asked as
+   well, and it once more.
 2. **A new broker lends nothing until it has heard** (`LendUnheard`): it reads `<home>/memory/` for who exists,
    waits for each of them to say `hello` with what it holds, and for those that do not within a short time counts
    what their file says while it is fresh (§2.3's table decides "gone"). Clients **say what they hold, they do not
@@ -279,9 +281,10 @@ priority is the class of §2.1, per holding, not one figure per program.
    or from a connection since closed and made again to the same broker, is dropped, and the broker counts for a
    client that says `hello` what the `hello` says, not what it had lent on the old connection. A broker that finds
    a higher term in the lock file leaves.
-4. **With no broker, a small allowance** (`AloneTakesAll`): a process that cannot reach one keeps what it was lent,
-   takes no more than a small fixed amount beyond its least (the figure of #2102's first text), says so in its
-   file, and goes on trying to connect or start one. It never waits on the broker to draw a frame a person is
+4. **With no broker, never all there is** (`AloneTakesAll`): a process that cannot reach one keeps what it was lent
+   and goes on trying to connect. What it takes meanwhile it takes by the files (§2.3), which bound it as they do
+   today; a fixed small allowance, as first written, would make a lone `moga` command slower than before the broker.
+   Nobody starts a serve only for memory. It never waits on the broker to draw a frame a person is
    looking at: the `now` reserve of §2.3 is each process's own and is asked of nobody.
 5. **A closed connection whose process is gone returns what it held at once** (`NoHangup`), and the system says
    "gone" by §2.3's table. **One whose process still lives is counted by its file** until it says `hello` again: a
@@ -289,6 +292,55 @@ priority is the class of §2.1, per holding, not one figure per program.
    `counted`).
 6. **Each process still measures itself and listens to the system** (§2.4, F9). The broker is told what a client
    measures (`holds`) and lends against the larger of said and measured; it is not the backstop, the process is.
+7. **What is lent is held once the files leave room for it** (`LoanUnchecked`): the client publishes its claim, reads,
+   then holds, as a process without a broker does, and what does not fit goes back and is asked for again. A `lent`
+   on its way is known to nobody when its broker dies, and a broker's own reading of the files may be a moment old;
+   those without a broker take that room by the files. The broker decides who is served, the files that nothing is
+   held twice (#2823). The engine does this already: it publishes what it was lent and shrinks to what is left.
+
+**As built, first part** (#2102): the book (`ops/broker/book.ts`), its messages (`ops/broker/messages.ts`), the thread
+(`ops/broker/process.ts`) and its start in the serve (`ops/broker.ts`). Settled as it was written:
+
+- **Order.** Who waits is served by class, then by who asked first, and nobody goes past one that waits: smaller asks
+  would go on taking the room a larger one waits for.
+- **The least.** An ask may say it takes less: a render that draws with fewer pages. It gets what there is once nobody
+  gives back more, so it neither waits for another job to end nor starts small beside frames that go in a moment.
+- **`moved`** says that a holding is of another class now: a page kept for the next still, taken into use again.
+- **`drop`** takes back an ask that still waits (a job cancelled). Its `lent`, if already on its way, comes back as `back`.
+- **An ask larger than the whole budget** is answered `never`, not `wait`.
+- **Counting.** The largest of what was lent, what the client says and what it measures. The Studio's window counts past
+  the `UI_GIB` every budget keeps for it.
+- **While an ask waits** the broker leaves a `.want` file, so a process that knows only the files gives back what it
+  keeps for later.
+
+**As built, second part** (#2102): MOGA's Node processes ask it (`ops/broker/client.ts`, behind `ops/memory-pool.ts`).
+
+- **Asked in one step, answered in the next.** A borrowing is one synchronous step that its caller tries again when
+  refused, and stays so: the first try asks, the answer waits as credit for the next, and the callers wait for the
+  broker's word (`nextTry`) where they slept. Credit nobody comes back for in three seconds goes back.
+- **A caller that cannot come back** (an encoder started in one step, a synchronous ffprobe) takes by the files, as
+  without a broker, and the broker is told what is held. It may go past one that waits; it is half a GiB at most.
+- **The page past the pool** (§2.3's ration) is for a job the broker has told to wait, never for one it has not answered.
+- **Released and taken again in one turn** goes from one holder to the other here, without a round trip.
+- **What goes back is told from two sums, not from the holding** (`BookExact`; `ops/broker/booked.ts`): the client keeps
+  what the broker has on its book for it, and gives back what that is past what it holds. A holding does not know: one
+  taken by the files, or lent by a broker since gone, is on the next broker's book because the `hello` said it.
+- **A broker that is silent for two seconds is left** and the files decide; the process looks again after half a minute.
+- **Still open while both ways are in use:** room lent and not yet written in its client's file is unseen by a process
+  that decides by the files in that same moment. It is the time of one message, and ends with the last such process.
+
+**As built, third part** (#2102): the Studio's window and the render engine ask it (`engine/src/memory/device/broker.rs`),
+from the thread that keeps their account.
+
+- **What is asked for.** The window's first GiB as `now`, room for what plays next as `ahead`, a cache's growth as
+  `later`; an engine's as `asked`. One ask stands at a time, and the answer wakes the account.
+- **What is granted and not used** counts as `later`: it is the first to go back.
+- **What is asked back** lowers the budget at once; the grant goes once the GPU has let go of what it covered, and only then
+  is it `back`. For ten seconds after, the cache does not ask for more, so frames are not drawn again between a job's steps.
+- **The room a window leaves while somebody waits** (`LANDING`) stays for processes that know only the files. The broker
+  writes its `.want` file only while there is one.
+- **The first `UI_GIB` of the window** is never asked back: the budget keeps it for the window already.
+- **On Windows** the pipe is read and written at once (overlapped), since a plain handle does one at a time.
 
 **Leaving.** The broker leaves with its serve and has no idle time of its own. A client's connection to it keeps the
 serve from leaving, as a session does ([shared-serve.md](./shared-serve.md#life)), except that of a process the serve
@@ -319,7 +371,7 @@ version lacks the broker; they stay as what rule 2 reads.
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | an entry per process in `<home>/memory/`, with the claim      | **stays**: the record for rule 2 and for old versions; no longer how room is decided                  |
 | say, read, hold; the claim that cannot be changed             | **replaced** by `ask` and `lent` for processes that reach a broker; stays for rule 4 and old versions |
-| the emergency page, counted                                   | **stays** as rule 4's allowance and §2.3's ration                                                     |
+| the emergency page, counted                                   | **stays** as §2.3's ration                                                                            |
 | one counting rule for Node and Rust (`mib − later`, `UI_GIB`) | **stays**, now applied in one place                                                                   |
 | dropping a dead process's entry by its number                 | **stays** for files; for clients, replaced by rule 5                                                  |
 | `media/memory` refusals with a reason                         | **stays** (FR18.7); the reason now comes with `refused`                                               |
@@ -402,6 +454,11 @@ names who does it.
    Effects; EffectCraft's `pays_off`). A second that played on time is not baked.
 8. **Seen and emptied by a person**: the size, where it is, what each kind and each project holds, and Empty (all,
    one project, or only what nothing can read any more). Every editor surveyed has the command; none hides it.
+   As built (#2380): Settings › General › Disk caches says what is held, the most it may be and of how many projects,
+   and empties all or the open project's (`caches`, `empty_caches`). It is the sweep of the total, down to nothing of
+   what was named: under the same lock, sparing what was used in the last five minutes (`Empty` in `DiskTotal.tla`).
+   By kind and by each project is answered by `caches`, not shown; where it is comes with the one folder (D5a);
+   Empty of only what nothing can read is not built.
 9. **Whole or absent**: beside the name, then moved; a check on read; the version in the name (§3.1).
 10. **A full disk is said once** and the frame stays in memory; nothing counts as stored (FR18.7).
 
@@ -471,6 +528,30 @@ memory account would lend the same bytes again to a decoder or a job. So:
 5. **No figure from the system.** On a shared device nothing more is needed: the memory account is the limit. On
    one with its own video memory, a fixed share of what the adapter reported at start, halved on an out-of-memory
    error as above; with no size either, the small fixed figure of [§5](#platforms).
+
+**Built so far** (`engine/src/memory/video.rs`): the figure as a second limit on the textures the preview keeps for
+later (whole frames, layers), on every device, beside the budget they are already counted in. Once a second the
+account's thread asks the system (Vulkan's memory budget, Metal's working set) and leaves the kept textures what the
+rest of the process does not use, an eighth of the figure kept free. Five rules:
+
+- **What was let go is in use for a moment longer, and nobody says until when.** So after a give-back the rest is
+  known only between two bounds, and the limit moves only as far as both agree. Counted as somebody else's it takes
+  more than the figure asked; counted as still there it fills and empties for ever (`VideoMemory.tla`,
+  `FreedIsOthers` and `FreedIsHeld`).
+- **A refusal is heeded whatever the figure says.** A texture the device has no memory for is not made, the frame is
+  drawn and not kept, and what is kept is halved, then grows back over some seconds (`RefusedAgain`,
+  `NeverRegains`). Where the system gives no figure this is the only limit.
+- **A grant goes back once the GPU has finished.** Every texture let go is counted, and the memory account keeps
+  covering it until the view's queue says that all it was given by then is done. Going by the time passed, or by the
+  difference in what is held, lends bytes the GPU still reads (`GrantLanding.tla`, `ByTheClock` and `ByDifference`).
+- **A full preview at rest is woken for a whole frame more, not for each byte.** The figure moves a little all the
+  time. Only the limit that holds the cache back counts, against the least it has been since the cache was full.
+- **Only what is kept for later goes.** Read-ahead and the frame shown are not bounded by it: a clip decoded into
+  memory plays on whatever the GPU is short of.
+
+Not yet: on a device with its own video memory the kept textures still count in the memory account too, so it says
+more than is held there; the hardware decoder's places ask the adapter only on Windows; Direct3D 12 is not asked
+(MOGA draws with Vulkan there).
 
 On a device with its own video memory nothing of this reaches the broker: only what the same frames hold in
 system memory does (a copy read back, a decode buffer), as now.
@@ -678,11 +759,19 @@ place of the footage, a draft decode). **Quality is part of the name a frame is 
 
 Today:
 
-| Tier                 | In the name                                                                               | Not in the name                    | Read by an export                                                                                                                                                                                                                                                             |
-| -------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Page frames          | CSS size, scale, export or preview, the shim's text (`engine/src/outside/mod.rs:103-128`) | the page renderer's version (F14)  | its own only; **a preview looks for an export's first, then its own** (`engine/src/outside/handed.rs:258-262`), never the other way                                                                                                                                           |
-| Whole frames on disk | width, height, format, the engine's version (`engine/src/frame_cache/disk.rs:93-111`)     | **who drew it**, motion blur level | never: "Exports never use it" (`engine/src/frame_cache.rs:27`)                                                                                                                                                                                                                |
-| Preview resolution   | —                                                                                         | —                                  | the picked resolution (`studio/features/preview-quality.ts`, five steps from full to a sixteenth in `core/bake-scale.ts`) reaches only the older runtime (`studio/features/preview-stage.ts:639`); nothing in `runtime/engine-*`, `engine/src` or `studio/ext` reads it (F23) |
+| Tier                   | In the name                                                                                                                                                   | Not in the name                                                                               | Read by an export                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Page frames            | CSS size, scale, export or preview, the shim's text (`engine/src/outside/mod.rs:103-128`)                                                                     | the page renderer's version (F14)                                                             | its own only; **a preview looks for an export's first, then its own** (`engine/src/outside/handed.rs:258-262`), never the other way |
+| Whole frames on disk   | that it is a preview's, width, height, format, the engine's version (`engine/src/frame_cache/disk.rs` `name`)                                                 | — (motion blur turned off changes what the frame draws, so its content names it apart: #2533) | never: "Exports never use it" (`engine/src/frame_cache.rs`)                                                                         |
+| The web preview's bake | the frame as laid out at its resolution, and that it is a preview's (`runtime/engine-bake.ts`)                                                                | as above                                                                                      | never                                                                                                                               |
+| Preview resolution     | in both of the above: a share of the composition's pixels (`studio/features/preview-quality.ts`, five steps from full to a sixteenth in `core/bake-scale.ts`) | —                                                                                             | an export asks for no scale                                                                                                         |
+
+**How the picked resolution is drawn** (#2407). It is a share of the composition's own pixels. On the native stage a
+view that already shows fewer pixels than that draws no fewer (a 4K composition fitted in a 1,900-pixel view at half);
+zoomed in, the view is drawn at the picked share and scaled up. Full draws every pixel of the view, zoomed in too. The
+web stage draws the canvas at the share and the page scales it. A frame is kept, written and named at the pixels it was
+drawn at. No stand-in is drawn after a switch: the picture on screen stays until the frame at the new resolution
+replaces it. Web pages follow, drawn at their CSS size times the smaller scale.
 
 So no preview frame reaches an export today, because the export does not look; the name alone would not stop it.
 The rules:
@@ -724,12 +813,12 @@ seeds `Math.random`; `html-pages.md` §1 asks no declaration. So **a page's fram
 
 What is not kept:
 
-|                                                                                                                    | Today                                                                                                                                                                                                                   | Rule                                                                                                                                                                                                                                                                         |
-| ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A page on the web (`http(s)` src)                                                                                  | not kept: `outside::kept` (`engine/src/outside/mod.rs:94-96`)                                                                                                                                                           | stays                                                                                                                                                                                                                                                                        |
-| A local page that loads from the network or starts a worker or a live connection when it runs                      | **kept**: `kept` looks at `src` only. The lint flags it from the page's text (`html/network`, a warning; `html/clock`, for review; `engine/format/src/html_page.rs:394,420`), and the cache does not ask the lint (F24) | not kept. **Seen where it happens**: the page process records a request that leaves the project, a worker, a socket; the page's folder (by its hash) is then marked and its frames dropped. Until that exists, a page with either lint finding is not kept.                  |
-| What the shim does not cover: `crypto.getRandomValues` and `crypto.randomUUID` (not in `shim.js`); an audio clock  | kept, and may differ from one drawing to the next                                                                                                                                                                       | the shim seeds them too. The shim's text is in every page frame's name, so old frames are not read as new ones.                                                                                                                                                              |
-| A page the `html/unexact` check failed (drawn twice in different orders, pictures differ; `moga-gpu.rs:1064-1113`) | the check is optional and its result is not kept anywhere                                                                                                                                                               | a fail marks the folder as above. The check is too dear to be the way in (it draws everything twice); instead, **as `upkeep`, one kept frame in many is drawn again and compared**, and a difference is `html/unexact` said to the person, the mark set, the frames dropped. |
+|                                                                                                                                                 | Today                                                                                                                                                                                                                                                                                                                                                                                 | Rule                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A page on the web (`http(s)` src)                                                                                                               | not kept: `outside::kept` (`engine/src/outside/mod.rs:94-96`)                                                                                                                                                                                                                                                                                                                         | stays                                                                                                                                                                                                                                                                        |
+| A local page that loads from the network, starts a worker or a live connection, or reads the audio clock, a camera or a microphone when it runs | not kept, **seen where it happens** (F24): the renderer sees a request leave for the web, and the shim (`__moga.live()`) the rest. What was kept of the page since it was opened is taken away again. A published version of a package (`three@0.180.0` at jsDelivr, unpkg or cdnjs: `outside::fixed_address`) is not such a load: it never changes, and the page's own files name it | as built. A file of the project outside the page's own folder is not in the folder's hash (F14)                                                                                                                                                                              |
+| What neither sees: an `AnalyserNode`'s data, a file read late by a script that does not wait for it                                             | kept, and may differ from one drawing to the next                                                                                                                                                                                                                                                                                                                                     | the shim's text is in every page frame's name, so old frames are not read as new ones when it learns more.                                                                                                                                                                   |
+| A page the `html/unexact` check failed (drawn twice in different orders, pictures differ; `moga-gpu.rs:1064-1113`)                              | the check is optional and its result is not kept anywhere                                                                                                                                                                                                                                                                                                                             | a fail marks the folder as above. The check is too dear to be the way in (it draws everything twice); instead, **as `upkeep`, one kept frame in many is drawn again and compared**, and a difference is `html/unexact` said to the person, the mark set, the frames dropped. |
 
 And, as for every frame, each page must have answered for this generation and this frame (§3.1, rule 1).
 
@@ -888,7 +977,7 @@ Nobody modelled: a broker; the memory files across processes with classes, a dea
 together across an edit, an export beside a preview. `formal/frame-supply` is those, and only those; it repeats no
 existing model's detail (one frame, one page, the store as one cell).
 
-Still not modelled, anywhere: the disk total across caches and projects (FR18.6), more than one hardware decoder
+The disk total across caches and projects (FR18.6) is `DiskTotal`. Still not modelled, anywhere: more than one hardware decoder
 place, cores, the layer cache's rank inside `later`, two processes writing one cache folder, video memory.
 
 ### 8.2 The five models
@@ -969,7 +1058,23 @@ ahead) under weak fairness of reading ahead.
 | `ThrowOnMinimise` | `Lazy`     | `KeptUntilNeeded` violated  | 22     |
 | `ReadsMinimised`  | `Quiet`    | `MinReadsNothing` violated  | 20     |
 
-It is small on purpose: the other processes are `Lending` and `Broker`; sound, sizes, a third window and the
+**`DiskTotal`** ([§2.5](#disk-total)): two projects of two files each on a volume of six, a total of two, two sweepers, a
+person's own files that grow. Safety `TypeOK`, `RoomLeft` (no write of ours takes the room to be left), `UseSpared`,
+`OneSweep`; liveness `Settles` (once nobody reads or writes, the caches come down to what they may hold).
+
+| Configuration | Switch off   | Result                     | States |
+| ------------- | ------------ | -------------------------- | ------ |
+| `DiskTotal`   | none         | no error                   | 10,872 |
+| `BlindWrite`  | `ReadsFloor` | `RoomLeft` violated        | 278    |
+| `OwnOnly`     | `SeesAll`    | temporal property violated | 4,856  |
+| `OldLook`     | `LooksAgain` | `UseSpared` violated       | 942    |
+| `DeadLock`    | `Breaks`     | temporal property violated | 5,820  |
+| `TwoSweeps`   | `Locks`      | `OneSweep` violated        | 619    |
+
+It leaves out the order between kinds, sizes, and two writers that look at the room at the same moment. Its monkey is in
+`test/cache-sweep.test.ts`: the same actions on real files, with the lock of a dead process and half-written files.
+
+`Windows` is small on purpose: the other processes are `Lending` and `Broker`; sound, sizes, a third window and the
 decoder's places are not in it.
 
 The first version of this model passed `NoHangup`: the job always connected before the frames were lent, was
@@ -1108,25 +1213,25 @@ bounds.
 
 <a id="trace"></a>
 
-| Requirement                 | Parameter | Rule                                                                                 | Model                                                                                                         | Monkey                                                                                                       | Gap                                                                                                 |
-| --------------------------- | --------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| FR18.1 budgets              | DP18.1    | every account has one figure                                                         | —                                                                                                             | `short` sets it                                                                                              | **no model**; the video memory figure is the system's ([§2.6](#video-memory))                       |
-| FR18.2 classes              | DP18.2    | strict between classes                                                               | `Lending` ranks                                                                                               | `LaterGivesWay`                                                                                              | `ahead` and `upkeep` are not in the model (three classes of five)                                   |
-| FR18.3 never over-lent      | DP18.3    | `NoOverLend`, `Told`; `OneBroker`, `BookCovers`, `Spoken`                            | `Lending`; `ReadThenTake`, `UnsaidFirst`; `Broker`; `TwoBrokers`, `LendUnheard`, `LateGrant`, `AloneTakesAll` | `Told`; guard `said`; broker monkey: guards `oneLock`, `rebuild`, `fenced`, `offline`, `counted`, `versions` | bound is on what is said, not measured (F9); old and new processes side by side is in neither       |
-| FR18.4 giving back          | DP18.4    | `AskedSettled`, `NowServed`; `Served`                                                | `Lending`; `NoGiveBack`, `NoCourtesy`; `Broker`; `LendBeforeGiven`                                            | `LaterGivesWay`; guard `giveBack`; broker monkey: guard `yieldFirst`                                         | the idle tick's timing is a measurement (A7)                                                        |
-| FR18.5 after a death        | DP18.5    | `DeadForgotten`, `IdleClean`; `Served`                                               | `Lending`; `NoSweep`; `Broker`; `NoHangup`                                                                    | `DeadHolding`; guard `sweep`; broker monkey: guard `hangup`                                                  | half-written files: monkey only (`atomic`)                                                          |
-| FR18.6 disk total           | DP18.6    | total ≤ budget; in-use spared                                                        | —                                                                                                             | `Bounded` (one disk, six frames)                                                                             | **no model**, no cross-project design yet (#2380)                                                   |
-| FR18.7 pressure said        | DP18.7    | a refusal carries a reason                                                           | —                                                                                                             | —                                                                                                            | **nothing checks it**; a product test when built                                                    |
-| FR18.8 the window looked at | DP18.8    | `ShownKept`, `FocusServed`, `GoneHoldsNothing`, `KeptUntilNeeded`, `MinReadsNothing` | `Windows`; `NoFloor`, `EqualShare`, `KeepOnUnload`, `ThrowOnMinimise`, `ReadsMinimised`                       | guards `floor`, `focus`, `release`, `lazy`, `quiet`                                                          | sound while minimised, the decoder's places, a holding carrying its project: **checked by nothing** |
-| FR2.1 the frame first       | DP2.1     | `NowServed`; `Settles`                                                               | `Lending`, `FrameSupply`                                                                                      | `Settles`                                                                                                    | no wait on the drawing thread (F17) is checked by nothing                                           |
-| FR2.2 never an old picture  | DP2.2     | `ShownHonest`                                                                        | `FrameSupply`; `UntaggedPage`, `DroppedQuietly`                                                               | `ShownHonest`, `Settles`; guards `tagged`, `reask`                                                           | —                                                                                                   |
-| FR2.3 reuse                 | DP2.3     | `CacheSound`                                                                         | `FrameSupply`; `PartKept`, `KeyAtEnd`                                                                         | `CacheSound`; guards `whole`, `keyAtStart`; undo finds the old frame                                         | layer cache not modelled                                                                            |
-| FR2.4 ready ahead           | DP2.4     | the window                                                                           | PR #2386 `FrameWindow`, `PausedRead` (not merged)                                                             | `play`, `tick`, `read` walk it; no rule of its own                                                           | **no rule here** that the window is filled; A1, A8 measure it                                       |
-| FR2.5 baking                | DP2.5     | `CacheSound` across an edit                                                          | `FrameSupply` `Bake*`; `formal/bake-cache`                                                                    | `bake`, `baked`, `stop`                                                                                      | that a bake eventually finishes is promised to nobody (`later`)                                     |
-| FR2.6 across close and open | DP2.6     | `DiskSound`, `AckIsReal`                                                             | `FrameSupply`; `AnyAnswer`, `Unchecked`, `InPlace`; `formal/frame-disk`                                       | `DiskSound`, `AckIsReal`; guards `receipt`, `verify`, `atomic`                                               | —                                                                                                   |
-| FR4.3 exact footage         | DP4.3     | `ExportExact`, `ExportSharp`                                                         | `FrameSupply`; `PreviewFrame`; `Quality`; `BothWays`, `Unkeyed`; `formal/media`                               | `ExportExact`; guards `exportOwn`, `quality`                                                                 | —                                                                                                   |
-| FR2.3 at the picked quality | DP2.3     | `ShownSharp`, `KeptSound`                                                            | `Quality`; `Unkeyed`, `StandInKept`                                                                           | `ShownSharp`; guard `quality`; `res`                                                                         | motion blur level and proxy use are in neither: quality is one value there                          |
-| FR2.3 pages kept            | DP2.3     | a page's frames are the same drawn twice                                             | —                                                                                                             | —                                                                                                            | **no model, no monkey**: the sampled `html/unexact` check of §3.6 is the check, and is not built    |
+| Requirement                 | Parameter | Rule                                                                                 | Model                                                                                                         | Monkey                                                                                                       | Gap                                                                                                                     |
+| --------------------------- | --------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| FR18.1 budgets              | DP18.1    | every account has one figure                                                         | —                                                                                                             | `short` sets it                                                                                              | memory: **no model**; what is kept in video memory under the system's figure: `VideoMemory.tla` ([§2.6](#video-memory)) |
+| FR18.2 classes              | DP18.2    | strict between classes                                                               | `Lending` ranks                                                                                               | `LaterGivesWay`                                                                                              | `ahead` and `upkeep` are not in the model (three classes of five)                                                       |
+| FR18.3 never over-lent      | DP18.3    | `NoOverLend`, `Told`; `OneBroker`, `BookCovers`, `Spoken`                            | `Lending`; `ReadThenTake`, `UnsaidFirst`; `Broker`; `TwoBrokers`, `LendUnheard`, `LateGrant`, `AloneTakesAll` | `Told`; guard `said`; broker monkey: guards `oneLock`, `rebuild`, `fenced`, `offline`, `counted`, `versions` | bound is on what is said, not measured (F9); old and new processes side by side is in neither                           |
+| FR18.4 giving back          | DP18.4    | `AskedSettled`, `NowServed`; `Served`                                                | `Lending`; `NoGiveBack`, `NoCourtesy`; `Broker`; `LendBeforeGiven`                                            | `LaterGivesWay`; guard `giveBack`; broker monkey: guard `yieldFirst`                                         | the idle tick's timing is a measurement (A7)                                                                            |
+| FR18.5 after a death        | DP18.5    | `DeadForgotten`, `IdleClean`; `Served`                                               | `Lending`; `NoSweep`; `Broker`; `NoHangup`                                                                    | `DeadHolding`; guard `sweep`; broker monkey: guard `hangup`                                                  | half-written files: monkey only (`atomic`)                                                                              |
+| FR18.6 disk total           | DP18.6    | total ≤ budget; in-use spared                                                        | —                                                                                                             | `Bounded` (one disk, six frames)                                                                             | `DiskTotal`; `BlindWrite`, `OwnOnly`, `OldLook`, `DeadLock`, `TwoSweeps`                                                |
+| FR18.7 pressure said        | DP18.7    | a refusal carries a reason                                                           | —                                                                                                             | —                                                                                                            | **nothing checks it**; a product test when built                                                                        |
+| FR18.8 the window looked at | DP18.8    | `ShownKept`, `FocusServed`, `GoneHoldsNothing`, `KeptUntilNeeded`, `MinReadsNothing` | `Windows`; `NoFloor`, `EqualShare`, `KeepOnUnload`, `ThrowOnMinimise`, `ReadsMinimised`                       | guards `floor`, `focus`, `release`, `lazy`, `quiet`                                                          | sound while minimised, the decoder's places, a holding carrying its project: **checked by nothing**                     |
+| FR2.1 the frame first       | DP2.1     | `NowServed`; `Settles`                                                               | `Lending`, `FrameSupply`                                                                                      | `Settles`                                                                                                    | no wait on the drawing thread (F17) is checked by nothing                                                               |
+| FR2.2 never an old picture  | DP2.2     | `ShownHonest`                                                                        | `FrameSupply`; `UntaggedPage`, `DroppedQuietly`                                                               | `ShownHonest`, `Settles`; guards `tagged`, `reask`                                                           | —                                                                                                                       |
+| FR2.3 reuse                 | DP2.3     | `CacheSound`                                                                         | `FrameSupply`; `PartKept`, `KeyAtEnd`                                                                         | `CacheSound`; guards `whole`, `keyAtStart`; undo finds the old frame                                         | layer cache not modelled                                                                                                |
+| FR2.4 ready ahead           | DP2.4     | the window                                                                           | PR #2386 `FrameWindow`, `PausedRead` (not merged)                                                             | `play`, `tick`, `read` walk it; no rule of its own                                                           | **no rule here** that the window is filled; A1, A8 measure it                                                           |
+| FR2.5 baking                | DP2.5     | `CacheSound` across an edit                                                          | `FrameSupply` `Bake*`; `formal/bake-cache`                                                                    | `bake`, `baked`, `stop`                                                                                      | that a bake eventually finishes is promised to nobody (`later`)                                                         |
+| FR2.6 across close and open | DP2.6     | `DiskSound`, `AckIsReal`                                                             | `FrameSupply`; `AnyAnswer`, `Unchecked`, `InPlace`; `formal/frame-disk`                                       | `DiskSound`, `AckIsReal`; guards `receipt`, `verify`, `atomic`                                               | —                                                                                                                       |
+| FR4.3 exact footage         | DP4.3     | `ExportExact`, `ExportSharp`                                                         | `FrameSupply`; `PreviewFrame`; `Quality`; `BothWays`, `Unkeyed`; `formal/media`                               | `ExportExact`; guards `exportOwn`, `quality`                                                                 | —                                                                                                                       |
+| FR2.3 at the picked quality | DP2.3     | `ShownSharp`, `KeptSound`                                                            | `Quality`; `Unkeyed`, `StandInKept`                                                                           | `ShownSharp`; guard `quality`; `res`                                                                         | motion blur level and proxy use are in neither: quality is one value there                                              |
+| FR2.3 pages kept            | DP2.3     | a page's frames are the same drawn twice                                             | —                                                                                                             | —                                                                                                            | **no model, no monkey**: the sampled `html/unexact` check of §3.6 is the check, and is not built                        |
 
 ## 10. Getting there
 

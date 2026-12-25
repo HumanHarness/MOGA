@@ -1,8 +1,16 @@
 //! Paint, selection and layout must agree on the local coordinates of a TSX element.
 use moga_gpu::Painter;
-use moga_gpu::format::{Comp, Severity, compile, compile_files};
+use moga_gpu::format::{Comp, Output, Severity, compile_files};
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::protocol;
+
+#[path = "../format/src/format/testing.rs"]
+mod testing;
+
+/// The film, whose `<Part>`s are files of their own.
+fn compile(source: &str) -> Output {
+    testing::through(source, compile_files)
+}
 
 fn film(elements: &str) -> String {
     format!(
@@ -103,21 +111,21 @@ fn shared_contours_keep_their_fill_rule_and_stroke() {
 fn group_clip_matches_both_layouts_and_follows_its_transform() {
     let comp = checked(
         r##"
-        <Group id="g" duration={1.1} x={10} y={10} w={100} h={80} clip radius={[{at:0,value:0},{at:1,value:100}]}>
+        <Part id="g" duration={1.1} x={10} y={10} w={100} h={80} clip radius={[{at:0,value:0},{at:1,value:100}]}>
           <Rect id="a" x={50} y={40} w={100} h={80} fill="#fff"/>
-        </Group>
+        </Part>
         <Row id="r" start={1.1} duration={0.1} x={60} y={50} w={100} h={80} clip radius={100}>
           <Rect id="b" w={100} h={80} fill="#fff"/>
         </Row>
         <Column id="c" start={1.2} x={60} y={50} w={100} h={80} clip radius={100}>
           <Rect id="d" w={100} h={80} fill="#fff"/>
         </Column>
-        <Group id="turn" x={90} y={120} rotate={90} w={80} h={60} radius={25} clip>
+        <Part id="turn" x={90} y={120} rotate={90} w={80} h={60} radius={25} clip>
           <Rect id="big" x={40} y={30} w={100} h={80} fill="#fff"/>
-        </Group>
-        <Group id="open" x={130} y={120} w={80} h={60} radius={25}>
+        </Part>
+        <Part id="open" x={130} y={120} w={80} h={60} radius={25}>
           <Rect id="e" x={40} y={30} w={100} h={80} fill="#fff"/>
-        </Group>
+        </Part>
     "##,
     );
     // Compare the same screen coordinates so output dithering is identical.
@@ -143,20 +151,20 @@ fn group_clip_matches_both_layouts_and_follows_its_transform() {
 fn parent_and_group_transform_the_anchor_with_the_box_and_outline() {
     let comp = checked(
         r##"
-        <Group id="g" x={120} y={60} rotate={90} scale={2} anchorX={10} anchorY={5}>
+        <Part id="g" x={120} y={60} rotate={90} scale={2} anchorX={10} anchorY={5}>
           <Rect id="flat" x={20} y={15} w={40} h={12} anchorX={0} anchorY={0} fill="#fff"/>
           <Rect id="line" x={20} y={35} w={40} h={12} anchorX={0} anchorY={0} fill="#fff" stroke="#fff"/>
-        </Group>
+        </Part>
         <Null id="rig" x={250} y={40} rotate={90} scale={2}/>
         <Path id="p" parent="rig" x={20} y={15} d="M10 5H50V17H10Z" fill="#fff" anchorX={0} anchorY={0}/>
         <Rect id="centre" x={320} y={120} w={40} h={12} rotate={90} scale={2} fill="#fff"/>
     "##,
     );
-    let boxes = comp.boxes(0., &["flat", "line", "p", "centre", "g"], None);
+    let boxes = comp.boxes(0., &["g/flat", "g/line", "p", "centre", "g"], None);
     assert_eq!(boxes.len(), 5);
     for (id, corner) in [
-        ("flat", [100., 80.]),
-        ("line", [60., 80.]),
+        ("g/flat", [100., 80.]),
+        ("g/line", [60., 80.]),
         ("p", [220., 80.]),
         ("centre", [332., 80.]),
     ] {
@@ -208,12 +216,12 @@ fn layout_origins_keep_their_proportions_and_pixel_anchors_follow_keys() {
 fn a_group_turns_in_perspective_around_its_local_anchor() {
     let comp = checked(
         r##"
-        <Group id="card" x={100} y={90} anchorX={30} anchorY={20} rotateY={45} perspective={400}>
+        <Part id="card" x={100} y={90} anchorX={30} anchorY={20} rotateY={45} perspective={400}>
           <Rect id="face" x={30} y={20} w={100} h={60} anchorX={0} anchorY={0} fill="#fff" />
-        </Group>
+        </Part>
     "##,
     );
-    let boxes = comp.boxes(0., &["face"], None);
+    let boxes = comp.boxes(0., &["card/face"], None);
     let q = boxes[0].quad;
     near(q[0], [100., 90.]);
     near(q[3], [100., 150.]);

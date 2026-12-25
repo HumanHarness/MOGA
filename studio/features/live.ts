@@ -3,6 +3,7 @@
 // something with the show_in_studio operation; the Studio redraws, or goes there. It also tells how a download for the
 // project is going (a package imported from the online library), which the card being imported shows.
 import { PANEL_FILE } from '../../core/tool-panel.ts';
+import { STATUS_FILE } from '../../core/sync-told.ts';
 import { heardPanel, loadExtensionPanels } from './extension-panel';
 import { loadToolPanel } from './tool-panel';
 import type { PanelShown } from '../../core/panel-rpc.ts';
@@ -88,7 +89,8 @@ const shows = (f: string) =>
   (!!composition() && f === `compositions/${composition()}.json`) ||
   (!!asset() && f.startsWith('assets/')) ||
   f.startsWith('tokens') ||
-  f.startsWith('components/');
+  f.startsWith('components/') ||
+  f.startsWith('pages/');
 /** What is on the stage changed: draw it again, once for the files heard of together (a component is several files,
  * a project read is all of them; each bump of the revision asks for the uses, the media states and the missing media
  * again and reloads the stage). */
@@ -115,6 +117,8 @@ function changed(file: string) {
   const w = here();
   const f = file.replace(/\\/g, '/');
   if (f === PANEL_FILE) return void loadToolPanel();
+  // the link dropped, a change waits on the room: the rail says so now, not at its next ask (cloud-sync.tsx EVERY)
+  if (f === STATUS_FILE) return cloudStatusNow();
   // a composition or an asset an agent deleted closes its tabs and pins first (drop-gone.ts), so the stage is never
   // asked to draw what is gone
   if (f.startsWith('compositions/') || f.startsWith('assets/')) {
@@ -136,8 +140,9 @@ function changed(file: string) {
   // with its source: a change to it (here, from an agent or another device) is drawn again, over the frame on screen
   if (f === 'moga.json') previewRevision.update((n) => n + 1);
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
-  const made = /^compositions\/([^/]+)\.json$/.exec(f);
-  if (made && info()?.compositions.length === 0 && !tabs().length) openTab({ kind: 'composition', name: made[1]! });
+  const made = /^compositions\/([^/]+)\.(json|tsx)$/.exec(f);
+  if (made && info()?.compositions.length === 0 && !tabs().length)
+    openTab(made[2] === 'tsx' ? { kind: 'tsx', name: f } : { kind: 'composition', name: made[1]! });
   // the open conversation, a message or reply from another device in it
   const talk = /^chats\/([^/]+)\.json$/.exec(f);
   if (talk) return void chatChanged(talk[1]!);

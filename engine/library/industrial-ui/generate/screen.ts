@@ -21,7 +21,7 @@ ind(
 export const params = {
   src: { type: 'string', default: '', group: 'Picture' },
   look: { type: 'string', default: 'window', group: 'Look' },
-  label: { type: 'string', default: 'FIG. 01  /  SCREEN', group: 'Text' },
+  label: { type: 'string', default: 'FIG. 01  /  SCREEN', group: 'Text', translate: true },
   rec: { type: 'number', default: 1, min: 0, max: 1, group: 'Look' },
   scroll: { type: 'number', default: 0, min: 0, group: 'Picture' },
   shadow: { type: 'number', default: 0, min: 0, max: 1, group: 'Look' },
@@ -114,4 +114,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(D, `</Group>`);
 });
 ind(0, `);`);
-write('screen-card.tsx', L);
+write('screen-card.tsx', L, 2.5);

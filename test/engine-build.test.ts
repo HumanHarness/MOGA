@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { installNode, nodeTarget } from '../scripts/engine-build.ts';
+import { blankHalves, installNode, nodeTarget } from '../scripts/engine-build.ts';
 
 test('desktop packages select the pinned Node distribution for the target even on a Node 24 build host', (t) => {
   t.mock.property(process, 'version', 'v24.21.0');
@@ -31,4 +31,12 @@ test('a bad Node download fails before anything is installed', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => new Response('damaged archive'));
   await assert.rejects(installNode(out, nodeTarget('macos', 'arm64')), /SHA-256 mismatch/);
   assert.deepEqual(fs.readdirSync(out), []);
+});
+
+test('a packed MOGA that exports only one of the two texts, or none, is told by its picture', () => {
+  const dark = [0, 20, 20, 0];
+  assert.deepEqual(blankHalves(Uint8Array.from([...dark, 255, 0, 0, 255]), 4), []);
+  assert.deepEqual(blankHalves(Uint8Array.from([...dark, 255, 0, 0, 0]), 4), ['Chinese']);
+  assert.deepEqual(blankHalves(Uint8Array.from(dark), 4), ['Latin', 'Chinese']);
+  assert.throws(() => blankHalves(new Uint8Array(), 4), /no picture/);
 });

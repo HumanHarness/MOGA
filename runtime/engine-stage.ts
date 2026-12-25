@@ -21,16 +21,20 @@ import { drawnBoxes, followedBoxes, type PreviewBox } from '../core/preview-boxe
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
-import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
+import { colourChanges, configChange, viewChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 import { answered, askVia, viaApp } from './app-fetch.ts';
-import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
+import { addFonts, addSheet, type PackageFonts } from './stage-faces.ts';
 import { stageEngine } from './stage-engine-wasm.ts';
 import { reachedServer, served } from './footage.ts';
 
 type Pick = { scene: string; layer: string };
 type Msg = {
   type: string;
+  /** a load's resolution, as a share of the composition's (studio/features/preview-quality.ts) */
+  previewScale?: number;
+  /** how its motion blur is drawn (preview-quality.ts `MotionLevel`): the engine draws it whole, or leaves it out */
+  motion?: string;
   volume?: number;
   t?: number;
   to?: number;
@@ -47,6 +51,8 @@ type Msg = {
   version?: string;
   branch?: string;
   theme?: string;
+  /** the language to draw a composition's words in (`locales/<lang>.json`); none: as written */
+  lang?: string;
   picks?: Pick[];
   x?: number;
   y?: number;
@@ -58,6 +64,7 @@ type Msg = {
   picked?: string[];
   layer?: string;
   hidden?: string[];
+  heard?: string[];
   max?: number;
   tune?: Tune | null;
   wants?: { id: string; attr: string }[];
@@ -68,15 +75,6 @@ type Msg = {
   viewportHeight?: number;
 };
 type Tune = Record<string, Record<string, unknown>>;
-type PackageFonts = { css: string; files: Record<string, string> };
-type Face = {
-  family: string;
-  weight: number | null;
-  italic: boolean;
-  ranges: [number, number][];
-  url?: string;
-  base64?: string;
-};
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 
 const reply = (m: unknown) => {
@@ -124,11 +122,8 @@ if (!served()) {
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
     if (input instanceof URL && !init && url.pathname.endsWith('/moga_gpu_bg.wasm')) return stageEngine(url, own);
-    // Page and composition caches use origin-relative URLs. Send them back through
-    // this preview's project even when its base includes /p/<id>/.
-    const cache = url.origin === new URL(projectRoot).origin && /^\/(?:baked\/|api\/(?:baked-stamp|page-folder|pages-kept)$)/.test(url.pathname);
-    if (!cache && !ofProject(url)) return own(input, init);
-    const relative = cache ? url.pathname.slice(1) + url.search : url.href.slice(projectRoot.length);
+    if (!ofProject(url)) return own(input, init);
+    const relative = url.href.slice(projectRoot.length);
     const from = input instanceof Request ? input : undefined;
     return viaApp(relative, init?.method ?? from?.method ?? 'GET', shown?.package ? undefined : cacheSeq, {
       headers: init?.headers ?? from?.headers,
@@ -159,10 +154,14 @@ let transport = 0;
 let loadGen = 0;
 /** Each element the Studio can pick, by id, with the group (scene) it is in (ops/engine-preview.ts `pickable`). */
 let owners: Record<string, string> = {};
+/** What is locked: a click or a region on the frame passes it. */
+let locked: string[] = [];
 let follow: Pick[] = [];
 /** The Studio's solo and hide (runtime/host.ts `soloedOut`): what it leaves out is neither drawn nor picked. */
 let solo: string[] = [];
 let hidden: string[] = [];
+/** The elements heard alone, as the engine was last told (none: the whole film's sound). */
+let heard: string[] = [];
 const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
 let width = 0;
 let height = 0;
@@ -206,7 +205,21 @@ Object.assign(window, {
 /** What the engine says unasked: each frame playing drew, then the end; and a clip or picture this browser cannot
  * decode (`unplayable`, drawn without it), which the Studio tells the user of. */
 let reported = 0;
+/** A composition was drawn on this page. */
+let drew = false;
+/** The device went before anything was drawn: the next load starts the page again for another. */
+let bare = false;
+/** The page is starting again: what it was asked is asked of the next. */
+let leaving = false;
+const startAgain = () => {
+  leaving = true;
+  location.reload();
+};
 function onPlay(e: PlayEvent) {
+  // The device is gone and the canvas with it: this page starts again, says hello, and the Studio hands it what it
+  // shows (preview-stage.ts and compare.tsx answer a new page's hello with a load). A page that never drew does not:
+  // its load fails with the reason, or a composition that takes the device down would start the page over for good.
+  if (e.moga === 'lost') return drew ? startAgain() : void (bare = true);
   if (e.moga === 'unplayable')
     return reply({
       type: 'unplayable',
@@ -235,6 +248,7 @@ function onPlay(e: PlayEvent) {
 
 async function boot(): Promise<EngineClient> {
   engine ??= openEngine(canvas, onPlay, {
+    root: projectRoot,
     // A sandboxed Studio frame has an opaque origin and cannot start a module worker.
     page: window.origin === 'null' || new URLSearchParams(location.search).has('page'),
     // where there is no MOGA to ask (the web version), there is no page server either: this browser draws the <Html>
@@ -255,87 +269,6 @@ const draw = async (e: EngineClient) => {
   }
 };
 
-/** Each sheet's text as last added: a sheet that changes (the project's, when a font is added to it) is added again. */
-const sheetsAdded = new Map<string, string>();
-let stageSheets: Promise<string[]> | undefined;
-const shipped = new Map<string, Promise<Face[]>>();
-const facesAdded = new Map<string, Promise<void>>();
-
-async function readFaces(e: EngineClient, href: string, fonts?: PackageFonts) {
-  const css = fonts?.css ?? (await (await fetch(href, { cache: 'no-store' })).text());
-  if (sheetsAdded.get(href) === css) return [];
-  const faces = (await e.ask<Face[]>({ op: 'faces', css })).answer;
-  if (!shipped.has(href)) sheetsAdded.set(href, css);
-  return faces;
-}
-
-async function addSheet(e: EngineClient, href: string, fonts?: PackageFonts, chars?: Set<number>) {
-  let pending = chars && shipped.get(href);
-  if (!pending) {
-    pending = readFaces(e, href, fonts);
-    if (chars) {
-      shipped.set(href, pending);
-      pending.catch(() => shipped.delete(href));
-    }
-  }
-  const faces = await pending;
-  await Promise.all(
-    faces.map(async (f) => {
-      if (chars && !coversSource(f.ranges, chars)) return;
-      // a sheet added again (it changed) hands in only its new faces
-      const key = `${href}|${f.family}|${f.url ?? f.base64?.length}|${f.weight}|${f.italic}|${f.ranges.join()}`;
-      const loading = facesAdded.get(key);
-      if (loading) return loading;
-      const data = f.base64 ?? fonts?.files[f.url?.replace(/^\.\//, '') ?? ''];
-      if (fonts && (!data || typeof data !== 'string')) return;
-      const load = (async () => {
-        const bytes = data
-          ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
-          : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, document.baseURI)))).arrayBuffer());
-        await e.ask(
-          {
-            op: 'font',
-            family: f.family,
-            ranges: f.ranges,
-            weight: f.weight ?? undefined,
-            italic: f.italic,
-          },
-          bytes,
-        );
-      })();
-      facesAdded.set(key, load);
-      try {
-        await load;
-      } catch (error) {
-        facesAdded.delete(key);
-        throw error;
-      }
-    }),
-  );
-}
-
-/** The stage's faces (the stylesheets runtime/stage.html links) and the packs'. */
-async function addFonts(e: EngineClient, sheets: string[], files: Record<string, string>) {
-  if (!stageSheets) {
-    const page = new URL('./stage.html', document.baseURI);
-    stageSheets = fetch(page)
-      .then((r) => r.text())
-      .then((html) => stageStyles(html, page));
-    stageSheets.catch(() => {
-      stageSheets = undefined;
-    });
-  }
-  const chars = served() ? undefined : sourceChars(files);
-  for (const href of await stageSheets) await addSheet(e, href, undefined, chars).catch(() => {});
-  // the packs' and the project's, each time: the project's changes as fonts are added to it
-  for (const href of sheets) {
-    // Vite gives each pack stylesheet a content address. The desktop serves the original path.
-    const pack = !served() && /^\/engine\/library\/([^/]+)\/fonts\.css$/.exec(href);
-    const url = pack ? new URL(`../engine/library/${pack[1]}/fonts.css`, import.meta.url).href : href;
-    await addSheet(e, url).catch(() => {});
-  }
-}
-
 /** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */
 let shown: {
   package?: string;
@@ -346,6 +279,7 @@ let shown: {
   version?: string;
   branch?: string;
   theme?: string;
+  lang?: string;
   tune: Tune | null;
 } | null = null;
 /** The source last loaded untuned, with the spans the engine can edit in it, by `id/prop` as tunes have asked for them
@@ -353,6 +287,7 @@ let shown: {
 let untuned: {
   entry: string;
   files: Record<string, string>;
+  lang?: string;
   spans: Map<string, Editable[]>;
 } | null = null;
 
@@ -361,7 +296,7 @@ async function source(
   e: EngineClient,
   gen: () => boolean,
   progress?: (phase: 'fonts' | 'compile') => void,
-): Promise<{ pickable?: Record<string, string> } | false> {
+): Promise<{ pickable?: Record<string, string>; locked?: string[] } | false> {
   const s = shown!;
   if (s.branch !== undefined && (!s.branch || !s.tsx || !s.version || s.version === 'now')) throw new Error('branch version required');
   const q = new URLSearchParams({
@@ -374,12 +309,15 @@ async function source(
           : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
     ...(s.version !== undefined ? { version: s.version } : {}),
     ...(s.branch !== undefined ? { branch: s.branch } : {}),
+    ...(s.lang && !s.package && s.reference === undefined ? { lang: s.lang } : {}),
     ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}),
   });
   const got = (await (await fetch(`../api/engine-source?${q}`)).json()) as {
     version?: string;
     branch?: string;
     entry?: string;
+    /** the language its words are drawn in, when not the one it is written in */
+    lang?: string;
     files?: Record<string, string>;
     sheets?: string[];
     deviceHtml?: string;
@@ -387,9 +325,11 @@ async function source(
     skipped?: string;
     error?: string;
     pickable?: Record<string, string>;
+    locked?: string[];
     colours?: Record<string, string>;
     working?: number[][] | null;
     colourConfig?: ColourBundle | null;
+    monitorView?: { display: string; view: string } | null;
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
@@ -407,19 +347,27 @@ async function source(
   for (const req of colourChanges(e, got.colours ?? {})) await e.ask(req);
   const working = workingChange(e, got.working ?? null);
   if (working) await e.ask(working);
+  // this computer's monitor view, found in the config just told
+  const view = viewChange(e, got.monitorView ?? null);
+  if (view)
+    await e.ask(view).catch((err: unknown) => {
+      // a view the engine cannot find draws MOGA's own output; the Studio's view chip says the view is lost
+      viewChange(e, null);
+      console.warn('moga: display view', err);
+    });
   if (!gen()) return false;
   // the spans the engine keeps are this load's from here on: a tune meanwhile loads again rather than set them
   untuned = null;
   progress?.('compile');
-  await compile(e, got.entry, got.files);
+  await compile(e, got.entry, got.files, got.lang);
   if (!gen()) return false;
-  untuned = s.tune ? null : { entry: got.entry, files: got.files, spans: new Map() };
+  untuned = s.tune ? null : { entry: got.entry, files: got.files, lang: got.lang, spans: new Map() };
   return got;
 }
 
 /** Compiles the files into the engine, or throws its errors. `tune`: the last load's source with values set in place,
  * whose spans the engine keeps as they were. */
-async function compile(e: EngineClient, entry: string, files: Record<string, string>, tune = false): Promise<void> {
+async function compile(e: EngineClient, entry: string, files: Record<string, string>, lang?: string, tune = false): Promise<void> {
   const checked = (
     await e.ask<{
       diagnostics: {
@@ -428,7 +376,7 @@ async function compile(e: EngineClient, entry: string, files: Record<string, str
         column: number;
         message: string;
       }[];
-    }>({ op: 'load', entry, files, ...(tune ? { tune } : {}) })
+    }>({ op: 'load', entry, files, ...(lang ? { lang } : {}), ...(tune ? { tune } : {}) })
   ).answer;
   const errors = checked.diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
@@ -468,6 +416,8 @@ const comparison = comparisonSound(
     (src, d) => (/^\/?media\//.test(src) ? `../sound?src=${encodeURIComponent(src)}&denoise=${encodeURIComponent(d)}` : null),
   ),
 );
+/** What the composition loaded plays, or only what `shown` named to be heard. */
+const soundTrack = async (e: EngineClient) => (await e.ask<{ sounds: Sound[]; master?: SoundMaster } | null>({ op: 'sounds' })).answer;
 async function load(m: Msg) {
   cacheSeq = undefined;
   comparison.load();
@@ -483,6 +433,7 @@ async function load(m: Msg) {
     version: m.version,
     branch: m.branch,
     theme: m.theme,
+    lang: m.lang,
     tune: m.tune ?? null,
   };
   held = m.tune?.$look ? { $look: m.tune.$look } : null;
@@ -491,18 +442,21 @@ async function load(m: Msg) {
   await stop(e, ++transport);
   if (gen !== loadGen) return;
   if (m.package) e.marketPage?.('');
+  await e.ask({ op: 'quality', scale: m.previewScale ?? 1, still: m.motion === 'off' });
+  if (gen !== loadGen) return;
   const loading = shown;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'source' });
   const got = await source(e, () => gen === loadGen, m.package ? (phase) => reply({ type: 'loading', seq: m.seq, phase }) : undefined);
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
   // its sound track as the engine places it, what an export mixes (engine/format/src/sounds.rs)
-  const track = (await e.ask<{ sounds: Sound[]; master?: SoundMaster } | null>({ op: 'sounds' })).answer;
+  const track = await soundTrack(e);
   if (gen !== loadGen) return;
   width = meta.width;
   height = meta.height;
   rate = meta.rate;
   owners = got.pickable ?? {};
+  locked = got.locked ?? [];
   duration = meta.duration;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'draw' });
   if (gen === loadGen && !m.package) cacheSeq = m.seq;
@@ -524,6 +478,7 @@ async function load(m: Msg) {
     });
   if (gen !== loadGen) return;
   const fps = rate.num / rate.den;
+  drew = true;
   reply({
     type: 'loaded',
     ...(m.package ? { t: drawnTime } : {}),
@@ -563,7 +518,7 @@ async function applyTune(e: EngineClient, gen: number, over: Tune | null) {
           !!shown.tsx,
         )
       : sourceText;
-    if (fast) return compile(e, u.entry, { ...u.files, [u.entry]: fast }, !!over);
+    if (fast) return compile(e, u.entry, { ...u.files, [u.entry]: fast }, u.lang, !!over);
   }
   await source(e, () => gen === loadGen);
 }
@@ -601,7 +556,7 @@ async function handle(m: Msg) {
   if (m.type === 'compare-sound') return comparison.sync(m);
   if (m.type === 'view') return applyView(m);
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
-  if (m.type === 'load') return load(m);
+  if (m.type === 'load') return bare ? startAgain() : load(m);
   if (m.type === 'proxy-settings') return ready?.ask({ op: 'proxy-settings' });
   if (m.type === 'frame' && typeof m.t === 'number') {
     const gen = loadGen;
@@ -624,7 +579,17 @@ async function handle(m: Msg) {
   if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? m.layers : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? m.hidden : [];
-    await e.ask({ op: 'shown', solo, hidden });
+    const gen = loadGen;
+    const before = heard;
+    heard = Array.isArray(m.heard) ? m.heard : [];
+    await e.ask({ op: 'shown', solo, hidden, heard });
+    // the same sounds asked again play on untouched
+    if (heard.join('\n') !== before.join('\n')) {
+      const track = await soundTrack(e);
+      if (gen !== loadGen) return;
+      comparison.load(track?.sounds, false, track?.master);
+      if (running) await comparison.play(t);
+    }
     if (!running) await draw(e);
     return;
   }
@@ -637,6 +602,7 @@ async function handle(m: Msg) {
       (ids) => boxesAt(t, ids),
       owners,
       m.picked ?? [],
+      locked,
     );
     return reply({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
   }
@@ -649,7 +615,7 @@ async function handle(m: Msg) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;
     // the whole box, outside the frame too: a region drawn on the canvas around it picks what lies there
-    const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ box }) => picks(box, r, path));
+    const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ element, box }) => !locked.includes(element) && picks(box, r, path));
     if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
       // a stretch: every frame of it
       const seen = new Set<string>();
@@ -736,14 +702,15 @@ addEventListener('message', (e) => {
   } catch {
     return;
   }
-  handle(m).catch((err) =>
+  handle(m).catch((err) => {
+    if (leaving) return;
     reply({
       type: 'error',
       message: String(err?.message ?? err),
       ...(m.type === 'load' ? { seq: m.seq } : {}),
       ...(m.type === 'frame' ? { seq: m.seq, request: m.request } : {}),
-    }),
-  );
+    });
+  });
 });
 // The engine starts now, not at the first load: its Wasm is fetched and compiled while the Studio still reads what it
 // will ask for (a TSX tab's file is read in full before its load is sent). A start that fails is tried again, and its

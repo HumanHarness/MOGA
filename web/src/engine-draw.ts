@@ -1,8 +1,7 @@
-// ops/engine-draw.ts in the tab (docs/decisions/web.md, section 10, row 13): a TSX composition's stills and videos
-// drawn by MOGA's own engine, its Wasm build (engine/pkg, shipped in the site by web/vite.config.ts wasmPkg), in the
+// ops/engine-draw.ts in the tab (docs/decisions/web.md, section 10, row 13): every target's stills and videos drawn by MOGA's own engine, its Wasm build (engine/pkg, shipped in the site by web/vite.config.ts wasmPkg), in the
 // kernel worker over WebGPU, as the desktop draws them with moga-gpu. Stills are the engine's pixels; a video is the
-// engine's planes encoded by WebCodecs (runtime/engine-export.ts exportFilm). Anything else draws through the stage as
-// before (render.ts). The engine reads the project's files where this thread has them (its file system, a long video
+// engine's planes encoded by WebCodecs (runtime/engine-export.ts exportFilm). A target that is no TSX file is converted
+// for the drawing (ops/json-as-tsx.ts). The engine reads the project's files where this thread has them (its file system, a long video
 // a range at a time), with the stage's faces, the packs' (engine/library/<pack>/fonts.css) and the project's own
 // (fonts/fonts.css), as moga-gpu finds them. As on the desktop the file is drawn as written, with no theme; a video's
 // sound is its `<Audio>` elements as the engine places them (`sounds`), decoded here and mixed by the engine.
@@ -14,26 +13,28 @@ import { Buffer } from 'buffer';
 import { colourTable } from '../../ops/media-ids.ts';
 import { ENCODE_DEFAULTS } from '../../ops/encode.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
-import type { Target } from '../../ops/project.ts';
-import { tsxTarget } from '../../ops/tsx-target.ts';
+import { targetAsTsx } from '../../ops/json-as-tsx.ts';
+import type { DisplayView } from '../../core/project-colour.ts';
+import type { Project, Target } from '../../ops/project.ts';
+import { drawnLang, tsxTarget } from '../../ops/tsx-target.ts';
 import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-fonts.ts';
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
-import { load as mediabunny, mediabunnyFrom } from '../../runtime/engine-media.ts';
-import { exportFilm, mixSound } from '../../runtime/engine-export.ts';
+import { load as mediabunny } from '../../runtime/engine-media.ts';
+import { exportFilm, main10, mixSound, type FilmColour } from '../../runtime/engine-export.ts';
 import { engine as engineBuild } from './engine-build.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
 import { transfersPages, drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
-import { baseOf } from './stage-doc.ts';
+import { baseOf } from './site-base.ts';
 import { hasPage, page } from './page-link.ts';
+import { tabBehind } from './tab-behind.ts';
 import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts';
 import { ceilingAt, heardFor, soundReport, type PlacedSound, type SoundMaster } from '../../core/sound-track.ts';
 import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
 import { denoiseOf } from '../../ops/denoise.ts';
 import { soundSamples } from './denoise-job.ts';
-import { probe } from './media.ts';
 import { say } from './words.ts';
-import { Renderer, type Progress, type Still, type Theme, type VideoResult } from './render.ts';
+import { Renderer, type Film, type Progress, type Still, type Theme } from './render.ts';
 
 type VideoItem = Parameters<Renderer['videosE']>[0][number];
 type Face = { family: string; weight: number | null; italic: boolean; ranges: [number, number][]; url?: string; base64?: string };
@@ -63,15 +64,22 @@ let pageErrors: string[] = [];
 const missing = new Set<string>();
 const without = () => (missing.size ? { missing: [...missing].sort() } : {});
 function heard(e: PlayEvent) {
+  // the work it was on fails with the reason, and the next opens another
+  if (e.moga === 'lost') {
+    engine = null;
+    facesAdded.clear();
+  }
   if (e.moga !== 'unplayable') return;
   if (e.missing) for (const file of e.missing) missing.add(file);
   else unplayable.push(e);
 }
+/** Whether the tab is in the background, looked at while its pages are waited for. */
+const behind = tabBehind(() => (hasPage() ? page().call<boolean>('pages.hidden') : document.hidden));
 /** The page's pages, drawn for this work: by the page around this worker, or here when MOGA runs in the page itself. */
 const drawPages: DrawPages = async (pages, budget, shim) => {
-  const r = hasPage()
-    ? await page().call<PagesDrawn>('pages.draw', [work, pages, budget, shim, baseOf(dir)])
-    : await drawPagesHere(work, pages, budget, shim, baseOf(dir));
+  const r = await behind.during(
+    hasPage() ? page().call<PagesDrawn>('pages.draw', [work, pages, budget, shim, baseOf(dir)]) : drawPagesHere(work, pages, budget, shim, baseOf(dir)),
+  );
   if (r.errors.some((e) => e.error === 'page capture unsupported')) {
     for (const d of r.drawn) d.bitmap.close();
     throw new Error(CANNOT_DRAW_PAGES);
@@ -98,7 +106,6 @@ let engine: Promise<EngineServer> | null = null;
 /** The engine, opened the first time it is needed, headless: frames are only read back. */
 function open(): Promise<EngineServer> {
   engine ??= (async () => {
-    mediabunnyFrom(() => import('mediabunny'));
     try {
       const pages = (await pagesDrawable().catch(() => false)) ? 'canvas' : 'none';
       return await serveEngine(undefined, heard, { pages, files, wasm: await engineBuild?.load() }, drawPages);
@@ -113,12 +120,31 @@ function open(): Promise<EngineServer> {
   return engine;
 }
 
-/** One work at a time: the engine holds one composition. */
+/** One work at a time: the engine holds one composition. `waits`: a job that waits for a tab in the background; other
+ * work fails with the reason, also while it is behind such a job. */
 let queue: Promise<unknown> = Promise.resolve();
-function oneAtATime<A>(run: () => Promise<A>): Promise<A> {
-  const next = queue.then(run, run).finally(pagesDone);
+function oneAtATime<A>(run: () => Promise<A>, waits = false): Promise<A> {
+  let at: 'queued' | 'now' | 'over' = 'queued';
+  const why = () => new Error(say('web.tab_behind'));
+  const go = async () => {
+    if (at === 'over') throw why();
+    at = 'now';
+    try {
+      return await run();
+    } finally {
+      at = 'over';
+      pagesDone();
+    }
+  };
+  const next = queue.then(go, go);
   queue = next.catch(() => {});
-  return next;
+  if (waits) return next;
+  return behind.orEnd(next, () => {
+    // its pages let go, so the frame it waits for ends and the next work has its turn
+    if (at === 'now') pagesDone();
+    at = 'over';
+    return why();
+  });
 }
 
 const facesAdded = new Set<string>();
@@ -173,15 +199,29 @@ async function addFonts(e: EngineServer, project: string, chars: Set<number>) {
   }
 }
 
-/** The engine with the TSX composition at `rel` of `project` loaded; its meta. */
-async function loaded(project: string, rel: string): Promise<{ e: EngineServer; meta: Meta }> {
+/** What is drawn: the TSX file at `rel` of `sources` (the folder of the project in `project`, or an earlier version's
+ * files) with the project's media, or `files` converted from a target that is none (`rel` then says what it is in an
+ * error); in `lang`, a language of the project, or as it is written. */
+export type Drawn = { project: string; rel: string; lang?: string; sources?: string; files?: ReturnType<typeof sourceFiles> };
+/** A target as the engine draws it: its TSX file, or its document converted (ops/json-as-tsx.ts). */
+export async function drawnOf(project: Project, tg: Target, theme?: Theme, sources?: string): Promise<Drawn> {
+  const rel = tsxTarget(project.dir, tg);
+  if (rel) return { project: project.dir, rel, lang: drawnLang(project, tg.lang), sources };
+  return { project: project.dir, rel: tg.asset ? `asset ${tg.asset}` : `compositions/${tg.composition}.json`, files: await targetAsTsx(project, tg, theme) };
+}
+
+/** What the frames leave in: a film's colour, and the display and view they are drawn through (ops/colour-views.ts). */
+type Leaves = { colour?: FilmColour; view?: DisplayView };
+
+/** The engine with a composition loaded, its frames leaving as `leaves` says; its meta. */
+async function loaded({ project, rel, lang, sources = project, files: made }: Drawn, leaves: Leaves = {}): Promise<{ e: EngineServer; meta: Meta }> {
   const e = await open();
   dir = project;
   unplayable = [];
   pageErrors = [];
   missing.clear();
   work = `${project}|${rel}|${Date.now()}`;
-  const src = sourceFiles(path.join(project, rel));
+  const src = made ?? sourceFiles(path.join(sources, rel), undefined, lang);
   const chars = sourceChars(src.files);
   await addFonts(e, project, chars);
   // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
@@ -190,7 +230,9 @@ async function loaded(project: string, rel: string): Promise<{ e: EngineServer; 
   for (const req of colourChanges(e, colourTable(project))) await e.ask(req);
   const working = workingChange(e, projectWorking(project));
   if (working) await e.ask(working);
-  const checked = (await e.ask({ op: 'load', entry: src.entry, files: src.files })).answer as {
+  await e.ask({ op: 'deliver', colour: leaves.colour ?? 'sdr' });
+  await e.ask({ op: 'view', display: leaves.view?.display ?? null, view: leaves.view?.view ?? null });
+  const checked = (await e.ask({ op: 'load', entry: src.entry, files: src.files, ...(lang ? { lang } : {}) })).answer as {
     diagnostics: { severity: string; line: number; column: number; message: string }[];
   };
   const errors = checked.diagnostics.filter((d) => d.severity === 'error');
@@ -225,13 +267,12 @@ async function png(rgba: Uint8Array, width: number, height: number): Promise<Uin
 /** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png): at its own size, or
  * at most `width` wide, shrunk on the GPU before it is read back (a cover). */
 export function engineStills(
-  project: string,
-  rel: string,
+  what: Drawn,
   frames: number[],
-  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean },
+  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean; view?: DisplayView },
 ): Promise<Still[]> {
   return oneAtATime(async () => {
-    const { e, meta } = await loaded(project, rel);
+    const { e, meta } = await loaded(what, { view: o.view });
     fs.mkdirSync(o.outDir, { recursive: true });
     const out: Still[] = [];
     for (const frame of frames) {
@@ -243,7 +284,7 @@ export function engineStills(
       });
       const got = a.answer as { width: number; height: number; error?: string };
       if (got.error || !a.bytes) throw new Error(`the engine could not draw frame ${frame}: ${got.error ?? 'no pixels'}`);
-      drewAll(rel);
+      drewAll(what.rel);
       const file = path.join(o.outDir, `f${String(frame).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
       fs.writeFileSync(file, Buffer.from(await png(a.bytes, got.width, got.height)));
       out.push({ frame, t: (frame * meta.rate.den) / meta.rate.num, file, ...without() });
@@ -291,39 +332,58 @@ async function filmSound(e: EngineServer) {
  * mixes it (export_sound, web/src/sound-export.ts): stereo floats at 48 kHz, interleaved, with its loudness (null when
  * nothing sounds there), and the composition's frame rate. `kbps`: a lossy file's bitrate, which lowers the master's
  * ceiling as a film's does. */
-export function engineSound(project: string, rel: string, range: { fromFrame: number; toFrame: number }, kbps?: number) {
+export function engineSound(what: Drawn, range: { fromFrame: number; toFrame: number }, kbps?: number) {
   return oneAtATime(async () => {
-    const { e, meta } = await loaded(project, rel);
+    const { e, meta } = await loaded(what);
     const { sounds, master, decoded } = await filmSound(e);
     const fps = meta.rate.num / meta.rate.den;
     if (!sounds.length) return { fps, mix: null };
     const m = kbps === undefined || master?.truePeak === undefined ? master : { ...master, truePeak: ceilingAt(master.truePeak, kbps) };
     const mix = await mixSound(e.ask, sounds, async (src) => decoded.get(src) ?? null, range.fromFrame / fps, (range.toFrame - range.fromFrame) / fps, m);
     return { fps, mix };
-  });
+  }, true);
 }
 
-/** A video of a TSX composition's range, drawn by the engine and encoded by this browser (an MP4 in H.264 or H.265). */
-export function engineVideo(project: string, rel: string, o: VideoItem['options'], signal?: AbortSignal, onFrame?: Progress): Promise<VideoResult> {
-  return oneAtATime(async () => {
+/** A video of a TSX composition's range, drawn by the engine and encoded by this browser (an MP4 in H.264 or H.265).
+ * With `onFrame` somebody follows it: it waits for a tab in the background, and says so. */
+export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?: AbortSignal, onFrame?: Progress): Promise<Film> {
+  let drawn = 0;
+  const total = o.range.toFrame - o.range.fromFrame;
+  let mine = false;
+  const stop = behind.listen(() => onFrame?.(drawn, total, undefined, 'background'));
+  // stopped while it waits for a page: the page is let go, as no frame comes from it
+  const stopped = () => mine && pagesDone();
+  signal?.addEventListener('abort', stopped, { once: true });
+  try {
+    return await oneAtATime(film, !!onFrame);
+  } finally {
+    stop();
+    signal?.removeEventListener('abort', stopped);
+  }
+  async function film(): Promise<Film> {
+    mine = true;
     const t0 = performance.now();
     const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
     const e0 = o.encode ?? {};
     const codec = e0.codec ?? d.codec;
     if (codec !== 'h264' && codec !== 'h265') throw new Error(`the engine writes H.264 or H.265: ${codec} is not one of them yet`);
-    // Display P3 and HDR need 10-bit planes, which only the desktop's engine reads back
-    if (e0.colour && e0.colour !== 'sdr') throw new Error(say('web.export_no_colour'));
     if (path.extname(o.out).toLowerCase() !== '.mp4') throw new Error('the engine writes MP4: name out <name>.mp4');
     if (o.alpha || o.crop) throw new Error('transparency and crops are not drawn by the engine yet');
-    const { e, meta } = await loaded(project, rel);
+    const colour = e0.colour ?? 'sdr';
+    const { e, meta } = await loaded(what, { colour, view: o.view });
     const range = o.range;
     const size = sized(meta.width, meta.height, o.scale ?? 1);
-    if (codec === 'h265' && !(await (await mediabunny()).canEncodeVideo('hevc', size))) throw new Error(say('web.export_no_h265'));
+    const { canEncodeVideo } = await mediabunny();
+    if (codec === 'h265' && !(await canEncodeVideo('hevc', size))) throw new Error(say('web.export_no_h265'));
+    // HDR is 10-bit H.265, which fewer browsers write
+    if ((colour === 'pq' || colour === 'hlg') && !(await canEncodeVideo('hevc', { ...size, fullCodecString: main10(size.width, size.height, 0) })))
+      throw new Error(say('web.export_no_colour'));
     // a film asked for without sound (audioCodec none) gets no track
     const track = (e0.audioCodec ?? 'aac') === 'none' ? { sounds: [], master: undefined, decoded: new Map<string, Float32Array>() } : await filmSound(e);
     const { sounds, decoded } = track;
     const film = await exportFilm(e.ask, {
       codec,
+      colour,
       rate: meta.rate,
       from: range.fromFrame,
       to: range.toFrame,
@@ -337,16 +397,13 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
       audioBitrate: (e0.audio ?? d.audio) * 1000,
       signal,
       onProgress: (n, total) => {
-        drewAll(rel);
+        drewAll(what.rel);
+        drawn = n;
         onFrame?.(n, total);
       },
     });
-    drewAll(rel);
-    fs.mkdirSync(path.dirname(o.out), { recursive: true });
-    fs.writeFileSync(o.out, Buffer.from(film.bytes));
-    // read once, so render's check of the file (ffprobe on the desktop) answers what it holds
-    await probe(o.out);
-    return {
+    drewAll(what.rel);
+    const result = {
       out: o.out,
       width: film.width,
       height: film.height,
@@ -359,39 +416,20 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
       ...without(),
       ...(film.sound && { sound: soundReport(film.sound) }),
     };
-  });
+    return { bytes: Buffer.from(film.bytes), result };
+  }
 }
 
-/** The web version draws MOGA's own output only so far: a display and view is drawn by the desktop's engine. */
-const WEB_NO_VIEW = "the web version writes MOGA's own output: a display and view is drawn by the desktop app, or ask for view none";
-
-/** The tab's renderer, with a TSX composition's stills and videos drawn by the engine. */
+/** The tab's renderer: stills and videos drawn by the engine. */
 export class EngineRenderer extends Renderer {
-  override stills(
+  override async stills(
     target: Target,
     frames: number[],
-    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: unknown },
+    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: DisplayView; sources?: string },
   ): Promise<Still[]> {
-    if (o.view) return Promise.reject(new Error(WEB_NO_VIEW));
-    const rel = tsxTarget(this.project.dir, target);
-    return rel ? engineStills(this.project.dir, rel, frames, o) : super.stills(target, frames, o);
+    return engineStills(await drawnOf(this.project, target, o.theme, o.sources), frames, o);
   }
-  override videosE(items: VideoItem[], onFrame?: Progress): (signal?: AbortSignal) => Promise<VideoResult[]> {
-    const dir = this.project.dir;
-    if (items.some((it) => it.options.view)) return () => Promise.reject(new Error(WEB_NO_VIEW));
-    if (!items.some(({ target }) => tsxTarget(dir, target))) return super.videosE(items, onFrame);
-    return async (signal) => {
-      const total = items.reduce((n, it) => n + it.options.range.toFrame - it.options.range.fromFrame, 0);
-      let before = 0;
-      const out: VideoResult[] = [];
-      for (const it of items) {
-        const rel = tsxTarget(dir, it.target);
-        const step: Progress = (d) => onFrame?.(before + d, total);
-        const [r] = rel ? [await engineVideo(dir, rel, it.options, signal, step)] : await super.videosE([it], step)(signal);
-        out.push(r!);
-        before += it.options.range.toFrame - it.options.range.fromFrame;
-      }
-      return out;
-    };
+  override async film(it: VideoItem, signal?: AbortSignal, onFrame?: Progress): Promise<Film> {
+    return engineVideo(await drawnOf(this.project, it.target, it.options.theme), it.options, signal, onFrame);
   }
 }

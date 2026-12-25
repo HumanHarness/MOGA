@@ -11,8 +11,9 @@
 import { sourcePackageFile, PACKAGE_BYTES } from '../core/source-package-file.ts';
 import { SOURCE_KINDS } from './sync-source-kinds.ts';
 import type { ProjectSupport } from '../core/sync-patch.ts';
+import { major, projectFormat } from '../core/format-version.ts';
 import { BRANCH_FILE } from '../core/branch-file.ts';
-import { ATOMIC_TEMP } from '../core/atomic-temp.ts';
+import { ATOMIC_TEMP, HALF_COPY } from '../core/atomic-temp.ts';
 
 export type SyncRead = 'json' | 'tsx' | 'text' | 'bytes' | 'log';
 export type SyncWhen = 'live' | 'local' | `#${number}`;
@@ -33,6 +34,7 @@ export const SYNC_KINDS: SyncKind[] = [
     what: 'caches and tools',
   },
   { pattern: ATOMIC_TEMP, read: 'bytes', when: 'local', what: 'a body a killed write left beside its file' },
+  { pattern: HALF_COPY, read: 'bytes', when: 'local', what: 'media still being copied in, or left by a copy that was cut' },
   { pattern: /^out\//, read: 'bytes', when: 'local', what: 'renders and exports' },
   { pattern: /^\.moga\//, read: 'bytes', when: 'local', what: "what a chat ask's run wrote after its lease ended, kept aside on its home (live-fence.ts)" },
   { pattern: /^history\/lock(\/|$)/, read: 'bytes', when: 'local', what: "the project's lock" },
@@ -164,4 +166,16 @@ export const UPGRADE = { t: 'error', error: 'Update MOGA to sync this project. T
 export const COPY_BUSY = { t: 'error', error: 'Another process is syncing this copy. Close it and reconnect.', code: 'busy' } as const;
 export const ACCESS_ENDED = { t: 'error', error: 'this project is not yours', code: 'access' } as const;
 export const requiresUpgrade = (files: Record<string, unknown>, copy: ProjectSupport) =>
-  !(copy.projectFiles === true && copy.projectSources === true) && Object.keys(files).some((f) => unsupported(f, copy));
+  unread(projectFormat(files), copy) || (!(copy.projectFiles === true && copy.projectSources === true) && Object.keys(files).some((f) => unsupported(f, copy)));
+
+/** Whether a project's format is newer than the copy reads (sync.md#formats). A copy from before the room asked says
+ * none and reads every format there was then: it goes on syncing until its project is in a newer one. */
+export const unread = (format: string, copy: ProjectSupport) => major(format) > major(typeof copy.reads === 'string' ? copy.reads : LAST_UNSAID);
+const LAST_UNSAID = '2.0';
+
+/** What a copy says it reads, as the room keeps it. */
+export const supportOf = (m: ProjectSupport) => ({
+  projectFiles: m.projectFiles === true,
+  projectSources: m.projectSources === true,
+  ...(typeof m.reads === 'string' ? { reads: m.reads } : {}),
+});

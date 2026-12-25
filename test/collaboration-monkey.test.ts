@@ -42,7 +42,7 @@ for (let seed = first; seed < first + seeds; seed++) {
     const random = rng(seed);
     const pick = <T>(xs: T[]) => xs[Math.floor(random() * xs.length)];
     const join = (name: string, initial = false) => {
-      const dir = project(initial ? { 'moga.json': { name: 'Test', format: '2.0' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
+      const dir = project(initial ? { 'moga.json': { name: 'Test', format: '3.0' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
       const ctx = createContext(dir);
       const p = ctx.project;
       const token = 'person:' + name;

@@ -103,6 +103,16 @@ engine's own CPU per frame on the 1,331-shape poster is about 5 ms in Chromium (
 Wasm threads are a candidate with an A/B (frame time on the poster and moga-promo against the single thread), with
 isolation's cost written next to it.
 
+A transcription is such work (_added 2026-12-23_; `web/src/speech-job.ts`). It ran in the engine worker on one thread; now
+up to four workers read its segments, each with the model loaded (about 1 GiB), within a heavy job's share of the cores
+and a quarter of the memory. On 4 cores, 507 s of speech took 103 s with one and 55 s with three, with as many words.
+
+**When the browser takes the graphics device away** (_added 2026-12-23_, #2205): its GPU process ended or the driver was
+reset. The engine says so once and draws nothing more. A stage page that had drawn starts again, and the Studio loads what
+it shows; one that never drew fails its load with the reason, so a composition that takes the device down does not start
+the page over for good. Chromium gives a page no device after a second loss within minutes: the preview then says so.
+`formal/stage-lost` checks this.
+
 ## 3. TSX in the browser: one Rust format crate, Wasm everywhere TypeScript runs
 
 <a id="tsx"></a>
@@ -209,6 +219,14 @@ project's `media/`, and a cloud project's bytes arrive through sync. The tab ask
 first project is made and shows `storage.estimate()` beside the space used, since a browser may clear an origin that is
 not persisted.
 
+A product's source (`link_codebase`) is linked where it is on the desktop, and a tab only gets the files of the folder
+picked: the Studio takes the source out of it (`core/codebase-files.ts`: no installed or built folders, no hidden
+files, files up to 1 MB, 64 MB together) and the kernel keeps a copy in the project's `.moga/code/`. That folder never
+leaves the device: live sync and uploads skip `.moga/`, and `pack_project` and `export_project` leave it out, so a
+project sent to someone does not carry source the person only meant to show their agent. Picking the folder again
+replaces the copy. A copy of a project goes out to a picked folder in Chrome and Edge, `moga.json` last, so what is cut
+off part of the way never reads as a project; Firefox and Safari let no page write into a folder, and the menu says so.
+
 **When storage refuses or loses the project** (_changed 2026-12-19_, #2046). The tab keeps its projects in memory and
 mirrors them, so a change can be only in the tab; the Studio says which of three states a project is in: only in this
 tab (未保存到本机 on the rail, above any word about the cloud; `cloud_sync_status` `local`, `web/src/local-copy.ts`),
@@ -253,12 +271,21 @@ localStorage (`moga.kept`, which Chromium's eviction of a site's storage leaves)
 first visit, never on a folder without `moga.json`. Checked in `formal/opfs/StorageLoss.tla` (`StorageLoss.cfg`; the
 code before in `StorageSilent`, `StorageNoStart`, `StorageEvict`, `StorageQuiet`), by `test/web-local-copy.test.ts`
 against a fake OPFS with a quota, and in Chromium with a real quota by `test/web-storage-full.test.ts`. Not covered:
-Safari (by hand), which of two tabs' edits of one value wins when one tab's write was refused and lands later, a tab
+Safari (by hand), a tab
 started afresh on storage emptied under another open tab (its empty start project and project list lose to the other
 tab's files, which it writes over them), a tab with no generation on storage emptied and then started afresh by
 another tab (it cannot tell that start from a first generation written once storage had room, takes it, and never
 writes back the projects only it holds: `StorageTabsFullFresh`), and a dropped media file of a live-synced project whose bytes the cloud does
 not have (changed here and not uploaded yet): its removal reaches the room as any removal does.
+
+**Two tabs that change one value** (_decided 2026-12-24 by Vain_, #2046). The newer edit stays, whichever tab stores its
+own last: a write storage refused lands long after it was made, and used to win over what another tab had changed since.
+Each tab keeps when it made the changes storage does not have yet, value by value once they are more than a second apart,
+and says so with the files it stored (`web/src/edit-times.ts`); one that heard no time takes the stored file's. Replies,
+tags and first translations are put together as before. The older edit is not shown but is not lost: its tab's commit is
+in the version history, where it can be restored. A media file replaced under one name in two tabs is still the one
+stored last. Checked in `formal/opfs/TabEdits.tla` (the code before in `TabEditsLast`, one time per file in
+`TabEditsFile`), by `test/web-edit-times.test.ts`, and in two Chromium tabs by `test/web-tabs.test.ts`.
 
 The engine worker reads what it draws straight from OPFS through its own synchronous handles, opened read-only
 (`createSyncAccessHandle({ mode: 'read-only' })`, so several workers and the kernel's mirror can hold one file), a range
@@ -314,6 +341,11 @@ Space: a 4K frame is 1.3–2.7 MB here, so a minute of 4K at 60 fps is 5–10 GB
 draws (the canvas's device pixels), which is exact for what is shown; export never reads baked frames. The bake
 budget is a share of `storage.estimate()`'s quota, and the oldest baked stretches go first.
 
+The frames of every project of the site are one cache (_changed 2026-12-23_, #2422; `web/src/site-frames.ts`): 15 % of the
+quota, at most 8 GiB, beside each project's own limit. Past it, past the site's budget, or when storage refuses a write,
+the project opened longest ago gives its frames first, and they all go before any media file. A frame used in the last five
+minutes stays, unless a document needs its room. `formal/site-frames` checks the order.
+
 ## 7a. Html elements on the web: HTML-in-Canvas, or a clear refusal
 
 <a id="html-in-canvas"></a>
@@ -347,6 +379,12 @@ not run browsers to draw pages for web users, because it costs too much to run.
 - **A Chromium limit, worked around (#1275).** In Chrome and Edge 159 and Chromium 160, `drawElementImage` paints a
   page's `<canvas>` from the page's corner, so one that sits elsewhere by layout was cut or left out. MOGA gives such a
   canvas paint containment (`contain: paint`), with which it is painted in its place.
+- **Painted while the tab is shown (#2620, #2623).** A picture of a page is taken from a paint, so how fast an export
+  goes is how often the browser paints the page. Chromium paints a frame that other content covers whole once a second,
+  so each page keeps one pixel on top of the Studio, too faint to see. A tab in the background is not painted at all:
+  an export with such a layer pauses there and goes on when the person comes back, and the time a page has to show its
+  frame is counted only while the tab is shown. The export's job says `reason: "background"` meanwhile. What nobody
+  follows as a job, such as a still an agent looks at, fails after 15 seconds and says to bring the tab to the front.
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.
@@ -425,7 +463,7 @@ gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
 | 6   | `media::Backend::open_picture(&Path)`, `fonts.rs` (`std::fs`), `media/baked.rs` (`std::fs::read`)                                                                                               | the engine reads files itself                                                                                                               | the files seam: natives keep a path, the web gets OPFS read-only handles     | 4 d            |
 | 7   | `media/baked.rs`, `media/ahead.rs` (`Instant`, `std::thread`), `Frames::workers`                                                                                                                | compiled out on wasm32, and `Instant` panics there                                                                                          | clock and work-in-parallel seams                                             | 2 d            |
 | 8   | `engine/src/encode/mod.rs` (nothing on wasm32)                                                                                                                                                  | no export in the browser                                                                                                                    | WebCodecs backend + mediabunny, asynchronous `submit` everywhere             | 2 wk           |
-| 9   | `ops/sound-mix.ts`, `ops/sound-conform.ts` (ffmpeg), `web/src/audio-mix.ts` (Web Audio)                                                                                                         | two mixers, neither in the engine                                                                                                           | a Rust mixer; `AudioEncoder` AAC or Opus                                     | 1.5 wk         |
+| 9   | `ops/sound-mix.ts`, `ops/sound-conform.ts` (ffmpeg); the web's Web Audio mix is gone                                                                                                            | two mixers, neither in the engine                                                                                                           | a Rust mixer; `AudioEncoder` AAC or Opus                                     | 1.5 wk         |
 | 10  | `runtime/engine-bake.ts`, `ops/engine-baked.ts`, `web/src/serve-baked.ts`, `web/src/store.ts` `BAKED`                                                                                           | done: the MP4 bake is gone; heavy seconds are baked as MOG2 in OPFS                                                                         | decode in the engine worker today; split bands over Wasm workers for 4K      | done (PR 1522) |
 | 11  | `Cargo.toml` (`zstd`, `sha2` native only)                                                                                                                                                       | the baked reader is not built for wasm32                                                                                                    | `zstd-sys` for wasm32 (works, `bench/web-zstd`); xxh3 is pure Rust           | 1 d            |
 | 12  | `engine/src/gpu.rs` `Blend::Srgb` default                                                                                                                                                       | not linear light                                                                                                                            | linear only; goldens again                                                   | 3 d            |
@@ -433,8 +471,8 @@ gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
 | 14  | `Painter::new(true)` (device fonts at draw time)                                                                                                                                                | draws differently on the web and other computers                                                                                            | project fonts; "add to project" on the desktop; shipped emoji face           | 1 wk           |
 | 15  | `ops/media-info.ts`, `references.ts`, `thumb.ts`, `placeholder.ts`, `registry/look.ts`, `registry/new-project.ts`, `registry/clip-timeline.ts`, `library-sort.ts`, `proxy.ts` (ffmpeg, ffprobe) | each spawns ffmpeg or ffprobe; the web stubs them                                                                                           | probe and stills through mediabunny or the engine; proxies through WebCodecs | 2 wk           |
 | 16  | _Done_: `ops/tsx-parse.ts` reads with `moga-format`'s Wasm (oxc's builds gone)                                                                                                                  | two parsers and printers, the engine's and oxc's                                                                                            | `moga-format` crate and its Wasm (section 3)                                 | 1.5 wk         |
-| 17  | `web/src/stage-*.ts`, `chromium.ts`, `export.ts`, `export-frames.ts`, `inline.ts`, `sheet.ts`                                                                                                   | the stage iframe, snapdom capture and its media bridge                                                                                      | deleted once the preview, stills and export are the engine's                 | 3 d _(1.0)_    |
-| 18  | Studio preview (`studio/features/preview-stage.ts`, `stage-view.tsx`)                                                                                                                           | draws the stage page                                                                                                                        | an engine view: NSH device natively, the worker's canvas on the web          | 3–4 wk _(1.0)_ |
+| 17  | _Done_ (#2236): the engine draws stills, films, sound, assets and compositions still in JSON (`web/src/engine-draw.ts`, `ops/json-as-tsx.ts`)                                                   | the stage iframe, its snapdom capture and media bridge are deleted                                                                          | —                                                                            | done           |
+| 18  | _Done_ (#2236): Studio preview, comparisons and Market items (`studio/features/stage-page.ts`)                                                                                                  | all on the engine's page; `runtime/stage.html` is the phone app's only                                                                      | —                                                                            | done           |
 | 19  | `web/src/boot.ts` `webGpu`, `web/src/boot-tile.ts` `noWebGpu`                                                                                                                                   | done: the page asks for a WebGPU adapter before the Studio loads; without one it names Chrome, Edge, Safari 26+ and Firefox 141+ on Windows | —                                                                            | done           |
 | 20  | `<Html>` on the web (section 7a)                                                                                                                                                                | no outside renderer in the browser                                                                                                          | HTML-in-Canvas on the page's thread, the CEF clock shim; refusal elsewhere   | 1.5 wk         |
 
@@ -502,7 +540,8 @@ draws it 79.2 dB from native (at most 1 off), and a family the project lacks fal
 a shipped colour emoji face.
 
 Row 15: what a file is and what it looks like are read by one module, `ops/media-read.ts`: its facts (`probeMedia`), a
-still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`, or `sampleChunks` a stretch at a time) and a stretch to hear (`soundClip`).
+still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`, or `sampleChunks` a stretch at a time) a stretch to hear (`soundClip`).
+and the small grey frames `compare` measures (`videoGreys`, `pictureGrey`).
 The desktop's runs ffprobe and ffmpeg; the tab's (`web/src/media-read.ts`, swapped in by the web build) reads with
 mediabunny over WebCodecs and createImageBitmap, and answers facts from what it read ahead of each request, since
 listing references asks synchronously. Measuring media for the Marketplace (its waveform, cover, strip and sound
@@ -513,6 +552,11 @@ frame BT.601 before drawing it (a browser draws it BT.709), as the engine does; 
 `test/web-media-read.test.ts`: the same facts; stills 39–45 dB from the desktop's (a frame off is 21 dB); the strip
 34.7 dB; the waveform's peaks within 0.3 %. Proxies are not made on the web: the tab plays a clip's own bytes through
 WebCodecs, and the web preview moves to the engine (rows 17 and 18), which decodes them itself.
+
+The agent's `preview` (a draft film of a stretch and a strip of its frames) and `compare` (a stretch measured against a
+reference video) run in the tab too: the engine draws, WebCodecs encodes, `web/src/sheet.ts` tiles. `compare` takes a TSX
+composition on both now; it read a composition's clock from its JSON, which a TSX one does not have
+(`test/web-render-busy.test.ts`).
 
 Row 8, in the web version: a TSX composition's stills and videos are the engine's in the tab, as the desktop's are
 moga-gpu's (`ops/engine-draw.ts`). `web/src/engine-draw.ts` (swapped in by the web build) runs the engine's Wasm build
@@ -529,10 +573,10 @@ ffmpeg's bicubic of the desktop's.
 
 Row 9, a TSX composition's sound: the engine reads it from the file (`engine/format/src/sounds.rs`, in `moga-gpu
 --summary` and the protocol's `sounds`): each `<Audio>` and each `<Video>`'s own sound placed on the film's clock
-through its groups' `start`, `duration` and `offset`, from its `start`, `offset` seconds into its file, until it, its
-group or the composition ends, cut at the front and heard from further in; a keyed or worked-out volume as its curve,
+through its components' `start`, `duration` and `offset`, from its `start`, `offset` seconds into its file, until it, its
+component or the composition ends, cut at the front and heard from further in; a keyed or worked-out volume as its curve,
 60 points a second, the straight stretches dropped. A sound that does not play at the film's pace, at a speed of its
-own or under a group at one, carries its time map (docs/decisions/media.md#speed-sound). The host shortens each to its
+own or in a component at one, carries its time map (docs/decisions/media.md#speed-sound). The host shortens each to its
 file's end (along its map for one at another speed; a video whose file has no sound is left out), so a
 fade out ends where the sound stops, then mixes them as any render: `ops/engine-draw.ts` through `mixSounds`
 (conformed samples, `moga-gpu --mix`, AAC by ffmpeg), the tab through `exportFilm` (WebCodecs' decode, resampled to

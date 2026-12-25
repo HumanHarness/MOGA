@@ -26,10 +26,8 @@
   "studio/ext/moga-native/src/sound.rs": 4,
   "studio/ext/moga-native/src/stage.rs": 2,
   "web/src/engine-host.ts": 1,
-  "web/src/export.ts": 1,
   "web/src/flight.ts": 1,
   "web/src/media.ts": 1,
   "web/src/node/unavailable.ts": 2,
-  "web/src/speech-runtime.ts": 1,
-  "web/src/store.ts": 1
+  "web/src/speech-runtime.ts": 1
 }

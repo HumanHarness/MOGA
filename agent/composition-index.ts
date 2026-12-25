@@ -9,7 +9,7 @@ import type { Layer, Time } from '../core/types.ts';
 import { tsxSource, tsxSummary } from '../ops/tsx-list.ts';
 import { denseTree, overview } from './tsx-read.ts';
 import { labelOf, POINT_STYLE } from './tsx-pointed.ts';
-import { tsxWhere } from '../ops/tsx-where.ts';
+import { tsxElements, tsxWhere } from '../ops/tsx-where.ts';
 
 /** How much of a TSX composition's source its index carries; past it, read gives the rest. */
 export const TSX_SHOWN = 12_000;
@@ -27,10 +27,10 @@ export function tsxShownLines(project: Project, name: string, pointed = false): 
 function tsxOutline(project: Project, name: string): string {
   try {
     const w = tsxWhere(project, name)!;
-    return w.elements
+    return tsxElements(w)
       .map(
         (e) =>
-          `${'  '.repeat(e.ref.split('/').length - 1)}${e.name} ${e.tag}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''} ${e.to > e.from ? `${e.from}-${e.to}` : e.from} ${e.start}–${e.end}s`,
+          `${'  '.repeat(e.ref.split('/').length - 1)}${e.name} ${e.tag}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''} ${e.in ? `${e.in.file}:` : ''}${e.to > e.from ? `${e.from}-${e.to}` : e.from} ${e.start}–${e.end}s`,
       )
       .join('\n');
   } catch (err) {
@@ -71,6 +71,11 @@ function tsxNow(project: Project, name: string, src: string, pointed: boolean): 
 
 /** Whether a message quotes or mentions something beyond the composition the person is on (indexFor). */
 export const isPointed = (m: { quotes?: unknown[]; refs?: { focus?: boolean }[] }) => !!(m.quotes?.length || m.refs?.some((r) => !r.focus));
+
+/** What every message on a composition carries by itself: the composition as it is now and, for an engine told nothing of
+ * them beforehand (`lists`), the presets and colour roles to pick from. */
+export const alwaysPart = (project: Project, name: string, pointed: boolean, lists: boolean) =>
+  compositionNow(project, name, pointed) + (lists ? '\n' + pickLists(project) : '');
 
 /** The composition the person is on, as it is at this message: an index, not the document. Each nested
  * composition with its time and transition, and each element on one line (id, what it uses, its JSON Patch path, its text, its own props

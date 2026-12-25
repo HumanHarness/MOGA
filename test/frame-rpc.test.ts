@@ -10,12 +10,12 @@ import { PNG } from 'pngjs';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 test('covers, cards and refs through HTTP and Hono', async () => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
-  const ctx = createContext(tmpProject());
-  const there = tmpProject();
+  const ctx = createContext(jsonProject());
+  const there = jsonProject();
   fs.copyFileSync(path.join(there, 'compositions', 'teaser.json'), path.join(there, 'compositions', 'only-there.json'));
   const other = createContext(there);
   const e = (await registry.run('open_project', { dir: other.project.dir }, ctx)) as { id: string };

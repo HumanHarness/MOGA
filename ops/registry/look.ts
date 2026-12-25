@@ -18,6 +18,8 @@ import { stageDocAt } from '../review.ts';
 import { frameDiff } from '../frame-diff.ts';
 import { Library } from '../library.ts';
 import { lookSheet, type Still } from '../render.ts';
+import { drawnLang, tsxTarget } from '../tsx-target.ts';
+import { versionFolder } from '../engine-history.ts';
 import { mediaKind, probeReference, referenceFile, referenceFrame } from '../references.ts';
 import { S, langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
 import { coded } from '../../core/error-code.ts';
@@ -198,7 +200,7 @@ export async function look(
             .slice(0, 8)}`
         : `f${files[0].frame}-${files.at(-1)!.frame}-${cols}x${rows}`;
   const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
-  const file = await lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280 });
+  const file = await lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280, signal: ctx.signal });
   return {
     file: rel(ctx, file),
     frames: files.map((f) => ({
@@ -294,26 +296,26 @@ async function lookAgainst(ctx: Context, i: In) {
       ? [toFrame(ctx, i, i.t)]
       : (({ fromFrame, toFrame: end }) => spread(fromFrame, end - 1, 4))(range(ctx, i));
   if (frames.length > AGAINST_MAX) throw new Error(`against shows up to ${AGAINST_MAX} times side by side; ${frames.length} were asked for`);
-  const pin = p.pinDoc(i.composition, stageDocAt(p, version, { composition: i.composition, lang: i.lang }), i.lang);
   const name = i.composition + langSuffix(i);
   const dir = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}`);
-  let before: Still[], after: Still[];
-  try {
-    // both through the delivery view the project has now, so only the composition's change shows
-    const view = await stillView(p, now);
-    before = await ctx.renderer.stills({ composition: pin }, frames, {
-      theme: i.theme,
-      outDir: path.join(dir, 'before'),
-      ...(view ? { view } : {}),
-    });
-    after = await ctx.renderer.stills(now, frames, {
-      theme: i.theme,
-      outDir: path.join(dir, 'after'),
-      ...(view ? { view } : {}),
-    });
-  } finally {
-    p.unpin(pin);
+  // both through the delivery view the project has now, so only the composition's change shows
+  const view = await stillView(p, now);
+  const drawn = (side: string) => ({ theme: i.theme, outDir: path.join(dir, side), ...(view ? { view } : {}) });
+  const tsx = tsxTarget(p.dir, now);
+  let before: Still[];
+  if (tsx) {
+    if (!history.get(p, version).tree[tsx]) throw new Error(`composition "${i.composition}" is not in version ${version}`);
+    const sources = versionFolder(p, version, tsx, path.join(dir, 'source'), drawnLang(p, i.lang));
+    before = await ctx.renderer.stills(now, frames, { ...drawn('before'), sources });
+  } else {
+    const pin = p.pinDoc(i.composition, stageDocAt(p, version, { composition: i.composition, lang: i.lang }), i.lang);
+    try {
+      before = await ctx.renderer.stills({ composition: pin }, frames, drawn('before'));
+    } finally {
+      p.unpin(pin);
+    }
   }
+  const after = await ctx.renderer.stills(now, frames, drawn('after'));
   const { PNG } = await import('pngjs');
   const rows = after.map((a, k) => {
     const b = before[k]!;
@@ -337,6 +339,7 @@ async function lookAgainst(ctx: Context, i: In) {
     cols: 3,
     rows: rows.length,
     maxEdge: i.max_edge ?? 1280,
+    signal: ctx.signal,
   });
   return {
     file: rel(ctx, file),

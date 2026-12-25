@@ -20,17 +20,15 @@ const node = (f: string) => path.join(web, 'src/node', f);
 // checkout without nsh (CI) does not have
 const TSCONFIG = path.join(web, 'tsconfig.json');
 
-// The stage page is runtime/stage.html with paths from web/, plus inspect (render-level checks) and the frame capture.
+// The stage page is runtime/stage.html with paths from web/, plus a Log reference's look (src/reference-look.ts): the
+// preview of a reference video, the phone app's preview, and the list of the stage's faces (src/engine-draw.ts stageCss).
 function stagePage(): Plugin {
   const write = () => {
     const src = fs.readFileSync(path.join(repo, 'runtime/stage.html'), 'utf8');
     // web/ sits beside runtime/, so the page's ../ paths hold as they are
     const out = src
       .replace(/src="(runtime|host)\.ts"/g, 'src="../runtime/$1.ts"')
-      .replace(
-        '</body>',
-        '    <script type="module" src="../runtime/inspect.ts"></script>\n    <script type="module" src="./src/stage-capture.ts"></script>\n    <script type="module" src="./src/stage-bridge.ts"></script>\n  </body>',
-      )
+      .replace('</body>', '    <script type="module" src="./src/reference-look.ts"></script>\n  </body>')
       .replace('<head>', '<head>\n    <!-- generated from runtime/stage.html by web/vite.config.ts; do not edit -->');
     // Concurrent Vite builds read this shared input while each build initializes its plugins.
     writeFileAtomic(path.join(web, 'stage.html'), out);
@@ -113,6 +111,7 @@ function tabModules(): Plugin {
     [path.join(repo, 'ops/sound-export.ts')]: path.join(web, 'src/sound-export.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
     [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
+    [path.join(repo, 'runtime/mediabunny-load.ts')]: path.join(web, 'src/mediabunny-load.ts'),
     [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
     [path.join(repo, 'ops/media-read.ts')]: path.join(web, 'src/media-read.ts'),
     [path.join(repo, 'ops/webp.ts')]: path.join(web, 'src/webp.ts'),
@@ -519,6 +518,8 @@ export default defineConfig({
       },
       // the TSX reader's Wasm, loaded when a project's sync starts (ops/tsx-parse.ts imports it as ./format-load.ts)
       { find: /^\.\/format-load\.ts$/, replacement: node('format-load.ts') },
+      // and the one with the compiler, fetched on its first use (ops/tsx-compile.ts, ops/colour-config.ts)
+      { find: /^\.\/format-full\.ts$/, replacement: node('format-full.ts') },
       { find: /^node:path$/, replacement: 'path-browserify' },
       { find: /^node:events$/, replacement: 'events' },
       { find: /^node:url$/, replacement: 'url' },
@@ -546,6 +547,8 @@ export default defineConfig({
   // module's folder in the site, as Node gives it on the desktop
   define: { 'import.meta.env.MOGA_ENGINE_BUILD': JSON.stringify(engineBuild), 'import.meta.dirname': 'new URL(".", import.meta.url).pathname' },
   server: { fs: { allow: [repo] } },
+  // SQLite's WebAssembly build finds its sqlite3.wasm beside its own module, which pre-bundling would move
+  optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
   // the Studio's preview frame has an opaque origin (NSH sandboxes web views): it loads the stage's files with CORS
   preview: {
     cors: { origin: '*' },

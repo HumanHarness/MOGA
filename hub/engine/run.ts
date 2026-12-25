@@ -15,8 +15,12 @@ import { Renderer } from '../../ops/render.ts';
 import { openChats } from '../../ops/open-chats.ts';
 import { AGENT_OPS } from '../../agent/toolset.ts';
 import { diffFiles, formatFile, isBytes, parseFile, type Change, type Files } from '../../core/sync-patch.ts';
+import { behind, FORMAT, major, projectFormat } from '../../core/format-version.ts';
+import { upgradeProject } from '../../core/project-format.ts';
 import { syncedNow } from '../../ops/sync-kinds.ts';
 import type { Context } from '../../ops/context.ts';
+import { leftInCloud } from '../../ops/media-away.ts';
+import { mediaTable } from '../../ops/media-ids.ts';
 
 /** What needs a machine of its own: a browser to draw a frame, ffmpeg, a download, a job that outlives the call. */
 const MACHINE = new Set(
@@ -29,7 +33,7 @@ const MACHINE = new Set(
     'import_file import_package link_codebase show_in_studio doctor link downloads cloud_sync cloud_sync_status cloud_projects cloud_delete ' +
     'missing_media relink_media refetch_media relink_reference ' +
     // the Hub's own staff and a person's Hub account: the Hub's routes, not an operation on a project
-    'hub_hot_tags hub_items hub_info hub_request_public hub_creator hub_review hub_trust hub_users hub_plan hub_org_ending ' +
+    'hub_hot_tags hub_items hub_info hub_request_public hub_creator hub_review hub_trust hub_users hub_plan hub_org_ending hub_payments ' +
     // the project's version history: each call here starts from the room's files with none, so there is nothing to go back to
     'history undo redo revert restore snapshot'
   ).split(' '),
@@ -137,18 +141,35 @@ function contextIn(dir: string, client: string): Context {
 
 export type Ran = { result: unknown; changes: Change[] };
 
-/** Runs one operation on a project's files; what it answered, and what it changed in them. */
+/** A project as an operation here takes it: its TSX in today's format, as opening it on a computer writes it
+ * (ops/registry/convert-project.ts). One still in JSON stays so; one of a newer format is not for this version. */
+function inToday(files: Files): Files {
+  const said = projectFormat(files);
+  if (major(said) > major(FORMAT))
+    throw new Error(`this project is in format ${said}, newer than this version of MOGA reads (${FORMAT}): open it in MOGA's newest version`);
+  return behind(said) && Object.keys(files).some((f) => f.endsWith('.tsx')) ? upgradeProject(files).files : files;
+}
+
+/** Runs one operation on a project's files; what it answered, and what it changed in them. A change to a project of an
+ * older format carries its conversion, in the same change; a read converts only what it reads. */
 export function runOn(files: Files, op: string, input: unknown, client = 'mcp'): Promise<Ran> {
   if (!runsHere(op)) throw new Error(`${op} needs MOGA on a computer or in the browser: open_in_moga gives the link`);
   return inFolder(async (dir) => {
-    writeFiles(dir, files);
+    const today = inToday(files);
+    const changes = !!OPS[op]!.mutates || !!OPS[op]!.writes;
+    writeFiles(dir, changes ? files : today);
     const before = readFiles(dir);
+    if (changes) writeFiles(dir, today);
     const given = { ...HERE[op], ...(input && typeof input === 'object' ? input : {}) };
-    const result = await registry.run(op, given, contextIn(dir, client)).catch((e: Error) => {
-      throw NO_PAGE.test(e.message)
-        ? new Error(`${op} drew a frame for this, which needs MOGA in a browser: open_in_moga gives the link (lint: render false; timeline: without t)`)
-        : e;
-    });
+    const back = leftInCloud(dir, Object.fromEntries(Object.values(mediaTable(dir)).map((e) => [e.path, e.bytes])));
+    const result = await registry
+      .run(op, given, contextIn(dir, client))
+      .catch((e: Error) => {
+        throw NO_PAGE.test(e.message)
+          ? new Error(`${op} drew a frame for this, which needs MOGA in a browser: open_in_moga gives the link (lint: render false; timeline: without t)`)
+          : e;
+      })
+      .finally(back);
     return { result, changes: diffFiles(before, readFiles(dir)) };
   });
 }

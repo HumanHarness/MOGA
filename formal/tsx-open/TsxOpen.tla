@@ -62,9 +62,11 @@ Edit == /\ made < MaxEdits /\ text > 0 /\ made' = made + 1 /\ Do(queue + 1, owed
 Other == /\ file < MaxVersion /\ file' = file + 1 /\ notices' = notices \cup {asked}
          /\ UNCHANGED <<text, rev, flight, owed, queue, asked, lastRead, made, ended>>
 
-\* a notice reaches the tab: it reads again unless a read sent since the change was heard has it
-Notice == \E h \in notices :
-  /\ notices' = notices \ {h}
+\* a notice reaches the tab: it reads again unless a read sent since the change was heard has it. One change may be
+\* told more than once with the same number: an undo is told at once, and again with the rest of the project
+\* (studio/store.ts loadProject)
+Notice == \E h \in notices, again \in BOOLEAN :
+  /\ notices' = IF again THEN notices ELSE notices \ {h}
   /\ IF IF Skip = "after" THEN lastRead > h ELSE \E r \in flight : r.kind = "read"
      THEN UNCHANGED <<owed, queue, asked, flight, lastRead>>
      ELSE Do(queue, TRUE, asked, flight)

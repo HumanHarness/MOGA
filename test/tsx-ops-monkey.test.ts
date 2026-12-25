@@ -25,10 +25,12 @@ import { createContext, type Context } from '../ops/context.ts';
 import { forgetMemos } from '../ops/memo.ts';
 import { REPO } from '../ops/project.ts';
 import { checkpoint, tracked } from '../ops/history.ts';
+import { filed } from '../ops/organize.ts';
 import { letGoOfEngine } from '../ops/engine-session.ts';
 import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
 import type { Lint } from '../core/chat-rpc.ts';
-import { KINDS as OTHER_KINDS, FEEDBACK, FILE, FRAMES, SOURCE, type Hit, type Kind, type Look, type Step } from './tsx-ops/catalogue.ts';
+import { KINDS as OTHER_KINDS, FEEDBACK, FILE, FRAMES, SOURCE, elements, type Hit, type Kind, type Look, type Step } from './tsx-ops/catalogue.ts';
+import type { TsxEl } from '../core/tsx-tree.ts';
 import { TEXT_KINDS } from './tsx-ops/text-kinds.ts';
 
 const KINDS = [...OTHER_KINDS, ...TEXT_KINDS];
@@ -98,8 +100,6 @@ async function lookAt(ctx: Context): Promise<Look> {
   const dir = ctx.project.dir;
   const run = (op: string, input: Record<string, unknown>) => registry.run(op, input, ctx) as Promise<any>;
   const text = fs.readFileSync(path.join(dir, FILE), 'utf8');
-  const filing = path.join(dir, 'library', 'folders.json');
-  const folders = (fs.existsSync(filing) ? JSON.parse(fs.readFileSync(filing, 'utf8')) : {}) as { items?: Record<string, string> };
   let plan = null;
   if (text.includes('<Camera'))
     try {
@@ -112,7 +112,7 @@ async function lookAt(ctx: Context): Promise<Look> {
     text,
     tree: parseTsx(text),
     media: await run('list_media', {}),
-    feedback: Object.entries(folders.items ?? {})
+    feedback: Object.entries(filed(ctx.project))
       .filter(([k, f]) => f === FEEDBACK && k.startsWith('media:'))
       .map(([k]) => k.slice('media:'.length)),
     notes: ((await run('list_notes', { composition: 'film' })) as { id: string; mentions?: string[]; frames?: string[]; t?: number }[]).map((n) => ({
@@ -257,6 +257,13 @@ async function walk(seed: number, o: { steps?: number; plan?: Plan; keep?: boole
       const lint = (await phase('lint', () => run('lint', { composition: 'film' }))) as Lint;
       const errors = lint.issues.filter((x) => x.severity === 'error');
       assert.deepEqual(errors, [], `${what}: the file does not compile\n${text}`);
+      // #1844: a timeline step leaves a layer locked itself where it was: there, starting, lasting and playing from as before
+      if (KINDS.find((k) => k.name === step.kind)?.group === 'timeline') {
+        const now = new Map(elements(parseTsx(text)).map((e) => [e.path, e.el]));
+        const place = (el: TsxEl | undefined) => el && ['start', 'duration', 'offset'].map((a) => el.attrs[a] ?? null);
+        for (const e of elements(look.tree).filter((x) => x.el.attrs.locked === '{true}'))
+          assert.deepEqual(place(now.get(e.path)), place(e.el), `${what}: ${e.path} was locked, yet its place changed`);
+      }
       if (step.check) {
         await phase('check', async () => {
           const h: Hit = { dir, before: look, after: await lookAt(ctx), answer: got.value, run, settled: clipsSettled, jobs: keptJobsNow, pre };

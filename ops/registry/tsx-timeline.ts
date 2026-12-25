@@ -15,7 +15,7 @@ import type { Context } from '../context.ts';
 import { writeTsxTree, readTsx } from '../tsx-nodes.ts';
 import { coded, refused } from '../../core/error-code.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { switchOf } from '../../core/tsx-tracks.ts';
+import { elementUnlocked } from '../../core/tsx-tracks.ts';
 import * as history from '../history.ts';
 
 type Time = number | string;
@@ -43,6 +43,13 @@ function apply(ctx: Context, rel: string, edits: (tree: TsxTree) => TimeEdit[] |
   else next = made.tree;
   writeTsxTree(ctx.project.dir, rel, next);
   return next;
+}
+
+/** The element a name stands for, or its refusal. */
+function found(tree: TsxTree, name: string): TsxEl {
+  const f = findElement(tree, name);
+  if ('why' in f) throw refused(f);
+  return f.el;
 }
 
 /** Each element's window now, on the composition's clock. */
@@ -102,14 +109,36 @@ export type TsxTimelineInput = {
   copy?: boolean;
   keys?: Key[];
   ease?: string | number[];
+  base?: string;
+  own?: string[];
 };
 
 export function tsxMoveElements(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; by: number }) {
   if (i.track !== undefined || i.new_track !== undefined || i.overwrite || i.insert || i.ripple)
     throw new Error(`track, new_track, overwrite, insert and ripple ${TRACKS}`);
-  if (i.row !== undefined) throw new Error('row is not yet for a TSX composition: move it under another parent with edit_tsx');
-  const tree = apply(ctx, rel, (t) => [{ edit: 'move', elements: i.elements, by: i.by / fpsOf(t) }]);
+  const tree = apply(ctx, rel, (t) => {
+    for (const name of i.elements) elementUnlocked(found(t, name));
+    const timed = timeEdit(t, { edit: 'move', elements: i.elements, by: i.by / fpsOf(t) });
+    return i.row === undefined || !timed.ok ? timed : intoRow(timed.tree, i.elements, i.row);
+  });
   return { elements: windows(tree, i.elements) };
+}
+
+/** One element into the row of another, as the JSON composition's move_elements does: it takes that element's place in
+ * draw order, which moves that one over, so it lands above it when it came from below and below it when it came from
+ * above. Both are the composition's own children, not inside a nested composition. */
+function intoRow(tree: TsxTree, elements: string[], row: string) {
+  const root = tree.root[0]!;
+  const top = (name: string) => {
+    const f = findElement(tree, name);
+    return 'why' in f || f.path.length !== 2 ? null : f;
+  };
+  const el = elements.length === 1 ? top(elements[0]!) : null;
+  const to = top(row);
+  if (!el || !to) throw new Error('row moves one element of a layer composition into the row of another, neither inside a nested composition');
+  // counted before this one is taken out: the place that element has now
+  const at = root.children.findIndex((c) => c.id === to.el.id);
+  return editTree(tree, { edit: 'move', element: el.path.join('/'), to: root.id, at });
 }
 
 export function tsxTrimElements(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; edge: 'head' | 'tail' }) {
@@ -117,6 +146,7 @@ export function tsxTrimElements(ctx: Context, rel: string, i: TsxTimelineInput &
   if ((i.by === undefined) === (i.to === undefined)) throw new Error('give by (how far) or to (where the edge goes), one of them');
   const tree = apply(ctx, rel, (t) => {
     const fps = fpsOf(t);
+    for (const name of i.elements) elementUnlocked(found(t, name));
     if (i.by !== undefined) return [{ edit: 'trim', elements: i.elements, edge: i.edge, by: seconds(i.by, fps) }];
     // to: each element's edge goes to the same time
     const to = seconds(i.to!, fps);
@@ -131,16 +161,13 @@ export function tsxTrimElements(ctx: Context, rel: string, i: TsxTimelineInput &
   return { elements: windows(tree, i.elements) };
 }
 
-// A cut must take the layers the person picked. Changes elsewhere in the project leave this file's hash alone.
-function checkLayerBase(ctx: Context, rel: string, base?: string, own?: string[]) {
+// An edit worked out on the rows at `base` (a cut takes the layers the person picked, a trim or slip goes by an amount
+// from where they had it) is refused once another changed this file since. Changes elsewhere leave its hash alone.
+export function checkLayerBase(ctx: Context, rel: string, base?: string, own?: string[]) {
   if (!base) return;
   const file = (version: string) => history.get(ctx.project, version).tree[rel];
   if (history.othersSince(ctx.project, base, own).some(([from, to]) => file(from) !== file(to)))
     throw coded('timeline/changed', { composition: rel }, `${rel} was changed since ${base}: read it again and redo the change`);
-}
-
-function unlocked(el: TsxEl) {
-  if (switchOf(el, 'locked')) throw coded('element/locked', { id: el.id }, `"${el.id}" is locked: unlock it first (set_layers locked false)`);
 }
 
 export function tsxSplitElement(ctx: Context, rel: string, i: { element: string; at: Time; base?: string; own?: string[] }) {
@@ -148,7 +175,7 @@ export function tsxSplitElement(ctx: Context, rel: string, i: { element: string;
   const tree = apply(ctx, rel, (t) => {
     const f = findElement(t, i.element);
     if ('why' in f) throw refused(f);
-    unlocked(f.el);
+    elementUnlocked(f.el);
     return [{ edit: 'split', element: f.path.join('/'), at: seconds(i.at, fpsOf(t)) }];
   });
   // the new element comes right after the one cut
@@ -170,7 +197,7 @@ export function tsxDeleteElements(ctx: Context, rel: string, i: { elements: stri
     for (const n of i.elements) {
       const f = findElement(t, n);
       if ('why' in f) throw refused(f);
-      unlocked(f.el);
+      elementUnlocked(f.el);
       if (i.cut) {
         if (f.path.length !== 2) throw new Error(`"${n}" is inside another element: cut the layer`);
         const w = windowOf(t, f.path);

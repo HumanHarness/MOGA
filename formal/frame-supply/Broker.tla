@@ -1,6 +1,6 @@
 ------------------------------- MODULE Broker -------------------------------
 (***************************************************************************)
-(* The device's memory lent by one broker process                         *)
+(* The device's memory lent by one broker                                 *)
 (* (docs/decisions/frame-supply.md#broker): every MOGA process asks it,   *)
 (* it lends, asks back and is given back to. Lending.tla is the account    *)
 (* kept in a file per process, which this replaces in the long run         *)
@@ -13,11 +13,14 @@
 (*                                                                         *)
 (* The promises:                                                           *)
 (*  1. Never two brokers at once (OneBroker).                            *)
-(*  2. What is held is within the budget, plus what a client with no       *)
-(*     broker took of its small allowance (NoOverLend).                   *)
+(*  2. What is held is within the budget (WithinBudget). The broker alone  *)
+(*     cannot promise it: a grant on its way when it died is known to      *)
+(*     nobody (NoOverLend, the budget and such a grant).                   *)
 (*  3. A broker never counts a client it is connected to for less than    *)
 (*     the client holds (BookCovers).                                      *)
-(*  4. The job is served, or its process died (Served): through a broker  *)
+(*  4. Nor for more, but for the grant on its way to it: what it was told  *)
+(*     of in a `hello` goes back as what it lent does (BookExact).         *)
+(*  5. The job is served, or its process died (Served): through a broker  *)
 (*     that dies, a client that dies, and frames that must be given back.  *)
 (*                                                                         *)
 (* Switches, each one guard of the design turned off:                      *)
@@ -26,8 +29,12 @@
 (*             it what they hold                                           *)
 (*  Fenced     a grant is taken only from the broker connected to now     *)
 (*  YieldFirst what is asked back is lent again only once it was given     *)
-(*  Offline    with no broker a client takes at most its allowance        *)
+(*  Offline    with no broker a client takes what the files leave          *)
 (*  Hangup     a client whose connection closed is dropped from the book   *)
+(*  SaysBack   what a job returns is taken off the book, whichever broker  *)
+(*             lent it                                                     *)
+(*  Checked    a grant is held once the files leave room for it, and goes  *)
+(*             back when they do not                                       *)
 (*                                                                         *)
 (* Left out: time (the grace a new broker waits is "every living client   *)
 (* reconnected"), the broker leaving when idle (to a client it is a       *)
@@ -36,8 +43,8 @@
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Budget, Allow, Crashes, Deaths,
-          OneLock, Rebuild, Fenced, YieldFirst, Offline, Hangup
+CONSTANTS Budget, Crashes, Deaths,
+          OneLock, Rebuild, Fenced, YieldFirst, Offline, Hangup, SaysBack, Checked
 
 C == {"a", "b"}
 Need == [c \in C |-> IF c = "a" THEN Budget ELSE 2]
@@ -46,10 +53,10 @@ Rank == [c \in C |-> IF c = "a" THEN 3 ELSE 2]
 MaxTerm == Crashes + 1
 Terms == 1..MaxTerm
 
-VARIABLES term, live, phase, book, owe, conn, held, off, done, alive, msgs,
+VARIABLES term, live, phase, book, owe, conn, held, done, alive, msgs,
           crashed, died, woke
 
-vars == <<term, live, phase, book, owe, conn, held, off, done, alive, msgs,
+vars == <<term, live, phase, book, owe, conn, held, done, alive, msgs,
           crashed, died, woke>>
 
 Tot(f) == f["a"] + f["b"]
@@ -65,7 +72,6 @@ TypeOK ==
   /\ owe \in [Terms -> [C -> BOOLEAN]]
   /\ conn \in [C -> 0..MaxTerm]
   /\ held \in [C -> 0..Budget]
-  /\ off \in [C -> 0..Allow]
   /\ done \in [C -> BOOLEAN]
   /\ alive \in [C -> BOOLEAN]
   /\ msgs \subseteq [to : C, term : Terms]
@@ -81,7 +87,6 @@ Init ==
   /\ owe = [t \in Terms |-> [c \in C |-> FALSE]]
   /\ conn = [c \in C |-> 0]
   /\ held = [c \in C |-> 0]
-  /\ off = [c \in C |-> 0]
   /\ done = [c \in C |-> FALSE]
   /\ alive = [c \in C |-> TRUE]
   /\ msgs = {}
@@ -93,7 +98,7 @@ Init ==
 Wake ==
   /\ ~woke
   /\ woke' = TRUE
-  /\ UNCHANGED <<term, live, phase, book, owe, conn, held, off, done, alive, msgs, crashed, died>>
+  /\ UNCHANGED <<term, live, phase, book, owe, conn, held, done, alive, msgs, crashed, died>>
 
 (* A process that finds no broker starts one. *)
 Start ==
@@ -103,14 +108,14 @@ Start ==
   /\ term' = term + 1
   /\ live' = live \cup {term + 1}
   /\ phase' = [phase EXCEPT ![term + 1] = IF Rebuild THEN "rebuilding" ELSE "open"]
-  /\ UNCHANGED <<book, owe, conn, held, off, done, alive, msgs, crashed, died, woke>>
+  /\ UNCHANGED <<book, owe, conn, held, done, alive, msgs, crashed, died, woke>>
 
 (* A client sees its broker is gone. *)
 Detect(c) ==
   /\ conn[c] # 0
   /\ conn[c] \notin live
   /\ conn' = [conn EXCEPT ![c] = 0]
-  /\ UNCHANGED <<term, live, phase, book, owe, held, off, done, alive, msgs, crashed, died, woke>>
+  /\ UNCHANGED <<term, live, phase, book, owe, held, done, alive, msgs, crashed, died, woke>>
 
 (* A client connects and says what it holds. *)
 Connect(c, s) ==
@@ -119,7 +124,7 @@ Connect(c, s) ==
   /\ s \in live
   /\ conn' = [conn EXCEPT ![c] = s]
   /\ book' = [book EXCEPT ![s][c] = held[c]]
-  /\ UNCHANGED <<term, live, phase, owe, held, off, done, alive, msgs, crashed, died, woke>>
+  /\ UNCHANGED <<term, live, phase, owe, held, done, alive, msgs, crashed, died, woke>>
 
 (* A new broker has heard from every living client and begins to lend. *)
 Open(s) ==
@@ -127,7 +132,7 @@ Open(s) ==
   /\ phase[s] = "rebuilding"
   /\ \A c \in C : alive[c] => conn[c] = s
   /\ phase' = [phase EXCEPT ![s] = "open"]
-  /\ UNCHANGED <<term, live, book, owe, conn, held, off, done, alive, msgs, crashed, died, woke>>
+  /\ UNCHANGED <<term, live, book, owe, conn, held, done, alive, msgs, crashed, died, woke>>
 
 (* The broker lends one unit, to the most pressing client that wants. *)
 Grant(s, c) ==
@@ -142,17 +147,26 @@ Grant(s, c) ==
   /\ \A d \in C : (conn[d] = s /\ Wants(d)) => Rank[d] >= Rank[c]
   /\ book' = [book EXCEPT ![s][c] = @ + 1]
   /\ msgs' = msgs \cup {[to |-> c, term |-> s]}
-  /\ UNCHANGED <<term, live, phase, owe, conn, held, off, done, alive, crashed, died, woke>>
+  /\ UNCHANGED <<term, live, phase, owe, conn, held, done, alive, crashed, died, woke>>
 
-(* A grant arrives: taken if it is from the broker connected to now. *)
+(* A grant arrives: taken if it is from the broker connected to now, and the  *)
+(* files, which those without a broker take by, leave room for it.          *)
 Receive(m) ==
   /\ m \in msgs
   /\ msgs' = msgs \ {m}
-  /\ IF alive[m.to] /\ (Fenced => m.term = conn[m.to]) /\ held[m.to] < Need[m.to]
+  /\ IF /\ alive[m.to]
+        /\ Fenced => m.term = conn[m.to]
+        /\ held[m.to] < Need[m.to]
+        /\ Checked => Tot(held) < Budget
        THEN /\ held' = [held EXCEPT ![m.to] = @ + 1]
             /\ done' = [done EXCEPT ![m.to] = (m.to = "b" /\ held[m.to] + 1 = Need[m.to]) \/ @]
-       ELSE UNCHANGED <<held, done>>
-  /\ UNCHANGED <<term, live, phase, book, owe, conn, off, alive, crashed, died, woke>>
+            /\ UNCHANGED book
+       ELSE /\ UNCHANGED <<held, done>>
+            /\ book' = IF /\ Checked /\ Tot(held) >= Budget
+                          /\ alive[m.to] /\ conn[m.to] = m.term /\ m.term \in live
+                          /\ book[m.term][m.to] > 0
+                         THEN [book EXCEPT ![m.term][m.to] = @ - 1] ELSE book
+  /\ UNCHANGED <<term, live, phase, owe, conn, alive, crashed, died, woke>>
 
 (* No room for a more pressing client: the broker asks frames back. *)
 Notify(s, c) ==
@@ -167,7 +181,7 @@ Notify(s, c) ==
   /\ \E d \in C : conn[d] = s /\ Wants(d) /\ Rank[d] < Rank[c]
   /\ owe' = [owe EXCEPT ![s][c] = TRUE]
   /\ book' = IF YieldFirst THEN book ELSE [book EXCEPT ![s][c] = @ - 1]
-  /\ UNCHANGED <<term, live, phase, conn, held, off, done, alive, msgs, crashed, died, woke>>
+  /\ UNCHANGED <<term, live, phase, conn, held, done, alive, msgs, crashed, died, woke>>
 
 (* The client frees what was asked back and says so. *)
 Give(c) ==
@@ -176,7 +190,6 @@ Give(c) ==
   /\ owe[conn[c]][c]
   /\ held[c] > 0
   /\ held' = [held EXCEPT ![c] = @ - 1]
-  /\ off' = [off EXCEPT ![c] = Min(@, held[c] - 1)]
   /\ owe' = [owe EXCEPT ![conn[c]][c] = FALSE]
   /\ book' = IF YieldFirst /\ book[conn[c]][c] > 0
                THEN [book EXCEPT ![conn[c]][c] = @ - 1] ELSE book
@@ -188,18 +201,17 @@ Release(c) ==
   /\ done[c]
   /\ held[c] > 0
   /\ held' = [held EXCEPT ![c] = @ - 1]
-  /\ off' = [off EXCEPT ![c] = Min(@, held[c] - 1)]
-  /\ book' = IF conn[c] \in live /\ book[conn[c]][c] > 0
+  /\ book' = IF SaysBack /\ conn[c] \in live /\ book[conn[c]][c] > 0
                THEN [book EXCEPT ![conn[c]][c] = @ - 1] ELSE book
   /\ UNCHANGED <<term, live, phase, owe, conn, done, alive, msgs, crashed, died, woke>>
 
-(* With no broker a client goes on within its allowance. *)
+(* With no broker a client reads in the files what everyone holds. A grant   *)
+(* still on its way to another is in no file yet.                          *)
 Alone(c) ==
   /\ conn[c] = 0
   /\ Wants(c)
-  /\ Offline => held[c] < Allow
+  /\ Offline => Tot(held) < Budget
   /\ held' = [held EXCEPT ![c] = @ + 1]
-  /\ off' = [off EXCEPT ![c] = Min(Allow, @ + 1)]
   /\ done' = [done EXCEPT ![c] = (c = "b" /\ held[c] + 1 = Need[c]) \/ @]
   /\ UNCHANGED <<term, live, phase, book, owe, conn, alive, msgs, crashed, died, woke>>
 
@@ -209,7 +221,7 @@ BrokerDies(s) ==
   /\ crashed < Crashes
   /\ crashed' = crashed + 1
   /\ live' = live \ {s}
-  /\ UNCHANGED <<term, phase, book, owe, conn, held, off, done, alive, msgs, died, woke>>
+  /\ UNCHANGED <<term, phase, book, owe, conn, held, done, alive, msgs, died, woke>>
 
 (* A client dies with what it holds. *)
 ClientDies(c) ==
@@ -218,7 +230,6 @@ ClientDies(c) ==
   /\ died' = died + 1
   /\ alive' = [alive EXCEPT ![c] = FALSE]
   /\ held' = [held EXCEPT ![c] = 0]
-  /\ off' = [off EXCEPT ![c] = 0]
   /\ UNCHANGED <<term, live, phase, book, owe, conn, done, msgs, crashed, woke>>
 
 (* The broker sees a dead client's connection close. *)
@@ -229,7 +240,7 @@ Drop(s, c) ==
   /\ book[s][c] > 0
   /\ book' = [book EXCEPT ![s][c] = 0]
   /\ owe' = [owe EXCEPT ![s][c] = FALSE]
-  /\ UNCHANGED <<term, live, phase, conn, held, off, done, alive, msgs, crashed, died, woke>>
+  /\ UNCHANGED <<term, live, phase, conn, held, done, alive, msgs, crashed, died, woke>>
 
 Next ==
   \/ Start
@@ -254,9 +265,16 @@ Spec == Init /\ [][Next]_vars /\ Fair
 
 OneBroker == Cardinality(live) <= 1
 
-NoOverLend == Tot(held) <= Budget + Tot(off)
+WithinBudget == Tot(held) <= Budget
+
+\* each broker that died may leave one grant that was on its way
+NoOverLend == Tot(held) <= Budget + crashed
 
 BookCovers == \A c \in C : conn[c] \in live => held[c] <= book[conn[c]][c]
+
+BookExact ==
+  \A c \in C : (alive[c] /\ conn[c] \in live) =>
+    book[conn[c]][c] <= held[c] + Cardinality({m \in msgs : m.to = c /\ m.term = conn[c]})
 
 Served == <>(done["b"] \/ ~alive["b"])
 =============================================================================

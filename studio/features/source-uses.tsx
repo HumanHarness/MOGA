@@ -13,7 +13,8 @@ import { adjustable, focusValues, inlinePick, toggleValues, valuesOpen } from '.
 import { openElement } from './open-element';
 import { whenTsxReady } from './tsx-open';
 import { pickTsx } from './tsx-picked';
-import { reveal, locate } from './tsx-nodes';
+import { locate } from './tsx-nodes';
+import { reveal } from './tsx-opened';
 
 const source = () => mediaFile() || reference();
 export const sourceShown = () => !iconsOnly() && !!source();

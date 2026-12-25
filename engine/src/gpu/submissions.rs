@@ -100,7 +100,7 @@ mod tests {
     }
 
     fn frame(source: &str) -> Frame {
-        let out = crate::format::compile(source);
+        let out = crate::parts::compile(source);
         assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
         out.comp.unwrap().frame(0.5)
     }
@@ -160,7 +160,7 @@ mod tests {
         let frame = frame(
             r##"export default (<Composition id="c" width={320} height={180} fps={30} duration={1} background="#204060">
   <Repeat id="r" count={12} gap={4}>
-    <Group id="g" opacity={0.5}><Rect id="a" w={20} h={30} fill="#f80" /><Ellipse id="b" w={24} h={18} fill="#08f" /></Group>
+    <Part id="g" opacity={0.5}><Rect id="a" w={20} h={30} fill="#f80" /><Ellipse id="b" w={24} h={18} fill="#08f" /></Part>
   </Repeat>
   <Rect id="soft" x={90} y={90} w={80} h={40} fill="#fff" blur={5} />
   <Rect id="wide" x={200} y={90} w={80} h={40} fill="#f0f" blur={20} />
@@ -265,6 +265,43 @@ mod tests {
         let why = read(&mut gpu, &film).unwrap_err();
         assert!(why.starts_with(gpu::REFUSED), "{why}");
         assert!(read(&mut gpu, &film).unwrap() == whole);
+    }
+
+    /// A host stops filling when there is no room, and passes over a frame the GPU refuses: it must tell them apart,
+    /// whatever became of the frame before.
+    #[test]
+    fn a_fill_says_whether_the_gpu_refused_it() {
+        use crate::frame_cache::{FrameCache, Place};
+        let film = frame(
+            r##"export default (<Composition id="c" width={64} height={36} fps={30} duration={1} background="#204060">
+  <Rect id="a" x={16} y={18} w={20} h={20} fill="#fff" />
+</Composition>);"##,
+        );
+        let mut gpu = renderer();
+        let mut painter = Painter::new(false);
+        let (prims, _) = painter.paint(&film);
+        let ledger = std::sync::Arc::new(crate::memory::Ledger::new(1));
+        let mut cache = FrameCache::new(ledger.clone());
+        cache.set_edit(1, |_| true);
+        let size = (64, 36, gpu.target(64, 36).format());
+        let mut fill = |gpu: &mut Renderer| {
+            let kept = cache.fill(gpu, Place { at: 1, film: 1 }, &prims, true, size);
+            (kept, gpu.refused_frame().is_some())
+        };
+        gpu.refused_frame = Some("the frame before".into());
+        assert_eq!(fill(&mut gpu), (false, false), "no room");
+        ledger.set_budget(1 << 20);
+        let max = gpu.device.limits().max_buffer_size;
+        let scope = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        gpu.buffers[1] = Some(gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: max + 4,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+        assert!(pollster::block_on(scope.pop()).is_some());
+        assert_eq!(fill(&mut gpu), (false, true), "refused");
+        assert_eq!(fill(&mut gpu), (true, false), "kept");
     }
 
     /// wgpu panics in a poll that finds the driver gone, which no test here can bring about: the panic is the error.

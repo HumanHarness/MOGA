@@ -27,6 +27,8 @@ export type PageParts = {
   addresses: Record<string, number>;
   /** the addresses that are modules, for the page's import map */
   modules: string[];
+  /** its faces on the web, by the address each has here, asked for once a character of its range is shown */
+  faces: Record<string, { family: string } & FontFaceDescriptors>;
   /** pictures, style sheets and other files its markup and CSS name that the project does not have */
   missing: string[];
 };
@@ -43,7 +45,7 @@ export type PageJob = {
 };
 /** What a page says: a picture, why there is none, that it must be opened again to go back, or a file it needs. */
 export type PageSays =
-  | { id: number; frame: number; width: number; height: number; bitmap: ImageBitmap }
+  | { id: number; frame: number; width: number; height: number; bitmap: ImageBitmap; live?: string | null }
   | { id: number; error: string }
   | { id: number; again: true }
   | { ask: string };
@@ -88,7 +90,7 @@ const BODY = '__mogaBody';
 export const bodyScript = `<script>${BODY}();document.currentScript.remove()</script>`;
 export const headScript = (shim: string, base: string) => `<base href="${inAttribute(base)}"><script>${inScript(shim)}</script>`;
 
-type Shim = { goto(n: number, fps: number, state: unknown): void; shown(): number; frame(): number };
+type Shim = { goto(n: number, fps: number, state: unknown): void; shown(): number; frame(): number; live(): string | null };
 type Kit = { PROJECT: string; MARKER: number; FAILED: number; LATE: number; CELLS: number; PAINTS: number; BODY: string };
 
 function realm(k: Kit) {
@@ -348,7 +350,35 @@ function realm(k: Kit) {
     }
   };
 
+  /** The faces whose file is asked for when a character of theirs is first shown. In its sheet each names a file that is
+   * no font, which the browser reads just then: the face it says it could not load is given its file here. */
+  const faces = new Map<string, [string, PageParts['faces'][string]]>();
+  const faceKey = (f: FontFace) => [f.family.replace(/^["']|["']$/g, ''), f.weight, f.style, f.stretch, f.unicodeRange].join('|');
+  const faced = (failed: FontFace) => {
+    const key = faceKey(failed),
+      found = faces.get(key);
+    if (!found) return;
+    faces.delete(key);
+    const [at, { family, ...of }] = found;
+    void during(
+      ask(at).then(async (url) => {
+        if (!url) return problem(`a font of its could not be read: ${decodeURIComponent(at.split('/.faces/')[1]!)}`);
+        d.fonts.add(await new RealFace(family, `url("${url}")`, of).load());
+      }),
+    );
+  };
+  /** Whether the text shown has its faces: laid out, none is loading and none was asked for. */
+  const lettered = async () => {
+    void d.body.offsetWidth;
+    if (d.fonts.status !== 'loading' && !pending) return true;
+    await d.fonts.ready;
+    // a face that failed says so in a task of its own
+    await next();
+    return false;
+  };
+
   const watch = () => {
+    d.fonts.addEventListener('loadingerror', (e) => (e as FontFaceSetLoadEvent).fontfaces.forEach(faced));
     d.addEventListener('securitypolicyviolation', (e) => {
       if (e.disposition !== 'enforce') return;
       const uri = e.blockedURI;
@@ -514,15 +544,21 @@ function realm(k: Kit) {
       const row = g.getImageData(0, 2, k.CELLS, 1).data;
       for (let bit = 0; bit < 16; bit++) {
         const i = (bit * 4 + 2) * 4;
-        if (row[i + 3]! < 250 || row[i]! > 127 !== !!((m.frame + 1) & (1 << (15 - bit)))) return false;
+        if (row[i + 3]! < 250 || row[i + 1]! > 127 !== !!((m.frame + 1) & (1 << (15 - bit)))) return false;
       }
       return true;
     };
     let paints = 0;
     await new Promise<void>((resolve, reject) => {
-      const late = later(() => over(new Error('the page was not painted')), 2000);
+      // counted while the tab is shown: a hidden one is not painted, and goes on when the person comes back
+      let late: number | undefined;
+      const wait = () => {
+        forget(late);
+        if (!d.hidden) late = later(() => over(new Error('the page was not painted')), 2000);
+      };
       const over = (e?: unknown) => {
         forget(late);
+        d.removeEventListener('visibilitychange', wait);
         canvas.onpaint = null;
         if (e) reject(e as Error);
         else resolve();
@@ -541,6 +577,8 @@ function realm(k: Kit) {
           over(e);
         }
       };
+      d.addEventListener('visibilitychange', wait);
+      wait();
       canvas.requestPaint();
     });
     // the marker is not part of the page
@@ -567,7 +605,7 @@ function realm(k: Kit) {
       for (;;) {
         if (gone()) return;
         const shown = clock.shown();
-        if (shown === m.frame + 1 && clock.frame() === m.frame && !pending) break;
+        if (shown === m.frame + 1 && clock.frame() === m.frame && !pending && (await lettered())) break;
         if (shown === k.FAILED) throw new Error(d.documentElement.dataset.mogaComponentError || said || `frame ${m.frame}: its seek or moga.onFrame failed`);
         if (shown === k.LATE) throw new Error(`frame ${m.frame}: moga.onFrame or a video did not settle`);
         await next();
@@ -580,7 +618,7 @@ function realm(k: Kit) {
         throw new Error(problems.join('; '));
       }
       if (gone()) return bitmap.close();
-      port.postMessage({ id: m.id, frame: m.frame, width: bitmap.width, height: bitmap.height, bitmap }, [bitmap]);
+      port.postMessage({ id: m.id, frame: m.frame, width: bitmap.width, height: bitmap.height, bitmap, live: clock.live() }, [bitmap]);
     } catch (e) {
       if (!gone()) port.postMessage({ id: m.id, error: e instanceof Error ? e.message : String(e) });
     }
@@ -595,6 +633,10 @@ function realm(k: Kit) {
       urls.push(urlOf(typeof f.body === 'string' ? new Blob([filled(f.body)], { type: f.type }) : f.body.slice(0, f.body.size, f.type)));
     for (const [address, i] of Object.entries(parts.addresses)) have.set(address, i < 0 ? null : urls[i]!);
     for (const address of parts.modules) imports[address] = have.get(address)!;
+    for (const [at, face] of Object.entries(parts.faces)) {
+      const { family, ...of } = face;
+      faces.set(faceKey(new RealFace(family, 'url(data:,)', of)), [at, face]);
+    }
     d.open();
     watch();
     loaded = new Promise((r) => addEventListener('load', () => r(), { once: true }));

@@ -7,11 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 const which = (cmd: string) => !spawnSync(cmd, ['-version'], { stdio: 'ignore' }).error;
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
 fs.writeFileSync(path.join(ctx.project.dir, 'media', 'logo.png'), Buffer.from('89504e470d0a1a0a', 'hex'));

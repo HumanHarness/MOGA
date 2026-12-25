@@ -2,6 +2,7 @@
 // tree edits of the file, and how: each wraps the operation's run, so one that names a TSX composition goes here and any
 // other runs as before (docs/decisions/gpu-engine.md, 1.0 item 1). New operations of a TSX composition only are written
 // as operations of their own (ops/registry/tsx.ts). Part of the operation registry (DP6).
+import { inlineShared } from '../../core/tsx-shared.ts';
 import type { RpcInput, RpcName, RpcResults } from '../../core/operation-rpc.ts';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
@@ -11,19 +12,21 @@ import { compileTsx } from '../tsx-compile.ts';
 import { coded } from '../../core/error-code.ts';
 import { useTsxExchange } from '../exchange.ts';
 import { TSX_EXCHANGE } from '../tsx-exchange.ts';
-import { tsxElementParams, tsxElementsAt, tsxItem, tsxLint, tsxOf, tsxTimeline, tsxTimelineRows, tsxUsedIn } from './tsx-read.ts';
+import { tsxElementParams, tsxElementsAt, tsxItem, tsxLint, tsxOf, tsxTimeline, tsxTimelineRows } from './tsx-read.ts';
+import { tsxUsedIn } from './tsx-used-in.ts';
 import { tsxDeleteKeyframes, tsxEaseKeyframes, tsxMoveKeyframes } from './tsx-timeline.ts';
 import { tsxSetParam, tsxSetProps } from './tsx-elements.ts';
 import { tsxEditElements } from './tsx-edit-elements.ts';
 import { tsxAddElements } from './tsx-add.ts';
 import { tsxNestElements } from './tsx-nest.ts';
+import { tsxRestore } from './tsx-restore.ts';
 import { tsxTransformElements } from './tsx-transform.ts';
 import { tsxSetLayers } from './tsx-layers.ts';
 import { byName, tsxDeleteComposition, tsxGetComposition, tsxRenameComposition, tsxSetFormat } from './tsx-compositions.ts';
 import { tsxAddAdjustment, tsxAddCode, tsxAddSound } from './tsx-add-more.ts';
 import { newTsxOf, putTsxOf, tsxNewComposition, tsxPutComposition } from './tsx-new.ts';
 import { tsxPasteElements, tsxPasteKeyframes, tsxSlipElements } from './tsx-paste.ts';
-import { tsxGroupElements, tsxMoveElement, tsxSetKeyframe, tsxUngroupElements } from './tsx-arrange.ts';
+import { tsxGroupElements, tsxMoveElement, tsxSetGroup, tsxSetKeyframe, tsxUngroupElements } from './tsx-arrange.ts';
 import {
   tsxAddTrack,
   tsxCloseGaps,
@@ -95,6 +98,8 @@ const ROUTES: Routes = {
   group_elements: { run: tsxGroupElements },
   nest_elements: { run: tsxNestElements },
   ungroup_elements: { run: tsxUngroupElements },
+  set_group: { run: tsxSetGroup },
+  restore: { of: (ctx, i) => (i.composition && i.element ? tsxOf(ctx, { composition: i.composition }) : null), run: tsxRestore },
 };
 
 /** Operations whose input has no schema of its own in core/operation-rpc.ts. */
@@ -158,7 +163,8 @@ export function lockedChange(before: string, after: string): string | null {
   for (const [k, t] of a.entries()) {
     if (!ls[k]?.locked) continue;
     const n = b.find((x) => x.id === t.id) ?? b[k];
-    if (!n || same(n.children) !== same(t.children))
+    // a file's const that a clip there names is part of it: a write into it through another clip changes this one too
+    if (!n || same(inlineShared(now, n).children) !== same(inlineShared(was, t).children))
       return `${trackName(ls[k]!)} is locked, and this would change what is on it: unlock it first (set_track locked false)`;
   }
   return null;

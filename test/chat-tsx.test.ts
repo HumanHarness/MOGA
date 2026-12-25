@@ -2,12 +2,12 @@
 // picked, only its own lines, and an @-mentioned composition's source (issues #1749, #1791).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 test('on a composition written in TSX, a moment, a note and a mention cite the file, lines and times; only what was picked brings its lines', async () => {
   const { createContext } = await import('../ops/context.ts');
   const { registry } = await import('../ops/registry.ts');
-  const tsx = createContext(tmpProject());
+  const tsx = createContext(jsonProject());
   await registry.run('convert_project', {}, tsx);
   const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, tsx);
   const n = await go('add_note', { composition: 'teaser', t: 1, element: 'intro/intro-look/intro-frame/intro-world/sub', text: '副标题换成 primary' });
@@ -27,24 +27,33 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
   });
   const [picked, stretch, note] = shown.quotes;
   assert.match(picked, /^<moment composition="teaser" t="0\.300" frame="9" file="compositions\/teaser\.tsx" trail="none">/);
-  assert.match(picked, /<element id="kicker" tag="Rect" lines="23-31" time="0–3\.167s" own="0\.300s">\n23\| +<Rect\n/);
+  assert.match(
+    picked,
+    /<element id="kicker" tag="Rect" file="compositions\/teaser\/intro-frame\.tsx" lines="5-13" time="0–3\.167s" own="0\.300s">\n *5\| +<Rect\n/,
+  );
   // the others on screen: one line each, no source
-  assert.match(picked, /<also-here>\n {4}intro Group lines=14-63 time=0–3\.167s own=0\.300s\n/);
+  assert.match(picked, /<also-here>\n {4}intro Group lines=19-27 time=0–3\.167s own=0\.300s\n/);
   assert.ok(!picked.includes('id="headline"'));
-  assert.match(stretch, /<here>\n[^<]*headline Text "Team of Bots" lines=32-46 time=0–3\.167s in-range=1\.000–2\.000s own=1\.000–2\.000s\n/);
+  assert.match(
+    stretch,
+    /<here>\n[^<]*headline Text "Team of Bots" file=compositions\/teaser\/intro-frame\.tsx lines=14-28 time=0–3\.167s in-range=1\.000–2\.000s own=1\.000–2\.000s\n/,
+  );
   assert.match(
     note,
-    /^<note id="[^"]+" composition="teaser" t="1" element="intro\/intro-look\/intro-frame\/intro-world\/sub"[^>]*>副标题换成 primary\n {2}<element id="sub" tag="Text" lines="47-57"/,
+    /^<note id="[^"]+" composition="teaser" t="1" element="intro\/intro-look\/intro-frame\/intro-world\/sub"[^>]*>副标题换成 primary\n {2}<element id="sub" tag="Text" file="compositions\/teaser\/intro-frame\.tsx" lines="29-39"/,
   );
   assert.match(
     shown.refs[0],
-    /^<mention kind="element" composition="teaser" file="compositions\/teaser\.tsx" id="url" tag="Text" lines="\d+-\d+" time="8–10\.667s">\n\d+\| +<Text\n/,
+    /^<mention kind="element" composition="teaser" file="compositions\/teaser\/endcard-frame\.tsx" id="url" tag="Text" lines="\d+-\d+" time="8–10\.667s">\n\d+\| +<Text\n/,
   );
   assert.match(
     shown.refs[1],
-    /^<mention kind="composition" name="teaser" file="compositions\/teaser\.tsx" title="Tobs teaser" size="1920x1080" duration="10\.666667" elements="\d+" open-notes="1">\nexport const meta = [^\n]*\n[\s\S]*\n… \(cut: read compositions\/teaser\.tsx by line or element\)\n<\/mention>$/,
+    /^<mention kind="composition" name="teaser" file="compositions\/teaser\.tsx" title="Tobs teaser" size="1920x1080" duration="10\.666667" elements="\d+" open-notes="1">\nimport [\s\S]*\nexport const meta = [^\n]*\n[\s\S]*\n\);\n<\/mention>$/,
   );
-  assert.match(shown.refs[2], /^<mention kind="element" composition="teaser" file="compositions\/teaser\.tsx" id="url" node="glow" param="radius" tag="Text"/);
+  assert.match(
+    shown.refs[2],
+    /^<mention kind="element" composition="teaser" file="compositions\/teaser\/endcard-frame\.tsx" id="url" node="glow" param="radius" tag="Text"/,
+  );
   const { POINT_STYLE } = await import('../agent/tsx-pointed.ts');
   const c = tsx.chats.create('deepseek', 'teaser');
   const prompt = tsx.chats.compose(c, {
@@ -56,8 +65,11 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
   } as never);
   // a first message that points at something gets the composition's header, so each picked element brings its lines
   assert.match(prompt, /<composition-now name="teaser" format="tsx" [^>]*\/>/);
-  assert.match(prompt, /<element id="kicker" tag="Rect" lines="23-31" time="0–3\.167s">\n23\| +<Rect/);
-  assert.match(prompt, /<element id="url" tag="Text" lines="334-346" time="8–10\.667s" own="1\.800s">\n334\| +<Text/);
+  assert.match(prompt, /<element id="kicker" tag="Rect" file="compositions\/teaser\/intro-frame\.tsx" lines="5-13" time="0–3\.167s">\n *5\| +<Rect/);
+  assert.match(
+    prompt,
+    /<element id="url" tag="Text" file="compositions\/teaser\/endcard-frame\.tsx" lines="\d+-\d+" time="8–10\.667s" own="1\.800s">\n *\d+\| +<Text/,
+  );
   // with the whole source in the prompt, lines it already carries are not given again; lines past its cut are
   POINT_STYLE.index = 'whole';
   try {
@@ -68,8 +80,11 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
       at: new Date().toISOString(),
       quotes: [{ kind: 'moment', composition: 'teaser', t: 9.8, layers: ['kicker', 'url'] }],
     } as never);
-    assert.match(whole, /<element id="kicker" tag="Rect" lines="23-31" time="0–3\.167s" source="above"><\/element>/);
-    assert.match(whole, /<element id="url" tag="Text" lines="334-346" time="8–10\.667s" own="1\.800s">\n334\| +<Text/);
+    assert.match(whole, /<element id="kicker" tag="Rect" file="compositions\/teaser\/intro-frame\.tsx" lines="5-13" time="0–3\.167s">\n *5\| +<Rect/);
+    assert.match(
+      whole,
+      /<element id="url" tag="Text" file="compositions\/teaser\/endcard-frame\.tsx" lines="\d+-\d+" time="8–10\.667s" own="1\.800s">\n *\d+\| +<Text/,
+    );
   } finally {
     POINT_STYLE.index = 'auto';
   }
@@ -80,7 +95,7 @@ test('a note or a quote about a node of a layer names the node, with its own lin
   const path = await import('node:path');
   const { createContext } = await import('../ops/context.ts');
   const { registry } = await import('../ops/registry.ts');
-  const dir = tmpProject();
+  const dir = jsonProject();
   const ctx = createContext(dir);
   await registry.run('convert_project', {}, ctx);
   // layers with graphs: title is plate and words drawn, then a shadow (engine/fixture/source/layers.tsx)
@@ -124,7 +139,7 @@ test('the first message, mentions and selections fold large keyframe lists', asy
   const { createContext } = await import('../ops/context.ts');
   const { registry } = await import('../ops/registry.ts');
   const { denseFixture } = await import('../scripts/bench-dense.ts');
-  const tsx = createContext(denseFixture(tmpProject(), process.cwd()));
+  const tsx = createContext(denseFixture(jsonProject(), process.cwd()));
   const c = tsx.chats.create('deepseek', 'dense');
   const opening = tsx.chats.compose(c, { id: 'm', role: 'user', text: '看看', at: new Date().toISOString() } as never);
   const shown = (await registry.run(

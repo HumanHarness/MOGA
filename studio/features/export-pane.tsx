@@ -20,7 +20,7 @@ import { CloudAction, cloudLine } from './export-cloud';
 import {
   clearFinished,
   formatOf,
-  isTsx,
+  keepsAlpha,
   openExport,
   openFrameExport,
   openLayerExport,
@@ -126,8 +126,7 @@ function Offers() {
   // the composition on screen, a TSX tab's too
   const shown = shownComposition;
   const tl = () => (shown() ? formatOf(shown()) : undefined);
-  // a TSX composition renders as written, in its source language
-  const ls = () => (isTsx(shown()) ? 1 : (info()?.langs?.length ?? 1));
+  const ls = () => info()?.langs?.length ?? 1;
   const p = () => picked();
   return (
     <Scroll class="flex-1">
@@ -167,7 +166,7 @@ function Offers() {
             </View>
           </View>
         </If>
-        <If when={tl() && !isTsx(shown()) && pickedLayer()}>
+        <If when={tl() && keepsAlpha(shown()) && pickedLayer()}>
           <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-muted-foreground">
             {tr('export.picked', { name: pickedLayer() })}
           </Text>

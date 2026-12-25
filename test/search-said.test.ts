@@ -79,6 +79,11 @@ test('a subtitle file is searched line by line as it is written, and a line open
   fs.utimesSync(f, new Date(), new Date(Date.now() + 5000));
   assert.equal((await find('pour')).length, 0);
   assert.equal((await find('drip')).length, 1);
+  // moved, the same lines are found where the file is now, and open there
+  await p.run('move_media', { media: 'media/talk.srt', to: 'media/renamed.srt' });
+  const [moved] = (await find('boil')) as unknown as { detail: string; moment: { file: string } }[];
+  assert.match(moved!.detail, /renamed\.srt/);
+  assert.equal(moved!.moment.file, 'media/renamed.srt');
 });
 
 const FILM = (clip: string) => `export default (
@@ -220,15 +225,15 @@ test('two people speaking at once are two moments, each opened on its own track'
   assert.equal((await open(cara!.ref)).said, 'Cara at the same time');
 });
 
-test('a caption in a group inside a group is at the seconds both groups put it', async () => {
+test('a caption in a folder inside a folder is found, and written out, at its time', async () => {
   const p = transcribed();
   fs.writeFileSync(
     path.join(p.dir, 'compositions', 'film.tsx'),
     `export default (
   <Composition id="film" width={640} height={360} fps={30} duration={20}>
-    <Group id="outer" start={5} duration={10}>
-      <Group id="lines" start={1} duration={8}>
-        <Text id="l1" text="Nested words here" start={2} duration={2} />
+    <Group id="outer">
+      <Group id="lines">
+        <Text id="l1" text="Nested words here" start={8} duration={2} />
       </Group>
     </Group>
   </Composition>
@@ -236,7 +241,7 @@ test('a caption in a group inside a group is at the seconds both groups put it',
 `,
   );
   const [hit] = await captionHits(p, 'nested');
-  assert.match(hit!.ref, /^composition:film\/outer\/lines@8(\.0)?-10(\.0)?$/, 'outer 5 + lines 1 + its own 2');
+  assert.match(hit!.ref, /^composition:film\/outer\/lines@8(\.0)?-10(\.0)?$/);
   const out = (await p.run('export_captions', { track: 'outer/lines', format: 'vtt' })) as { out: string };
   assert.match(fs.readFileSync(path.join(p.dir, out.out), 'utf8'), /00:00:08\.000 --> 00:00:10\.000/, 'export_captions puts it there too');
 });
@@ -259,4 +264,25 @@ test('a clip whose time is an expression leaves search answering; export_caption
   write(said, '\n      <Audio id="late" src="media/coffee.webm" start={2 * 3} duration={1} />');
   fs.utimesSync(path.join(p.dir, 'compositions', 'film.tsx'), new Date(), new Date(Date.now() + 5000));
   assert.equal((await captionHits(p, 'ninety')).length, 1);
+});
+
+test("a file written again with the same lines keeps its stamp, so search's index does not take it again", async () => {
+  const p = transcribed();
+  p.write(SAID);
+  const { saidSources } = await import('../ops/search-said.ts');
+  const before = saidSources(p.dir).map((s) => s.stamp);
+  // as the web version does on every visit: the same bytes, written again later
+  const f = path.join(p.dir, transcriptPath(p.id));
+  const later = new Date(Date.now() + 60_000);
+  fs.utimesSync(f, later, later);
+  assert.deepEqual(
+    saidSources(p.dir).map((s) => s.stamp),
+    before,
+  );
+  p.write([...SAID, '闷蒸三十秒。']);
+  fs.utimesSync(f, new Date(Date.now() + 120_000), new Date(Date.now() + 120_000));
+  assert.notDeepEqual(
+    saidSources(p.dir).map((s) => s.stamp),
+    before,
+  );
 });

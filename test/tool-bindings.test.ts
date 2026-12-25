@@ -149,19 +149,19 @@ function composition(controls: unknown[], body: string) {
   );
 }
 const ch = { attr: 'w', input: 'x', by: 40 };
-test('a named Html parameter has the same preview and recorded values under a clock group', async () => {
+test('a named Html parameter has the same preview and recorded values on a clock of its own', async () => {
   const s = composition(
-    [{ element: 'clock/page', type: 'pad', channels: [{ ...ch, attr: 'param:size' }] }],
-    '<Group id="clock" start={1}><Html id="page" src="pages/test.html" w={200} h={100} param:size={80} /></Group>',
+    [{ element: 'page', type: 'pad', channels: [{ ...ch, attr: 'param:size' }] }],
+    '<Html id="page" start={1} src="pages/test.html" w={200} h={100} param:size={80} />',
   );
   const { dir, tree, pick, apply, keys, undo, read } = fixture(s);
-  const at = inlineTarget(rel, tree(), 'clock/page')!;
+  const at = inlineTarget(rel, tree(), 'page')!;
   const over = preview(at, points[1]!);
   assert.deepEqual(over, { 'param:size': 120 });
   const source = tsxPreview(dir, rel, parseTsx, { page: over });
   assert.ok('entry' in source && source.files[source.entry]!.includes('param:size={120}'));
   assert.equal(read(), s);
-  await apply({ ...(await pick('clock/page')), recorded: true, points });
+  await apply({ ...(await pick('page')), recorded: true, points });
   assert.equal(keys('page', 'param:size').at(-1)!.at, 3);
   const props = await tsxProps(dir, rel, 'page', 2.5);
   assert.ok(Array.isArray(props));
@@ -322,7 +322,7 @@ test('one diamond can key the same attribute on two nodes and undo together', as
 
 test('linked channels share a playback window, keep surrounding keys and reject stale secondary nodes', async () => {
   const body =
-    '<Group id="a" start={1} duration={5}><Rect id="bar" w={[{at:0,value:80},{at:5,value:180}]} h={20} /></Group><Group id="b" start={3} duration={4}><Rect id="bar" w={200} h={20} /></Group>';
+    '<Group id="a"><Rect id="bar" start={1} duration={5} w={[{at:0,value:80},{at:5,value:180}]} h={20} /></Group><Group id="b"><Rect id="bar" start={3} duration={4} w={200} h={20} /></Group>';
   const control = {
     element: 'a/bar',
     type: 'slider',
@@ -355,7 +355,7 @@ test('linked channels share a playback window, keep surrounding keys and reject 
   for (const invalid of [
     s.replace('b/bar', 'missing'),
     s.replace('start={3}', 'start={6}'),
-    s.replace('start={3}', 'start={3} speed={2}'),
+    s.replace('<Group id="b">', '<Layer id="b" speed={2}>').replace('</Group></Composition>', '</Layer></Composition>'),
     s.replace('b/bar', 'scene/a/bar'),
   ]) {
     assert.equal(inlineTarget(rel, parseTsx(invalid), control.element), null);

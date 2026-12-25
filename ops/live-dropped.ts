@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { hashFile } from './cloud.ts';
 import path from 'node:path';
 import { applyAll, same, type Change, type Files } from '../core/sync-patch.ts';
-import { projectMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
+import { escaped, projectMove, removing, retryMove, type Removal, type Retry } from '../core/tsx-refactor.ts';
 import type { LiveUndo } from './live-undo.ts';
 import { checkedPath } from './branch-migrate.ts';
 import { KeepFailed } from './live-keep-error.ts';
@@ -48,6 +48,8 @@ function short(made: Change[], left: Change[]): string[] {
 export class Dropped {
   /** How many edits made here could not be applied. */
   n = 0;
+  /** The edits of the change on its way whose files were kept aside already (under). */
+  private said = new Set<string>();
   /** the latest undos and redos the room skipped, by place (UndoSkip) */
   private skips: UndoSkip[] = [];
   /** read from .moga/dropped/ when first needed, so a copy started again still says what an earlier run kept */
@@ -70,10 +72,17 @@ export class Dropped {
 
   /** The room's answer to this copy's change: of what it could not apply, the reversals it skipped (`skipped`) are not
    * counted, and those of them still this copy's latest at their place (lost, LiveUndo.heard) are said; the rest had no
-   * place left and are counted. A room from before names none, so all are counted. */
-  answered(m: { rev: number; dropped?: number; skipped?: number[] }, lost: Change[]): void {
+   * place left and are counted: their files were kept aside when what they were made to went (under). A room from before names none, so all are counted. */
+  answered(m: { rev: number; dropped?: number; skipped?: number[]; nowhere?: string[] }, lost: Change[]): void {
     this.undone(lost, m.rev);
     this.count((m.dropped ?? 0) - (m.skipped?.length ?? 0));
+  }
+
+  /** The room's project once this copy's change `seq` was on its way, its answer lost: when it is the room's last from
+   * this copy, what the answer would have said of it (answered). */
+  landed(m: { rev: number; last?: number; nowhere?: string[] }, seq: number | undefined, lost: Change[]): void {
+    this.undone(lost, m.rev);
+    if (seq !== undefined && seq === m.last) this.count(m.nowhere?.length ?? 0, m.nowhere, m.rev);
   }
 
   /** Reversals of this copy's the room skipped at revision rev (its answer, or the state that said what it skipped). */
@@ -85,13 +94,52 @@ export class Dropped {
     this.skips = this.skips.slice(-UNDO_SKIPS);
   }
 
+  /** Applies the change on its way (seq, overlay) to the files about to be written here (next), as the room will: an edit
+   * of it (not a reversal) with no place there any more is gone from disk with this write, before the room's
+   * answer counts it, so its file is kept aside now, once. */
+  under(next: Files, seq: number, undo: LiveUndo, overlay: Change[], rev: number): Files {
+    const nowhere: Change[] = [];
+    applyAll(next, overlay, { nowhere });
+    const key = (c: Change) => [seq, c.file, ...c.path].join('/');
+    const gone = undo.ordinary(nowhere).filter((c) => !this.said.has(key(c)));
+    if (!gone.length) return next;
+    this.keep([...new Set(gone.map((c) => c.file))], rev);
+    this.said = new Set([...this.said, ...gone.map(key)].filter((k) => k.startsWith(`${seq}/`)));
+    return next;
+  }
+
   /** Applies this copy's edits (mine) to the files about to be written here (next); those that have no place there are
-   * counted, and the files they were made in kept aside as they are on disk now, at the room's revision `rev`. */
-  apply(next: Files, mine: Change[], rev: number): void {
+   * counted, and the files they were made in kept aside as they are on disk now, at the room's revision `rev`; aside:
+   * those files, when an edit is in another one than it was made in (live-format.ts). */
+  apply(next: Files, mine: Change[], rev: number, aside?: string[]): void {
     const applied = applyAll(next, mine);
     if (applied.length === mine.length) return;
     this.n += mine.length - applied.length;
-    this.keep(short(mine, applied), rev);
+    this.keep(aside ?? short(mine, applied), rev);
+  }
+
+  /** The elements this copy's own changes (a reversal aside) remove, as they are in these files. */
+  removing(files: Files, changes: Change[], undo: LiveUndo): Removal[] {
+    return removing(files, undo.ordinary(changes));
+  }
+
+  /** This copy's removals (was) of elements another copy put somewhere else since revision rev (escaped): they remove
+   * nothing, and the element is back here with this write, so they are counted and their files kept aside. */
+  escaped(was: Removal[], changes: Change[], files: Files, since: number, rev: number): void {
+    this.back(escaped(files, was, changes, since), rev);
+  }
+
+  /** The room took this copy's change on its way (landed, where its overlay has it): an element it removes that is
+   * still in the room's project (files) was moved too long ago for the room to follow (relocate), so it is back here. */
+  stayed(landed: Change[], files: Files, rev: number, undo: LiveUndo): void {
+    this.back(
+      this.removing(files, landed, undo).map((r) => r.change),
+      rev,
+    );
+  }
+
+  private back(removals: Change[], rev: number): void {
+    this.count(removals.length, [...new Set(removals.map((c) => c.file))], rev);
   }
 
   /** This copy's edits (a send the room refused, measured again) at the place a move it retries puts them (retryMove);
@@ -107,15 +155,18 @@ export class Dropped {
 
   /** The change on its way when this copy stopped, whose fate the room no longer knows (it let go of this copy's id,
    * `forgot`): taken as landed, so it is never sent again over what other copies did since; in each file where the
-   * room's project (files) is not what it would be with the change, the change is counted and the file kept aside. */
+   * room's project (files) is not what it would be with the change, or the change has no place (what it was made to is
+   * removed, or another made under its id since), the change is counted and the file kept aside. */
   forgotten(changes: Change[], files: Files, rev: number): void {
     const off = [...new Set(changes.map((c) => c.file))].filter((f) => {
       const probe: Files = { [f]: structuredClone(files[f]) };
+      const nowhere: Change[] = [];
       applyAll(
         probe,
         changes.filter((c) => c.file === f),
+        { nowhere },
       );
-      return !same(probe[f], files[f]);
+      return !!nowhere.length || !same(probe[f], files[f]);
     });
     this.count(changes.filter((c) => off.includes(c.file)).length, off, rev);
   }

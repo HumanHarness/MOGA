@@ -6,10 +6,10 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { Library } from '../ops/library.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 function project() {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>, agent = false): Promise<any> =>
     registry.run(name, input, agent ? { ...ctx, surface: 'mcp' } : ctx);
   return { ctx, run };
@@ -43,6 +43,24 @@ test('tags are searchable in the original words and never settle, choose or judg
   assert.deepEqual((await run('tag_note', { ...ref, tag: '👍', remove: true })).tags, ['Keep  Space', '👎']);
   await assert.rejects(run('tag_note', { ...ref, tag: '   ' }), /needs text/);
   assert.equal(fs.existsSync(taste) ? fs.readFileSync(taste, 'utf8') : undefined, before);
+});
+
+test('a note is answered and fixed by its id alone, on whatever it is on, and one held stays unknown to an agent', async () => {
+  const { ctx, run } = project();
+  const n = await run('add_note', at);
+  const answered = await run('note', { id: n.id, text: 'Which one?' }, true);
+  assert.equal(answered.thread.at(-1).text, 'Which one?');
+  const fixed = await run('note', { id: n.id, text: 'Moved it', resolve: true }, true);
+  assert.equal(fixed.review, 'waiting');
+
+  const asset = ctx.project.list('assets')[0];
+  const on = await run('add_note', { on: `asset:${asset}`, text: 'Too tall' });
+  assert.equal((await run('note', { id: on.id, text: 'Shorter now' }, true)).on, `asset:${asset}`);
+
+  const held = await run('add_note', { ...at, held: true });
+  for (const id of [held.id, 'nothing']) await assert.rejects(run('note', { id, text: 'Hello' }, true), new RegExp(`note ${id} not found`));
+  // a new note still says what it is on
+  await assert.rejects(run('note', { t: 1, text: 'Hello' }, true), /give the composition/);
 });
 
 test('not planned ends the discussion without accepting a pending fix, reopening keeps its history', async () => {

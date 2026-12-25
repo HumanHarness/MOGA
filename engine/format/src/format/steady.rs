@@ -347,7 +347,7 @@ fn quoted(text: &str) -> impl Iterator<Item = &str> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Comp, Lay, compile};
+    use super::super::{Comp, Lay, compile_parts as compile};
     use crate::scene::Item;
     use kurbo::BezPath;
     use std::sync::Arc;
@@ -356,10 +356,10 @@ mod tests {
     struct Flat(u64);
 
     impl Lay for Flat {
-        fn laid(&mut self, _: &Item, _: Option<[usize; 2]>) -> [f64; 4] {
+        fn laid(&mut self, _: &Item, _: Option<[usize; 2]>, _: Option<&str>) -> [f64; 4] {
             [100.0, 20.0, 0.0, 0.0]
         }
-        fn outline(&mut self, _: &Item) -> BezPath {
+        fn outline(&mut self, _: &Item, _: Option<&str>) -> BezPath {
             BezPath::new()
         }
         fn measured(&self) -> u64 {
@@ -434,10 +434,10 @@ mod tests {
     }
 
     const STILL: &str = r##"
-    <Group id="panel" x={100} y={90} opacity={0.9}>
+    <Part id="panel" x={100} y={90} opacity={0.9}>
       <Rect id="a" w={40} h={40} radius={8} fill="#6750a4" />
       <Ellipse id="b" x={50} w={30} h={30} fill="#207664" />
-    </Group>
+    </Part>
     <Ellipse id="dot" x={(t) => 40 + 100 * t} y={140} w={20} h={20} fill="#e8453c" />"##;
 
     #[test]
@@ -466,7 +466,7 @@ mod tests {
         super::forget();
         for body in [
             // keyed
-            r##"<Group id="g" opacity={[{ at: 0, value: 0 }, { at: 1, value: 1 }]}><Rect id="a" w={4} h={4} fill="#000" /><Rect id="b" w={4} h={4} fill="#000" /></Group>"##,
+            r##"<Part id="g" opacity={[{ at: 0, value: 0 }, { at: 1, value: 1 }]}><Rect id="a" w={4} h={4} fill="#000" /><Rect id="b" w={4} h={4} fill="#000" /></Part>"##,
             // an expression of time inside
             r##"<Group id="g"><Rect id="a" x={(t) => t * 10} w={4} h={4} fill="#000" /><Rect id="b" w={4} h={4} fill="#000" /></Group>"##,
             // laid over what is under it by another blend

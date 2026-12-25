@@ -139,3 +139,21 @@ test('closing successive projects releases their handles and read times', () => 
     vol.rmSync(path, { recursive: true });
   }
 });
+
+test('a folder linked to a project’s media reads its backed files, and removing the link leaves them', () => {
+  const { f, h } = setUp('linked.mp4');
+  fs.mkdirSync('/tmp/throwaway', { recursive: true });
+  fs.symlinkSync(`${P}/media`, '/tmp/throwaway/media', 'junction');
+  const through = '/tmp/throwaway/media/linked.mp4';
+  assert.equal(fs.statSync(through).size, 5000);
+  assert.deepEqual(new Uint8Array(fs.readFileSync(through) as Buffer), bytes);
+  const fd = fs.openSync(through, 'r');
+  const buf = Buffer.alloc(10);
+  assert.equal(fs.readSync(fd, buf, 0, 10, 100), 10);
+  fs.closeSync(fd);
+  assert.deepEqual(new Uint8Array(buf), bytes.slice(100, 110));
+  fs.rmSync('/tmp/throwaway', { recursive: true, force: true });
+  assert.equal(fs.existsSync(through), false);
+  assert.equal(h.closed, false);
+  assert.deepEqual(new Uint8Array(fs.readFileSync(f) as Buffer), bytes);
+});

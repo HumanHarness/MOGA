@@ -2,7 +2,8 @@
 // It leaves the layout as a hidden panel does, its rail switch brings that window to the front, and it docks back
 // where it was from its menu, its button, or by closing the window. The preview stays in the layout.
 // Windows need a desktop: nsh test test/popout.test.tsx (headless, as macOS).
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
@@ -11,9 +12,7 @@ test('a panel pops out into its own window and docks back where it was', async (
     locale: 'zh-CN',
     width: 1440,
     height: 900,
-    network: 'live',
-    platform: 'macos',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.settings': ZH },
   });
   await app.waitFor('id:panel-chat', { timeout: 20000 });
   await app.press('id:rail-library');
@@ -71,9 +70,7 @@ test('a rail switch right-clicked opens, closes or pops out its panel', async ()
     locale: 'zh-CN',
     width: 1440,
     height: 900,
-    network: 'live',
-    platform: 'macos',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.settings': ZH },
   });
   await app.waitFor('id:panel-chat', { timeout: 20000 });
   await app.press('id:rail-library');

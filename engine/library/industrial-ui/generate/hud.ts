@@ -53,10 +53,10 @@ ind(
 // per instance (kit.ts palette(theme, accent, paper)): \`groundLine\`, \`frameLine\` and \`tickLine\` are the ink at the
 // stage's opacities. \`rate\` is the film's frame rate (the converter passes it). Generated: the counters are one Text a digit, so they keep their leading zeros.
 export const params = {
-  title: { type: 'string', default: '// INDUSTRIAL-UI', group: 'Text' },
+  title: { type: 'string', default: '// INDUSTRIAL-UI', group: 'Text', translate: true },
   code: { type: 'string', default: 'PV-001', group: 'Text' },
   chapter: { type: 'string', default: '00', group: 'Text' },
-  section: { type: 'string', default: '', group: 'Text' },
+  section: { type: 'string', default: '', group: 'Text', translate: true },
   date: { type: 'string', default: '2026.12.04', group: 'Text' },
   bpm: { type: 'number', default: 115, min: 1, group: 'Clock' },
   meter: { type: 'number', default: 4, min: 1, max: 4, group: 'Clock' },
@@ -227,4 +227,4 @@ ind(D, `</Repeat>`);
 ind(2, `</Group>`);
 ind(1, `</Group>`);
 ind(0, `);`);
-write('hud-chrome.tsx', L);
+write('hud-chrome.tsx', L, 3);

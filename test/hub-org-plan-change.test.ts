@@ -74,7 +74,9 @@ for (const kind of ['org', 'person'] as const)
       assert.equal(await s.has(), s.is('pro'));
 
       // delivered once more after a newer change: it takes nothing back, under its own event id or a new one
+      assert.equal(asked.length, calls, 'a delivery asks the provider for nothing');
       const studio = await s.change('studio');
+      const opened = asked.length;
       assert.equal((await s.send('plan_changed', studio, 3)).body.outcome, 'applied');
       for (const [at, id] of [
         [1, undefined],
@@ -83,7 +85,7 @@ for (const kind of ['org', 'person'] as const)
         assert.equal((await s.send('plan_changed', pro, at, {}, id)).body.outcome, 'duplicate');
         assert.deepEqual([await s.has(), await s.sells()], [s.is('studio'), s.is('studio')]);
       }
-      assert.equal(asked.length, calls + 1, 'only the second checkout asked the provider for anything');
+      assert.equal(asked.length, opened, 'nor does any after it');
     });
 
 for (const kind of ['org', 'person'] as const)

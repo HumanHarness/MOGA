@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
 test('list_notes, inbox and trail give a note the same where', async () => {
@@ -71,7 +71,7 @@ test('a stretch gives each element the part of it the element is in, on the film
 });
 
 test('in a composition written in TSX, a note points at its elements by file, lines and time', async () => {
-  const tsx = createContext(tmpProject());
+  const tsx = createContext(jsonProject());
   await registry.run('convert_project', {}, tsx);
   const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, tsx);
   const n = await go('add_note', { composition: 'teaser', t: 1, to: 2, element: 'intro/intro-look/intro-frame/intro-world/sub', text: '副标题太淡' });
@@ -83,7 +83,8 @@ test('in a composition written in TSX, a note points at its elements by file, li
     {
       id: 'sub',
       type: 'Text',
-      pointer: 'compositions/teaser.tsx#L47-57',
+      // the scene it is in was made a component when the project was converted
+      pointer: 'compositions/teaser/intro-frame.tsx#L29-39',
       nesting: [],
       start: 0,
       end: 3.167,
@@ -96,6 +97,7 @@ test('in a composition written in TSX, a note points at its elements by file, li
   const here = (await go('list_notes', { composition: 'teaser' })).find((x: any) => x.id === all.id).where;
   assert.equal(here.about, 'frame');
   const ids = here.elements.map((e: any) => e.id);
+  assert.deepEqual(ids.slice(0, 3), ['action', 'action-look', 'action-frame'], 'the scene on then, and none of the others');
   assert.ok(ids.includes('cta') && ids.includes('ask'), ids.join());
   assert.ok(!ids.some((id: string) => /-(draw|out)$/.test(id)), ids.join());
 });

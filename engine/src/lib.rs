@@ -14,6 +14,8 @@ pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
 pub mod colr;
+#[cfg(not(target_arch = "wasm32"))]
+mod disk_room;
 pub mod effects;
 pub mod encode;
 pub mod loudness;
@@ -40,6 +42,8 @@ pub use moga_format::morph;
 pub use moga_format::ocio;
 pub mod outside;
 pub use moga_format::paint;
+#[cfg(test)]
+mod parts;
 pub mod protocol;
 pub use moga_format::scene;
 pub use moga_format::shader;
@@ -87,6 +91,8 @@ pub struct Prims {
     pub blend_space: scene::BlendSpace,
     /// the working space it is drawn in (the painter's, [`Painter::working`])
     pub working: colour::Working,
+    /// the display view it leaves through (the painter's, [`Painter::view`])
+    pub view: Option<Arc<ocio::Program>>,
     pub ops: Vec<Op>,
     /// Every path's and glyph's line segments, in frame pixels: x0, y0, x1, y1.
     pub segments: Vec<[f32; 4]>,
@@ -161,6 +167,8 @@ pub struct ShaderJob {
     pub shader: Arc<shader::Prepared>,
     pub size: [u32; 2],
     pub block: Vec<u8>,
+    /// drawn in half floats (`Item::Shader::fine`), not 8 bits
+    pub fine: bool,
 }
 
 /// A layer drawn through a `<Shader in={ref(..)}>`: its shader, read once, and what its block is made from (the
@@ -556,15 +564,19 @@ pub struct Painter {
     faces: u64,
     /// the host's stamp for the project's files ([`Painter::set_stamp`]), in each cached layer's name
     stamp: u128,
+    /// The display view every frame it paints leaves through (docs/decisions/colour.md#views): the working space to
+    /// a display's code values, run once on the finished frame in place of the output transform. None: the output
+    /// transform (`view` in the protocol, `--view` of moga-gpu).
+    pub view: Option<Arc<ocio::Program>>,
 }
 
 impl format::Lay for Painter {
-    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4] {
-        Painter::laid(self, item, run, None)
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>, lang: Option<&str>) -> [f64; 4] {
+        Painter::laid(self, item, run, lang)
     }
 
-    fn outline(&mut self, item: &Item) -> BezPath {
-        self.text_outline(item, None)
+    fn outline(&mut self, item: &Item, lang: Option<&str>) -> BezPath {
+        self.text_outline(item, lang)
     }
 
     fn measured(&self) -> u64 {
@@ -598,6 +610,7 @@ impl Painter {
             kept_layers: None,
             faces: 0,
             stamp: 0,
+            view: None,
         }
     }
 
@@ -626,17 +639,17 @@ impl Painter {
     /// points in `ranges` when there are any (its unicode-range: a family made of subsets, as a browser composes it).
     /// Answers the families it registered.
     pub fn add_font(&mut self, bytes: &[u8], face: FaceInfo<'_>) -> Result<Vec<String>, String> {
+        Ok(self.add_unpacked(Arc::new(fonts::unpacked(bytes.to_vec())?), face))
+    }
+
+    /// [`Painter::add_font`] with the font already unpacked, shared with whoever else draws with it.
+    pub(crate) fn add_unpacked(&mut self, data: Arc<Vec<u8>>, face: FaceInfo<'_>) -> Vec<String> {
         let FaceInfo {
             family,
             ranges,
             weight,
             italic,
         } = face;
-        let data = if bytes.starts_with(b"wOF2") {
-            wuff::decompress_woff2(bytes).map_err(|e| format!("woff2: {e:?}"))?
-        } else {
-            bytes.to_vec()
-        };
         let range =
             (!ranges.is_empty()).then(|| UnicodeRangeSet::new(ranges.iter().map(|&(a, b)| a..=b)));
         let over = FontInfoOverride {
@@ -654,17 +667,17 @@ impl Painter {
         let families = self
             .fonts
             .collection
-            .register_fonts(Blob::new(Arc::new(data)), Some(over));
+            .register_fonts(Blob::new(data), Some(over));
         if colour {
             self.fonts.collection.append_generic_families(
                 parley::GenericFamily::Emoji,
                 families.iter().map(|(id, _)| *id),
             );
         }
-        Ok(families
+        families
             .iter()
             .filter_map(|(id, _)| self.fonts.collection.family_name(*id).map(str::to_owned))
-            .collect())
+            .collect()
     }
 
     /// The primitives of one frame.
@@ -927,6 +940,7 @@ impl Painter {
             blend_space: frame.blend_space,
             ground: frame.ground.as_deref().and_then(color).unwrap_or([0.0; 4]),
             working: self.working,
+            view: if frame.codes { None } else { self.view.clone() },
             ops: Vec::with_capacity(self.room.0.max(frame.items.len())),
             segments: Vec::with_capacity(self.room.1),
             ..Default::default()
@@ -1171,6 +1185,29 @@ impl Painter {
                 }
                 Item::MaskEnd => out.ops.push(Op::MaskEnd),
                 Item::Backdrop => out.ops.push(Op::Backdrop),
+                // where no adjustment opened a layer, the ground the frame is cleared to is right as it is
+                Item::Ground => {
+                    if out.ground[3] > 0.0 && stack.iter().any(|(_, opened)| *opened) {
+                        let ground = out.ground;
+                        // laid down once, by the layer, when what is under it shows through
+                        if ground[3] < 1.0 {
+                            out.ground = [0.0; 4];
+                        }
+                        out.ops.push(Op::Box(BoxPrim {
+                            shadows: None,
+                            paint: Default::default(),
+                            stroke_paint: Default::default(),
+                            transform: Affine::IDENTITY,
+                            size: [width as f32, height as f32],
+                            radius: 0.0,
+                            corners: None,
+                            border: 0.0,
+                            fill: ground,
+                            stroke: [0.0; 4],
+                            opacity: 1.0,
+                        }));
+                    }
+                }
                 Item::Pop => {
                     if stack.len() > 1 && stack.pop().unwrap().1 {
                         out.ops.push(Op::Pop);
@@ -1422,6 +1459,7 @@ impl Painter {
                     resolution,
                     time,
                     uniforms,
+                    fine,
                 } => {
                     tally.items += 1;
                     if place.opacity <= 0.0 || *w <= 0.0 || *h <= 0.0 {
@@ -1462,6 +1500,7 @@ impl Painter {
                         ),
                         shader,
                         size,
+                        fine: *fine,
                     });
                     out.ops.push(Op::Picture(PicturePrim {
                         log: None,
@@ -3953,8 +3992,8 @@ mod hold_tests {
     #[test]
     fn in_real_time_a_track_holds_its_picture_until_the_clip_cut_to_is_decoded() {
         let src = r#"export default (<Composition id="t" width={64} height={64} fps={30} duration={4}>
-            <Group id="ga" duration={1}><Video id="a" src="a.mp4" track="v1" w={64} h={64} x={32} y={32} /></Group>
-            <Group id="gb" start={1} duration={3}><Video id="b" src="b.mp4" track="v1" w={64} h={64} x={32} y={32} /></Group>
+            <Video id="a" duration={1} src="a.mp4" track="v1" w={64} h={64} x={32} y={32} />
+            <Video id="b" start={1} duration={3} src="b.mp4" track="v1" w={64} h={64} x={32} y={32} />
         </Composition>);"#;
         let compiled = crate::format::compile(src);
         assert_eq!(
