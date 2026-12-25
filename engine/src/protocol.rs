@@ -1409,7 +1409,7 @@ pub async fn planes(
         &working,
         &Planes {
             y: y.create_view(&Default::default()),
-            uv: uv.create_view(&Default::default()),
+            uv: Some(uv.create_view(&Default::default())),
         },
     );
     let copy = Copy::new(&gpu.device, &mut enc, &[(&y, 1), (&uv, 2)]);

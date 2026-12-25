@@ -119,12 +119,21 @@ VideoToolbox writes the levels and the mastering display only in the sample entr
 SEI in the HEVC stream, so a player or remux that reads only the stream (to .ts, say) does not see them; x265's files
 carry both. Not yet run on Windows.
 
+<a id="alpha"></a>
+**A film can be written with its alpha (#2786)**, for laying it over other footage: `transparent: true`, a film with
+no background of its own, or one element (`alone`), as VP9 in a WebM or ProRes 4444 in a .mov. MP4 and HDR refuse it.
+The frame is drawn with no ground and blended in linear light as always. Colours leave the engine straight, not
+premultiplied: the encoder's shader divides by alpha while the values are linear, then writes the transfer curve
+(`encode/nv12.wgsl` `straight_fs`), so a half-transparent edge laid over any colour has no dark or light fringe. They go
+to ffmpeg as 16-bit RGBA, one plane, on every platform (libvpx-vp9, `prores_aw` profile 4), since no hardware encoder
+takes VP9 or alpha here. A crop is cut there too.
+
 **`render` takes it** as `encode.colour`: `sdr` (the default), `p3`, `pq` or `hlg`. Only the engine writes anything
 but `sdr`, so such a render is of a TSX composition and never falls back to Chromium: one still in JSON is refused
 with the advice to convert the project, a composition the engine cannot draw fails with the reason, and so do a transparent, scaled, `alone` or
 translated render. HDR needs `h265` or `prores` (H.264 is 8-bit on every hardware encoder; `p3` may be H.264), never
-`vp9`. ProRes goes through the engine route too (422 HQ; a clear ground is black there, as in an MP4) when it takes
-it. The web version refuses anything but `sdr`. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
+`vp9`. ProRes goes through the engine route too: 422 HQ, or 4444 with [alpha](#alpha). The web version refuses anything
+but `sdr`. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
 `p3` H.264 and `hlg` ProRes come out tagged as the table says, HDR10's mastering display in the HEVC stream, and keep
 the tags and SEI through the sound mixed in afterwards; an `sdr` render through the engine is byte-identical to
 before.

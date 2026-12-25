@@ -20,6 +20,7 @@ import { PRESENTATION_DECK_OPERATIONS } from './presentation-deck.ts';
 import { EXPORT_SOUND } from './export-sound.ts';
 import { pagesFor } from '../memory.ts';
 import { drawnLang, tsxTarget } from '../tsx-target.ts';
+import { alone, noGround } from '../tsx-alone.ts';
 import { deliveryFor, viewAnswer } from '../colour-views.ts';
 import { NO_VIEW } from '../../core/project-colour.ts';
 
@@ -60,19 +61,20 @@ export const RENDER_OPERATIONS: Operation[] = [
       if (i.out && path.extname(i.out).toLowerCase() !== '.' + ext) throw new Error(`a ${codec} video is a .${ext} file: name out <name>.${ext}`);
       const encode = i.encode || i.transparent || view ? { ...i.encode, codec, ...(view ? { colour: view.colour } : {}) } : undefined;
       // a TSX composition is drawn by the engine (ops/engine-draw.ts) as its file is now: no pin, all of it
-      const tsx = !!tsxTarget(ctx.project.dir, { composition: i.composition });
+      const tsx = tsxTarget(ctx.project.dir, { composition: i.composition });
       if (!tsx && i.encode?.colour && i.encode.colour !== 'sdr')
         throw new Error(
           `${i.encode.colour} is drawn by MOGA's engine, which draws TSX: this composition is still JSON, convert the project first (convert_project)`,
         );
       if (!tsx && view) throw new Error(NO_VIEW);
-      if (tsx && (i.alone || i.transparent)) throw new Error('a TSX composition renders whole and opaque: leave out alone and transparent');
       // a composition with no ground keeps its transparency in a video that can hold it; an MP4 shows black there, and
       // so does a film in a colour only the engine writes (its ProRes is 422 HQ, without alpha)
       const wide = !!i.encode?.colour && i.encode.colour !== 'sdr';
       const alpha =
         !!i.transparent ||
-        (!tsx && ALPHA_CODECS.includes(codec) && !wide && isClear(groundOf(ctx.project.compiled({ composition: i.composition }).meta.background)));
+        (ALPHA_CODECS.includes(codec) &&
+          !wide &&
+          (tsx ? noGround(ctx.project.dir, tsx) : isClear(groundOf(ctx.project.compiled({ composition: i.composition }).meta.background))));
       const all = i.lang === 'all';
       if (all && i.out) throw new Error(`out names one file; with lang "all" the videos go to out/<name>-<lang>.${ext}`);
       const pinned = ctx.project.isPinned(i.composition);
@@ -84,7 +86,7 @@ export const RENDER_OPERATIONS: Operation[] = [
       // alone and transparent render a changed copy of the composition: a pin of their own (of the pin given, if it is one)
       const changed = i.alone || i.transparent ? { only: i.alone ? i.element : undefined, transparent: !!i.transparent } : null;
       if (pinned && changed) pins.push(i.composition);
-      const items = langs.map((lang) => {
+      const draw = async (lang: string | undefined) => {
         const composition = tsx
           ? i.composition
           : changed
@@ -97,7 +99,11 @@ export const RENDER_OPERATIONS: Operation[] = [
         const drawn = tsx ? drawnLang(ctx.project, lang) : undefined;
         const one = { ...i, composition, lang: drawn };
         const rg = range(ctx, one);
-        const part = i.alone ? `-${i.element}` : i.element || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
+        const part = i.alone
+          ? `-${i.element!.replaceAll('/', '-')}`
+          : i.element || i.from !== undefined || i.to !== undefined
+            ? `-f${rg.fromFrame}-${rg.toFrame}`
+            : '';
         const named = tsx ? lang : Project.pinLang(composition);
         const suffix = named ? '-' + named : '';
         const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${name}${suffix}${part}${i.theme ? '-' + i.theme : ''}.${ext}`));
@@ -113,12 +119,16 @@ export const RENDER_OPERATIONS: Operation[] = [
             fast: i.quality === 'draft',
             encode,
             alpha,
-            crop: i.alone ? boxOf(ctx, target(one), i.element!) : undefined,
+            ...(!i.alone ? {} : tsx ? await alone(ctx.project.dir, tsx, i.element!, rg, drawn) : { crop: boxOf(ctx, target(one), i.element!) }),
             ...(view ? { view } : {}),
           },
         };
-      });
+      };
       const release = () => pins.forEach((p) => ctx.project.unpin(p));
+      const items = await Promise.all(langs.map(draw)).catch((e: unknown) => {
+        release();
+        throw e;
+      });
       // one file, one render at a time: two encoders writing it at once spoil it and each other
       const key = JSON.stringify({ ...i, background: undefined });
       for (const { options } of items) {
