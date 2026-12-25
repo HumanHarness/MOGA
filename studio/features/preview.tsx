@@ -18,7 +18,6 @@ import type { Region } from '../api';
 import { WEB } from '../api';
 import {
   activeTab,
-  asset,
   composition,
   info,
   reference,
@@ -489,7 +488,7 @@ function Canvas(props: {
 }
 
 // a composition in TSX is shown by the engine page (stage-page.ts)
-const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem() || tsxShown()));
+const showing = scopedComputed(() => !!(composition() || reference() || mediaFile() || docItem() || tsxShown()));
 /** The frame stands, its stage page loading, from the moment a TSX tab is in front: the page's script and Wasm start
  * while read_tsx is still under way rather than after it, and its skeleton shows in place of the empty preview. */
 const framed = scopedComputed(() => showing() || (activeTab()?.kind === 'tsx' && !!tsxState().path));
@@ -505,14 +504,10 @@ function StageSkeleton() {
   const t = () => trace();
   const tl = () => {
     const x = timeline();
-    return x && (x.composition === (composition() || null) || x.asset === (asset() || null)) ? x : null;
+    return x && x.composition === (composition() || null) ? x : null;
   };
   const name = () =>
-    (reference()
-      ? reference().split('/').pop()
-      : shownComposition()
-        ? (info()?.compositions.find((c) => c.name === shownComposition())?.title ?? shownComposition())
-        : asset()) ?? '';
+    (reference() ? reference().split('/').pop() : (info()?.compositions.find((c) => c.name === shownComposition())?.title ?? shownComposition())) ?? '';
   const format = () => tl() ?? tsxFormat();
   const meta = () => (format() ? `${format()!.width}×${format()!.height} · ${+format()!.fps.toFixed(3)} fps · ${format()!.duration.toFixed(1)} s` : '');
   /** The step a slow load waits on: the document (web), the frame taking it, or the stage drawing it. */

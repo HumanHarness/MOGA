@@ -64,7 +64,7 @@ export function droppable(carried: LibraryRow[], into: string) {
   return carried.flatMap<{ media: string } | { composition: string }>((r) =>
     r.kind === 'media' && (r.media === 'video' || r.media === 'image' || r.media === 'audio')
       ? [{ media: r.name }]
-      : r.kind === 'composition' && !r.inline && r.name !== into
+      : r.kind === 'composition' && r.name !== into
         ? [{ composition: r.name }]
         : [],
   );

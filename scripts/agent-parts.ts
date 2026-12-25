@@ -142,7 +142,6 @@ const desc = (name: string) => {
 const texts = {
   'skill:elements': fs.readFileSync(path.join(REPO, 'skills/elements/SKILL.md'), 'utf8').length,
   new_composition: desc('new_composition'),
-  nest_composition: desc('nest_composition'),
   add_code: desc('add_code'),
   edit_elements: desc('edit_elements'),
 };

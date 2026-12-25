@@ -12,7 +12,6 @@ import { layerFocusOf } from './layer-focus';
 export const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
 const KIND_ICON: Record<Tab['kind'], IconName> = {
   composition: DEFAULT_ICON,
-  asset: 'shapes',
   reference: 'video',
   media: 'image',
   doc: 'file-code',

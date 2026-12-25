@@ -46,10 +46,10 @@ export class UIStream {
     this.stream = stream;
   }
 }
-export const target = (i: In): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition }), ...(i.lang ? { lang: i.lang } : {}) });
+export const target = (i: In): Target => ({ composition: i.composition, ...(i.lang ? { lang: i.lang } : {}) });
 export const langSuffix = (i: In) => (i.lang ? '-' + i.lang : '');
 export const needTarget = (i: In) => {
-  if (!i.asset === !i.composition) throw new Error('give exactly one of composition or asset');
+  if (!i.composition) throw new Error('give composition');
 };
 export const rel = (ctx: Context, f: string) => relPath(ctx.project.dir, f);
 /** A stretch of the history: from..to, or one commit (from its parent to it). */
@@ -97,9 +97,9 @@ export const range = (ctx: Context, i: In): Range => {
   b = Math.max(a + 1, Math.min(b, frames));
   return { fromFrame: a, toFrame: b, from: a / fps, to: b / fps, frames: b - a };
 };
-/** The frame rate a composition or asset counts its frames at. */
+/** The frame rate a composition counts its frames at. */
 export const fpsOf = (ctx: Context, i: In) => tsxClock(ctx, i)?.fps ?? ctx.project.compiled(target(i)).meta.fps;
-/** The size a composition or asset is drawn at. */
+/** The size a composition is drawn at. */
 export function frameSize(ctx: Context, i: In): { width: number; height: number } {
   const tsx = tsxClock(ctx, i);
   return tsx ? formatOf(tsx.read(tsx.rel)!)! : ctx.project.compiled(target(i)).meta;
@@ -123,5 +123,5 @@ export const toFrame = (ctx: Context, i: In, t: number | string) => {
 };
 
 /** Where plain stills of a target go. */
-export const stillsDir = (ctx: { outDir: string }, i: { asset?: string; composition?: string; lang?: string }) =>
-  path.join(ctx.outDir, 'stills', (i.asset || i.composition) + langSuffix(i));
+export const stillsDir = (ctx: { outDir: string }, i: { composition?: string; lang?: string }) =>
+  path.join(ctx.outDir, 'stills', i.composition + langSuffix(i));

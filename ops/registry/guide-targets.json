@@ -755,13 +755,13 @@
       "panel": "exports",
       "en": {
         "title": "Export a part",
-        "what": "Export one layer as a transparent video, an element, or a code layer as a package."
+        "what": "Export one layer as a transparent video, or a code layer as a package."
       },
       "zh": {
         "title": "导出一部分",
-        "what": "把一个图层导出成透明视频、导出一个元素，或把代码层打包。"
+        "what": "把一个图层导出成透明视频，或把代码层打包。"
       },
-      "controls": ["export-offer-layer", "export-offer-asset", "export-offer-component"],
+      "controls": ["export-offer-layer", "export-offer-component"],
       "keywords": ["透明", "alpha"]
     },
     {
@@ -3566,7 +3566,7 @@
       "id": "cover-*-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "CutPicture",
+      "kind": "Picture",
       "file": "studio/features/library-cover.tsx"
     },
     {
@@ -13596,17 +13596,6 @@
       "kind": "View",
       "file": "studio/features/export-pane.tsx",
       "features": ["export-queue"]
-    },
-    {
-      "id": "export-offer-asset",
-      "panel": "exports",
-      "kind": "Offer",
-      "label": {
-        "en": "Export this element",
-        "zh": "导出这个元素"
-      },
-      "file": "studio/features/export-pane.tsx",
-      "features": ["export-part"]
     },
     {
       "id": "export-offer-component",

@@ -39,28 +39,27 @@ function emptyMain(project: Project): { meta?: { title?: string } } | null {
  * empty one that there is nothing to read yet and where to start. */
 export function projectNow(project: Project): string {
   const comps = compositionNames(project);
-  const assets = project.list('assets').length;
   const media = mediaCount(project.dir);
-  const head = `<project-now compositions="${comps.length}" assets="${assets}" media="${media}">`;
+  const head = `<project-now compositions="${comps.length}" media="${media}">`;
   // a new project: its main composition with nothing in it yet, where the agent builds, as the person sees it open
-  const alone = comps.length === 1 && comps[0] === MAIN_COMPOSITION.name && !assets && !media;
+  const alone = comps.length === 1 && comps[0] === MAIN_COMPOSITION.name && !media;
   const tsx = alone ? tsxSource(project, MAIN_COMPOSITION.name) : null;
   if (tsx !== null && !tsxSummary(project, MAIN_COMPOSITION.name).elements) {
     const title = tsxSummary(project, MAIN_COMPOSITION.name).title;
     return `${head}
 This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${title !== MAIN_COMPOSITION.name ? ` (the person sees its title "${title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}, in compositions/${MAIN_COMPOSITION.name}.tsx. It is empty and this is all of it:
 ${tsx.trimEnd()}
-${/background="transparent"/.test(tsx) ? 'Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). ' : ''}There is no asset, media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not read, search or look before you build.
+${/background="transparent"/.test(tsx) ? 'Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). ' : ''}There is no media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not read, search or look before you build.
 Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: write compositions/${MAIN_COMPOSITION.name}.tsx whole with write (skill:elements has the shape), with the length and size it needs. Do not start another composition.
 </project-now>`;
   }
   const main = alone && tsx === null ? emptyMain(project) : null;
   if (main)
     return `${head}
-This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${main.meta?.title ? ` (the person sees its title "${main.meta.title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}. It is empty and this is all of it: ${JSON.stringify(main)}. Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). There is no asset, media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not read, search or look before you build.
+This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${main.meta?.title ? ` (the person sees its title "${main.meta.title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}. It is empty and this is all of it: ${JSON.stringify(main)}. Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). There is no media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not read, search or look before you build.
 Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: write compositions/${MAIN_COMPOSITION.name}.tsx whole with write (skill:elements has the shape), with the length and size it needs. Do not start another composition.
 </project-now>`;
-  if (!comps.length && !assets && !media)
+  if (!comps.length && !media)
     return `${head}
 This project is new and empty: no composition, asset, media file or frame yet, so there is nothing to look at, list, search or read. Do not explore it.
 Answer a greeting or a question in words. To make something, ask what is open (ask_person) or start it: write compositions/<name>.tsx (skill:elements has the shape).

@@ -7,7 +7,7 @@ import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
 import { here, perScope, scoped, scopedComputed } from '../scope';
-import { activeTab, asset, composition, info, previewRevision, tell, tsxOpen } from '../store';
+import { activeTab, composition, info, previewRevision, tell, tsxOpen } from '../store';
 import { supportsNativePreview } from './preview-quality';
 import { base, inAppStage, WEB } from '../api';
 import { refusedDomain } from '../../core/page-domains.ts';
@@ -54,17 +54,9 @@ export const stageLoads = perScope(() => {
   };
 });
 
-/** What a load names, past a reference: the composition, the asset, or the composition in TSX in front. */
+/** What a load names, past a reference: the composition, or the one in TSX in front. */
 export const loadWhat = (): Record<string, string> | null =>
-  namedTsx()
-    ? { tsx: namedTsx()! }
-    : composition()
-      ? { composition: composition()! }
-      : asset()
-        ? { asset: asset()! }
-        : tsxShown()
-          ? { tsx: tsxShown()! }
-          : null;
+  namedTsx() ? { tsx: namedTsx()! } : composition() ? { composition: composition()! } : tsxShown() ? { tsx: tsxShown()! } : null;
 
 /** The engine drawn natively, in place of any page: on a desktop, which fetches what it draws itself. */
 export const nativeStageShown = () => supportsNativePreview;

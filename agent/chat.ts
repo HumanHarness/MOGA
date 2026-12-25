@@ -405,8 +405,6 @@ export class Chats {
     const tag = r.focus ? 'looking-at' : 'mention';
     const esc = (x: string) => x.replace(/"/g, "'");
     const lib = new Library(this.project);
-    const verdicts = (es: { id: string; verdict?: string; note: string }[]) =>
-      es.map((e) => `\n  <example id="${e.id}" verdict="${e.verdict}">${e.note}</example>`).join('');
     try {
       if (r.kind === 'component') {
         const schema = this.project.components()[r.id];
@@ -417,11 +415,6 @@ export class Chats {
   ${schema.description ?? ''}
   Reuse as ${element}.${names.length ? ` Set attrs from: ${names.slice(0, 24).join(', ')}${names.length > 24 ? ', …' : ''}.` : ''} Pass the ref to search for the full prop schema.
 </${tag}>`;
-      }
-      if (r.kind === 'asset') {
-        const a = this.project.get('assets', r.id) as { type?: string; description?: string };
-        const es = lib.examples({ asset: r.id });
-        return `<${tag} kind="asset" name="${r.id}" type="${a.type ?? ''}" description="${esc(a.description ?? '')}">${verdicts(es)}\n</${tag}>`;
       }
       if (r.kind === 'composition') {
         const tsx = tsxMention(this.project, r.id, tag, !r.focus);

@@ -141,16 +141,6 @@ preview.keep:
   de: 'Behalten'
   fr: 'Garder'
   pt: 'Manter'
-preview.kind.asset:
-  en: 'Asset'
-  zh: '素材'
-  zh-Hant: '素材'
-  ja: '素材'
-  ko: '소재'
-  es: 'Recurso'
-  de: 'Medium'
-  fr: 'Média'
-  pt: 'Mídia'
 preview.kind.market:
   en: 'Market preview'
   zh: '素材预览'

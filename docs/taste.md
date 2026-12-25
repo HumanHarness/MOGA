@@ -122,7 +122,7 @@ export default {
 
 `check_lint_rule { id }` then loads it and runs it on every composition: it says why the file does not load or run,
 or lists what it finds on each composition now; without id it lists every code rule and whether it loads. A rule that
-does not load is an error on every lint until it is fixed. Lint reports its findings as `project/<id>` on every composition and asset, so
+does not load is an error on every lint until it is fixed. Lint reports its findings as `project/<id>` on every composition, so
 `guard_example` can prove one catches a bad example; a rule that reads frames runs only when lint renders.
 `delete_lint_rule` removes one and its place in the library's folders. Code rules are library items of kind
 `rule` like taste rules (`规则 · 代码`), and @ hands the agent the file. They run with MOGA's permissions, like any
@@ -130,7 +130,7 @@ code in the project; only the project's own `lint/` folder is loaded, and `impor
 
 ## Every edit is checked
 
-Every operation that edits an asset or a composition (`put_asset`, `put_composition`, `set_props`, `edit_elements`,
+Every operation that edits a composition (`put_composition`, `set_props`, `edit_elements`,
 `set_format`, …) answers with `lint`: the counts and the worst issues of the data rules, taste rules and code
 rules that need no painting, measured on the target right after the change. Whoever made the change sees what it broke
 in the same answer; a full `lint` adds the render rules.

@@ -288,26 +288,6 @@ test('a system that refuses to flush a file opened only for reading (Windows) ke
   );
 });
 
-const ASSET = 'assets/cardLabel.json';
-const asset = (dir: string) => ({ name: 'cardLabel', asset: { ...JSON.parse(fs.readFileSync(path.join(dir, ASSET), 'utf8')), label: 'x'.repeat(40) } });
-
-test('a full disk or a kill while an asset is written leaves the asset whole', { timeout: 120_000 }, () => {
-  for (const action of ['ENOSPC', 'kill'] as const) {
-    const dir = setup();
-    fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
-    fs.writeFileSync(path.join(dir, ASSET), JSON.stringify({ type: 'text', props: { text: 'label' } }));
-    const was = fs.readFileSync(path.join(dir, ASSET), 'utf8');
-    // the asset is written beside its place (writeJSON): the cut write is that one
-    const r = crash(dir, 'put_asset', asset(dir), { call: 'writeFileSync', match: String.raw`assets/cardLabel\.json(\..*\.tmp)?$`, action, keep: 0.4 });
-    assert.equal(r.text(ASSET), was, `${action}: the asset is as it was`);
-    if (action === 'ENOSPC') {
-      assert.equal(r.answer?.code, 'ENOSPC');
-      assert.deepEqual(r.look.left, []);
-      assert.notEqual(r.look.undo?.undo?.op, 'put_asset');
-    } else assert.ok(r.killed);
-  }
-});
-
 // what MOGA keeps of a project beside its compositions is written whole too: beside its place, then renamed over it
 const KEPT = [
   ['tokens.json', { brand: { ink: { $type: 'color', $value: '#123456' } } }, 'put_token', { ref: '{brand.red}', type: 'color', value: '#d93025' }],

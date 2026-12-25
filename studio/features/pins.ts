@@ -1,4 +1,4 @@
-// Pinned tabs, as a browser's: anything a preview tab opens (a composition, an asset, a picture, a video, a doc) can be
+// Pinned tabs, as a browser's: anything a preview tab opens (a composition, a picture, a video, a doc) can be
 // pinned to the top of the tab column, where it stays, in the order the person put it, after its tab is closed. A
 // pinned tab that is open shows there instead of in the list of open tabs. Kept on this device for each project
 // (`moga.pins.<project>`).

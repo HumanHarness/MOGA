@@ -18,7 +18,7 @@ import { folderFiles, setRecord, type PackageRecord } from './packages.ts';
 import type { Project } from './project.ts';
 import { metaOf, withMeta } from './tsx-meta.ts';
 import { parseTsx } from './tsx-parse.ts';
-import { hasParts, partsFolder, tsxFiles } from './tsx-files.ts';
+import { hasParts, partsFolder, tsxCompositions, tsxFiles } from './tsx-files.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { behind, FORMAT } from '../core/format-version.ts';
 import { upgrade } from '../core/tsx-upgrade.ts';
@@ -247,14 +247,11 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
       version: head(src)?.id,
     };
   const result: ImportResult = {
-    kind: 'compositions',
     name: '',
     from: origin(name),
-    assets: { copied: [], renamed: [], shared: [] },
     components: [],
     media: [],
     strings: {},
-    presets: [],
     tokens: [],
     warnings: [],
   };
@@ -343,7 +340,7 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
 }
 
 /** export_item of a TSX composition: the composition and what it imports, laid out as a small project in `out`. */
-export function tsxExportBundle(p: Project, name: string, out: string, copy: boolean) {
+export function tsxExportBundle(p: Project, name: string, out: string) {
   const { comps, files: all, outside, media } = closure(p.dir, name);
   const from: Origin = {
     project: idOf(p.dir),
@@ -358,13 +355,11 @@ export function tsxExportBundle(p: Project, name: string, out: string, copy: boo
     write(out, carried(p.dir, r, its, out, r.rel, new Map(), metaOf(r.tree).from));
   }
   const missing = media.filter((m) => !fs.statSync(path.join(p.dir, m), { throwIfNoEntry: false })?.isFile());
-  if (copy) {
-    for (const m of media.filter((x) => !missing.includes(x))) {
-      fs.mkdirSync(path.dirname(path.join(out, m)), { recursive: true });
-      fs.copyFileSync(path.join(p.dir, m), path.join(out, m));
-    }
-    for (const f of new Set(files.map(unitOf))) if (fs.existsSync(path.join(p.dir, f))) fs.cpSync(path.join(p.dir, f), path.join(out, f), { recursive: true });
+  for (const m of media.filter((x) => !missing.includes(x))) {
+    fs.mkdirSync(path.dirname(path.join(out, m)), { recursive: true });
+    fs.copyFileSync(path.join(p.dir, m), path.join(out, m));
   }
+  for (const f of new Set(files.map(unitOf))) if (fs.existsSync(path.join(p.dir, f))) fs.cpSync(path.join(p.dir, f), path.join(out, f), { recursive: true });
   const tokens = tokensNeeded(p, tokensOf(p.dir, [...comps.map((r) => r.rel), ...all]), kitTokens());
   const named = flatRefs(tokens);
   const packages = recordsOf(p, files.map(unitOf));
@@ -386,11 +381,10 @@ export function tsxExportBundle(p: Project, name: string, out: string, copy: boo
   ]);
   return {
     bundle: out,
-    files: comps.length + parts.length + (copy ? media.length - missing.length + files.length : 0),
+    files: comps.length + parts.length + media.length - missing.length + files.length,
     components: [...new Set(files.map(unitOf))],
     media: media.filter((m) => !missing.includes(m)),
     languages: Object.keys(said),
-    presets: [],
     tokens: named,
     ...(outside.length ? { outside } : {}),
     ...(missing.length ? { missing } : {}),
@@ -426,6 +420,21 @@ function ownFiles(p: Project, name: string) {
   return { files: out, media, nested, said: { ...(title ? { title } : {}), ...(description ? { description } : {}) } };
 }
 
+/** This project's compositions that `others` have copies of (import_item), by name, with each copy. */
+export function usedElsewhere(p: Project, others: Project[]): Map<string, { project: string; projectName: string; as: string }[]> {
+  const id = idOf(p.dir);
+  const out = new Map<string, { project: string; projectName: string; as: string }[]>();
+  for (const o of others)
+    for (const rel of tsxCompositions(o.dir)) {
+      const text = fs.readFileSync(path.join(o.dir, rel), 'utf8');
+      if (!text.includes(id)) continue;
+      const from = metaOf(parseTsx(text)).from;
+      if (from?.project !== id) continue;
+      out.set(from.name, [...(out.get(from.name) ?? []), { project: idOf(o.dir), projectName: o.name, as: nameOf(rel) }]);
+    }
+  return out;
+}
+
 /** Where a TSX composition was copied from. */
 export const tsxOrigin = (p: Project, name: string): Origin | undefined => metaOf(read(p.dir, fileOf(name)).tree).from;
 
@@ -459,9 +468,5 @@ export function tsxPushBack(here: Project, origin: Project, name: string): { pro
 export const TSX_EXCHANGE: TsxExchange = {
   is: isTsxComposition,
   copyInto: tsxCopyInto,
-  exportBundle: tsxExportBundle,
-  origin: tsxOrigin,
-  follow: tsxFollow,
-  pushBack: tsxPushBack,
   own: ownFiles,
 };

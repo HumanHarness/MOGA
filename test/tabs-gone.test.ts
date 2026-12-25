@@ -10,39 +10,35 @@ test('a deleted composition takes its own tab and the tabs of its elements, noth
   assert.equal(shows({ kind: 'doc', name: 'layer:teaser#s1#headline' }, g), true);
   assert.equal(shows({ kind: 'composition', name: 'teaser-slash' }, g), false);
   assert.equal(shows({ kind: 'doc', name: 'layer:teaser-slash#s1#headline' }, g), false);
-  assert.equal(shows({ kind: 'asset', name: 'teaser' }, g), false);
   assert.equal(shows({ kind: 'doc', name: 'skill:teaser' }, g), false);
 });
 
-test('a deleted asset or reference takes only its own tab', () => {
-  assert.equal(shows({ kind: 'asset', name: 'ctaButton' }, { kind: 'asset', name: 'ctaButton' }), true);
-  assert.equal(shows({ kind: 'composition', name: 'ctaButton' }, { kind: 'asset', name: 'ctaButton' }), false);
+test('a deleted reference takes only its own tab', () => {
   assert.equal(shows({ kind: 'reference', name: 'media/ref.mov' }, { kind: 'reference', name: 'media/ref.mov' }), true);
   assert.equal(shows({ kind: 'media', name: 'media/ref.mov' }, { kind: 'reference', name: 'media/ref.mov' }), false);
   assert.equal(
-    showsAny({ kind: 'asset', name: 'b' }, [
+    showsAny({ kind: 'reference', name: 'b' }, [
       { kind: 'composition', name: 'a' },
-      { kind: 'asset', name: 'b' },
+      { kind: 'reference', name: 'b' },
     ]),
     true,
   );
 });
 
-test('what an agent deleted is found among the open tabs and pins, once each', () => {
+test('what an agent deleted is found among the open tabs and pins, once each, with a pin of an asset from an earlier MOGA', () => {
   const open = [
     { kind: 'composition', name: 'teaser' },
     { kind: 'doc', name: 'layer:gone#s1#title' },
     { kind: 'composition', name: 'gone' },
-    { kind: 'asset', name: 'ctaButton' },
     { kind: 'asset', name: 'old' },
     { kind: 'reference', name: 'media/ref.mov' },
     { kind: 'doc', name: 'rule:pace' },
   ] as const;
-  assert.deepEqual(missing([...open], { compositions: [{ name: 'teaser' }], assets: ['ctaButton'] }), [
+  assert.deepEqual(missing([...open], { compositions: [{ name: 'teaser' }] }), [
     { kind: 'composition', name: 'gone' },
     { kind: 'asset', name: 'old' },
   ]);
-  assert.deepEqual(missing([...open], { compositions: [{ name: 'teaser' }, { name: 'gone' }], assets: ['ctaButton', 'old'] }), []);
+  assert.deepEqual(missing([...open], { compositions: [{ name: 'teaser' }, { name: 'gone' }] }), [{ kind: 'asset', name: 'old' }]);
 });
 
 test('the tab in front stays in front, else the next one left after it, else the last one', () => {
@@ -63,15 +59,14 @@ const moved = (from: string, to: string, hash = 'h1') => ({
     { path: to, before: null, after: hash },
   ],
 });
-const has = (compositions: string[], assets: string[] = []) => ({ compositions: compositions.map((name) => ({ name })), assets });
+const has = (compositions: string[]) => ({ compositions: compositions.map((name) => ({ name })) });
 
-test('a renamed composition or asset is found under its new name, through later renames', () => {
+test('a renamed composition is found under its new name, through later renames', () => {
   const main = { kind: 'composition', name: 'main' } as const;
   assert.equal(renamedTo(main, [moved('compositions/main.json', 'compositions/promo.json')], has(['promo'])), 'promo');
   // newest first: main → promo, then promo → final
   const chain = [moved('compositions/promo.json', 'compositions/final.json', 'h2'), moved('compositions/main.json', 'compositions/promo.json')];
   assert.equal(renamedTo(main, chain, has(['final'])), 'final');
-  assert.equal(renamedTo({ kind: 'asset', name: 'old' }, [moved('assets/old.json', 'assets/new.json')], has([], ['new'])), 'new');
 });
 
 test('a deleted one is not renamed: no new file with its content, a new name gone again, or an older rename of the name', () => {
@@ -92,9 +87,8 @@ test('a rename points a composition tab and its element tabs at the new name, no
   assert.deepEqual(renamedTab({ kind: 'doc', name: 'layer:main#s1#title' }, 'composition', 'main', 'promo'), { kind: 'doc', name: 'layer:promo#s1#title' });
   const same = { kind: 'doc', name: 'layer:main-2#s1#title' };
   assert.equal(renamedTab(same, 'composition', 'main', 'promo'), same);
-  const asset = { kind: 'asset', name: 'main' };
-  assert.equal(renamedTab(asset, 'composition', 'main', 'promo'), asset);
-  assert.deepEqual(renamedTab(asset, 'asset', 'main', 'promo'), { kind: 'asset', name: 'promo' });
+  const video = { kind: 'reference', name: 'main' };
+  assert.equal(renamedTab(video, 'composition', 'main', 'promo'), video);
 });
 
 test('a TSX rename rewrites the root id, follows chains and leaves same-named components alone', () => {

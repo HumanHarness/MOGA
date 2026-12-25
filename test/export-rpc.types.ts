@@ -5,7 +5,10 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 // the Studio's copies of what the export operations answer stay the ones ops/ answers with
 type Exchange = typeof import('../ops/exchange.ts');
-const sameBundle: Same<Omit<import('../core/export-rpc.ts').ExportedBundle, 'bytes'>, ReturnType<Exchange['exportBundle']>> = true;
+const sameBundle: Same<
+  Omit<import('../core/export-rpc.ts').ExportedBundle, 'bytes'>,
+  ReturnType<typeof import('../ops/tsx-exchange.ts').tsxExportBundle>
+> = true;
 const sameTaste: Same<import('../core/export-rpc.ts').ExportedTaste, ReturnType<Exchange['exportTaste']>> = true;
 const sameDescribed: Same<import('../core/export-rpc.ts').PackedDescription, import('../ops/package-format.ts').Described> = true;
 type Packed = import('../core/export-rpc.ts').PackedComponent;

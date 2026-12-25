@@ -74,9 +74,3 @@ test('put_composition writes a TSX composition whole, in canonical layout, refus
   assert.ok(!fs.existsSync(path.join(dir, 'compositions', 'bad.tsx')), 'a refused new file is not left behind');
   assert.equal(read(dir, 'film'), film);
 });
-
-test('separate_compositions leaves TSX compositions as they are', async () => {
-  const { dir, ctx } = project();
-  await registry.run('separate_compositions', {}, ctx);
-  assert.equal(read(dir, 'film'), film);
-});

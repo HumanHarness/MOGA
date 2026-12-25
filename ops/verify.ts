@@ -13,7 +13,7 @@ import { layersOf, shots } from '../core/core.ts';
 import type { Project, Target } from './project.ts';
 import { contactSheet, type Renderer, type Still, type Theme } from './render.ts';
 import { notesOf } from './feedback.ts';
-import { Library, regressionDoc, repeats, fingerprint, type Example } from './library.ts';
+import { Library, regressionDoc, repeats, type Example } from './library.ts';
 import { runCodeRules } from './code-rules.ts';
 import { relPath } from './rel.ts';
 import { buildError } from './components.ts';
@@ -21,9 +21,9 @@ import { goldenPath, readGolden, writeGolden } from './golden.ts';
 
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
 export type VerifyContext = { project: Project; renderer: Renderer; outDir: string; signal?: AbortSignal };
-export type Pick1 = { composition?: string; asset?: string; lang?: string };
+export type Pick1 = { composition?: string; lang?: string };
 export type CheckResult = { target: Target; errors: number; warnings: number; reviews: number; issues: Issue[]; note?: string };
-const target = (i: Pick1): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition || '' }), ...(i.lang ? { lang: i.lang } : {}) });
+const target = (i: Pick1): Target => ({ composition: i.composition || '', ...(i.lang ? { lang: i.lang } : {}) });
 const rel = (ctx: VerifyContext, f: string) => relPath(ctx.project.dir, f);
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -124,12 +124,10 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   issues.push(...checkRules(c, taste.rules));
   // and the rules it wrote as code (lint/<id>.ts): data ones always, ones that read pixels when rendering
   issues.push(...(await runCodeRules(ctx, target(i), c, i.render !== false)));
-  // an asset preview's length is made up, so timing rules do not apply to it
-  if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold' && x.rule !== 'text/reading-time');
   if (i.lang && i.lang !== ctx.project.sourceLang) {
-    const source = i.asset ? ctx.project.assetDocSource(i.asset) : ctx.project.stageDoc(i.composition || '');
+    const source = ctx.project.stageDoc(i.composition || '');
     for (const [s, where] of translate(source, ctx.project.components(), ctx.project.messages(i.lang)).missing)
-      for (const w of where.filter((x) => x.layer || i.asset))
+      for (const w of where.filter((x) => x.layer))
         issues.push({
           rule: 'i18n/missing',
           severity: RULES['i18n/missing'].sev,
@@ -141,7 +139,6 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   issues.push(...badExamples(ctx, i));
   // a storyboard or contact sheet says it is no film (meta.allow.film): the film's rules are left out
   issues = forComposition(issues, c.meta);
-  if (i.asset) issues = issues.map((x) => ({ ...x, asset: i.asset }));
   return {
     target: target(i),
     errors: issues.filter((x) => x.severity === 'error').length,
@@ -208,27 +205,24 @@ export const ciSheet = async (ctx: VerifyContext, name: string, files: Still[]) 
 export const openNotes = (project: Project, composition: string): Note[] =>
   notesOf(project, composition).filter((n) => !n.mark && n.status !== 'resolved' && n.verdict !== 'good');
 
-/** Project CI: every composition and asset checked and compared with its goldens. `tsx` judges the compositions written
+/** Project CI: every composition checked and compared with its goldens. `tsx` judges the compositions written
  * in TSX, from the layer that reads them (ops/registry/ci.ts). */
 export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?: string }, tsx: () => Promise<CiResult[]>) {
   const ciDir = ciDirOf(ctx);
   fs.rmSync(ciDir, { recursive: true, force: true });
-  // every composition and asset, in every language: translated text can overflow, overlap or go missing
-  const base: Target[] = [
-    ...ctx.project
-      .list('compositions')
-      .filter((n) => !i.composition || n === i.composition)
-      .map((n) => ({ composition: n })),
-    ...(i.composition ? [] : ctx.project.list('assets').map((n) => ({ asset: n }))),
-  ];
+  // every composition, in every language: translated text can overflow, overlap or go missing
+  const base: Target[] = ctx.project
+    .list('compositions')
+    .filter((n) => !i.composition || n === i.composition)
+    .map((n) => ({ composition: n }));
   const source = ctx.project.sourceLang;
   const targets: Target[] = ctx.project.langs().flatMap((lang) => base.map((tg) => (lang === source ? tg : { ...tg, lang })));
   const results: CiResult[] = [];
   for (const tg of targets) {
-    const key: string = (tg.asset !== undefined ? `assets/${tg.asset}` : tg.composition) + (tg.lang ? `@${tg.lang}` : '');
+    const key: string = tg.composition + (tg.lang ? `@${tg.lang}` : '');
     const l = await check(ctx, { ...tg, render: true });
     const c = ctx.project.compiled(tg);
-    const frames = tg.asset ? [c.frames - 1] : keyFrames(c, 2);
+    const frames = keyFrames(c, 2);
     const visualDiffs: FrameChange[] = [];
     const sheets: string[] = [];
     let written = 0;
@@ -237,14 +231,13 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
       const r = await againstGoldens(ctx, key, files, { update: i.update, theme });
       visualDiffs.push(...r.diffs);
       written += r.written;
-      if (!tg.asset) sheets.push(await ciSheet(ctx, `${key}-sheet-${theme}`, files));
+      sheets.push(await ciSheet(ctx, `${key}-sheet-${theme}`, files));
     }
-    results.push({ ...l, visualDiffs, written, sheets, openNotes: tg.composition ? openNotes(ctx.project, tg.composition) : [] });
+    results.push({ ...l, visualDiffs, written, sheets, openNotes: openNotes(ctx.project, tg.composition) });
   }
   results.push(...(await tsx()));
   // a check that looked at nothing says nothing about the project: it must not read as a pass
-  if (!results.length)
-    throw new Error(i.composition ? `no composition ${i.composition} to check` : 'nothing to check: the project has no composition and no asset');
+  if (!results.length) throw new Error(i.composition ? `no composition ${i.composition} to check` : 'nothing to check: the project has no composition');
   const failed = results.filter((r) => r.errors || r.visualDiffs.length);
   // each taste rule still says what its good and bad cases said when it was accepted
   const rules = ctx.project.taste().rules;
@@ -263,7 +256,7 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
     report: rel(ctx, path.join(ciDir, 'report.json')),
     taste: report.taste,
     summary: results.map((r) => ({
-      target: (r.target.asset ? 'asset ' + r.target.asset : r.target.composition) + (r.target.lang ? ` (${r.target.lang})` : ''),
+      target: r.target.composition + (r.target.lang ? ` (${r.target.lang})` : ''),
       errors: r.errors,
       warnings: r.warnings,
       reviews: r.reviews,
@@ -284,13 +277,9 @@ function badExamples(ctx: VerifyContext, i: Pick1): Issue[] {
     severity: RULES['example/repeat'].sev,
     ...(layer ? { layer } : {}),
     example: e.id,
-    message: `${e.scope === 'asset' ? `asset ${e.asset}` : e.scope} is unchanged from bad example ${e.id}: ${e.note}`,
+    message: `${e.scope} is unchanged from bad example ${e.id}: ${e.note}`,
     fix: `Change it so the problem is gone (get_example ${e.id} shows what was judged), or, if the judgement no longer holds, remove_example ${e.id}.`,
   });
-  if (i.asset) {
-    const h = fingerprint(assets[i.asset]);
-    return bad.filter((e) => e.scope === 'asset' && e.hash === h).map((e) => issue(e));
-  }
   const doc = ctx.project.get('compositions', i.composition || '');
   return repeats(doc, assets, bad).map((r) => issue(r.example, r.layer));
 }

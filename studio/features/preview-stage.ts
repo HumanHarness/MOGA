@@ -8,7 +8,7 @@ import { answerAsk } from './stage-asks';
 import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
 import type { LoadStep, LoadTrace } from './stage-trace';
 export type { LoadStep, LoadTrace } from './stage-trace';
-import { activeTab, asset, composition, duration, lang, mode, playhead, playing, reference, tell, tellError, timeline } from '../store';
+import { activeTab, composition, duration, lang, mode, playhead, playing, reference, tell, tellError, timeline } from '../store';
 import { frameRate } from './frame-rate';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
@@ -175,7 +175,7 @@ export const refreshing = scoped(false);
 export const refreshSlow = scoped(false);
 export const REFRESH_QUIET_MS = 1000;
 /** What the preview asks its stage to show; the same target loaded again is a refresh. */
-const target = () => `${reference() ?? ''}|${composition() ?? ''}|${asset() ?? ''}|${tsxShown() ?? ''}`;
+const target = () => `${reference() ?? ''}|${composition() ?? ''}|${tsxShown() ?? ''}`;
 /** Unknown inputs (loading, an older stage or a comparison) conservatively follow every component edit. */
 export function usesStageComponent(tag: string): boolean {
   const own = st();
@@ -521,9 +521,9 @@ export function load() {
   const seq = ++st().loadSeq;
   stageLoads().start(seq);
   st().loadAt = Date.now();
-  note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
+  note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, reference: reference() ? 'yes' : null } });
   const l = lang() ? { lang: lang() } : {};
-  const named = reference() ? `reference ${reference()}` : composition() ? `composition ${composition()}` : asset() ? `asset ${asset()}` : (tsxShown() ?? '');
+  const named = reference() ? `reference ${reference()}` : composition() ? `composition ${composition()}` : (tsxShown() ?? '');
   trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
   const own = st();
   own.loadKey = untracked(target);
@@ -554,7 +554,7 @@ export function load() {
   const what = loadWhat();
   if (what) send({ type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), ...l, seq });
 }
-// keep the stage on the composition or asset, theme and time the app shows
+// keep the stage on the composition, theme and time the app shows
 scopeEffect(() => {
   const overlay = tsxShown() && previewMapping();
   const inputs = comparing()
@@ -562,7 +562,6 @@ scopeEffect(() => {
     : JSON.stringify([
         composition(),
         namedTsx(),
-        asset(),
         reference(),
         reference() && mediaColour(reference())?.id,
         lang(),

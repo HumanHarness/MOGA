@@ -1,8 +1,6 @@
 // The timeline's operations (docs/decisions/timeline.md §5), each one commit keeping §3; inputs: core/timeline-edit-rpc.ts.
-import { type Project } from '../project.ts';
-import * as history from '../history.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
-import type { Doc, Layer, Time } from '../../core/types.ts';
+import type { Layer, Time } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
 import { readTsx, editTsx } from './tsx-run.ts';
 import { tsxTimelineRows } from './tsx-read.ts';
@@ -40,24 +38,6 @@ export function find(placed: Map<string, Placed>, ref: string): Placed {
   const p = placed.get(ref) ?? [...placed.values()].find((x) => x.el.name === ref);
   if (!p) throw coded('element/missing', { id: ref }, `no element "${ref}" in the composition (elements: ${[...placed.keys()].slice(0, 30).join(', ')})`);
   return p;
-}
-
-/** Refuses when a value this change reads differs between the composition at `base` and now. */
-export function checkBase(p: Project, composition: string, base: string | undefined, read: (d: Doc) => unknown) {
-  if (base === undefined || base === history.head(p)?.id) return;
-  let then: Doc;
-  try {
-    then = history.show(p, base, `compositions/${composition}.json`) as Doc;
-  } catch (e) {
-    throw new Error(`cannot read ${composition} at ${base}: ${(e as Error).message}`);
-  }
-  const now = p.get('compositions', composition) as Doc;
-  if (JSON.stringify(read(then)) !== JSON.stringify(read(now)))
-    throw coded(
-      'timeline/changed',
-      { composition },
-      `what this changes in ${composition} was changed since ${base} (by another device or an agent): read it again and redo the change`,
-    );
 }
 
 export const TIMELINE_EDIT_OPERATIONS: Operation[] = [

@@ -541,7 +541,7 @@ function App() {
       </If>
       <FormatDialog />
       <ExportDialog />
-      {/* Ctrl/⌘+K: find an asset, a composition, a panel or a Settings page and open it */}
+      {/* Ctrl/⌘+K: find a library item, a composition, a panel or a Settings page and open it */}
       <Palette />
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />

@@ -173,7 +173,7 @@ export default () => (
   assert.ok((await compileTsx(b.project.dir, 'compositions/film-2.tsx')).composition);
 
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-parts-'));
-  tsxExportBundle(b.project, 'film-2', out, false);
+  tsxExportBundle(b.project, 'film-2', out);
   assert.ok(fs.existsSync(path.join(out, 'compositions/film-2/intro.tsx')));
 
   fs.writeFileSync(path.join(b.project.dir, 'compositions/film-2/intro.tsx'), text(b, 'film-2/intro.tsx').replace('#ff0000', '#00ff00'));
@@ -245,7 +245,7 @@ test('a renamed nested composition keeps its package shader and only its own pic
   });
   const dir = a.project.dir;
   const out = filmProject();
-  assert.deepEqual(tsxExportBundle(a.project, 'film', out, true).missing, [picture]);
+  assert.deepEqual(tsxExportBundle(a.project, 'film', out).missing, [picture]);
   const bytes = grainPng(74);
   fs.writeFileSync(path.join(dir, picture), bytes);
   const b = project({ 'compositions/plate.tsx': card });
@@ -261,11 +261,11 @@ test('a renamed nested composition keeps its package shader and only its own pic
   fs.writeFileSync(path.join(dir, dependency), shaderFiles[grain].replace(picture, 'media/second.png'));
   fs.writeFileSync(path.join(dir, grain), 'import Second from "./second.tsx";\n' + shaderFiles[grain]);
   assert.deepEqual(tsxMediaNamed(dir, 'film'), [picture, 'media/second.png']);
-  assert.deepEqual(tsxExportBundle(a.project, 'film', out, true).missing, ['media/second.png']);
+  assert.deepEqual(tsxExportBundle(a.project, 'film', out).missing, ['media/second.png']);
   assert.ok(fs.existsSync(path.join(out, dependency)));
   fs.writeFileSync(path.join(dir, grain), 'import Again from "./grain.tsx";\n' + shaderFiles[grain]);
   assert.deepEqual(tsxMediaNamed(dir, 'film'), [picture]);
-  assert.throws(() => tsxExportBundle(a.project, 'film', out, true), /imports itself/);
+  assert.throws(() => tsxExportBundle(a.project, 'film', out), /imports itself/);
   fs.unlinkSync(path.join(dir, grain));
   assert.deepEqual(tsxMediaNamed(dir, 'film'), []);
 });
@@ -287,7 +287,7 @@ test("a film's own tokens go with it into a bundle and another project, where on
   assert.deepEqual((await compileTsx(a.project.dir, 'compositions/film.tsx')).diagnostics, []);
 
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tokens-')), 'film.moga');
-  const bundle = tsxExportBundle(a.project, 'film', out, true);
+  const bundle = tsxExportBundle(a.project, 'film', out);
   assert.deepEqual([...bundle.tokens].sort(), ['brand.ink', 'brand.red', 'size.box']);
   assert.deepEqual((await compileTsx(out, 'compositions/film.tsx')).diagnostics, []);
 

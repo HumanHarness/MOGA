@@ -120,7 +120,7 @@ export const editInputs = {
     type: 'object',
     required: ['kind', 'from', 'to'],
     properties: {
-      kind: { enum: ['composition', 'asset', 'component'] },
+      kind: { enum: ['composition', 'component'] },
       from: { type: 'string', minLength: 1, description: 'Its name now (a component by its tag)' },
       to: { type: 'string', minLength: 1, description: 'Its new name' },
     },
@@ -128,7 +128,7 @@ export const editInputs = {
   update_original: {
     type: 'object',
     required: ['kind', 'name'],
-    properties: { kind: { enum: ['composition', 'asset'] }, name: { type: 'string' }, message: { type: 'string' } },
+    properties: { kind: { enum: ['composition'] }, name: { type: 'string' }, message: { type: 'string' } },
   },
   read_item: {
     type: 'object',
@@ -168,7 +168,7 @@ export type EditResults = {
     track?: string;
     tracks?: string[];
   };
-  rename: { kind: 'composition' | 'asset' | 'component'; from: string; to: string; updated: string[] };
+  rename: { kind: 'composition' | 'component'; from: string; to: string; updated: string[] };
   update_original: { project: string; name: string; version?: string };
   read_item: ItemText;
 };

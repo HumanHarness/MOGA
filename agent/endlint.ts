@@ -6,7 +6,7 @@ const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (
 
 /** Operations that change a composition: a turn that ran one is linted at its end. */
 export const EDITS =
-  /^(edit_elements|link_value|set_|patch_|put_composition|add_|new_composition|move_|look_at|stagger_|nest_|use_template|restore|undo|redo|remove|cut$|split_element$|slip_elements$|separate_audio$|convert_text$|bake_control$)/;
+  /^(edit_elements|link_value|set_|patch_|put_composition|add_|new_composition|move_|look_at|stagger_|nest_elements|restore|undo|redo|remove|cut$|split_element$|slip_elements$|separate_audio$|convert_text$|bake_control$)/;
 /** A call that can finish the request with its reply (REPLY in toolset.ts): an operation that changes a composition,
  * or a write of the agent's file tools (the composition's file, issue #1856). */
 export const endsWith = (name: string) => EDITS.test(name) || /^(write|edit)$/.test(name);

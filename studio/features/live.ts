@@ -11,7 +11,7 @@ import { effect } from 'nsh';
 import { base, rpc, stillInProject, working } from '../api';
 import { here, perScope } from '../scope';
 import { paramWrites, previewRevision } from '../timeline-read';
-import { asset, chat, composition, follow, info, loadVersions, openTab, refresh, reviseProject, tabs, tell, timeline, versions } from '../store';
+import { chat, composition, follow, info, loadVersions, openTab, refresh, reviseProject, tabs, tell, timeline, versions } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { usesStageComponent } from './preview-stage';
 import { restoredPins } from './pins';
@@ -42,7 +42,6 @@ type Show = {
   attr?: string;
   compare?: ComparisonSource[];
   composition?: string;
-  asset?: string;
   t?: number;
   element?: string;
   guide?: string;
@@ -65,7 +64,7 @@ const kept = perScope(() => ({
   redrawPreview: false,
   bump: undefined as ReturnType<typeof setTimeout> | undefined,
 }));
-/** Asks once whether open tabs are gone, for every composition or asset file heard of meanwhile: a project read or
+/** Asks once whether open tabs are gone, for every composition file heard of meanwhile: a project read or
  * an agent's batch of edits says so for many files at once, and each used to ask for the project's info, and through
  * it the missing media, the uses and the media states again (about 100 calls opening the sample). One check runs at
  * a time; files heard of while it runs get one more after it. */
@@ -86,11 +85,7 @@ function prune(): Promise<void> {
 }
 /** Whether the stage draws from this file. */
 const shows = (f: string) =>
-  (!!composition() && f === `compositions/${composition()}.json`) ||
-  (!!asset() && f.startsWith('assets/')) ||
-  f.startsWith('tokens') ||
-  f.startsWith('components/') ||
-  f.startsWith('pages/');
+  (!!composition() && f === `compositions/${composition()}.json`) || f.startsWith('tokens') || f.startsWith('components/') || f.startsWith('pages/');
 /** What is on the stage changed: draw it again, once for the files heard of together (a component is several files,
  * a project read is all of them; each bump of the revision asks for the uses, the media states and the missing media
  * again and reloads the stage). */
@@ -119,9 +114,9 @@ function changed(file: string) {
   if (f === PANEL_FILE) return void loadToolPanel();
   // the link dropped, a change waits on the room: the rail says so now, not at its next ask (cloud-sync.tsx EVERY)
   if (f === STATUS_FILE) return cloudStatusNow();
-  // a composition or an asset an agent deleted closes its tabs and pins first (drop-gone.ts), so the stage is never
+  // a composition an agent deleted closes its tabs and pins first (drop-gone.ts), so the stage is never
   // asked to draw what is gone
-  if (f.startsWith('compositions/') || f.startsWith('assets/')) {
+  if (f.startsWith('compositions/')) {
     // drawn again once, after the check, however many of its files were heard of
     const k = kept();
     k.redraws.add(f);
@@ -134,7 +129,7 @@ function changed(file: string) {
     );
   } else redraw(f);
   // a token made, set or deleted: the tokens panel, the presets and the tuned values read them again
-  if (f === 'moga.json' || f.startsWith('assets/') || f.startsWith('media/luts/')) paramWrites.update((n) => n + 1);
+  if (f === 'moga.json' || f.startsWith('media/luts/')) paramWrites.update((n) => n + 1);
   if (f.startsWith('tokens') || f === 'moga.json') reloadTokens();
   // the project's working colour space is in moga.json (docs/decisions/colour.md#project-colour), and the stage takes it
   // with its source: a change to it (here, from an agent or another device) is drawn again, over the frame on screen
@@ -211,7 +206,7 @@ async function showTarget(s: Show) {
   const item = s.composition && info()?.compositions.find((c) => c.name === s.composition);
   if (item && 'format' in item && item.format === 'tsx' && s.element) return openProperty(item.name, s.element, s.attr, s.t);
   if (item && 'format' in item && item.format === 'tsx') openTab({ kind: 'tsx', name: `compositions/${item.name}.tsx` });
-  else openTab(s.composition ? { kind: 'composition', name: s.composition } : { kind: 'asset', name: s.asset! });
+  else openTab({ kind: 'composition', name: s.composition! });
   if (s.t !== undefined) seek(s.t);
   if (!s.element) return;
   // the row the element is drawn in: its stretch on screen at t, else its first

@@ -13,7 +13,7 @@ import { exportFile } from './export-files';
 import { EXPORTS, openComps, openExport, openFrameExport, openLayerExport, pct, pickedLayer, renderNow, running, waiting } from './export';
 
 /** What is open and picked, for the panel's shortcuts: the composition on screen, and the element picked on the
- * timeline or the preview when it is made from an asset or draws one of the project's own components. */
+ * timeline or the preview when it draws one of the project's own components. */
 export const picked = scopedComputed(() => {
   const s = selection();
   const tl = timeline();
@@ -21,8 +21,8 @@ export const picked = scopedComputed(() => {
   const one = s?.picks?.length === 1 ? s.picks[0] : s?.layer ? { scene: s.scene, layer: s.layer } : null;
   if (!one || !tl) return null;
   const t = tl.tracks.find((x) => x.parts.some((p) => p.layer === one.layer && (!one.scene || p.scene === one.scene)));
-  if (!t || (!t.asset && !t.component)) return null;
-  return { name: layerName(one.layer), asset: t.asset, component: t.component };
+  if (!t || !t.component) return null;
+  return { name: layerName(one.layer), component: t.component };
 });
 
 /** On the web a bundle goes out as one .moga.zip file: the menu says so. */
@@ -42,7 +42,6 @@ export const moreItems = () => {
       disabled: !shownComposition() || !pickedLayer(),
     },
     { value: 'composition', title: zipped(tr('export.file_composition')), icon: DEFAULT_ICON, disabled: !shownComposition() },
-    { value: 'asset', title: zipped(tr('export.file_asset')), icon: 'shapes' as const, disabled: !p?.asset },
     { value: 'component', title: tr('export.file_component'), icon: 'file-code' as const, disabled: !p?.component },
     { value: 'project', title: tr('export.file_project'), icon: 'box' as const },
   ];
@@ -53,7 +52,6 @@ export function exportVia(v: string) {
   if (v === 'frame') return openFrameExport();
   if (v === 'layer') return openLayerExport();
   if (v === 'composition') return void exportFile('composition', shownComposition());
-  if (v === 'asset' && picked()?.asset) return void exportFile('asset', picked()!.asset!);
   if (v === 'component' && picked()?.component) return void exportFile('component', picked()!.component!);
   if (v === 'project') return void exportFile('project');
 }

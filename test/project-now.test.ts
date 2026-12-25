@@ -21,7 +21,7 @@ function emptyProject() {
 
 test('a new project is said to be empty, with nothing to read and where to start', () => {
   const s = projectNow(emptyProject());
-  assert.match(s, /^<project-now compositions="0" assets="0" media="0">\nThis project is new and empty: /);
+  assert.match(s, /^<project-now compositions="0" media="0">\nThis project is new and empty: /);
   assert.match(s, /Do not explore it\./);
   assert.match(s, /start it: write compositions\/<name>\.tsx/);
 });
@@ -36,7 +36,7 @@ test('a project with media but no composition starts with a new TSX file', () =>
 
 test('a project with compositions names them, with length and size', () => {
   const s = projectNow(new Project(filmProject()));
-  assert.match(s, /^<project-now compositions="\d+" assets="\d+" media="\d+">\n- /);
+  assert.match(s, /^<project-now compositions="\d+" media="\d+">\n- /);
   assert.match(s, /\n- teaser( "[^"]*")? [\d.]+s 1920x1080 \(compositions\/teaser\.tsx\)\n/);
   assert.match(s, /no composition open/);
 });
@@ -66,7 +66,7 @@ test('a new project opened in TSX: its empty main composition is shown as its so
   const s = projectNow(ctx.project);
   assert.match(
     s,
-    /^<project-now compositions="1" assets="0" media="0">\nThis project is new: its one composition is its main composition, named main \(the person sees its title "主合成"; tools take the name main\), in compositions\/main\.tsx\./,
+    /^<project-now compositions="1" media="0">\nThis project is new: its one composition is its main composition, named main \(the person sees its title "主合成"; tools take the name main\), in compositions\/main\.tsx\./,
   );
   assert.ok(s.includes(fs.readFileSync(path.join(e.dir, 'compositions', 'main.tsx'), 'utf8').trimEnd()));
   assert.match(s, /Its background "transparent" paints nothing/);

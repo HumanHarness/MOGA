@@ -40,7 +40,7 @@ export function placeNow(): Place {
     tab:
       t?.kind === 'tsx' && !c?.grid && t.name.startsWith('compositions/')
         ? { kind: 'composition', name: t.name.slice('compositions/'.length).replace(/\.tsx$/, '') }
-        : t && (t.kind === 'composition' || t.kind === 'asset' || t.kind === 'reference') && !c?.grid
+        : t && (t.kind === 'composition' || t.kind === 'reference') && !c?.grid
           ? { kind: t.kind, name: t.name }
           : undefined,
     ...(t?.kind === 'tsx' && !c && focusedMap()?.path === t.name ? { element: focusedMap()!.element, attr: focusedMap()!.attr } : {}),
@@ -109,12 +109,7 @@ export async function showPlace(p: Place) {
     return;
   }
   if (p.tab) {
-    const there =
-      p.tab.kind === 'composition'
-        ? names?.compositions.some((c) => c.name === p.tab!.name)
-        : p.tab.kind === 'asset'
-          ? names?.assets.includes(p.tab.name)
-          : true;
+    const there = p.tab.kind === 'composition' ? names?.compositions.some((c) => c.name === p.tab!.name) : true;
     const comp = p.tab.kind === 'composition' && names?.compositions.find((c) => c.name === p.tab!.name);
     if (comp && 'format' in comp && comp.format === 'tsx') {
       if (p.element && !p.diff) return w.run(() => openProperty(comp.name, p.element!, p.attr, p.t));

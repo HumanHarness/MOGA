@@ -178,20 +178,6 @@ export function componentLook(schema: { 'x-moga-label'?: unknown; 'x-moga-icon'?
   };
 }
 
-/** A composition's meta as it draws: without its label and icon, which only the Studio shows, its sounds, which are
- * heard, and where it was copied from (import_item, update_original), so labelling one, putting a sound under it or
- * writing it back to its original renders nothing again (a frame's key reads a nested composition's meta). */
-export function drawnMeta<M extends object>(meta: M): Omit<M, 'label' | 'icon' | 'sounds' | 'from'> {
-  const {
-    label: _label,
-    icon: _icon,
-    sounds: _sounds,
-    from: _from,
-    ...rest
-  } = meta as M & { label?: unknown; icon?: unknown; sounds?: unknown; from?: unknown };
-  return rest;
-}
-
 /** The red a part circled for feedback is drawn in, over a frame or a picture: the same in both themes and every
  * scheme, since it lies on footage, not on the window (the Studio's annotation colour, and the box an agent sees). */
 export const ANNOTATION = '#ff3b30';

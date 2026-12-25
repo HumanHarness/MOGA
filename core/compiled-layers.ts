@@ -37,7 +37,7 @@ export const nextGroup = (c: Compiled, g: CompiledGroup): CompiledGroup | undefi
 const identity = new WeakMap<CompiledGroup, CompiledLayer>();
 
 /** Placement of an inline composition within its parent, including the editable defaults of an untouched one. */
-export function groupTransform(c: Compiled, g: CompiledGroup): CompiledLayer | undefined {
+function groupTransform(c: Compiled, g: CompiledGroup): CompiledLayer | undefined {
   if (g.parent === null || g.shared) return undefined;
   if (g.transform) return g.transform;
   const cached = identity.get(g);

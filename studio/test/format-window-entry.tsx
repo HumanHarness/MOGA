@@ -8,7 +8,7 @@ const editor = newScope('editor');
 const other = newScope('other');
 for (const w of [editor, other]) {
   projectId.of(w).set(w.win);
-  info.of(w).set({ id: w.win, dir: w.win, name: w.win, compositions: [], assets: [], langs: [], tokens: 0 });
+  info.of(w).set({ id: w.win, dir: w.win, name: w.win, compositions: [], langs: [], tokens: 0 });
   composition.of(w).set(w.win + '-comp');
 }
 timeline.of(editor).set({ width: 1920, height: 1080, fps: 30 } as ReturnType<typeof timeline>);

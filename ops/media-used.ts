@@ -10,12 +10,11 @@ import { tsxImports } from './tsx-imports.ts';
 import { mediaIn } from './exchange.ts';
 import type { Project } from './project.ts';
 
-export function mediaUsed(p: Project, what: { composition: string } | { asset: string }): string[] {
+export function mediaUsed(p: Project, what: { composition: string }): string[] {
   // a composition written in TSX names its media in its source: the Studio's preview of one redraws when a file it
   // names changes (media-state.ts redrawIfShown), which never happened while this read only JSON compositions
-  if ('composition' in what && !p.list('compositions').includes(what.composition) && fs.existsSync(tsxFile(p.dir, what.composition)))
-    return tsxMediaNamed(p.dir, what.composition);
-  const doc = resolveMedia(p.dir, 'asset' in what ? p.assetDoc(what.asset) : p.stageDoc(what.composition)) as unknown as Record<string, unknown>;
+  if (!p.list('compositions').includes(what.composition) && fs.existsSync(tsxFile(p.dir, what.composition))) return tsxMediaNamed(p.dir, what.composition);
+  const doc = resolveMedia(p.dir, p.stageDoc(what.composition)) as unknown as Record<string, unknown>;
   // a stage doc carries every asset of the project: only those its elements use count
   const { assets, ...rest } = doc;
   const named = JSON.stringify(rest);

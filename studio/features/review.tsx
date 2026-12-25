@@ -97,7 +97,7 @@ export function unitState(u: Unit): { label: string; tone: 'good' | 'bad' | 'neu
 /** An element still waiting for a look: no one kept it or took it back. */
 export const pending = (u: Unit) => !u.decision && u.now === 'after';
 
-// ---- compare mode: a change before and after, on the composition (or asset) an element is in
+// ---- compare mode: a change before and after, on the composition an element is in
 export type CompareTarget = {
   /** Explicit link time takes priority over the default landing on a change. */
   at?: number;
@@ -107,7 +107,6 @@ export type CompareTarget = {
   title: string;
   unit?: Unit;
   composition?: string;
-  asset?: string;
   /** Opened from a reply's frames in the chat: they are drawn there, and 反馈与历史 does not come up. */
   chat?: boolean;
   /** The tab in front's own composition or element as it is now against version `from` (history-popover's diff): it
@@ -190,20 +189,18 @@ function land(u: Unit) {
 /** Opens a change before and after in the preview, on one element when given: at the moment it has come in. */
 export function openCompare(c: CompareTarget) {
   const u = c.unit;
-  // an asset, the taste or a translation is seen in the composition open now (alone too, for an asset)
+  // the taste, a translation, or an asset of an earlier version is seen in the composition open now
   const composition = c.composition ?? u?.composition ?? tabComposition(activeTab()) ?? (current() || undefined);
-  const asset = c.asset ?? u?.asset;
-  const on = composition ?? asset ?? '';
-  const view = { grid: c.grid, from: c.from, to: c.to, title: c.title, composition, asset, chat: c.chat, turn: c.turn, against: c.against };
+  const view = { grid: c.grid, from: c.from, to: c.to, title: c.title, composition, chat: c.chat, turn: c.turn, against: c.against };
   // compare is a mode of the tab that shows what changed: the tab in front when it shows it (or for `against`, whatever
-  // it is: a layer's tab too), else that composition's or asset's own tab, opened or brought to the front
+  // it is: a layer's tab too), else that composition's own tab, opened or brought to the front
   const t = activeTab();
-  const fits = c.against || (t && (composition ? tabComposition(t) === composition : t.kind === 'asset' && t.name === asset));
+  const fits = c.against || (t && composition && tabComposition(t) === composition);
   if (!fits) {
-    if (!on) return;
+    if (!composition) return;
     const item = info()?.compositions.find((x) => x.name === composition);
     if (item && 'format' in item && item.format === 'tsx') openTab({ kind: 'tsx', name: `compositions/${composition}.tsx` });
-    else openTab(composition ? { kind: 'composition', name: composition } : { kind: 'asset', name: asset! });
+    else openTab({ kind: 'composition', name: composition });
   }
   // one compare at a time: any other tab in compare mode goes back to itself
   const i = active();

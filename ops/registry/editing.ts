@@ -233,13 +233,11 @@ export const listOf = (doc: Doc, into?: string): Layer[] => {
   return g.elements!;
 };
 
-// the operations that edit an asset or a composition, after which the target is linted (data rules only)
+// the operations that edit a composition, after which the target is linted (data rules only)
 export const LINT_AFTER = new Set([
-  'put_asset',
   'put_composition',
   'new_composition',
   'set_format',
-  'nest_composition',
   'move_track',
   'set_props',
   'set_keyframe',

@@ -29,7 +29,7 @@ export const PROVIDER = {
 export const chatStoreInputs = {
   lint: {
     type: 'object',
-    properties: { composition: timeFields.composition, asset: timeFields.asset, lang: renderFields.lang, render: { type: 'boolean', default: true } },
+    properties: { composition: timeFields.composition, lang: renderFields.lang, render: { type: 'boolean', default: true } },
   },
   list_agent_models: {
     type: 'object',

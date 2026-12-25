@@ -318,7 +318,7 @@ function Composer() {
       const setCodebases = codebases.set;
       void rpc('list_codebases', {}).then(setCodebases, () => setCodebases([]));
       const setRows = mentionRows.set;
-      void rpc('browse', { deep: true, kind: ['composition', 'document', 'rule', 'component', 'token', 'template'] }).then(
+      void rpc('browse', { deep: true, kind: ['composition', 'document', 'rule', 'component', 'token'] }).then(
         (r) => setRows(r.items),
         () => setRows([]),
       );

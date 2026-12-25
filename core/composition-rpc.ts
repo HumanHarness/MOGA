@@ -1,6 +1,6 @@
-// Starting, reading, resizing, copying in and deleting compositions, assets and references, as the Studio's library and
+// Starting, reading, resizing, copying in and deleting compositions and references, as the Studio's library and
 // format dialog do: the inputs the operation registry and the Studio's Hono client share for get_composition,
-// new_composition, put_composition, separate_compositions, set_format, import_item, delete_composition, delete_asset and
+// new_composition, put_composition, set_format, import_item, delete_composition and
 // delete_reference, and what each answers.
 import type { TsxTree } from './tsx-tree.ts';
 import { timeFields } from './timeline-rpc.ts';
@@ -42,7 +42,7 @@ export const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.j
 export const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default layers)' } as const;
 
 const { side, format, orientation, fps, name, duration } = formatFields;
-const { composition, asset } = timeFields;
+const { composition } = timeFields;
 /** What a composition paints behind its elements, as new_composition and set_format take it. */
 const background = {
   type: 'string',
@@ -83,7 +83,6 @@ export const compositionInputs = {
       tags: TAGS_INPUT,
     },
   },
-  separate_compositions: { type: 'object', properties: {} },
   put_composition: {
     type: 'object',
     required: ['name', 'tsx'],
@@ -107,7 +106,7 @@ export const compositionInputs = {
     properties: {
       project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
       bundle: { type: 'string', description: 'A .moga folder, or a .moga.zip file, from export_item' },
-      kind: { enum: ['composition', 'asset', 'taste'] },
+      kind: { enum: ['composition', 'taste'] },
       name: { type: 'string' },
       as: { type: 'string' },
     },
@@ -120,7 +119,6 @@ export const compositionInputs = {
       examples: { ...EXAMPLES, description: 'keep: marks judged on it stay; delete: they go too' },
     },
   },
-  delete_asset: { type: 'object', required: ['name'], properties: { name: asset, examples: EXAMPLES } },
   delete_reference: {
     type: 'object',
     required: ['path'],
@@ -131,18 +129,15 @@ export const compositionInputs = {
   },
 } as const;
 
-/** A composition or an asset copied in from another project or a bundle (ops/exchange.ts ImportResult). */
+/** A composition copied in from another project or a bundle (ops/exchange.ts ImportResult). */
 export type ImportedItem = {
-  kind: 'compositions' | 'assets';
   name: string;
   from: Origin;
-  /** Assets copied in (renamed: [from, to]), and the ones that were here already and the same. */
-  assets: { copied: string[]; renamed: [string, string][]; shared: string[] };
+  /** The components, packages and pages it uses that were copied in, by path. */
   components: string[];
   media: string[];
   /** Translations added here, per language. */
   strings: Record<string, number>;
-  presets: string[];
   tokens: string[];
   /** What came over but may not read the same here. */
   warnings: string[];
@@ -169,10 +164,8 @@ export type CompositionResults = {
   new_composition: { name: string; path: string; meta: { width: number; height: number; fps: number; duration: number } };
   /** its file in canonical layout and its tree */
   put_composition: { path: string; text: string; tree: TsxTree };
-  separate_compositions: { created: string[]; updated: string[] };
   set_format: { composition: string; meta: Doc['meta'] };
   import_item: ImportedItem | ImportedTaste;
   delete_composition: { deleted: string } & Dropped;
-  delete_asset: { deleted: string } & Dropped;
   delete_reference: ({ unlinked: string } | { deleted: string }) & Pick<Dropped, 'examples_kept' | 'examples_deleted'>;
 };

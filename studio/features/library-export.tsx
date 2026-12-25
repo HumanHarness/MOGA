@@ -7,17 +7,15 @@ import { openExport } from './export';
 import { exportFiles } from './export-files';
 
 /** A picked row, as much of it as goes out. */
-type Picked = { kind: string; name: string; project?: unknown; inline?: unknown };
+type Picked = { kind: string; name: string; project?: unknown };
 
 /** What of the picked rows can go out: compositions as video, and compositions, 素材 and components each as a file
  * (a component packed as a package). The project's own only; what another project has goes out from there. */
 export const outOf = (rows: Picked[]) => {
-  const own = rows.filter((r) => !r.project && !r.inline && !isSourceComponent(r));
+  const own = rows.filter((r) => !r.project && !isSourceComponent(r));
   return {
     comps: own.filter((r) => r.kind === 'composition').map((r) => r.name),
-    files: own.filter(
-      (r): r is Picked & { kind: 'composition' | 'asset' | 'component' } => r.kind === 'composition' || r.kind === 'asset' || r.kind === 'component',
-    ),
+    files: own.filter((r): r is Picked & { kind: 'composition' | 'component' } => r.kind === 'composition' || r.kind === 'component'),
   };
 };
 export function exportVia(rows: Picked[], v: string) {
