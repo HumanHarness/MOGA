@@ -7,11 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
 const which = (cmd: string) => !spawnSync(cmd, ['-version'], { stdio: 'ignore' }).error;
 
-const ctx = createContext(jsonProject());
+const ctx = createContext(filmProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
 fs.writeFileSync(path.join(ctx.project.dir, 'media', 'logo.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
@@ -50,18 +50,12 @@ test('an agent reads a comment on a sound in its inbox, answers it and closes it
   assert.equal((await run('list_notes', { on: 'media:media/beat.mp3' }))[0].review, 'accepted');
 });
 
-test("an asset's comments come with its timeline, as a composition's do", async () => {
-  const n = await run('add_note', { on: 'asset:title', t: 0.4, text: '标题进来太快' });
-  const tl = await run('timeline', { asset: 'title' });
-  assert.ok(tl.notes.some((x: any) => x.id === n.id && x.t === 0.4));
-});
-
 test('a comment on something not in the project, or on two things, is refused', async () => {
   await assert.rejects(run('add_note', { on: 'media:media/nope.png', text: 'x' }), /not in the project/);
   await assert.rejects(run('add_note', { on: 'media:../outside.png', text: 'x' }), /not in the project/);
   await assert.rejects(run('add_note', { on: 'picture:logo', text: 'x' }), /kind:name/);
-  await assert.rejects(run('add_note', { composition: 'teaser', on: 'asset:title', t: 1, text: 'x' }), /not both/);
-  await assert.rejects(run('add_note', { on: 'asset:title', element: 'a', text: 'x' }), /no element/);
+  await assert.rejects(run('add_note', { composition: 'teaser', on: 'media:media/beat.mp3', t: 1, text: 'x' }), /not both/);
+  await assert.rejects(run('add_note', { on: 'media:media/beat.mp3', element: 'a', text: 'x' }), /no element/);
 });
 
 test('a skill or a rule is commented on whole', async () => {

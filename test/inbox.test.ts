@@ -13,14 +13,26 @@ import { createContext, type Context } from '../ops/context.ts';
 import { hubUrl } from '../ops/hub.ts';
 import { withIds } from '../ops/inbox.ts';
 import { applyAll, diff } from '../core/sync-patch.ts';
-import { REPO, jsonProject } from './helpers.ts';
+import { REPO, filmProject } from './helpers.ts';
 
 // a MOGA home of its own, signed in as one person
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 process.env.MOGA_HOME = home;
 fs.writeFileSync(path.join(home, 'hub.json'), JSON.stringify({ hub: hubUrl(), token: 't', user: { id: 'u-ana', name: 'Ana' } }));
 
-const dir = jsonProject();
+const dir = filmProject();
+fs.mkdirSync(path.join(dir, 'components'));
+fs.writeFileSync(
+  path.join(dir, 'components/badge.tsx'),
+  `export const params = { label: { type: 'string', default: 'New' } };
+
+export default (
+  <Composition id="badge" width={300} height={80} fps={30} duration={3}>
+    <Text id="word" text={params.label} x={150} y={40} size={40} />
+  </Composition>
+);
+`,
+);
 const ctx = createContext(dir);
 const person: Context = { ...ctx, surface: 'http' };
 const claude: Context = { ...ctx, surface: 'mcp', client: 'claude-code' };
@@ -29,7 +41,7 @@ const run = (c: Context, name: string, input: Record<string, unknown> = {}): Pro
 
 let n: any;
 test('a note says who wrote it: the side, the account, the device', async () => {
-  n = await run(person, 'add_note', { composition: 'teaser', t: 9, element: 'logo', text: '结尾 logo 太小', mentions: ['component:m3e-button'] });
+  n = await run(person, 'add_note', { composition: 'teaser', t: 9, element: 'logo', text: '结尾 logo 太小', mentions: ['component:../components/badge.tsx'] });
   assert.equal(n.by.kind, 'person');
   assert.deepEqual(n.by.user, { id: 'u-ana', name: 'Ana' });
   assert.ok(n.by.device.id && n.by.device.name);
@@ -84,7 +96,7 @@ test('the person writes while the agent works: its next edit over MCP says inbox
   try {
     const call = async (name: string, args: Record<string, unknown>) =>
       JSON.parse(((await client.callTool({ name, arguments: args })).content as { text: string }[])[0]!.text);
-    // MOGA opens the project in TSX: the agent edits the file with its own tools, and its next call (lint) records it
+    // the agent edits the file with its own tools, and its next call (lint) records it
     await call('lint', { composition: 'teaser', render: false });
     const file = path.join(dir, 'compositions/teaser.tsx');
     let n2 = 0;
@@ -98,8 +110,8 @@ test('the person writes while the agent works: its next edit over MCP says inbox
     const box = await call('inbox', {});
     assert.equal(box.notes[0].new[0].text, '200 左右');
     const component = await call('search', { ref: box.notes[0].mentions[0] });
-    assert.equal(component.id, 'm3e-button');
-    assert.equal(component.detail.properties.variant.default, 'filled');
+    assert.equal(component.id, '../components/badge.tsx');
+    assert.equal(component.detail.params.label.default, 'New');
     await client.callTool({ name: 'note', arguments: { composition: 'teaser', id: n.id, text: '放大到 200', resolve: true } });
     assert.equal((await edit()).inbox, undefined, 'read and answered');
   } finally {

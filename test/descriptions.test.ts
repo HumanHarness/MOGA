@@ -11,9 +11,10 @@ import { createHandler, listen } from '../server/http.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { tsxElements, tsxWhere } from '../ops/tsx-where.ts';
+import { jsonProject, tmpProject } from './helpers.ts';
 
-const dir = jsonProject('sample');
+const dir = tmpProject('sample');
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
@@ -77,13 +78,12 @@ test('a description goes stale when what it describes changes', async () => {
 });
 
 test('components, presets and compositions take descriptions; a composition is also found by its own words', async () => {
-  const comp = ctx.project.list('compositions')[0]!;
+  const comp = 'promo';
   await run('describe', { ref: `composition:${comp}`, text: 'Product launch film', spans: [{ from: 0, to: 2, text: 'logo reveal' }] });
   const [c] = await run('search', { q: 'logo reveal', kind: 'composition' });
   assert.equal(c.ref, `composition:${comp}`);
   // an element id inside it finds it without anyone describing it
-  const doc = ctx.project.get('compositions', comp) as any;
-  const id = doc.elements.find((e: any) => e.id)?.id;
+  const [id] = tsxElements(tsxWhere(ctx.project, comp)!).map((e) => e.name);
   assert.ok((await run('search', { q: id, kind: 'composition' })).some((h: any) => h.id === comp));
   const preset = Object.keys(ctx.project.taste().motion)[0]!;
   await run('describe', { ref: `preset:${preset}`, text: 'bouncy springy wobble' });
@@ -105,6 +105,9 @@ test('a description follows its file when it moves', async () => {
 
 test('a picked moment or stretch says what its pictures show and which spans of a clip play there', async () => {
   const { shownIn } = await import('../ops/descriptions.ts');
+  // of a film in JSON: what an agent is told of one in TSX is agent/tsx-pointed.ts
+  const ctx = createContext(jsonProject('sample'));
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('describe', {
     ref: 'media:media/app.webm',
     text: 'Screen recording of the Studio',
@@ -141,7 +144,7 @@ test('a picked moment or stretch says what its pictures show and which spans of 
 });
 
 test('HTTP saves and clears a description with its media ref and no history entry', async (t) => {
-  const local = createContext(jsonProject('sample'));
+  const local = createContext(tmpProject('sample'));
   await registry.run('snapshot', { name: 'Before describing' }, local);
   const before = head(local.project)!.id;
   const server = await listen(createHandler(local.project, { registry, ctx: local }));
