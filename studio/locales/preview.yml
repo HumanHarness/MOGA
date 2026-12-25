@@ -492,6 +492,17 @@ preview.html_failed:
   fr: "Un calque HTML n'a pas pu être dessiné, l'aperçu le laisse de côté : %{error}"
   pt: 'Não foi possível desenhar uma camada HTML, então a pré-visualização a deixa de fora: %{error}'
 
+preview.html_domain:
+  en: 'An HTML layer reads from %{domain}, which this project does not allow yet. If you trust it, add it in Project settings'
+  zh: 'HTML 图层要从 %{domain} 读取文件，这个工程还没有允许。信得过的话，在工程设置里添加它'
+  zh-Hant: 'HTML 圖層要從 %{domain} 讀取檔案，這個專案還沒有允許。信得過的話，在專案設定裡新增它'
+  ja: 'HTML レイヤーが %{domain} から読み込もうとしましたが、このプロジェクトではまだ許可されていません。信頼できる場合は、プロジェクト設定で追加してください'
+  ko: 'HTML 레이어가 %{domain}에서 읽으려 하지만 이 프로젝트에서 아직 허용되지 않았습니다. 신뢰한다면 프로젝트 설정에서 추가하세요'
+  es: 'Una capa HTML lee de %{domain}, que este proyecto aún no permite. Si confías en él, añádelo en Ajustes del proyecto'
+  de: 'Eine HTML-Ebene liest von %{domain}, was dieses Projekt noch nicht erlaubt. Wenn du der Domain vertraust, füge sie in den Projekteinstellungen hinzu'
+  fr: "Un calque HTML lit depuis %{domain}, que ce projet n'autorise pas encore. Si vous lui faites confiance, ajoutez-le dans les Réglages du projet"
+  pt: 'Uma camada HTML lê de %{domain}, que este projeto ainda não permite. Se você confia nele, adicione-o em Ajustes do projeto'
+
 preview.html_missing:
   en: "Missing from the project: %{files}. The HTML layer %{page} is shown without this. Add what's missing or change its path"
   zh: '工程里没有 %{files}，HTML 图层 %{page} 先不带这些内容显示。请补上文件或改正路径'

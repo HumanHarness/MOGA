@@ -143,13 +143,19 @@ function contextIn(dir: string, client: string): Context {
 
 export type Ran = { result: unknown; changes: Change[] };
 
+/** The pages of a project in the cloud, as text: all but their pictures and fonts are. */
+const pagesOf = (files: Files) => ({
+  paths: Object.keys(files),
+  read: (f: string) => (typeof files[f] === 'string' ? files[f] : undefined),
+});
+
 /** A project as an operation here takes it: its TSX in today's format, as opening it on a computer writes it
  * (ops/registry/convert-project.ts). One still in JSON stays so; one of a newer format is not for this version. */
 function inToday(files: Files): Files {
   const said = projectFormat(files);
   if (major(said) > major(FORMAT))
     throw new Error(`this project is in format ${said}, newer than this version of MOGA reads (${FORMAT}): open it in MOGA's newest version`);
-  return behind(said) && Object.keys(files).some((f) => f.endsWith('.tsx')) ? upgradeProject(files).files : files;
+  return behind(said) && Object.keys(files).some((f) => f.endsWith('.tsx')) ? upgradeProject(files, [], pagesOf(files)).files : files;
 }
 
 /** Runs one operation on a project's files; what it answered, and what it changed in them. A change to a project of an

@@ -15,6 +15,7 @@ pub mod cache;
     any(target_os = "macos", target_os = "linux", windows)
 ))]
 pub mod cef;
+pub(crate) mod domains;
 pub mod handed;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "cef")))]
 mod leftovers;

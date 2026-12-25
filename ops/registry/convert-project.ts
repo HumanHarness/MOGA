@@ -32,7 +32,8 @@ import { ahead, behind, formatOf, FORMAT } from '../../core/format-version.ts';
 import { movedLayers, movedTarget, upgradeProject } from '../../core/project-format.ts';
 import { formatFile, type Files } from '../../core/sync-patch.ts';
 import { upgrade } from '../../core/tsx-upgrade.ts';
-import { formatFiles } from '../format-files.ts';
+import { formatFiles, pageFilesIn } from '../format-files.ts';
+import { withDomains } from '../../core/page-domains-named.ts';
 import { readOnlyWhy, remoteWrites } from '../live-sync.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 
@@ -76,7 +77,7 @@ function migrateFormat(dir: string, write: (rel: string, data: string) => void, 
   const notesDir = path.join(dir, 'library/examples');
   for (const n of fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : [])
     files[`library/examples/${n}`] = JSON.parse(read(`library/examples/${n}`));
-  const now = upgradeProject(files);
+  const now = upgradeProject(files, [], pageFilesIn(dir));
   out.notes.push(...now.notes);
   const packages = rewriting(dir, config.packages);
   for (const rel of now.changed) write(rel, formatFile(rel, now.files[rel]));
@@ -356,6 +357,11 @@ export async function convertProject(
     }
     out.kept = `${KEPT}/compositions/`;
     assetsAside(dir, write, before);
+    // the pages its own components became read from the web what those did
+    const said = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as object;
+    const trees = formatFiles(dir).flatMap((f) => (f.endsWith('.tsx') ? (treeOf(fs.readFileSync(path.join(dir, f), 'utf8')) ?? []) : []));
+    const named = withDomains(said, trees, pageFilesIn(dir));
+    if (named !== said) write('moga.json', JSON.stringify(named, null, 2) + '\n');
     if (out.converted.some((c) => c.missing.length)) out.notes.push('missing lists what the engine does not draw yet, by composition');
     return out;
   } catch (e) {

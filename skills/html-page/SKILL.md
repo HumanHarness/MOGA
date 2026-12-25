@@ -52,7 +52,8 @@ loaded. Guard it with `if (window.moga)` so the page still plays when opened in 
 ## 4. Keep it in the project
 
 Load files by a path relative to the page: models, textures, fonts, data. Never load from the network: a render then
-depends on that server (lint: `html/network`). Workers, WebSockets and live data run in real time, which MOGA can't
+depends on that server (lint: `html/network`), and a page reads only from the domains the person added to the project
+(`page_domains`). Workers, WebSockets and live data run in real time, which MOGA can't
 set to the frame (lint: `html/clock`). Work them out from `t` instead.
 
 ## 5. Use it in the film

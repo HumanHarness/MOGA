@@ -118,7 +118,7 @@ test("a read-only copy of a 2.0 project is read and drawn as today's in memory, 
   // a command runs instead of being refused
   const ran = await cli(dir, 'lint', '--input', JSON.stringify({ composition: 'film' }));
   assert.equal(JSON.parse(ran.stdout).errors, 0);
-  assert.match(ran.stderr, /read as 4\.0 in memory/);
+  assert.ok(ran.stderr.includes(`read as ${FORMAT} in memory`));
   assert.deepEqual([fs.readFileSync(film, 'utf8'), fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')], before);
 });
 

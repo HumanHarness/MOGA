@@ -1,3 +1,5 @@
+import type { PageDomains } from './page-domains.ts';
+
 /** A cover picked by hand: a composition at t (default 40% of the way through), or a file at t seconds (a video's). */
 export type CoverChoice = { composition: string; t?: number | string } | { media: string; t?: number };
 /** Where a viewed copy came from: the link's token on that Hub, who made it, what it shows besides the work. */
@@ -67,6 +69,8 @@ export type ProjectInfo = {
   from?: { package: string; version: string };
   /** The public link it is a view of: opened from it, nothing in it changes (ops/cloud-share.ts shareOpen). */
   view?: ShareView;
+  /** The web domains its pages may read from, and those this device has not shown yet (page_domains); none: left out. */
+  pageDomains?: PageDomains;
   /** The cover picked by hand (set_cover): a composition at t, or a file kept with the project. */
   cover?: CoverChoice;
 };

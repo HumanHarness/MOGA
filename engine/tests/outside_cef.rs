@@ -1007,28 +1007,11 @@ fn a_page_edited_while_open_is_drawn_from_its_new_files() {
 /// and on disk, and the others say why.
 #[test]
 #[ignore = "needs CEF"]
-fn a_page_that_loads_from_the_web_or_starts_real_time_work_is_not_kept() {
-    use std::io::{BufRead, Write};
+fn a_page_that_starts_real_time_work_or_reads_elsewhere_is_not_kept() {
+    use std::io::Write;
     use std::process::Stdio;
     let project = scratch("live");
-    // a server of the test's own, for the page that reads from one
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines();
-            while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
-            let _ = (&stream).write_all(
-                b"HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
-            );
-        }
-    });
     let pages = [
-        (
-            "web",
-            format!("fetch('http://127.0.0.1:{port}/data')"),
-            Some("loads http://127.0.0.1"),
-        ),
         (
             "worker",
             "new Worker('data:text/javascript,')".to_owned(),
@@ -1091,6 +1074,93 @@ fn a_page_that_loads_from_the_web_or_starts_real_time_work_is_not_kept() {
     }
     drop(stdin);
     let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&project);
+}
+
+/// A page reads from the web only at the domains its project names (moga.json `pageDomains`): anything else is not
+/// asked for, and the page fails with the domain. The page itself may be at such an address too.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_reads_from_no_domain_its_project_does_not_name() {
+    use std::io::{BufRead, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let asked = std::sync::Arc::new(AtomicUsize::new(0));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn({
+        let asked = asked.clone();
+        move || {
+            for stream in listener.incoming().flatten() {
+                asked.fetch_add(1, Ordering::SeqCst);
+                let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines();
+                while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+                let _ = (&stream).write_all(
+                    b"HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                );
+            }
+        }
+    });
+    let project = scratch("domains");
+    std::fs::create_dir_all(&project).unwrap();
+    // one that is named, and one a list cannot name
+    let config = r#"{ "pageDomains": ["named.example.com", "127.0.0.1"] }"#;
+    std::fs::write(project.join("moga.json"), config).unwrap();
+    let local = format!("http://127.0.0.1:{port}/data");
+    let page = |name: &str, body: &str| {
+        let html = format!("<!doctype html><body>{body}</body>");
+        std::fs::write(project.join(name), html).unwrap();
+        name.to_owned()
+    };
+    let own = "a page's files come from its project or from a public https address";
+    let cases = [
+        (
+            page(
+                "fetch.html",
+                &format!("<script>fetch('{local}').catch(() => {{}})</script>"),
+            ),
+            own,
+        ),
+        (page("img.html", &format!("<img src='{local}'>")), own),
+        (
+            page(
+                "module.html",
+                "<script type=module src='https://other.example.org/a.js'></script>",
+            ),
+            "read from other.example.org.",
+        ),
+        (
+            page(
+                "late.html",
+                "<script>moga.onFrame(() => { new Image().src = 'https://late.example.org/a.png' })</script>",
+            ),
+            "read from late.example.org.",
+        ),
+        (local.clone(), own),
+        (
+            "https://page.example.org/".to_owned(),
+            "read from page.example.org.",
+        ),
+    ];
+    for (src, why) in cases {
+        let film = format!(
+            "export default (<Composition id=\"f\" width={{80}} height={{40}} fps={{30}} duration={{0.1}}><Html id=\"page\" x={{40}} y={{20}} w={{80}} h={{40}} src=\"{src}\" /></Composition>);\n"
+        );
+        std::fs::write(project.join("film.tsx"), film).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+            .arg("--source")
+            .arg(project.join("film.tsx"))
+            .args(["--outside", "cef", "--out"])
+            .arg(project.join("frames"))
+            .output()
+            .expect("moga-gpu runs");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && said.contains(why), "{src}: {said}");
+    }
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        0,
+        "nothing was asked for, nor connected to"
+    );
     let _ = std::fs::remove_dir_all(&project);
 }
 

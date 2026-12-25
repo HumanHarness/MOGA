@@ -6,7 +6,7 @@ import { registry } from '../ops/registry.ts';
 
 export const sampleHash = createHash('sha256').update('{}').digest('hex');
 export const outputs = {
-  'moga.json': 'rename_project project_settings set_cover e2ee_project link_codebase unlink_codebase cloud_pull set_delivery_view',
+  'moga.json': 'rename_project project_settings page_domains set_cover e2ee_project link_codebase unlink_codebase cloud_pull set_delivery_view',
   'tokens.json brand.tokens.json': 'put_token delete_token import_tokens',
   'components/card/component.tsx components/card/schema.json components/card/badge.png components/card.tsx packages/@moga/card/card.tsx packages/@moga/card/card.png':
     'import_package hub_import import_item update_original',
@@ -61,7 +61,7 @@ export const other = {
     'pack_folder pack_layer pack_component pack_project_package pack_media export_logs pin cut_still clip_stills render export_frame export_sound export_captions export_html create_proxy proxy_demand waveform jobs cancel export_project pack_project export_feedback export_item',
   'Device and Studio': [
     'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory empty_caches',
-    'record_activity set_analytics set_feedback_text set_price proxy_settings set_monitor_view open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',
+    'record_activity set_analytics set_feedback_text set_price proxy_settings set_monitor_view page_domains_seen open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',
   ].join(' '),
 };
 
