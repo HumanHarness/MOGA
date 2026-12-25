@@ -109,6 +109,11 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   >();
   let chain = Promise.resolve();
   let n = 0;
+  /** The others hear that this copy left, as Room.webSocketClose tells them. */
+  const left = (copy: string | undefined) => {
+    if (!copy || [...sockets.values()].some((x) => x.joined && x.name === copy)) return;
+    for (const x of sockets.values()) if (x.joined) deliver(x.s, { t: 'presence', by: copy, list: [] });
+  };
   /** People the organization let go: their hellos are refused (no membership), until admitted again. */
   const gone = new Set<string>();
   const tokens = new Map<string, string | undefined>();
@@ -151,6 +156,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
       for (const [id, x] of sockets)
         if (x.joined && tokens.get(id) === `person:${person}`) {
           sockets.delete(id);
+          left(x.name);
           deliver(x.s, ACCESS_ENDED);
           setTimeout(() => x.s.onclose?.(), 0);
         }
@@ -180,6 +186,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
           const was = sockets.get(id);
           if (!was) return;
           sockets.delete(id);
+          left(was.name);
           setTimeout(() => s.onclose?.(), 0);
           // as Room.webSocketClose: the asks waiting for its device hear it is away, if no copy of it is left
           const device = was.device;

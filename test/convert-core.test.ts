@@ -52,7 +52,7 @@ test('the converter bundles for the browser and writes what the CLI writes', asy
     ] as const) {
       const dir = path.join(REPO, where);
       const cli = path.join(tmp, composition);
-      const r = spawnSync(process.execPath, [path.join(REPO, 'engine/convert.ts'), dir, composition, '--out', cli, '--live-components'], {
+      const r = spawnSync(process.execPath, [path.join(REPO, 'engine/convert.ts'), dir, composition, '--out', cli], {
         cwd: REPO,
         encoding: 'utf8',
       });
@@ -91,7 +91,6 @@ test('the converter bundles for the browser and writes what the CLI writes', asy
         repo: fwd(REPO),
         from: fwd(path.relative(REPO, dir)),
         host,
-        live: true,
       });
       const tsx = [...out.files].filter(([f]) => f.endsWith('.tsx'));
       if (composition === 'moga-promo') assert.ok(tsx.length > 1, 'a film with nested compositions writes several files');

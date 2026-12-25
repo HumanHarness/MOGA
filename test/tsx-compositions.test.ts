@@ -1,6 +1,7 @@
 import { operationBody } from '../studio/operation-client.ts';
 import { runRpcOperation } from '../ops/operation.ts';
-// get_composition, set_format and delete_composition on a TSX composition (ops/registry/tsx-compositions.ts).
+// get_composition, set_format and delete_composition on a TSX composition (ops/registry/tsx-compositions.ts), and
+// move_elements into another element's row (ops/registry/tsx-timeline.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -42,6 +43,24 @@ test('set_format changes the size and frame rate', async () => {
   assert.deepEqual(r, { composition: 'film', meta: { width: 1080, height: 1920, fps: 60, duration: 4 } });
   const root = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!;
   assert.deepEqual([root.attrs.width, root.attrs.height, root.attrs.fps], ['{1080}', '{1920}', '{60}']);
+});
+
+test('set_format changes the background too, and only what it is given', async () => {
+  const { dir, ctx } = project();
+  await registry.run('set_format', { composition: 'film', background: '{md.sys.color.surface}' }, ctx);
+  const root = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!;
+  assert.equal(root.attrs.background, '"{md.sys.color.surface}"');
+  assert.deepEqual([root.attrs.width, root.attrs.fps], ['{1280}', '{30}']);
+});
+
+test('move_elements takes an element into the row of another: above it from below, below it from above', async () => {
+  const { dir, ctx } = project();
+  const order = () => parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children.map((c) => c.id);
+  await registry.run('move_elements', { composition: 'film', elements: ['ground'], by: 0, row: 'end' }, ctx);
+  assert.deepEqual(order(), ['end', 'ground']);
+  await registry.run('move_elements', { composition: 'film', elements: ['ground'], by: 0, row: 'end' }, ctx);
+  assert.deepEqual(order(), ['ground', 'end']);
+  await assert.rejects(registry.run('move_elements', { composition: 'film', elements: ['ground', 'end'], by: 0, row: 'end' }, ctx), /row moves one element/);
 });
 
 test('delete_composition removes a TSX composition, refused while another draws it', async () => {
@@ -143,6 +162,31 @@ test('read_tsx confirms a library open before info and guarded HTTP edits surviv
   assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), replacement);
   await registry.run('set_tsx_attr', operationBody('set_tsx_attr', { ...edit, value: '{30}', path: 'compositions/intro.tsx', ifOrigin: read.origin }), http);
   assert.match(fs.readFileSync(path.join(dir, 'compositions/intro.tsx'), 'utf8'), /x=\{30\}/);
+});
+
+test('a composition written outside MOGA keeps its origin once the history records it', async () => {
+  const { dir, ctx } = project();
+  const at = (name: string) => path.join(dir, `compositions/${name}.tsx`);
+  const origin = async (name: string) => (await runRpcOperation('info', {}, ctx)).tsxOrigins?.[`compositions/${name}.tsx`];
+  const record = () => registry.run('snapshot', { name: 'recorded' }, ctx);
+  await record();
+
+  fs.writeFileSync(at('added'), comp('added'));
+  const added = await origin('added');
+  assert.ok(added);
+  await record();
+  assert.equal(await origin('added'), added);
+
+  fs.renameSync(at('added'), at('moved'));
+  assert.equal(await origin('moved'), added);
+  await record();
+  assert.equal(await origin('moved'), added);
+
+  fs.writeFileSync(at('added'), comp('added', '\n    <Circle id="dot" r={9} />'));
+  const again = await origin('added');
+  assert.notEqual(again, added);
+  await record();
+  assert.equal(await origin('added'), again);
 });
 
 const operations = ['new_composition', 'rename', 'delete_composition', 'info', 'history', 'set_tsx_attr', 'read_tsx'] as const;

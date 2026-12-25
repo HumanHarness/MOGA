@@ -159,6 +159,9 @@ export function Chip(props: {
       {remove}
     </View>
   );
+  // one bubble while it has words, not one each time the chip is read again (button.tsx, IconButton)
+  const hinted = computed(() => !!props.hint);
+  const tip = computed(() => (hinted() ? <Hint>{props.hint!}</Hint> : undefined));
   // pressed and removed both: the press covers the label, the × beside it is its own button (never one in another)
   if (props.onPress && props.onRemove && !props.scrub)
     return (
@@ -170,7 +173,7 @@ export function Chip(props: {
           selected={props.selected}
           testID={props.testID}
           accessibilityLabel={props.hint ?? props.label}
-          tooltip={props.hint ? <Hint>{props.hint}</Hint> : undefined}
+          tooltip={tip()}
           class={`min-w-0 flex-row items-center ${gap} rounded-(--radius-sm) p-(--space-0) active:opacity-80`}
         >
           {content}
@@ -215,19 +218,13 @@ export function Chip(props: {
       selected={props.selected}
       testID={props.testID}
       accessibilityLabel={props.hint}
-      tooltip={props.hint ? <Hint>{props.hint}</Hint> : undefined}
+      tooltip={tip()}
       class="max-w-full min-w-0 rounded-(--radius-sm) p-(--space-0) active:opacity-80"
     >
       {body}
     </Button>
   ) : (
-    <View
-      ref={spot(props.testID)}
-      testID={props.testID}
-      accessibilityLabel={props.hint}
-      tooltip={props.hint ? <Hint>{props.hint}</Hint> : undefined}
-      class="max-w-full min-w-0"
-    >
+    <View ref={spot(props.testID)} testID={props.testID} accessibilityLabel={props.hint} tooltip={tip()} class="max-w-full min-w-0">
       {body}
     </View>
   );

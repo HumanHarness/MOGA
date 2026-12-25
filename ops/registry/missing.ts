@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Doc } from '../../core/types.ts';
-import { forget as forgetMedia, mediaTable, moved, resolveMedia } from '../media-ids.ts';
+import { forget as forgetMedia, mediaTable, moved, resolveMedia, tsxSrc } from '../media-ids.ts';
 import type { Reference } from '../references.ts';
 import { rpcOperation, runOperation } from '../operation.ts';
 import { reportTo } from '../download.ts';
@@ -83,7 +83,7 @@ export const MISSING_OPERATIONS: Operation[] = [
       if (known && known !== r.id) {
         forgetMedia(ctx.project.dir, r.id);
         moved(ctx.project.dir, known, r.path);
-        Object.assign(r, { id: known, src: `media:${known}` });
+        Object.assign(r, { id: known, src: tsxSrc(ctx.project.dir, r.path) });
       }
       const f = path.join(ctx.project.dir, 'moga.json');
       const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));

@@ -216,7 +216,7 @@ function Composer() {
         draftRefs.update((all) => all.filter((r) => !gone.includes(keyOf({ ref: r }))));
       });
     follow();
-    keepTyped(key(), now.words || now.chips.length ? ed.getJSON() : null);
+    keepTyped(key(), ed.getJSON());
     recallable();
   };
   // the words typed so far come back with the composer, and go with the conversation they were typed in
@@ -379,7 +379,7 @@ function Composer() {
     const from = typedIn;
     typedIn = k;
     cursor = undefined;
-    untracked(() => put(typedBefore(from, k) ?? ''));
+    untracked(() => put(typedBefore(from, k, ed.getJSON()) ?? ''));
   });
   // picking takes the typed @query out and puts the chip where it was
   const pick = (o: Option) => {

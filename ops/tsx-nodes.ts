@@ -18,8 +18,8 @@ import {
   unlinkNodes,
   type NodeEdit,
   type Written,
+  oneDrawing,
 } from '../core/node-edits.ts';
-import { idsIn } from '../core/tsx-tracks.ts';
 import { compLayers } from '../core/tsx-dependencies.ts';
 import { findElement, setAttr } from '../core/tsx-attr.ts';
 import { editTree, type TsxEdit } from '../core/tsx-edits.ts';
@@ -69,15 +69,15 @@ export function readTsx(
   return { path: p, tree: definitions(dir, p, parseTsx(text)), text, lines: tsxLines(text), ...readPlaces(dir, p) };
 }
 
-/** The layer of this id anywhere in the tree, and a way to put a changed one in its place. */
-export function layerOf(tree: TsxTree, id: string, allowText = false): { layer: TsxEl; put: (l: TsxEl) => TsxTree } | null {
-  // A Text nested in another drawing is a node, even when a Group holds it.
-  const text = allowText ? compLayers(tree).find((e) => e.tag === 'Text' && e.id === id) : undefined;
+/** The layer of this id anywhere in the tree (`oneNode`: one with no graph of its own yet too, oneDrawing), and a way to put a changed one in its place. */
+export function layerOf(tree: TsxTree, id: string, oneNode = false): { layer: TsxEl; put: (l: TsxEl) => TsxTree } | null {
+  // One nested in another drawing is a node, even when a Group holds it.
+  const drawing = oneNode ? compLayers(tree).find((e) => e.id === id && oneDrawing(e, tree)) : undefined;
   const find = (els: TsxEl[], put: (els: TsxEl[]) => TsxTree): ReturnType<typeof layerOf> => {
     for (let i = 0; i < els.length; i++) {
       const e = els[i]!;
       const swap = (x: TsxEl) => put(els.map((y, j) => (j === i ? x : y)));
-      if ((e.tag === 'Layer' && e.id === id) || e === text) return { layer: e, put: swap };
+      if ((e.tag === 'Layer' && e.id === id) || e === drawing) return { layer: e, put: swap };
       const inner = find(e.children, (children) => swap({ ...e, children }));
       if (inner) return inner;
     }
@@ -97,7 +97,7 @@ function apply(layer: TsxEl, e: NodeEdit, tree: TsxTree): Written {
     case 'value':
       return setValue(layer, e.node, e.attr, e.value);
     case 'add':
-      return addNode(layer, e.node, e.inputs, layer.tag === 'Text' ? idsIn(tree) : undefined);
+      return addNode(layer, e.node, e.inputs, tree);
     case 'delete':
       return deleteNodes(layer, e.nodes);
     case 'rename':
@@ -158,11 +158,11 @@ export function writeLayer(
   renamed: Record<string, Record<string, string>> = {},
   topRenamed: Record<string, string> = {},
   at?: Record<string, { x: number; y: number }>,
-  allowText = false,
+  oneNode = false,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   // no layer: what is written straight in the composition, its notes and markers
-  const found = layerId === null ? compositionOf(tree) : layerOf(tree, layerId, allowText);
+  const found = layerId === null ? compositionOf(tree) : layerOf(tree, layerId, oneNode);
   if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer> "${layerId}"`);
   const w = write(found.layer, tree);
   if (!w.ok) throw refused(w);

@@ -9,8 +9,8 @@ import type { Browser, LaunchOptions } from 'playwright';
 import type { Compiled } from '../core/types.ts';
 
 /** Whether what is still in JSON is drawn by the browser pipeline: MOGA_JSON_STAGE=1, off otherwise. Opening a project
- * converts it to TSX, so nothing asks for this but MOGA's own tests and examples, and a project that cannot be converted.
- * The converter draws what the engine has no element for either way (Renderer `converts`), and lets the browser go after. */
+ * converts it to TSX, so nothing asks for this but MOGA's own tests and examples,
+ * and a project that cannot be converted. */
 export const jsonDrawn = () => process.env.MOGA_JSON_STAGE === '1';
 export const JSON_NOT_DRAWN =
   'This is still in the JSON format, which MOGA no longer draws. Convert the project to TSX with convert_project (opening it in MOGA does that too). To draw it as it is with the old browser pipeline, set MOGA_JSON_STAGE=1.';

@@ -104,6 +104,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/openh264.ts`
   - `ops/power-throttling.ts`
   - `ops/codebases.ts`
+  - `core/codebase-files.ts`
   - `ops/sites.ts`
   - `ops/documents.ts`
   - `core/library.ts`
@@ -467,9 +468,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/hub-creator.ts`
 - **FR6** Let any actor perform every action through one contract.
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it.
+  - `ops/json-as-tsx.ts`
   - `ops/registry.ts`
   - `ops/search-page.ts`
   - `ops/search-graph.ts`
+  - `ops/tsx-media.ts`
   - `ops/tsx-rules.ts`
   - `ops/open-chats.ts`
   - `ops/market-source.ts`
@@ -588,7 +591,10 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/billing-amount.ts`
   - `hub/billing-dodo.ts`
   - `hub/billing-pay.ts`
+  - `hub/billing-receipts.ts`
+  - `hub/billing-review.ts`
   - `hub/billing-sold.ts`
+  - `hub/billing-webhook.ts`
   - `hub/org-life.ts`
   - `hub/org-pay.ts`
   - `hub/org-recovery.ts`

@@ -37,4 +37,12 @@ check(here, 'Tsx', EXPECT, [
       MoveReused: 'Distinct violated', // An old edit is applied to the next occupant of the id.
     },
   },
+  {
+    module: 'Removal',
+    expect: {
+      Removal: 'pass',
+      RemovalBefore: 'NoSilentLoss violated', // A removal does nothing where the element was, and nothing says so (#2647).
+      RemovalSilent: 'NoSilentLoss violated', // Relocations are followed; an element put in a new group stays unsaid.
+    },
+  },
 ]);

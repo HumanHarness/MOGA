@@ -779,6 +779,28 @@ fn pages_due_together_come_in_one_answer() {
     }
 }
 
+/// A page whose picture is there by the time it is waited for is one that is done too (#2730): opening another page takes
+/// the page server longer than a quick page takes to draw.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_done_before_it_is_waited_for_ends_the_wait() {
+    let mut server = Server::new("done");
+    let mut frame = 0;
+    for n in 0..12 {
+        frame += 1;
+        server.whole(&[placed("seek.html", 0, frame, &[])]);
+        frame += 1;
+        let mut never = placed("never.html", 0, frame, &[]);
+        // a size of its own opens a browser of its own
+        never["css"] = serde_json::json!([320 + n, 180]);
+        let pages = [placed("seek.html", 0, frame, &[]), never];
+        let started = std::time::Instant::now();
+        let (json, _) = server.ask_due(5000, &pages, Some(&[false; 2]));
+        assert!(started.elapsed().as_secs() < 4, "it waited for its budget");
+        assert_eq!(json["pages"][0]["frame"], frame, "{json}");
+    }
+}
+
 /// A page that has drawn nothing yet sends nothing: its picture is empty, and shown it is a flash.
 #[test]
 #[ignore = "needs CEF"]

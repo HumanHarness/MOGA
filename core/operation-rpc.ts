@@ -279,10 +279,20 @@ export const rpcInputs = {
   list_templates: empty,
   link_codebase: {
     type: 'object',
-    required: ['path'],
     properties: {
       path: { type: 'string', description: 'Absolute path of the folder' },
       name: { type: 'string', description: 'What @ calls it (default: the name of the folder)' },
+      files: {
+        type: 'array',
+        minItems: 1,
+        description:
+          "Instead of path, the folder's source files (where MOGA cannot read the picker's folder, as in a browser): each by its path in the folder and its bytes in base64; name is the folder's",
+        items: {
+          type: 'object',
+          required: ['path', 'data'],
+          properties: { path: { type: 'string', minLength: 1 }, data: { type: 'string' } },
+        },
+      },
     },
   },
   list_codebases: empty,
@@ -548,6 +558,7 @@ export type RpcInput<N extends RpcName> = Inputs[N] &
   // Studio reads version lists. The public operation also dispatches to pending_changes, show and changes.
   (N extends 'history' ? { pending?: never; all?: never; commit?: never; from?: never; to?: never } : unknown) &
   (N extends 'import_file' | 'relink_media' ? FileSource : unknown) &
+  (N extends 'link_codebase' ? { path: string; files?: never } | { files: { path: string; data: string }[]; path?: never } : unknown) &
   (N extends 'set_cover' ? SetCover : unknown) &
   (N extends 'restore' ? RestoreTarget : unknown) &
   (N extends 'changes' ? ChangeRange : N extends 'review_change' ? ChangeRange & ReviewDecision & { message?: string } : unknown) &
