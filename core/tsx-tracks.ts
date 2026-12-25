@@ -8,7 +8,7 @@
 // `locked` track changes (I7). A refusal throws with why, in words the Studio shows as they are. Pure:
 // ops/registry/tsx-tracks.ts reads the file and writes the tree this answers.
 import { editTree } from './tsx-edits.ts';
-import { isFolder, isTrackTree, numberOf, timeEdit, type TimeEdit } from './tsx-time.ts';
+import { isTrackTree, numberOf, spanOf, timeEdit, type TimeEdit } from './tsx-time.ts';
 import { swapAt } from './tsx-attr.ts';
 import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
@@ -55,13 +55,12 @@ export function switchOf(el: TsxEl, name: string): boolean | undefined {
 
 export const fpsOf = (tree: TsxTree) => numberOf(tree.root[0]!, 'fps') ?? 30;
 
-/** The ids from a clip down to what carries its time, the clip's own first. A clip mostly carries its own; a nested
- * composition put on a track is a wrapping (engine/convert-core.ts `composition`: its box, its fit, a crop, then the
- * clock that plays it) of groups with no time of their own around the one element that has one. That element's start
- * and duration are the clip's, as a folder's span is what it holds (core/tsx-time.ts windowOf), and the timeline moves,
- * trims and cuts it there. What else the wrapping holds (a mask's shape, a shadow) has no time and stays as it is. */
+/** The ids from a clip down to what carries its time, the clip's own first. A clip mostly carries its own; a layer shown
+ * through a matte is a folder of the two, and the one of them that has a time is the clip's, as a folder's span is what
+ * it holds (core/tsx-time.ts windowOf): the timeline moves, trims and cuts it there, and the other stays as it is. A
+ * folder of several with a time is the clip whole. */
 function clockPath(clip: TsxEl): TsxEl[] {
-  if (clip.tag !== 'Group' || !isFolder(clip)) return [clip];
+  if (clip.tag !== 'Group') return [clip];
   const timed: TsxEl[][] = [];
   const walk = (e: TsxEl, at: TsxEl[]) => {
     for (const c of e.children) {
@@ -83,11 +82,15 @@ export function clipSpan(tree: TsxTree, c: TsxEl): { from: number; to: number } 
   const fps = fpsOf(tree);
   const fr = (s: number) => Math.round(s * fps + 1e-9);
   const clock = clockOf(c);
+  const length = numberOf(tree.root[0]!, 'duration');
+  const end = typeof length === 'number' ? fr(length) : Infinity;
+  if (clock.tag === 'Group') {
+    const held = spanOf(clock.children, 0, Infinity);
+    return held && { from: fr(held[0]), to: held[1] === Infinity ? end : fr(held[1]) };
+  }
   const s = numberOf(clock, 'start');
   const d = numberOf(clock, 'duration');
   if (s === null || d === null) return null;
-  const length = numberOf(tree.root[0]!, 'duration');
-  const end = typeof length === 'number' ? fr(length) : Infinity;
   return { from: fr(s ?? 0), to: d === undefined ? end : fr((s ?? 0) + d) };
 }
 
@@ -248,10 +251,7 @@ export function onTrack(tree: TsxTree, c: Pick<Clip, 'id' | 'track'>, track: str
 /** Each track's clips written in the order they play (what is never drawn keeps its place among them), as the file
  * keeps them (`track/order`). */
 export function inOrder(tree: TsxTree): TsxTree {
-  const start = (c: TsxEl) => {
-    const s = numberOf(clockOf(c), 'start');
-    return typeof s === 'number' ? s : 0;
-  };
+  const start = (c: TsxEl) => clipSpan(tree, c)?.from ?? 0;
   const root = tree.root[0]!;
   let changed = false;
   const children = root.children.map((t) => {

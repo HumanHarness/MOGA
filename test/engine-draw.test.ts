@@ -23,9 +23,7 @@ import { engineBinary, engineMemoryArgs } from '../ops/engine-render.ts';
 const film = `export default (
   <Composition id="film" width={320} height={180} fps={30} duration={4}>
     <Rect id="ground" w={320} h={180} x={160} y={90} fill="#202020" />
-    <Group id="card" start={1} duration={2}>
-      <Rect id="plate" w={100} h={60} x={[{ at: 0, value: 60 }, { at: 2, value: 260 }]} y={90} fill="#ff0000" />
-    </Group>
+    <Rect id="card" start={1} duration={2} w={100} h={60} x={[{ at: 0, value: 60 }, { at: 2, value: 260 }]} y={90} fill="#ff0000" />
   </Composition>
 );
 `;
@@ -237,7 +235,7 @@ test(
   { skip: !fs.existsSync(real) && 'moga-gpu is not built' },
   async () => {
     const { dir, ctx } = project();
-    const text = film.replace(/    <Group[\s\S]*<\/Group>\n/, '    <Text id="line" x={160} y={90} size={60} color="#ffffff" text="MOGA 字幕" />\n');
+    const text = film.replace(/    <Rect id="card".*\n/, '    <Text id="line" x={160} y={90} size={60} color="#ffffff" text="MOGA 字幕" />\n');
     fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), text);
     const bin = path.join(tmpProject(), path.basename(real));
     fs.copyFileSync(real, bin);
@@ -273,7 +271,7 @@ test(
       `export default function Plate() {\n  return (\n    <Group id="plate">\n      <Rect id="face" w={100} h={60} x={160} y={90} fill="${fill}" />\n    </Group>\n  );\n}\n`;
     fs.mkdirSync(path.dirname(plate), { recursive: true });
     fs.writeFileSync(plate, part('#ff0000'));
-    fs.writeFileSync(file, `import Plate from '../components/plate.tsx';\n\n` + film.replace(/    <Group[\s\S]*<\/Group>\n/, '    <Plate id="card" />\n'));
+    fs.writeFileSync(file, `import Plate from '../components/plate.tsx';\n\n` + film.replace(/    <Rect id="card".*\n/, '    <Plate id="card" />\n'));
     const then = history.checkpoint(ctx.project)!;
     // only the component changes: the composition's own file is the same in both versions
     fs.writeFileSync(plate, part('#0000ff'));

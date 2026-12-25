@@ -31,14 +31,14 @@ test('a clip past the end of its file, and one at speed 0, hold a frame on the t
     path.join(dir, 'compositions/film.tsx'),
     `export default (
   <Composition id="film" width={320} height={180} fps={25} duration={10}>
-    <Group id="long@time" start={1} duration={4}>
-      <Video id="long" src="media/two.mp4" offset={0.5} />
+    <Group id="long-row">
+      <Video id="long" start={1} duration={4} src="media/two.mp4" offset={0.5} />
     </Group>
-    <Group id="fast@time" start={1} duration={2}>
-      <Video id="fast" src="media/two.mp4" speed={2} />
+    <Group id="fast-row">
+      <Video id="fast" start={1} duration={2} src="media/two.mp4" speed={2} />
     </Group>
-    <Group id="held@time" start={6} duration={2}>
-      <Video id="held" src="media/two.mp4" offset={1} speed={0} />
+    <Group id="held-row">
+      <Video id="held" start={6} duration={2} src="media/two.mp4" offset={1} speed={0} />
     </Group>
   </Composition>
 );
@@ -47,8 +47,8 @@ test('a clip past the end of its file, and one at speed 0, hold a frame on the t
   const rows = await tsxTimelineRows(createContext(dir), 'compositions/film.tsx');
   const holds = (id: string) => rows.rows.find((x) => x.id === id)!.clips[0]!.holds;
   // 1.5 s of file left from 0.5 s in: it ends at 2.5 s, held to 5 s
-  assert.deepEqual(holds('long@time/long'), [{ start: 2.5, end: 5 }]);
+  assert.deepEqual(holds('long-row/long'), [{ start: 2.5, end: 5 }]);
   // at 2× its 2 s of file last 1 s, held for the second after
-  assert.deepEqual(holds('fast@time/fast'), [{ start: 2, end: 3 }]);
-  assert.deepEqual(holds('held@time/held'), [{ start: 6, end: 8 }]);
+  assert.deepEqual(holds('fast-row/fast'), [{ start: 2, end: 3 }]);
+  assert.deepEqual(holds('held-row/held'), [{ start: 6, end: 8 }]);
 });

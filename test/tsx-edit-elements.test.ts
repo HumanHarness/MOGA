@@ -13,8 +13,8 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={4}>
     <Rect id="ground" w={1280} h={720} x={640} y={360} fill="#101820" />
-    <Group id="card" start={1} duration={2}>
-      <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={2} w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
       <Text id="label" text="Hi" x={200} y={200} />
     </Group>
   </Composition>
@@ -54,8 +54,7 @@ test('edit_elements writes props, keyframes and a window on the composition cloc
   assert.equal(plate!.attrs.fill, '"#fff"');
   assert.equal(plate!.attrs.w, undefined);
   assert.equal(plate!.attrs.opacity, "{[{at: 0, value: 0, ease: 'linear'}, {at: 0.5, value: 1}]}");
-  // the text starts 0.5 s into its parent's time, for 1 s
-  assert.deepEqual([label!.tag, label!.id, label!.attrs.start, label!.attrs.duration], ['Text', 'label', '{0.5}', '{1}']);
+  assert.deepEqual([label!.tag, label!.id, label!.attrs.start, label!.attrs.duration], ['Text', 'label', '{1.5}', '{1}']);
   await run({ elements: [{ element: 'plate', keyframes: { x: null } }] });
   assert.equal(root().children[1]!.children[0]!.attrs.x, '{200}');
 });
@@ -91,7 +90,7 @@ test('edit_elements refuses what only a JSON element has, and a window that ends
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
 
-test('move_element, group_elements and ungroup_elements rearrange the tree; ungrouping carries the group time', async () => {
+test('move_element, group_elements and ungroup_elements rearrange the tree', async () => {
   const { root, op } = project();
   await op('move_element', { element: 'label', into: '' });
   assert.deepEqual(
@@ -111,10 +110,7 @@ test('move_element, group_elements and ungroup_elements rearrange the tree; ungr
   );
   await op('ungroup_elements', { group: 'card' });
   const ids = root().children.map((c) => c.id);
-  // the group's time goes to what it held
   assert.deepEqual(ids, ['group', 'plate']);
-  const plate = root().children[1]!;
-  assert.deepEqual([plate.attrs.start, plate.attrs.duration], ['{1}', '{2}']);
   await assert.rejects(op('ungroup_elements', { group: 'plate' }), /not a <Group>/);
 });
 

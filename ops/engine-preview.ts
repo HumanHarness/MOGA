@@ -19,6 +19,9 @@ import { probeMedia } from './media-read.ts';
 import { referenceFile } from './references.ts';
 import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
+import { behind } from '../core/format-version.ts';
+import { upgradeProject } from '../core/project-format.ts';
+import { formatFile, parseFile, type Files } from '../core/sync-patch.ts';
 import { parseTsx, TsxError } from './tsx-format-reader.ts';
 import { tsxImports } from './tsx-imports.ts';
 
@@ -64,7 +67,21 @@ export function sourceFiles(
     for (const im of tsxImports(root, { rel: path.relative(root, f), tree })) walk(im.abs);
   };
   walk(file);
-  return { entry: key(file), files };
+  return { entry: key(file), files: inToday(files, key(config), key(root)) };
+}
+
+/** Sources read from a project of an older format, in today's (core/project-format.ts): a version or a branch from
+ * before the project was converted, or a project not opened yet (its cover). */
+function inToday(files: Record<string, string>, config: string, root: string): Record<string, string> {
+  if (!files[config]) return files;
+  const said = parseFile('moga.json', files[config]);
+  if (!behind((said as { format?: unknown } | null)?.format)) return files;
+  const own = (f: string) => f.slice(root.length + 1);
+  const read: Files = Object.fromEntries(
+    Object.entries(files).flatMap(([f, text]) => (f.startsWith(`${root}/`) ? [[own(f), f === config ? said : text]] : [])),
+  );
+  const now = upgradeProject(read);
+  return { ...files, ...Object.fromEntries([...now.changed, 'moga.json'].map((f) => [`${root}/${f}`, formatFile(f, now.files[f])])) };
 }
 
 /** A tune as a source can be written with it: a keyframe changed in place (`{ key, still }`, which the native stage sets

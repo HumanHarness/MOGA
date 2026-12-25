@@ -1991,9 +1991,10 @@ mod tests {
         let mut s = Session::new(false);
         let req: Request = serde_json::from_value(json!({ "op": "sounds" })).unwrap();
         assert!(matches!(s.answer(req, None), Ok(Step::Done(Value::Null))));
-        let src = "export default (\n  <Composition id=\"c\" width={10} height={10} fps={30} duration={4}>\n    <Group id=\"g\" start={1}><Audio id=\"a\" src=\"a.wav\" volume={0.5} /></Group>\n  </Composition>\n);\n";
+        let song = "export default () => (<Audio id=\"a\" src=\"a.wav\" volume={0.5} />);\n";
+        let src = "import Song from \"./song.tsx\";\nexport default (\n  <Composition id=\"c\" width={10} height={10} fps={30} duration={4}>\n    <Song id=\"g\" start={1} />\n  </Composition>\n);\n";
         let req: Request = serde_json::from_value(
-            json!({ "op": "load", "entry": "c.tsx", "files": { "c.tsx": src } }),
+            json!({ "op": "load", "entry": "c.tsx", "files": { "c.tsx": src, "song.tsx": song } }),
         )
         .unwrap();
         assert!(matches!(s.answer(req, None), Ok(Step::Done(_))));
@@ -2003,8 +2004,8 @@ mod tests {
         };
         assert_eq!(
             v,
-            // `clock`: where the group's clock, which its volume's keys are on, starts on the film's
-            json!({ "sounds": [{ "id": "a", "src": "a.wav", "at": 1.0, "dur": 3.0, "volume": 0.5, "clock": 1.0 }] })
+            // `clock`: where the component's clock, which its volume's keys are on, starts on the film's
+            json!({ "sounds": [{ "id": "g/a", "src": "a.wav", "at": 1.0, "dur": 3.0, "volume": 0.5, "clock": 1.0 }] })
         );
         // as `mix` reads it
         let _: Vec<crate::mix::Sound> = serde_json::from_value(v["sounds"].clone()).unwrap();

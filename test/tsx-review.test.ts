@@ -10,8 +10,8 @@ import { createContext } from '../ops/context.ts';
 
 const film = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={8}>
-    <Group id="card" start={1} duration={4}>
-      <Rect id="plate" w={200} h={100} x={100} y={200} fill="#6b4f8a" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={4} w={200} h={100} x={100} y={200} fill="#6b4f8a" />
     </Group>
     <Rect id="b" w={200} h={100} x={300} y={200} fill="#6b4f8a" />
   </Composition>
@@ -43,7 +43,7 @@ test('a change to a TSX composition is told element by element, and one commit i
     { path: '/root/film/children/card/children/plate/attrs/x', before: '{100}', after: '{150}' },
   );
   await run('revert', { commit: first.id });
-  assert.match(read(), /<Rect id="plate" fill="#6b4f8a" h=\{100\} w=\{200\} x=\{100\} y=\{200\} \/>/);
+  assert.match(read(), /<Rect id="plate" duration=\{4\} fill="#6b4f8a" h=\{100\} start=\{1\} w=\{200\} x=\{100\} y=\{200\} \/>/);
   assert.match(read(), /<Rect id="b" fill="#6b4f8a" h=\{100\} w=\{200\} x=\{350\}/, 'the later change stays');
   void later;
 });

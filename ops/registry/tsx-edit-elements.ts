@@ -1,5 +1,6 @@
 // edit_elements on a TSX composition (compositions/<name>.tsx), step 4 batch 2: per element its props (attributes,
-// null takes one away), start and end on the composition's clock (written as start, from its parent's, and duration),
+// null takes one away), start and end on the composition's clock (written as start, from its parent's, and duration; a folder's
+// move or trim the layers it holds),
 // keyframes (per prop its stops, written as the attribute's keyframe list; null leaves the first stop's value at rest),
 // order among its siblings, and name (its id: unique beside it), all in one change. What only a JSON element has (motion
 // presets, into, space, card, a sequence's dur) and a script are refused, writing nothing; align and distribute measure
@@ -8,7 +9,7 @@ import { planMapping, protectDriven } from '../../core/tsx-mapping.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
-import { windowOf } from '../../core/tsx-time.ts';
+import { folderAt, isFolder, windowOf } from '../../core/tsx-time.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
@@ -74,8 +75,11 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
     if (end <= start) throw new Error(`${x.element} would end (${end} s) before it starts (${start} s)`);
     if (start < w.parentStart) throw new Error(`${x.element} cannot start (${start} s) before its parent (${w.parentStart} s)`);
     const secondsOf = (n: number) => (f.el.tag === 'Camera' ? n : round(n));
-    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'start', value: attrSource(secondsOf(start - w.parentStart)) }));
-    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'duration', value: attrSource(secondsOf(end - start)) }));
+    if (isFolder(f.el)) tree = ok(folderAt(tree, f.path, start, end));
+    else {
+      tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'start', value: attrSource(secondsOf(start - w.parentStart)) }));
+      tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'duration', value: attrSource(secondsOf(end - start)) }));
+    }
   }
   if (x.order) {
     const parent = f.path.slice(0, -1);

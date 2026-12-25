@@ -444,6 +444,7 @@ test/reconnect-give-up.test.ts
 test/refs.test.ts
 test/region.test.ts
 test/registry.test.ts
+test/remote-format.test.ts
 test/render-queue-rpc.test.ts
 test/reply-mentions.test.ts
 test/restore-whole.test.ts
@@ -562,6 +563,7 @@ test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
+test/tsx-folder-time-monkey.test.ts
 test/tsx-folders.test.ts
 test/tsx-freeze.test.ts
 test/tsx-history.test.ts

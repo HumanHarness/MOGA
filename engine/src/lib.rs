@@ -42,6 +42,8 @@ pub use moga_format::morph;
 pub use moga_format::ocio;
 pub mod outside;
 pub use moga_format::paint;
+#[cfg(test)]
+mod parts;
 pub mod protocol;
 pub use moga_format::scene;
 pub use moga_format::shader;
@@ -3967,8 +3969,8 @@ mod hold_tests {
     #[test]
     fn in_real_time_a_track_holds_its_picture_until_the_clip_cut_to_is_decoded() {
         let src = r#"export default (<Composition id="t" width={64} height={64} fps={30} duration={4}>
-            <Group id="ga" duration={1}><Video id="a" src="a.mp4" track="v1" w={64} h={64} x={32} y={32} /></Group>
-            <Group id="gb" start={1} duration={3}><Video id="b" src="b.mp4" track="v1" w={64} h={64} x={32} y={32} /></Group>
+            <Video id="a" duration={1} src="a.mp4" track="v1" w={64} h={64} x={32} y={32} />
+            <Video id="b" start={1} duration={3} src="b.mp4" track="v1" w={64} h={64} x={32} y={32} />
         </Composition>);"#;
         let compiled = crate::format::compile(src);
         assert_eq!(

@@ -15,12 +15,8 @@ import type { PlacedFrame } from '../core/timeline-rpc.ts';
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={4}>
     <Rect id="ground" w={1280} h={720} x={640} y={360} fill="#101820" />
-    <Group id="card" start={1} duration={2}>
-      <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
-    </Group>
-    <Group id="badge" start={1.5} duration={2}>
-      <Ellipse id="dot" w={40} h={40} x={100} y={100} fill="#fff" />
-    </Group>
+    <Rect id="card" start={1} duration={2} w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
+    <Ellipse id="badge" start={1.5} duration={2} w={40} h={40} x={100} y={100} fill="#fff" />
   </Composition>
 );
 `;
@@ -70,7 +66,7 @@ test('nest_elements moves elements into a new TSX composition drawn in their pla
   // the shapes drawn where they were (the new element adds a box around what it holds)
   const boxes = (xs: unknown[][]) =>
     xs
-      .filter((x) => ['ground', 'plate', 'dot'].includes((x[0] as string).split('/').at(-1)!))
+      .filter((x) => ['ground', 'card', 'badge'].includes((x[0] as string).split('/').at(-1)!))
       .map((x) => `${(x[0] as string).split('/').at(-1)} ${JSON.stringify(x[1])}`)
       .sort();
   assert.deepEqual(boxes(await at('film', 2)), boxes(before));

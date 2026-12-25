@@ -5,11 +5,10 @@
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
-import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { edit } from './tsx-edit-elements.ts';
-import { attrSource, ok, tsxSetParam } from './tsx-elements.ts';
+import { ok, tsxSetParam } from './tsx-elements.ts';
 import { fpsOf, seconds } from './tsx-timeline.ts';
 import { refused } from '../../core/error-code.ts';
 
@@ -59,40 +58,17 @@ export function tsxGroupElements(ctx: Context, rel: string, i: { elements: strin
   return { group: id, elements: order.map((k) => list[k]!.id) };
 }
 
-const numberAt = (el: TsxEl, attr: string): number | null | undefined => {
-  const src = el.attrs[attr];
-  if (src === undefined) return undefined;
-  const v = valueOf(src);
-  return v.kind === 'number' ? v.n : null;
-};
-
-/** A group's children back where it was, in order: its start added to theirs, its length ending theirs. Refused for a
- * group that places, turns or fades them (any attribute but its time), whose time is not written as numbers. */
+/** A group's children back where it was, in order. Refused for one whose row says something of them (off, muted). */
 export function tsxUngroupElements(ctx: Context, rel: string, i: { group: string }) {
   let tree = readTsx(ctx.project.dir, rel).tree;
   const g = found(tree, i.group);
   if (g.el.tag !== 'Group') throw new Error(`\`${i.group}\` is a <${g.el.tag}>, not a <Group>`);
-  const own = Object.keys(g.el.attrs).filter((k) => k !== 'start' && k !== 'duration');
+  const own = Object.keys(g.el.attrs);
   if (own.length) throw new Error(`\`${i.group}\` sets ${own.join(', ')} for what it holds: take those away first`);
-  const start = numberAt(g.el, 'start') ?? 0;
-  const length = numberAt(g.el, 'duration');
-  if (start === null || length === null) throw new Error(`\`${i.group}\`'s time is not written as numbers: change it in the file`);
   const path = g.path.join('/');
   const parent = g.path.slice(0, -1);
   const at = children(tree, parent).findIndex((c) => c.id === g.el.id);
-  // every layer has a time of its own: the group's is carried into each
-  const carried = start !== 0 || length !== undefined;
-  const held = found(tree, path).el.children;
-  const ids = held.map((c) => c.id);
-  for (const c of carried ? held : []) {
-    const s = numberAt(c, 'start') ?? 0;
-    const d = numberAt(c, 'duration');
-    if (s === null || d === null) throw new Error(`\`${c.id}\`'s time is not written as numbers: change it in the file`);
-    const here = `${path}/${c.id}`;
-    if (start) tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'start', value: attrSource(+(s + start).toFixed(4)) }));
-    if (length !== undefined && (d === undefined || s + d > length))
-      tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'duration', value: attrSource(+Math.max(0, length - s).toFixed(4)) }));
-  }
+  const ids = g.el.children.map((c) => c.id);
   ids.forEach((id, k) => (tree = ok(editTree(tree, { edit: 'move', element: `${path}/${id}`, to: parent.join('/'), at: at + 1 + k }))));
   tree = ok(editTree(tree, { edit: 'delete', elements: [path] }));
   writeTsxTree(ctx.project.dir, rel, tree);

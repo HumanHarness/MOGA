@@ -19,7 +19,7 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 const film = (video: string) => `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={10}>
     ${video.replace(/^<(\w+) /, '<$1 start={1} duration={4} ')}
-    <Group id="title" start={2} />
+    <Text id="title" text="T" start={2} />
   </Composition>
 );
 `;
@@ -116,7 +116,7 @@ test('freeze_frame through the operations: frames or seconds, one change, one un
     end: 4,
     later: 'clip-2',
   });
-  await assert.rejects(registry.run('freeze_frame', { composition: 'film', element: 'title', at: 3 }, ctx), /Group/);
+  await assert.rejects(registry.run('freeze_frame', { composition: 'film', element: 'title', at: 3 }, ctx), /only a <Video> holds a frame/);
   await registry.run('undo', {}, ctx);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });

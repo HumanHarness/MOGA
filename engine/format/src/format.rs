@@ -632,6 +632,8 @@ mod particle_forces;
 mod particle_limit;
 mod repeat;
 mod steady;
+#[cfg(test)]
+mod testing;
 mod text_marks;
 mod viewpoint;
 pub use steady::forget as forget_steady;
@@ -4679,7 +4681,6 @@ const GROUP: &[Spec] = &[
     p("speed", Type::Number, true, Some((-100.0, 100.0))),
     p("offset", Type::Number, false, None),
     p("blend", Type::Blend, true, None),
-    p("mask", Type::Mask, false, None),
     // its children's time as a value of its own (a time remap), in place of speed and offset
     p("time", Type::Number, true, None),
     // its children seen only on frames of this rate, as a composition keeps its own frames inside another
@@ -7004,6 +7005,31 @@ impl Compiler<'_, '_> {
         self.out.diagnostics.push(d);
     }
 
+    /// A `<Group>` folds rows in the timeline and draws nothing of its own: it takes its id, its label and the switches.
+    fn folder(&mut self, el: &JSXElement, id: &str) {
+        const TAKES: [&str; 6] = ["id", "label", "off", "solo", "muted", "locked"];
+        for a in &el.opening_element.attributes {
+            let JSXAttributeItem::Attribute(a) = a else {
+                continue;
+            };
+            let name = attr_name(a);
+            if TAKES.contains(&name.as_str()) {
+                continue;
+            }
+            self.error(
+                "group-folder",
+                &format!("<Group> `{id}` is a folder in the timeline: it takes no `{name}`"),
+                a.span,
+                Some(id),
+                Some(&name),
+                Some(
+                    "put it on the layer it holds; for several layers together, move them to a composition of their own and place that"
+                        .into(),
+                ),
+            );
+        }
+    }
+
     /// One element and what it holds.
     fn element(&mut self, el: &JSXElement, parent: &str) -> Option<Node> {
         let tag = tag_name(el);
@@ -7096,6 +7122,9 @@ impl Compiler<'_, '_> {
             own_time(&mut props, self.rate);
         }
         let id = id.unwrap_or_default();
+        if tag == "Group" {
+            self.folder(el, &id);
+        }
         self.remember_inputs(&id, &props, None);
         if !rig.is_empty() && self.controls.contains_key(&id) {
             self.typed.insert(
@@ -7383,16 +7412,6 @@ impl Compiler<'_, '_> {
                     );
                 }
             }
-        }
-        if props.contains_key("mask") && children.len() < 2 {
-            self.error(
-                "mask-needs-content",
-                "a masked group's first child is the mask; what it shows comes after it",
-                el.opening_element.span,
-                Some(&id),
-                Some("mask"),
-                Some("put the mask shape first, then what it reveals".into()),
-            );
         }
         // a page reads its own length (`moga.duration`): the clip it is in
         if kind == Kind::Html && !props.contains_key("duration") {
@@ -17121,8 +17140,58 @@ fn apple_system(stack: &str) -> String {
 /// A keyframed value at `t`: held before the first key and after the last, each segment eased into its key.
 pub use crate::eval::keys::sample;
 
+/// `compile` for a test's film, whose `<Part>`s are files of their own (`testing`).
+#[cfg(test)]
+pub(crate) fn compile_parts(source: &str) -> Output {
+    if source.contains("<Part ") {
+        compile_parts_of([("main.tsx", source)])
+    } else {
+        compile(source)
+    }
+}
+
+/// `compile_files` from `main.tsx`, with the parts in these files. A part of several elements holds them as a group the
+/// engine makes does, with no folder between.
+#[cfg(test)]
+pub(crate) fn compile_parts_of<'a>(
+    written: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Output {
+    fn bare(nodes: &mut [Node], masks: &[(String, String)]) {
+        for n in nodes {
+            if let Some((_, how)) = masks
+                .iter()
+                .find(|(id, _)| n.id.rsplit('/').next() == Some(id))
+            {
+                n.props
+                    .insert("mask", Param::Fixed(Value::Str(how.clone())));
+                n.memo = Memo::default();
+            }
+            if let [root] = &mut n.children[..]
+                && root.kind == Kind::Group
+                && root.props.is_empty()
+                && root.id == format!("{}/root", n.id)
+            {
+                n.children = std::mem::take(&mut root.children);
+            }
+            bare(&mut n.children, masks);
+        }
+    }
+    let written: Vec<_> = written.into_iter().collect();
+    let masks: Vec<_> = written
+        .iter()
+        .flat_map(|(_, s)| testing::masks(s))
+        .collect();
+    let files = testing::expand(written);
+    let mut out = compile_files("main.tsx", &|p| files.get(p).cloned());
+    if let Some(comp) = &mut out.comp {
+        bare(&mut comp.nodes, &masks);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    use super::compile_parts as compile;
     use super::*;
 
     #[test]
@@ -17178,22 +17247,31 @@ mod tests {
     fn a_value_is_read_at_the_elements_own_time() {
         let src = r##"export default (
   <Composition id="c" width={640} height={360} fps={30} duration={4}>
-    <Group id="g" start={1}>
+    <Part id="g" start={1}>
       <Rect id="r" w={100} h={50} x={[{ at: 0, value: 0 }, { at: 2, value: 200 }]} y={(t) => t * 10} fill="#fff" />
-    </Group>
+    </Part>
   </Composition>
 );"##;
         let out = compile(src);
         let comp = out.comp.expect("compiles");
         // at 2 s the group has run 1 s: halfway along x's keys
-        assert_eq!(comp.value_at("r", "x", 2.0), Some(serde_json::json!(100.0)));
-        assert_eq!(comp.value_at("r", "y", 2.0), Some(serde_json::json!(10.0)));
-        assert_eq!(comp.value_at("r", "w", 0.0), Some(serde_json::json!(100.0)));
         assert_eq!(
-            comp.value_at("r", "fill", 0.0),
+            comp.value_at("g/r", "x", 2.0),
+            Some(serde_json::json!(100.0))
+        );
+        assert_eq!(
+            comp.value_at("g/r", "y", 2.0),
+            Some(serde_json::json!(10.0))
+        );
+        assert_eq!(
+            comp.value_at("g/r", "w", 0.0),
+            Some(serde_json::json!(100.0))
+        );
+        assert_eq!(
+            comp.value_at("g/r", "fill", 0.0),
             Some(serde_json::json!("#fff"))
         );
-        assert_eq!(comp.value_at("r", "rotate", 0.0), None);
+        assert_eq!(comp.value_at("g/r", "rotate", 0.0), None);
         assert_eq!(comp.value_at("nobody", "x", 0.0), None);
     }
 
@@ -17360,9 +17438,11 @@ export default (
         let src = r##"export default (
   <Composition id="r" width={640} height={360} duration="90f" fps={30}>
     <Marker id="cut" at="75f" />
-    <Group id="g" start="30f" duration={"45f"}>
+    <Layer id="g" start="30f" duration={"45f"}>
       <Rect id="box" w={40} h={40} y={90} x={[{at:0,value:20},{at:"30f",value:100}]} fill="#fff" />
-    </Group>
+      <Draw id="draw" in={ref("box")} />
+      <Output id="out" in={ref("draw")} />
+    </Layer>
   </Composition>
 );"##;
         for (fps, second) in [("30", 1.0), ("60", 0.5), ("29.97", 1.001)] {
@@ -17422,10 +17502,10 @@ export default (
       y={{{{keys:[{{at:0,value:10}},{{at:"{b}f",value:20,ease:"hold"}}],expr:(value,t)=>value}}}}
       size={{{{keys:[{{at:0,value:20}},{{at:"4f",value:100,ease:"linear"}}],expr:(value,t)=>value}}}}
       rotate={{{{keys:[{{at:0,value:10}},{{at:"{b}f",value:20,ease:"hold"}}],expr:(value,t)=>valueAt(t)}}}} />
-    <Group id="g" start="{a}f">
+    <Part id="g" start="{a}f">
       <Text id="child" start="{b}f" duration="6f"
         text={{[{{at:0,value:"inner first"}},{{at:"2f",value:"inner second"}}]}} />
-    </Group>
+    </Part>
   </Composition>
 );"##
                 ));
@@ -17529,15 +17609,18 @@ export default (
     fn a_group_with_its_own_rate_holds_until_the_next_frame() {
         let src = r##"export default (
   <Composition id="c" duration="120f" fps={30}>
-    <Group id="g" start="3f" duration="6f" fps={30}>
+    <Part id="g" start="3f" duration="6f" fps={30}>
       <Text id="t" text={[{at:0,value:"first"},{at:"1f",value:"second"}]} />
-    </Group>
+    </Part>
   </Composition>
 );"##;
         let c = compile(src).comp.unwrap();
         let before = c.time_of(4) - 1. / TICKS as f64;
-        assert_eq!(c.value_at("t", "text", before), Some("first".into()));
-        assert_eq!(c.value_at("t", "text", c.time_of(4)), Some("second".into()));
+        assert_eq!(c.value_at("g/t", "text", before), Some("first".into()));
+        assert_eq!(
+            c.value_at("g/t", "text", c.time_of(4)),
+            Some("second".into())
+        );
         assert!(!c.frame(c.time_of(8)).items.is_empty());
         assert!(c.frame(c.time_of(9)).items.is_empty());
     }
@@ -17683,9 +17766,9 @@ export default <Composition id="shot" fps={24}><Bar id="b" /></Composition>;"#
         let group = compile(&format!(
             r##"export default (
   <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
-    <Group id="card" x={{320}} y={{180}}>
+    <Part id="card" x={{320}} y={{180}}>
 {SHAPES}
-    </Group>
+    </Part>
   </Composition>
 );"##
         ));
@@ -17944,10 +18027,10 @@ export default <Composition id="shot" fps={24}><Bar id="b" /></Composition>;"#
         format!(
             r##"export default (
   <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
-    <Group id="card" x={{320}} y={{180}}>
+    <Part id="card" x={{320}} y={{180}}>
 {SHAPES}
 {adjust}
-    </Group>
+    </Part>
   </Composition>
 );"##
         )
@@ -18020,9 +18103,9 @@ export default <Composition id="shot" fps={24}><Bar id="b" /></Composition>;"#
         assert!(matches!(items.last(), Some(Item::Pop)), "{items:?}");
         assert!(!items.iter().any(|i| matches!(i, Item::Shader { .. })));
 
-        let loose = compile(&group_of(&format!(
-            "      <Shader id=\"tint\" w={{100}} h={{100}} frag=\"{FRAG}\" />"
-        )));
+        let loose = compile(&format!(
+            "export default (<Composition id=\"c\" width={{100}} height={{100}} duration={{1}}><Shader id=\"tint\" w={{100}} h={{100}} frag=\"{FRAG}\" /></Composition>);"
+        ));
         assert!(
             loose
                 .diagnostics
@@ -18768,9 +18851,9 @@ void main() { gl_FragColor = texture2D(uLost, gl_FragCoord.xy / uRes); }`}
         format!(
             r##"export default (
   <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
-    <Group id="card" x={{320}} y={{180}}>
+    <Part id="card" x={{320}} y={{180}}>
 {body}
-    </Group>
+    </Part>
   </Composition>
 );"##
         )
@@ -18784,7 +18867,7 @@ void main() { gl_FragColor = texture2D(uLost, gl_FragCoord.xy / uRes); }`}
                 "      <Shadow id=\"sh\" in={ref(\"draw\")} blur={(t) => 2 + t * 8} y={8} color=\"#102030\" opacity={0.4} />",
                 "sh",
                 format!(
-                    "<Group id=\"sh\" blur={{(t) => 2 + t * 8}} opacity={{0.4}} x={{0}} y={{8}} mask=\"alpha\">\n{}\n<Rect id=\"sh:color\" w={{100000}} h={{100000}} fill=\"#102030\" />\n</Group>\n{}",
+                    "<Part id=\"sh\" blur={{(t) => 2 + t * 8}} opacity={{0.4}} x={{0}} y={{8}} mask=\"alpha\">\n{}\n<Rect id=\"sh:color\" w={{100000}} h={{100000}} fill=\"#102030\" />\n</Part>\n{}",
                     shapes("sh:shape"),
                     shapes("sh:picture")
                 ),
@@ -18793,7 +18876,7 @@ void main() { gl_FragColor = texture2D(uLost, gl_FragCoord.xy / uRes); }`}
                 "      <Glow id=\"gl\" in={ref(\"draw\")} radius={10} />",
                 "gl",
                 format!(
-                    "<Group id=\"gl\" blur={{10}} opacity={{1}} blend=\"add\">\n{}\n</Group>\n{}",
+                    "<Part id=\"gl\" blur={{10}} opacity={{1}} blend=\"add\">\n{}\n</Part>\n{}",
                     shapes("gl:shape"),
                     shapes("gl:picture")
                 ),
@@ -18802,7 +18885,7 @@ void main() { gl_FragColor = texture2D(uLost, gl_FragCoord.xy / uRes); }`}
                 "      <Glow id=\"gl\" in={ref(\"draw\")} radius={6} color=\"#ffcc00\" opacity={0.7} />\n      <Blur id=\"soft\" in={ref(\"gl\")} radius={2} />",
                 "soft",
                 format!(
-                    "<Group id=\"gl\" blur={{6}} opacity={{0.7}} blend=\"add\" mask=\"alpha\">\n{}\n<Rect id=\"gl:color\" w={{100000}} h={{100000}} fill=\"#ffcc00\" />\n</Group>\n{}\n<Grade id=\"soft\" blur={{2}} />",
+                    "<Part id=\"gl\" blur={{6}} opacity={{0.7}} blend=\"add\" mask=\"alpha\">\n{}\n<Rect id=\"gl:color\" w={{100000}} h={{100000}} fill=\"#ffcc00\" />\n</Part>\n{}\n<Grade id=\"soft\" blur={{2}} />",
                     shapes("gl:shape"),
                     shapes("gl:picture")
                 ),
@@ -19173,9 +19256,9 @@ export default (
       <Star id="from" points={6} radius={90} inner={0.6} />
       <Ellipse id="to" w={180} h={180} />
     </Morph>
-    <Group id="titles" x={1080} y={500}>
+    <Part id="titles" x={1080} y={500}>
       <Text id="title" text="Frames on the GPU" size={64} color="#2a3a6a" />
-    </Group>
+    </Part>
   </Composition>
 );
 "##;
@@ -19274,9 +19357,11 @@ export default (
             .iter()
             .find(|d| d.code == "unknown-prop")
             .unwrap();
+        let main = &testing::files(&src)["main.tsx"];
+        let line = 1 + main.lines().position(|l| l.contains("radus")).unwrap();
         assert_eq!(
-            (d.line, d.element.as_deref(), d.param.as_deref()),
-            (4, Some("card"), Some("radus"))
+            (d.line as usize, d.element.as_deref(), d.param.as_deref()),
+            (line, Some("card"), Some("radus"))
         );
         // and they are what an agent reads
         assert!(
@@ -19461,9 +19546,9 @@ export default (
     #[test]
     fn a_camera_moves_and_looks_in_depth() {
         let src = FILM.replace(
-            r#"<Group id="titles""#,
+            r#"<Part id="titles""#,
             r#"<Camera id="cam" position={[{ at: 0, value: [0, 0, 400] }, { at: 4, value: [0, -40, 0], path: { in: [0, 0, 120] } }]} target={[960, 540, -200]} />
-    <Group id="titles""#,
+    <Part id="titles""#,
         );
         let out = compile(&src);
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
@@ -19627,8 +19712,8 @@ export default (
         assert_eq!(card(&with("t => duration - t")).num("x", 1.0, 0.0), 3.0);
         let src = FILM
             .replace(
-                r#"<Group id="titles" x={1080} y={500}>"#,
-                r#"<Group id="titles" x={1080} y={500} start={1} duration={2}>"#,
+                r#"<Part id="titles" x={1080} y={500}>"#,
+                r#"<Part id="titles" x={1080} y={500} start={1} duration={2}>"#,
             )
             .replace(r#"size={64}"#, r#"size={t => duration * 10 + start}"#);
         let comp = compile(&src).comp.unwrap();
@@ -19715,6 +19800,7 @@ export default (
         assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
         let e = out.editable.iter().find(|e| e.path == "star/x").unwrap();
         assert!(e.computed);
+        let src = &testing::files(&src)["main.tsx"];
         assert!(src[e.start as usize..e.end as usize].starts_with("t =>"));
         let star = &out.comp.unwrap().nodes[1];
         assert!((star.num("x", 0.5, 0.0) - 740.0).abs() < 1e-9);
@@ -19876,11 +19962,11 @@ export default (
     ]} />
   </Composition>
 );"##;
-        let animation = |source: &str| {
+        let animation = |source: &str, id: &str| {
             let out = compile(source);
             assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
             let comp = out.comp.unwrap();
-            let props = crate::summary::props(&comp, "p", 0.0).unwrap();
+            let props = crate::summary::props(&comp, id, 0.0).unwrap();
             let d = props.iter().find(|p| p.name == "d").unwrap();
             assert_eq!(
                 d.stops.iter().map(|k| k.0).collect::<Vec<_>>(),
@@ -19897,12 +19983,13 @@ export default (
                     .unwrap()
             }
         };
-        let reference = animation(src);
-        let delayed = animation(&src.replace("start={0}", "start={2}"));
+        let reference = animation(src, "p");
+        let delayed = animation(&src.replace("start={0}", "start={2}"), "p");
         let nested = animation(
             &src.replace("start={0}", "start={1}")
-                .replace("<Path", r#"<Group id="g" start={1}><Path"#)
-                .replace("/>", "/></Group>"),
+                .replace("<Path", r#"<Part id="g" start={1}><Path"#)
+                .replace("/>", "/></Part>"),
+            "g/p",
         );
         assert_ne!(reference(0), reference(8));
         for i in 0..=8 {
@@ -20189,13 +20276,13 @@ export default (
     fn groups_are_containers_with_time_blend_and_mask() {
         let src = r##"export default (
   <Composition id="c" width={200} height={200}>
-    <Group id="late" start={1} duration={2} speed={2} offset={0.5} blend="screen">
+    <Part id="late" start={1} duration={2} speed={2} offset={0.5} blend="screen">
       <Rect id="bar" w={t => t * 10} h={10} fill="#000" />
-    </Group>
-    <Group id="masked" mask="luma">
+    </Part>
+    <Part id="masked" mask="luma">
       <Ellipse id="hole" w={50} h={50} fill="#fff" />
       <Rect id="under" w={100} h={100} fill="#f00" />
-    </Group>
+    </Part>
   </Composition>
 );"##;
         let out = compile(src);
@@ -20226,21 +20313,6 @@ export default (
         };
         assert!((w - 15.0).abs() < 1e-6, "{w}");
         assert!(comp.frame(3.0).items.len() == 5);
-
-        let codes = |src: &str| -> Vec<_> {
-            compile(src)
-                .diagnostics
-                .iter()
-                .map(|d| (d.code, d.suggestion.clone()))
-                .collect()
-        };
-        let typo = codes(&src.replace("mask=\"luma\"", "mask=\"lumma\""));
-        assert!(
-            typo.contains(&("bad-value", Some("did you mean \"luma\"?".into()))),
-            "{typo:?}"
-        );
-        let empty = codes(&src.replace("<Rect id=\"under\" w={100} h={100} fill=\"#f00\" />", ""));
-        assert_eq!(empty[0].0, "mask-needs-content", "{empty:?}");
     }
 
     #[test]
@@ -20394,9 +20466,9 @@ export default (
         );
         // in a group with no place of its own (scaleZ alone leaves it seen through by the camera)
         let grouped = compile_items(
-            r##"<Group id="g" scaleZ={2}>
+            r##"<Part id="g" scaleZ={2}>
       <Rect id="r" x={400} y={200} z={100} w={10} h={10} fill="#000" />
-    </Group>"##,
+    </Part>"##,
         );
         let alone = compile_items(
             r##"<Group id="g">
@@ -20814,15 +20886,15 @@ export default (
         let nested = r##"export default (
   <Composition id="c" width={1280} height={720} fps={30} duration={4}>
     <Camera id="cam" x={640} y={360} lens={1000} z={1500} />
-    <Group id="shot" x={100} y={0} start={1}>
+    <Part id="shot" x={100} y={0} start={1}>
       <Rect id="deep" x={(t) => 10 * t} y={0} z={-500} w={20} h={20} fill="#e33" />
-    </Group>
+    </Part>
   </Composition>
 );"##;
         let comp = compile(nested).comp.unwrap();
         let scope = Scope::enter(&comp.nodes, at(3.0));
         assert_eq!(
-            [measure_of("deep", 0), measure_of("deep", 3)],
+            [measure_of("shot/deep", 0), measure_of("shot/deep", 3)],
             [120.0, 2000.0]
         );
         drop(scope);
@@ -20858,9 +20930,9 @@ export default (
   <Composition id="c" width={400} height={200}>
     <Camera id="cam" lens={1000} z={1000} />
     <Rect id="fixed" fixed w={10} h={10} fill="#00f" />
-    <Group id="window" start={0} duration={10}>
+    <Part id="window" start={0} duration={10}>
       <Rect id="carrier" z={-500} front={[{ at: 0, value: 0 }, { at: 1, value: 0 }, { at: 1.01, value: 1 }]} w={10} h={10} fill="#f00" />
-    </Group>
+    </Part>
     <Rect id="card" z={100} w={10} h={10} fill="#0f0" />
   </Composition>
 );"##;
@@ -20977,17 +21049,16 @@ export default () => (<Group id="o"><C id="in" start={1} k={2} /></Group>);"##,
 import Outer from "./outer.tsx";
 export default (
   <Composition id="t" width={400} height={400} fps={10} duration={8}>
-    <Group id="g" start={1}>
+    <Part id="g" start={1}>
       <C id="a" duration={3} />
       <C id="b" k={1} />
-    </Group>
+    </Part>
     <Outer id="nest" duration={6} />
   </Composition>
 );"##,
             ),
         ]);
-        let read = |p: &str| files.get(p).map(|s| s.to_string());
-        let out = compile_files("main.tsx", &read);
+        let out = compile_parts_of(files);
         assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
         let comp = out.comp.unwrap();
         fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
@@ -21002,8 +21073,8 @@ export default (
         let w = |id: &str| find(&comp.nodes, id).unwrap().num("w", At::default(), 0.0);
         // its own duration; or the rest of the clip it is in (the group from 1 s: 7 s); inside another component, the
         // rest of that one's instance (6 s from 1 s)
-        assert_eq!(w("a/r"), 300.0);
-        assert_eq!(w("b/r"), 701.0);
+        assert_eq!(w("g/a/r"), 300.0);
+        assert_eq!(w("g/b/r"), 701.0);
         assert_eq!(w("nest/in/r"), 502.0);
         let h = find(&comp.nodes, "nest/in/r")
             .unwrap()
@@ -21417,11 +21488,11 @@ export default (
         let out = compile(
             r##"export default (
   <Composition id="t" width={400} height={400} fps={10} duration={3}>
-    <Group id="g" start={1} duration={2}>
+    <Part id="g" start={1} duration={2}>
       <Html id="page" x={200} y={200} w={300} h={150} src="pages/chart.html" />
       <Html id="web" x={200} y={200} w={300} h={150} src="https://example.com/" />
       <Html id="component" x={200} y={200} w={300} h={150} src="components/km-cloud" />
-    </Group>
+    </Part>
   </Composition>
 );"##,
         );
@@ -21453,7 +21524,7 @@ export default (
         let out = compile(
             r##"export default (
   <Composition id="t" width={400} height={400} fps={10} duration={3}>
-    <Group id="g" start={1} duration={2}>
+    <Part id="g" start={1} duration={2}>
       <Html id="page" x={200} y={200} w={300} h={150} src="pages/knot.html"
         param:speed={(t) => 1 + t * 0.5}
         param:size={[{ at: 0, value: 10 }, { at: 2, value: 30 }]}
@@ -21461,7 +21532,7 @@ export default (
         param:ink="#6750a480"
         param:accent="{md.sys.color.primary}"
         param:label="Hello" />
-    </Group>
+    </Part>
   </Composition>
 );"##,
         );
@@ -21530,9 +21601,9 @@ export default (
         let out = compile(
             r##"export default (
   <Composition id="t" width={400} height={400} fps={10} duration={3}>
-    <Group id="g" start={1} duration={2}>
+    <Part id="g" start={1} duration={2}>
       <Html id="page" x={200} y={200} w={300} h={150} src="components/km-cloud" frames="baked/ab/f{n}.png" />
-    </Group>
+    </Part>
   </Composition>
 );"##,
         );
@@ -21737,7 +21808,7 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
             r##"export default (
   <Composition id="t" width={400} height={400}>
     <Row id="r" x={200} y={200} gap={0}>
-      <Group id="a" rotate={5}><Rect id="ap" w={100} h={40} fill="#000" /></Group>
+      <Part id="a" rotate={5}><Rect id="ap" w={100} h={40} fill="#000" /></Part>
       <Group id="b"><Rect id="bp" w={60} h={40} fill="#000" x={10} /></Group>
     </Row>
   </Composition>
@@ -21770,7 +21841,7 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
     <Row id="r" x={200} y={200}>
       <Group id="empty" />
       <Repeat id="copies" count={3}><Rect id="c" w={10} h={10} fill="#000" /></Repeat>
-      <Group id="sized" w={40} h={40} />
+      <Part id="sized" w={40} h={40} />
     </Row>
   </Composition>
 );"##,
@@ -22180,12 +22251,11 @@ export default (
         let files: HashMap<&str, &str> = HashMap::from([
             (
                 "strap.tsx",
-                r##"export const params = { name: { type: "string", default: "Ada" } };
+                r##"import Plate from "./plate.tsx";
+export const params = { name: { type: "string", default: "Ada" } };
 export default () => (
   <Group id="strap">
-    <Group id="wipe" clip w={(t) => size("words").w * t} h={(t) => size("words").h}>
-      <Rect id="plate" x={(t) => size("words").w / 2} y={(t) => size("words").h / 2} w={(t) => size("words").w} h={(t) => size("bar").h} fill="#000" />
-    </Group>
+    <Plate id="wipe" clip w={(t) => size("words").w * t} h={(t) => size("words").h} across={(t) => size("words").w} down={(t) => size("words").h} bar={(t) => size("bar").h} />
     <Row id="words" padding={10}>
       <Rect id="bar" w={10} h={(t) => 30 + t * 10} fill="#f00" />
       <Text id="name" text={name} size={20} />
@@ -22194,19 +22264,23 @@ export default () => (
 );"##,
             ),
             (
+                "plate.tsx",
+                r##"export const params = { across: { type: "number", default: 0 }, down: { type: "number", default: 0 }, bar: { type: "number", default: 0 } };
+export default () => (<Rect id="plate" x={across / 2} y={down / 2} w={across} h={bar} fill="#000" />);"##,
+            ),
+            (
                 "main.tsx",
                 r##"import Strap from "./strap.tsx";
 export default (
   <Composition id="c" width={400} height={400}>
-    <Group id="late" start={1}>
+    <Part id="late" start={1}>
       <Strap id="s" x={100} y={300} name="Ada Lovelace" />
-    </Group>
+    </Part>
   </Composition>
 );"##,
             ),
         ]);
-        let read = |p: &str| files.get(p).map(|s| s.to_string());
-        let out = compile_files("main.tsx", &read);
+        let out = compile_parts_of(files);
         assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
         let comp = out.comp.unwrap();
         // at 1.5 s: the group's own time is 0.5, so the bar is 35 high and the row 55; the text (12 characters at
@@ -22437,7 +22511,7 @@ export default (
             (
                 "lib/blob.tsx",
                 r##"export const params = { size: { type: "number", default: 100 } };
-export default () => (<Group id="root" scale={size / 100}><Path id="outline" d="M-50 0 C-50 -60 50 -60 50 0 C50 60 -50 60 -50 0 Z" /></Group>);"##,
+export default () => (<Path id="outline" scale={size / 100} d="M-50 0 C-50 -60 50 -60 50 0 C50 60 -50 60 -50 0 Z" />);"##,
             ),
             (
                 "main.tsx",
@@ -22504,9 +22578,9 @@ export default (
                 r##"import Shot from "./shot.tsx";
 export default (
   <Composition id="film" width={1000} height={1000}>
-    <Group id="cut" time={t => max(0, t - 1) * 2}>
+    <Part id="cut" time={t => max(0, t - 1) * 2}>
       <Shot id="s" />
-    </Group>
+    </Part>
     <Camera id="cam" lens={1000} z={1000} />
     <Rect id="far" x={0} y={0} z={-1000} w={50} h={50} fill="#f00" />
     <Rect id="near" x={0} y={0} z={500} w={60} h={60} fill="#00f" />
@@ -22514,8 +22588,7 @@ export default (
 );"##,
             ),
         ]);
-        let read = |p: &str| files.get(p).map(|s| s.to_string());
-        let out = compile_files("main.tsx", &read);
+        let out = compile_parts_of(files);
         assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
         let comp = out.comp.unwrap();
         let boxes = |t: f64| -> Vec<(f64, f64, f64)> {
@@ -22730,7 +22803,7 @@ export default (
         };
         assert_eq!(
             at(
-                r#"<Group id="g" start={1}><Rect id="r" w={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} h={10} /></Group>"#
+                r#"<Part id="g" start={1}><Rect id="r" w={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} h={10} /></Part>"#
             ),
             at(r#"<Rect id="r" w={20} h={10} />"#)
         );
@@ -23316,20 +23389,20 @@ export default (<Composition id="f" width={{100}} height={{100}} fps={{30}} dura
       <Rect id="ground" w={{100}} h={{100}} fill="#000" />
     </Track>
     <Track id="over">
-      <Group id="nest" x={{50}} y={{50}}>
-        <Group id="fit" x={{-50}} y={{-50}}>
-          <Group id="clock" {a}>
+      <Part id="nest" x={{50}} y={{50}}>
+        <Part id="fit" x={{-50}} y={{-50}}>
+          <Part id="clock" {a}>
             <Rect id="r" w={{10}} h={{10}} fill="#f00" />
-          </Group>
-        </Group>
-      </Group>
-      <Group id="nest-2" x={{50}} y={{50}}>
-        <Group id="fit" x={{-50}} y={{-50}}>
-          <Group id="clock" {b}>
+          </Part>
+        </Part>
+      </Part>
+      <Part id="nest-2" x={{50}} y={{50}}>
+        <Part id="fit" x={{-50}} y={{-50}}>
+          <Part id="clock" {b}>
             <Rect id="r" w={{10}} h={{10}} fill="#0f0" />
-          </Group>
-        </Group>
-      </Group>
+          </Part>
+        </Part>
+      </Part>
     </Track>
   </Composition>
 );"##
