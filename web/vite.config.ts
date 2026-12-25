@@ -12,7 +12,7 @@ import { deckStage } from '../ops/presentation-deck.ts';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
 
 // The web version (DP9): MOGA's operations run in the tab. The Node modules they use are swapped for browser ones
-// (src/node/), and the modules that start processes (ops/render.ts, ops/chromium.ts, agent/engines.ts) for their tab versions.
+// (src/node/), and the modules that start processes (ops/render.ts, agent/engines.ts) for their tab versions.
 const web = import.meta.dirname;
 const repo = path.resolve(web, '..');
 const node = (f: string) => path.join(web, 'src/node', f);
@@ -20,16 +20,12 @@ const node = (f: string) => path.join(web, 'src/node', f);
 // checkout without nsh (CI) does not have
 const TSCONFIG = path.join(web, 'tsconfig.json');
 
-// The stage page is runtime/stage.html with paths from web/, plus a Log reference's look (src/reference-look.ts): the
-// preview of a reference video, the phone app's preview, and the list of the stage's faces (src/engine-draw.ts stageCss).
+// The list of the faces texts draw with is runtime/stage.html with its paths from web/ (src/engine-draw.ts stageCss).
 function stagePage(): Plugin {
   const write = () => {
     const src = fs.readFileSync(path.join(repo, 'runtime/stage.html'), 'utf8');
     // web/ sits beside runtime/, so the page's ../ paths hold as they are
-    const out = src
-      .replace(/src="(runtime|host)\.ts"/g, 'src="../runtime/$1.ts"')
-      .replace('</body>', '    <script type="module" src="./src/reference-look.ts"></script>\n  </body>')
-      .replace('<head>', '<head>\n    <!-- generated from runtime/stage.html by web/vite.config.ts; do not edit -->');
+    const out = src.replace('<head>', '<head>\n    <!-- generated from runtime/stage.html by web/vite.config.ts; do not edit -->');
     // Concurrent Vite builds read this shared input while each build initializes its plugins.
     writeFileAtomic(path.join(web, 'stage.html'), out);
   };
@@ -100,7 +96,7 @@ function prebuiltDeckStage(): Plugin {
   };
 }
 
-// ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts, ops/sound-export.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
+// ops/render.ts, ops/ffmpeg.ts, ops/sound-export.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
 // runs ffprobe and ffmpeg, ops/sheet.ts tiles stills with ffmpeg, ops/webp.ts and ops/jpeg.ts read their WebAssembly
 // from disk, ops/speech-job.ts starts a process to transcribe in, and the speech model's files and runtime (ops/speech/files.ts, runtime.ts) live in the MOGA home and Node;
 // the tab has its own versions
@@ -110,7 +106,6 @@ function tabModules(): Plugin {
     [path.join(repo, 'ops/engine-draw.ts')]: path.join(web, 'src/engine-draw.ts'),
     [path.join(repo, 'ops/sound-export.ts')]: path.join(web, 'src/sound-export.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
-    [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
     [path.join(repo, 'runtime/mediabunny-load.ts')]: path.join(web, 'src/mediabunny-load.ts'),
     [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
     [path.join(repo, 'ops/media-read.ts')]: path.join(web, 'src/media-read.ts'),

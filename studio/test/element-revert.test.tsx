@@ -9,7 +9,7 @@ import { openVersion } from './place';
 const SERVER = 'http://127.0.0.1:28792';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
-// Two edits to the logo in its own composition, after the Studio separated the demo's nested compositions.
+// Two edits to the logo of the end card.
 const REMAKE = '缩小结尾标志';
 const LOGO = '再放大结尾标志';
 
@@ -34,7 +34,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:element-revert-logo');
     await app.waitFor('id:revert-conflicts', { timeout: 10000 });
     await app.waitFor('id:revert-conflict-0', { timeout: 5000 });
-    await app.waitFor('text:logo · props.fontSize', { timeout: 5000 });
+    await app.waitFor('text:logo · size', { timeout: 5000 });
     expect(app.shows('text:改动前 260')).toBe(true);
     expect(app.shows('text:现在 280')).toBe(true);
     await app.wait(600);

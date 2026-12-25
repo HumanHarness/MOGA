@@ -1,19 +1,19 @@
-// A component or a composition of MOGA Hub, playing before it is imported: on a stage of its own (the stage's page, as
-// compare.tsx loads it), at its own size, with its default props, from market_preview (ops/market-preview.ts), under the
-// preview's own play bar and gestures (market-player.tsx). The preview's 素材预览 tab (market-preview.tsx) shows it as
+// A component or a composition of MOGA Hub, playing before it is imported: on a stage of its own, at its own size, with
+// its default props, under the preview's own play bar and gestures (market-player.tsx). The preview's 素材预览 tab
+// (market-preview.tsx) shows it as
 // large as fits; an item's own view and a package's (market-item-detail.tsx, market-detail.tsx) as wide as the page
 // (`inline`), so the Home's 素材市场 plays it with no project open. On the desktop the engine draws it natively
 // (native-stage.tsx EngineView), the item converted to its source (/api/engine-source?package=, ops/market-source.ts);
-// the web version uses the engine page. The phone app receives a stage document.
+// the web version and the phone app use the engine page.
 import { cleanup, effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Empty } from '../ui/surface';
 import { EngineView } from './native-stage';
 import { supportsNativePreview } from './preview-quality';
-import { answerAsk, handsDoc } from './stage-asks';
-import { WEB, rpc, base, inAppStage } from '../api';
+import { answerAsk } from './stage-asks';
+import { WEB, base, inAppStage } from '../api';
 import { mode } from '../store';
-import { bind, here, scoped, scopeEffect } from '../scope';
+import { bind, here } from '../scope';
 import type { HubItem } from './market-items';
 import { marketStageTarget, readLayer } from './market-stage-target';
 import { splashDone } from './splash';
@@ -21,38 +21,24 @@ import { ownTime, Player } from './market-player';
 
 type BodyWheel = NonNullable<Parameters<typeof Player>[0]['bodyWheel']>;
 
-/** What can play on a stage: a component or a composition (market_preview). */
+/** What can play on a stage: a component or a composition. */
 export const staged = (i: Pick<HubItem, 'kind'>) => i.kind === 'layer' || i.kind === 'component' || i.kind === 'composition';
 
-/** Drawn by the engine natively: on the desktop, as the preview is. */
-const native = () => supportsNativePreview && !handsDoc();
-
-// the stage's page (as compare.tsx loads it): fetched once, or the service worker's page in the phone app
-const html = scoped('');
 const stageSrc = () => inAppStage(base());
-scopeEffect(() => {
-  const at = base();
-  if (native()) return;
-  if (inAppStage(at)) return html.set('in-app');
-  fetch(`${at}/runtime/stage.html`)
-    .then((r) => r.text())
-    .then(html.set)
-    .catch(() => html.set(''));
-});
+/** Drawn on the engine's page, wherever the engine does not draw natively. */
+const paged = !supportsNativePreview;
 
 /** A component or a composition from the Hub, on a stage of its own, its own clock, under the preview's play bar and
  * gestures (market-player.tsx). */
 export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: boolean; closing?: () => boolean; onDraw?: (busy: boolean) => void }) {
   let web: WebViewRef | null = null;
-  const doc = signal<{ doc: unknown; tokens: unknown; duration?: number } | null>(null);
   const failed = signal('');
   const ready = signal(false);
   const steps = ['start', 'source', 'fonts', 'compile', 'draw'] as const;
   const phase = signal<(typeof steps)[number]>('start');
   const completed = () => steps.indexOf(phase());
-  const { page, engine, target } = marketStageTarget(props.i, WEB, native());
-  const layer = page === 'engine-stage';
-  const content = layer ? signal('') : html;
+  const target = marketStageTarget(props.i);
+  const content = signal('');
   const own = ownTime({ fps: props.i.layer?.fps });
   let disposed = false;
   let drawing: number | undefined;
@@ -76,24 +62,22 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   const deliver = (fn: () => void) => {
     if (!disposed) w.run(fn);
   };
-  /** the size the engine answered it at (natively, there is no document to read it from) */
+  /** the size the engine answered it at */
   const size = signal<{ width: number; height: number } | null>(null);
   let seq = 0;
-  if (layer) {
-    void fetch(`${base()}/runtime/engine-stage.html`)
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.text();
-      })
-      .then(
-        (text) => deliver(() => content.set(text)),
-        (e: Error) => deliver(() => failed.set(e.message)),
-      );
-  } else if (!engine)
-    void rpc('market_preview', { name: target.package, item: target.item }, w).then(
-      (r) => deliver(() => doc.set(r)),
-      (e: Error) => deliver(() => failed.set(e.message)),
-    );
+  if (paged) {
+    if (stageSrc()) content.set('in-app');
+    else
+      void fetch(`${base()}/runtime/engine-stage.html`)
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.text();
+        })
+        .then(
+          (text) => deliver(() => content.set(text)),
+          (e: Error) => deliver(() => failed.set(e.message)),
+        );
+  }
   const listening = signal(0);
   let retryTheme: ReturnType<typeof mode> | undefined;
   effect(() => {
@@ -104,10 +88,8 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       failed.set('');
     }
     if (!listening()) return;
-    if (engine) {
-      reset();
-      post({ type: 'load', seq: ++seq, ...target, theme });
-    } else if (doc()) post({ type: 'load', doc: doc()!.doc, tokens: doc()!.tokens, theme });
+    reset();
+    post({ type: 'load', seq: ++seq, ...target, theme });
   });
   // A slow device only owes the latest frame when the previous draw finishes.
   const frame = (t: number) => {
@@ -115,11 +97,11 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       pending = t;
       return;
     }
-    if (layer) {
+    if (paged) {
       drawing = ++request;
       props.onDraw?.(true);
     }
-    post(layer ? { type: 'frame', t, seq, request: drawing } : { type: 'frame', t });
+    post(paged ? { type: 'frame', t, seq, request: drawing } : { type: 'frame', t });
   };
   effect(() => {
     if (!ready() || props.closing?.()) return;
@@ -131,7 +113,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   // its own clock: a step a frame while it plays, from the start again at its end
   effect(() => {
     if (props.closing?.() || !own.playing() || !ready()) return;
-    if (WEB && layer && !splashDone()) return;
+    if (WEB && paged && !splashDone()) return;
     const fps = own.time.fps();
     let timer: ReturnType<typeof setInterval> | undefined;
     let paint: number | undefined;
@@ -143,7 +125,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
     };
     // The engine painted under the loading cover. Let the host present the uncovered
     // frame before starting its clock, even if layout stalls on first open.
-    if (layer && typeof requestAnimationFrame === 'function') {
+    if (paged && typeof requestAnimationFrame === 'function') {
       paint = requestAnimationFrame((first) => {
         const presented = (now: number) => {
           if (now - first >= 1000 / fps) start();
@@ -182,31 +164,31 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
     }
     if (m.type === 'loading') {
       const next = steps.find((step) => step === m.phase);
-      if (layer && listening() && !ready() && m.seq === seq && next && steps.indexOf(next) > completed()) {
+      if (paged && listening() && !ready() && m.seq === seq && next && steps.indexOf(next) > completed()) {
         phase.set(next);
         props.onDraw?.(next === 'draw');
       }
       return;
     }
-    if (layer && m.type === 'unplayable' && m.html) {
+    if (paged && m.type === 'unplayable' && m.html) {
       if (!listening() || m.seq !== seq || (m.request !== undefined && m.request !== drawing)) return;
       m.type = 'error';
       m.message = m.failed ? 'market.preview.htmlFailed' : 'market.preview.htmlUnsupported';
       m.request = drawing;
     }
     const completion = m.type === 'loaded' || m.type === 'error' || m.type === 'shown';
-    if (completion && (!listening() || (engine && m.seq !== undefined && m.seq !== seq))) return;
-    if (layer && completion) {
+    if (completion && (!listening() || (m.seq !== undefined && m.seq !== seq))) return;
+    if (paged && completion) {
       if (m.type === 'shown' || m.request !== undefined) {
         if (drawing === undefined || m.request !== drawing) return;
       } else if ((ready() && !m.html) || m.seq !== seq) return;
     }
-    if (layer && completion) {
+    if (paged && completion) {
       props.onDraw?.(false);
       if (disposed || props.closing?.()) return;
     }
-    if (m.type === 'fetch' && layer) answerAsk(m, post, (url, init) => readLayer(props.i.package, url, init));
-    else if (m.type === 'shown' && layer) {
+    if (m.type === 'fetch' && paged) answerAsk(m, post, (url, init) => readLayer(props.i.package, url, init));
+    else if (m.type === 'shown' && paged) {
       drawing = undefined;
       const next = pending;
       pending = undefined;
@@ -216,8 +198,8 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       listening.set(listening() + 1);
     } else if (m.type === 'loaded') {
       if (m.width && m.height) size.set({ width: m.width, height: m.height });
-      own.length.set(m.duration && m.duration > 0 ? m.duration : (doc()?.duration ?? 0));
-      if (layer) loadedAt = m.t;
+      own.length.set(m.duration && m.duration > 0 ? m.duration : 0);
+      if (paged) loadedAt = m.t;
       ready.set(true);
     } else if (m.type === 'error') {
       reset();
@@ -233,8 +215,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       );
     }
   };
-  const meta = () => size() ?? (doc()?.doc as { meta?: { width?: number; height?: number } } | undefined)?.meta;
-  const aspect = () => (meta()?.width && meta()?.height ? meta()!.width! / meta()!.height! : 16 / 9);
+  const aspect = () => (size() ? size()!.width / size()!.height : 16 / 9);
   return (
     <>
       {failed() ? (
@@ -247,21 +228,21 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
           aspect={aspect()}
           title={props.i.title}
           ready={ready()}
-          progress={layer ? () => completed() / steps.length : undefined}
+          progress={paged ? () => completed() / steps.length : undefined}
           inline={props.inline}
           bodyWheel={props.bodyWheel}
           testID="market-preview"
         >
           <View class="absolute inset-0" testID="market-preview-stage">
             <If
-              when={native()}
+              when={!paged}
               else={
                 <If when={content()}>
                   <WebView
                     ref={(r) => (web = r)}
                     src={stageSrc() || undefined}
                     html={stageSrc() ? undefined : content()}
-                    baseUrl={`${base()}/runtime/${page}.html`}
+                    baseUrl={`${base()}/runtime/engine-stage.html`}
                     scrollable={false}
                     onMessage={bind((e) => message(e.data))}
                     class="absolute inset-0"
@@ -282,7 +263,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
                   class="tabular-nums text-center text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground"
                   testID="market-preview-phase"
                 >
-                  {layer ? `${completed() + 1}/${steps.length}  ` : ''}
+                  {paged ? `${completed() + 1}/${steps.length}  ` : ''}
                   {phase() === 'draw'
                     ? tr('market.preview.drawing')
                     : phase() === 'compile'
@@ -291,7 +272,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
                         ? tr('market.preview.fonts')
                         : phase() === 'source'
                           ? tr('market.preview.layer')
-                          : layer
+                          : paged
                             ? tr('market.preview.engine')
                             : tr('common.loading')}
                 </Text>

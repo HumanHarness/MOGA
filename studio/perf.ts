@@ -63,7 +63,7 @@ export function grow(name: string, v: number | null | undefined) {
   grown.set(name, v);
 }
 
-/** The stage's tally, as it sends it once a second while playing (runtime/host.ts `perf`): kept as this second's change. */
+/** The stage's tally, as it sends it once a second while playing (runtime/engine-stage.ts `perf`): kept as this second's change. */
 export function stageTally(m: { frames: number; painted: number; still: number; layers: number; t: number }) {
   const was = lastStage;
   lastStage = { frames: m.frames, painted: m.painted, still: m.still };

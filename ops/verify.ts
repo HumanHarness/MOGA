@@ -1,11 +1,10 @@
 // Verification (DP5): run the rules against a target and compare frames with goldens.
-// Data rules come from core/lint.ts; render rules from runtime/inspect.ts, injected into a stage page
-// so the stage itself never carries lint code.
+// The rules are core/lint.ts's.
 import { missingMedia } from './media-missing.ts';
 import { idsIn } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { forComposition, lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
+import { forComposition, lintDoc, RULES, type Issue } from '../core/lint.ts';
 import { runFlight } from '../core/flight-lint.ts';
 import { checkRules, regressions } from '../core/taste-rules.ts';
 import { translate } from '../core/i18n.ts';
@@ -13,7 +12,6 @@ import type { Compiled, Note } from '../core/types.ts';
 import { layersOf, shots } from '../core/core.ts';
 import type { Project, Target } from './project.ts';
 import { contactSheet, type Renderer, type Still, type Theme } from './render.ts';
-import '../runtime/protocol.ts';
 import { notesOf } from './feedback.ts';
 import { Library, regressionDoc, repeats, fingerprint, type Example } from './library.ts';
 import { runCodeRules } from './code-rules.ts';
@@ -28,76 +26,11 @@ export type CheckResult = { target: Target; errors: number; warnings: number; re
 const target = (i: Pick1): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition || '' }), ...(i.lang ? { lang: i.lang } : {}) });
 const rel = (ctx: VerifyContext, f: string) => relPath(ctx.project.dir, f);
 
-// frames after a layer starts where continuity/handoff looks: its first moments, while what was there may still be going
-const HANDOFF_FRAMES = [2, 6, 12, 20, 30];
-
-export async function inspect(renderer: Renderer, tg: Target, times: number[], theme: Theme, handoffs = false): Promise<Issue[]> {
-  const p = await renderer.page(tg, theme);
-  try {
-    // a module next to runtime.ts, so it shares the stage's core instance
-    await p.addScriptTag({ url: `${renderer.baseUrl}/runtime/inspect.ts`, type: 'module' });
-    await p.waitForFunction(() => typeof window.MOGA.inspect === 'function');
-    const out: Issue[] = [];
-    for (const t of times) out.push(...(await p.evaluate((t) => window.MOGA.inspect!(t), t)));
-    // where something new comes in (a layer starts, at any depth): is what it lands on still on its way out?
-    if (handoffs) {
-      const fps = await p.evaluate(() => window.MOGA.compiled.meta.fps);
-      const starts = await p.evaluate(() => window.MOGA.starts!());
-      const dur = await p.evaluate(() => window.MOGA.compiled.frames / window.MOGA.compiled.meta.fps);
-      const at = [...new Set(starts.flatMap((s) => HANDOFF_FRAMES.map((f) => +(s + f / fps).toFixed(3))))].filter((t) => t > 0 && t < dur);
-      for (const t of at) out.push(...(await p.evaluate(([t, dt]) => window.MOGA.handoff!(t, dt), [t, 2 / fps] as const)));
-    }
-    p.errors.forEach((m) => out.push({ rule: 'runtime/error', severity: 'error', message: m, fix: 'Fix the script error in the runtime or component.' }));
-    return out;
-  } finally {
-    await renderer.release(p);
-  }
-}
-
 type Box = { x: number; y: number; w: number; h: number };
 /** An element on screen, with the nested composition it is in (none: the composition itself). */
 type Seen = { layer: string; group?: string; box: Box };
 /** groups: the nested compositions showing (in a transition, both), outermost first. */
 export type OnScreen = { groups: string[]; layers: Seen[] };
-/** What is on screen at each time: the nested compositions showing, and every visible element with its box in composition pixels (topmost last) and the
- * nested composition it is in, optionally only those overlapping a region. One page for every time. The agent's way
- * to find "which element is that, there". */
-export async function layersAt(renderer: Renderer, tg: Target, times: number[], region?: Box): Promise<OnScreen[]> {
-  const p = await renderer.page(tg, 'light');
-  try {
-    return await p.evaluate(
-      ({ times, r }) =>
-        times.map((t) => {
-          window.renderFrame(t);
-          const stage = document.getElementById('stage')!.getBoundingClientRect();
-          const out: { layer: string; group?: string; box: { x: number; y: number; w: number; h: number } }[] = [];
-          const groups: string[] = [];
-          for (const s of document.querySelectorAll<HTMLElement>('#stage > .scene, [data-group]')) {
-            if (s.style.display === 'none') continue;
-            if (s.dataset.group) groups.push(s.dataset.group);
-            for (const l of [...s.querySelectorAll<HTMLElement>('.layer')].filter((x) => x.closest('.scene') === s)) {
-              const b = l.getBoundingClientRect();
-              const cs = getComputedStyle(l);
-              if (!l.dataset.layer || !b.width || !b.height || cs.opacity === '0' || cs.visibility === 'hidden') continue;
-              // a nested composition past its end (no loop or hold) keeps its box but draws nothing (runtime.ts)
-              const inner = l.classList.contains('composition') ? l.querySelector<HTMLElement>(':scope > .precomp') : null;
-              if (l.classList.contains('composition') && (!inner || inner.style.display === 'none')) continue;
-              const box = { x: Math.round(b.left - stage.left), y: Math.round(b.top - stage.top), w: Math.round(b.width), h: Math.round(b.height) };
-              // pushed out of the frame (a camera move, a push transition): not on screen
-              if (box.x >= stage.width || box.y >= stage.height || box.x + box.w <= 0 || box.y + box.h <= 0) continue;
-              if (r && !(box.x < r.x + r.w && box.x + box.w > r.x && box.y < r.y + r.h && box.y + box.h > r.y)) continue;
-              out.push({ layer: l.dataset.layer, ...(s.dataset.group ? { group: s.dataset.group } : {}), box });
-            }
-          }
-          return { groups, layers: out };
-        }),
-      { times, r: region ?? null },
-    );
-  } finally {
-    await renderer.release(p);
-  }
-}
-
 /** Every element on screen in a stretch of frames, once each: when it is first and last seen, and its box at both (an
  * element that moves shows where it went). Frames are sampled at most `max` times through the stretch. */
 export function overStretch(frames: number[], fps: number, seen: OnScreen[]) {
@@ -206,30 +139,6 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
         });
   }
   issues.push(...badExamples(ctx, i));
-  // the web version draws no page to measure: the rules on the data are checked, and the answer says so
-  const wanted = i.render !== false;
-  const measured = wanted && !ctx.renderer.noPages;
-  if (measured) {
-    const fps = c.meta.fps;
-    const ts = shots(c).flatMap((s) => [Math.round((s.startFrame + s.endFrame) / 2) / fps, (s.endFrame - 1) / fps]);
-    // the frame a pointer presses its target, where interaction/cursor-target looks at the hotspot
-    for (const s of c.groups)
-      for (const l of s.layers) {
-        const t = l.clicks ? s.layers.find((x) => x.id === l.clicks) : undefined;
-        const at = t ? pressAt(t) : null;
-        if (at !== null) ts.push(t!.start + at);
-      }
-    const seen = new Set(issues.map((x) => x.rule + x.layer));
-    for (const theme of ['light', 'dark'] as const)
-      // the handoff between layers is the same in either theme: looked at once
-      for (const x of await inspect(ctx.renderer, target(i), ts, theme, theme === 'light')) {
-        const k = x.rule + x.layer;
-        if (!seen.has(k)) {
-          seen.add(k);
-          issues.push({ ...x, theme });
-        }
-      }
-  }
   // a storyboard or contact sheet says it is no film (meta.allow.film): the film's rules are left out
   issues = forComposition(issues, c.meta);
   if (i.asset) issues = issues.map((x) => ({ ...x, asset: i.asset }));
@@ -239,7 +148,6 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
     warnings: issues.filter((x) => x.severity === 'warn').length,
     reviews: issues.filter((x) => x.severity === 'review').length,
     issues,
-    ...(wanted && !measured ? { note: 'the checks that measure the drawn page were left out: only the desktop app runs them' } : {}),
   };
 }
 

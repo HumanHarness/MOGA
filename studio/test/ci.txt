@@ -20,7 +20,6 @@ studio/test/diagnostics.test.tsx
 studio/test/documents-shots.test.tsx
 studio/test/drag-speed.test.tsx
 studio/test/element-icons.test.tsx
-studio/test/engine-preview-switch.test.tsx
 studio/test/error-notice.test.tsx
 studio/test/export-alone.test.tsx
 studio/test/export-destination.test.tsx

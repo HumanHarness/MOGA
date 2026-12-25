@@ -18,12 +18,12 @@ import { SERVE_KEY } from '../core/serve-info.ts';
 const LOOPBACK_HOST = /^(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\])(?::\d{1,5})?$/i;
 const LOOPBACK_ORIGIN = /^https?:\/\/(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\])(?::\d{1,5})?$/i;
 
-/** What a stage page fetches from its server (runtime/host.ts, runtime/engine-*.ts, runtime/footage.ts, runtime/sound.ts),
+/** What a stage page fetches from its server (runtime/engine-*.ts, runtime/footage.ts, runtime/sound.ts),
  * which its frame of no origin asks for across origins: GET and HEAD of these. */
 const STAGE_READ = [
   // NSH injects this script into the sandboxed stage. Without its message port the Studio never hears hello.
   /^\/browser\.[0-9a-f]{10}\/web-bridge\.js$/,
-  /^\/api\/(?:stage|engine-source|baked-stamp|baked-kept|page-folder)$/,
+  /^\/api\/(?:engine-source|baked-stamp|baked-kept|page-folder)$/,
   /^\/(?:reference|footage|sound)$/,
   /^\/(?:media|sites|fonts|runtime|core|baked|engine\/pkg|engine\/library|node_modules\/(?:@fontsource|three|mediabunny))\//,
 ];

@@ -24,6 +24,7 @@
     "examples/sample/compositions/**",
     "engine/fixture/projects/**",
     "test/fixtures/film/**",
+    "test/fixtures/studio-demo/**",
     "examples/sample-en/compositions/**",
     ".agents/**",
     ".claude/**",

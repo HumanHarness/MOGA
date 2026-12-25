@@ -2,8 +2,8 @@
 // item large before it is imported. Pressing a Marketplace card's 预览 (or its own view's) opens it, or shows another
 // item in the same tab, where it was. A video plays and a sound is heard (market-item-detail.tsx's stages); a picture
 // shows whole; a component or a composition plays on a stage of its own, at its own size, with its default props, from
-// market_preview (ops/market-preview.ts: the Hub's live preview of a component, a throwaway copy of a bundle's
-// composition under the MOGA home's cache), at the top of the tab as a composition's frame is, under the preview's own
+// a throwaway copy of its package under the MOGA home's cache
+// (ops/market-preview.ts), at the top of the tab as a composition's frame is, under the preview's own
 // play bar and gestures (market-player.tsx: drag or tap the frame and the room, two fingers sideways anywhere). Nothing of it is in the project, its
 // history, its undo or its library: the tab shows no stage of the project, no selection, feedback, crop or comment.
 // Its row says what it is and where it comes from, with 导入 (exactly that item, hub_import items) and ✕.

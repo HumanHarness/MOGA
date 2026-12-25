@@ -6,7 +6,6 @@ import crypto from 'node:crypto';
 import { REPO } from './project.ts';
 import { frameKeyer } from '../core/frame-keyer.ts';
 import type { Compiled, CompiledGroup } from '../core/types.ts';
-import type { StagePreview } from './stage-query.ts';
 import { drawnMeta } from '../core/labels.ts';
 
 // 8: evaluated layer placement, including the previous sample for motion blur.
@@ -85,7 +84,14 @@ function fileStamps(dir: string | undefined, v: unknown, stat: (f: string) => st
 export function frameKeys(
   c: Compiled,
   frames: number[],
-  o: { theme?: 'light' | 'dark'; scale: number; quality: number; alpha?: boolean; dir?: string; preview?: StagePreview },
+  o: {
+    theme?: 'light' | 'dark';
+    scale: number;
+    quality: number;
+    alpha?: boolean;
+    dir?: string;
+    preview?: { motion: string; previewScale: number; group?: string };
+  },
 ): string[] {
   // Project.compiled returns one immutable snapshot until a project input changes. Reuse its keyer while every
   // file stamp it read is still current: a picture replaced in place under the same name still renders again.

@@ -177,7 +177,7 @@ test('web/wrangler.uat.jsonc uses uat-app.trymoga.app with workers_dev/preview_u
   try {
     fs.mkdirSync(path.join(tmp, 'assets'), { recursive: true });
     fs.writeFileSync(path.join(tmp, 'index.html'), '<script type="module" src="/assets/boot-abc123.js"></script>');
-    fs.writeFileSync(path.join(tmp, 'stage.html'), '<!doctype html>');
+    fs.writeFileSync(path.join(tmp, 'engine-stage.html'), '<!doctype html>');
     fs.writeFileSync(path.join(tmp, 'engine.html'), '<!doctype html>');
     fs.writeFileSync(path.join(tmp, 'sw.js'), '// sw');
 

@@ -272,7 +272,7 @@ async function cmdSmoke(opts: { hubUrl: string; webUrl: string; sha?: string; sk
   console.log(`smoke ok: Web Studio root & bundle wired to ${hubUrl}`);
 
   // 7. Stage/engine pages keep no-transform and relay enforces same-origin
-  for (const p of ['/stage.html', '/engine.html']) {
+  for (const p of ['/engine-stage.html', '/engine.html']) {
     await fetchWithRetry(`${webUrl}${p}`, undefined, (res) => {
       if (res.status !== 200) return `expected 200, got ${res.status}`;
       const cc = res.headers.get('cache-control') ?? '';

@@ -15,7 +15,6 @@
   "ops/frame-decode.ts": 2,
   "ops/png-work.ts": 1,
   "ops/proxy-settings.ts": 1,
-  "ops/render.ts": 1,
   "runtime/engine-bake.ts": 1,
   "runtime/engine-client.ts": 1,
   "runtime/footage.ts": 2,

@@ -6,7 +6,7 @@
 import type { CompiledGroup, CompiledLayer } from '../core/types.ts';
 
 type Parked = Element & { _slot?: Comment };
-// on the window, so the host (runtime/host.ts) sees the runtime's even if the two are ever bundled apart
+// on the window, so the host (runtime/engine-stage.ts) sees the runtime's even if the two are ever bundled apart
 const parked: Set<Parked> = ((globalThis as { mogaParked?: Set<Parked> }).mogaParked ??= new Set());
 
 /** Puts everything parked back: the composition is about to be built again, keeping its components (own-components.ts). */

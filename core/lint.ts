@@ -1,5 +1,4 @@
 // MOGA rules, data level (DP3). Reads a compiled document from core.ts; never renders.
-// Render-level rules that need real layout live in runtime/inspect.ts.
 import { trackIssues } from './tracks.ts';
 import {
   isRef,

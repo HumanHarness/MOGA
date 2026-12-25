@@ -2,9 +2,9 @@
 import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
-import { base, inAppStage, rpc, WEB, type Region } from '../api';
+import { base, inAppStage, WEB, type Region } from '../api';
 import { timelineName } from './history-list';
-import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
+import { answerAsk } from './stage-asks';
 import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
 import type { LoadStep, LoadTrace } from './stage-trace';
 export type { LoadStep, LoadTrace } from './stage-trace';
@@ -15,19 +15,16 @@ import { previewMotion, previewScale } from './preview-quality';
 import { noteStageFormat } from './preview-format';
 import { previewMapping } from './held-mapping';
 import {
-  asksItself,
   fetchStageHtml,
   loadRevision,
   loadWhat,
   namedTsx,
   nativeStageShown,
-  refusedByEngine,
   remountStage,
   stageAddress,
   stageHtml,
   stageFrame,
   stageLoads,
-  stagePage,
   viewMessage,
   tsxShown,
   unplayable,
@@ -55,7 +52,6 @@ export type { Hit, Near, Picked } from './geometry-queries';
 export const st = perScope(() => ({
   web: null as WebViewRef | null,
   lastView: null as string | null,
-  handed: new Map<string, string>(),
   loadAt: 0,
   loadSeq: 0,
   frameHost: null as FrameHost | null,
@@ -91,11 +87,7 @@ export const st = perScope(() => ({
   /** The time a pause was asked to hold, until the stage says which frame it held (`shown`), and the request once asked. */
   hold: null as null | { t: number; request?: number },
   record: null as null | ((t: number, ended: boolean) => boolean),
-  stalled: '',
 }));
-/** Stage start and playback stall thresholds in ms (#679). */
-const START_STALL_MS = 3000;
-const DRAW_STALL_MS = 1500;
 /** How often the Studio's playhead follows the playing stage, ms. */
 const HEAD_MS = 1000 / 15;
 
@@ -151,14 +143,6 @@ function sendView() {
   if (view === own.lastView) return;
   own.web.postMessage(view);
   own.lastView = view;
-}
-
-/** Hands files to the stage's frame, ahead of the load that names them (messages arrive in order). */
-function handFiles(files: Record<string, { stamp: string; data: string }>) {
-  const own = st();
-  if (!Object.keys(files).length || comparing() || !own.web) return;
-  own.web.postMessage(JSON.stringify({ type: 'files', files: Object.fromEntries(Object.entries(files).map(([k, f]) => [k, f.data])) }));
-  for (const [rel, f] of Object.entries(files)) own.handed.set(rel, f.stamp);
 }
 
 /** The web version's stage names a handed file by its path (media/…), which the app reads from its own server. */
@@ -267,8 +251,6 @@ export function choosePace(on: boolean) {
 export const failed = scopedComputed(() => !!trace()?.error);
 /** No answer after SLOW_MS: the load may still land, but the person sees where it waits and can retry or report it. */
 export const slow = scoped(false);
-/** How far the stage is through the newest load (0..1, runtime/protocol.ts LOAD_STEPS); null until it says. */
-export const loadProgress = scoped<number | null>(null);
 export const SLOW_MS = 15000;
 export const now = () => Math.round(performance.now());
 export function mark(seq: number, step: LoadStep) {
@@ -394,10 +376,6 @@ scopeEffect(function watchStage() {
 // background work (library covers) waits while the preview loads what it shows: the composition a person opened comes
 // first, and a cover's stage loads the same scripts and fonts at the same time
 holdWhile(() => !!st().web && !comparing() && !!trace() && (!ready() || refreshing()) && !failed());
-/** Each element's main colours in the theme shown, as the stage reads them from its props after every load and theme
- * (core/element-colors.ts): the dots after its name in the element list and the toolbar's chips. */
-export const colorsOf = scoped<Record<string, string[]>>({});
-
 // what the stage follows: the picked elements' boxes it answers after every frame (stage-follow.ts)
 scopeEffect(() => {
   const picks = followList();
@@ -423,7 +401,7 @@ scopeEffect(function fetchStage() {
 
 export function onMessage(data: string, source?: WebViewRef | null) {
   if (source !== undefined && (!source || source !== st().web)) return;
-  let m: { type: string; playId?: number; engine?: boolean; componentTags?: string[]; seq?: number; message?: string };
+  let m: { type: string; playId?: number; componentTags?: string[]; seq?: number; message?: string };
   try {
     m = JSON.parse(data);
   } catch {
@@ -438,11 +416,9 @@ export function onMessage(data: string, source?: WebViewRef | null) {
   if (m.seq === undefined || m.seq === st().loadSeq) proxyFeedback(m);
   if (unplayable(m)) return;
   if (m.type === 'hello') {
-    // A late hello from the previous page cannot authorize a load on its replacement.
-    if ((m.engine ? 'engine-stage' : 'stage') !== untracked(stagePage)) return;
+    // A late hello from the page of the project shown before cannot authorize a load on the next one's, still fetched.
+    if (!untracked(stageHtml)) return;
     st().helloAt = now();
-    // a new page has none of the files the one before was handed
-    st().handed.clear();
     // nothing to show: drawn as far as the preview needs
     if (!untracked(trace)) st().restarts = 0;
     // a new page plays nothing: what the one before handed over stops with it
@@ -486,11 +462,8 @@ export function onMessage(data: string, source?: WebViewRef | null) {
     shown(request, t);
     heldAt(request, t);
     if (!playing()) hoverAgain();
-  } else if (m.type === 'progress') {
-    const p = m as { done?: number; total?: number };
-    if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
   } else if (m.type === 'error' && m.seq !== undefined) {
-    if (m.seq === st().loadSeq && !refusedByEngine(m.message ?? '')) fail(m.seq, 'stage', m.message ?? '');
+    if (m.seq === st().loadSeq) fail(m.seq, 'stage', m.message ?? '');
   } else if (m.type === 'time') {
     const own = st();
     const at = performance.now();
@@ -522,17 +495,7 @@ export function onMessage(data: string, source?: WebViewRef | null) {
   } else if (m.type === 'sound') onStageSound(fromHere(m as SoundMsg));
   else if (m.type === 'keepFrame' && WEB && source) keepFrameFor(st(), m, source, base());
   else if (m.type === 'fetch') answerAsk(m as { id?: number; url?: string; range?: string }, post);
-  else if (m.type === 'beat') {
-    // the stage's heartbeat while it plays (runtime/host.ts): a start or a clock that stopped is noted once
-    const b = m as unknown as { phase: string; ms: number; step: number };
-    const own = st();
-    const stuck = b.phase === 'run' ? b.step > DRAW_STALL_MS : b.phase !== 'still' && b.ms > START_STALL_MS;
-    if (!stuck) own.stalled = '';
-    else if (own.stalled !== b.phase) {
-      own.stalled = b.phase;
-      note('warn', 'stage.stalled', { data: { phase: b.phase, ms: b.ms, step: b.step, t: playhead(), playing: playing() } });
-    }
-  } else if (m.type === 'perf') {
+  else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? [], untracked(drawnRevision), (m as { viewpoint?: number }).viewpoint);
   else if (m.type === 'ended') {
@@ -546,7 +509,6 @@ export function onMessage(data: string, source?: WebViewRef | null) {
     }
     playAt(from);
   } else if (['hit', 'near', 'drawn', 'values', 'point', 'poses'].includes(m.type)) st().geometry.receive(m as GeometryReply);
-  else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) hoverPick(m.seq, r);
@@ -569,7 +531,6 @@ export function load() {
   own.componentTags = null;
   clearTimeout(own.slowTimer);
   slow.set(false);
-  loadProgress.set(null);
   if (named) own.slowTimer = setTimeout(() => w.run(() => seq === own.loadSeq && !untracked(trace)?.error && slow.set(true)), SLOW_MS);
   // a refresh: the frame drawn before stays; one that lands within REFRESH_QUIET_MS is never mentioned
   clearTimeout(own.refreshTimer);
@@ -579,54 +540,19 @@ export function load() {
   if (over) own.refreshTimer = setTimeout(() => w.run(() => seq === own.loadSeq && untracked(refreshing) && refreshSlow.set(true)), REFRESH_QUIET_MS);
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
-    // only a page that said hello is listening, and only one of the kind the preview shows now (`stagePage`): a load
-    // posted earlier would reach whatever page the web view still holds, such as the DOM stage on its way out while the
-    // engine's page for a TSX file is fetched. The page's hello loads again.
+    // only a page that said hello is listening: a load posted earlier would reach whatever page the web view still
+    // holds. The page's hello loads again.
     if (seq !== own.loadSeq || !own.helloAt) return;
-    own.frameHost = WEB && own.web && asksItself() && keepsFrames(m, reference()) && base() === server ? { server, seq, view: own.web } : null;
+    own.frameHost = WEB && own.web && keepsFrames(m, reference()) && base() === server ? { server, seq, view: own.web } : null;
     post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuning().forLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');
   };
   const server = base();
-  if (reference()) {
-    const ref = reference();
-    const colour = mediaColour(ref);
-    if (!handsDoc() || asksItself()) return send({ type: 'load', reference: ref, seq });
-    // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays,
-    // and a colour configuration's look as its table (a built-in interpretation's it finds by its id)
-    return void Promise.all([referenceFiles(server, ref, own.handed), colour?.config ? rpc('media_look', { media: ref }, w) : colour?.id])
-      .then(([files, look]) =>
-        w.run(() => {
-          if (seq !== own.loadSeq) return;
-          handFiles(files);
-          mark(seq, 'document');
-          send({ type: 'load', reference: ref, seq, colour: look ?? undefined });
-        }),
-      )
-      .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
-  }
+  if (reference()) return send({ type: 'load', reference: reference(), seq });
   const what = loadWhat();
-  if (!what) return;
-  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), ...l, seq };
-  if (!handsDoc() || asksItself()) return send(msg);
-  // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
-  // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
-  const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: 'refs' });
-  stageDocument(server, q, own.handed)
-    // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
-    .then(({ status, body, files }) =>
-      w.run(() => {
-        // the frame cannot fetch a document itself: without one there is nothing to send, only a reason to show
-        if (!body.doc) return fail(seq, 'document', body.error || `HTTP ${status}`);
-        if (seq !== own.loadSeq) return;
-        handFiles(files);
-        mark(seq, 'document');
-        send({ ...msg, doc: body.doc, tokens: body.tokens });
-      }),
-    )
-    .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
+  if (what) send({ type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), ...l, seq });
 }
 // keep the stage on the composition or asset, theme and time the app shows
 scopeEffect(() => {

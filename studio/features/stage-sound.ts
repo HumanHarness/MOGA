@@ -2,7 +2,7 @@
 // start sound only from a tap or key in that page, and the stage is a frame of its own the play button is not in:
 // Safari on an iPad (and every iPhone browser) never lets the stage's AudioContext run, so its compositions played
 // silent there while a sound in the library played. The app's own AudioContext is let run by the person's first tap
-// or key here (`unlock`), and the stage hands it the sounds when it plays (runtime/host.ts "sound"), each a voice on
+// or key here (`unlock`), and the stage hands it the sounds when it plays (runtime/sound.ts hand), each a voice on
 // the stage's clock, which it keeps (runtime/sound.ts). The desktop's stage plays its own sound and never hands any.
 // Either way they go out through the listening volume (volume.tsx): here one gain, in the stage its own.
 

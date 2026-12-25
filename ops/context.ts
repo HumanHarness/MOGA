@@ -51,13 +51,13 @@ export type Context = {
   previewStyles?: () => Promise<string[]>;
 };
 
-export function createContext(dir?: string, { baseUrl, opened }: { baseUrl?: string; opened?: boolean } = {}): Context {
+export function createContext(dir?: string, { opened }: { opened?: boolean } = {}): Context {
   const root = dir ? path.resolve(dir) : findProject();
   if (!root) throw new Error('no moga.json found here or above; pass --project <dir>');
   const project = new Project(root);
   return {
     project,
-    renderer: new EngineRenderer(project, { baseUrl }),
+    renderer: new EngineRenderer(project),
     chats: openChats(project),
     outDir: path.join(project.dir, 'out'),
     ...(opened ? { opened } : {}),

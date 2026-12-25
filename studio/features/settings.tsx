@@ -42,7 +42,6 @@ import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
-import { enginePreview, setEnginePreview, supportsNativePreview } from './preview-quality';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
@@ -486,13 +485,6 @@ export function Page(props: { id: Section }) {
           <Row title={tr('settings.ui_lang')} body={tr('settings.ui_lang_body')}>
             <LanguagePick testID="settings-ui-lang" />
           </Row>
-          {/* the preview through MOGA's own engine (a beta): the web version hands its stage the document, which the engine page
-              cannot take yet; a desktop always draws with the engine, natively */}
-          {WEB || supportsNativePreview ? null : (
-            <Row title={tr('settings.engine_preview')} body={tr('settings.engine_preview_body')}>
-              <Switch checked={enginePreview()} onChange={setEnginePreview} label={tr('settings.engine_preview')} testID="settings-engine-preview" />
-            </Row>
-          )}
           {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}
           {WEB ? null : (
             <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>
@@ -763,23 +755,24 @@ export function SettingsScreen() {
         </View>
         {/* the sections scroll when the window is too short for all of them, the title and back arrow stay */}
         <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-3)" testID="settings-nav">
-          {available()
-            .filter((x) => x.id !== 'community')
-            .map((x) => (
+          {/* keyed: the project's info or the beta's answer arriving keeps the row under a press */}
+          <Each of={available().filter((x) => x.id !== 'community')} key={(x) => x.id}>
+            {(x) => (
               <Press
-                ref={spot(`settings-nav-${x.id}`, () => () => section.set(x.id))}
-                onPress={() => section.set(x.id)}
-                selected={shown() === x.id}
-                accessibilityLabel={x.title}
+                ref={spot(`settings-nav-${x().id}`, () => () => section.set(x().id))}
+                onPress={() => section.set(x().id)}
+                selected={shown() === x().id}
+                accessibilityLabel={x().title}
                 class="group h-14 flex-row items-center gap-(--space-4) rounded-(--radius-full) px-(--space-5) hover:bg-accent selected:bg-secondary-container"
-                testID={`settings-nav-${x.id}`}
+                testID={`settings-nav-${x().id}`}
               >
-                <Icon name={x.icon} size={20} tone={shown() === x.id ? 'on-secondary-container' : 'muted-foreground'} />
+                <Icon name={x().icon} size={20} tone={shown() === x().id ? 'on-secondary-container' : 'muted-foreground'} />
                 <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-muted-foreground group-selected:text-on-secondary-container">
-                  {x.title}
+                  {x().title}
                 </Text>
               </Press>
-            ))}
+            )}
+          </Each>
         </Scroll>
         {/* where MOGA's people are: their marks stacked at the foot, under the sections, always in view */}
         <View class="pb-(--space-3)">

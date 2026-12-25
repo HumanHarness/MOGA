@@ -5,7 +5,6 @@
 // library's placeholders for a picture and a video.
 // Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one). It needs ffmpeg for the desktop's side, so it is a render
 // test (Chromium and ffmpeg), not a web one.
-import { lookOf } from '../ops/input-look.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -14,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import type { Page, Worker } from 'playwright';
+import { lookOf } from '../ops/input-look.ts';
 import { pictureGrey, probeMedia, sampleChunks, samplesOf, soundClip, stillOf, stripOf, videoGreys } from '../ops/media-read.ts';
 import { launchChromium } from './web-chromium.ts';
 
@@ -299,33 +299,6 @@ test('the tab reads pictures, videos and sounds as the desktop does, and its ope
     );
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ stills: seen, offFrame: +offDb.toFixed(1), strip: +stripDb.toFixed(1), peaks: +worst.toFixed(4) }));
-});
-
-test('the web stage shows the interpreted video frame and removes the look on reset', async () => {
-  const page = await browser.newPage();
-  try {
-    await page.goto(new URL('stage.html', base).href);
-    const src = 'data:video/webm;base64,' + fs.readFileSync(path.join(media, 'clip.webm')).toString('base64');
-    const load = (colour: string | null) =>
-      page.evaluate(({ src, colour }) => window.postMessage(JSON.stringify({ type: 'load', reference: 'media/clip.webm', src, colour }), '*'), { src, colour });
-    await load('logc4-awg4');
-    await page.waitForFunction(
-      () => {
-        const canvas = document.querySelector<HTMLCanvasElement>('video + canvas');
-        return canvas && canvas.getContext('2d')!.getImageData(0, 0, 1, 1).data[3] === 255;
-      },
-      null,
-      { timeout: 15000 },
-    );
-    const interpreted = await page.evaluate(() => document.querySelector<HTMLCanvasElement>('video + canvas')!.toDataURL());
-    const expected = await stillOf({ file: path.join(media, 'clip.webm') }, { at: 0, format: 'png', look: await lookOf('', 'logc4-awg4') });
-    const pixels = Buffer.from(interpreted.split(',')[1]!, 'base64');
-    assert.ok(psnr(pixels, expected) > 25, 'interpreted frame matches the desktop still');
-    await load(null);
-    await page.waitForFunction(() => document.querySelector('video') && !document.querySelector('video + canvas'));
-  } finally {
-    await page.close();
-  }
 });
 
 test('the desktop makes a sound clip of the length asked for', async () => {

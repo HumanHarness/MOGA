@@ -1,6 +1,6 @@
 // What the web version's preview asks its app for: the preview is a frame with no origin of its own (NSH's web view),
 // which the tab's service worker never sees, so a file it would fetch (a baked second, its index) is fetched by the app
-// from its own server and sent back as a string, the only thing that frame and the app pass (runtime/host.ts "fetch",
+// from its own server and sent back as a string, the only thing that frame and the app pass (runtime/engine-stage.ts "fetch",
 // studio/features/preview-stage.ts). A page that can fetch for itself never asks.
 
 /** How long an answer may take before the ask ends as a 504. */

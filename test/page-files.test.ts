@@ -161,7 +161,7 @@ test("a project's page or SVG opened by its address has an origin of its own", a
     fs.writeFileSync(path.join(project.dir, dir!, name!), 'x');
     assert.deepEqual(await head(`/${dir}/${name}`), [200, name!.endsWith('png') ? null : 'sandbox allow-scripts'], `${dir}/${name}`);
   }
-  assert.deepEqual(await head('/runtime/stage.html'), [200, null], "MOGA's own pages keep theirs");
+  assert.deepEqual(await head('/runtime/engine-stage.html'), [200, null], "MOGA's own pages keep theirs");
 });
 
 test("the desktop's stage loads with no package named in a static import: its files are served as they are", async () => {

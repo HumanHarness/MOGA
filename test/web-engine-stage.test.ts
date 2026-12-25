@@ -24,7 +24,7 @@ fs.writeFileSync(
   path.join(app, 'index.html'),
   '<!doctype html><html lang="en"><head><title>stand-in</title><link rel="manifest" href="/manifest.json"></head><body><script type="module" src="nsh-start.0123456789abcdef.js"></script></body></html>',
 );
-const market = marketStageTarget({ kind: 'layer', name: 'pulse', package: { name: '@demo/indicators' } }, true, false);
+const market = marketStageTarget({ kind: 'layer', name: 'pulse', package: { name: '@demo/indicators' } });
 const doc = {
   version: 2,
   meta: { width: 640, height: 360, fps: 30, duration: 2, background: '#204060' },
@@ -54,7 +54,7 @@ globalThis.standIn = (async () => {
     if (!converted.ok) return converted;
     tsx = await op('read_tsx', {});
   }
-  const html = await (await fetch(market ? '/runtime/${market.page}.html' : '/runtime/engine-stage.html')).text();
+  const html = await (await fetch('/runtime/engine-stage.html')).text();
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
   Object.assign(frame.style, { position: 'fixed', left: '0', top: '0', width: '640px', height: '360px', border: '0' });
@@ -67,7 +67,7 @@ globalThis.standIn = (async () => {
       const post = (r) => frame.contentWindow.postMessage(JSON.stringify(r), '*');
       globalThis.post = post;
       globalThis.stageIframe = frame;
-      if (m.type === 'hello') post(market ? { type: 'load', ...${JSON.stringify(market.target)}, theme: 'dark', seq: 1 } : { type: 'load', tsx: 'compositions/card.tsx', theme: 'light', seq: 1 });
+      if (m.type === 'hello') post(market ? { type: 'load', ...${JSON.stringify(market)}, theme: 'dark', seq: 1 } : { type: 'load', tsx: 'compositions/card.tsx', theme: 'light', seq: 1 });
       else if (m.type === 'fetch') {
         const r = await fetch('/' + m.url, { cache: 'no-store', ...(m.range ? { headers: { range: m.range } } : {}) });
         const headers = Object.fromEntries(['content-range', 'content-type'].flatMap((k) => (r.headers.get(k) ? [[k, r.headers.get(k)]] : [])));
@@ -357,12 +357,6 @@ test("the engine's page in a frame of no origin loads a composition through the 
 });
 
 test('a Marketplace layer loads its source in the web engine without a component build', { timeout: 120_000 }, async () => {
-  assert.ok(market.engine);
-  for (const kind of ['component', 'composition']) {
-    const other = marketStageTarget({ kind, name: 'card', package: { name: 'cards' } }, true, false);
-    assert.equal(other.engine, true, 'one renderer for every kind of item (#2236)');
-    assert.equal(other.page, 'engine-stage');
-  }
   const { packSource } = await import('../ops/source-packages.ts');
   const name = '@demo/indicators';
   const folder = path.join(tmp, 'indicators');

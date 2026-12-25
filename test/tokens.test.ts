@@ -9,13 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { filmProject, jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
 process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 type Tok = { ref: string; type: string; value: unknown; dark?: unknown; own?: boolean; uses?: number };
 
 test('a token is made, used, changed, listed with its uses, and taken back by undo', async () => {
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   const find = async (ref: string) => ((await run('list_tokens', {})) as Tok[]).find((t) => t.ref === ref);
 
@@ -65,7 +65,7 @@ test('a token is made, used, changed, listed with its uses, and taken back by un
 });
 
 test('a token in use is deleted only with another put in its place; a kit token cannot be deleted', async () => {
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_token', { ref: '{brand.red}', type: 'color', value: '#d93025' });
   await run('put_token', { ref: '{brand.blue}', type: 'color', value: '#1a73e8' });
@@ -100,7 +100,7 @@ test("undoing a project's first token takes back its file and moga.json naming i
 });
 
 test('lint names the token a raw size already is, the project’s own first', async () => {
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_token', { ref: '{size.title}', type: 'dimension', value: 96 });
   const text = (id: string, size: number) => `<Text id="${id}" text="Hi" size={${size}} />`;
@@ -187,7 +187,7 @@ test('a search without kind finds a token by its id, name, pinyin, value and fol
 });
 
 test('an ease is a token too: a curve or a transition that a keyframe names, refused when it would not ease', async () => {
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_token', { ref: '{poster.ease.breathe}', type: 'curve', value: { curve: 'inOutSine', dur: 1.4 }, description: 'Half a breath' });
   await run('put_token', { ref: '{poster.ease.shift}', type: 'transition', value: { duration: '930ms', timingFunction: [0.85, 0.1, 0.05, 0.9] } });

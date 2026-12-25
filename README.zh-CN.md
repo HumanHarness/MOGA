@@ -518,8 +518,8 @@ golden/                   CI 的基准帧
 | 层  | DP           | 路径                                                                                         |
 | --- | ------------ | -------------------------------------------------------------------------------------------- |
 | 1   | 场景文档模型 | `core/core.ts`, `ops/project.ts`, `ops/library.ts`（案例和模板）, `tokens/`, `packages/m3e/` |
-| 2   | 确定性舞台   | `runtime/stage.html`, `runtime/runtime.ts`, `ops/stage-server.ts`                            |
-| 3   | 规则集       | `core/lint.ts`（数据级）, `runtime/inspect.ts`（渲染级，检查时才注入）                       |
+| 2   | 确定性舞台   | `engine/`, `runtime/engine-stage.ts`, `ops/stage-server.ts`                                  |
+| 3   | 规则集       | `core/lint.ts`（数据级）                                                                     |
 | 4   | 无头渲染     | `ops/render.ts`                                                                              |
 | 5   | 验证         | `ops/verify.ts`（lint 汇总、golden 帧、报告）                                                |
 | 5   | 对话         | `agent/`（Claude Code / Codex / DeepSeek 引擎），`skills/`                                   |

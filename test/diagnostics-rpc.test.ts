@@ -70,20 +70,18 @@ test('Settings › Diagnostics reads and packs the log, packs feedback and check
     const hours = await (await requestOperation(base, 'export_feedback', { hours: 0 })).json();
     assert.deepEqual(hours.ok ? null : hours.error, 'invalid input for export_feedback: hours must be >= 1');
 
-    // doctor lists each need with a summary; fix must be a boolean
+    // doctor lists each need with a summary
     const doctor = await (await requestOperation(base, 'doctor', {})).json();
     assert.ok(doctor.ok);
     assert.deepEqual(
       doctor.result.checks.map((c) => c.id),
-      ['node', 'chromium', 'ffmpeg'],
+      ['node', 'ffmpeg'],
     );
     assert.equal(
       doctor.result.ok,
       doctor.result.checks.every((c) => c.ok),
     );
     assert.equal(typeof doctor.result.summary, 'string');
-    const fix = await (await plain(base, 'doctor', { fix: 'yes' })).json();
-    assert.deepEqual([fix.ok, fix.error], [false, 'invalid input for doctor: fix must be boolean (fix came as the text "yes": send a boolean)']);
   } finally {
     srv.close();
     fs.rmSync(to, { recursive: true, force: true });

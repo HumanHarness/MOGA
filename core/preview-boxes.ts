@@ -1,7 +1,6 @@
 // What a preview renderer says about the elements it draws, for the transform box on the frame (docs/decisions/timeline.md
-// §7.19, TB35): where each is drawn and what is under a point. The WebView stage answers it today (runtime/box-frame.ts);
-// the wgpu engine answers the same (Comp::boxes, Comp::hit), so the Studio's box and its gestures do not change when
-// the preview does.
+// §7.19, TB35): where each is drawn and what is under a point. MOGA's engine answers it
+// (Comp::boxes, Comp::hit).
 import type { Depth } from './axis-handles.ts';
 
 /** A 2D affine map [a, b, c, d, e, f]: x' = a·x + c·y + e, y' = b·x + d·y + f (CSS's and canvas's order). */

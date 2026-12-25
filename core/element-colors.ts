@@ -1,4 +1,4 @@
-// An element's main colours, read from its props as the stage resolves them (tokens to their value in the theme shown),
+// An element's main colours, read from its props (tokens at their value in the theme shown),
 // never from its pixels: what the Studio's element list and toolbar chips show as dots after a name, so a row says which
 // element on the frame it is. In order: a text's colour; a shape's fill, then its stroke; any other colour prop (a
 // background, a component's colour props in `attrs` or `"attr:<prop>"`); each stop of a gradient. At most COLORS_MAX,

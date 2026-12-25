@@ -21,16 +21,6 @@ compare.align_enter:
   de: 'Am Auftritt ausrichten'
   fr: "Aligner sur l'entrée"
   pt: 'Alinhar pela entrada'
-compare.alone:
-  en: 'Asset alone'
-  zh: '素材单独看'
-  zh-Hant: '素材單獨看'
-  ja: '素材だけを見る'
-  ko: '소재만 보기'
-  es: 'Recurso solo'
-  de: 'Medium allein'
-  fr: 'Média seul'
-  pt: 'Só a mídia'
 compare.before:
   en: 'Before'
   zh: '改动前'

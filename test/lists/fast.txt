@@ -21,8 +21,8 @@ test/bake-key.test.ts
 test/baked-http.test.ts
 test/bench-devices.test.ts
 test/bench-gpu.test.ts
-test/bench-playback.test.ts
 test/bench-tobs.test.ts
+test/bench-windows.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
 test/billing-rpc.test.ts
@@ -74,6 +74,7 @@ test/cloud-renders.test.ts
 test/cloud-sync-rpc.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
+test/code.test.ts
 test/codebase.test.ts
 test/codex-patch.test.ts
 test/collaboration-agent.test.ts
@@ -123,7 +124,6 @@ test/design.test.ts
 test/diag.test.ts
 test/diagnostics-rpc.test.ts
 test/disk-total.test.ts
-test/doctor.test.ts
 test/documents.test.ts
 test/download-group.test.ts
 test/download-queue.test.ts
@@ -196,7 +196,6 @@ test/format.test.ts
 test/forward-monkey.test.ts
 test/frame-diff.test.ts
 test/frame-gesture.test.ts
-test/frame-grab.test.ts
 test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
 test/frame-rpc.test.ts
@@ -283,7 +282,6 @@ test/layer-edits-monkey.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
-test/let-go.test.ts
 test/library-monkey.test.ts
 test/library-sort.test.ts
 test/library-sync.test.ts
@@ -425,7 +423,6 @@ test/preview-steady-lint.test.ts
 test/preview-view-walk.test.ts
 test/preview-view.test.ts
 test/product-ui.test.ts
-test/profile-types.test.ts
 test/progress-follow.test.ts
 test/progress-lists-lint.test.ts
 test/project-colour.test.ts
