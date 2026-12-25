@@ -11,11 +11,9 @@
   // uploaded as a module of its own that the Worker imports on the first edit, so no other request loads it
   "build": { "command": "pnpm run hub:engine" },
   "find_additional_modules": true,
-  "rules": [
-    { "type": "ESModule", "globs": ["engine/dist/engine.mjs"], "fallthrough": false },
-    // the TSX format and its compiler: a Worker may not compile Wasm while it runs
-    { "type": "CompiledWasm", "globs": ["engine/dist/*.wasm"], "fallthrough": false },
-  ],
+  // its Wasm (the TSX format and compiler, engine/dist/*.wasm) needs no rule: wrangler takes every .wasm file as a compiled
+  // module, and a rule of ours for that type would switch its own off, which edge.ts imports esbuild.wasm by
+  "rules": [{ "type": "ESModule", "globs": ["engine/dist/engine.mjs"], "fallthrough": false }],
   "d1_databases": [{ "binding": "DB", "database_name": "moga-hub", "database_id": "a5731dc9-7f89-473d-8128-cfefaea18faf", "migrations_dir": "migrations" }],
   // MOGA's own email to its staff (billing-amount.ts), sent free to an address verified in Cloudflare Email Routing: STAFF_EMAIL,
   // a Worker secret

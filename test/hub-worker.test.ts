@@ -7,9 +7,11 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseJsonc } from '../scripts/uat-config.ts';
 import { REPO } from './helpers.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-hub-worker-'));
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const CARD = `export default (<Composition id="card" width={640} height={360} fps={30} duration={2}><Rect id="plate" x={320} y={180} w={100} h={50} fill="#ffffff" /></Composition>);`;
 const WORKER = `
 import { applyAll } from ${JSON.stringify(path.join(REPO, 'core/sync-patch.ts'))};
@@ -36,21 +38,14 @@ test('the engine starts in a Worker and edits a TSX composition', { timeout: 180
   fs.cpSync(path.join(REPO, 'hub/engine/dist'), path.join(dir, 'engine/dist'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'index.js'), WORKER);
   // the rules the Hub is deployed with: what makes each file beside the Worker a module of its kind
-  const config = fs.readFileSync(path.join(REPO, 'hub/wrangler.jsonc'), 'utf8');
-  const rules = /"rules": \[[\s\S]*?\n {2}\],/.exec(config)![0];
-  const date = /"compatibility_date": "[^"]+"/.exec(config)![0];
-  fs.writeFileSync(
-    path.join(dir, 'wrangler.jsonc'),
-    `{ "name": "hub-worker-test", "main": "index.js", ${date}, "compatibility_flags": ["nodejs_compat"], "find_additional_modules": true, ${rules} }`,
-  );
+  const { rules, compatibility_date } = parseJsonc(fs.readFileSync(path.join(REPO, 'hub/wrangler.jsonc'), 'utf8')) as Record<string, unknown>;
+  const flags = { compatibility_date, compatibility_flags: ['nodejs_compat'], find_additional_modules: true, rules };
+  fs.writeFileSync(path.join(dir, 'wrangler.jsonc'), JSON.stringify({ name: 'hub-worker-test', main: 'index.js', ...flags }));
   const worker = spawn(process.execPath, [path.join(REPO, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--port', '0', '--inspector-port', '0'], {
     cwd: dir,
     env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' },
   });
-  after(() => {
-    worker.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
+  after(() => worker.kill());
   let said = '';
   const url = await new Promise<string>((ok, fail) => {
     const hear = (b: Buffer) => {
@@ -70,4 +65,20 @@ test('the engine starts in a Worker and edits a TSX composition', { timeout: 180
   assert.match(got.bad, /would not compile after this/);
   assert.deepEqual(got.elements, ['plate']);
   assert.equal(got.errors, 0);
+});
+
+test('the Hub bundles as it is deployed to production', { timeout: 180_000 }, () => {
+  // the whole Worker with its own config: a rule that suits the engine alone may refuse what edge.ts imports
+  const out = path.join(dir, 'out');
+  execFileSync(
+    process.execPath,
+    [path.join(REPO, 'node_modules/wrangler/bin/wrangler.js'), 'deploy', '--dry-run', '--config', path.join(REPO, 'hub/wrangler.jsonc'), '--outdir', out],
+    { cwd: REPO, stdio: 'pipe', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } },
+  );
+  const wasm = fs.readdirSync(out, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.wasm'));
+  for (const name of ['esbuild.wasm', 'format-dist-moga_format.wasm', 'format-dist-full-moga_format.wasm'])
+    assert.ok(
+      wasm.some((f) => f.endsWith(name)),
+      `${name} is uploaded: ${wasm.join(', ')}`,
+    );
 });
