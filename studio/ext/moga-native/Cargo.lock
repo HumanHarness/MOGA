@@ -2410,7 +2410,7 @@ dependencies = [
 [[package]]
 name = "nsh-core"
 version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=c1b9b46efba56b5264a26e67767864c1c6442b2d#c1b9b46efba56b5264a26e67767864c1c6442b2d"
+source = "git+https://github.com/HumanHarness/nsh?rev=16b0f93bde5e4549d75fa016c02323df39390425#16b0f93bde5e4549d75fa016c02323df39390425"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -2439,7 +2439,7 @@ dependencies = [
 [[package]]
 name = "nsh-gpu"
 version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=c1b9b46efba56b5264a26e67767864c1c6442b2d#c1b9b46efba56b5264a26e67767864c1c6442b2d"
+source = "git+https://github.com/HumanHarness/nsh?rev=16b0f93bde5e4549d75fa016c02323df39390425#16b0f93bde5e4549d75fa016c02323df39390425"
 dependencies = [
  "js-sys",
  "log",
@@ -2454,7 +2454,7 @@ dependencies = [
 [[package]]
 name = "nsh-macros"
 version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=c1b9b46efba56b5264a26e67767864c1c6442b2d#c1b9b46efba56b5264a26e67767864c1c6442b2d"
+source = "git+https://github.com/HumanHarness/nsh?rev=16b0f93bde5e4549d75fa016c02323df39390425#16b0f93bde5e4549d75fa016c02323df39390425"
 dependencies = [
  "imagesize",
  "proc-macro2",

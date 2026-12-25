@@ -5,6 +5,7 @@
   "inert": [
     "@fixed on adjustment",
     "@motionBlur on adjustment",
+    "align on text",
     "attr:tone on component",
     "attrs on component",
     "d on line",

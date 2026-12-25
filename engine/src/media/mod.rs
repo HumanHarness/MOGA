@@ -455,6 +455,11 @@ pub trait Decoder {
     fn backend(&self) -> Option<&'static str> {
         None
     }
+    /// Whether it decodes on the computer's video engine beside others, one frame after another ([`Turns`]). Not said on
+    /// macOS, where it was not measured.
+    fn on_engine(&self) -> bool {
+        false
+    }
     /// Whether a frame the playhead jumped away from is given up mid-decode. So for a decoder on the CPU, where it holds
     /// up the frame jumped to for hundreds of milliseconds. Hardware finishes it soon, and a jump back into the same
     /// group of pictures goes on from there: giving it up made such a jump slower (BEAR-PC, two 4K H.264 clips).
@@ -520,6 +525,8 @@ struct Request {
     when: crate::clock::Instant,
     /// the look ahead that saw it ([`Looks::count`]); None once a draw showed it
     look: Option<u64>,
+    /// when the cut it was seen for comes
+    cut: Option<crate::clock::Instant>,
 }
 
 /// The looks a player has taken ahead for coming cuts ([`Media::look_ahead`]).
@@ -533,10 +540,23 @@ struct Looks {
 impl Looks {
     /// Whether the clip a look saw may still be coming. A look takes one of the [`PREROLL_STEPS`] times ahead, in
     /// turn, so a clip is asked for again only once its time is looked at again, many draws later on a fast display
-    /// (#2778). Two rounds without it say its cut is gone; in one it can fall between two times.
-    fn expect(&self, look: u64, draw: u64) -> bool {
-        draw <= self.draw + 2 && self.count < look + 2 * PREROLL_STEPS as u64
+    /// (#2778). Two rounds without it say its cut is gone; in one it can fall between two times. Until its cut comes it
+    /// is not gone: a clip shorter than the half second between two times is seen by one, and by the next a while later.
+    fn expect(&self, request: &Request, draw: u64) -> bool {
+        let Some(look) = request.look else {
+            return false;
+        };
+        draw <= self.draw + 2
+            && (self.count < look + 2 * PREROLL_STEPS as u64
+                || request
+                    .cut
+                    .is_some_and(|cut| crate::clock::Instant::now() < cut))
     }
+}
+
+/// `lead` seconds from now, or none for a time gone by.
+fn ahead(lead: f64) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(lead.max(0.0))
 }
 
 /// A platform's decoders. Shared with the threads that decode ahead ([`Pace`]), each of which opens its own clip.
@@ -1604,7 +1624,7 @@ impl Media {
         // A clip drawn is asked for at every draw. One read ahead is kept from look to look, so a reader opened for a
         // cut is still there when the cut comes.
         let mut expired = Vec::new();
-        self.requested.retain(|key, Request { draw, when, look }| {
+        self.requested.retain(|key, request| {
             // cue() can pin a whole half-second before the clock starts. Protect that
             // window even if no further samples are made before the cut.
             let cued = self.clips.get(key).is_some_and(|c| {
@@ -1612,9 +1632,9 @@ impl Media {
                     Ok(Clip { last: None, decoder: Source::Ahead(r), .. }) if !r.pinned().is_empty()
                 )
             });
-            if self.frame <= *draw + 2
-                || look.is_some_and(|look| self.looks.expect(look, self.frame))
-                || (cued && when.elapsed().as_secs_f64() < 0.5)
+            if self.frame <= request.draw + 2
+                || self.looks.expect(request, self.frame)
+                || (cued && request.when.elapsed().as_secs_f64() < 0.5)
             {
                 return true;
             }
@@ -1663,6 +1683,7 @@ impl Media {
                 draw: self.frame,
                 when: crate::clock::Instant::now(),
                 look: None,
+                cut: None,
             },
         );
         true
@@ -1763,23 +1784,25 @@ impl Media {
     /// Frames a clip will show at still `k` soon, when it comes into view after a cut: decoded ahead and kept, so the
     /// cut does not wait on a seek. Asking again replaces what was asked before; a clip playing on in view needs none.
     pub fn preroll(&mut self, src: &str, k: i64, fps: f64) {
-        self.preroll_for(src, "", k, fps)
+        self.preroll_for(src, "", k, fps, 0.0)
     }
 
-    pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64) {
-        self.pin_start(src, element, k, fps, false);
+    /// `lead`: how many seconds from now the cut comes. Of cuts waiting for the video engine the soonest goes first.
+    pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64, lead: f64) {
+        self.pin_start(src, element, k, fps, lead, false);
         if let Some(request) = self.requested.get_mut(&self.stream(src, element)) {
             request.look = Some(self.looks.count);
+            request.cut = Some(crate::clock::Instant::now() + ahead(lead));
         }
     }
 
     /// The initial playhead is exact. Asking for its predecessor as well can
     /// require decoding a whole previous GOP before the first draw.
     pub(crate) fn cue_at(&mut self, src: &str, element: &str, k: i64, fps: f64) {
-        self.pin_start(src, element, k, fps, self.pace == Pace::Live);
+        self.pin_start(src, element, k, fps, 0.0, self.pace == Pace::Live);
     }
 
-    fn pin_start(&mut self, src: &str, element: &str, k: i64, fps: f64, exact: bool) {
+    fn pin_start(&mut self, src: &str, element: &str, k: i64, fps: f64, lead: f64, exact: bool) {
         let key = self.stream(src, element);
         let rate = Rate::from_f64(fps);
         if self.given.contains_key(&(src.to_owned(), k)) {
@@ -1892,7 +1915,7 @@ impl Media {
             if !in_view {
                 r.ask(std::iter::empty());
             }
-            r.pin(frames);
+            r.pin(frames, crate::clock::Instant::now() + ahead(lead));
         }
     }
 
@@ -2623,7 +2646,7 @@ mod tests {
             m.next_frame();
             m.still_for("c.mp4", &i.to_string(), 0, 30.0).unwrap();
             if i % 2 == 0 {
-                m.preroll_for("c.mp4", "soon", 20, 30.0);
+                m.preroll_for("c.mp4", "soon", 20, 30.0, 0.0);
             }
             assert!(m.clips.len() <= 4);
         }
@@ -2707,6 +2730,41 @@ mod tests {
             // each cut once, then the four of the play begun again
             assert_eq!(freed.load(Ordering::SeqCst), CUTS as u64 + 4, "{hz} Hz");
         }
+    }
+
+    /// #1542: a clip of a quarter of a second is seen by one time ahead, and by the next a while later. Slow to open, it
+    /// had nothing pinned by then and was let go, opened again and let go again, until its cut came with nothing read.
+    #[test]
+    fn a_clip_seen_ahead_is_kept_until_its_cut() {
+        let backend = Freed {
+            ms: 0,
+            freed: Arc::default(),
+        };
+        let mut m = Media::new(Box::new(backend), "/").pace(Pace::Live);
+        m.next_frame();
+        m.look_ahead(true, true);
+        m.preroll_for("a.mp4", "coming", 20, 30.0, 60.0);
+        m.preroll_for("b.mp4", "gone by", 20, 30.0, 0.0);
+        let kept = |m: &Media| {
+            let mut of: Vec<_> = m.requested.keys().map(|k| k.element.clone()).collect();
+            of.sort();
+            of
+        };
+        assert_eq!(kept(&m), ["coming", "gone by"]);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while kept(&m).len() > 1 {
+            assert!(std::time::Instant::now() < until);
+            m.next_frame();
+            m.look_ahead(true, false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(kept(&m), ["coming"]);
+        // played from elsewhere
+        m.look_ahead(true, true);
+        for _ in 0..4 {
+            m.next_frame();
+        }
+        assert!(kept(&m).is_empty());
     }
 
     #[test]
@@ -2833,7 +2891,7 @@ mod tests {
         m.set_real_time(true);
         m.next_frame();
         for k in 0..20 {
-            m.preroll_for("c.mp4", &format!("cut{k}"), 30 + k, 30.0);
+            m.preroll_for("c.mp4", &format!("cut{k}"), 30 + k, 30.0, 0.0);
         }
         let t = std::time::Instant::now();
         assert_eq!(
@@ -3450,9 +3508,9 @@ mod tests {
         p.media = Some(m);
         // drawing at 0.8 s, after a stall: the sample half a second on lands 9 frames past the cut
         let soon = film(1.3);
-        p.preroll_from(0.8, 1.3, &soon, |_, t| film(t));
+        p.preroll_from(0.8, 1.3, 0.5, &soon, |_, t| film(t));
         std::thread::sleep(std::time::Duration::from_millis(50));
-        p.preroll_from(0.8, 1.3, &soon, |_, t| film(t));
+        p.preroll_from(0.8, 1.3, 0.5, &soon, |_, t| film(t));
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert_eq!(decoded.lock().unwrap()[..4], [299, 300, 301, 302]);
     }
@@ -4010,21 +4068,50 @@ mod tests {
         p.media = Some(m);
         // d.mp4 has shown since 0 s (read ahead then too); drawing its frame 25, the sample ahead is its frame 29
         p.media.as_mut().unwrap().still("d.mp4", 0, 30.0).unwrap();
-        p.preroll_from(0.0, 0.5, &film(0.5), |_, t| film(t));
+        p.preroll_from(0.0, 0.5, 0.5, &film(0.5), |_, t| film(t));
         for k in 1..=25 {
             p.media.as_mut().unwrap().next_frame();
             p.media.as_mut().unwrap().still("d.mp4", k, 30.0).unwrap();
         }
         for _ in 0..3 {
-            p.preroll_from(0.84, 0.99, &film(0.99), |_, t| film(t));
+            p.preroll_from(0.84, 0.99, 0.15, &film(0.99), |_, t| film(t));
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         // it is read ahead from the frame sampled, never from its first frames behind the playhead (shown and let go,
         // on BEAR-PC they were read again with a seek back four times in a second)
-        assert_eq!(
-            p.cuts.get(&("d.mp4".to_owned(), String::new(), 0)),
-            Some(&None)
-        );
+        let cut = p.cuts.get(&("d.mp4".to_owned(), String::new(), 0));
+        assert_eq!(cut.map(|c| c.first), Some(None));
+    }
+
+    /// #2778: a clip on screen from the film's start was read ahead for the loop from the frame each sample landed on,
+    /// so its decoder went forward and back while the last cuts needed it.
+    #[test]
+    fn a_loop_reads_ahead_a_clips_first_frames_whichever_frame_is_sampled() {
+        let (m, decoded) = counted(400, 1, Pace::Live);
+        let mut p = crate::Painter::new(false);
+        p.media = Some(m);
+        // it plays from the start, and is found on screen there
+        p.media.as_mut().unwrap().still("d.mp4", 0, 30.0).unwrap();
+        p.preroll_from(0.0, 0.5, 0.5, &film(0.5), |_, t| film(t));
+        for k in 1..=29 {
+            p.media.as_mut().unwrap().next_frame();
+            p.media.as_mut().unwrap().still("d.mp4", k, 30.0).unwrap();
+        }
+        // the cut to c.mp4 has come, and d.mp4 is let go
+        for k in 300..310 {
+            p.media.as_mut().unwrap().next_frame();
+            p.media.as_mut().unwrap().still("c.mp4", k, 30.0).unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        decoded.lock().unwrap().clear();
+        // near the film's end, samples past the loop land 6 frames in, then 2, then 9
+        for soon in [0.21, 0.08, 0.31] {
+            for _ in 0..2 {
+                p.preroll_from(1.9, soon, 0.1 + soon, &film(soon), |_, t| film(t));
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+        assert_eq!(*decoded.lock().unwrap(), [0, 1, 2, 3]);
     }
 
     /// A random film of cuts between three clips at 30 fps: (src, the clip's still at its first frame, frames long).
@@ -4123,7 +4210,8 @@ mod tests {
                     last.insert(src, (drawn, got));
                     let soon = (t + 0.5) % (total as f64 / 30.0);
                     let painter = &mut p;
-                    painter.preroll_from(t, soon, &cut_at(&film, soon), |_, s| cut_at(&film, s));
+                    painter
+                        .preroll_from(t, soon, 0.5, &cut_at(&film, soon), |_, s| cut_at(&film, s));
                     f = (f + 1) % total;
                     if pace == Pace::Live {
                         std::thread::sleep(std::time::Duration::from_millis(2));

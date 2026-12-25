@@ -1,6 +1,5 @@
 // Source packages (ops/source-packages.ts, docs/decisions/tsx-format.md#refs): components in the engine's format,
 // packed from a folder, kept whole in a project's packages/<name>/ and recorded under the package's name.
-import { FORMAT } from '../core/format-version.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,6 +13,7 @@ import { importSource, packSource, sourceRecords, sourceStatus } from '../ops/so
 import { PACKS, sourcePackage } from '../scripts/official-package.ts';
 import { previewTiming } from '../ops/tsx-components.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { FORMAT } from '../core/format-version.ts';
 import { schedules } from './collaboration-seeds.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -99,7 +99,10 @@ test('import_package brings a source package in whole; as and items are for bund
   const ctx = createContext(tmpProject());
   const data = Buffer.from(packSource(CALLOUTS, meta).bytes).toString('base64');
   await assert.rejects(registry.run('import_package', { data, as: 'notes' }, ctx), /comes whole/);
-  const r = (await registry.run('import_package', { data }, ctx)) as { folder: string; components: string[] };
+  const r = (await registry.run('import_package', { data }, ctx)) as {
+    folder: string;
+    components: string[];
+  };
   assert.equal(r.folder, 'packages/@moga/callouts');
   assert.equal(r.components.length, 5);
 });

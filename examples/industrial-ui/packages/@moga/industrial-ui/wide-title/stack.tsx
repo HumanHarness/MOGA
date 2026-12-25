@@ -181,6 +181,7 @@ export default () => (
       <Text
         id="note-text"
         align="left"
+        anchorX="50%"
         color={ink2}
         font="'Noto Sans SC', 'IU Saira'"
         lineHeight={1.5}
@@ -233,6 +234,7 @@ export default () => (
     <Text
       id="credits"
       align="left"
+      anchorX="50%"
       color={ink2}
       font="'Noto Sans SC', 'IU Saira'"
       lineHeight={1.6}
