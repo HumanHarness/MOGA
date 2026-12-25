@@ -53,7 +53,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
 use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_WAS_STILL_DRAWING, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
     DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter3, IDXGIDevice,
-    IDXGIResource1,
+    IDXGIDevice3, IDXGIResource1,
 };
 use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer, IMF2DBuffer2, IMFAttributes, IMFDXGIBuffer, IMFDXGIDeviceManager, IMFMediaBuffer,
@@ -146,13 +146,21 @@ static GPU: OnceLock<Option<Gpu>> = OnceLock::new();
 
 /// Frees what closed clips held on the decoders' device. D3D11 puts off destroying what was let go of until its context
 /// is next flushed, which decoding does; a preview at rest decodes nothing, and kept hundreds of megabytes of a closed
-/// 4K clip's frames (#2402).
+/// 4K clip's frames. The driver then keeps memory of its own for the next clip, until the device is trimmed: 350 MB
+/// private and 180 MB of video memory after one 4K clip on BEAR-PC (#2402).
 pub fn free_closed() {
     if let Some(Some(gpu)) = GPU.get()
         && let Ok(context) = unsafe { gpu.device.GetImmediateContext() }
+        && let Ok(device) = gpu.device.cast::<IDXGIDevice3>()
+        && let Ok(_held) = Held::new(&gpu.device)
     {
-        // SAFETY: the device is multithread protected (`gpu`): a decoder using the context meanwhile is waited for
-        unsafe { context.Flush() };
+        // SAFETY: this thread holds the device, so no decoder is between two calls on the context; a trim asks for its
+        // state to be cleared first, and each frame split sets all it uses (`Split::run`)
+        unsafe {
+            context.ClearState();
+            context.Flush();
+            device.Trim();
+        }
     }
 }
 
