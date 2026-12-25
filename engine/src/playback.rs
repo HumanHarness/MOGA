@@ -281,7 +281,12 @@ impl Playback {
         if !comp.has_clips() {
             return;
         }
-        if let Some(at) = self.ahead_due(t, comp.duration) {
+        let anew = self.read.iter().all(Option::is_none);
+        let due = self.ahead_due(t, comp.duration);
+        if let Some(media) = &mut painter.media {
+            media.look_ahead(due.is_some(), anew);
+        }
+        if let Some(at) = due {
             let soon = comp.clip_frame_lay(at, &mut *painter);
             painter.preroll_from(t, at, &soon, |p, s| comp.clip_frame_lay(s, &mut *p));
         }
