@@ -417,7 +417,9 @@ fills the frames of the seconds that played slow, nearest the playhead first, as
 were skipped by the clock (real time). It waits 0.6 s of rest (`REST`), draws one frame a draw into the cache, not
 the view (`FrameCache::fill`), and so to disk, and stops when anything is asked of the preview, when the cache has no
 room, or after 30 fills that kept nothing; it fills only once the frame shown is kept, so filling never moves the
-clips away from a frame still to be drawn.
+clips away from a frame still to be drawn. A draw that answers what the Studio asked for (the frame a pause or a seek ends
+at) is no rest, so that draw starts it and asks for the next one itself: nothing else woke the view, and after a play it kept
+273 frames of a film's 1,800 (#2378).
 
 A film of more frames than memory holds is filled to its end as well (#2385). With memory full, a frame filled takes
 the place of one outside the window around the playhead, and only once the last write put off has gone, so no frame

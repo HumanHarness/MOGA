@@ -1404,6 +1404,9 @@ fn read(from: &mut impl Read, limit: u64) -> Result<Message, String> {
 }
 
 #[cfg(test)]
+pub(crate) use tests::late;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1995,6 +1998,18 @@ mod tests {
         pages.take(true, &mut vec![]);
         pages.follow(95, true);
         assert!(!pages.arrived(95));
+    }
+
+    /// Pages at film frame 0 with a late picture for it.
+    pub(crate) fn late() -> Pages {
+        let (mut pages, server) = served();
+        pages.follow(0, true);
+        pages.want_ahead("o", vec![(0, layout(0, 1))], (0.0, 30.0), |_| true);
+        server.give(server.asked.try_recv().unwrap(), |_| Some(false));
+        pages.take(true, &mut vec![]);
+        pages.follow(0, true);
+        assert!(pages.arrived(0));
+        pages
     }
 
     /// A page server that fails `failures` times, then draws: how each ask was answered.
