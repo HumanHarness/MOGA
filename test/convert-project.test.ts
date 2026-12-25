@@ -272,7 +272,7 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
 });
 
 test("a project's own colours, sizes and eases keep their names, the ones in TASTE.md now in its tokens file, and going back to before it puts both back", async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   fs.rmSync(path.join(dir, 'compositions'), { recursive: true, force: true });
   fs.mkdirSync(path.join(dir, 'compositions'));
   const put = (rel: string, v: unknown) => fs.writeFileSync(path.join(dir, rel), typeof v === 'string' ? v : JSON.stringify(v));
