@@ -443,8 +443,9 @@ if (!REPLAY && ONLY === null)
 // by −2.3, +2.6 and −2.1 MB, external by under 0.02 MB. A project kept in memory is about 0.4 MB of heap a walk (#1829),
 // so 20 walks keeping theirs grow it by 8 MB: the heap cap of 4 MB sits above the noise and below that (and a kept walk
 // is caught by its held entries first). Memory in use (inUse in test/tsx-ops/resources.ts) moved by −6 to 37 MB in seven runs,
-// and no further over the next 40 walks; with 8 MB kept a walk outside the heap, 163 to 193 MB. Its cap is there to
-// catch a native leak of a large buffer a walk, not drift.
+// and no further over the next 40 walks; with 8 MB kept a walk outside the heap, 163 to 193 MB. On a 4-core Linux
+// container it moved by −27 to 29 MB in five runs, and over 80 walks went down. Its cap is there to catch a native leak
+// of a large buffer a walk, not drift.
 const LIMITS: Limits = { heapMB: 4, nativeMB: 96, externalMB: 8 };
 
 if (!REPLAY && ONLY === null)
@@ -478,10 +479,22 @@ if (!REPLAY && ONLY === null)
     keeping('a frame never finished', () => new Promise<void>((done) => (finish = done)));
     // about 4 × the heap cap of small objects, each its own
     const hoard = Array.from({ length: LIMITS.heapMB * 4 * 2 ** 14 }, (_, k) => ({ k, at: [k, k + 1] }));
+    // and one and a half times the cap outside the heap, written to so it is really there
+    let native: Buffer | null = Buffer.alloc(LIMITS.nativeMB * 1.5 * 2 ** 20, 1);
     const now = await held();
+    assert.equal(native[0], 1);
     const found = kept(before, now, LIMITS);
     console.log('the leak check on walks that keep what they made:\n  ' + found.join('\n  '));
-    for (const want of [/^heap grew/, /^timers:/, /^process listeners warning/, /^held memo/, /^held proxyQueues/, /^held keptJobs/])
+    for (const want of [
+      /^heap grew/,
+      /^memory in use grew/,
+      /^external/,
+      /^timers:/,
+      /^process listeners warning/,
+      /^held memo/,
+      /^held proxyQueues/,
+      /^held keptJobs/,
+    ])
       assert.ok(
         found.some((x) => want.test(x)),
         `the check did not see ${want}: ${found.join('; ')}`,
@@ -491,6 +504,7 @@ if (!REPLAY && ONLY === null)
     finish();
     await clipsSettled();
     hoard.length = 0;
+    native = null;
     await open.release!();
     const back = await held();
     assert.deepEqual(
