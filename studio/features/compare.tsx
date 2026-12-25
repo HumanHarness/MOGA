@@ -33,9 +33,12 @@ import { diffHovered } from './element-hover';
 
 export { comparing, target, units };
 /** Each version drawn by the engine natively, on a renderer of its own on the Studio's device (native-stage.tsx
- * EngineView), as the preview draws: on the desktop. The web version and the phone app are handed their documents and
- * draw on stage pages (the web's engine is its Wasm build in the page). */
+ * EngineView), as the preview draws: on the desktop. The web version draws on the engine's page
+ * (its Wasm build), which asks this side for the version's source and files; the phone app is handed its documents and
+ * draws on the DOM stage's. */
 const native = () => supportsNativePreview && !handsDoc();
+/** Drawn by the engine, natively or on its page: it draws compositions, so no asset is seen alone. */
+const byEngine = () => native() || WEB;
 /** Whether a composition in TSX has the engine's page to be drawn on, as the preview's does (stage-page.ts `stagePage`):
  * the web version's asks this side for the version's source and files. The phone app has none. */
 const enginePage = () => WEB || !handsDoc();
@@ -50,7 +53,7 @@ const scope = scoped<'frame' | 'solo' | 'alone'>('frame');
 scopeEffect(() => {
   // a new element looked at: back to the whole frame, unless it is an asset seen alone
   focused();
-  if (scope() === 'alone' && (!target()?.asset || native())) scope.set('frame');
+  if (scope() === 'alone' && (!target()?.asset || byEngine())) scope.set('frame');
 });
 
 /** A change that moved in time is played from each side's own entrance (element), or at the same clock time; a whole
@@ -156,7 +159,7 @@ function page(at: string, name: string, set: (page: string) => void) {
 }
 scopeEffect(() => {
   const at = base();
-  if (native()) return;
+  if (native() || WEB) return;
   if (inAppStage(at)) return html.set('in-app');
   return page(at, 'stage', html.set);
 });
@@ -187,7 +190,8 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     const item = info()?.compositions.find((x) => x.name === c);
     return tsxAt(c, props.version, !!item && 'format' in item && item.format === 'tsx', versions());
   });
-  const documentHtml = () => (tsx() ? engineHtml() : html());
+  const page = () => (byEngine() || tsx() ? 'engine-stage' : 'stage');
+  const documentHtml = () => (page() === 'engine-stage' ? engineHtml() : html());
   let web: WebViewRef | null = null;
   const ready = signal(false);
   /** Why nothing shows yet: still loading, the version has no such thing, or it could not be loaded. */
@@ -225,7 +229,7 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     const alone = (scope() === 'alone' && t.asset) || !name();
     // the engine draws compositions: an asset's change is seen in the compositions that use it (an asset record is
     // the old project format's, archived when a project is converted)
-    if (alone && native()) return why.set('missing');
+    if (alone && byEngine()) return why.set('missing');
     const what: Record<string, string> = alone ? { asset: t.asset! } : tsx() ? { tsx: `compositions/${name()}.tsx` } : { composition: name()! };
     why.set('loading');
     // the before side changes the element looked at alone: everything else as it is after
@@ -242,22 +246,8 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
       theme: mode(),
       ...(lang() ? { lang: lang() } : {}),
     };
-    // the engine's page reads the version itself, asking for it below (`fetch`) where it has no origin
-    if (!WEB || tsx()) post(msg);
-    // on the web the DOM stage's frame has no origin of its own and cannot fetch: the app hands it the version's
-    // document, as the preview does (features/preview.tsx)
-    else
-      void fetch(
-        `${base()}/api/stage?${new URLSearchParams({ ...what, ...(props.version !== 'now' ? { version: props.version } : {}), ...only, ...(lang() ? { lang: lang()! } : {}), inline: '1' })}`,
-      )
-        .then(async (r) => {
-          const s = (await r.json()) as { doc?: unknown; tokens?: unknown };
-          if (n !== tries) return;
-          // the server answers 404 when the version has no such composition or asset
-          if (s.doc) post({ ...msg, ...s });
-          else why.set(r.status === 404 ? 'missing' : 'failed');
-        })
-        .catch(() => n === tries && why.set('failed'));
+    // the page reads the version itself: the web's asks this side for it (`fetch` below), having no origin of its own
+    post(msg);
     // slow or stuck: say so, rather than claim the version lacks it
     timeout = setTimeout(() => n === tries && !ready() && why() === 'loading' && why.set('failed'), 10000);
   };
@@ -345,7 +335,7 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
               ref={(r) => (web = r)}
               src={stageSrc() || undefined}
               html={stageSrc() ? undefined : documentHtml()}
-              baseUrl={`${base()}/runtime/${tsx() ? 'engine-stage' : 'stage'}.html`}
+              baseUrl={`${base()}/runtime/${page()}.html`}
               scrollable={false}
               onMessage={bind((e) => message(e.data))}
               class="absolute inset-0"
@@ -478,7 +468,7 @@ const SCOPE_WORDS = { frame: 'chat.whole_frame', solo: 'compare.solo', alone: 'c
  * (on a stage page only: the engine draws an asset's change in the compositions that use it). */
 const scopes = () =>
   (['frame', 'solo', 'alone'] as const).filter(
-    (s) => s === 'frame' || (s === 'solo' ? unit()?.kind === 'layer' || unit()?.kind === 'asset' : !!target()?.asset && !native()),
+    (s) => s === 'frame' || (s === 'solo' ? unit()?.kind === 'layer' || unit()?.kind === 'asset' : !!target()?.asset && !byEngine()),
   );
 /** What the frames show, as icons in the preview's header where the pick tools sit outside compare mode: set now and
  * then, not every minute, so no words (said on hover). Only when there is more than the whole frame to choose. */

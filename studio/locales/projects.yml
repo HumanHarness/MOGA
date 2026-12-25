@@ -1,6 +1,26 @@
 # The Studio's words for projects, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
+projects.copy_exists:
+  en: '%{dir} already holds %{name}. Rename the project, or pick another folder'
+  zh: '%{dir} 里已经有 %{name} 了，请给工程改名，或选另一个文件夹'
+  zh-Hant: '%{dir} 裡已經有 %{name} 了，請給專案改名，或選另一個資料夾'
+  ja: '%{dir} にはすでに %{name} があります。プロジェクト名を変えるか、別のフォルダを選んでください'
+  ko: '%{dir}에 이미 %{name}이(가) 있습니다. 프로젝트 이름을 바꾸거나 다른 폴더를 선택하세요'
+  es: '%{dir} ya contiene %{name}. Cambia el nombre del proyecto o elige otra carpeta'
+  de: '%{dir} enthält bereits %{name}. Benenn das Projekt um oder wähl einen anderen Ordner'
+  fr: '%{dir} contient déjà %{name}. Renommez le projet ou choisissez un autre dossier'
+  pt: '%{dir} já contém %{name}. Renomeie o projeto ou escolha outra pasta'
+projects.copied_to:
+  en: 'Copied to %{dir}/%{name}'
+  zh: '已复制到 %{dir}/%{name}'
+  zh-Hant: '已複製到 %{dir}/%{name}'
+  ja: '%{dir}/%{name} にコピーしました'
+  ko: '%{dir}/%{name}에 복사했습니다'
+  es: 'Copiado en %{dir}/%{name}'
+  de: 'Nach %{dir}/%{name} kopiert'
+  fr: 'Copié dans %{dir}/%{name}'
+  pt: 'Copiado para %{dir}/%{name}'
 projects.add_folder_first:
   en: 'Add a project folder in Settings first'
   zh: '先在设置里加一个工程文件夹'

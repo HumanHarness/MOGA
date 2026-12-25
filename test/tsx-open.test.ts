@@ -155,6 +155,8 @@ for (let seed = 1; seed <= SEEDS; seed++) {
         notices.push(r() < 0.5 ? s.asked : undefined);
       } else if (c < 0.6 && notices.length) {
         const after = notices.shift();
+        // some are told again later with the same number, as an undo is (store.ts loadProject)
+        if (r() < 0.3) notices.push(after);
         apply({ type: 'reread', ...(after !== undefined ? { after } : {}) });
       } else if (coming.length) apply(coming.splice(Math.floor(r() * coming.length), 1)[0]!);
     }
