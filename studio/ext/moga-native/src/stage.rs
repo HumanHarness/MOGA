@@ -2730,7 +2730,8 @@ impl GpuRenderer for Stage {
                             }
                         }
                     }
-                    if there.is_some() && pages.idle_ready() {
+                    // one with its pages in hand is passed once its fill below is done with it
+                    if there.is_some() && page_fill.is_none() && pages.idle_ready() {
                         pages.advance();
                         if let Some(waker) = &self.waker {
                             waker.wake();
@@ -2768,6 +2769,7 @@ impl GpuRenderer for Stage {
                     let (prims, _) = session.painter.paint(&drawn);
                     let whole = painted_whole(&session.painter, &prims);
                     // Idle pages have their own renderer, so their textures never replace the live ones.
+                    let by_pages = page_fill.is_some();
                     let outside = page_fill.map(|(_, idle)| {
                         gpu.outside
                             .replace(Box::new(HandedRenderer(std::rc::Rc::new(
@@ -2779,20 +2781,26 @@ impl GpuRenderer for Stage {
                     if let Some(live) = outside {
                         gpu.outside = live;
                     }
+                    let coming = (session.painter.media.as_ref()).is_some_and(|m| {
+                        let t = m.timeliness();
+                        t.behind > 0 || t.waiting > 0
+                    });
+                    // done with this frame: it is kept, or is too much for the GPU by itself, or lacks a file that is
+                    // not coming. More memory or time would not help the last two, and the others are filled
+                    let done =
+                        eligible && (kept || gpu.refused_frame().is_some() || (!whole && !coming));
+                    if kept {
+                        self.fill_failures = 0;
+                    }
                     if !eligible {
                         self.fill_failures += 1;
-                    } else if kept {
-                        self.fill_failures = 0;
-                        if cache.backed() {
+                    } else if done {
+                        if !kept || cache.backed() {
                             filled.insert(cache.place_key(place));
                         }
-                        if let Some(waker) = &self.waker {
-                            waker.wake();
+                        if by_pages && let Some(pages) = &mut self.pages {
+                            pages.advance();
                         }
-                    } else if gpu.refused_frame().is_some() {
-                        // that frame alone is too much for the GPU: more memory would not help it, and the others
-                        // are filled
-                        filled.insert(cache.place_key(place));
                         if let Some(waker) = &self.waker {
                             waker.wake();
                         }
@@ -3660,6 +3668,68 @@ mod tests {
         view.stage.heavy.played(0, 30.0, true);
         view.stage.set_prop("request", Some(&json!(1)));
         assert_eq!(view.fills(), 30);
+    }
+
+    /// A view of a film with a page from `origin` and `other` on top, as opened from its files.
+    fn with_a_page(origin: String, other: &str, ledger: Arc<moga_gpu::memory::Ledger>) -> Woken {
+        let mut view = Woken::new((64, 32), ledger);
+        view.stage.shown.as_mut().unwrap().session.comp = format::compile(&format!(
+            r#"export default (<Composition id="film" width={{64}} height={{32}} fps={{30}} duration={{1}}>
+              <Html id="page" x={{32}} y={{16}} w={{64}} h={{32}} src="page.html" />{other}
+            </Composition>);"#
+        ))
+        .comp;
+        assert!(view.stage.shown.as_ref().unwrap().session.comp.is_some());
+        view.stage.origin = origin;
+        view.stage.edited();
+        view.stage.files = "files".into();
+        view.stage.page_versions = [("page.html".to_owned(), 42)].into();
+        view
+    }
+
+    /// #2378: a page's frame that could not be kept as its pages came was passed over, and never filled again.
+    #[test]
+    fn a_page_frame_that_was_not_kept_is_filled_again() {
+        use moga_gpu::memory::{Class, Ledger};
+        let _account = give_back::account();
+        let ledger = Arc::new(Ledger::new(1 << 20));
+        let taken = Arc::new(Mutex::new(None));
+        let (memory, take) = (ledger.clone(), taken.clone());
+        let mut once = true;
+        // the room left for frames goes as the pages of one of them come
+        let origin = crate::pages::serving(move |film| {
+            if film == 10 && std::mem::take(&mut once) {
+                let left = memory.fills_to() - memory.used();
+                *take.lock().unwrap() = Some(memory.charge(Class::Now, left));
+            }
+        });
+        let mut view = with_a_page(origin, "", ledger);
+        assert!(view.fills() < 30);
+        assert!(taken.lock().unwrap().take().is_some());
+        // filling goes on at the next rest
+        view.stage.set_prop("request", Some(&json!(1)));
+        assert_eq!(view.fills(), 30);
+    }
+
+    /// The frames that lack a file nobody has are passed over, for the rest of the film to be filled.
+    #[test]
+    fn a_file_that_is_not_there_does_not_end_the_filling() {
+        let _account = give_back::account();
+        let ledger = Arc::new(moga_gpu::memory::Ledger::new(64 << 20));
+        let gone = r#"<Image id="gone" src="media/gone.png" x={8} y={8} w={8} h={8} start={0} duration={0.5} />"#;
+        for page in [true, false] {
+            let origin = crate::pages::serving(|_| ());
+            let mut view = with_a_page(origin, gone, ledger.clone());
+            if !page {
+                let comp = view.stage.shown.as_mut().unwrap().session.comp.as_mut();
+                comp.unwrap().nodes.retain(|n| n.id != "page");
+                view.stage.edited();
+                view.stage.heavy.played(0, 30.0, true);
+            }
+            view.stage.set_prop("t", Some(&json!(0.9)));
+            let kept = view.fills();
+            assert!((14..=16).contains(&kept), "page {page}: {kept}");
+        }
     }
 
     /// However a person got there, by plays, pauses, seeks and asks in any order, a preview left paused fills its cache
