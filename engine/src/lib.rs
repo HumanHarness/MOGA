@@ -702,7 +702,7 @@ impl Painter {
                 ..
             } = item
             {
-                m.preroll_for(src, id, *still, *fps);
+                m.preroll_for(src, id, *still, *fps, 0.0);
             }
         }
     }
@@ -713,10 +713,12 @@ impl Painter {
     /// samples ahead once every few drawn frames, and late after a stall: the frame sampled can be far past the cut,
     /// and a cut waits on a seek back to its first (about 130 ms with Media Foundation and a 2 s GOP).
     /// A clip whose stills don't step one a frame (a speed other than 1) is read from the frame sampled.
+    /// `lead` is how many seconds of playing `soon` is ahead of `now`, across a loop's end too.
     pub fn preroll_from(
         &mut self,
         now: f64,
         soon: f64,
+        lead: f64,
         frame: &Frame,
         mut sample: impl FnMut(&mut Painter, f64) -> Frame,
     ) {
@@ -749,12 +751,13 @@ impl Painter {
             let b = base(still, soon, fps);
             let key = (src.clone(), id.clone(), b);
             let known = self.cuts.get(&key).copied();
-            let first = match known {
+            let (first, comes) = match known {
                 // a clip already on screen is read on from where it is, not from where it began
-                Some(cut) if soon >= now && now >= cut.by => still,
+                Some(cut) if soon >= now && now >= cut.by => (still, soon),
                 Some(Cut {
-                    first: Some(first), ..
-                }) => first,
+                    first: Some(first),
+                    by,
+                }) => (first, by),
                 // not found yet, or only seen on screen later than this: at a loop's end its own start is still ahead
                 _ => {
                     // a cut found in the frames between: the earliest time it shows, to within a few milliseconds
@@ -794,11 +797,15 @@ impl Painter {
                             first: (!on_screen).then_some(first),
                         },
                     );
-                    if on_screen { still } else { first }
+                    if on_screen {
+                        (still, soon)
+                    } else {
+                        (first, hi)
+                    }
                 }
             };
             if let Some(m) = &mut self.media {
-                m.preroll_for(&src, &id, first, fps);
+                m.preroll_for(&src, &id, first, fps, lead - (soon - comes));
             }
         }
     }
@@ -847,7 +854,7 @@ impl Painter {
         for (src, id, still, fps) in &here {
             m.cue_at(src, id, *still, *fps);
         }
-        self.preroll_from(t, t + ahead, &soon_frame, &mut sample);
+        self.preroll_from(t, t + ahead, ahead, &soon_frame, &mut sample);
         let m = self.media.as_mut().unwrap();
         let mut all = true;
         for (src, id, ..) in here.iter().chain(&soon) {

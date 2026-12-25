@@ -14,10 +14,11 @@
 (*  Engine   the clips that decode on the video engine, one frame after    *)
 (*           another whatever is asked of it                               *)
 (*  OneComing  there, coming cuts decode one at a time                     *)
+(*  CutOrder  and the one that comes first goes first                      *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Clips, Cap, Reranks, Engine, OneComing
+CONSTANTS Clips, Cap, Reranks, Engine, OneComing, CutOrder
 
 \* What a clip needs, most pressing first. Nothing waits below Coming.
 Now == 0
@@ -25,6 +26,9 @@ OnScreen == 1
 Coming == 2
 Nothing == 3
 Closed == 4
+
+\* The order in which the clips' cuts come.
+Cut == CHOOSE f \in [Clips -> 1..Cardinality(Clips)] : \A c, d \in Clips : f[c] = f[d] => c = d
 Needs == 0..4
 
 VARIABLES
@@ -65,11 +69,15 @@ Rerank(c) ==
   /\ waits' = [waits EXCEPT ![c] = Place(need[c])]
   /\ UNCHANGED <<need, decoding, coming, gone>>
 
+\* A clip on the engine whose cut comes sooner waits for a turn there too.
+Overtakes(c) == \E d \in Engine : waits[d] = Coming /\ Cut[d] < Cut[c]
+
 \* With its turn it decodes what the clip needs most by then.
 Take(c) ==
   /\ waits[c] < Nothing /\ Cardinality(decoding) < Cap
   /\ \A d \in Clips : waits[d] >= waits[c]
   /\ ~(OneComing /\ c \in Engine /\ waits[c] = Coming /\ coming # {})
+  /\ CutOrder /\ c \in Engine /\ waits[c] = Coming => ~Overtakes(c)
   /\ coming' = IF c \in Engine /\ waits[c] = Coming THEN coming \cup {c} ELSE coming
   /\ waits' = [waits EXCEPT ![c] = Nothing]
   /\ decoding' = decoding \cup {c}
@@ -97,6 +105,8 @@ SoonestFirst == [][\A c \in Clips : (c \in decoding' \ decoding) =>
   \A d \in Clips : waits[d] < Nothing => need[d] >= need[c]]_vars
 \* A frame for the screen finds one frame of a coming cut before it on the engine at most.
 OneAhead == Cardinality(coming) <= 1
+\* The engine's turn for a coming cut goes to the one that comes first.
+SoonestCut == [][\A c \in Clips : (c \in coming' \ coming) => ~Overtakes(c)]_vars
 \* What the playhead waits on is decoded, however much is wanted on screen meanwhile.
 PlayheadServed == \A c \in Clips : (need[c] = Now) ~> (need[c] # Now)
 \* A closed clip's decoder ends, and does not wait for the others to have nothing to do.

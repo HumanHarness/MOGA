@@ -1762,11 +1762,12 @@ impl Media {
     /// Frames a clip will show at still `k` soon, when it comes into view after a cut: decoded ahead and kept, so the
     /// cut does not wait on a seek. Asking again replaces what was asked before; a clip playing on in view needs none.
     pub fn preroll(&mut self, src: &str, k: i64, fps: f64) {
-        self.preroll_for(src, "", k, fps)
+        self.preroll_for(src, "", k, fps, 0.0)
     }
 
-    pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64) {
-        self.pin_start(src, element, k, fps, false);
+    /// `lead`: how many seconds from now the cut comes. Of cuts waiting for the video engine the soonest goes first.
+    pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64, lead: f64) {
+        self.pin_start(src, element, k, fps, lead, false);
         if let Some(request) = self.requested.get_mut(&self.stream(src, element)) {
             request.look = Some(self.looks.count);
         }
@@ -1775,10 +1776,10 @@ impl Media {
     /// The initial playhead is exact. Asking for its predecessor as well can
     /// require decoding a whole previous GOP before the first draw.
     pub(crate) fn cue_at(&mut self, src: &str, element: &str, k: i64, fps: f64) {
-        self.pin_start(src, element, k, fps, self.pace == Pace::Live);
+        self.pin_start(src, element, k, fps, 0.0, self.pace == Pace::Live);
     }
 
-    fn pin_start(&mut self, src: &str, element: &str, k: i64, fps: f64, exact: bool) {
+    fn pin_start(&mut self, src: &str, element: &str, k: i64, fps: f64, lead: f64, exact: bool) {
         let key = self.stream(src, element);
         let rate = Rate::from_f64(fps);
         if self.given.contains_key(&(src.to_owned(), k)) {
@@ -1891,7 +1892,8 @@ impl Media {
             if !in_view {
                 r.ask(std::iter::empty());
             }
-            r.pin(frames);
+            let lead = std::time::Duration::from_secs_f64(lead.max(0.0));
+            r.pin(frames, crate::clock::Instant::now() + lead);
         }
     }
 
@@ -2620,7 +2622,7 @@ mod tests {
             m.next_frame();
             m.still_for("c.mp4", &i.to_string(), 0, 30.0).unwrap();
             if i % 2 == 0 {
-                m.preroll_for("c.mp4", "soon", 20, 30.0);
+                m.preroll_for("c.mp4", "soon", 20, 30.0, 0.0);
             }
             assert!(m.clips.len() <= 4);
         }
@@ -2830,7 +2832,7 @@ mod tests {
         m.set_real_time(true);
         m.next_frame();
         for k in 0..20 {
-            m.preroll_for("c.mp4", &format!("cut{k}"), 30 + k, 30.0);
+            m.preroll_for("c.mp4", &format!("cut{k}"), 30 + k, 30.0, 0.0);
         }
         let t = std::time::Instant::now();
         assert_eq!(
@@ -3447,9 +3449,9 @@ mod tests {
         p.media = Some(m);
         // drawing at 0.8 s, after a stall: the sample half a second on lands 9 frames past the cut
         let soon = film(1.3);
-        p.preroll_from(0.8, 1.3, &soon, |_, t| film(t));
+        p.preroll_from(0.8, 1.3, 0.5, &soon, |_, t| film(t));
         std::thread::sleep(std::time::Duration::from_millis(50));
-        p.preroll_from(0.8, 1.3, &soon, |_, t| film(t));
+        p.preroll_from(0.8, 1.3, 0.5, &soon, |_, t| film(t));
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert_eq!(decoded.lock().unwrap()[..4], [299, 300, 301, 302]);
     }
@@ -4007,13 +4009,13 @@ mod tests {
         p.media = Some(m);
         // d.mp4 has shown since 0 s (read ahead then too); drawing its frame 25, the sample ahead is its frame 29
         p.media.as_mut().unwrap().still("d.mp4", 0, 30.0).unwrap();
-        p.preroll_from(0.0, 0.5, &film(0.5), |_, t| film(t));
+        p.preroll_from(0.0, 0.5, 0.5, &film(0.5), |_, t| film(t));
         for k in 1..=25 {
             p.media.as_mut().unwrap().next_frame();
             p.media.as_mut().unwrap().still("d.mp4", k, 30.0).unwrap();
         }
         for _ in 0..3 {
-            p.preroll_from(0.84, 0.99, &film(0.99), |_, t| film(t));
+            p.preroll_from(0.84, 0.99, 0.15, &film(0.99), |_, t| film(t));
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         // it is read ahead from the frame sampled, never from its first frames behind the playhead (shown and let go,
@@ -4031,7 +4033,7 @@ mod tests {
         p.media = Some(m);
         // it plays from the start, and is found on screen there
         p.media.as_mut().unwrap().still("d.mp4", 0, 30.0).unwrap();
-        p.preroll_from(0.0, 0.5, &film(0.5), |_, t| film(t));
+        p.preroll_from(0.0, 0.5, 0.5, &film(0.5), |_, t| film(t));
         for k in 1..=29 {
             p.media.as_mut().unwrap().next_frame();
             p.media.as_mut().unwrap().still("d.mp4", k, 30.0).unwrap();
@@ -4046,7 +4048,7 @@ mod tests {
         // near the film's end, samples past the loop land 6 frames in, then 2, then 9
         for soon in [0.21, 0.08, 0.31] {
             for _ in 0..2 {
-                p.preroll_from(1.9, soon, &film(soon), |_, t| film(t));
+                p.preroll_from(1.9, soon, 0.1 + soon, &film(soon), |_, t| film(t));
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
         }
@@ -4149,7 +4151,8 @@ mod tests {
                     last.insert(src, (drawn, got));
                     let soon = (t + 0.5) % (total as f64 / 30.0);
                     let painter = &mut p;
-                    painter.preroll_from(t, soon, &cut_at(&film, soon), |_, s| cut_at(&film, s));
+                    painter
+                        .preroll_from(t, soon, 0.5, &cut_at(&film, soon), |_, s| cut_at(&film, s));
                     f = (f + 1) % total;
                     if pace == Pace::Live {
                         std::thread::sleep(std::time::Duration::from_millis(2));

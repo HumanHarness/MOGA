@@ -8,7 +8,7 @@
 //! that takes 30 ms on one thread still arrives every 16 ms.
 
 use crate::clock::Instant;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -80,7 +80,11 @@ struct Queue {
     decoding: Option<usize>,
     /// how many of its workers wait for a turn, and what each is counted with in [`Turns`] ([`Wanted::rank`])
     waiting: usize,
-    waits: Option<Due>,
+    waits: Option<Wait>,
+    /// when the cut its pinned frames are for comes; none while it has none
+    cut: Option<Instant>,
+    /// whether the decoder waiting for a turn is the video engine's
+    engine: bool,
     stop: bool,
 }
 
@@ -97,6 +101,14 @@ impl Queue {
             self.at += 1;
         }
         None
+    }
+
+    /// What a worker waits for a turn with; None when no frame is wanted.
+    fn wait(&mut self) -> Option<Wait> {
+        let i = self.next()?;
+        let due = self.due(i);
+        let cut = self.cut.filter(|_| due == Due::Coming);
+        Some(Wait { due, cut })
     }
 
     fn due(&self, i: usize) -> Due {
@@ -146,40 +158,40 @@ impl Wanted {
         !q.stop
     }
 
-    /// Counts its waiting workers in `waits`, the turns' own, with when the frame they would take now is due, which it
-    /// answers: None when none is wanted any more. Also whether that moved any.
-    fn rank(&self, waits: &mut [usize; 3]) -> (Option<Due>, bool) {
+    /// Counts its waiting workers among those `taken` knows of with what they would take now, which it answers: None
+    /// when nothing is wanted any more. Also whether that moved any.
+    fn rank(&self, taken: &mut Taken) -> (Option<Wait>, bool) {
         let mut q = self.queue.lock().unwrap();
-        let now = q.next().map(|i| q.due(i));
+        let now = q.wait();
         let moved = q.waiting > 0 && q.waits != now;
         if moved {
-            if let Some(d) = q.waits {
-                waits[d as usize] -= q.waiting;
-            }
-            if let Some(d) = now {
-                waits[d as usize] += q.waiting;
-            }
+            taken.uncount(self.id(), &q, q.waiting);
         }
         q.waits = now;
+        if moved {
+            taken.count(self.id(), &q, q.waiting);
+        }
         (now, moved)
     }
 
-    /// One worker more waits for a turn.
-    fn joins(&self, waits: &mut [usize; 3]) {
+    /// One worker more waits for a turn, its decoder the video `engine`'s or not.
+    fn joins(&self, taken: &mut Taken, engine: bool) {
         let mut q = self.queue.lock().unwrap();
+        q.engine = engine;
         q.waiting += 1;
-        if let Some(d) = q.waits {
-            waits[d as usize] += 1;
-        }
+        taken.count(self.id(), &q, 1);
     }
 
     /// One worker fewer waits for a turn: it has one, or nothing is wanted.
-    fn leaves(&self, waits: &mut [usize; 3]) {
+    fn leaves(&self, taken: &mut Taken) {
         let mut q = self.queue.lock().unwrap();
         q.waiting -= 1;
-        if let Some(d) = q.waits {
-            waits[d as usize] -= 1;
-        }
+        taken.uncount(self.id(), &q, 1);
+    }
+
+    /// Tells this reader from the others that wait for a turn.
+    fn id(&self) -> usize {
+        std::ptr::from_ref(self) as usize
     }
 
     /// The next frame to decode, and whether the playhead waits on it: what the reader wants most now, which may not
@@ -202,7 +214,7 @@ impl Wanted {
     fn changed(&self) {
         self.more.notify_all();
         let mut q = self.queue.lock().unwrap();
-        let now = q.next().map(|i| q.due(i));
+        let now = q.wait();
         // a play asks with every frame drawn, and most asks change nothing for a worker waiting its turn
         let moved = q.waiting > 0 && q.waits != now;
         drop(q);
@@ -240,6 +252,14 @@ pub(super) enum Due {
     Coming,
 }
 
+/// What a worker waits for a turn with: when its frame is due and, for a coming cut's, when that cut comes (none said:
+/// before any that is).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Wait {
+    due: Due,
+    cut: Option<Instant>,
+}
+
 /// The decoders of every reader in the process take turns here (#1542). Each reader decodes on its own threads, and
 /// before this nothing chose between them: eight tracks cutting between 4K files had some 40 decoders queued in one
 /// hardware decoder at once (Mac mini, AVFoundation), each seeking from a key frame to its cut, and none came back in
@@ -252,7 +272,9 @@ pub(super) enum Due {
 /// On the video engine ([`super::Decoder::on_engine`]) coming cuts decode one at a time. It decodes one frame after
 /// another whatever is asked of it, so eight 4K clips opened for a loop's start put eight frames before each one of the
 /// clip on screen, which came after 74 to 132 ms and not under 1 (BEAR-PC, #1542). One at a time, the clip on screen
-/// waits behind one of them at most. In software each has cores of its own.
+/// waits behind one of them at most. The cut that comes first goes first: a clip can need 60 frames decoded from a key
+/// frame for its cut, a third of a second of the engine, and behind those of later cuts it came late. In software each
+/// clip has cores of its own.
 ///
 /// One set is shared by
 /// every backend decoding on the computer's own hardware ([`Turns::shared`], [`super::Backend::turns`]).
@@ -272,6 +294,26 @@ struct Taken {
     turns: usize,
     /// whether one of them is a coming cut's on the video engine
     coming: bool,
+    /// the readers waiting for that one, by when their cuts come
+    cuts: BTreeSet<(Option<Instant>, usize)>,
+}
+
+impl Taken {
+    /// `workers` more of the reader `id` wait with what its queue says.
+    fn count(&mut self, id: usize, q: &Queue, workers: usize) {
+        let Some(wait) = q.waits else { return };
+        self.waits[wait.due as usize] += workers;
+        if q.engine && wait.due == Due::Coming {
+            self.cuts.insert((wait.cut, id));
+        }
+    }
+
+    /// `workers` fewer do. A decoder on the engine is its reader's only one.
+    fn uncount(&mut self, id: usize, q: &Queue, workers: usize) {
+        let Some(wait) = q.waits else { return };
+        self.waits[wait.due as usize] -= workers;
+        self.cuts.remove(&(wait.cut, id));
+    }
 }
 
 /// A turn to decode a frame, given back when dropped; whether it is the video engine's one for a coming cut.
@@ -298,23 +340,23 @@ impl Turns {
     /// engine's. None once it wants nothing.
     fn take(&self, reader: &Wanted, engine: bool) -> Option<Turn<'_>> {
         let mut s = self.state.lock().unwrap();
-        reader.joins(&mut s.waits);
+        reader.joins(&mut s, engine);
         loop {
-            let (due, moved) = reader.rank(&mut s.waits);
+            let (wait, moved) = reader.rank(&mut s);
             if moved {
                 // those behind it may go before it now
                 self.free.notify_all();
             }
-            let Some(due) = due else {
-                reader.leaves(&mut s.waits);
+            let Some(Wait { due, cut }) = wait else {
+                reader.leaves(&mut s);
                 return None;
             };
             let coming = engine && due == Due::Coming;
             if s.turns < self.cap
-                && !(coming && s.coming)
+                && (!coming || !s.coming && s.cuts.first() == Some(&(cut, reader.id())))
                 && s.waits[..due as usize].iter().all(|&n| n == 0)
             {
-                reader.leaves(&mut s.waits);
+                reader.leaves(&mut s);
                 s.turns += 1;
                 s.coming |= coming;
                 if s.turns < self.cap {
@@ -328,7 +370,7 @@ impl Turns {
 
     /// Moves `reader`'s waiting workers to where what it wants now belongs. Called with its queue not locked.
     fn rank(&self, reader: &Wanted) {
-        if reader.rank(&mut self.state.lock().unwrap().waits).1 {
+        if reader.rank(&mut self.state.lock().unwrap()).1 {
             self.free.notify_all();
         }
     }
@@ -706,9 +748,10 @@ impl Reader {
     }
 
     /// Frames a coming cut will show (replacing the ones pinned before): decoded behind the ones asked for, and kept
-    /// until one of them is shown, so the cut does not wait on a seek.
-    pub fn pin(&mut self, frames: Vec<usize>) {
+    /// until one of them is shown, so the cut does not wait on a seek. `cut`: when it comes ([`Turns`]).
+    pub fn pin(&mut self, frames: Vec<usize>, cut: Instant) {
         if frames != self.pinned {
+            self.wanted.queue.lock().unwrap().cut = Some(cut);
             // where the clock had the clip last; pinned before anything was shown (a clip's opening frames), they
             // are ahead too, and a clip that falls behind from its start passes them without showing one
             let due = self.live.map(|(index, _)| index);
@@ -1091,6 +1134,15 @@ mod tests {
 
     impl Rig {
         fn new(readers: usize) -> Self {
+            Self::of(readers, false)
+        }
+
+        /// The same with every decoder on the video engine.
+        fn on_engine(readers: usize) -> Self {
+            Self::of(readers, true)
+        }
+
+        fn of(readers: usize, engine: bool) -> Self {
             let turns = Turns::new(1);
             let (tell, picks) = channel();
             let readers: Vec<_> = (0..readers)
@@ -1107,7 +1159,7 @@ mod tests {
                     let tell = tell.clone();
                     std::thread::spawn(move || {
                         while wanted.wait() {
-                            let Some(_turn) = wanted.turns.take(&wanted, false) else {
+                            let Some(_turn) = wanted.turns.take(&wanted, engine) else {
                                 continue;
                             };
                             let Some((i, urgent)) = wanted.take(true) else {
@@ -1260,6 +1312,53 @@ mod tests {
             let (_, coming, _, all) = *seen.lock().unwrap();
             assert_eq!(coming, usize::from(any), "seed {seed}");
             assert!(all <= 4, "seed {seed}: {all} at once");
+        }
+    }
+
+    /// #1542: cuts waiting for the video engine get it in the order they come, whichever waited first, and as they stand
+    /// when it comes free: some are put off, some come sooner, some clips are closed.
+    #[test]
+    fn the_soonest_cut_takes_the_video_engine_first() {
+        for seed in 1..=60u64 {
+            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut random = |n: u64| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x % n
+            };
+            let rig = Rig::on_engine(5);
+            let other = rig.other();
+            other.queue.lock().unwrap().urgent = None;
+            let busy = rig.turns.take(&other, true).unwrap();
+            let start = Instant::now();
+            let mut cuts = [None; 5];
+            for step in 0..20 {
+                let r = if step < 5 { step } else { random(5) as usize };
+                cuts[r] = (random(8) > 0).then(|| start + Duration::from_millis(random(2000)));
+                rig.readers[r].queue.lock().unwrap().cut = cuts[r];
+                rig.want(r, step, Due::Coming);
+                if random(3) == 0 && step >= 5 {
+                    rig.settled([Due::Coming; 5].into_iter());
+                }
+            }
+            rig.settled([Due::Coming; 5].into_iter());
+            let closed = random(5) as usize;
+            rig.readers[closed].stop();
+            rig.settled([Due::Coming; 4].into_iter());
+            drop(busy);
+            let got: Vec<_> = (0..4)
+                .map(|_| rig.picks.recv_timeout(Duration::from_secs(20)).unwrap().0)
+                .collect();
+            assert!(!got.contains(&closed), "seed {seed}");
+            assert!(
+                got.iter().map(|&r| cuts[r]).is_sorted(),
+                "seed {seed}: {got:?} of {cuts:?}"
+            );
+            assert!(
+                rig.turns.state.lock().unwrap().cuts.is_empty(),
+                "seed {seed}"
+            );
         }
     }
 

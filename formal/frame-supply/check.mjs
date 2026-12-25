@@ -160,6 +160,9 @@ const TURNS = {
   LateRank: 'SoonestFirst violated',
   // coming cuts take every spare turn: a frame for the screen waits behind each of them on the video engine (#1542)
   ComingTogether: 'OneAhead violated',
+  // the engine's turn goes to any coming cut: one that needs a long read from its key frame starts it behind the cuts
+  // after it, and comes late (#1542)
+  AnyCut: 'SoonestCut violated',
 };
 
 check(here, 'FrameSupply', FRAMES, [
