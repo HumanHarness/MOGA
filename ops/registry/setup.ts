@@ -46,7 +46,7 @@ export async function checks(): Promise<Check[]> {
   // only what is still in JSON is drawn by it, where that is turned on
   const chrome = jsonDrawn() ? await chromiumStatus() : undefined;
   // the web version draws in the tab, with the engine it brings
-  const engine = process.versions?.node ? engineStatus() : undefined;
+  const engine = process.versions?.node ? await engineStatus() : undefined;
   const ff = ffmpegStatus();
   return [
     node,

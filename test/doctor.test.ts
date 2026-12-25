@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createContext } from '../ops/context.ts';
+import { engineStatus } from '../ops/engine-check.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 import { registry } from '../ops/registry.ts';
 import { tmpProject } from './helpers.ts';
@@ -21,6 +22,13 @@ test('doctor names every need, and the command for each one that is missing', as
     r.ok,
     r.checks.every((c) => c.ok),
   );
+});
+
+test('MOGA goes on answering while the engine draws its test frame', { skip: fs.existsSync(engineBinary()) ? false : 'needs moga-gpu built' }, async () => {
+  let turned = false;
+  setImmediate(() => (turned = true));
+  assert.ok((await engineStatus()).ok);
+  assert.ok(turned, 'the process was held until the frame was drawn');
 });
 
 test('Chromium is asked for only where what is still in JSON is drawn', async () => {
