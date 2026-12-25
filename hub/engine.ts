@@ -3,11 +3,14 @@
 // wrangler deploys and uploaded as a module of its own (find_additional_modules in wrangler.jsonc), so a request that
 // never edits never loads it. A test gives it the engine from its source (useEngine).
 import type { Change, Files } from '../core/sync-patch.ts';
+import type { TsxTree } from '../core/tsx-tree.ts';
 
 /** What engine/run.ts gives (said here, not imported: the engine is a level above the Hub, design/axioms.json DP9). */
 export type Engine = {
   runOn(files: Files, op: string, input: unknown, client?: string): Promise<{ result: unknown; changes: Change[] }>;
   newProjectFiles(name: string, lang?: string): Promise<Files>;
+  /** A TSX file's tree; undefined when it does not parse. */
+  treeOf(text: string): TsxTree | undefined;
   REMOTE_CORE: string[];
   offered(): string[];
   runsHere(name: string): boolean;

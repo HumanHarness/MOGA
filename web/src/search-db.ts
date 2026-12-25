@@ -16,7 +16,7 @@
 // opened for long do not stay forever.
 // formal/search-index checks the turns: no two tabs have the files at once, no tab writes from an index another tab
 // has changed since, and a search ends unless its own tab is frozen.
-import type { IndexDb, IndexStore } from '../../ops/search-index.ts';
+import { INDEX_VERSION, type IndexDb, type IndexStore } from '../../ops/search-index.ts';
 
 type Sqlite3 = Awaited<ReturnType<(typeof import('@sqlite.org/sqlite-wasm'))['default']>>;
 type Pool = Awaited<ReturnType<Sqlite3['installOpfsSAHPoolVfs']>>;
@@ -41,11 +41,15 @@ const CACHE = 65536;
 /** When each scope's file was last opened, in a database of its own in the pool. */
 const USED = '/used.sqlite3';
 
+/** The start of every scope's file, and of those of this version: a file of another has other tables and pages. */
+const INDEX = '/index-';
+const CURRENT = `${INDEX}v${INDEX_VERSION}-`;
+
 /** A scope's file in the pool: a hash of its name (a project's folder and what is searched in it). */
 function fileOf(scope: string) {
   let h = 0x811c9dc5;
   for (let k = 0; k < scope.length; k++) h = Math.imul(h ^ scope.charCodeAt(k), 0x01000193);
-  return `/index-${(h >>> 0).toString(16)}-${scope.length}.sqlite3`;
+  return `${CURRENT}${(h >>> 0).toString(16)}-${scope.length}.sqlite3`;
 }
 
 /** One database open, with its statements prepared once and finalised as it closes. */
@@ -170,17 +174,19 @@ export function webIndexStore(): IndexStore {
     return opened(db);
   }
 
-  /** Records that `file` is used now, and removes the files of the scopes used longest ago (or never recorded) past
-   * KEEP. When the record itself fails it is removed and kept again from now on: a scope's index never waits on it. */
+  /** Records that `file` is used now, and removes the files of other versions, and past KEEP those of the scopes used
+   * longest ago (or never recorded). When the record itself fails it is removed and kept again from now on: a scope's
+   * index never waits on it. */
   function makeRoom(p: Pool, file: string) {
     try {
       used ??= opened(new p.OpfsSAHPoolDb(USED));
       used.exec('CREATE TABLE IF NOT EXISTS used (file TEXT PRIMARY KEY, at INTEGER NOT NULL)');
       const at = new Map(used.all('SELECT file, at FROM used').map((r) => [r.file as string, r.at as number]));
       const open = new Set([...dbs.keys()].map(fileOf));
-      const kept = p.getFileNames().filter((f) => f.startsWith('/index-') && f.endsWith('.sqlite3') && f !== file);
+      const files = p.getFileNames().filter((f) => f.startsWith(INDEX) && f.endsWith('.sqlite3') && f !== file);
+      const kept = files.filter((f) => f.startsWith(CURRENT));
       const old = kept.filter((f) => !open.has(f)).sort((a, b) => (at.get(a) ?? 0) - (at.get(b) ?? 0));
-      const out = old.slice(0, Math.max(0, kept.length + 1 - KEEP));
+      const out = [...files.filter((f) => !f.startsWith(CURRENT)), ...old.slice(0, Math.max(0, kept.length + 1 - KEEP))];
       for (const f of out) {
         p.unlink(f);
         p.unlink(`${f}-journal`);

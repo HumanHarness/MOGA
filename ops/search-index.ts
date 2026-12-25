@@ -24,12 +24,12 @@ export type IndexDb = {
   /** One statement, run once for each row of values. */
   each(sql: string, rows: Bind[][]): void;
 };
-/** Where each scope's index lives: `turn` runs `f` with its database, open, and no other tab writing to it. */
+/** Where each scope's index lives: `turn` runs `f` with its database of INDEX_VERSION, open, and no other tab writing to it. */
 export type IndexStore = { turn<T>(scope: string, f: (db: IndexDb) => T): Promise<T> };
 
-/** Raised when what is indexed of a name changes (bodyOf, the pinyin forms, the tokens): an index kept from before
- * is built again. */
-const VERSION = '3';
+/** Raised when the tables change, or what is indexed of a name (bodyOf, the pinyin forms, the tokens). A store that
+ * keeps an index names it with this, so one of another version is never opened: it is removed, and built again. */
+export const INDEX_VERSION = 3;
 
 const SCHEMA = `
 CREATE VIRTUAL TABLE IF NOT EXISTS doc USING fts5(body, tokenize = 'trigram');
@@ -181,13 +181,6 @@ function known(scope: string, db: IndexDb): Scope {
   let s = scopes.get(scope);
   if (!made.has(db)) {
     db.exec(SCHEMA);
-    const version = db.all("SELECT v FROM meta WHERE k = 'version'")[0]?.v;
-    if (version !== VERSION)
-      written(db, () =>
-        db.exec(
-          `DELETE FROM doc; DELETE FROM pair; DELETE FROM seen; DELETE FROM line; DELETE FROM source; DELETE FROM meta; INSERT INTO meta (k, v) VALUES ('version', '${VERSION}');`,
-        ),
-      );
     made.add(db);
   }
   const stamp = stampOf(db);

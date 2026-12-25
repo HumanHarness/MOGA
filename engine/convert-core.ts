@@ -1873,6 +1873,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     if (tag.startsWith('m3e-')) return !isOfficial('sample', tag);
     if (tag === 'expressive-shape' || tag === 'shape-beat') return !isOfficial('components', tag);
     if (tag === 'subtitle-track') return !isOfficial('motion', tag);
+    // The library's <device-3d> plays a demo with MOGA's own screenshots. A film's shows its own, so it keeps its page.
+    if (tag === 'device-3d') return true;
     return !transitionKit.has(tag) && !libraryFile(tag);
   }
 
