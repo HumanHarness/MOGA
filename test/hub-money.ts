@@ -42,11 +42,11 @@ export function steps(seed: number, length: number): Step[] {
 
 type Checkout = { ext: string; kind: 'subscription' | 'prepaid' | 'change'; seats: number; base: number; order: Order | null; used: boolean; months: number };
 /** failing: a charge failed and may still go through; stopping: canceled since, and not over yet; canceling: until its
- * period ends, charged no more. */
+ * period ends, charged no more; waiting: fewer seats, from when the order before it ends. */
 type Order = {
   id: string;
   checkout: Checkout;
-  status: 'live' | 'failing' | 'canceling' | 'stopping' | 'ended';
+  status: 'live' | 'failing' | 'canceling' | 'stopping' | 'ended' | 'waiting';
   end: number;
   seats: number;
   last?: boolean;
@@ -110,14 +110,22 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
     const usable = (p: OrgProfile) => ['active', 'canceling', 'past_due'].includes(orgStateOf(p, iso(time)));
     const orderOf = (p: OrgProfile) => orders.find((o) => o.id === p.sub?.orderId);
     const mayCharge = (o: Order) => o.status === 'live' || o.status === 'failing' || o.status === 'stopping';
-    const WAFFO = { live: 'active', failing: 'past_due', canceling: 'canceling', stopping: 'canceling', ended: 'canceled' } as const;
+    const WAFFO = { live: 'active', failing: 'past_due', canceling: 'canceling', stopping: 'canceling', ended: 'canceled', waiting: 'active' } as const;
     /** The owner cancels in MOGA: whether Waffo took it. What Waffo then does comes as news, or never does. */
     const cancel = async (down: boolean) => {
       const o = orderOf(await profile());
       for (const q of orders) standing.orders.set(q.id, WAFFO[q.status]);
       standing.down = down;
       const r = await client(`/v1/orgs/${id}/cancel`, { body: {} }).finally(() => void (standing.down = false));
-      if (r.status === 200 && o?.status === 'live') {
+      const waits = o?.next?.status === 'waiting' ? o.next : null;
+      if (r.status === 200 && waits && standing.orders.get(waits.id) === 'canceling') {
+        // the order before it was ending already: Waffo says nothing
+        waits.status = 'ended';
+        count('canceled while fewer seats wait');
+        const now = await profile();
+        if (!now.gift && orgStateOf(now, iso(time)) === 'active') throw new Broken('renews', `canceled, and it says it renews: ${JSON.stringify(now.sub)}`);
+        if ((await row(waits.checkout)) === 'pending') throw new Broken('renews', 'canceled, and fewer seats still wait');
+      } else if (r.status === 200 && o?.status === 'live') {
         o.status = 'canceling';
         tell('subscription.canceling', o, o.checkout);
       } else if (r.status === 200 && o?.status === 'failing') o.status = 'stopping'; // told only once it is over
@@ -284,6 +292,7 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
     const canceling = async <T>(ask: () => Promise<T>): Promise<T> => {
       for (const q of orders) standing.orders.set(q.id, WAFFO[q.status]);
       const r = await ask();
+      for (const q of orders) if (q.status === 'waiting' && standing.orders.get(q.id) === 'canceling') q.status = 'ended';
       for (const q of orders)
         if (standing.orders.get(q.id) === 'canceling' && (q.status === 'live' || q.status === 'failing'))
           q.status = q.status === 'live' ? 'canceling' : 'stopping';
@@ -291,7 +300,7 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
     };
     /** Deleted, so nothing the Hub heard of by then (but `not`) goes on charging. */
     const stray = (not?: News) => {
-      const left = orders.find((q) => (q.status === 'live' || q.status === 'failing') && news.some((e) => e.data.orderId === q.id && e.heard && e !== not));
+      const left = orders.find((q) => ['live', 'failing', 'waiting'].includes(q.status) && news.some((e) => e.data.orderId === q.id && e.heard && e !== not));
       if (left) throw new Broken('stray', `deleted, and ${left.id} goes on charging`);
     };
     /** Its owner deletes it, while a payment for it comes (`crossing`), while Waffo is down, or payments are not set up on
@@ -403,6 +412,16 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
           // Waffo opens a new order, takes the money, and ends the old one before it tells of the change (seen on its Test
           // Mode 2026-12-25; its documentation says it does not tell that end, so it does not always here)
           const anew = a * 1000 - Math.floor(a * 1000) < 0.5;
+          if (open.seats < open.base && !more && b < 0.9) {
+            // as Waffo does it: an order that waits, the card checked for nothing, and the order before it ending
+            o.status = 'canceling';
+            o.next = { id: `O${n}_${orders.length}`, checkout: open, status: 'waiting', end: o.end, seats: open.seats };
+            orders.push(o.next);
+            did('fewer seats wait', ` ${open.ext}: ${open.seats} seats, as ${o.next.id}`);
+            tell('subscription.payment_succeeded', o.next, open, { chargedAmount: '0.00' });
+            tell('subscription.plan_change_scheduled', o.next, open);
+            continue;
+          }
           if (anew) {
             const from = o;
             from.status = 'ended';
@@ -481,10 +500,22 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
         }
       } else if (op < 0.4) {
         // canceled: by the owner at the end of the period, or ended by the provider
-        const o = pick(orders.filter((q) => q.status === 'stopping')) ?? pick(orders.filter((q) => q.status !== 'ended'));
+        const o = pick(orders.filter((q) => q.status === 'stopping')) ?? pick(orders.filter((q) => q.status !== 'ended' && q.status !== 'waiting'));
         if (!o) continue;
         tick(b);
-        if (a < 0.55 && c < 0.8 && p.sub?.pay === 'subscription') {
+        if (o.next?.status === 'waiting' && !(a < 0.55 && c < 0.8)) {
+          // the period ends: the order before it is over and the one that waited is charged
+          const next = o.next;
+          for (const e of waiting) await send(e, 'whole', false);
+          at((time = Math.max(time, o.end)));
+          o.status = 'ended';
+          next.status = 'live';
+          next.end = addMonth(o.end);
+          did('fewer seats take effect', ` ${next.id}`);
+          tell('subscription.canceled', o, o.checkout);
+          tick(c);
+          tell('subscription.plan_changed', next, next.checkout, { currentPeriodEnd: iso(next.end) }, { kind: 'change', end: next.end, seats: next.seats });
+        } else if (a < 0.55 && c < 0.8 && p.sub?.pay === 'subscription') {
           const down = b > 0.75;
           const r = await cancel(down);
           did(`owner cancels (${state})${down ? ', provider down' : ''}: ${r.status}${r.status === 200 && !r.body.canceling ? ', over' : ''}`);
