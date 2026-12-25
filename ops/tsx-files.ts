@@ -4,11 +4,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath } from '../core/tsx-tree.ts';
+import { movedView } from './format-files.ts';
 
 /** Every TSX file under compositions/, by path in the project. */
 export function tsxFiles(dir: string): string[] {
   const root = path.join(dir, 'compositions');
   if (!fs.existsSync(root)) return [];
+  // with those a view in an earlier format reads as having (format-files.ts)
+  const view = movedView(dir);
+  if (view) return Object.keys(view).filter(isTsxPath).sort();
   return (fs.readdirSync(root, { recursive: true }) as string[])
     .map((f) => `compositions/${f.split(path.sep).join('/')}`)
     .filter(isTsxPath)

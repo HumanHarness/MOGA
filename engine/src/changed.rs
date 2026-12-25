@@ -31,7 +31,7 @@ const MARGIN: f64 = 3.0;
 const KEYS_AROUND: usize = 2;
 
 /// Raise when what a fingerprint covers changes, so no fingerprint from before matches one taken after.
-const VERSION: &str = "moga-changed-7";
+const VERSION: &str = "moga-changed-8";
 
 /// The clips and pictures a composition names ([`files_named`]), each with its version: any text that differs once the
 /// file does.

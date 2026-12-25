@@ -25,6 +25,7 @@ import { upgradeProject } from '../core/project-format.ts';
 import { formatFile, parseFile, type Files } from '../core/sync-patch.ts';
 import { parseTsx, TsxError } from './tsx-format-reader.ts';
 import { tsxImports } from './tsx-imports.ts';
+import { formatFiles } from './format-files.ts';
 
 export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
 
@@ -52,10 +53,10 @@ export function sourceFiles(
     } catch (e) {
       if (!at) throw e;
     }
-  const said = lang && path.join(root, 'locales', `${lang}.json`);
-  if (said && (at || fs.existsSync(said)))
+  const words = lang && path.join(root, 'locales', `${lang}.json`);
+  if (words && (at || fs.existsSync(words)))
     try {
-      files[key(said)] = read(said);
+      files[key(words)] = read(words);
     } catch (e) {
       // an older version of the project can be from before its translations
       if (!at) throw e;
@@ -76,12 +77,13 @@ export function sourceFiles(
     for (const im of tsxImports(root, { rel: path.relative(root, f), tree })) walk(im.abs);
   };
   walk(file);
-  return { entry: key(file), files: inToday(files, key(config), key(root)) };
+  return { entry: key(file), files: inToday(files, key(config), key(root), () => (at ? [] : formatFiles(root))) };
 }
 
 /** Sources read from a project of an older format, in today's (core/project-format.ts): a version or a branch from
- * before the project was converted, or a project not opened yet (its cover). */
-function inToday(files: Record<string, string>, config: string, root: string): Record<string, string> {
+ * before the project was converted, or a project not opened yet (its cover, a view of a public link). `beside`: the
+ * project's files, whose names those written for a group leave alone, as they do when it is moved on disk. */
+function inToday(files: Record<string, string>, config: string, root: string, beside: () => string[]): Record<string, string> {
   if (!files[config]) return files;
   const said = parseFile('moga.json', files[config]);
   if (!behind((said as { format?: unknown } | null)?.format)) return files;
@@ -89,7 +91,7 @@ function inToday(files: Record<string, string>, config: string, root: string): R
   const read: Files = Object.fromEntries(
     Object.entries(files).flatMap(([f, text]) => (f.startsWith(`${root}/`) ? [[own(f), f === config ? said : text]] : [])),
   );
-  const now = upgradeProject(read);
+  const now = upgradeProject(read, beside());
   return { ...files, ...Object.fromEntries([...now.changed, 'moga.json'].map((f) => [`${root}/${f}`, formatFile(f, now.files[f])])) };
 }
 
