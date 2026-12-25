@@ -56,10 +56,11 @@ import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
-import { contactSheet, type PreviewResult, type Progress } from './render.ts';
+import { type PreviewResult, type Progress } from './render.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
-import { check as lint, keyFrames } from './verify.ts';
+import { check as lint } from './verify.ts';
+import { SHEET } from './registry/sheet.ts';
 import { CI } from './registry/ci.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, type Example } from './library.ts';
@@ -2092,33 +2093,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   ...PICTURES,
   LOOK,
   PROFILE,
-  {
-    name: 'sheet',
-    fr: 'FR4',
-    description:
-      'Contact sheet (PNG grid) of a composition: several frames per shot (each composition nested in it, or the whole when it nests none), labelled with their time. For exact times use still; to see motion, preview.',
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        theme: S.theme,
-        lang: S.lang,
-        per: { type: 'integer', minimum: 1, maximum: 6, default: 3, description: 'Frames per shot' },
-      },
-    },
-    positional: ['composition'],
-    image: true,
-    run: async (ctx, i) => {
-      const c = ctx.project.compiled(target(i));
-      const files = await ctx.renderer.stills(target(i), keyFrames(c, i.per || i.perScene || 3), {
-        theme: i.theme,
-        outDir: path.join(ctx.outDir, 'tmp', i.composition + langSuffix(i)),
-      });
-      const out = await contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`), 4, ctx.signal);
-      return { file: rel(ctx, out) };
-    },
-  },
+  SHEET,
   rpcOperation('pin', {
     writes: true,
     fr: 'FR4',
