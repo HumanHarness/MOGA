@@ -169,6 +169,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/write-atomic.ts`
   - `ops/disk-guard.ts`
   - `ops/exchange.ts`
+  - `ops/token-carry.ts`
   - `ops/packages.ts`
   - `ops/bundles.ts`
   - `ops/source-packages.ts`
@@ -263,6 +264,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/font-file.ts`
   - `ops/project-fonts.ts`
   - `ops/tokens.ts`
+  - `core/own-tokens.ts`
   - `ops/device.ts`
   - `ops/hub-session.ts`
   - `ops/download.ts`
@@ -472,6 +474,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/search-graph.ts`
   - `ops/tsx-media.ts`
   - `ops/tsx-rules.ts`
+  - `ops/tsx-token-rules.ts`
   - `ops/open-chats.ts`
   - `ops/market-source.ts`
   - `ops/market-examples.ts`

@@ -21,13 +21,13 @@ import { idOf, listProjects } from './projects.ts';
 import { Project as ProjectClass } from './project.ts';
 import { head } from './history.ts';
 import { addTokens, flatRefs, kitTokens, refsIn, tokensNeeded } from './token-carry.ts';
-import { MG, REPO, type Project } from './project.ts';
+import { MG, type Project } from './project.ts';
 import { mergeTaste, readTaste, type TasteMerge } from './taste.ts';
 import { componentsDir } from './components.ts';
 import { folderHash, records, setRecord } from './packages.ts';
 import { collectText } from '../core/i18n.ts';
 import { resolveMedia } from './media-ids.ts';
-import type { Asset, Doc, Layer, MotionPreset, Origin, TokenTree } from '../core/types.ts';
+import type { Asset, Doc, Layer, MotionPreset, Origin } from '../core/types.ts';
 
 export type Kind = 'compositions' | 'assets';
 export type ImportResult = {
