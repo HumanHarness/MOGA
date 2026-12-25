@@ -1,5 +1,6 @@
 // Source packages (ops/source-packages.ts, docs/decisions/tsx-format.md#refs): components in the engine's format,
 // packed from a folder, kept whole in a project's packages/<name>/ and recorded under the package's name.
+import { FORMAT } from '../core/format-version.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -34,7 +35,7 @@ const meta = { name: '@moga/callouts', version: '2.0.0', title: 'Callouts', desc
 test('a folder of components in the engine format packs as a source package', () => {
   const { bytes, manifest } = packSource(CALLOUTS, meta);
   assert.equal(manifest.kind, 'source');
-  assert.equal(manifest.engine, '3.0');
+  assert.equal(manifest.engine, FORMAT);
   assert.deepEqual(manifest.components, ['arrow-note', 'chapter-card', 'hub-spokes', 'marker-text', 'step-flow']);
   const read = readAny(bytes);
   assert.equal(read.manifest.hash, manifest.hash);

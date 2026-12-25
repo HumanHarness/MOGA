@@ -126,3 +126,15 @@ fn key_diagnostics_keep_loop_options_and_colour_spaces_distinct() {
         d.code == "unknown-prop" && d.param.as_deref() == Some("x") && d.message.contains("`loop`")
     }));
 }
+
+#[test]
+fn a_display_name_is_any_text_on_a_track_a_layer_a_group_and_a_clip() {
+    let layers = film(
+        r#"<Group id="g" displayName="片头 字幕"><Rect id="a" displayName="Opening title" w={10} h={10} /></Group>"#,
+    );
+    assert_eq!(layers.diagnostics.len(), 0, "{:?}", layers.diagnostics);
+    let tracks = compile(
+        r#"export default <Composition id="r" fps={30} duration={3} timeline="tracks"><Track id="v1" displayName="主片"><Rect id="a" displayName="镜头 1" duration={3} w={10} h={10} /></Track></Composition>;"#,
+    );
+    assert_eq!(tracks.diagnostics.len(), 0, "{:?}", tracks.diagnostics);
+}

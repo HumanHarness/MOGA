@@ -1,5 +1,6 @@
 // convert_project (ops/registry/convert-project.ts, issue #1327): a JSON project written as TSX once, the library's
 // components as packages, the JSON kept aside, undone as one change; one that would not compile changes nothing.
+import { FORMAT } from '../core/format-version.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -342,11 +343,11 @@ test('a TSX project of format 1.0 is written in the format of today once: its cl
   const ctx = createContext(dir);
   await registry.run('add_note', { composition: 'film', t: 1.5, element: 'dot@time/dot', text: 'too small' }, ctx);
   const r = (await registry.run('convert_project', {}, ctx)) as Converted;
-  assert.deepEqual(r.migrated, { from: '1.0', to: '3.0', files: ['compositions/film.tsx'] });
+  assert.deepEqual(r.migrated, { from: '1.0', to: FORMAT, files: ['compositions/film.tsx'] });
   const dot = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children[0]!;
   // its keys counted from the clock group's start, which is its own now
   assert.deepEqual([dot.id, dot.attrs.start, dot.attrs.duration, dot.attrs.w], ['dot', '{1}', '{2}', '{[{at: 1, value: 10}, {at: 2, value: 40}]}']);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, '3.0');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
   const [note] = (await registry.run('list_notes', { composition: 'film' }, ctx)) as { targets: { element?: string }[] }[];
   assert.equal(note!.targets[0]!.element, 'film/dot');
   // once

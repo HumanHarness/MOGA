@@ -117,9 +117,12 @@ export function overStretch(frames: number[], fps: number, seen: OnScreen[]) {
 
 // frames worth looking at: `per` points through each shot (each group, and the composition when it has elements of its
 // own or no groups), the last one on its final frame
-export function keyFrames(c: Compiled, per = 2): number[] {
+export const keyFrames = (c: Compiled, per = 2): number[] => through(shots(c), per);
+
+/** `per` points through each stretch of frames, the last on its final frame. */
+export function through(stretches: { startFrame: number; endFrame: number }[], per: number): number[] {
   const fs_: number[] = [];
-  for (const s of shots(c))
+  for (const s of stretches)
     for (let i = 1; i <= per; i++) fs_.push(i === per ? s.endFrame - 1 : Math.round(s.startFrame + ((s.endFrame - s.startFrame) * i) / per));
   return [...new Set(fs_)].sort((a, b) => a - b);
 }

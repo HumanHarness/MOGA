@@ -86,7 +86,7 @@ test('the preview source names a language only when the version read has transla
     if (rel === gone) throw new Error(`${rel} is not in this version`);
     return fs.readFileSync(path.join(dir, rel), 'utf8');
   };
-  const at = (gone?: string) => tsxPreview(dir, 'compositions/film.tsx', parseTsx, null, read(gone), {}, 'light', 'fr');
+  const at = (gone?: string) => tsxPreview(dir, 'compositions/film.tsx', parseTsx, null, read(gone), 'fr');
   const now = at();
   assert.equal(now.lang, 'fr');
   assert.ok('files' in now && Object.keys(now.files).some((f) => f.endsWith('locales/fr.json')));

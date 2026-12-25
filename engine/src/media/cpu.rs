@@ -55,7 +55,7 @@ pub fn run<R: Send>(decode: impl FnOnce() -> R + Send) -> R {
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub use moga_cpu::spawn;
-pub use moga_cpu::{lower, raised};
+pub use moga_cpu::{lower, never_throttled, raised};
 
 #[cfg(test)]
 mod tests {

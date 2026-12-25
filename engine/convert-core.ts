@@ -1035,12 +1035,12 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     }
     for (const t of own) {
       const id = String(t.id);
-      if (typeof t.name === 'string' && t.name) w.missing.push({ id, why: `its name "${t.name}": a track is named by its place ("track 1")` });
       write(id, [...switchAttrs(w, id, t), ...(t.sync === false ? ['sync={false}'] : [])], on.get(id) ?? []);
     }
   }
 
-  /** The timeline's switches the document gives an element or a track, as their attributes (tsx-format.md#switches). */
+  /** The timeline's switches the document gives an element or a track, as their attributes (tsx-format.md#switches),
+   * and the name people gave it, as its displayName beside its id (tsx-format.md#ids). */
   function switchAttrs(w: Writer, id: string, raw: Record<string, any> | undefined): string[] {
     if (!raw) return [];
     const a = (['off', 'solo', 'muted', 'locked'] as const).filter((k) => raw[k] === true).map((k) => `${k}={true}`);
@@ -1048,6 +1048,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       if ((LABELS as readonly unknown[]).includes(raw.label)) a.push(`label=${attr_(String(raw.label))}`);
       else w.missing.push({ id, why: `its label ${JSON.stringify(raw.label)}, which is not one of the label colours` });
     }
+    const name = typeof raw.name === 'string' ? raw.name.replace(/\s+/g, ' ').trim() : '';
+    if (name && name !== id) a.push(`displayName=${attr_(name)}`);
     return a;
   }
 
