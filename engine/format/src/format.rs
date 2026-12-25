@@ -12493,7 +12493,8 @@ impl Comp {
         let view = self.viewpoint.map(|v| v.cam(at.size));
         let clips =
             clips && view.is_none() && !self.nodes.iter().any(|node| node.kind == Kind::Camera);
-        contents(&self.nodes, at, false, &cx, &mut items, view, clips);
+        let whole = Whole { view, clips };
+        contents(&self.nodes, at, false, &cx, &mut items, Some(whole));
         Frame {
             width: self.width,
             height: self.height,
@@ -15754,7 +15755,7 @@ impl Node {
                         exposure: None,
                         ..t
                     };
-                    contents(std::slice::from_ref(ch), at, false, cx, items, None, false);
+                    contents(std::slice::from_ref(ch), at, false, cx, items, None);
                 }
                 if child_clip {
                     items.push(Item::Pop);
@@ -15838,15 +15839,7 @@ impl Node {
                     depth: through.and(local.depth),
                     ..t
                 };
-                contents(
-                    &self.children,
-                    inner,
-                    mask.is_some(),
-                    cx,
-                    items,
-                    None,
-                    false,
-                );
+                contents(&self.children, inner, mask.is_some(), cx, items, None);
                 items.push(Item::Pop);
             }
             Kind::Instances => {
@@ -16433,7 +16426,16 @@ mod wind {
     }
 }
 
-/// A container's elements at its own time: seen through its last camera (or the Studio's viewpoint, `view`, for the
+/// How the composition itself is drawn, where a container inside it is not.
+#[derive(Clone, Copy, Default)]
+struct Whole {
+    /// the Studio's viewpoint, in place of the composition's camera
+    view: Option<Cam>,
+    /// only what holds a video
+    clips: bool,
+}
+
+/// A container's elements at its own time: seen through its last camera (or the Studio's viewpoint, for the
 /// composition itself), ordered by depth, the first one the mask when it is masked.
 fn contents(
     children: &[Node],
@@ -16441,9 +16443,9 @@ fn contents(
     masked: bool,
     cx: &Cx,
     items: &mut Vec<Item>,
-    view: Option<Cam>,
-    clips: bool,
+    whole: Option<Whole>,
 ) {
+    let Whole { view, clips } = whole.unwrap_or_default();
     let _scope = Scope::enter(children, inner);
     // the composition's own elements may be steady (`steady`); the containers inside them are not
     let shared = steady::Frame::take();
@@ -16505,7 +16507,7 @@ fn contents(
     // depth orders what has it (nearer over farther), the rest keep their order; under a perspective camera an
     // element in front comes after every depth and a fixed one after that, and a line in depth is ordered piece by
     // piece (unless this is the inside of one piece already being drawn)
-    let whole = PIECE.with(|c| c.get()).is_none();
+    let entire = PIECE.with(|c| c.get()).is_none();
     let mut order: Vec<(usize, &Node, Option<usize>)> = vec![];
     let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
     let mut any = false;
@@ -16525,7 +16527,7 @@ fn contents(
         }
         let c = c.matted();
         let inner = c.view(inner, flat);
-        let deep = inner.cam.is_some() && whole;
+        let deep = inner.cam.is_some() && entire;
         let class = if !deep {
             0
         } else if c.fixed() {
@@ -16613,6 +16615,10 @@ fn contents(
             }),
             displace: None,
         });
+    }
+    // the ground is the first of what an adjustment changes; a composition inside another draws its own as an element
+    if whole.is_some() && !grades.is_empty() {
+        items.push(Item::Ground);
     }
     // a mask not drawn now lets nothing through (`inverse`: everything), rather than leaving what follows to be it
     if masked && !order.iter().any(|(n, ..)| *n == 0) {
@@ -19281,6 +19287,7 @@ void main() { gl_FragColor = texture2D(uLost, gl_FragCoord.xy / uRes); }`}
                 } => format!("push {mask:?} {} {blur}", grade.is_some()),
                 Item::MaskEnd => "end".into(),
                 Item::Backdrop => "backdrop".into(),
+                Item::Ground => "ground".into(),
                 Item::Pop => "pop".into(),
                 _ => "draw".into(),
             })
@@ -20535,6 +20542,7 @@ export default (<Composition id="main" width={{400}} height={{300}} fps={{30}} d
                 Item::Push { mask, blend, .. } => format!("push {mask:?} {blend:?}"),
                 Item::MaskEnd => "end".into(),
                 Item::Backdrop => "backdrop".into(),
+                Item::Ground => "ground".into(),
                 Item::Pop => "pop".into(),
                 _ => "draw".into(),
             })
@@ -21227,11 +21235,12 @@ export default (<Composition id="main" width={{400}} height={{300}} fps={{30}} d
             .map(|i| match i {
                 Item::Push { grade: Some(g), .. } => format!("grade {} {}", g.saturation, g.mix),
                 Item::Push { .. } => "push".into(),
+                Item::Ground => "ground".into(),
                 Item::Pop => "pop".into(),
                 _ => "draw".into(),
             })
             .collect();
-        assert_eq!(kinds, ["grade 0 0.5", "draw", "pop", "draw"]);
+        assert_eq!(kinds, ["grade 0 0.5", "ground", "draw", "pop", "draw"]);
     }
 
     #[test]

@@ -313,11 +313,11 @@ export class LiveSync {
     const s = this.session?.socket;
     if (this.link.s !== 'idle' || !s) return;
     const send = () => {
-      const sending: Link = { s: 'sending', flight };
-      this.link = move(this.link, sending);
+      const sending = (this.link = move(this.link, { s: 'sending', flight }));
       const still = () => this.link === sending && this.session?.socket === s;
       this.session?.watch.arm(this.o.answerMs ?? ANSWER_MS, still, () => (this.steps.timeout(flight.seq), this.lost(s, true)));
       this.writes.sent(seen); // pending again only once written again, a write since the read included
+      this.emit(); // unconfirmed from here
       const over = this.overs.take(out.changes, this.shadow!);
       const seed = this.base && !Object.keys(this.shadow!).length ? { seed: true as const } : {};
       this.send({

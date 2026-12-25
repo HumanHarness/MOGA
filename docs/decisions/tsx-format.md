@@ -355,7 +355,8 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   colour with a dark value as `light-dark()`. So every place that keys a picture by its sources sees a changed token
   (`sourceFiles`, `ops/engine-preview.ts`), and a token held at another value in the Studio is that file changed for
   the preview alone. A film copied to another project or a bundle takes the own tokens it names with it
-  (`ops/token-carry.ts`). Text a person reads is drawn in the language asked: a `<Text>`'s words, and a `string` or
+  (`ops/token-carry.ts`). A project converted from JSON keeps the names (a colour, a gradient, a size, a corner or an
+  ease; a colour that moves is its values), and the tokens its `TASTE.md` and style held move into the file. Text a person reads is drawn in the language asked: a `<Text>`'s words, and a `string` or
   `list` parameter that says `translate: true` (`x-m3e-text` in 0.x). The compiler looks each up in `locales/<lang>.json` as the source writes it
   (`moga-gpu --lang en`, `lang` on an operation), before anything is measured, so layout follows the translation; words
   with none are drawn as written. An id, a name, a token or a path is never looked up. `translate` on another type is
