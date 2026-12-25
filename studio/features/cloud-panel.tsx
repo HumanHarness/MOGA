@@ -21,7 +21,20 @@ import { size } from './imports';
 import { myOrgs } from './org-data';
 import { spot } from '../ui/spot';
 import { localLine, localWord } from './local-copy';
-import { busy, cloudStatusNow, keepMine, lastLine, named, openTheirs, syncAction, syncStatus, waitSaid, type LiveStatus, type SyncStatus } from './cloud-sync';
+import {
+  busy,
+  cloudStatusNow,
+  keepMine,
+  lastLine,
+  named,
+  openTheirs,
+  storeWaitSaid,
+  syncAction,
+  syncStatus,
+  waitSaid,
+  type LiveStatus,
+  type SyncStatus,
+} from './cloud-sync';
 import { movedNow, readReason, toPlan } from './read-only';
 import { errorWords } from './error-words';
 import { carrying } from '../ui/carrying';
@@ -56,13 +69,10 @@ function moving(s: SyncStatus | null): number | null {
  * a space, other languages with one. */
 const spoken = (label: string) => label.replace('\n', /^(zh|ja|ko)\b/.test(uiLocale()) ? '' : ' ');
 /** The word under the rail's cloud: short, as the other switches' names are. */
-/** A word for the rail; wait: a change of this copy's the room does not have yet (待确认, 待上传), said only once it lasts
- * (steady). */
-type Word = { label: string; icon: IconName; bad?: boolean; warn?: boolean; wait?: true };
-function word(s: SyncStatus | null): Word {
-  // a change only in this browser tab (full storage) comes first, signed in or not: closing the tab loses it
-  const tab = localWord(s);
-  if (tab) return tab;
+/** A word for the rail; wait: a change of this copy's the room does not have yet (待确认, 待上传), said only once it lasts;
+ * synced: 已同步, never said while a change waits (railWord). */
+type Word = { label: string; icon: IconName; bad?: boolean; warn?: boolean; wait?: true; synced?: true };
+function cloudWord(s: SyncStatus | null): Word {
   if (!s || !s.signedIn) return { label: tr('cloud.rail_cloud'), icon: 'cloud' };
   const l = s.liveSync;
   if (s.last?.state === 'conflict' && !on(l)) return { label: tr('cloud.rail_conflict'), icon: 'cloud-alert', bad: true };
@@ -88,13 +98,17 @@ function word(s: SyncStatus | null): Word {
   if (l.unconfirmed?.length) return { label: tr('cloud.rail_unconfirmed'), icon: 'cloud', wait: true };
   if (l.pending?.length) return { label: tr('cloud.rail_pending'), icon: 'cloud-upload', wait: true };
   if (l.fenced?.some((entry) => entry.review?.length)) return { label: tr('cloud.review'), icon: 'cloud-alert', warn: true };
-  return { label: tr('cloud.rail_live'), icon: 'cloud-check' };
+  return { label: tr('cloud.rail_live'), icon: 'cloud-check', synced: true };
 }
 
-/** The rail's word with a change's waiting held back until it lasted (cloud-sync.tsx WAIT_SAY_MS): its plain name
- * meanwhile, never 已同步. */
-function steady(x: Word): Word {
-  return x.wait && !waitSaid() ? { label: tr('cloud.rail_cloud'), icon: 'cloud' } : x;
+/** The rail's word. A change only in this browser tab comes first, signed in or not: closing the tab loses it. What
+ * every edit does for a moment, on its way to the browser's storage or to the room, is held back until it lasted
+ * (cloud-sync.tsx WAIT_SAY_MS): the plain name meanwhile, never 已同步. */
+function railWord(s: SyncStatus | null): Word {
+  const tab = localWord(s);
+  if (tab && (tab.bad || storeWaitSaid())) return tab;
+  const x = cloudWord(s);
+  return (x.wait && !waitSaid()) || (x.synced && tab) ? { label: tr('cloud.rail_cloud'), icon: 'cloud' } : x;
 }
 
 /** What the panel asks while it is open: the files still to come or kept on one device, and the space. */
@@ -129,7 +143,7 @@ function loadMore(w = here()) {
 /** The rail's cloud: above Search, its word and icon say where this project's sync stands; pressed, the panel. */
 export function RailCloud() {
   const s = () => syncStatus();
-  const now = () => steady(word(s()));
+  const now = () => railWord(s());
   const pct = () => moving(s());
   let timer: ReturnType<typeof setTimeout> | undefined;
   const w = here();
