@@ -1,8 +1,6 @@
----
-name: characters
-kind: guide
-description: People, animals, mascots or story characters that walk, run, jump, reach, react or hold things. Read before animating them, for rigs with joints, actions with phases, planted feet and props that stay in hand.
----
+# Animate characters
+
+For people, animals and mascots that walk, run, jump, reach, react or hold things.
 
 Viewers forgive simple shapes but not dead motion. The weak version is always the same: a still picture slid across the screen with a bob, and poses that switch at a time threshold. A figure of a few shapes that moves in real phases reads as alive.
 
@@ -43,4 +41,4 @@ Characters react 4â€“8 frames after the cause. A group starts the same action 3â
 
 ## 8. Check
 
-`look` from anticipation to settle around each key action (from/to, frames 0.1 s apart): sliding feet, popping poses, limbs through the body, an object jumping between hands. No stretch longer than about 1.5 s where the main character is fully still, except a hold with breathing.
+Look at each key action from anticipation to settle, frames 0.1 s apart: sliding feet, popping poses, limbs through the body, an object jumping between hands. No stretch longer than about 1.5 s where the main character is fully still, except a hold with breathing.

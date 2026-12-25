@@ -1,6 +1,7 @@
 ---
 name: html-page
-description: Write a web page (HTML, CSS, JS, canvas, three.js, GSAP) that an Html element draws as one layer of a film, with values the timeline can key. For projects in the TSX format.
+kind: guide
+description: How a web page (HTML, CSS, JS, canvas, three.js, GSAP) is written so an Html element draws it as one layer of a film, with values the timeline can key. Read it before you write a page.
 ---
 
 A page for an `<Html>` element is an ordinary web page. MOGA draws it in an offscreen Chromium at the frame being
@@ -42,9 +43,12 @@ Put one block in the page's `<head>`:
 Draw in `moga.onFrame((t, params) => …)` instead of running your own loop. `t` is seconds since the element started.
 The same `t` must always draw the same picture, in any order:
 
+- `three` and its addons come with MOGA: `import * as THREE from 'three'`, `three/addons/…`;
 - pose everything from `t`, carrying no state from the last frame;
 - set a three.js `AnimationMixer` with `mixer.setTime(t)`;
 - simulate physics once on load, then read the step nearest `t`.
+
+A page may set `window.seek = (t) => …` instead. MOGA then calls it with each frame's `t`.
 
 `onFrame` may be `async`, so load what it needs once and `await` it there, and the first frame is never drawn half
 loaded. Guard it with `if (window.moga)` so the page still plays when opened in a browser.

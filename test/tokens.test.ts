@@ -166,7 +166,7 @@ test('a search without kind finds a token by its id, name, pinyin, value and fol
   const refs = async (q: string) => ((await run('search', { q })) as { ref: string }[]).map((h) => h.ref);
   for (const q of ['brand.primary', '品牌主色', 'pinpai zhuse', 'd93025', '品牌色']) assert.ok((await refs(q)).includes('token:brand.primary'), q);
   // the rest of the library too: a skill by its name
-  assert.ok((await refs('brief')).includes('skill:brief'));
+  assert.ok((await refs('html-page')).includes('skill:html-page'));
   const open = await run('lookup', { ref: 'token:brand.primary' });
   assert.deepEqual([open.title, open.detail.$value, open.detail.name], ['品牌主色', '#d93025', '品牌主色']);
 });

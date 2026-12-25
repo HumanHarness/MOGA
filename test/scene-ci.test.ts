@@ -31,7 +31,7 @@ test('scene CI renders the example projects a change can reach: its own, none, o
 test('pnpm check skips the tests a change cannot reach: docs reach none, the Studio no render tests', () => {
   const runs = (files: string[]) => ({ test: reaches(files, SKIP.test), render: reaches(files, SKIP.render) });
   assert.deepEqual(runs(['docs/decisions/hub.md', 'README.md', '.github/workflows/ci.yml']), { test: false, render: false });
-  assert.deepEqual(runs(['skills/brief/SKILL.md']), { test: true, render: true }, 'skills are what the agent reads');
+  assert.deepEqual(runs(['skills/rule/SKILL.md']), { test: true, render: true }, 'skills are what the agent reads');
   assert.deepEqual(runs(['studio/features/online.tsx', 'hub/worker.ts', 'test/ops.test.ts']), { test: true, render: false });
   assert.deepEqual(runs(['web/src/ime.ts']), { test: true, render: true }, 'test/web-ime.test.ts loads it');
   assert.deepEqual(runs(['test/render.test.ts']), { test: true, render: true });

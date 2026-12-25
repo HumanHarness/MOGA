@@ -87,7 +87,7 @@ test('a call names the compositions, moments, references, skills and rules it wo
     call('set_props', { composition: 'teaser', element: 'cta' }),
     call('lint', { composition: 'teaser' }),
     call('look', { reference: 'refs/ad.mp4', t: 4 }),
-    call('lookup', { ref: ['skill:brief', 'rule:layout/collision', 'feedback:x'] }),
+    call('lookup', { ref: ['skill:rule', 'rule:layout/collision', 'feedback:x'] }),
     call('delete_composition', { name: 'old' }),
   ]);
   assert.deepEqual(got, [
@@ -101,7 +101,7 @@ test('a call names the compositions, moments, references, skills and rules it wo
     [{ kind: 'composition', name: 'teaser', change: 'read' }],
     [{ kind: 'reference', name: 'refs/ad.mp4', change: 'read', t: 4 }],
     [
-      { kind: 'skill', name: 'brief', change: 'read' },
+      { kind: 'skill', name: 'rule', change: 'read' },
       { kind: 'rule', name: 'layout/collision', change: 'read' },
     ],
     [{ kind: 'composition', name: 'old', change: 'removed' }],

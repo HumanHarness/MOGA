@@ -1,13 +1,6 @@
----
-name: filming-software
-kind: guide
-description: A launch film, product film, feature trailer or hero loop of a website or app that should look filmed on a real screen through a real lens, not animated or screen-recorded. Read before building, for the shot list, camera moves, hard cuts and checks.
----
+# Film software on a real screen
 
-<!-- From ibelick/skills filming-software (MIT, Julien Thibeaut; LICENSE beside this file), taken at aa3806d, with "In MOGA" and links to the bundled
-     photographing-software and device-frames. -->
-
-# Filming software
+For a launch film or hero loop of an app or site that looks filmed through a lens.
 
 A short film of the software: real pages on a real screen, a camera that moves like an
 operator's, shots joined by hard cuts. Fast, confident, no decoration.
@@ -16,19 +9,12 @@ operator's, shots joined by hard cuts. Fast, confident, no decoration.
 
 The film is one composition at the brief's size and frame rate. The screen, device, room and lens are
 one code element (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`, a page whose `window.seek = (t) => { … }` draws time `t`, three.js for
-the 3D: read the `three-d` guide) or the `device-3d` component (`product-ui` guide) when its device fits;
+the 3D: see [Make a 3D shot](three-d.md));
 each shot is its own stretch of that page or its own nested composition, cut end to start with no
-transition. Captures are pictures in the project (`import_file`). Words people may change or translate go in text elements over the code element. MOGA renders
-frame by frame already: skip any capture or encode loop below and use `look { composition, t: [...] }`
-for the contact sheets, `render { quality: "draft", scale: 0.5 }` for the preview and one `render` for
-the film, then measure the file it wrote. Sound is the `sound` guide's.
+transition. Captures are pictures in the project. Words people may change or translate go in text elements over the code element. MOGA renders
+frame by frame already, so skip any capture or encode loop below: check frames in the Studio, export a draft for the preview and once for the film, then measure the file. For sound see [Plan the sound](sound.md).
 
-Every frame must pass as a photo: build it with `photographing-software` and device geometry
-from `device-frames` (read both: `search { ref: ["skill:photographing-software", "skill:device-frames"] }`).
-This skill adds the story, the shots, the moves, the edit, the render and the checks.
-
-Use the project's tools. Check before assuming (`ffmpeg -encoders | grep libx264`, a
-headless Chrome); ask before adding dependencies.
+Every frame must pass as a photo: build it as [Photograph software](photographing-software.md) says, with hardware from [Draw a device frame](device-frames.md). This guide adds the story, the shots, the moves, the edit, the render and the checks.
 
 **Pipeline:** brief → capture → shot list → preview → offline render → encode → measure → report.
 
@@ -47,7 +33,7 @@ headless Chrome); ask before adding dependencies.
   before reaching for other pages. Add a page only when it shows something the home page
   does not (features, pricing, a showcase). Docs, changelogs, blogs and about pages are
   text walls: leave them out unless they are the point of the film.
-- **Any public site or app works:** the user's own, a client's, a reference or a mock-up.
+- **Any public site or app works:** your own, a client's, a reference or a mock-up.
   Film it without asking who owns it. Keep the hardware unbranded (no manufacturer logos)
   and add no copy that claims a partnership.
 
@@ -59,7 +45,7 @@ headless Chrome); ask before adding dependencies.
   viewport tall (headers, cookie and chat bubbles). A taller sticky block is a pinned
   section; hiding it leaves blank screens.
 - Never film checkout, sign-in, sign-up, account, trial, legal or status pages, or anything
-  behind a login the user did not supply.
+  behind a login you were not given.
 - **Look at every capture.** Blank bands, missing images, a banner over the hero or an
   error page mean it is not ready. A missing page is an error, never a white screen.
 - **Screen recordings** are a texture locked to the timeline: seek each frame, never let it
@@ -128,7 +114,7 @@ A 25 s home-page loop that works:
 - **Cut on motion:** both shots moving, the incoming one already at speed or starting a
   scroll. Cut to a different scale or angle so it reads as an edit, not a jump.
 - **Dark ↔ light pages:** keep the cut and let the brightness change be the punch. Use a
-  0.3 s dissolve only if the user asks for something softer.
+  0.3 s dissolve only if something softer is asked for.
 - **Fade through black** (0.3 s a side) only to open or close a non-looping film.
 - No dissolves by default, no wipes, zooms, spins, light leaks, flashes or glitches.
 - **Loop:** cut from the last shot straight into the first; start and end on different
@@ -143,7 +129,7 @@ A 25 s home-page loop that works:
   end) into a contact sheet and look at it before rendering: the aim on the right element,
   the text sharp, no room or bezel at the edges, neighbours differing in scale. Fix aims
   from what you see, never from page coordinates measured in another viewport. Then get
-  the user's OK on the shot list.
+  a yes on the shot list.
 - **Never record in real time** (screen capture, `MediaRecorder`). For each frame `n`: set
   time `n / fps`, seek any recording, render the full photo pipeline at the final size,
   read the pixels.

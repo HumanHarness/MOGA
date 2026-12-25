@@ -48,11 +48,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:feedback-say-slash');
     await app.waitFor('id:pick-head', { timeout: 3000 });
     expect(app.shows('id:palette-group-now')).toBe(false);
-    await app.type('id:palette-input', 'brief');
-    await app.waitFor('id:palette-row-skill:brief', { timeout: 5000 });
-    await app.press('id:palette-row-skill:brief');
+    await app.type('id:palette-input', 'component');
+    await app.waitFor('id:palette-row-skill:component', { timeout: 5000 });
+    await app.press('id:palette-row-skill:component');
     await app.press('id:pick-confirm');
-    await app.waitUntil(() => app.shows('id:feedback-say-input >> text:brief'), { timeout: 3000 });
+    await app.waitUntil(() => app.shows('id:feedback-say-input >> text:component'), { timeout: 3000 });
     expect(app.shows('id:palette')).toBe(false);
     await app.wait(300);
     await app.screenshot(out(`feedback-hub-skill-${colorScheme}`));

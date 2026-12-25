@@ -1,10 +1,8 @@
----
-name: generative
-kind: guide
-description: Motion that comes from rules or physics rather than keyframes - particles, fireworks, flocks, crowds, falling and colliding objects, pendulums, cellular automata, flow fields, shaders such as aurora or noise. Read before writing that code layer.
----
+# Particles, physics and shaders
 
-A simulation's charm is that it is true to its rules. In a film it goes wrong two ways: it is not deterministic (each frame or render differs), or it quietly breaks its rules (energy grows, objects overlap, particles respawn and flicker). It is a code layer (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`): canvas 2D up to tens of thousands of particles, three.js points or `InstancedMesh` (`import * as THREE from 'three'`, see three-d) or a fragment shader beyond that.
+For motion that comes from rules rather than keyframes: particles, flocks, falling objects, flow fields, shaders.
+
+A simulation's charm is that it is true to its rules. In a film it goes wrong two ways: it is not deterministic (each frame or render differs), or it quietly breaks its rules (energy grows, objects overlap, particles respawn and flicker). It is a code layer (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`): canvas 2D up to tens of thousands of particles, three.js points or `InstancedMesh` (`import * as THREE from 'three'`, see [Make a 3D shot](three-d.md)) or a fragment shader beyond that.
 
 ## 1. Bake, then sample (seek mode)
 
@@ -48,4 +46,4 @@ Start on the interesting structure and widen to the emergent pattern. Colour car
 
 ## 7. Check
 
-`look` over the fastest events (from/to) for pops and respawn flicker; `look` the same t twice for identical frames; print the invariants once while baking (console errors come back with the layer).
+Look at the fastest events frame by frame for pops and respawn flicker; draw the same t twice for identical frames; print the invariants once while baking.
