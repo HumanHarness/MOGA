@@ -167,9 +167,6 @@ export function stillArgs(s: StillSource | string, a: Asked, w: number, h: numbe
   ];
 }
 
-/** How far before a time a frame still counts as at it (see passArgs). */
-const NEAR = 5e-5;
-
 /** The ffmpeg arguments that decode the grid points `times` (ascending, all after one key frame) of `s` in one pass,
  * `w`×`h` raw RGB each, in order: each frame that is the first at or after one of the times, as `-ss` alone picks it.
  * One frame can be that of several times (a frame held past them, as in a screen recording's pause), so the log names
@@ -177,9 +174,9 @@ const NEAR = 5e-5;
 export function passArgs(s: StillSource, times: number[], w: number, h: number, look: Look | undefined): string[] {
   const scale = `scale=${w}:${h}:flags=fast_bilinear`;
   // A frame is kept when it is the first at or after one of the times. The first is the frame `-ss` keeps itself. For
-  // the rest, a frame at the time within half a tick of the file's clock counts as at it, as `-ss` rounds the time to
-  // that clock (NEAR: half of 1/12288 s, a 24 fps MP4's).
-  const first = ['isnan(prev_t)', ...times.slice(1).map((t) => `gte(t\\,${t - NEAR})*lt(prev_t\\,${t - NEAR})`)].join('+');
+  // the rest, each time is rounded to the file's clock as `-ss` rounds it (to the nearest tick), and frames are compared
+  // in ticks, so a clock as coarse as 1/25 s keeps the frame a decode at that time alone keeps.
+  const first = ['isnan(prev_pts)', ...times.slice(1).map((t) => `gte(pts\\,round(${t}/TB))*lt(prev_pts\\,round(${t}/TB))`)].join('+');
   return [
     '-v',
     'info',
@@ -211,18 +208,20 @@ export function passArgs(s: StillSource, times: number[], w: number, h: number, 
   ];
 }
 
-/** Reads passArgs' log: the time of each frame it gives, by the frame's place in its output. */
-export function framesOf(): { at: (number | undefined)[]; log: (line: string) => boolean } {
+/** Reads passArgs' log: each frame it gives, by its place in the output, as its time in ticks of the file's clock. */
+export function framesOf(): { at: (number | undefined)[]; tick: (t: number) => number; log: (line: string) => boolean } {
   const at: (number | undefined)[] = [];
-  let tb: [number, number] | undefined;
+  let tb: [number, number] | undefined; // a frame is read only once its clock is
   return {
     at,
+    // a time in ticks, rounded as `-ss` rounds it (and passArgs' select)
+    tick: (t) => (tb ? Math.round((t * tb[1]) / tb[0]) : NaN),
     log: (line) => {
       const config = /\bconfig in time_base: (\d+)\/(\d+)/.exec(line);
       if (config) tb = [Number(config[1]), Number(config[2])];
       // a frame's line, its prefix (the filter's name) possibly cut off by the progress lines written between
-      const frame = /(?:^|\] )n:\s*(\d+) pts:\s*(-?\d+)/.exec(line);
-      if (frame && tb) at[Number(frame[1])] = (Number(frame[2]) * tb[0]) / tb[1];
+      const frame = config ? null : /(?:^|\] )n:\s*(\d+) pts:\s*(-?\d+)/.exec(line);
+      if (frame && tb) at[Number(frame[1])] = Number(frame[2]);
       return !!config || !!frame || line.includes('[Parsed_showinfo');
     },
   };
@@ -330,9 +329,9 @@ async function makePass(
   const take = async () => {
     // a frame waits for its time, and those after it with it
     while (held.length >= size && frames.at[n] !== undefined) {
-      const t = frames.at[n++]!;
+      const pts = frames.at[n++]!;
       const mine: Asked[] = [];
-      while (next < asked.length && asked[next]!.t - NEAR <= t) mine.push(asked[next++]!);
+      while (next < asked.length && frames.tick(asked[next]!.t) <= pts) mine.push(asked[next++]!);
       if (mine.length) {
         const webp = Buffer.from(await encodeWebp(rgba(held.subarray(0, size), w * h), w, h, QUALITY));
         for (const a of mine) await put(a)(webp);

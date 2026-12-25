@@ -253,6 +253,45 @@ test('a frame held past several grid points gives each of them its still in one 
     assert.ok(fs.readFileSync(s.file).equals(fs.readFileSync(alone[i]!.file)), `the still at ${s.t} s differs from one decoded alone`);
 });
 
+test('grid points of a file on a coarse clock get the frame each decodes alone, in one pass (#2920)', async () => {
+  // a clock of 1/25 s: `-ss` rounds a time to its nearest tick, so the frame it keeps can lie before the time
+  const dir = tmpProject();
+  const f = path.join(dir, 'media', 'c25.mp4');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=s=320x180:r=25:d=8',
+    '-c:v',
+    'libx264',
+    '-bf',
+    '2',
+    '-g',
+    '600',
+    '-pix_fmt',
+    'yuv420p',
+    '-video_track_timescale',
+    '25',
+    f,
+  ]);
+  for (const [k, times] of [
+    [1.25, 1.5, 1.75, 2],
+    [1.375, 1.625, 1.875, 2.125],
+    [1.125, 1.25, 1.375, 1.5, 1.625],
+  ].entries()) {
+    const asked = times.map((t) => ({ t, key: false }));
+    const together = await clipStills(dir, path.join(dir, `out${k}`), 'media/c25.mp4', asked, 56);
+    const alone = [];
+    for (const a of asked) alone.push(...(await clipStills(dir, path.join(dir, `one${k}`), 'media/c25.mp4', [a], 56)));
+    assert.equal(together.length, asked.length);
+    for (const [i, s] of together.entries())
+      assert.ok(fs.readFileSync(s.file).equals(fs.readFileSync(alone[i]!.file)), `the still at ${s.t} s differs from one decoded alone`);
+  }
+});
+
 test('a ready proxy is decoded in place of the file, exactly at the asked time', async (t) => {
   const dir = project(tmpProject());
   const ctx = createContext(dir);
