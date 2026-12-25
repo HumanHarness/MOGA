@@ -1,7 +1,7 @@
 // A clip dragged up on the web target, in a layer composition in TSX: the end card dragged two rows up takes the intro's
 // row, drawn over it (move_elements with row), its time unchanged, written once when let go; one undo puts it back
 // (docs/decisions/timeline.md#move). Pictures land in out/studio-nsh/timeline-move-row-*.png.
-// It opens the seeded demo's `timed`: node scripts/studio-ui.ts studio/test/timeline-move-row.test.tsx
+// Its composition comes from the entry (F6): node scripts/studio-ui.ts studio/test/timeline-move-row.test.tsx
 import { expect, test } from 'nsh/test';
 import { open, THEMES } from './studio';
 
@@ -12,7 +12,7 @@ const LANE = 32;
 
 for (const colorScheme of THEMES)
   test(`a layer dragged into another row (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', {
+    const app = await open('./timeline-move-row-entry.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
@@ -20,11 +20,8 @@ for (const colorScheme of THEMES)
       storage: { 'moga.settings': ZH },
     });
     await app.staged({ timeout: 30000 });
-    await app.keyboard.press('mod+k');
-    await app.type('id:palette-input', 'timed');
-    await app.waitFor('id:palette-row-composition:timed', { timeout: 5000 });
-    await app.press('id:palette-row-composition:timed');
-    await app.waitFor('id:tab-tsx-compositions/timed.tsx', { timeout: 5000 });
+    await app.keyboard.press('f6');
+    await app.waitFor('id:tab-tsx-compositions/timed.tsx', { timeout: 10000 });
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-clip-endcard', { timeout: 10000 });
     await app.wait(600);
