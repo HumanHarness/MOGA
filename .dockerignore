@@ -7,3 +7,9 @@ web/.studio
 .moga-tmp
 *.mp4
 .git
+engine/target
+engine/out
+engine/pkg
+engine/format/dist
+**/target
+**/node_modules

@@ -163,8 +163,9 @@ export type PlacedFrame = Placed<VisibleFrame>;
 export type PlacedStretch = Placed<VisibleStretch>;
 type Size = { size: { width: number; height: number } };
 /** An element of a TSX composition as written: its tag and attributes (source text by name), with its kind and its
- * time on the composition's clock where the compiler knows them. */
-export type TsxElementInfo = { id: string; tag: string; attrs: Record<string, string>; kind?: string; start?: number; end?: number };
+ * time on the composition's clock where the compiler knows them. `file`: the component's file it is written in, for one
+ * a component draws (`card/title`); without it, the composition's own. */
+export type TsxElementInfo = { id: string; tag: string; attrs: Record<string, string>; kind?: string; start?: number; end?: number; file?: string };
 /** The element read in full: a JSON composition's layer with its JSON Patch path, or a TSX composition's element with
  * its path of ids. */
 export type ElementDetail<T> = Size & { at: T; element: { path: string; element: Layer } | { path: string; tsx: TsxElementInfo } };

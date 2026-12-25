@@ -21,7 +21,7 @@ async function diagnostics(base: string) {
   const packed = await (await requestOperation(base, 'export_logs', { inline: true })).json();
   if (packed.ok) void packed.result.counts.entries.toFixed();
   const doctor = await (await requestOperation(base, 'doctor', {})).json();
-  if (doctor.ok) doctor.result.checks.map((c) => c.id satisfies 'node' | 'ffmpeg');
+  if (doctor.ok) doctor.result.checks.map((c) => c.id satisfies 'node' | 'engine' | 'ffmpeg');
   // @ts-expect-error doctor answers its checks, not a list of needs
   if (doctor.ok) void doctor.result.needs;
 }

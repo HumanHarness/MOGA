@@ -9,6 +9,8 @@
 // With MOGA_PROGRESS set, an encode says on stderr how many frames it has encoded, a few times a second. Those lines go to
 // `onFrame` and are not part of what it wrote: the last line of `err` is still what went wrong.
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import { engineMissing } from './engine-package.ts';
 
 /** The last line of each output (engine/src/bin/moga-gpu.rs `main`). */
 export const DONE = 'moga-gpu: done';
@@ -69,7 +71,7 @@ export function runEngine(bin: string, args: string[], env: NodeJS.ProcessEnv, s
     });
     p.on('error', (x) => {
       signal?.removeEventListener('abort', abort);
-      reject(new Error(`moga-gpu (${bin}): ${x.message}`));
+      reject(new Error(fs.existsSync(bin) ? `moga-gpu (${bin}): ${x.message}` : engineMissing()));
     });
     p.on('close', over);
   });

@@ -20,7 +20,7 @@ import { nearest, type NearBox } from '../../core/near.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import type { Context } from '../context.ts';
 import * as history from '../history.ts';
-import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
+import { importedFile, isTsxPath, printTree, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { readTsx } from '../tsx-nodes.ts';
 import { drawnLang } from '../tsx-target.ts';
 import { untranslated } from './tsx-words.ts';
@@ -53,7 +53,7 @@ import type { ItemText } from '../../core/edit-rpc.ts';
 import type { LayerSwitches, RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
 import type { PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
-import { refused } from '../../core/error-code.ts';
+import { refused, type Refusal } from '../../core/error-code.ts';
 
 type Time = number | string;
 export type TsxReadInput = {
@@ -232,6 +232,26 @@ export async function tsxElementsAt(ctx: Context, rel: string, i: TsxReadInput &
   return drawn(ctx, rel, c, index(c.elements, c.duration), i);
 }
 
+type Written = { el: TsxEl; path: string; drawn: string; file?: string };
+
+/** Where the element `name` names is written: in this file, or, for what a component draws (`card/title`: `title` in the
+ * file `<Card id="card">` is imported from), in that file. `path` is its ids from the file's root, and `drawn` its name on
+ * the composition, as `timeline` lists it. */
+function writtenAt(ctx: Context, rel: string, tree: TsxTree, name: string): Written | Refusal {
+  const here = findElement(tree, name);
+  if (!('why' in here)) return { el: here.el, path: here.path.join('/'), drawn: here.path.slice(1).join('/') };
+  const ids = name.split('/');
+  for (let n = ids.length - 1; n > 0; n--) {
+    const placed = findElement(tree, ids.slice(0, n).join('/'));
+    const file = 'why' in placed ? undefined : importedFile(tree, rel, placed.el.tag);
+    if ('why' in placed || !file) continue;
+    const inside = writtenAt(ctx, file, readTsx(ctx.project.dir, file).tree, ids.slice(n).join('/'));
+    if ('why' in inside) continue;
+    return { ...inside, drawn: `${placed.el.id}/${inside.file ? inside.drawn : inside.el.id}`, file: inside.file ?? file };
+  }
+  return here;
+}
+
 /** `timeline` for a TSX composition: with t, what is drawn then; with element, that element as written too; with
  * neither, a track for each element. */
 export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): Promise<TimelineResult> {
@@ -241,13 +261,13 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
   const { by } = indexed;
   let whole: { path: string; tsx: TsxElementInfo } | undefined;
   if (i.element) {
-    const tree = readTsx(ctx.project.dir, rel).tree;
-    const found = findElement(tree, i.element);
-    if ('why' in found) throw refused(found);
-    whole = {
-      path: found.path.join('/'),
-      tsx: { id: found.el.id, tag: found.el.tag, attrs: found.el.attrs, ...(by.get(found.path.slice(1).join('/')) ?? by.get(found.el.id)) },
-    };
+    const found = writtenAt(ctx, rel, readTsx(ctx.project.dir, rel).tree, i.element);
+    if ('why' in found) {
+      const drawnAs = [...by.keys()].filter((name) => name.endsWith('/' + i.element));
+      throw refused(drawnAs.length ? { ...found, why: `${found.why}: it is drawn as ${drawnAs.map((n) => `\`${n}\``).join(' or ')}` } : found);
+    }
+    const { el, path, file, drawn } = found;
+    whole = { path, tsx: { id: el.id, tag: el.tag, attrs: el.attrs, ...(by.get(drawn) ?? (file ? {} : by.get(el.id))), ...(file ? { file } : {}) } };
   }
   // an element alone: where it sits half-way through its time, so one call answers "where is it"
   const t = i.t ?? (whole ? +(((whole.tsx.start ?? 0) + (whole.tsx.end ?? c.duration)) / 2).toFixed(3) : undefined);
