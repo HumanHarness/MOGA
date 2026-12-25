@@ -4,10 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { checkSchema } from '../ops/components.ts';
 import { folderContents } from '../ops/bundles.ts';
+import { jsonProject } from './helpers.ts';
 import { createContext } from '../ops/context.ts';
 import { REPO } from '../ops/project.ts';
 import { leaveAt, readTime, staggerOf, unitsOf, type Ctx } from '../examples/motion/components/title-card/motion.ts';
@@ -53,8 +53,7 @@ test('the library folder packs as one bundle: six components and their guide', (
 });
 
 test('"attr:<prop>": null removes the attr however it was set, so the default shows', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-attr-null-'));
-  fs.cpSync(DIR, dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const dir = jsonProject('motion');
   const ctx = createContext(dir);
   const { registry } = await import('../ops/registry.ts');
   await registry.run('edit_elements', { composition: 'showcase', elements: [{ element: 'title', props: { 'attr:kicker': null } }] }, ctx);

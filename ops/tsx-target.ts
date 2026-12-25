@@ -3,10 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath } from '../core/tsx-tree.ts';
-import type { Project, Target } from './project.ts';
+import type { Project } from './project.ts';
 
 /** The TSX file a target names (a project path), or null: an asset, or a composition in JSON. */
-export function tsxTarget(dir: string, t: Target): string | null {
+export function tsxTarget(dir: string, t: { composition?: string | undefined; asset?: string | undefined }): string | null {
   if (!t.composition || t.asset) return null;
   const rel = isTsxPath(t.composition) ? t.composition : `compositions/${t.composition}.tsx`;
   return fs.existsSync(path.join(dir, rel)) ? rel : null;

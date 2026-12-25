@@ -1,7 +1,7 @@
 //! Planes read back to the CPU: for a backend whose encoder takes frames in memory (ffmpeg's pipe, Media Foundation's
 //! sink writer fed system-memory samples). The planes live on the engine's device; [`Readback::push`] copies them into
 //! one of a few buffers and hands a frame over packed once it is back, Y then CbCr, rows without padding: the raw layout
-//! ffmpeg's `nv12`, `p010le` and `p210le` and Media Foundation's NV12 and P010 all take.
+//! ffmpeg's `nv12`, `p010le`, `p210le` and (one plane) `rgba64le` and Media Foundation's NV12 and P010 all take.
 //!
 //! The copies run behind: a frame is handed over [`SLOTS`] − 1 frames after it was pushed, so the GPU draws, converts
 //! and copies the next frames while the encoder takes this one, and nothing waits on the GPU but the oldest copy.
@@ -15,7 +15,8 @@ pub struct Readback {
     device: wgpu::Device,
     queue: wgpu::Queue,
     y: wgpu::Texture,
-    uv: wgpu::Texture,
+    /// none for a layout of one plane
+    uv: Option<wgpu::Texture>,
     /// the copies in flight, oldest first: a frame's number, its buffer and the submission that fills it
     flight: std::collections::VecDeque<(u64, wgpu::Buffer, wgpu::SubmissionIndex)>,
     /// buffers back from the encoder, to copy into again
@@ -57,7 +58,7 @@ impl Readback {
         let (cw, ch) = layout.chroma(w, h);
         let bytes = layout.bits().div_ceil(8);
         let rows = (
-            (w * bytes).div_ceil(256) * 256,
+            (w * layout.pixel()).div_ceil(256) * 256,
             (cw * 2 * bytes).div_ceil(256) * 256,
         );
         let spare = (0..SLOTS)
@@ -74,7 +75,7 @@ impl Readback {
             device: device.clone(),
             queue: queue.clone(),
             y: plane("planes y", w, h, yf),
-            uv: plane("planes uv", cw, ch, uvf),
+            uv: (cw > 0).then(|| plane("planes uv", cw, ch, uvf)),
             flight: Default::default(),
             spare,
             rows,
@@ -88,7 +89,10 @@ impl Readback {
     pub fn planes(&self) -> Planes {
         Planes {
             y: self.y.create_view(&Default::default()),
-            uv: self.uv.create_view(&Default::default()),
+            uv: self
+                .uv
+                .as_ref()
+                .map(|uv| uv.create_view(&Default::default())),
         }
     }
 
@@ -126,14 +130,9 @@ impl Readback {
                 )
             };
         copy(&mut enc, &self.y, 0, self.rows.0, w, h);
-        copy(
-            &mut enc,
-            &self.uv,
-            (self.rows.0 * h) as u64,
-            self.rows.1,
-            cw,
-            ch,
-        );
+        if let Some(uv) = &self.uv {
+            copy(&mut enc, uv, (self.rows.0 * h) as u64, self.rows.1, cw, ch);
+        }
         let index = crate::gpu::taken(
             &self.queue,
             self.queue.submit([enc.finish()]),
@@ -165,7 +164,10 @@ impl Readback {
         let (w, h) = self.size;
         let (cw, ch) = self.layout.chroma(w, h);
         let bytes = self.layout.bits().div_ceil(8);
-        let (yrow, uvrow) = ((w * bytes) as usize, (cw * 2 * bytes) as usize);
+        let (yrow, uvrow) = (
+            (w * self.layout.pixel()) as usize,
+            (cw * 2 * bytes) as usize,
+        );
         let result = {
             let data = buffer
                 .slice(..)

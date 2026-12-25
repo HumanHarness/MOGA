@@ -92,7 +92,7 @@ export function libraryHits(
         .join(' · '),
       words: [d.outline.map((h) => h.title).join('\n'), wordsOf(ctx.project.dir, d.name)],
     })),
-    ...(want('codebase') ? codebases(ctx.project.config) : []).map((c) => ({
+    ...(want('codebase') ? codebases(ctx.project) : []).map((c) => ({
       kind: 'codebase',
       id: c.name,
       title: c.name,

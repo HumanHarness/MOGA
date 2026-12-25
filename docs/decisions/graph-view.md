@@ -170,6 +170,13 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   the effect and Output shows it. A second drop on the glyphs adds to the same chain. One undo restores the standalone
   text. Removing the last effect leaves the layer and its drawing available for further edits. See
   `formal/text-effects`, `test/text-effects-monkey.test.ts` and `studio/test/text-effects.test.tsx`.
+- A composition or component placed in another (`<Card />`, what `nest_elements` writes among them) takes these effects
+  the same way (#2726). It has no children to hold a chain, so the first effect writes a `<Layer>` with its id, times,
+  switches and transform around one node that draws it, `<id>-comp`. That node keeps the component's parameters, also
+  one named as a switch is (`label`), its speed and its box. Its sounds stay where they were and play once: the copy a
+  Shadow or a Glow draws is seen, not heard (`engine/format/src/sounds.rs`). An effect chosen in the palette goes on
+  what was picked last, on the timeline, the frame or here (`newestPick` in `studio/features/tsx-picked.ts`). See
+  `test/effect-presets.test.ts` and `studio/test/nested-effect.test.tsx`.
 - A layer of 200 nodes (TB15's monkey, 2026-12-14). A layer's graph is made once per change and shared by every reader,
   and every node's state comes from one pass (`statesOf`), not a scan per node. Boxes and wire labels more than a view
   away are not made, like a map that loads only the tiles near the screen: 200 boxes were about 6,900 elements, now

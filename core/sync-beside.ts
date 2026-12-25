@@ -5,13 +5,15 @@
 // (`logo-2.png`, `robot-2/`), and what the same patch says of it (its entry, its folder and tags) names it there. The
 // room does this for the change it takes, and a copy does it for its own changes on top of the room's project, so each
 // keeps its file while its change is on its way. A room from before ignores `fresh`.
+import { renameInValue } from './media-names.ts';
+import { markNames, nameNow } from './sync-names.ts';
 import type { Change } from './sync-patch.ts';
-import { freeId } from './tsx-tree.ts';
+import { freeId, isTsxPath } from './tsx-tree.ts';
 
 type Seg = string;
 /** A change as this module reads one (core/sync-patch.ts Change). */
 type Patch = { file: string; path: Seg[] } & (
-  | { value: unknown; fresh?: string[]; id?: string; moved?: true }
+  | { value: unknown; fresh?: string[]; id?: string; moved?: true; names?: Record<string, string> }
   | { del: true; of?: string; ids?: string[] }
   | { order: string[] }
 );
@@ -79,7 +81,8 @@ export type Known = {
 /** The changes, those that put a file at a path under media/ with nothing there before saying what is new: the file, or
  * its folder in media/ when nothing of it was there; and those that remove or replace a file there saying which (`of` its
  * bytes, `ids` and `id` what named it). Bytes are new where no file was: their own entry went first. */
-export function markFresh<C extends Patch>(changes: C[], was: Known): C[] {
+export function markFresh<C extends Change>(all: C[], was: Known): C[] {
+  const changes = markNames(all, was.table);
   const away = movedAway(changes, was.table);
   const left = new Set([...away.values()].map((e) => e.path));
   const to = new Map(
@@ -157,7 +160,8 @@ export function rename<C extends Patch>(changes: C[], names: Names): C[] {
     ...c,
     file: named(c.file, names),
     path: c.path.map((s) => named(s, names)),
-    ...('value' in c ? { value: renamed(c.value, names) } : {}),
+    ...('value' in c ? { value: isTsxPath(c.file) ? renameInValue(c.path, c.value, (s) => named(s, names)) : renamed(c.value, names) } : {}),
+    ...('names' in c && isObj(c.names) ? { names: Object.fromEntries(Object.entries(c.names).map(([n, id]) => [named(n, names), id])) } : {}),
     ...('fresh' in c && Array.isArray(c.fresh) ? { fresh: c.fresh.map((f) => (typeof f === 'string' ? named(f, names) : f)) } : {}),
   }));
 }
@@ -169,9 +173,9 @@ const split = (what: string) => {
 };
 
 /** The changes as they go into these files, and what took another name on the way. also: paths taken besides. */
-export function beside<C extends Patch>(files: Files, changes: C[], also: Iterable<string> = []): { changes: C[]; names: Names } {
+export function beside<C extends Change>(files: Files, changes: C[], also: Iterable<string> = []): { changes: C[]; names: Names } {
   const names: Names = new Map();
-  if (!changes.some((c) => 'fresh' in c || 'id' in c)) return { changes, names };
+  if (!changes.some((c) => 'fresh' in c || 'id' in c)) return { changes: nameNow(files, changes), names };
   const table = tableOf(files);
   const away = movedAway(changes, files[TABLE]);
   for (const c of changes) {
@@ -195,13 +199,13 @@ export function beside<C extends Patch>(files: Files, changes: C[], also: Iterab
       names.set(what, freeId(stem, held) + end);
     }
   }
-  return { changes: rename(changes, names), names };
+  return { changes: nameNow(files, rename(changes, names)), names };
 }
 
 /** The changes as the room takes them (hub/room.ts): in beside what is there, and as every copy is told them. */
 export function placed(files: Files, changes: Change[]): Change[] {
   const all = settled(files, changes);
-  const said = (c: Change) => 'fresh' in c || 'of' in c || 'id' in c || 'moved' in c;
+  const said = (c: Change) => 'fresh' in c || 'of' in c || 'id' in c || 'moved' in c || 'names' in c || (c.file === TABLE && c.path[1] === 'was');
   if (!all.some(said)) return all;
   return beside(files, all).changes.map((c) => {
     if (!said(c)) return c;
@@ -210,6 +214,7 @@ export function placed(files: Files, changes: Change[]): Change[] {
       delete change.fresh;
       delete change.id;
       delete change.moved;
+      delete change.names;
     }
     if ('of' in change) {
       delete change.of;

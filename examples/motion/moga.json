@@ -1,1 +1,12 @@
-{ "name": "Motion components", "lang": "en" }
+{
+  "name": "Motion components",
+  "lang": "en",
+  "format": "3.0",
+  "packages": {
+    "@moga/motion": {
+      "name": "@moga/motion",
+      "version": "1.0.0",
+      "hash": "sha256-de036ff2c385c766d88f5e0b3670e8727c4f4585cbbc59f0fdfd09912cec944b"
+    }
+  }
+}

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { changeRanges } from '../studio/features/change-ranges.ts';
 
 const film = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={8}>
@@ -42,6 +43,9 @@ test('a change to a TSX composition is told element by element, and one commit i
     plate.fields.find((f: { path: string }) => f.path.endsWith('/attrs/x')),
     { path: '/root/film/children/card/children/plate/attrs/x', before: '{100}', after: '{150}' },
   );
+  // the compare view lights the stretch it is on screen
+  const { units } = await run('changes', { commit: first.id, plays: true });
+  assert.deepEqual(changeRanges(units), [{ from: 1, to: 5, status: 'changed' }]);
   await run('revert', { commit: first.id });
   assert.match(read(), /<Rect id="plate" fill="#6b4f8a" h=\{100\} w=\{200\} x=\{100\} y=\{200\} \/>/);
   assert.match(read(), /<Rect id="b" fill="#6b4f8a" h=\{100\} w=\{200\} x=\{350\}/, 'the later change stays');

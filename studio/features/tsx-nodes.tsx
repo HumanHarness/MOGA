@@ -27,6 +27,7 @@ import { viewOnlyNow } from './read-only';
 import { cleanup, type ScrollRef, type ViewRef, computed, List, Scroll, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
+import { oneDrawing } from '../../core/node-edits.ts';
 import { activeTab, playhead } from '../store';
 import { perScope, scopedComputed } from '../scope';
 import { Button, IconButton, RowSwitch } from '../ui/button';
@@ -506,7 +507,7 @@ function LayerRow(props: { layer: TsxEl }) {
               <If when={sound() && composition() && !viewOnlyNow() && !keys()}>
                 <EffectAdd id={props.layer.id} />
               </If>
-              <If when={(props.layer.tag === 'Layer' || props.layer.tag === 'Text') && !viewOnlyNow() && !keys()}>
+              <If when={(props.layer.tag === 'Layer' || oneDrawing(props.layer, tsxOpen()?.tree)) && !viewOnlyNow() && !keys()}>
                 <LayerEffectAdd layer={props.layer} />
               </If>
               <If when={own() && !keys() && canSwitchDepth(props.layer)}>

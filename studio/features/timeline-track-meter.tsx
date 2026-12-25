@@ -9,7 +9,8 @@
 import { View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
-import { playhead, playing, timeline } from '../store';
+import { playhead, playing } from '../store';
+import { frameRate } from './frame-rate';
 import { here } from '../scope';
 import { rows } from './timeline-rows';
 import { meterOf, trackLevel } from './timeline-wave-math';
@@ -36,7 +37,7 @@ export function TrackMeter(props: { row: TimelineRow }) {
   };
   const level = () => {
     if (silenced()) return 0;
-    const span = playing() ? PLAYING_SPAN : 1 / (timeline()?.fps ?? 30);
+    const span = playing() ? PLAYING_SPAN : 1 / frameRate();
     const gain = volumeDraft(props.row.id) ?? props.row.volume ?? 1;
     return trackLevel(props.row.clips, playhead(), span, gain, (wave, t, s) => peakAt(wave, t, s, w)) ?? 0;
   };

@@ -39,10 +39,11 @@ for (const colorScheme of THEMES)
       await app.waitUntil(() => app.value('id:clock') === String(n), { timeout: 5000 });
       await app.press('id:clock-unit');
     };
+    // what was undone is said for a moment only, so it is looked for before the frames are read
     await app.keyboard.press('mod+z');
-    await frames(60);
     await app.waitUntil(() => app.texts().some((t) => t.startsWith('撤回：')), { timeout: 3000 });
     await app.screenshot(out(`undo-${colorScheme}`));
+    await frames(60);
     await app.keyboard.press('mod+shift+z');
     await frames(120);
     await app.keyboard.press('mod+z');

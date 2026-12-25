@@ -1,5 +1,5 @@
-// A project's own component as a page of its own, drawn live by the engine's outside renderer (CEF) instead of baked
-// on the stage (engine/convert.ts --live-components, docs/decisions/html-pages.md). The converter writes, beside the
+// A project's own component as a page of its own, drawn live by the engine's outside renderer (engine/convert-core.ts
+// `component`, docs/decisions/html-pages.md). The converter writes, beside the
 // converted film, components/<tag>/index.html with the component's module and this host bundled: the host defines the
 // element, fills the page with it, and each frame draws it with renderAt(t, props, ctx) as the stage does
 // (runtime.ts), its props from the element's `param:<name>` attributes (window.moga.params).
@@ -46,6 +46,14 @@ function typed(type: string | undefined, v: unknown): unknown {
   return v;
 }
 
+/** The props no attribute can say, from `param:__steps`: each value with the second it starts at (engine/convert-core.ts).
+ * Written rounded to 0.1 ms, so a frame's own time is met within less than half a frame. */
+let steps: { text: unknown; of: [string, [number, unknown][]][] } = { text: undefined, of: [] };
+function stepped(text: unknown, t: number): [string, unknown][] {
+  if (steps.text !== text) steps = { text, of: typeof text === 'string' && text ? Object.entries(JSON.parse(text)) : [] };
+  return steps.of.map(([k, values]) => [k, values.findLast(([at]) => at <= t + 1e-3)?.[1]]);
+}
+
 const motion = motionCtx(host.tokens, host.theme);
 const colors: Record<string, string> = {};
 for (const [k, tok] of Object.entries(host.tokens)) if (tok.type === 'color') colors[k] = String(host.theme === 'dark' && tok.dark ? tok.dark : tok.value);
@@ -69,6 +77,7 @@ moga.onFrame(async (t, params) => {
     const props: Record<string, unknown> = {};
     for (const [k, p] of Object.entries(host.props)) props[k] = p.default;
     for (const [k, v] of Object.entries(params)) if (!k.startsWith('__')) props[k] = typed(host.props[k]?.type, v);
+    for (const [k, v] of stepped(params.__steps, t)) if (v !== null && v !== undefined) props[k] = v;
     const seed = Number(params.__seed) || 1;
     const stage = document.getElementById('stage')!;
     const waits: Promise<void>[] = [];
