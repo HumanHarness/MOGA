@@ -130,15 +130,16 @@ jobs:
   # wasm-bindgen at Cargo.lock's version), and the same frames drawn by both, the browser's in the engine worker over
   # SwiftShader against native's over lavapipe, so a native-only call breaks the PR that adds it. The toolchain is
   # rust-toolchain.toml's.
+  # The native engine also draws the demo project's pictures for studio-ui.
   engine-build:
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: ${{ !cancelled() && (needs.changes.outputs.engine == 'true' || needs.changes.outputs.ui != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        target: [native, wasm]
+        target: ${{ fromJSON(needs.changes.outputs.engine == 'true' && '["native", "wasm"]' || '["native"]') }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup show active-toolchain || rustup toolchain install
@@ -206,7 +207,8 @@ jobs:
       - if: matrix.target == 'native'
         run: cargo test --release --test text_align_anchor --manifest-path engine/Cargo.toml
   engine-compare:
-    needs: [engine-build, format-wasm]
+    needs: [changes, engine-build, format-wasm]
+    if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -550,7 +552,7 @@ jobs:
   # The Studio's interface tests that need no window (studio/test/ci.txt), each file on a project and a `moga serve` of its
   # own. They wait for most of their time, so two runners take the list in about the time one takes the UI budget.
   studio-ui:
-    needs: [changes, format-wasm]
+    needs: [changes, format-wasm, engine-build]
     if: ${{ !cancelled() && needs.changes.outputs.ui != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45 # the first run of an NSH revision builds its CLI (scripts/setup-nsh.ts); later runs restore it
@@ -577,23 +579,21 @@ jobs:
             studio/target
           key: studio-ui-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'studio/ext/moga-native/Cargo.toml', 'studio/ext/moga-native/Cargo.lock') }}
           restore-keys: ${{ github.event_name != 'push' && format('studio-ui-{0}-', runner.os) || '' }}
-      # what moga-native and setup-nsh.ts need, and ffmpeg for the demo project's media
+      # what moga-native and setup-nsh.ts need, and for the demo project ffmpeg and a Vulkan driver the engine draws with
       - uses: ./.github/actions/apt
-        with: { packages: ffmpeg libfontconfig1-dev libasound2-dev pkg-config clang llvm }
+        with: { packages: mesa-vulkan-drivers ffmpeg libfontconfig1-dev libasound2-dev pkg-config clang llvm }
       - id: nsh
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/moga-nsh
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
       - run: node scripts/setup-nsh.ts
-      # covers and pages are drawn in Chromium: the headless shell, cached as in `fast`
-      - id: pw
-        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      # draws the demo project's marks and covers (scripts/studio-seed.ts)
+      - uses: actions/download-artifact@v8
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - run: pnpm exec playwright install --only-shell chromium
+          name: engine-native
+          path: engine/target/release
+      - run: chmod +x engine/target/release/moga-gpu
       - run: pnpm studio:ui
         env:
           MOGA_STUDIO_UI_PART: ${{ matrix.part }}
