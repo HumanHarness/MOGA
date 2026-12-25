@@ -7,7 +7,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
-import { parseServe, withoutKey } from '../core/serve-info.ts';
+import { onThisComputer, parseServe, withoutKey } from '../core/serve-info.ts';
 import { createContext } from '../ops/context.ts';
 import { stagePath } from '../ops/local-guard.ts';
 import { Project } from '../ops/project.ts';
@@ -52,6 +52,13 @@ test('the stage finds its own routes behind the key and the project', () => {
   const root = `http://127.0.0.1:8790/k/${key}/p/p0123456789/`;
   assert.equal(atRoot('/media/a.png', root), `${root}media/a.png`);
   assert.equal(atRoot('/api/pages', root), `${root}api/pages`);
+});
+
+test('an address on this computer is known with its key and without; one elsewhere is not', () => {
+  for (const at of ['http://127.0.0.1:8790', 'http://localhost:8790', 'http://[::1]:8790'])
+    for (const url of [at, `${at}/k/${key}`]) assert.ok(onThisComputer(url), url);
+  for (const at of ['https://trymoga.app', 'http://192.168.1.4:8790', 'http://127.0.0.1.example.com:8790', 'http://127.0.0.1@example.com'])
+    for (const url of [at, `${at}/k/${key}`]) assert.ok(!onThisComputer(url), url);
 });
 
 test('an address is written to the log without its key', () => {

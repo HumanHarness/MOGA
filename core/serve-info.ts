@@ -10,6 +10,9 @@ export const SERVE_KEY = /^\/k\/([0-9a-f]{32})(?=[/?]|$)/;
 /** An address of the serve's as it may be written down: without its key. */
 export const withoutKey = (url: string) => url.replace(/\/k\/[0-9a-f]{32}/, '');
 
+/** Whether a MOGA's address, with or without its key, is on this computer. */
+export const onThisComputer = (url: string) => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/k\/[0-9a-f]{32})?$/.test(url);
+
 export type ServeInfo = {
   pid: number;
   /** when it started, ISO; with the pid it names one serve and no later one */

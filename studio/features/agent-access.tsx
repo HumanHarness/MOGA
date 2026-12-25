@@ -7,6 +7,7 @@
 import { platform, signal, Storage, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { inApp, projectId, server, SERVED, WEB } from '../api';
+import { onThisComputer } from '../../core/serve-info.ts';
 import { info } from '../store';
 import { account } from './account';
 import { Button } from '../ui/button';
@@ -74,7 +75,7 @@ export const hubShown = (): HubView => (agentMode() === 'mcp' ? 'feedback' : (hu
 export const feedbackShowing = () => hubShown() === 'feedback' && isOpen('chat');
 
 export function desktopMcpUrl() {
-  if (!platform.desktop || WEB || SERVED || inApp() || !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/k\/[0-9a-f]{32})?$/.test(server())) return '';
+  if (!platform.desktop || WEB || SERVED || inApp() || !onThisComputer(server())) return '';
   const id = projectId() || info()?.id;
   return id ? `${server()}/p/${id}/mcp` : '';
 }
