@@ -12,7 +12,12 @@
 //! alone changed draws differently only over the segments that read a key that differs (`eval::keys::sample`):
 //! moving one key of an element drawn the whole film draws again from the key before it to the key after it. The
 //! frames are widened by three on each side for a frame's rounding and a motion blur's shutter.
+//!
+//! A clip or picture replaced under its name leaves every description as it was. So a fingerprint takes the versions of
+//! the files too ([`Files`]), each with the elements that name it: a file replaced is an edit to those, and put back, an
+//! undo of it.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::format::{Comp, Ease, Kind, Node, Param, Value};
@@ -26,7 +31,11 @@ const MARGIN: f64 = 3.0;
 const KEYS_AROUND: usize = 2;
 
 /// Raise when what a fingerprint covers changes, so no fingerprint from before matches one taken after.
-const VERSION: &str = "moga-changed-6";
+const VERSION: &str = "moga-changed-7";
+
+/// The clips and pictures a composition names ([`files_named`]), each with its version: any text that differs once the
+/// file does.
+pub type Files = BTreeMap<String, String>;
 
 /// A composition's fingerprint ([`Fingerprint::of`]).
 #[derive(Clone, Debug, Default)]
@@ -58,6 +67,21 @@ struct Element {
     rest: Option<u128>,
     /// its own values by name, hashed, with their keys for a keyed value
     values: Vec<(&'static str, u128, Option<Vec<KeyPrint>>)>,
+}
+
+impl Element {
+    /// It shows the file `name`, at `version`: another version may draw differently wherever it is drawn, whatever its
+    /// keys are.
+    fn shows(&mut self, name: &str, version: &str) {
+        let with = |hash: u128| {
+            let mut h = xxhash_rust::xxh3::Xxh3Default::new();
+            h.update(&hash.to_le_bytes());
+            let _ = write!(To(&mut h), "{name}\0{version}");
+            h.digest128()
+        };
+        self.hash = with(self.hash);
+        self.rest = self.rest.map(with);
+    }
 }
 
 /// A key as a fingerprint takes it.
@@ -99,9 +123,9 @@ impl Write for To<'_> {
 }
 
 impl Fingerprint {
-    /// The fingerprint of `comp` with what `solo` and `hidden` leave out. It reads the composition's description (its
+    /// The fingerprint of `comp`, its `files` as they are, with what `solo` and `hidden` leave out. It reads the composition's description (its
     /// `Debug`, the maps in order of their keys and the caches it fills as it draws left out) once.
-    pub fn of(comp: &Comp, solo: &[String], hidden: &[String]) -> Self {
+    pub fn of(comp: &Comp, files: &Files, solo: &[String], hidden: &[String]) -> Self {
         let mut h = xxhash_rust::xxh3::Xxh3Default::new();
         let mut to = To(&mut h);
         let _ = write!(
@@ -127,8 +151,22 @@ impl Fingerprint {
         let mut nested: Vec<_> = comp.nested.iter().collect();
         nested.sort();
         let _ = write!(to, "\0{nested:?}");
+        let mut elements: Vec<Element> = comp.nodes.iter().map(|n| element(n, hidden)).collect();
+        for (name, version) in files {
+            let named = quoted(name);
+            let mut shown = false;
+            for e in &mut elements {
+                if e.mentions.binary_search(&named).is_ok() {
+                    e.shows(name, version);
+                    shown = true;
+                }
+            }
+            // named by a component's inputs alone, which any element may read
+            if !shown {
+                let _ = write!(To(&mut h), "\0{name}\0{version}");
+            }
+        }
         let whole = h.digest128();
-        let elements: Vec<Element> = comp.nodes.iter().map(|n| element(n, hidden)).collect();
         let mut h = xxhash_rust::xxh3::Xxh3Default::new();
         h.update(&whole.to_le_bytes());
         for e in &elements {
@@ -287,9 +325,9 @@ impl Fingerprint {
 }
 
 /// The project files `comp` names for its pictures and clips (each string of its description under `media/`, as its
-/// elements and component inputs hold them): what a host stamps its kept frames with, so a file it does not name
-/// changing leaves them. None when a name is written with an escape (a `\` or a quote in it), which this does not
-/// read back: the host then stamps every file.
+/// elements and component inputs hold them): the ones whose versions a host tells its fingerprint ([`Files`]), so a
+/// file it does not name changing leaves its kept frames. None when a name is written with an escape (a `\` or a quote
+/// in it), which this does not read back: the host then stamps its frames with every file.
 pub fn files_named(comp: &Comp) -> Option<Vec<String>> {
     let mut inputs: Vec<_> = comp.instance_inputs.iter().collect();
     inputs.sort_by(|a, b| a.0.cmp(b.0));
@@ -526,7 +564,7 @@ fn window(n: &Node) -> Option<(f64, f64)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Fingerprint, Frames};
+    use super::{Files, Fingerprint, Frames};
 
     /// A film of the fixtures, with the files of its groups.
     fn compiled(source: &str) -> Option<crate::format::Comp> {
@@ -563,7 +601,7 @@ mod tests {
             let Some(a) = compiled(source) else {
                 continue;
             };
-            let before = Fingerprint::of(&a, &none, &none);
+            let before = Fingerprint::of(&a, &Files::new(), &none, &none);
             let frames = (a.duration * a.fps).ceil() as i64;
             let at = |film: i64| film as f64 / a.fps;
             let digits: Vec<usize> = source
@@ -576,7 +614,7 @@ mod tests {
                 let Some(b) = compiled(&edited) else {
                     continue;
                 };
-                let after = Fingerprint::of(&b, &none, &none);
+                let after = Fingerprint::of(&b, &Files::new(), &none, &none);
                 let changed = after.changed(&before);
                 if let Frames::Some(r) = &changed
                     && !r.is_empty()
@@ -618,7 +656,7 @@ mod tests {
 );"##;
         let none: [String; 0] = [];
         let a = crate::format::compile(source).comp.unwrap();
-        let before = Fingerprint::of(&a, &none, &none);
+        let before = Fingerprint::of(&a, &Files::new(), &none, &none);
         let frames = (a.duration * a.fps).ceil() as i64;
         let mut kept = 0;
         for (from, to) in [
@@ -634,7 +672,7 @@ mod tests {
         ] {
             let edited = source.replacen(from, to, 1);
             let b = crate::format::compile(&edited).comp.unwrap();
-            let changed = Fingerprint::of(&b, &none, &none).changed(&before);
+            let changed = Fingerprint::of(&b, &Files::new(), &none, &none).changed(&before);
             assert_ne!(changed, Frames::All, "{from} → {to}");
             for film in 0..frames {
                 let t = film as f64 / a.fps;
@@ -651,7 +689,7 @@ mod tests {
         // the middle key's value draws again from the key before it to the key after it, no further
         let edited = source.replacen("value: 160", "value: 170", 1);
         let b = crate::format::compile(&edited).comp.unwrap();
-        let changed = Fingerprint::of(&b, &none, &none).changed(&before);
+        let changed = Fingerprint::of(&b, &Files::new(), &none, &none).changed(&before);
         assert_eq!(changed, Frames::Some(vec![(27, 93)]));
         assert!(kept > frames, "{kept} frames kept over the edits");
     }
@@ -670,17 +708,17 @@ mod tests {
             let a = crate::format::compile(source).comp.unwrap();
             let b = crate::format::compile(source).comp.unwrap();
             let _ = b.frame(0.5);
-            let before = Fingerprint::of(&a, &none, &none);
-            let again = Fingerprint::of(&b, &none, &none);
+            let before = Fingerprint::of(&a, &Files::new(), &none, &none);
+            let again = Fingerprint::of(&b, &Files::new(), &none, &none);
             assert_eq!(before.identity(), again.identity());
             assert_eq!(again.changed(&before), Frames::Some(Vec::new()));
             let first = std::slice::from_ref(&a.nodes[0].id);
             assert_ne!(
-                Fingerprint::of(&a, first, &none).identity(),
+                Fingerprint::of(&a, &Files::new(), first, &none).identity(),
                 before.identity()
             );
             assert_ne!(
-                Fingerprint::of(&a, &none, first).identity(),
+                Fingerprint::of(&a, &Files::new(), &none, first).identity(),
                 before.identity()
             );
         }
@@ -698,16 +736,69 @@ mod tests {
         assert!(files.iter().all(|f| f.contains("media/")), "{files:?}");
     }
 
+    /// A file replaced changes every frame of the elements that name it, one with keys too, and no other. Put back, it
+    /// is the composition as it was.
+    #[test]
+    fn a_file_replaced_changes_the_frames_that_show_it() {
+        let source = r##"export default (
+  <Composition id="files" timeline="tracks" width={320} height={180} fps={30} duration={10}>
+    <Track id="main">
+      <Image id="keyed" src="media/a.png" w={40} h={40} start={1} duration={1}
+        x={[{ at: 0.4, value: 20 }, { at: 0.5, value: 80 }]} />
+      <Image id="held" src="media/a.png" w={40} h={40} start={4} duration={1} />
+      <Image id="other" src="media/b.png" w={40} h={40} start={8} duration={1} />
+    </Track>
+  </Composition>
+);"##;
+        let none: [String; 0] = [];
+        let comp = crate::format::compile(source).comp.unwrap();
+        let of = |a: &str, b: &str| {
+            let files = [("media/a.png", a), ("media/b.png", b)];
+            let files = files.map(|(name, version)| (name.to_owned(), version.to_owned()));
+            Fingerprint::of(&comp, &Files::from(files), &none, &none)
+        };
+        let before = of("1", "1");
+        for (after, shown) in [
+            (of("2", "1"), vec![30..60, 120..150]),
+            (of("1", "2"), vec![240..270]),
+        ] {
+            assert_ne!(after.identity(), before.identity());
+            let changed = after.changed(&before);
+            for film in 0..300 {
+                let far = |r: &std::ops::Range<i64>| film < r.start - 5 || film > r.end + 5;
+                if shown.iter().any(|r| r.contains(&film)) {
+                    assert!(changed.contains(film), "{film} of {shown:?}: {changed:?}");
+                } else if shown.iter().all(far) {
+                    assert!(!changed.contains(film), "{film} of {shown:?}: {changed:?}");
+                }
+            }
+        }
+        assert_eq!(of("1", "1").identity(), before.identity());
+    }
+
+    /// A file that no element is seen to name may be shown by any.
+    #[test]
+    fn a_file_named_by_no_element_changes_every_frame() {
+        let none: [String; 0] = [];
+        let source = include_str!("../fixture/source/tracks.tsx");
+        let comp = crate::format::compile(source).comp.unwrap();
+        let of = |version: &str| {
+            let files = Files::from([("media/unseen.png".to_owned(), version.to_owned())]);
+            Fingerprint::of(&comp, &files, &none, &none)
+        };
+        assert_eq!(of("2").changed(&of("1")), Frames::All);
+    }
+
     /// Hiding an element changes only the frames it is drawn in; a solo, every frame.
     #[test]
     fn hiding_an_element_changes_its_frames_and_a_solo_all() {
         let source = include_str!("../fixture/source/tracks.tsx");
         let a = crate::format::compile(source).comp.unwrap();
         let none: [String; 0] = [];
-        let before = Fingerprint::of(&a, &none, &none);
+        let before = Fingerprint::of(&a, &Files::new(), &none, &none);
         for n in &a.nodes {
             let id = std::slice::from_ref(&n.id);
-            let hidden = Fingerprint::of(&a, &none, id);
+            let hidden = Fingerprint::of(&a, &Files::new(), &none, id);
             let changed = hidden.changed(&before);
             let frames = (a.duration * a.fps).ceil() as i64;
             for film in (0..frames).filter(|&f| !changed.contains(f)) {
@@ -719,7 +810,10 @@ mod tests {
                     n.id
                 );
             }
-            assert_eq!(Fingerprint::of(&a, id, &none).changed(&before), Frames::All);
+            assert_eq!(
+                Fingerprint::of(&a, &Files::new(), id, &none).changed(&before),
+                Frames::All
+            );
         }
     }
 }

@@ -261,12 +261,15 @@ one clip of a track composition drew the whole film again, every other clip's fr
 outside the edit found again, BEAR-PC). A test edits each number of the fixtures in turn and checks every frame
 outside those an edit changed draws exactly as before it (`changed::tests`). Else it is found by its content (`content_key`: the frame
 laid out, serialized straight into XXH3-128 with numbers as their bits, the engine's version, the working space and the
-server's stamp for the project's files, `/api/baked-stamp`, fetched with each load; a different stamp lets every frame
-go; of media it stamps only the files the composition names, `changed::files_named`, so a clip added to the project or
-replaced there that it does not use keeps every frame, where any file in `media/` let them all go before. The server's
-file watch tells the Studio of a file in `media/` changed from outside MOGA, which draws again what uses it and so
-fetches the stamp again: before, a clip replaced under its name went on showing the old one, cache or not, until the
-next edit). Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
+server's stamp for the project's fonts and pages, `/api/baked-stamp`, fetched with each load; a different stamp lets
+every frame go). The clips and pictures the composition names (`changed::files_named`) come with the stamp, each with a
+version of its own, and are part of the fingerprint: one replaced is an edit to the elements that name it, so the frames
+that do not show it stay, and with the old file put back the old frames are found again (#2885; one stamp for every
+file let them all go before). The stage takes the versions with the session that opens the files, never before it, or a
+picture of the old file would be kept as the new one's (`formal/frame-disk/FileVersions.tla`). A file the composition
+does not name changes nothing. The server's file watch tells the Studio of a file in `media/` changed from outside
+MOGA, which draws again what uses it and so fetches the versions again: before, a clip replaced under its name went on showing the old one, cache or not, until the
+next edit. Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
 30 ms to sample it on BEAR-PC, and made such a composition 3.5 times slower with the cache on; serialized it still
 took 65 ms there, against 46 ms to draw the whole frame, so playing keeps frames under their place alone
 (`place_key`) and only a paused frame is hashed for its content. A hold keeps its content key, so it is kept once;

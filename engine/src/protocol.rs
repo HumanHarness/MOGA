@@ -642,10 +642,14 @@ pub fn tune_in_place(comp: &mut Comp, over: &Value) -> Option<Vec<format::Tuned>
 impl Session {
     /// The fingerprint of what later frames draw ([`crate::changed::Fingerprint`]): the composition loaded, with
     /// what solo and hide leave out. None with no composition.
-    pub fn fingerprint(&self) -> Option<crate::changed::Fingerprint> {
+    pub fn fingerprint(
+        &self,
+        files: &crate::changed::Files,
+    ) -> Option<crate::changed::Fingerprint> {
         let comp = self.comp.as_ref()?;
         Some(crate::changed::Fingerprint::of(
             comp,
+            files,
             &self.solo,
             &self.hidden,
         ))

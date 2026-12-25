@@ -51,7 +51,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel}
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use moga_gpu::changed::{Fingerprint, Frames, files_named};
+use moga_gpu::changed::{Files, Fingerprint, Frames, files_named};
 use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::disk::{DiskSlot, Store};
 use moga_gpu::frame_cache::{FrameCache, Place, Target, content_key, painted_whole};
@@ -297,8 +297,9 @@ impl Compiled {
 /// What the loader answers a load or a tune with.
 enum Fetched {
     Loading(Option<u64>, String),
-    /// the source compiled, by its hash (0 for one loaded with values tuned)
-    Compiled(u64, Box<Compiled>),
+    /// the source compiled, by its hash (0 for one loaded with values tuned), and the versions of the files it names
+    /// ([`Stamped`]), which it opens
+    Compiled(u64, Box<Compiled>, Files),
     /// the source drawn with values tuned and not yet written (or with none any more, `over` false): its composition, the
     /// faces it may use, and the tune it answers (`Stage::tunes`)
     Tuned {
@@ -309,8 +310,8 @@ enum Fetched {
     },
     /// a tune that did not compile, and the tune it answers: what is drawn stays
     Untuned(String, u64),
-    /// the project's files as a kept frame's key takes them (`/api/baked-stamp`, of media the files the composition
-    /// names), fetched with each load: a clip or a picture it uses changed under the same name changes it
+    /// what else of the project any frame may show ([`Stamped`]): its fonts, and its pages with the hash of each one's
+    /// folder. Asked with each load
     Stamp(String, HashMap<String, u128>),
     /// the same source as the one compiled before it (by its hash): nothing compiled again
     Unchanged(u64),
@@ -335,6 +336,7 @@ enum Ask {
         tuned: bool,
         drawn: u64,
         stamp: String,
+        media: Files,
         strip: Option<u64>,
     },
     /// values tuned on what was loaded last (`tune`), with the tune's number (`Stage::tunes`)
@@ -378,8 +380,8 @@ impl Loader {
                 // the files the composition compiled last names ([`files_named`]): None, every file
                 let mut named: Option<Vec<String>> = None;
                 let mut plan = crate::pages::Plan::default();
-                // the stamp of those files told last
-                let mut stamped = String::new();
+                // those files as told last
+                let mut stamped = Stamped::default();
                 let mut project: Option<String> = None;
                 // the load whose pages' folders were still being hashed when it was drawn, and when to ask again
                 let mut late: Option<(u64, Duration)> = None;
@@ -400,9 +402,10 @@ impl Loader {
                                 };
                                 let now = stamp(origin, named.as_deref(), &plan);
                                 late = now.late.then(|| (seq, (wait * 2).min(FOLDERS_MOST)));
-                                if now.stamp != stamped {
-                                    stamped = now.stamp;
-                                    let told = Fetched::Stamp(stamped.clone(), now.folders);
+                                // not its clips and pictures: one replaced since is drawn once a load opens it
+                                if now.stamp != stamped.stamp {
+                                    stamped.stamp = now.stamp;
+                                    let told = Fetched::Stamp(stamped.stamp.clone(), now.folders);
                                     if answer.send((seq, told)).is_err() {
                                         return;
                                     }
@@ -425,9 +428,10 @@ impl Loader {
                                 tuned,
                                 drawn,
                                 stamp,
+                                media,
                                 strip,
                             } => {
-                                load = Some((seq, url, tuned, drawn, stamp, strip));
+                                load = Some((seq, url, tuned, drawn, (stamp, media), strip));
                                 tune = None;
                             }
                             Ask::Tune(t, seq) => tune = Some((t, seq)),
@@ -436,7 +440,7 @@ impl Loader {
                     let mut answered = vec![];
                     // A load already compiling can finish after the next one was requested.
                     let load_seq = load.as_ref().map_or(0, |(seq, ..)| *seq);
-                    if let Some((_, url, tuned, drawn, shown_stamp, strip)) = load {
+                    if let Some((_, url, tuned, drawn, (stamp_shown, media_shown), strip)) = load {
                         let origin = url
                             .split_once("/api/engine-source")
                             .map(|(o, _)| o.to_owned());
@@ -447,22 +451,24 @@ impl Loader {
                         }
                         answered.push(Fetched::Loading(strip, origin.clone().unwrap_or_default()));
                         let mut stamp_now = None;
-                        let drawn = match fetch(&url) {
+                        let mut drawn = match fetch(&url) {
                             Ok(body) => {
                                 let hash = hash_of(&body);
                                 // the same source naming files that stand as they did: nothing to open again. A file
                                 // it names replaced is opened again (a new `Media`), as the clips already open read
-                                // on from the file they opened, and drew the old clip again under the new stamp
+                                // on from the file they opened, and drew the old clip again under the new version
                                 let same = hash == last
                                     && hash == drawn
-                                    && shown_stamp == stamped
+                                    && stamp_shown == stamped.stamp
+                                    && media_shown == stamped.media
                                     && !tuned
                                     && {
                                         let now = origin
                                             .as_deref()
                                             .map(|o| stamp(o, named.as_deref(), &plan))
                                             .unwrap_or_default();
-                                        let same = now.stamp == stamped;
+                                        let same = now.stamp == stamped.stamp
+                                            && now.media == stamped.media;
                                         stamp_now = Some(now);
                                         same
                                     };
@@ -476,7 +482,11 @@ impl Loader {
                                             untuned = (!tuned).then_some(base);
                                             named = files_named(&compiled.comp);
                                             plan = crate::pages::Plan::new(&compiled.comp);
-                                            Fetched::Compiled(last, Box::new(compiled))
+                                            Fetched::Compiled(
+                                                last,
+                                                Box::new(compiled),
+                                                Files::new(),
+                                            )
                                         }
                                         Err(message) => Fetched::Failed(message),
                                     }
@@ -484,13 +494,17 @@ impl Loader {
                             }
                             Err(message) => Fetched::Failed(message),
                         };
-                        // the stamp of the files it names, before it is drawn: frames are kept under the stamp
+                        // the files it names as they are now, before it is drawn: frames are kept under them
                         if let Some(origin) = &origin {
-                            let now =
+                            let mut now =
                                 stamp_now.unwrap_or_else(|| stamp(origin, named.as_deref(), &plan));
                             late = now.late.then_some((load_seq, FOLDERS_AGAIN));
-                            stamped = now.stamp;
-                            answered.push(Fetched::Stamp(stamped.clone(), now.folders));
+                            let folders = std::mem::take(&mut now.folders);
+                            answered.push(Fetched::Stamp(now.stamp.clone(), folders));
+                            if let Fetched::Compiled(_, _, media) = &mut drawn {
+                                media.clone_from(&now.media);
+                            }
+                            stamped = now;
                         }
                         answered.push(drawn);
                     }
@@ -537,33 +551,48 @@ const FOLDERS_AGAIN: Duration = Duration::from_secs(1);
 // sched: exempt the same
 const FOLDERS_MOST: Duration = Duration::from_secs(8);
 
+/// `/api/baked-stamp`'s answer.
+#[derive(serde::Deserialize, Default)]
+struct Told {
+    stamp: String,
+    #[serde(default)]
+    files: Files,
+}
+
 /// The project's files as [`stamp`] found them.
 #[derive(Default)]
 struct Stamped {
+    /// what any frame may show: the project's fonts and the composition's pages (and with no names known, every file)
     stamp: String,
+    /// the version of each clip and picture the composition names: one replaced draws again only the frames that show
+    /// it ([`Fingerprint`])
+    media: Files,
     /// the hash of each page's folder, by the page's src
     folders: HashMap<String, u128>,
     /// a folder was still being hashed: it has a hash later
     late: bool,
 }
 
-/// The server's stamp for the project's files (`/api/baked-stamp`), of media only those `named` (every one with None):
-/// a clip the composition does not use, added or replaced, leaves its frames kept. Empty when the server does not
-/// answer, so frames are kept under the source alone.
+/// The project's files as the server has them (`/api/baked-stamp`), of media only those `named`, each on its own: a clip
+/// the composition does not use, added or replaced, leaves its frames kept. None named: one stamp for every file. Empty
+/// when the server does not answer, so frames are kept under the source alone.
 ///
 /// A page whose folder has no hash in time is named as missing and left out of the folders, so what shows it is drawn
 /// and not kept ([`crate::pages::Delivery::complete`]), and the rest of the composition is kept as ever. The loader asks
 /// again until it has one.
 fn stamp(origin: &str, named: Option<&[String]>, plan: &crate::pages::Plan) -> Stamped {
     let url = format!("{origin}/api/baked-stamp");
-    let mut stamp = match named {
+    let told = match named {
         Some(files) => ureq::post(url).send_json(json!({ "files": files })),
         None => ureq::get(url).call(),
     }
     .ok()
-    .and_then(|mut r| r.body_mut().read_json::<JsonValue>().ok())
-    .and_then(|j| j["stamp"].as_str().map(str::to_owned))
+    .and_then(|mut r| r.body_mut().read_json::<Told>().ok())
     .unwrap_or_default();
+    let Told {
+        mut stamp,
+        files: media,
+    } = told;
     let mut folders = HashMap::new();
     let mut late = false;
     let until = Instant::now() + crate::pages::FOLDERS_LIMIT;
@@ -585,6 +614,7 @@ fn stamp(origin: &str, named: Option<&[String]>, plan: &crate::pages::Plan) -> S
     }
     Stamped {
         stamp,
+        media,
         folders,
         late,
     }
@@ -1170,11 +1200,15 @@ pub struct Stage {
     disk: Arc<DiskSlot>,
     /// the composition as the cache last took it ([`Stage::edited`]): an edit compares the next with it
     print: Option<Fingerprint>,
-    /// the project's files as the server stamps them (`Fetched::Stamp`)
+    /// what else of the project any frame may show (`Fetched::Stamp`)
     files: String,
+    /// the versions of the clips and pictures the session shown opened (`Fetched::Compiled`)
+    media: Files,
     /// what the keys of the frames kept take besides what is drawn: `files`, and the display view the frames leave
     /// through ([`Stage::restamp`])
     stamp: String,
+    /// the same with `media`, for what is kept by its content, which names a clip and not its version
+    content: String,
     /// the Studio's viewpoint (`viewpoint`) and its number, set in every composition drawn; none: its cameras film
     seen: Option<Seen>,
     /// the number of the last viewpoint taken (0: none yet), said with each answer
@@ -1235,8 +1269,9 @@ impl Stage {
         }
     }
 
-    /// Says again what frames are kept under: the project's files, and the display view of the session shown, by its
-    /// program. Frames are kept as they left through the view, so those kept through another are let go.
+    /// Says again what frames are kept under: the project's fonts and pages, and the display view of the session shown,
+    /// by its program. Frames are kept as they left through the view, so those kept through another are let go. The
+    /// clips and pictures are in the composition's fingerprint ([`Stage::edited`]).
     fn restamp(&mut self) {
         let view = self
             .shown
@@ -1246,6 +1281,7 @@ impl Stage {
             Some(v) => format!("{} view {:016x}", self.files, v.key()),
             None => self.files.clone(),
         };
+        self.content = format!("{stamp} media {:?}", self.media);
         if stamp == self.stamp {
             return;
         }
@@ -1308,7 +1344,11 @@ impl Stage {
                 self.pages = None;
             }
         }
-        let Some(now) = self.shown.as_ref().and_then(|s| s.session.fingerprint()) else {
+        let Some(now) = self
+            .shown
+            .as_ref()
+            .and_then(|s| s.session.fingerprint(&self.media))
+        else {
             return;
         };
         let changed = self
@@ -1368,7 +1408,7 @@ impl Stage {
             ..Sizes::of((frame.width, frame.height), view, self.placed, self.scale)
         };
         lay_out(&mut frame, sizes, self.placed);
-        session.painter.set_stamp(&self.stamp);
+        session.painter.set_stamp(&self.content);
         // each time: the view, a tune or what is hidden may have changed the pages since
         let jobs = session.painter.layout_only(&frame).outside;
         if !jobs.is_empty() {
@@ -1467,7 +1507,7 @@ impl Stage {
                     self.files = stamp;
                     self.restamp();
                 }
-                Fetched::Compiled(hash, mut compiled) => {
+                Fetched::Compiled(hash, mut compiled, media) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
                     let locked = std::mem::take(&mut compiled.locked);
                     let sounds = std::mem::take(&mut compiled.sounds);
@@ -1518,6 +1558,7 @@ impl Stage {
                                 loaded.session.handed.swap(&shown.session.handed);
                             }
                             self.shown = Some(loaded);
+                            self.media = media;
                             self.restamp();
                             self.ahead.opened = None;
                             if let Some(pages) = &mut self.pages {
@@ -2029,6 +2070,7 @@ impl GpuRenderer for Stage {
                         seq,
                         drawn: self.drawn,
                         stamp: self.files.clone(),
+                        media: self.media.clone(),
                         url: url.to_owned(),
                         tuned,
                     });
@@ -2495,13 +2537,13 @@ impl GpuRenderer for Stage {
             let key = if self.playback.playing() {
                 Some(cache.place_key(place))
             } else {
-                content_key(&drawn, &self.stamp, &session.painter.working)
+                content_key(&drawn, &self.content, &session.painter.working)
             };
             if key.is_some_and(|key| cache.show(gpu, key, Some(place), target)) {
                 None
             } else {
                 session.painter.draws_with(gpu);
-                session.painter.set_stamp(&self.stamp);
+                session.painter.set_stamp(&self.content);
                 let (prims, _) = session.painter.paint(&drawn);
                 let installed = self.pages.as_mut().is_some_and(|pages| {
                     let wanted = Handed::preview(&prims.outside);
@@ -2764,7 +2806,7 @@ impl GpuRenderer for Stage {
                 }) {
                     lay_out(&mut drawn, sizes, placed);
                     session.painter.draws_with(gpu);
-                    session.painter.set_stamp(&self.stamp);
+                    session.painter.set_stamp(&self.content);
                     let (prims, _) = session.painter.paint(&drawn);
                     let whole = painted_whole(&session.painter, &prims);
                     // Idle pages have their own renderer, so their textures never replace the live ones.
@@ -3073,7 +3115,7 @@ mod tests {
                     }
                     load += 1;
                     stage.set_prop("load", Some(&json!(format!("{load} film"))));
-                    let film = Fetched::Compiled(load, compiled(id, step));
+                    let film = Fetched::Compiled(load, compiled(id, step), Files::new());
                     reply.send((load, film)).unwrap();
                     stage.take_loaded(&mut vec![]);
                 }
@@ -3152,7 +3194,8 @@ mod tests {
                         // a superseded film's answer may still come: it is not the stage's
                         let of = load - u64::from(roll(3) == 0);
                         let send = reply.as_ref().unwrap();
-                        send.send((of, Fetched::Compiled(of, compiled()))).unwrap();
+                        send.send((of, Fetched::Compiled(of, compiled(), Files::new())))
+                            .unwrap();
                         ready |= of == load;
                     }
                     4 => {
@@ -3250,7 +3293,7 @@ mod tests {
                     load += 1;
                     wide = 4 + roll(8);
                     stage.set_prop("load", Some(&json!(format!("{load} film"))));
-                    send.send((load, Fetched::Compiled(load, compiled(wide))))
+                    send.send((load, Fetched::Compiled(load, compiled(wide), Files::new())))
                         .unwrap();
                 } else {
                     look = roll(looks.len() as u32) as usize;
@@ -3273,8 +3316,8 @@ mod tests {
                 let ask = json!({ "op": "shown", "solo": looks[look].0 });
                 let _ = fresh.answer(serde_json::from_value(ask).unwrap(), None);
                 assert_eq!(
-                    session.fingerprint().unwrap().identity(),
-                    fresh.fingerprint().unwrap().identity(),
+                    session.fingerprint(&Files::new()).unwrap().identity(),
+                    fresh.fingerprint(&Files::new()).unwrap().identity(),
                     "seed {seed}"
                 );
             }
@@ -3422,7 +3465,10 @@ mod tests {
                             .send((seq, Fetched::Stamp(stamp, HashMap::new())))
                             .unwrap();
                         answer
-                            .send((seq, Fetched::Compiled(hash, compiled(views[view]))))
+                            .send((
+                                seq,
+                                Fetched::Compiled(hash, compiled(views[view]), Files::new()),
+                            ))
                             .unwrap();
                         stage.take_loaded(&mut vec![]);
                         if seq != newest {
@@ -3442,7 +3488,11 @@ mod tests {
                 answer
                     .send((
                         seq,
-                        Fetched::Compiled(seq * 8 + view as u64 + 1, compiled(views[view])),
+                        Fetched::Compiled(
+                            seq * 8 + view as u64 + 1,
+                            compiled(views[view]),
+                            Files::new(),
+                        ),
                     ))
                     .unwrap();
                 stage.take_loaded(&mut vec![]);
@@ -4347,6 +4397,7 @@ mod tests {
                         .unwrap()
                         .0,
                 ),
+                Files::new(),
             )
         };
         let mut events = vec![];
@@ -4494,6 +4545,9 @@ mod unload;
 mod fill_disk;
 #[cfg(test)]
 mod give_back;
+
+#[cfg(test)]
+mod replaced;
 
 #[cfg(test)]
 mod resolution;

@@ -7,7 +7,7 @@
 //   GET  /api/engine-source?reference=<path>      → a reference video as a composition that draws it (ops/engine-preview.ts)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
-//   POST /api/baked-stamp { files }               → { stamp }: the same, of media only the files named
+//   POST /api/baked-stamp { files }               → { stamp, files }: the same without media, and a version of each file named
 //   PUT  /baked/engine/<key>.rgba.z  body = MOG2  → kept in out/baked/engine/ (ops/engine-baked.ts); GET reads it back
 //   PUT  /baked/pages/<name>.rgba.z   body = MOG2  → an <Html> page's frame, kept in out/baked/pages/; GET reads it back
 //   GET  /api/pages-kept?names=<name>,…           → { kept: [name] }: which page frames are kept (runtime/engine-page-bake.ts)
@@ -50,7 +50,7 @@ import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { watchProject } from '../ops/project-watch.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { keepAlive } from './stream.ts';
-import { bakedFramePath, bakedLetGo, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedLetGo, bakedStamp, keptFrames, namedStamp, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { followExtensions } from '../ops/extensions.ts';
 import { closePanels, onPanelChanged, panelsHear } from '../ops/panel/host.ts';
@@ -376,14 +376,14 @@ export function createHandler(
         });
       }
       if (u.pathname === '/api/baked-stamp' && req.method === 'POST') {
-        // the files a composition names: a file it does not name, added or changed, leaves its frames kept
+        // the files a composition names, each on its own: one changed leaves the frames kept that do not show it
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
         const asked = JSON.parse(Buffer.concat(chunks).toString() || '{}') as {
           files?: unknown;
         };
         const files = Array.isArray(asked.files) ? asked.files.filter((f): f is string => typeof f === 'string') : undefined;
-        return json(res, 200, { stamp: bakedStamp(project.dir, files) });
+        return json(res, 200, files ? namedStamp(project.dir, files) : { stamp: bakedStamp(project.dir) });
       }
       if (u.pathname === '/api/baked-stamp') return json(res, 200, { stamp: bakedStamp(project.dir) });
       if (u.pathname === '/api/pages-kept')
