@@ -328,7 +328,7 @@ async function searchRows(ctx: Context, i: In) {
   const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
   const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
   // what is said: through the index, which passes over each file that did not change; only the lines found come back
-  const said = want('said') && terms.length ? saidSources(ctx.project.dir, tsxNames(ctx.project)) : undefined;
+  const said = want('said') && (kinds || terms.length) ? saidSources(ctx.project.dir, tsxNames(ctx.project)) : undefined;
   const { found, score, share, more } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf, said);
   const inComposition = (h: Hit) =>
     !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');

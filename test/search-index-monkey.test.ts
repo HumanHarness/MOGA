@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { seeded } from './large-project.ts';
-import type { Doc, IndexDb, IndexStore, Source } from '../ops/search-index.ts';
+import type { Doc, IndexDb, IndexStore, Line, Source } from '../ops/search-index.ts';
 
 const seed = Number(process.env.SEED ?? 2437);
 const steps = Number(process.env.STEPS ?? 300);
@@ -49,6 +49,7 @@ function sqliteStore(full = { left: Infinity }): IndexStore {
 // words that share trigrams and pieces, one- and two-letter ones (the pairs, not the trigram index), Chinese (and its pinyin), a
 // quote and LIKE's own characters
 const WORDS = ['水温', '九十二度', '闷蒸', '滤杯', 'boil', 'boiling', 'oil', 'heat', 'pour', 'po', 'ur', '"q"', '50%', 'a_b', 'shuiwen'];
+const byDocKey = (a: Doc, b: Doc) => (a.key < b.key ? -1 : 1);
 const ASKS = ['水温', '闷蒸', 'boil', 'oil', 'oil', 'po', 'shuiwen', 'menzheng', '"q"', '50%', 'a_b', '十二', 'heat', '度', 'o', '水'];
 
 test(`tabs taking turns with one search index find what a new index finds, seed ${seed}`, async () => {
@@ -125,7 +126,10 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
       away[i] = random() < 0.15;
       const ask = [[pick(ASKS)], ...(random() < 0.3 ? [[pick(ASKS), pick(ASKS)]] : [])];
       const scope = `s${checks}`;
-      const [got, want] = [await t.matching('p', docs, ask, sources), await fresh.matching(scope, docs, ask, sources)];
+      // the index opened ahead of the words, as the Studio's search does
+      if (random() < 0.2) await t.ready('p');
+      const lines = new Map<string, Line>();
+      const [got, want] = [await t.matching('p', docs, ask, sources, lines), await fresh.matching(scope, docs, ask, sources)];
       const [gotPart, wantPart] = [await t.partly('p', docs, [ask], 0.5, sources), await fresh.partly(`${scope}-part`, docs, [ask], 0.5, sources)];
       trace.push(
         `${'abc'[i]}${away[i] ? ' (memory)' : ''} ${JSON.stringify(ask)} among ${docs.length} and ${sources.map((x) => `${x.source}:${x.stamp}`).join(' ')}`,
@@ -133,6 +137,11 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
       const why = `seed ${seed}, step ${step}:\n${trace.slice(-12).join('\n')}`;
       assert.deepEqual([...got].sort(), [...want].sort(), why);
       assert.deepEqual([...gotPart].sort(), [...wantPart].sort(), why);
+      // each line of a source found comes with its source and its words as they are now
+      const now = [...new Map(sources.map((x) => [x.source, x])).values()].flatMap((x) =>
+        x.docs().flatMap((d) => (got.has(d.key) ? [{ ...d, source: x.source }] : [])),
+      );
+      assert.deepEqual([...lines.values()].sort(byDocKey), now.sort(byDocKey), why);
       checks++;
       done.add(away[i] ? 'memory' : `tab ${'abc'[i]}`);
     }
@@ -142,7 +151,7 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
     assert.ok(done.has(d), `never ${d}`);
 });
 
-test('a source with nothing in it is never written, so tabs taking turns do not read the whole index again for it', async () => {
+test('a source with nothing in it is written once, so tabs taking turns do not read the whole index again for it', async () => {
   let writes = 0;
   const files = sqliteStore();
   const counting: IndexStore = {
@@ -169,4 +178,20 @@ test('a source with nothing in it is never written, so tabs taking turns do not 
   writes = 0;
   for (const t of [a!, b!, a!, b!]) assert.deepEqual([...(await t.matching('p', [], [['水温']], sources))], ['talk@1']);
   assert.equal(writes, 0);
+});
+
+test('a tab that finds the index as another left it finds a line in it without reading any source', async () => {
+  const files = sqliteStore();
+  const [a, b] = await Promise.all(['kept-a', 'kept-b'].map(tab));
+  a!.useIndexStore(files);
+  b!.useIndexStore(files);
+  let reads = 0;
+  const talk = (name: string, text: string): Source => ({ source: name, stamp: '1', docs: () => (reads++, [{ key: `${name}@1`, fields: [text] }]) });
+  const sources = [talk('talk', '水温到九十二度'), talk('other', '倒进滤杯')];
+  await a!.matching('p', [], [['水温']], sources);
+  reads = 0;
+  const lines = new Map<string, Line>();
+  assert.deepEqual([...(await b!.matching('p', [], [['shuiwen']], sources, lines))], ['talk@1']);
+  assert.deepEqual([...lines.values()], [{ source: 'talk', key: 'talk@1', fields: ['水温到九十二度'] }]);
+  assert.equal(reads, 0);
 });
