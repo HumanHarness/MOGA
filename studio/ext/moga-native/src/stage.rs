@@ -43,6 +43,8 @@
 //! without sound, and playing exact, it is the display's. The frame is drawn at the view's size in pixels, the
 //! composition where `view` puts it, or fitted and centred, as moga-play draws it into its window.
 
+mod early;
+
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
@@ -1191,6 +1193,7 @@ pub fn register(registry: &mut nsh_core::prelude::Registry) {
         nsh_core::prelude::global::<Option<Arc<DiskSlot>>>().set(Some(shared_disk()));
     });
     nsh_gpu::GpuRegistry::gpu_renderer(registry, "moga/stage", Stage::new);
+    nsh_gpu::GpuRegistry::gpu_renderer(registry, "moga/stage-early", early::Early::default);
 }
 
 impl Stage {
@@ -2142,7 +2145,8 @@ impl GpuRenderer for Stage {
                         waker.wake();
                     }
                 };
-                let making = Making::start(device.clone(), queue.clone(), format, done);
+                let making = early::take(device, format, self.waker.clone())
+                    .unwrap_or_else(|| Making::start(device.clone(), queue.clone(), format, done));
                 self.making = Some((format, making));
             }
             if self.blend_modes

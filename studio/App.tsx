@@ -95,6 +95,7 @@ import { opensProject } from '../core/place-link.ts';
 import { launcherReady, launchWindow, reloaded } from './launch';
 import { Splash, splashReady } from './features/splash';
 import { GraphPane } from './features/graph-view';
+import { EarlyStage } from './features/early-stage';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
 import { InAppMoga } from './features/in-app-view';
@@ -536,6 +537,7 @@ function App() {
           <DragChip />
         </View>
       </If>
+      <EarlyStage />
       <FormatDialog />
       <ExportDialog />
       {/* Ctrl/⌘+K: find an asset, a composition, a panel or a Settings page and open it */}
