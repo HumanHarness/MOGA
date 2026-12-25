@@ -5,6 +5,7 @@
 // is worked out here on its keyframe list, into the source write_tsx_nodes writes, or refused with why: nothing is
 // silently left out. Pure.
 import { inDepth, visibleTransform } from '../../core/layer-depth.ts';
+import { pageValuesOf } from '../../core/page-values.ts';
 import { attributes } from '../../core/tsx-properties.ts';
 export { attributes };
 import { windowOf } from '../../core/tsx-time.ts';
@@ -132,7 +133,7 @@ export function tsxParams(
   }
   for (const [n, layer] of rows) {
     const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id);
-    const from = [layer, offset, includeResting, inDepth(tree, n), tree.tops, tree.definitions?.[n.tag], tree.root[0]?.attrs.width];
+    const from = [layer, offset, includeResting, inDepth(tree, n), tree.tops, tree.definitions?.[n.tag], pageValuesOf(tree, n), tree.root[0]?.attrs.width];
     let had = kept.get(n);
     if (!had || !had.from.every((v, i) => v === from[i])) kept.set(n, (had = { from, params: elementParams(tree, n, layer, offset, includeResting, named) }));
     const own = bound.get(n);
@@ -165,11 +166,14 @@ function elementParams(tree: TsxTree, n: TsxEl, layer: string, offset: number, i
       ? { layer, node: n.id, attr, ...domainTag, ...(stopOffset ? { offset: stopOffset } : {}) }
       : { element: n.id, node: n.id, attr, ...domainTag, offset: stopOffset };
     const stops = v.kind === 'keys' ? v.stops : [];
+    const page = pageValuesOf(tree, n)?.[attr];
     params.push({
       name: nameOf(node),
       prop: attr,
-      label: [layer, n.id, named(n.tag, attr)].filter(Boolean).join(' · '),
+      label: [layer, n.id, page?.label ?? named(n.tag, attr)].filter(Boolean).join(' · '),
       type,
+      ...(page?.min !== undefined ? { min: page.min } : {}),
+      ...(page?.max !== undefined ? { max: page.max } : {}),
       value: n.tag === 'Camera' && attr === 'lens' && v.kind === 'text' ? lensPx(src, rootNumber(tree, 'width', 1920)) : resting(v)!,
       keyable: keyable(n.tag, attr),
       stops: stops.map((s, i) => ({

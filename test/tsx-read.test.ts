@@ -586,3 +586,24 @@ test("an Html page's own values come with the label, type and range the page dec
   assert.equal((await of('dial'))('param:tint').value, '#ff0000');
   assert.match(fs.readFileSync(path.join(dir, 'compositions/film.tsx'), 'utf8'), /param:tint="#ff0000"/);
 });
+
+test("the Studio's rows for an Html page's values follow what the page declares", async () => {
+  const { dir, ctx } = project(`export default (
+  <Composition id="film" width={400} height={200} fps={30} duration={2}>
+    <Html id="dial" src="pages/dial.html" w={400} h={200} x={200} y={100} param:turn={40} param:shape="soft" />
+    <Html id="bare" src="pages/gone.html" w={400} h={200} x={200} y={100} param:shape="soft" param:tint="#336699" />
+  </Composition>
+);
+`);
+  fs.mkdirSync(path.join(dir, 'pages'));
+  const params = { turn: { type: 'number', label: 'Turn', min: 0, max: 360 }, shape: { type: 'string' }, size: { type: 'number', default: 12 } };
+  fs.writeFileSync(path.join(dir, 'pages/dial.html'), `<script type="application/moga+json">${JSON.stringify({ params })}</script>`);
+  const { tree } = readTsx(ctx.project.dir, 'compositions/film.tsx');
+  const rows = new Map(tsxParams('compositions/film.tsx', tree, true).params.map((x) => [x.name, x]));
+  const turn = rows.get('dial/param:turn')!;
+  assert.deepEqual([turn.label, turn.min, turn.max], ['dial · Turn', 0, 360]);
+  assert.equal(rows.get('dial/param:size')!.value, 12);
+  // a text is a text, also where no page says so: a colour field would refuse it
+  assert.equal(rows.get('dial/param:shape')!.type, 'text');
+  assert.deepEqual([rows.get('bare/param:shape')!.type, rows.get('bare/param:tint')!.type], ['text', 'color']);
+});
