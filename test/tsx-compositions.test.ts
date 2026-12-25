@@ -280,3 +280,22 @@ test('a TSX composition takes a description, which goes stale when its file chan
   await go('set_props', { composition: 'teaser', layer: 'cta', props: { y: 700 } });
   assert.equal((await go('lookup', { ref: 'composition:teaser' })).described.stale, true);
 });
+
+test('the library lists a TSX composition with its length, its times and its marks, so it sorts among the rest', async () => {
+  const film = createContext(filmProject());
+  const file = (n: string) => path.join(film.project.dir, 'compositions', n + '.tsx');
+  fs.writeFileSync(file('short'), 'export default <Composition id="short" width={640} height={360} duration={2} fps={30} />;\n');
+  const hourAgo = new Date(Date.now() - 3600e3);
+  fs.utimesSync(file('teaser'), hourAgo, hourAgo);
+  const list = async (i: object): Promise<any[]> => ((await registry.run('browse', { kind: ['composition'], ...i }, film)) as any).items;
+  assert.deepEqual(
+    (await list({ sort: 'modified' })).map((r) => r.name),
+    ['short', 'teaser'],
+  );
+  assert.deepEqual(
+    (await list({ sort: 'duration', order: 'desc' })).map((r) => r.name),
+    ['teaser', 'short'],
+  );
+  await registry.run('mark_example', { composition: 'teaser', scope: 'element', element: 'cta', verdict: 'good', note: 'calm', still: false }, film);
+  assert.equal((await list({})).find((r) => r.name === 'teaser').good, 1);
+});

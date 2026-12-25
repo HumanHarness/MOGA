@@ -1595,12 +1595,12 @@ export const OPERATIONS: Operation[] = tsxRouted([
         (['image', 'video', 'audio'] as const).find((m) => m === type) ?? (/subtitle|caption/.test(type) ? ('subtitle' as const) : ('motion' as const));
       const folderOf = (kind: string, name: string) => where[`${kind}:${name}`] ?? '';
       const rows: Row[] = [];
-      const lib = new Library(ctx.project);
-      const ex = lib.examples();
+      const ex = new Library(ctx.project).examples();
       const count = (on: (e: Example) => boolean) => ({
         good: ex.filter((e) => on(e) && e.verdict === 'good').length,
         bad: ex.filter((e) => on(e) && e.verdict === 'bad').length,
       });
+      const judged = (name: string) => count((e) => e.composition === name);
       type Listed = { name: string; title?: string; duration: number; elements: number; nested: number };
       for (const c of (await registry.run('list_compositions', {}, ctx)) as Listed[]) {
         if ('format' in c) continue; // a TSX composition: a row of tsxRows below
@@ -1612,11 +1612,11 @@ export const OPERATIONS: Operation[] = tsxRouted([
           duration: c.duration,
           folder: folderOf('composition', c.name),
           tags: [],
-          ...count((e) => e.composition === c.name),
+          ...judged(c.name),
         });
         if (c.nested) rows.push(...inlineLibraryRows(ctx.project, c.name, folderOf('composition', c.name)));
       }
-      rows.push(...tsxRows(ctx.project, (name) => folderOf('composition', name)));
+      rows.push(...tsxRows(ctx.project, (name) => folderOf('composition', name), judged));
       for (const a of (await registry.run('list_assets', {}, ctx)) as { name: string; type: string; description: string; good: string[]; bad: string[] }[])
         rows.push({
           kind: 'asset',

@@ -49,7 +49,12 @@ function nestsOf(project: Project, name: string): string[] {
 
 /** A TSX composition's label and icon, from its file's meta; the defaults for none, or a file that does not read. */
 const tsxLabelsOf = (t: TsxTree | null) => labelsOf(t ? metaOf(t) : undefined, !!t && isTrackTree(t));
-export const tsxLabels = (project: Project, name: string) => tsxLabelsOf(read(project, name));
+
+/** What the library's row of a TSX composition says of it beside its name: its label and icon, and its length. */
+export function tsxRow(project: Project, name: string) {
+  const t = read(project, name);
+  return { ...tsxLabelsOf(t), duration: (t && formatOf(t))?.duration };
+}
 
 /** A TSX composition as info lists one; `open` counts each composition's open comments. */
 export function tsxSummary(project: Project, name: string, open = openNotes(project)) {
