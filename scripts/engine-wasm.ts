@@ -19,7 +19,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
  * LLVM.LLVM`), or the clang of an Android NDK, which targets wasm32 too. Either is skipped when
  * AR_wasm32_unknown_unknown is already set.
  */
-function wasmToolchain(): Record<string, string> {
+export function wasmToolchain(): Record<string, string> {
   if (process.env.AR_wasm32_unknown_unknown) return {};
   if (process.platform === 'darwin')
     return found(['/opt/homebrew/opt/llvm/bin', '/usr/local/opt/llvm/bin'], '', 'run `brew install llvm` (Apple ar cannot index wasm objects)');
