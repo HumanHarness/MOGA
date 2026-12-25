@@ -8,7 +8,7 @@ import path from 'node:path';
 import { Project } from '../ops/project.ts';
 import { Chats } from '../agent/chat.ts';
 import { projectNow } from '../agent/project-now.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
@@ -62,9 +62,9 @@ test('a new project with only its empty main composition: build there, no new co
 });
 
 test('a project with compositions names them, with length and size', () => {
-  const s = projectNow(new Project(jsonProject()));
+  const s = projectNow(new Project(filmProject()));
   assert.match(s, /^<project-now compositions="\d+" assets="\d+" media="\d+">\n- /);
-  assert.match(s, /\n- teaser( "[^"]*")? [\d.]+s 1920x1080\n/);
+  assert.match(s, /\n- teaser( "[^"]*")? [\d.]+s 1920x1080 \(compositions\/teaser\.tsx\)\n/);
   assert.match(s, /no composition open/);
 });
 
@@ -76,7 +76,7 @@ test('a first message on no composition carries <project-now>; on one, the compo
   assert.match(chats.compose(c, m), /^<project-now compositions="0"[\s\S]*<\/project-now>\n\n你好$/);
   // replayed history does not say it again
   assert.equal(chats.compose(c, m, true), '你好');
-  const t = new Project(jsonProject());
+  const t = new Project(filmProject());
   const on = new Chats(t, REPO).create('deepseek', 'teaser');
   const s = new Chats(t, REPO).compose(on, m);
   assert.match(s, /<composition-now name="teaser"/);

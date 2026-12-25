@@ -8,13 +8,13 @@ import { unzipSync, zipSync } from 'fflate';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { ownTasteRule, putTasteRule } from '../ops/taste.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 import { bundleStatus } from '../ops/bundles.ts';
 import crypto from 'node:crypto';
 import { CHUNK, contentHash, joinMedia, readAny, splitMedia } from '../ops/package-format.ts';
 
-const from = createContext(jsonProject());
-const to = createContext(jsonProject());
+const from = createContext(filmProject());
+const to = createContext(filmProject());
 const run = (ctx: typeof from, name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const SCHEMA = { title: 'Score', description: 'A number', properties: { value: { type: 'number', default: 0 } } };
 
@@ -61,8 +61,8 @@ test('pack_folder bundles what the folder holds and says what it leaves out', as
 });
 
 test('a bundle of picked items holds exactly those, says what it leaves out, and imports into a folder named after it', async () => {
-  const a = createContext(jsonProject());
-  const b = createContext(jsonProject());
+  const a = createContext(filmProject());
+  const b = createContext(filmProject());
   writeKit(a.project.dir, 'P');
   fs.mkdirSync(path.join(a.project.dir, 'media'), { recursive: true });
   const picked = [
@@ -99,8 +99,8 @@ test('a bundle of picked items holds exactly those, says what it leaves out, and
 });
 
 test('a composition travels as a bundle item with what it needs, and imports into an existing project', async () => {
-  const a = createContext(jsonProject());
-  const b = createContext(jsonProject());
+  const a = createContext(filmProject());
+  const b = createContext(filmProject());
   writeKit(a.project.dir, 'C');
   fs.mkdirSync(path.join(a.project.dir, 'media'), { recursive: true });
   fs.writeFileSync(path.join(a.project.dir, 'media', 'logo.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
@@ -132,7 +132,7 @@ test('a composition travels as a bundle item with what it needs, and imports int
   // into a project that has work of its own: it comes in under its name, with its component, media and nested one
   const got = await run(b, 'import_package', { path: r.file });
   assert.deepEqual(got.added.sort(), ['component:score-tile', 'composition:end-card', 'composition:score-reel', 'media:logo.png']);
-  assert.ok(b.project.list('compositions').includes('teaser') && b.project.list('compositions').includes('score-reel'));
+  assert.ok(fs.existsSync(path.join(b.project.dir, 'compositions/teaser.tsx')) && b.project.list('compositions').includes('score-reel'));
   const copy = b.project.get('compositions', 'score-reel') as any;
   assert.equal(copy.meta.from.project, 'package:score-reel');
   assert.ok(fs.existsSync(path.join(b.project.dir, 'media', 'logo.png')));
@@ -143,7 +143,7 @@ test('a composition travels as a bundle item with what it needs, and imports int
   assert.equal(bundleStatus(b.project).find((x) => x.name === 'score-reel')?.modified, false);
 
   // one composition of the bundle alone brings what it needs
-  const c = createContext(jsonProject());
+  const c = createContext(filmProject());
   const one = await run(c, 'import_package', { path: r.file, items: ['composition:end-card'] });
   assert.deepEqual(one.added.sort(), ['composition:end-card', 'media:logo.png']);
 });
@@ -221,8 +221,8 @@ test('a colour look (media/luts/<name>.cube) travels in a bundle, filed where th
 });
 
 test("a project's own tokens travel in a bundle: each one added to the importing project's tokens, updated by a new version", async () => {
-  const a = createContext(jsonProject());
-  const b = createContext(jsonProject());
+  const a = createContext(filmProject());
+  const b = createContext(filmProject());
   await run(a, 'put_token', { ref: '{kit.type.body}', type: 'dimension', value: '32px', description: 'body text' });
   await run(a, 'put_token', { ref: '{kit.weight.heavy}', type: 'number', value: 800 });
   await run(a, 'move_to_folder', {
@@ -322,8 +322,8 @@ test('a package is read only up to its limit: a small zip that would unpack past
 });
 
 test('import_package items brings one item of a bundle, with the tokens it uses, and adds to the record later', async () => {
-  const a = createContext(jsonProject());
-  const b = createContext(jsonProject());
+  const a = createContext(filmProject());
+  const b = createContext(filmProject());
   writeKit(a.project.dir, 'A');
   // the component reads a token of the kit's; the skill names the component
   const schema = { ...SCHEMA, properties: { ...SCHEMA.properties, size: { type: 'string', default: '{kit.type.body}' } } };
@@ -367,7 +367,7 @@ test('import_package items brings one item of a bundle, with the tokens it uses,
 
 test('two bundles with a component of the same tag both import: the second comes in under its own tag, everywhere', async () => {
   const pack = async (bundle: string, label: string, version = '1.0.0') => {
-    const ctx = createContext(jsonProject());
+    const ctx = createContext(filmProject());
     const c = path.join(ctx.project.dir, 'components', 'light-sweep');
     fs.mkdirSync(c, { recursive: true });
     fs.writeFileSync(
@@ -389,7 +389,7 @@ test('two bundles with a component of the same tag both import: the second comes
     });
     return (await run(ctx, 'pack_folder', { folder: bundle, version, name: `@moga/${bundle}`, preview: false })).file as string;
   };
-  const p = createContext(jsonProject());
+  const p = createContext(filmProject());
   const at = (rel: string) => fs.readFileSync(path.join(p.project.dir, rel), 'utf8');
   await run(p, 'import_package', { path: await pack('transitions', 'Cut') });
   const r = await run(p, 'import_package', { path: await pack('backgrounds', 'Glow') });
@@ -410,7 +410,7 @@ test('two bundles with a component of the same tag both import: the second comes
   assert.deepEqual(up.updated.sort(), ['component:light-sweep-backgrounds', 'skill:backgrounds']);
   assert.match(at('components/light-sweep-backgrounds/component.js'), /Glow 2/);
   // the project's own component by that tag is never overwritten either
-  const q = createContext(jsonProject());
+  const q = createContext(filmProject());
   fs.mkdirSync(path.join(q.project.dir, 'components', 'light-sweep'), { recursive: true });
   fs.writeFileSync(path.join(q.project.dir, 'components', 'light-sweep', 'component.js'), 'export default class extends HTMLElement { renderAt() {} }\n');
   fs.writeFileSync(path.join(q.project.dir, 'components', 'light-sweep', 'schema.json'), JSON.stringify(SCHEMA));

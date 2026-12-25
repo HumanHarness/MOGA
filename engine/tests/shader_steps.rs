@@ -8,9 +8,7 @@ use moga_gpu::{Painter, protocol};
 const SIZE: usize = 200;
 
 fn renderer() -> Renderer {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     Renderer::new(device, queue)
 }
 

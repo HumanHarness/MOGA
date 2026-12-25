@@ -77,6 +77,7 @@
     "verify:provider-setup": "node formal/provider-setup/check.mjs",
     "verify:media": "node formal/media/check.mjs",
     "verify:billing": "node formal/billing/check.mjs",
+    "verify:money": "node formal/money/check.mjs",
     "verify:delete": "node formal/delete/check.mjs",
     "verify:project-link": "node formal/project-link/check.mjs",
     "verify:presence": "node formal/presence/check.mjs",

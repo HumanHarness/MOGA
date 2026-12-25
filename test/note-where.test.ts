@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject, jsonProject } from './helpers.ts';
 
-const ctx = createContext(jsonProject());
+const ctx = createContext(filmProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
 test('list_notes, inbox and trail give a note the same where', async () => {
@@ -20,16 +20,15 @@ test('list_notes, inbox and trail give a note the same where', async () => {
   assert.equal(where.frame, 186);
   assert.equal(where.to, 7);
   assert.equal(where.toFrame, 210);
-  assert.deepEqual(where.in, { composition: 'action', t: 0.867 });
   assert.equal(where.elementT, 0.867);
   assert.equal(where.about, 'elements');
   assert.deepEqual(where.region, region);
   assert.ok(where.version, 'the version it was said on');
   const [cta] = where.elements;
   assert.equal(cta.id, 'cta');
-  assert.equal(cta.type, 'component');
-  assert.match(cta.pointer, /^\/elements\/\d+\/elements\/\d+$/);
-  assert.deepEqual(cta.nesting, ['action']);
+  assert.equal(cta.type, 'Rect');
+  assert.match(cta.pointer, /^compositions\/teaser\.tsx#L\d+-\d+$/);
+  assert.deepEqual(cta.nesting, []);
   assert.equal(cta.start, 5.333);
   // the same where from the inbox (the past inbox, read or not) and from the trail
   const boxed = (await run('inbox', { composition: 'teaser', all: true, peek: true })).notes.find((x: any) => x.id === n.id);
@@ -42,10 +41,9 @@ test('a note on nothing picked points at what is on screen then', async () => {
   const n = await run('add_note', { composition: 'teaser', t: 5.333, to: 8, text: '这一段太暗' });
   const { where } = (await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === n.id);
   assert.equal(where.about, 'frame');
-  assert.deepEqual(where.in, { composition: 'action', t: 0 });
   assert.deepEqual(
     where.elements.map((e: any) => e.id),
-    ['ask', 'cta'],
+    ['action', 'ask', 'cta'],
   );
   assert.equal(where.elementT, undefined);
 });

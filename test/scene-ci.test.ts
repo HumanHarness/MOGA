@@ -14,6 +14,7 @@ test('scene CI renders the example projects a change can reach: its own, none, o
   assert.deepEqual(reached(['README.md', 'studio/app.tsx', 'hub/worker.ts', 'test/ops.test.ts', 'agent/turn.ts']), []);
   assert.deepEqual(reached(['examples/tobs/x.json', 'runtime/runtime.ts']), PROJECTS);
   assert.deepEqual(reached(['pnpm-lock.yaml']), PROJECTS);
+  assert.deepEqual(reached(['examples/product-ui/moga.json']), [], 'its page needs a browser: the cef job checks it');
 });
 
 test('pnpm check skips the tests a change cannot reach: docs reach none, the Studio no render tests', () => {
@@ -77,6 +78,7 @@ test('the CEF job runs for the engine, its outside fixtures and the job itself, 
     'engine/fixture/outside/page.html',
     'engine/Cargo.lock',
     'engine/build.rs',
+    'examples/product-ui/pages/device-3d/index.html',
     '.github/workflows/ci.yml',
   ])
     assert.equal(reachesCef([f]), true, f);
@@ -189,7 +191,7 @@ test('CI compares a pull request with the base its merge was made on, whatever l
 
 test('the models a change reaches share a few runners, each model on exactly one', () => {
   const every = reachesFormal(null).filter((m) => m !== 'sync');
-  for (const models of [every, every.slice(0, 7), ['media-ids'], ['bake-cache'], ['camera', 'bake-cache'], []]) {
+  for (const models of [every, every.slice(0, 7), ['media-ids'], ['bake-cache'], ['camera', 'bake-cache'], ['money', 'billing'], []]) {
     const groups = formalGroups(models);
     assert.deepEqual(groups.flatMap((g) => g.models.split(' ')).sort(), [...models].sort());
     assert.equal(new Set(groups.map((g) => g.name)).size, groups.length);

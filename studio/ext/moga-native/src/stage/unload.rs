@@ -29,8 +29,7 @@ impl Store for HeldWrite {
 #[test]
 fn a_drawn_stage_releases_pages_while_its_accepted_write_finishes() {
     let _account = give_back::account();
-    let instance = wgpu::Instance::default();
-    let (_, device, queue) = pollster::block_on(moga_gpu::gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(moga_gpu::gpu::device(None)).unwrap();
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: None,

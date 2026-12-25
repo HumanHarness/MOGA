@@ -319,8 +319,7 @@ mod tests {
     use std::sync::Arc;
 
     fn renderer() -> Renderer {
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut gpu = Renderer::new(device, queue);
         gpu.set_layer_ledger(Arc::new(Ledger::new(1 << 30)));
         gpu

@@ -22,6 +22,8 @@ import { may, whoIs } from './who.ts';
 import { FORMAT, projectFormat } from '../core/format-version.ts';
 import { placeLinks, WEB_APP } from '../core/place-link.ts';
 import { diffFiles, formatFile, isBytes, type Change, type Files, type Origin } from '../core/sync-patch.ts';
+import { isTree, printTree } from '../core/tsx-tree.ts';
+import { valueOf } from '../core/tsx-values.ts';
 import { loadEngine } from './engine.ts';
 import type { Applies } from './room-apply.ts';
 
@@ -51,7 +53,7 @@ export const PROJECT_TOOLS = [
     name: 'read_file',
     title: 'Read a file of a cloud project',
     description:
-      "One file of a cloud project as its room has it now: a composition (compositions/<name>.json), an asset, moga.json, the media index (library/media.json), a component's source, a chat. A media file's bytes are not sent: list_media says what each is.",
+      "One file of a cloud project as its room has it now: a composition (compositions/<name>.tsx, or .json in a project from before), an asset, moga.json, the media index (library/media.json), a component's source, a chat. A media file's bytes are not sent: list_media says what each is.",
     inputSchema: {
       type: 'object',
       properties: { project: PROJECT_ARG, path: { type: 'string', description: 'The path inside the project, as open_project lists it.' } },
@@ -254,7 +256,8 @@ async function call(env: Env, who: Who, token: string, name: string, a: Record<s
     const p = await project(env, who, a.project);
     if (typeof p === 'string') return text(p, true);
     const c = typeof a.composition === 'string' && a.composition ? a.composition : undefined;
-    if (c && !(`compositions/${c}.json` in p.files)) return text(`${c}: no such composition in ${p.name}; open_project lists them`, true);
+    if (c && !(`compositions/${c}.tsx` in p.files) && !(`compositions/${c}.json` in p.files))
+      return text(`${c}: no such composition in ${p.name}; open_project lists them`, true);
     // a project made by an agent here before it saved one (or by an older Hub) opens only once it has a save
     const saved = await firstSave(token, p.id, p.name, p.files, route);
     const t = typeof a.t === 'number' && Number.isFinite(a.t) && a.t >= 0 ? a.t : undefined;
@@ -280,24 +283,10 @@ async function call(env: Env, who: Who, token: string, name: string, a: Record<s
       if (!(path in p.files)) return text(`${path}: no such file in ${p.name}; open_project lists them`, true);
       const v = p.files[path];
       if (isBytes(v)) return text(`${path} is a media file (${sizeOf(v)} bytes); list_media says what it is`);
-      return text(typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+      return text(typeof v === 'string' ? v : isTree(v) ? printTree(v) : JSON.stringify(v, null, 2));
     }
     const paths = Object.keys(p.files).sort();
-    const compositions = paths
-      .filter((f) => /^compositions\/[^/]+\.json$/.test(f))
-      .map((f) => {
-        const c = jsonOf(p.files[f]);
-        const meta = jsonOf(c?.meta) ?? {};
-        const elements = Array.isArray(c?.elements) ? c.elements.length : Array.isArray(c?.layers) ? c.layers.length : undefined;
-        return {
-          name: f.slice('compositions/'.length, -'.json'.length),
-          path: f,
-          ...(meta.duration !== undefined ? { duration: meta.duration } : {}),
-          ...(meta.width !== undefined ? { width: meta.width, height: meta.height } : {}),
-          ...(meta.fps !== undefined ? { fps: meta.fps } : {}),
-          ...(elements !== undefined ? { elements } : {}),
-        };
-      });
+    const compositions = await Promise.all(paths.filter((f) => COMPOSITION.test(f)).map((f) => compositionOf(f, p.files[f])));
     const media = mediaOf(p.files);
     const mediaPaths = new Set(media.map((m) => m.path));
     return data({
@@ -307,9 +296,7 @@ async function call(env: Env, who: Who, token: string, name: string, a: Record<s
       compositions,
       assets: paths.filter((f) => /^assets\/.+\.json$/.test(f)),
       media: media.map(({ id, path, size, bytes }) => ({ id, path, size, bytes })),
-      files: paths
-        .filter((f) => !/^compositions\/[^/]+\.json$/.test(f) && !f.startsWith('assets/') && !mediaPaths.has(f))
-        .map((f) => ({ path: f, size: sizeOf(p.files[f]) })),
+      files: paths.filter((f) => !COMPOSITION.test(f) && !f.startsWith('assets/') && !mediaPaths.has(f)).map((f) => ({ path: f, size: sizeOf(p.files[f]) })),
     });
   }
   if (name === 'create_project') return create(env, who, token, a, route);
@@ -326,6 +313,36 @@ async function call(env: Env, who: Who, token: string, name: string, a: Record<s
   }
   return hubCall(name, a, route, origin);
 }
+
+const COMPOSITION = /^compositions\/([^/]+)\.(tsx|json)$/;
+
+/** A composition of open_project's list: its size, length and how many elements it holds. A room holds a TSX file as its
+ * tree, or as its text when no copy could read it into one. */
+async function compositionOf(path: string, v: unknown) {
+  const [, name, kind] = COMPOSITION.exec(path)!;
+  const is = { name, path };
+  if (kind === 'json') {
+    const c = jsonOf(v);
+    const { duration, width, height, fps } = jsonOf(c?.meta) ?? {};
+    const elements = Array.isArray(c?.elements) ? c.elements.length : Array.isArray(c?.layers) ? c.layers.length : undefined;
+    return defined({ ...is, duration, width, height: width === undefined ? undefined : height, fps, elements });
+  }
+  const tree = isTree(v) ? v : typeof v === 'string' ? (await loadEngine()).treeOf(v) : undefined;
+  const root = tree?.root.find((e) => e.tag === 'Composition');
+  const number = (attr: string) => {
+    const value = root?.attrs[attr] === undefined ? undefined : valueOf(root.attrs[attr]);
+    return value?.kind === 'number' ? value.n : undefined;
+  };
+  return defined({
+    ...is,
+    duration: number('duration'),
+    width: number('width'),
+    height: number('height'),
+    fps: number('fps'),
+    elements: root?.children.length,
+  });
+}
+const defined = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 /** Where an edit made here came from, for the history of every other copy. */
 const FROM = (op: string, input: unknown): Origin => ({

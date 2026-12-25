@@ -8,9 +8,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
-const ctx = createContext(jsonProject());
+const ctx = createContext(filmProject());
 const probe = (f: string) =>
   +execFileSync('ffprobe', [
     '-v',

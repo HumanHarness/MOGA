@@ -16,7 +16,7 @@ import { openComposition } from './open-composition';
 import {
   agentModels,
   chat,
-  composition,
+  shownComposition,
   playhead,
   playing,
   selection,
@@ -85,7 +85,7 @@ export const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', code
 /** Shows a quoted moment again: its composition at its time, with the region that was circled. */
 export function revisit(q: Quote) {
   if (q.kind !== 'moment') return;
-  if (q.composition !== composition()) openComposition(q.composition);
+  if (q.composition !== shownComposition()) openComposition(q.composition);
   playing.set(false);
   playhead.set(q.t);
   selection.set({ scope: 'frame', t: q.t, region: q.region, layers: q.layers, label: quoteLabel(q, examples(), shownNotes()) });

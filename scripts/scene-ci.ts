@@ -17,20 +17,10 @@ import path from 'node:path';
 import { changedFiles } from './changes.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-// the slowest first, so the last ones to finish are short (product-ui ~50 s, backgrounds ~30 s, tobs ~30 s alone)
-export const PROJECTS = [
-  'product-ui',
-  'backgrounds',
-  'tobs',
-  'transitions',
-  'kinetic-type',
-  'data-motion',
-  'callouts',
-  'motion',
-  'launch',
-  'components',
-  'depth',
-];
+// the slowest first, so the last ones to finish are short (backgrounds ~30 s, tobs ~30 s alone)
+export const PROJECTS = ['backgrounds', 'tobs', 'transitions', 'kinetic-type', 'data-motion', 'callouts', 'motion', 'launch', 'components', 'depth'];
+/** Projects with an `<Html>` page, drawn only by a moga-gpu built with CEF: checked when named, as CI's `cef` job does. */
+export const PAGES = ['product-ui'];
 // paths whose changes cannot change what a project renders or what its lint says
 const NO_FRAMES = [/\.md$/, /^docs\//, /^studio\//, /^hub\//, /^web\//, /^agent\//, /^mcp\//, /^test\//, /^bench\//, /^\.github\//, /^\.githooks\//];
 
@@ -97,9 +87,10 @@ async function main() {
   const tm = args.indexOf('--timeout');
   const limit = (tm >= 0 ? Math.max(0.1, Number(args[tm + 1]) || 5) : 5) * 60_000;
   const named = args.filter((a, k) => !a.startsWith('--') && args[k - 1] !== '--jobs' && args[k - 1] !== '--timeout');
-  for (const p of named) if (!PROJECTS.includes(p)) throw new Error(`unknown project ${p} (one of ${PROJECTS.join(', ')})`);
+  const known = [...PROJECTS, ...PAGES];
+  for (const p of named) if (!known.includes(p)) throw new Error(`unknown project ${p} (one of ${known.join(', ')})`);
   const files = args.includes('--all') || named.length ? null : changedFiles();
-  const projects = named.length ? PROJECTS.filter((p) => named.includes(p)) : files ? reached(files) : PROJECTS;
+  const projects = named.length ? known.filter((p) => named.includes(p)) : files ? reached(files) : PROJECTS;
   if (!projects.length) {
     console.log('scene-ci: no change reaches an example project, nothing to render');
     return;

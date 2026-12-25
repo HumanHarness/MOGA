@@ -1,5 +1,6 @@
 // The page of test/web-search-db.test.ts: search's index as the web version keeps it (web/src/search-db.ts) in a
-// worker, as the engine worker has it, and `search(scope, docs, words)` asking it.
+// worker, as the engine worker has it, and `search(scope, docs, words)` asking it. `writeOld(file)` leaves
+// an earlier version's index there (old.ts).
 import type { Doc } from '../../ops/search-index.ts';
 
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
@@ -17,6 +18,13 @@ Object.assign(globalThis, {
       const id = next++;
       waiting.set(id, { done, fail });
       worker.postMessage({ id, scope, docs, words });
+    }),
+  writeOld: (file: string) =>
+    new Promise<void>((done, fail) => {
+      const old = new Worker(new URL('./old.ts', import.meta.url), { type: 'module' });
+      old.onmessage = () => (old.terminate(), done());
+      old.onerror = (e) => fail(new Error(e.message));
+      old.postMessage(file);
     }),
   searchReady: true,
 });

@@ -242,12 +242,11 @@ impl App {
                 self.height as f64 / 2.0,
             ));
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let instance = gpu::instance();
         let surface = instance
             .create_surface(window.clone())
             .map_err(|e| e.to_string())?;
-        let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, Some(&surface)))?;
+        let (adapter, device, queue) = pollster::block_on(gpu::device(Some(&surface)))?;
         let caps = surface.get_capabilities(&adapter);
         // a non-sRGB format: the frames hold sRGB-encoded values, drawn as they are
         let format = caps

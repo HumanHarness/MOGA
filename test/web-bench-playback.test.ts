@@ -39,5 +39,5 @@ test('the benchmark sees a still decoded before insertion and refuses a hidden t
   const r = await page.evaluate(observePlayback, { secs: 0.15, fps: 30 });
   assert.deepEqual(r.shown, { t0: 1 });
   assert.equal(r.lag.length, 1);
-  assert.throws(() => playbackMetrics('four layers', 4, r), /no frames shown on t1, t2, t3/);
+  assert.throws(() => playbackMetrics('four layers', 4, 30, r), /no frames shown on t1, t2, t3/);
 });

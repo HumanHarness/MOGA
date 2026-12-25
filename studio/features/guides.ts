@@ -4,7 +4,21 @@
 // so every change on screen is what the click really does; then it is the person's turn, and the guide watches for the
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
-import { active, chat, draftQuotes, draftRefs, engines, examples, info, playhead, selection, shownComposition, tabs, timeline, type Selection } from '../store';
+import {
+  active,
+  chat,
+  draftQuotes,
+  draftRefs,
+  engines,
+  examples,
+  info,
+  playhead,
+  selection,
+  shownComposition,
+  tabs,
+  type Selection,
+  shownNotes,
+} from '../store';
 import { isShown, onRail, open, panels, restoreLayout, snapshotLayout, type LayoutSnapshot } from '../panels';
 import { compositionTab, openComposition } from './open-composition';
 import { settingsOpen } from './settings-open';
@@ -168,7 +182,7 @@ const hideSample = () => {
   if (composer) batch(() => (draftQuotes.set(composer!.quotes), draftRefs.set(composer!.refs)));
   composer = undefined;
 };
-const said = () => examples().length + (timeline()?.notes?.length ?? 0);
+const said = () => examples().length + shownNotes().length;
 /** A task with its title and why read from `guide.<id>.*` in the language shown at the time (getters, never copied). */
 const worded = (t: Omit<Task, 'title' | 'why'>): Task =>
   Object.defineProperties(t, {

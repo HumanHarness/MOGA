@@ -181,3 +181,89 @@ test('monkey: payments, renewals and refunds, late, again and out of order, leav
     assert.equal(standing.orders.get(order) === 'canceling', ended);
   }
 });
+
+/** A change of seats as Waffo's Test Mode told it on 2026-12-25: the money, the end of the order before, the change. */
+async function seatChange(name: string, seats = 2) {
+  const o = await owner(name);
+  await o.send('subscription.activated', 'one', o.first, 0, 1);
+  await paid(`${name}_one`, o.first, 0, `PAY_${name}_1`);
+  const change = await o.checkout({ seats });
+  const { changeAmount } = lastSession();
+  return {
+    o,
+    change,
+    money: () => paid(`${name}_two`, change, 1, `PAY_${name}_2`, money('24.00', changeAmount)),
+    end: () => o.send('subscription.canceled', 'one', o.first, 2),
+    told: (again = '') => o.send('subscription.plan_changed', 'two', change, 3, 1, again),
+    is: async () => [await state(o), (await o.org()).seats, (await o.org()).sub!.orderId, (await o.org()).sub!.status],
+  };
+}
+
+test('a paid change of seats that ends the order before it never stops the organization', async () => {
+  const c = await seatChange('live');
+  assert.equal(await c.money(), 'paid');
+  await c.end();
+  assert.deepEqual(await c.is(), ['active', 1, 'live_one', 'active'], 'the period it paid for goes on');
+  assert.equal(await c.told(), 'applied');
+  const after = ['active', 2, 'live_two', 'active'];
+  assert.deepEqual(await c.is(), after);
+  assert.deepEqual([await c.told('again'), await c.end()], ['duplicate', 'duplicate']);
+  assert.deepEqual([await c.is(), await c.o.flagged()], [after, false]);
+  // the new order is the one that counts now
+  await c.o.send('subscription.canceled', 'two', c.change, 4);
+  assert.equal(await state(c.o), 'suspended');
+});
+
+test('a change of seats gives its seats whichever of its news comes first', async () => {
+  const orders = ['money end told', 'end money told', 'end told money', 'told end money', 'told money end', 'money told end'];
+  for (const [i, order] of orders.entries()) {
+    const c = await seatChange(`order${i}`);
+    for (const what of order.split(' ')) await c[what as 'money' | 'end' | 'told']();
+    assert.deepEqual([await c.is(), await c.o.flagged()], [['active', 2, `order${i}_two`, 'active'], false], order);
+  }
+});
+
+test('a change that waits for a person leaves the organization working', async () => {
+  const c = await seatChange('heldchange');
+  const other = await c.o.checkout({ seats: 3 });
+  await c.o.send('subscription.plan_changed', 'one', other, 1);
+  await c.money();
+  assert.equal(await c.told(), 'review');
+  await c.end();
+  assert.deepEqual(await c.is(), ['active', 3, 'heldchange_one', 'active']);
+});
+
+test('a change of seats does not open an organization whose money went back', async () => {
+  const c = await seatChange('backchange');
+  assert.equal(await refund('backchange_one', c.o.first, 2, 'PAY_backchange_1'), 'refunded');
+  await c.end();
+  assert.equal(await c.told(), 'review');
+  assert.equal(await state(c.o), 'suspended');
+});
+
+test('canceled between the money and the news of a change, its seats are given until the period ends', async () => {
+  const c = await seatChange('cancelchange');
+  await c.money();
+  assert.equal((await c.o.client(`/v1/orgs/${c.o.id}/cancel`, { body: {} })).status, 200);
+  assert.equal(canceled('cancelchange_two'), true);
+  await c.end();
+  assert.equal(await c.told(), 'applied');
+  await c.o.send('subscription.canceling', 'two', c.change, 4);
+  assert.deepEqual(await c.is(), ['canceling', 2, 'cancelchange_two', 'canceling']);
+});
+
+test('fewer seats take effect at the switch, on the order they opened, though the order before ends first', async () => {
+  const o = await owner('switch');
+  await o.send('subscription.activated', 'one', await o.checkout({ pay: 'subscription', seats: 3 }), 0, 1);
+  const less = await o.checkout({ seats: 1 });
+  await news('subscription.plan_change_scheduled', 'switch_two', less, 1, 'switch:s', {});
+  // the period is over
+  const past = new Date(Date.now() - 60_000).toISOString();
+  await o.sub({ periodEnd: past });
+  await env.DB.prepare('UPDATE billing_test_checkouts SET seat_end = ? WHERE external_id = ?').bind(past, less).run();
+  const [first] = (await env.DB.prepare("SELECT external_id AS id FROM billing_test_checkouts WHERE order_id = 'switch_one'").all<{ id: string }>()).results;
+  await o.send('subscription.canceled', 'one', first!.id, 2);
+  assert.notEqual(await state(o), 'suspended');
+  assert.equal(await o.send('subscription.plan_changed', 'two', less, 3, 1), 'applied');
+  assert.deepEqual([await state(o), (await o.org()).seats, (await o.org()).sub!.status], ['active', 1, 'active']);
+});

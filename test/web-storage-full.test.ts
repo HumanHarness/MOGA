@@ -14,6 +14,7 @@ import path from 'node:path';
 import { build, preview } from 'vite';
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright';
 import { launchChromium } from './web-chromium.ts';
+import { STATUS_FILE } from '../core/sync-told.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-full-'));
@@ -114,6 +115,27 @@ const localCopy = async (page: Page) =>
   (await op(page, 'cloud_sync_status', {})).result?.local as { state: string; files?: string[]; lost?: { name: string; room?: string }[] } | undefined;
 /** Gives the page a user activation: Chromium asks before unloading only a page the person used. */
 const touch = (page: Page) => page.mouse.click(2, 2);
+
+test('the Studio is told once storage has an edit', { timeout: 120_000 }, async (t) => {
+  const { ctx, page } = await tab();
+  t.after(() => ctx.close());
+  await page.goto(base);
+  await started(page);
+  const made = await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE });
+  assert.equal(made.ok, true, JSON.stringify(made));
+  assert.ok(await until(async () => (await localCopy(page))?.state === 'stored'));
+  await page.evaluate(async (status) => {
+    const g = globalThis as { told?: number };
+    g.told = 0;
+    const events = new EventSource('/api/events');
+    events.onmessage = (m) => void (JSON.parse(m.data).file === status && g.told!++);
+    await new Promise((ok) => (events.onopen = ok));
+  }, STATUS_FILE);
+  assert.ok((await say(page, 'one', 'told')).ok);
+  // before #2856 nothing said so: the rail kept 未保存到本机 until its next ask, 2 s later
+  await page.waitForFunction(() => (globalThis as { told?: number }).told! > 0, null, { timeout: 10_000 });
+  assert.equal((await localCopy(page))?.state, 'stored');
+});
 
 test('first start with no room in storage: the tab starts in memory and says the project is not kept', { timeout: 120_000 }, async (t) => {
   const { ctx, page, cdp } = await tab();

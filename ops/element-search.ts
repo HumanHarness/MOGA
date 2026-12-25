@@ -8,6 +8,7 @@ import { layersOf } from '../core/core.ts';
 import type { Doc, Layer } from '../core/types.ts';
 import { isTrackComposition } from '../core/tracks.ts';
 import { findElement } from '../core/tsx-attr.ts';
+import { displayNameOf } from '../core/tsx-values.ts';
 import { tsxElements, tsxNames, tsxWhere, type TsxWhere } from './tsx-where.ts';
 
 /** How many elements a search answers with by default. */
@@ -143,14 +144,14 @@ function tsxHits(project: Project, composition: string, test: (s: string) => boo
     if (!own.length) return [];
     const parent = e.ref.split('/').at(-2);
     const text = f.el.attrs.text?.replace(/^"(.*)"$/s, '$1');
-    const label = f.el.attrs.label?.replace(/^"(.*)"$/s, '$1');
+    const name = displayNameOf(f.el);
     const shows = e.src && compositions.get(e.src);
     return [
       {
         kind: 'element',
         composition,
         id: e.in ? e.ref : e.name,
-        ...(label ? { name: label } : {}),
+        ...(name ? { name } : {}),
         // the composition it places: drawn with that one's icon and colour; a component's tag stays its type
         ...(shows ? { type: 'composition', shows } : { type: e.tag.toLowerCase() }),
         path: `/${root.id}/${e.ref}`,

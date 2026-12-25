@@ -24,9 +24,7 @@ fn blurred_row(bar: f64, radius: f64) -> Vec<f64> {
     );
     let out = compile(&src);
     assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     let rgba = pollster::block_on(protocol::read(
@@ -112,9 +110,7 @@ fn a_wide_blur_keeps_an_even_colour_to_the_frames_edges() {
         );
         let out = compile(&src);
         assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
         let mut gpu = Renderer::new(device, queue);
         let mut painter = Painter::new(false);
         let rgba = pollster::block_on(protocol::read(

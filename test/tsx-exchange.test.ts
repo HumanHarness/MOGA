@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 import { checkGrain, grain, picture, shaderFiles } from './shader-files.ts';
 import { grainPreview, grainPng } from './shader-preview.ts';
 import { tsxMediaNamed } from '../ops/media-used.ts';
@@ -34,7 +34,7 @@ export default (
 `;
 
 function project(files: Record<string, string>) {
-  const dir = jsonProject();
+  const dir = filmProject();
   const ctx = createContext(dir);
   opened.push(ctx);
   for (const [f, text] of Object.entries(files)) {
@@ -132,7 +132,7 @@ export default (<Composition id="film" width={320} height={180} fps={30} duratio
       .map((f) => f.split(path.sep).join('/'))
       .filter((f) => f.endsWith('.tsx'))
       .sort();
-  assert.deepEqual(has('compositions'), ['copy.tsx', 'copy/stage.tsx']);
+  assert.deepEqual(has('compositions'), ['copy.tsx', 'copy/stage.tsx', 'teaser.tsx']);
   assert.deepEqual(has('components'), ['dot.tsx', 'dot/stage.tsx']);
   const { diagnostics } = await compileTsx(b.project.dir, 'compositions/copy.tsx');
   assert.deepEqual(
@@ -209,7 +209,7 @@ test('a renamed nested composition keeps its package shader and only its own pic
     'media/unused.png': 'unused',
   });
   const dir = a.project.dir;
-  const out = jsonProject();
+  const out = filmProject();
   assert.deepEqual(tsxExportBundle(a.project, 'film', out, true).missing, [picture]);
   const bytes = grainPng(74);
   fs.writeFileSync(path.join(dir, picture), bytes);

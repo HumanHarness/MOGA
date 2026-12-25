@@ -201,7 +201,12 @@ test('gift checkout monkey replays staff edits, expiry and retired deliveries wi
             : op === 4
               ? event({ kind: 'subscription', eventType: 'subscription.activated', orderId: 'older', originOrderId: null })
               : event({ kind: 'prepaid', eventType: 'order.completed', orderId: 'prior', originOrderId: 'older' });
-        assert.equal(orgAfter(profile, retired), 'stale', msg);
+        const next = orgAfter(profile, retired);
+        // the order it has is still the old one: a paid change of its seats, on an order of its own, opens it again
+        if (op === 3 && step < at && !profile.gift) {
+          assert.ok(next !== 'stale', msg);
+          assert.deepEqual([next.sub?.orderId, next.seats, orgStateOf(next, day(now))], ['changed', 3, 'active'], msg);
+        } else assert.equal(next, 'stale', msg);
       }
       if (step >= at) assert.deepEqual([profile.sub?.orderId, profile.seats, profile.gift, orgStateOf(profile, day(now))], ['new', 3, null, 'active'], msg);
     }

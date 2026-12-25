@@ -173,3 +173,14 @@ test('changes opened together, renewals, repeats and cut-off writes in any order
     assert.ok(Math.min(open, renew, cut, repeat, applied, kind === 'org' ? review : stale) > 3, JSON.stringify(did));
   }
 });
+
+test('person: a change keeps the plan paid for when Waffo tells the end of the order before it first', async () => {
+  for (const endFirst of [true, false]) {
+    const s = await subscriber('person', `swap${endFirst}`);
+    const pro = await s.change('pro');
+    const end = () => s.send('canceled', s.first, 1);
+    const told = () => s.send('plan_changed', pro, 2, { orderId: `ORD_swap${endFirst}_new`, currentPeriodEnd: inMonths(1) });
+    for (const go of endFirst ? [end, told] : [told, end]) await go();
+    assert.equal(await s.has(), 'pro');
+  }
+});

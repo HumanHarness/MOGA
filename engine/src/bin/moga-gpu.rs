@@ -639,9 +639,7 @@ fn run() -> Result<(), String> {
     }
 
     let t0 = Instant::now();
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
+    let (adapter, device, queue) = pollster::block_on(gpu::device(None))?;
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
     gpu.output = colour;
@@ -1316,9 +1314,7 @@ fn view_program(spec: &str) -> Result<moga_gpu::ocio::Program, String> {
 /// The engine protocol on standard input and output (`--serve`), headless.
 fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
     use moga_gpu::protocol::{self, Request, Session, Step};
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
+    let (_, device, queue) = pollster::block_on(gpu::device(None))?;
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(device_fonts);
     session.painter.draws_with(&gpu);

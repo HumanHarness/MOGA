@@ -79,8 +79,7 @@ fn draw(root: &Path, tsx: &str) -> (Vec<u8>, Vec<String>) {
     assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
     let frame = out.comp.unwrap().frame_lay(0., &mut painter);
     let (prims, _) = painter.paint(&frame);
-    let instance = wgpu::Instance::default();
-    let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(device(None)).unwrap();
     let mut r = Renderer::new(device, queue);
     (super::tests::read_square(&mut r, &prims, W), prims.missing)
 }

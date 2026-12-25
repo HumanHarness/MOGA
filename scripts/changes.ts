@@ -110,12 +110,14 @@ const ENGINE = [
 ];
 export const reachesEngine = (files: string[] | null) => files === null || files.some((f) => ENGINE.some((r) => r.test(f)));
 // The engine with its outside renderer (moga-gpu --features cef, CEF on Linux): what it compiles, its tests and fixtures,
-// what makes a component's page and has it drawn (test/component-pages.test.ts), and the job itself. A full release build of the engine, so it runs only when one of these changed.
+// what makes a component's page and has it drawn (test/component-pages.test.ts), the example that has one, and the job itself. A full release build of the engine, so it runs only when one of these changed.
 const CEF = [
   /^engine\/(?:src|tests|fixture\/outside)\//,
   /^engine\/(?:Cargo\.toml|Cargo\.lock|build\.rs|convert-(?:core|host)\.ts)$/,
   /^ops\/(?:cef|engine-draw|engine-render|item-covers|registry\/component-(?:frames|source))\.ts$/,
   /^test\/(?:component-pages\.test|ring-component)\.ts$/,
+  // its 3D device is a page (scripts/scene-ci.ts PAGES)
+  /^examples\/product-ui\/(?:compositions|golden|media|packages|pages|moga\.json)/,
   /^\.github\/workflows\/ci\.yml$/,
   /^scripts\/changes\.ts$/,
 ];
@@ -183,9 +185,10 @@ export function reachesFormal(files: string[] | null, read: (f: string) => strin
 /** Seconds a model's check took on a GitHub runner, for the ones that take more than FORMAL_SECONDS. A guess that is off only
  * leaves the groups less even. */
 const SLOW_FORMAL: Record<string, number> = {
+  money: 780,
   'frame-gesture': 240,
   'timeline-tracks': 200,
-  billing: 185,
+  billing: 230,
   access: 150,
   'frame-supply': 95,
   tsx: 80,
@@ -214,7 +217,10 @@ export function formalGroups(models: string[]): FormalGroup[] {
     next.models.push(m);
     next.seconds += cost(m);
   }
-  const named = groups.map((g, i) => ({ name: g.models.length === 1 ? g.models[0]! : `group ${i + 1}`, models: g.models.join(' ') }));
+  // a model that takes longer than a runner's share leaves one with nothing to do
+  const named = groups
+    .filter((g) => g.models.length)
+    .map((g, i) => ({ name: g.models.length === 1 ? g.models[0]! : `group ${i + 1}`, models: g.models.join(' ') }));
   return models.includes('bake-cache') ? [{ name: 'bake-cache', models: 'bake-cache' }, ...named] : named;
 }
 const CODE_FILE = /\.(?:ts|tsx|mjs|js|rs|swift)$/;

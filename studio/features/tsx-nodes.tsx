@@ -58,6 +58,7 @@ import { LayersHeader } from './tsx-layers-header';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { engineValueAt } from './tsx-engine-values';
 import { ScaleRow, scaleRowFits } from './scale-row';
+import { pageValuesOf } from '../../core/page-values.ts';
 import { SCALE_ATTRS } from '../../core/scale-lock.ts';
 
 const inspected = scopedComputed(() => {
@@ -665,7 +666,9 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
                             tag={props.node.tag}
                             node={props.node.id}
                             name={x().name}
-                            label={rotationLabel(x().name, inDepth(tsxState().tree, props.node))}
+                            label={
+                              pageValuesOf(tsxState().tree, props.node)?.[x().name]?.label ?? rotationLabel(x().name, inDepth(tsxState().tree, props.node))
+                            }
                             src={x().src}
                           />
                         }

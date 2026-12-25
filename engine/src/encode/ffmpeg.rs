@@ -552,9 +552,7 @@ mod tests {
         path: &std::path::Path,
         set: impl FnOnce(&mut Settings),
     ) -> Result<String, String> {
-        let instance = wgpu::Instance::default();
-        let (adapter, device, queue) =
-            pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
+        let (adapter, device, queue) = pollster::block_on(crate::gpu::device(None)).unwrap();
         let (w, h) = (256, 144);
         let frame = device.create_texture(&wgpu::TextureDescriptor {
             label: None,

@@ -46,6 +46,7 @@ import {
   type TsxElement,
 } from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
+import { withPageParams } from './page-params.ts';
 import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
@@ -430,6 +431,7 @@ export async function tsxElementParams(
       };
     });
   await withEffectTable(el.tag, params);
+  withPageParams(tree, el, params);
   const now = i.t === undefined ? undefined : await read(start + i.t);
   const top = tree.root[0]?.children;
   const layered = canSwitchDepth(el) && top?.includes(el);
