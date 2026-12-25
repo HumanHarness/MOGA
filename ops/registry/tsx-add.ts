@@ -15,7 +15,7 @@ import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
-import { attrSource, ok } from './tsx-elements.ts';
+import { attrSource, byItsMiddle, ok } from './tsx-elements.ts';
 import { LASTS, mediaElement } from './timeline-add.ts';
 import { mediaTable, tsxSrc } from '../media-ids.ts';
 import { tsxOf } from './tsx-read.ts';
@@ -100,7 +100,13 @@ export async function tsxAddElements(
       const name = path.basename(other, '.tsx');
       const tag = name.replace(/(^|[^A-Za-z0-9])([a-z0-9])/g, (_, _s, c: string) => c.toUpperCase()).replace(/^[^A-Z]/, 'C');
       const from = `./${path.relative(path.dirname(rel), other).split(path.sep).join('/')}`;
-      made.push({ tag, want: name, attrs: {}, seconds: s.composition.duration, top: { id: `import:${from}`, src: `import ${tag} from "${from}";` } });
+      made.push({
+        tag,
+        want: name,
+        attrs: byItsMiddle(s.composition),
+        seconds: s.composition.duration,
+        top: { id: `import:${from}`, src: `import ${tag} from "${from}";` },
+      });
     }
   }
   const fps = fpsOf(tree);

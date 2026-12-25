@@ -3,7 +3,7 @@ EXTENDS Naturals, FiniteSets
 \* What becomes of every payment for one organization, with all that can cross it in one state space: two orders the
 \* provider charges by itself, two seat changes opened side by side, a plan MOGA gives and takes back, time, news that
 \* comes late, again, in any order or at the same time, a delivery cut off between the space and D1, WorkOS out of
-\* reach, and a checkout an older Hub left. hub/org-pay.ts orgAfter and owed, hub/space.ts applyOrgEvent, hub/billing.ts,
+\* reach, and a checkout an older Hub left. hub/org-pay.ts orgAfter and owed, hub/space.ts applyOrgEvent, hub/billing-webhook.ts,
 \* hub/orgs.ts and hub/plans.ts are the code; test/hub-money.ts walks the same rules on it.
 \* Fixes: what the code does since #2266's review; none of them is the code before.
 CONSTANTS Fixes, MaxNews, MaxClock, MaxEnd, Kinds
@@ -25,8 +25,8 @@ Init == /\ clock = 0 /\ t = 1 /\ kind \in Kinds
         /\ h = [st |-> "pending", going |-> FALSE, by |-> "nobody", cur |-> 0, end |-> 0, gift |-> "no", ren |-> FALSE, due |-> FALSE, at |-> 0, sold |-> 0,
                 seats |-> 0, got |-> {}, rec |-> {}, held |-> {}, dead |-> {},
                 til |-> [o \in Orders |-> 0]]
-        \* D1: checkouts under review, those with news applied, orders canceled
-        /\ d = [review |-> {}, used |-> {}, dead |-> {}]
+        \* D1: checkouts under review, those with news applied, orders canceled, news refused and kept for a person
+        /\ d = [review |-> {}, used |-> {}, dead |-> {}, refused |-> {}]
 Paying(k) == k \in {"open","renew","recover","change"}
 Key(m) == IF m.k = "change" THEN <<0,m.n>> ELSE IF kind[m.o] = "once" THEN <<m.o,0>> ELSE <<m.o,m.n>>
 Checkout(m) == IF m.k = "change" THEN <<0,m.n>> ELSE <<m.o,0>>
@@ -34,6 +34,8 @@ State(s,now) == IF s.st = "deleted" THEN "deleted"
                 ELSE IF s.gift = "on" THEN "active" ELSE IF s.gift = "over" THEN "suspended"
                 ELSE IF s.st = "active" /\ s.end <= now THEN "suspended" ELSE s.st
 Works(s) == State(s,clock) = "active"
+\* a charge failed and the provider ended the order: the days of grace go on, and it may be paid for again
+Lapsed(s) == F("grace") /\ Works(s) /\ s.gift = "no" /\ s.due /\ s.cur \in s.dead
 \* stopping: canceled after a charge failed, and one on its way may still go through
 Charges(o) == kind[o] = "sub" /\ prov[o] \in {"live","failing","stopping"}
 
@@ -44,7 +46,7 @@ Tell(k,o,n) == /\ Cardinality(news) < MaxNews
                                      /\ news' = news \cup {[k |-> k, o |-> o, n |-> n, at |-> s]}
 Quiet1 == UNCHANGED <<clock,kind,answered,heard,lost,h,d,given,moved,stuck,noise>>
 \* beside an unpaid checkout, or once it stopped; an older Hub names no order before it
-Open == /\ origin[2] = 5 /\ State(h,clock) \in {"pending","suspended"} /\ ~(F("guard") /\ h.ren)
+Open == /\ origin[2] = 5 /\ (State(h,clock) \in {"pending","suspended"} \/ Lapsed(h)) /\ ~(F("guard") /\ h.ren)
         /\ \E from \in {h.cur} \cup (IF h.cur # 0 THEN {Older} ELSE {}) : origin' = [origin EXCEPT ![2] = from]
         /\ UNCHANGED <<t,prov,pend,chg,base,news>> /\ Quiet1
 Pay(o) == /\ origin[o] # 5 /\ prov[o] = "none" /\ clock < MaxEnd
@@ -84,7 +86,7 @@ Tick == /\ clock < MaxClock /\ \A m \in news \ (answered \cup lost) : Paying(m.k
 \* MOGA.
 Set(s) == /\ h' = s
           /\ UNCHANGED <<clock,t,prov,pend,kind,origin,chg,base,news,answered,heard,lost,d,given,moved,stuck,noise>>
-Give == /\ State(h,clock) \in {"pending","suspended"} /\ ~(F("refuse") /\ h.ren)
+Give == /\ (State(h,clock) \in {"pending","suspended"} \/ Lapsed(h)) /\ ~(F("refuse") /\ h.ren)
         /\ Set([h EXCEPT !.st = "active", !.gift = "on"])
 GiftEnds == h.gift = "on" /\ Set([h EXCEPT !.gift = "over"])
 \* Before, its owner's look a week after making it deleted it as unpaid. Now looking deletes nothing (kept).
@@ -109,16 +111,18 @@ Gone == h.going /\ Set([h EXCEPT !.st = "deleted", !.going = FALSE, !.by = "owne
 \* One delivery. The space answers from its own record, then D1 is told.
 Dead(o) == IF F("ended") THEN o \in h.dead ELSE o \in d.dead
 Named(o) == \/ origin[o] = h.cur
-            \/ F("older") /\ origin[o] = Older /\ State(h,clock) = "suspended" /\ h.gift = "no" /\ <<o,0>> \notin d.used
+            \/ F("older") /\ origin[o] = Older /\ (State(h,clock) = "suspended" \/ (F("again") /\ Lapsed(h))) /\ h.gift = "no" /\ <<o,0>> \notin d.used
+\* nothing paid for stands in the way of another order
+Vacant == State(h,clock) # "active" \/ h.gift = "on" \/ (F("again") /\ Lapsed(h))
 Applies(m) ==
   /\ h.st # "deleted"
-  /\ IF kind[m.o] = "once" THEN h.cur # m.o /\ Named(m.o) /\ (State(h,clock) # "active" \/ h.gift = "on") /\ m.n > clock
+  /\ IF kind[m.o] = "once" THEN h.cur # m.o /\ Named(m.o) /\ Vacant /\ m.n > clock
      ELSE /\ ~Dead(m.o)
           /\ CASE m.k = "change" -> /\ m.o = h.cur /\ h.gift = "no" /\ Works(h)
                                     /\ m.at >= h.sold
                [] m.o = h.cur -> h.gift = "no" /\ m.at >= h.at /\ (m.k \in {"open","renew"} => m.n > clock /\ m.n >= h.end)
                [] OTHER -> /\ m.k \in {"open","renew"} /\ m.n > clock /\ Named(m.o)
-                           /\ (State(h,clock) # "active" \/ h.gift = "on")
+                           /\ Vacant
 \* Money for something it never got. Old news of what it was given is not.
 Owed(m) == \/ kind[m.o] = "once" \* before too
            \/ /\ F("owed")
@@ -134,7 +138,7 @@ After(m) ==
   IN IF bare
      THEN IF m.k = "cancel"
           THEN IF m.o = h.cur /\ h.gift = "no" /\ m.at >= h.at
-               THEN [ended EXCEPT !.st = "suspended", !.ren = FALSE, !.at = m.at]
+               THEN [ended EXCEPT !.st = IF F("grace") /\ h.due /\ Works(h) THEN @ ELSE "suspended", !.ren = FALSE, !.at = m.at]
                ELSE IF m.o = h.cur /\ h.gift # "no" /\ m.at >= h.at THEN [ended EXCEPT !.ren = FALSE] ELSE ended
           ELSE IF Applies(m) /\ m.o = h.cur
                \* before: news of a failed charge after it stopped was kept as a canceled subscription
@@ -162,14 +166,15 @@ Deliver(m,how) ==
          took == Paying(m.k) /\ Key(m) \in s.rec
      IN /\ h' = s
         /\ given' = given \cup {q \in news : Paying(q.k) /\ Gives(s,q)}
-        /\ d' = IF how # "whole" THEN d
+        /\ d' = IF how = "down" THEN [d EXCEPT !.refused = IF F("refused") THEN @ \cup {m} ELSE @] ELSE IF how # "whole" THEN d
                 ELSE [review |-> (IF ~F("sticky") /\ took THEN d.review \ {Checkout(m)} ELSE d.review)
                                    \cup (IF holds /\ (F("told") \/ ~was \/ NeedsReceipt(m)) THEN {Checkout(m)} ELSE {}),
                       used |-> IF took THEN d.used \cup {Checkout(m)} ELSE d.used,
-                      dead |-> IF m.k = "cancel" THEN d.dead \cup {m.o} ELSE d.dead]
+                      dead |-> IF m.k = "cancel" THEN d.dead \cup {m.o} ELSE d.dead,
+                      refused |-> d.refused \ {m}]
         /\ moved' = (moved \/ (Paying(m.k) /\ m \in answered /\ s # h))
         /\ noise' = (noise \/ (holds /\ ~was /\ m \in given'))
-        /\ stuck' = (stuck \/ (holds /\ ~was /\ m.k = "open" /\ State(h,clock) = "suspended" /\ h.gift = "no"
+        /\ stuck' = (stuck \/ (holds /\ ~was /\ m.k = "open" /\ (State(h,clock) = "suspended" \/ Lapsed(h)) /\ h.gift = "no"
                                /\ ~Dead(m.o) /\ m.n > clock /\ origin[m.o] \in {h.cur,Older}))
   /\ answered' = IF how = "whole" THEN answered \cup {m} ELSE answered
   /\ UNCHANGED <<clock,t,prov,pend,kind,origin,chg,base,news,lost>>
@@ -206,7 +211,7 @@ Clear == [][(h.st # "deleted" /\ h'.st = "deleted") => \A o \in Orders : ~(Known
 \* 6. The seats paid for and given are there, and nothing works unpaid.
 Seats == (Works(h) /\ h.gift = "no") => h.seats >= 1 /\ \A c \in h.got : chg[c] = h.cur => h.seats >= base[c]+c
 Free == (Works(h) /\ h.gift = "no") => \E m \in given : m.o = h.cur /\ m.k # "change" /\ m.n >= h.end
-\* An older Hub's checkout opens an organization that stopped.
+\* A checkout, an older Hub's too, opens an organization that stopped, or is in the days after its order ended.
 Opens == ~stuck
 \* Nothing brings back an order the space heard the end of.
 Ends == [][\A o \in h.dead : ~(h'.cur = o /\ h'.gift = "no" /\ h'.st = "active" /\ (h.cur # o \/ h.st # "active"))]_vars
@@ -214,12 +219,16 @@ Ends == [][\A o \in h.dead : ~(h'.cur = o /\ h'.gift = "no" /\ h'.st = "active" 
 Sold == [][origin'[2] # origin[2] => (h.cur = 0 \/ ~Charges(h.cur))]_vars
 \* 8. One that stopped can be paid for again some day, or works.
 Back == (State(h,clock) = "suspended" /\ h.ren) ~> (~h.ren \/ State(h,clock) # "suspended")
+\* A payment lost to an outage is kept for a person (hub/billing-review.ts).
+Traced == \A m \in lost : m \in given \/ Checkout(m) \in d.review \/ m \in d.refused
 \* In the end everything paid is given, looked at, or lost to an outage.
 Settles == <>[](\A m \in Money : m \in given \/ m \in lost \/ (Key(m) \in h.held /\ Checkout(m) \in d.review))
 ------------------------------------------------------------------------
+\* A charge that failed, the end of its order and another one take four pieces of news: looked at with no seat changes
+\* and no owner who leaves, which the three of Money cross with everything else.
+Lean == chg' = chg /\ h'.st # "deleted" /\ ~h'.going
+------------------------------------------------------------------------
 \* Known not to hold yet (docs/decisions/hub.md#org-gift).
-\* A payment lost to an outage leaves nothing a person would see.
-Traced == \A m \in lost : m \in given \/ Checkout(m) \in d.review
 \* Two orders never charge for one organization at once: two checkouts opened before either was paid still can. The second
 \* is looked at (Paid), nothing cancels it.
 Single == ~(Charges(1) /\ Charges(2))

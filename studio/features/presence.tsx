@@ -9,7 +9,7 @@ import { signal, Text, untracked, View } from 'nsh';
 import { Button as Press, Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { base, rpc } from '../api';
-import { composition, info, playhead, playing, selection } from '../store';
+import { info, playhead, playing, selection, shownComposition } from '../store';
 import { here, perScope, scoped } from '../scope';
 import { Hint, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
@@ -29,7 +29,7 @@ export const myPresenceId = () => `window-${windowId()}`;
 /** Everyone but this window. */
 export const others = () => presence().filter((p) => p.id !== myPresenceId());
 /** The others on the composition in front, not away: what the stage outlines and the play bar marks for them. */
-export const othersHere = () => others().filter((p) => p.state !== 'away' && !!p.where?.composition && p.where.composition === composition());
+export const othersHere = () => others().filter((p) => p.state !== 'away' && !!p.where?.composition && p.where.composition === shownComposition());
 /** The elements the others here have picked or are changing, as the stage follows them (scene unknown: the stage finds
  * an element by its id alone). At most 200 (presence_set's own limit). */
 export const othersPicks = () => {
@@ -52,7 +52,8 @@ const page = globalThis as { addEventListener?: (type: string, f: () => void) =>
 
 /** What this window says now: where it is, and its name (signed in, theirs; otherwise a Studio window). */
 function sayNow() {
-  const c = composition();
+  // the composition on screen by its name, in JSON or in TSX
+  const c = shownComposition();
   const elements = [...new Set((selection()?.picks ?? []).map((p) => p.layer))].slice(0, 200);
   // the playhead where it stopped: never while it plays, so the others' bars are not redrawn every frame
   const t = c && !playing() ? Math.round(playhead() * 100) / 100 : undefined;

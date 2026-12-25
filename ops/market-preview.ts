@@ -16,7 +16,7 @@ import { importSource } from './source-packages.ts';
 import { importPackage } from './packages.ts';
 import { importBundle } from './bundles.ts';
 import { download } from './download.ts';
-import { hubUrl, info } from './hub.ts';
+import { hubBuilds, hubUrl, info, prebuild } from './hub.ts';
 import { readAny, sha, SOURCE_COMPONENT, TAG, type AnyManifest } from './package-format.ts';
 import { home } from './projects.ts';
 import { MG, Project } from './project.ts';
@@ -84,7 +84,7 @@ const pending = new Map<string, Promise<Preview>>();
 /** A component is converted once per theme. Keep it separate from a bundle composition of the same name. */
 export function previewProject(pkg: Package, item: string, theme?: string, make?: MakePreview): Promise<Preview> {
   const variant = theme === 'dark' ? 'dark' : 'light';
-  const key = JSON.stringify([cacheRoot(), pkg.name, pkg.hash, item, variant]);
+  const key = JSON.stringify([cacheRoot(), pkg.name, pkg.hash, item, variant, !!make]);
   const started = pending.get(key);
   if (started) return started;
   const result = prepare(pkg, item, variant, make).finally(() => pending.delete(key));
@@ -99,7 +99,8 @@ async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make
   const root = path.join(cacheRoot(), pkg.hash.slice(7, 23));
   // Source definitions share a pinned copy. Separate 0.x imports so conversions cannot overwrite a sibling's pages or package records.
   const owner = pkg.kind === 'source' ? JSON.stringify([pkg.name, 'preview-text-v1']) : JSON.stringify([pkg.name, item]);
-  const dir = component ? path.join(root, 'tsx-' + theme, sha(owner).slice(0, 16)) : root;
+  // converted for the engine (`make`), each theme in a copy of its own; else the stage's documents, read as they came
+  const dir = make ? path.join(root, 'tsx-' + theme, sha(owner).slice(0, 16)) : root;
   if (!fs.existsSync(path.join(dir, 'moga.json'))) {
     for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
     fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: `${pkg.name} (market preview)` }, null, 2) + '\n');
@@ -107,7 +108,7 @@ async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make
   const now = new Date();
   fs.utimesSync(root, now, now);
   const p = new Project(dir);
-  const ready = component ? fs.existsSync(path.join(dir, 'compositions', composition + '.tsx')) : p.list('compositions').includes(composition);
+  const ready = fs.existsSync(path.join(dir, 'compositions', composition + '.tsx')) || (!component && p.list('compositions').includes(composition));
   if (!ready) {
     const bytes = await download(`${hubUrl()}/v1/blobs/${pkg.hash}?preview=1`, {
       label: `${pkg.name}@${pkg.version}`,
@@ -117,6 +118,8 @@ async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make
     });
     const { manifest } = readAny(bytes);
     if (manifest.hash !== pkg.hash || manifest.name !== pkg.name) throw new Error(`${pkg.name} came back as another version`);
+    // where MOGA cannot bundle (the web version) a component in TypeScript draws from the Hub's build of it
+    prebuild(bytes, await hubBuilds(hubUrl(), bytes));
     if (manifest.kind === 'bundle') importBundle(p, bytes, { items: [item], replace: true, skipRemote: true });
     else if (manifest.kind === 'source' && component) importSource(p, bytes);
     else if (manifest.kind === 'component' && component) importPackage(p, bytes, { replace: true });

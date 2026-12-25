@@ -8,7 +8,8 @@ import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks
 import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
 import type { LoadStep, LoadTrace } from './stage-trace';
 export type { LoadStep, LoadTrace } from './stage-trace';
-import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
+import { activeTab, asset, composition, duration, lang, mode, playhead, playing, reference, tell, tellError, timeline } from '../store';
+import { frameRate } from './frame-rate';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
 import { noteStageFormat } from './preview-format';
@@ -667,7 +668,7 @@ scopeEffect(() => {
 });
 
 /** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */
-const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : (timeline()?.fps ?? 30))));
+const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : frameRate())));
 
 // play in real time from the playhead: a composition on the stage's own clock, frame-exact; a reference video in its own
 // <video> (the stage reports each frame); a sound in the app (sound-frame.tsx); compare mode stepped from here

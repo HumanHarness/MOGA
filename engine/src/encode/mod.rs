@@ -346,6 +346,9 @@ pub struct Convert {
     fragments: std::sync::OnceLock<[wgpu::RenderPipeline; 2]>,
     params: wgpu::Buffer,
     pub planes: Layout,
+    /// 10-bit planes are written as whole 16-bit words: the device has no 16-bit normalised textures (a browser's)
+    words: bool,
+    pub colour: Output,
     /// the working space the frames it converts were drawn in
     pub working: crate::colour::Working,
     /// the frames are a display view's code values, converted to planes as they are
@@ -388,8 +391,23 @@ impl Convert {
             fragments: Default::default(),
             params,
             planes,
+            words: planes.bits() > 8
+                && !device
+                    .features()
+                    .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM),
+            colour,
             working: *working,
             encoded,
+        }
+    }
+
+    /// The formats of the Y and CbCr planes this device takes for [`Convert::planes`].
+    pub fn formats(&self) -> (wgpu::TextureFormat, wgpu::TextureFormat) {
+        use wgpu::TextureFormat as F;
+        if self.words {
+            (F::R16Uint, F::Rg16Uint)
+        } else {
+            self.planes.formats()
         }
     }
 
@@ -443,8 +461,12 @@ impl Convert {
                 cache: None,
             })
         };
-        let (yf, uvf) = self.planes.formats();
-        [pipeline("y_fs", yf), pipeline("uv_fs", uvf)]
+        let (yf, uvf) = self.formats();
+        if self.words {
+            [pipeline("y_words_fs", yf), pipeline("uv_words_fs", uvf)]
+        } else {
+            [pipeline("y_fs", yf), pipeline("uv_fs", uvf)]
+        }
     }
 
     pub fn record(

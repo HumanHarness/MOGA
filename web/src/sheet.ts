@@ -14,12 +14,16 @@ const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
 
 const decode = (files: Still[]) => Promise.all(files.map((f) => createImageBitmap(new Blob([fs.readFileSync(f.file)]))));
 
-async function write(c: OffscreenCanvas, out: string): Promise<string> {
+/** `through` runs the write: a job's own, which then knows the file as its output (web/src/background-save.ts). */
+async function write(c: OffscreenCanvas, out: string, through: (run: () => void) => void = (run) => run()): Promise<string> {
   const type = out.endsWith('.png') ? 'image/png' : out.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
   // -q:v 4 on the desktop is about this quality
   const blob = await c.convertToBlob({ type, quality: 0.85 });
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, Buffer.from(await blob.arrayBuffer()));
+  const bytes = Buffer.from(await blob.arrayBuffer());
+  through(() => {
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, bytes);
+  });
   return out;
 }
 
@@ -68,7 +72,7 @@ export async function lookSheet(files: Still[], out: string, o: { cols: number; 
 
 /** As ops/render.ts contactSheet: stills 480 px wide, cols across, each labelled at its top left with its time and frame
  * on a dark box; the cells left over are grey. */
-export async function contactSheet(files: Still[], out: string, cols = 4): Promise<string> {
+export async function contactSheet(files: Still[], out: string, cols = 4, through?: (run: () => void) => void): Promise<string> {
   const pics = await decode(files);
   try {
     const tw = 480,
@@ -91,7 +95,7 @@ export async function contactSheet(files: Still[], out: string, cols = 4): Promi
       g.fillStyle = 'white';
       g.fillText(text, x + 10, y + 10);
     });
-    return await write(c, out);
+    return await write(c, out, through);
   } finally {
     pics.forEach((p) => p.close());
   }

@@ -1,6 +1,6 @@
 import { closeCache } from './features/cache-strip';
 import { ask as cachedAsk, queries } from './query';
-import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
+import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage, untracked } from 'nsh';
 import { here, perScope, scoped, scopedComputed } from './scope';
 import { readTimeline, reviseProject } from './timeline-read';
 import { heardVersions } from './landed';
@@ -49,22 +49,7 @@ import { showChat } from './features/hub-view';
 import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
 import { availableLocales, setLocale, t as tr } from 'nsh/i18n';
 
-export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
-/** A time as a timestamp: m:ss.cc (0:04.97, or -0:00.50 before an element's start). */
-export const stamp = (t: number) => {
-  const cs = Math.round(t * 100);
-  const neg = cs < 0;
-  const a = Math.abs(cs);
-  const m = Math.floor(a / 6000);
-  return `${neg ? '-' : ''}${m}:${String(Math.floor((a % 6000) / 100)).padStart(2, '0')}.${String(a % 100).padStart(2, '0')}`;
-};
-/** How the preview's clock counts: a timestamp, or frames. Remembered. */
-export const timeUnit = signal<'time' | 'frame'>('time');
-void Storage.getItem('moga.timeUnit').then((v) => (v === 'frame' || v === 'time') && timeUnit.set(v));
-export const setTimeUnit = (u: 'time' | 'frame') => {
-  timeUnit.set(u);
-  void Storage.setItem('moga.timeUnit', u);
-};
+export { fmt, setTimeUnit, stamp, timeUnit } from './features/time-unit';
 
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = scoped<Info | null>(null);
@@ -248,11 +233,15 @@ export function saveSettings(s: {
 export function setMode(m: Appearance) {
   saveSettings({ appearance: m });
 }
+/** Reads the project again. The composition in front is asked for first, beside the project's info and not after it: its
+ * answer is what the preview draws, and an undo is seen no sooner than that (#2775). */
 export async function loadProject() {
   const s = here();
   const current = stillInProject(s);
+  const heard = untracked(tsxState).asked;
+  if (untracked(activeTab)?.kind === 'tsx') tsxEvent({ type: 'reread' }, s);
   try {
-    const { info: i, first } = await projectForOpen(s, current);
+    const { info: i, first, separated } = await projectForOpen(s, current);
     if (!current()) return;
     await s.run(() => {
       batch(() => {
@@ -263,7 +252,8 @@ export async function loadProject() {
         openTab(
           'format' in first && first.format === 'tsx' ? { kind: 'tsx', name: `compositions/${first.name}.tsx` } : { kind: 'composition', name: first.name },
         );
-      else return refresh();
+      // the read sent above has what changed before it, not the files written since
+      else return refresh(separated ? {} : { after: heard });
     });
   } catch (e) {
     if (current()) s.run(() => error.set(withRef(e)));
@@ -344,11 +334,11 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
     references.set(rf);
     media.set(md);
   });
-  if (!target) return;
-  void loadVersions();
+  if (target) void loadVersions();
+  else if (!timelineComposition()) return; // a composition in TSX is linted by its file, as the timeline's operations take it
   // a reference is pixels, a sound sound: nothing to lint
   if (reference() || mediaFile()) return lint.set(null);
-  rpc('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
+  rpc('lint', { ...(target ?? { composition: timelineComposition() }), render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 
 const poster = perScope(() => ({ name: '' }));
@@ -533,8 +523,8 @@ export async function opened() {
       if (!opening.of(w)()) throw e;
     }
 }
-/** Shows the conversation `read` answers, unless another is asked for (or the project is left) meanwhile. */
-async function showChatOf(read: Promise<Chat>, id?: string) {
+/** Shows what `read` answers unless another is asked for meanwhile; closes the list if it was open then (`listed`). */
+async function showChatOf(read: Promise<Chat>, id?: string, listed = sessionsOpen()) {
   const w = here();
   const mine = { id, read };
   opening.set(mine);
@@ -545,7 +535,7 @@ async function showChatOf(read: Promise<Chat>, id?: string) {
         batch(() => {
           opening.set(null);
           chat.set(c);
-          sessionsOpen.set(false);
+          if (listed) sessionsOpen.set(false);
         });
         if (id && (working(c) || c.orchestrator)) follow(id);
       });
@@ -571,13 +561,13 @@ export async function loadChats() {
     if (!current()) return;
     return w.run(() => {
       chats.set(c);
-      if (!chat() && !opening() && c[0]) return openChat(c[0].id);
+      if (!chat() && !opening() && c[0]) return openChat(c[0].id, false);
     });
   });
   await Promise.all([ready, last]);
 }
-export async function openChat(id: string) {
-  await showChatOf(rpc('get_chat', { id }, here()), id);
+export async function openChat(id: string, listed?: boolean) {
+  await showChatOf(rpc('get_chat', { id }, here()), id, listed);
 }
 export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate = false): Promise<Chat> {
   const w = here();

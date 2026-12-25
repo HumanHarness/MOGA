@@ -1,9 +1,11 @@
 // A test-only entry: the conversation pane over a server that answers when the test says. `answer-first` and
-// `answer-last` let one request still waiting be answered; `load`, `new`, `open-a`, `open-b` ask, as the project opening, 新对话 and the list do.
+// `answer-last` let one request still waiting be answered; `load`, `new`, `open-a`, `open-b` ask, as the project opening, 新对话 and the list do;
+// `at-open-a` presses the composer's @ and asks for a in one turn.
 import { mount, signal, Text, View } from 'nsh';
 import { ChatPane } from '../features/chat';
 import * as store from '../store';
 import { Button } from '../ui/button';
+import { spots } from '../ui/spot';
 
 type Held = { answer: () => void };
 const held = signal<Held[]>([]);
@@ -41,6 +43,14 @@ mount(() => (
       <Button label="new" onPress={() => void store.newChat('claude')} testID="new" />
       <Button label="a" onPress={() => void store.openChat('a')} testID="open-a" />
       <Button label="b" onPress={() => void store.openChat('b')} testID="open-b" />
+      <Button
+        label="@ a"
+        onPress={() => {
+          spots().get('composer-at')!.press!();
+          void store.openChat('a');
+        }}
+        testID="at-open-a"
+      />
       <Button label="first" onPress={() => held()[0]?.answer()} testID="answer-first" />
       <Button label="last" onPress={() => held().at(-1)?.answer()} testID="answer-last" />
       <Button label="film" onPress={() => store.tabs.set([{ kind: 'tsx', name: 'compositions/teaser.tsx' }])} testID="film" />

@@ -29,6 +29,8 @@ export type OrgSubEvent = {
   unused?: boolean;
   /** Its order was canceled: nothing brings it back. */
   ended?: boolean;
+  /** Its last payment went back in full (billing-receipts.ts): nothing goes on. */
+  refunded?: boolean;
   paidAt?: string;
   agreed?: { since: string; until: string };
   quote?: { base: number; until: string };
@@ -92,6 +94,9 @@ export type OrgSubscription = {
 /** Whether the provider may still charge for this subscription: its owner has to cancel it before MOGA gives a plan. */
 export const renews = (sub: OrgSubscription | null | undefined) =>
   sub?.pay === 'subscription' && !!sub.orderId && (sub.status === 'active' || sub.status === 'past_due');
+/** Whether a charge failed and the provider then ended the subscription: it works for what is left of its GRACE_DAYS, and
+ * its owner may pay again. */
+export const lapsed = (o: OrgProfile, now?: string) => !o.gift && o.sub?.status === 'canceled' && orgStateOf(o, now) === 'past_due';
 /** A month later, the same day (the last of a shorter month): when a prepaid period of `months` that starts at `iso`
  * ends. */
 export function addMonths(iso: string, months: number): string {
@@ -206,12 +211,15 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
   // Staff may have given or extended a gift while a checkout was open. It keeps the
   // previous order. Only the checkout opened against that order can take over.
   const same = cur?.orderId === ev.orderId;
+  // the money for its one prepaid period went back (billing-receipts.ts)
+  if (same && cur.pay === 'prepaid' && ev.eventType === 'subscription.canceled')
+    return { ...had, state: orgOnEvent(from, ev.eventType), sub: { ...cur, status: 'canceled', periods: [], periodEnd: ev.eventAt, eventAt: ev.eventAt } };
   const replaces = ev.kind === 'change' && ev.eventType === 'subscription.plan_changed';
   const root = cur?.pay === 'prepaid' ? (cur.prepaidRoot ?? cur.orderId) : null;
   let periods = periodsOf(cur, ev.now);
   const unbound = ev.unboundPrepaidAt && !ev.originOrderId && cur?.pay === 'prepaid' && !had.gift;
   // Hubs before migration 0034 opened a checkout for a suspended organization without naming the order before it.
-  const unnamed = !!ev.unused && ev.kind === 'subscription' && !ev.originOrderId && from === 'suspended' && !had.gift;
+  const unnamed = !!ev.unused && ev.kind === 'subscription' && !ev.originOrderId && (from === 'suspended' || lapsed(had, ev.now)) && !had.gift;
   const extension = ev.kind === 'prepaid' && (unbound || (root && ev.originOrderId === root));
   const seatPeriod =
     ev.kind === 'seats'
@@ -260,10 +268,14 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
     const paidPeriod = ev.eventType === 'subscription.activated' || ev.eventType === 'subscription.renewed';
     if (!same && !replaces && (ev.kind !== 'subscription' || !paidPeriod)) return 'stale';
     if (paidPeriod && (!ev.periodEnd || ev.periodEnd <= ev.now || (same && cur.periodEnd && ev.periodEnd < cur.periodEnd))) return 'stale';
-    if (!same && !replaces && cur?.orderId && !had.gift && from !== 'suspended' && from !== 'pending') return 'stale';
+    if (!same && !replaces && cur?.orderId && !had.gift && from !== 'suspended' && from !== 'pending' && !lapsed(had, ev.now)) return 'stale';
     if (same && newest && newest > ev.eventAt) return 'stale';
     to = moveOrg(from, ev.eventType === 'subscription.plan_changed' ? from : orgOnEvent(from, ev.eventType));
     periodEnd = (overtaken ? null : ev.periodEnd) ?? (cur?.orderId === ev.orderId || replaces ? (cur?.periodEnd ?? null) : null);
+    // the provider gives a failed charge up after about a day; the days of grace go on (decided 2026-12-24 for #2414)
+    if (same && ev.eventType === 'subscription.canceled' && from === 'past_due' && cur.periodEnd && !ev.refunded) to = 'past_due';
+    // only money moves the end paid for
+    if (same && !replaces && !PAID.includes(ev.eventType) && cur.periodEnd) periodEnd = cur.periodEnd;
     if (replaces && cur) {
       nextSeats = undefined;
       const since = ev.quote?.until ?? cur.periodEnd;
@@ -276,8 +288,17 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
     else if (cur?.orderId === ev.orderId) seats = cur.seats;
   }
   // stopped because a charge failed, its subscription may still be charged: only a canceled one is over
-  const failing = to === 'past_due' || (to === 'suspended' && ev.eventType === 'subscription.past_due');
-  const status: OrgSubscription['status'] = failing ? 'past_due' : to === 'active' || to === 'canceling' ? to : to === 'suspended' ? 'canceled' : 'pending';
+  const over = ev.eventType === 'subscription.canceled' && to !== 'pending';
+  const failing = !over && (to === 'past_due' || (to === 'suspended' && ev.eventType === 'subscription.past_due'));
+  const status: OrgSubscription['status'] = over
+    ? 'canceled'
+    : failing
+      ? 'past_due'
+      : to === 'active' || to === 'canceling'
+        ? to
+        : to === 'suspended'
+          ? 'canceled'
+          : 'pending';
   const soldAt = same && !replaces ? cur.soldAt : ev.eventAt;
   const working = to === 'active' || to === 'canceling' || to === 'past_due';
   // late news of a subscription that ended takes nothing from what MOGA gave since
