@@ -60,6 +60,8 @@ export type SyncStatus = {
   /** files of the change sent that the room has not answered yet, or on its way when the socket dropped: the next
    * hello's answer says whether it landed, and it is never sent again blindly */
   unconfirmed?: string[];
+  /** when the wait those two say began (ms): the same until nothing waits */
+  since?: number;
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;

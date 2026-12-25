@@ -12,8 +12,9 @@ import type { SyncStatus } from './live-options.ts';
  * for media to upload, held by a running turn, or a reader's); unconfirmed: files of the change sent that the room has
  * not answered, or that was on its way when the socket dropped (its next hello's answer says whether it landed: never
  * sent again blindly, live-link.ts). A file written again since its change was sent is both. A file held for not being
- * whole is said under held instead. */
-export type Waiting = { pending?: string[]; unconfirmed?: string[] };
+ * whole is said under held instead. since: when this wait began (ms), the same until nothing waits, so who looks now and
+ * then can tell one long wait from two short ones (#2856). */
+export type Waiting = { pending?: string[]; unconfirmed?: string[]; since?: number };
 
 /** What waits, from the link and the files changed here. wrote: the files a write here was seen in since they were last
  * sent (an operation said so, or their stamps moved), so a restart's measuring every file against the room's does not
@@ -62,6 +63,7 @@ export class Writes {
   /** each file's last write seen, by number */
   private readonly wrote = new Map<string, number>();
   private n = 0;
+  private since?: number;
   private readonly dirty: Set<string>;
   constructor(dirty: Set<string>) {
     this.dirty = dirty;
@@ -93,7 +95,9 @@ export class Writes {
     this.touch(unmeasured(shadow, this.dirty, this.wrote, read, (f) => unread.has(f)));
   }
   waiting(link: Link, held: readonly string[]): Waiting {
-    return waiting(link, this.dirty, this.wrote, held);
+    const now = waiting(link, this.dirty, this.wrote, held);
+    this.since = now.pending || now.unconfirmed ? (this.since ?? Date.now()) : undefined;
+    return this.since === undefined ? now : { ...now, since: this.since };
   }
 }
 
