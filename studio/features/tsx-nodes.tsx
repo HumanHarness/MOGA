@@ -44,7 +44,7 @@ import { readMap } from '../../core/tsx-mapping.ts';
 import { rigControls } from '../../core/tsx-inputs.ts';
 import { RigField, showRig } from './rig-field';
 import { Field } from './tsx-field';
-import { valueOf } from '../../core/tsx-values.ts';
+import { displayNameOf, valueOf } from '../../core/tsx-values.ts';
 import { byName, focusParam, params, type Param } from './params';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
 import { CameraValues, showSection } from './camera-values';
@@ -538,7 +538,7 @@ function LayerRow(props: { layer: TsxEl }) {
           }
           open={open()}
           picked={(tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id) || pickedLayers(tsxPick()).includes(props.layer.id)}
-          title={props.layer.id}
+          title={displayNameOf(props.layer) || props.layer.id}
           count={nodes().length}
           depth={0}
           onPress={(e) => {

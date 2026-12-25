@@ -4232,6 +4232,9 @@ const PLACE: &[Spec] = &[
     p("muted", Type::Bool, false, None),
     p("locked", Type::Bool, false, None),
     p("label", Type::String, false, None),
+    // what people call it, any text beside its id (docs/decisions/tsx-format.md#ids): for the timeline and the
+    // operations' answers, never drawn
+    p("displayName", Type::String, false, None),
 ];
 
 /// Whether this element or one in it is solo.
@@ -4645,6 +4648,8 @@ const TRACK: &[Spec] = &[
     p("locked", Type::Bool, false, None),
     p("sync", Type::Bool, false, None),
     p("label", Type::String, false, None),
+    // what people call it, any text beside its id; its number is still its place
+    p("displayName", Type::String, false, None),
     // its fader: what is heard of every sound on it, 1 as its clips have it (0 to 2, +6 dB at most), not keyed
     p("volume", Type::Number, false, Some((0.0, 2.0))),
 ];
