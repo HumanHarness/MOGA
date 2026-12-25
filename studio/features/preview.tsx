@@ -651,7 +651,14 @@ export function PreviewPane() {
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
-                <If when={framed()} else={<Empty icon={DEFAULT_ICON} title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
+                <If
+                  when={framed()}
+                  else={
+                    <If when={info()}>
+                      <Empty icon={DEFAULT_ICON} title={tr('preview.empty_title')} body={tr('preview.empty_body')} />
+                    </If>
+                  }
+                >
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
                     {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
                     <If when={!soundTab()} else={<SoundFrame room={room()} />}>

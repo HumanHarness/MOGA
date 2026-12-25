@@ -65,6 +65,7 @@ studio/test/pin-windows.test.tsx
 studio/test/playbar-rows.test.tsx
 studio/test/popout.test.tsx
 studio/test/preview-top.test.tsx
+studio/test/preview-unread.test.tsx
 studio/test/probe.test.tsx
 studio/test/project-colour-shots.test.tsx
 studio/test/project-manage-window.test.tsx
