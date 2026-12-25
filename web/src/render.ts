@@ -59,6 +59,8 @@ type VideoItem = {
     encode?: Encode;
     alpha?: boolean;
     crop?: Crop;
+    /** the id of the one element drawn, without sound (ops/tsx-alone.ts) */
+    solo?: string;
     /** a display and view of the project's colour configuration to draw through */
     view?: DisplayView;
   };

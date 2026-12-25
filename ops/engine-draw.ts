@@ -11,7 +11,7 @@ import path from 'node:path';
 import { Effect } from 'effect';
 import { holdCores, shareOf } from './cores.ts';
 import { errorCode } from '../core/error-code.ts';
-import { ALPHA_CODECS, audioCodecOf, audioCodecRefusal, ENCODE_DEFAULTS, videoExt, type Crop } from './encode.ts';
+import { ALPHA_CODECS, audioCodecOf, audioCodecRefusal, cropAt, ENCODE_DEFAULTS, videoExt } from './encode.ts';
 import { runEngine, type Ran } from './engine-run.ts';
 import { ENGINE_MEMORY_UPGRADE, engineCommand, engineEncodeArgs, engineMemoryArgs, hasPages } from './engine-render.ts';
 import { projectWorking } from './project-working.ts';
@@ -138,15 +138,6 @@ export async function engineStills(
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-}
-
-/** A part of the film in the pixels it is drawn at, grown to even ones: nothing of it is cut, and 4:2:0 keeps its
- * colours in place. */
-function cropAt(c: Crop, scale: number, size: { w: number; h: number }): Crop {
-  const down = (n: number, max: number) => Math.min(max - 2, Math.max(0, Math.floor((n * scale) / 2) * 2));
-  const up = (n: number, max: number) => Math.min(max, Math.ceil((n * scale) / 2) * 2);
-  const [x, y] = [down(c.x, size.w), down(c.y, size.h)];
-  return { x, y, w: Math.max(2, up(c.x + c.w, size.w) - x), h: Math.max(2, up(c.y + c.h, size.h) - y) };
 }
 
 /** The bitrates Media Foundation's AAC encoder takes (engine/src/encode/windows.rs aac_bytes). */

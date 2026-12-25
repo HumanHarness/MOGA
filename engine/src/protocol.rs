@@ -22,9 +22,10 @@
 //!   { op: "draw", at, scale?, still? }         → { items, glyphs }: drawn and shown on the host's surface; with `scale`
 //!                                              (under 1), drawn at that share of its pixels (a preview's resolution);
 //!                                              with `still`, without motion blur
-//!   { op: "pixels", at, scale?, still?, width?, ground? } → { width, height } + RGBA bytes, premultiplied, row by row; with
+//!   { op: "pixels", at, scale?, still?, width?, size?, ground? } → { width, height } + RGBA bytes, premultiplied, row by row; with
 //!                                              `width` (less than the frame's), shrunk on the GPU to that width and
 //!                                              its height in proportion before it is read (a cover, ops/covers.ts);
+//!                                              drawn at `size` as `planes` is (a transparent film's frame);
 //!                                              `ground: false` leaves the composition's background out (transparent)
 //!   { op: "planes", at, size? }                → { width, height, layout: "nv12" } + the frame as an export encodes it:
 //!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
@@ -151,10 +152,17 @@ fn draw_at(mut frame: Frame, scale: Option<f64>, still: bool) -> Frame {
     {
         let part = |n: f64| (n * scale).round().max(1.0);
         let (w, h) = (part(frame.width), part(frame.height));
+        draw_in(&mut frame, w, h);
+    }
+    frame
+}
+
+/// Draws the whole of `frame` in w×h pixels.
+fn draw_in(frame: &mut Frame, w: f64, h: f64) {
+    if frame.width > 0.0 && frame.height > 0.0 && w > 0.0 && h > 0.0 {
         let matrix = [w / frame.width, 0.0, 0.0, h / frame.height, 0.0, 0.0];
         frame.lay_in(matrix, (w, h));
     }
-    frame
 }
 
 fn has_pages(nodes: &[moga_format::format::Node]) -> bool {
@@ -295,6 +303,9 @@ pub enum Request {
         still: bool,
         #[serde(default)]
         width: Option<u32>,
+        /// as `planes`' `size`: the frame drawn at it
+        #[serde(default)]
+        size: Option<[u32; 2]>,
         /// false: the composition's background left out, transparent there (an exported picture that keeps alpha)
         #[serde(default = "yes")]
         ground: bool,
@@ -825,9 +836,13 @@ impl Session {
                 scale,
                 still,
                 width,
+                size,
                 ground,
             } => {
                 let mut frame = draw_at(self.frame_at(at)?, scale, still);
+                if let Some([w, h]) = size {
+                    draw_in(&mut frame, f64::from(w), f64::from(h));
+                }
                 if !ground {
                     frame.ground = None;
                 }

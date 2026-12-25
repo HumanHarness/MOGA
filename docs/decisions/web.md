@@ -564,9 +564,11 @@ moga-gpu's (`ops/engine-draw.ts`). `web/src/engine-draw.ts` (swapped in by the w
 headless in the kernel worker, where the project's files are: it reads them there (a long video a range at a time),
 hands in the faces moga-gpu would use (the stage's sheets as the site serves them, the packs', the project's
 `fonts/fonts.css`), and answers `still` with the engine's pixels and `render` with `exportFilm`, its planes encoded by
-WebCodecs; a smaller export resizes the planes (a triangle filter as wide as the step), so the colours stay the
-engine's BT.709. The site carries the engine under its bytes' name (`engine/<hash>/`, cached for good); UAT's build
-makes it (`scripts/engine-wasm.ts`). As on the desktop, no theme yet; H.264 only. An `<Html>` layer is
+WebCodecs; a smaller export is drawn smaller by the engine, so the colours stay its BT.709. MP4 holds H.264 or H.265,
+WebM VP9 with Opus. A transparent WebM, or one element alone cut to its box, is encoded from the engine's `pixels` drawn
+without the ground (`runtime/engine-export.ts` `i420a`): their colours freed of the alpha they were multiplied by and
+written as the planes are, the alpha beside them as the WebM's second VP9 stream; ProRes stays the desktop app's. The site carries the engine under its bytes' name (`engine/<hash>/`, cached for good); UAT's build
+makes it (`scripts/engine-wasm.ts`). As on the desktop, no theme yet. An `<Html>` layer is
 drawn by the page around the kernel (row 20, below). `test/web-engine-draw.test.ts`, over
 SwiftShader against moga-gpu over lavapipe, a picture, a VP9 clip, Latin and Chinese text and a moving bar: stills
 64.0 dB (at most 3 levels off), the film at CRF 18 45.5 dB at worst (a frame off is 33.3), half size 35.4 dB against

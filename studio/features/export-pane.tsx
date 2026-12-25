@@ -20,7 +20,6 @@ import { CloudAction, cloudLine } from './export-cloud';
 import {
   clearFinished,
   formatOf,
-  keepsAlpha,
   openExport,
   openFrameExport,
   openLayerExport,
@@ -166,7 +165,7 @@ function Offers() {
             </View>
           </View>
         </If>
-        <If when={tl() && keepsAlpha(shown()) && pickedLayer()}>
+        <If when={tl() && pickedLayer()}>
           <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-muted-foreground">
             {tr('export.picked', { name: pickedLayer() })}
           </Text>
@@ -174,7 +173,7 @@ function Offers() {
             <Offer
               icon="layers"
               title={tr('export.offer_layer')}
-              body={tr('export.offer_layer_body', { name: pickedLayer() })}
+              body={tr(WEB ? 'export.offer_layer_body_web' : 'export.offer_layer_body', { name: pickedLayer() })}
               onPress={openLayerExport}
               testID="export-offer-layer"
             />
