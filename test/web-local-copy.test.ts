@@ -112,10 +112,27 @@ test('a write storage refused: the project says which files are only in this tab
   assert.equal(local.unsaved(), false);
 });
 
+test('a write on its way says since when: the same while it lasts, another for the next one', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const local = new Local();
+  const since = () => local.copy('/moga/project').since;
+  local.writing(true);
+  const first = since();
+  t.mock.timers.tick(700);
+  local.writing(true);
+  assert.equal(since(), first, 'one long wait');
+  local.writing(false);
+  assert.equal(since(), undefined);
+  t.mock.timers.tick(300);
+  local.writing(true);
+  assert.notEqual(since(), first, 'another write');
+});
+
 test('a write still on its way to storage is pending in the status, but the page asks before the tab closes', () => {
   const local = new Local();
   local.writing(true);
-  assert.deepEqual(local.copy('/moga/project'), { state: 'pending' });
+  const one = local.copy('/moga/project');
+  assert.equal(one.state, 'pending');
   assert.equal(local.unsaved(), true);
   local.writing(false);
   assert.equal(local.unsaved(), false);
