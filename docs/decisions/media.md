@@ -275,8 +275,10 @@ that do not show it stay, and with the old file put back the old frames are foun
 file let them all go before). The stage takes the versions with the session that opens the files, never before it, or a
 picture of the old file would be kept as the new one's (`formal/frame-disk/FileVersions.tla`). A file the composition
 does not name changes nothing. The server's file watch tells the Studio of a file in `media/` changed from outside
-MOGA, which draws again what uses it and so fetches the versions again: before, a clip replaced under its name went on showing the old one, cache or not, until the
-next edit. Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
+MOGA, which draws again what uses it and so fetches the versions again: before, a clip replaced under its name went on
+showing the old one, cache or not, until the next edit. The faces the frame's words can be drawn with are in the content
+key too (`Painter::faces_of`), and no others: a font added for another composition renames nothing (#2899). Hashing a
+frame through its `Debug` text took 155 ms on 56,320 stars against
 30 ms to sample it on BEAR-PC, and made such a composition 3.5 times slower with the cache on; serialized it still
 took 65 ms there, against 46 ms to draw the whole frame, so playing keeps frames under their place alone
 (`place_key`) and only a paused frame is hashed for its content. A hold keeps its content key, so it is kept once;

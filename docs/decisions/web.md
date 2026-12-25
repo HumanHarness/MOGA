@@ -305,8 +305,8 @@ kept in OPFS under the project's `out/baked/engine/`.
 
 How it works (`runtime/engine-bake.ts`, `engine/src/protocol.rs`, `ops/engine-baked.ts`):
 
-- The engine names a frame: `key` hashes (XXH3-128) the frame's description with the engine's version and the
-  project's media stamp (`GET /api/baked-stamp`, a hash of the paths, sizes and times of `media/`, `fonts/` and
+- The engine names a frame: `key` hashes (XXH3-128) the frame's description with the engine's version, the faces its
+  words can be drawn with and the project's media stamp (`GET /api/baked-stamp`, a hash of the paths, sizes and times of `media/`, `fonts/` and
   `sites/`), and the folder hash of every `<Html>` page the frame shows (`pageFolders`), wherever its `src` is in the
   project. A frame that does not change, such as a hold, keeps its key, so it is baked once. The hashes are asked for
   again before a play, a bake and each write, so an edited page is never shown from an old frame. A page with no hash
@@ -316,6 +316,11 @@ How it works (`runtime/engine-bake.ts`, `engine/src/protocol.rs`, `ops/engine-ba
 - When the playhead rests (600 ms after a pause or a still), the worker bakes the heavy seconds nearest the playhead
   first: it reads each frame's pixels from the engine, has the engine `encode` them as MOG2, and `PUT`s the file to
   `/baked/engine/<key>.rgba.z`. Playing stops the bake.
+- First it looks up which of the film's frames storage has already (`GET /api/baked-kept`), nearest the playhead first,
+  so frames baked in an earlier visit, before an edit or before an undo are played again without being slow first
+  (_changed 2026-12-25_, #2899). A name therefore holds nothing of the visit: a file read back from storage keeps its
+  stored time, and only faces that draw the frame's own words count. The heavy seconds stay heavy across an edit of the
+  same composition, so what the edit changed is baked at the next rest. `formal/preview-bake` checks both.
 - When it plays a baked frame, the worker fetches the file (4 frames ahead) and has the engine `show` it: the engine
   decodes it and draws it as one picture. A damaged file answers a miss; that frame is drawn live and baked again.
 - The tab keeps at most 1 GiB (`TAB_BUDGET`); past that the oldest files go. Export never reads baked frames.

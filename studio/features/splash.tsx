@@ -26,8 +26,6 @@ export function setLaunchStyle(v: LaunchStyle) {
   launchStyle.set(v);
   void Storage.setItem('moga.launch', v).catch(() => {});
 }
-/** The start screen's tile, where a glide lands: the same tile at this size. */
-export const HOME_TILE = 80;
 export const TILE_RADIUS = 0.25;
 export const MARK_SHARE = MARK;
 /** The start screen's tile, once it is laid out (launcher.tsx). */
