@@ -4,7 +4,8 @@
 // out/baked/engine/, this computer's cache (in OPFS on the web), kept to the preview's bake budget: past it, the
 // frames used (written or read) longest ago go first. The preview, and the desktop's native stage (the engine's frame
 // cache, engine/src/frame_cache/disk.rs), read them as files (/baked/engine/<key>.rgba.z) and write them here (PUT);
-// `bakedStamp` is the word for the project's files that every key includes.
+// `bakedStamp` is the word for the project's files that every key includes; the desktop's preview takes the files its
+// composition names one by one (`namedStamp`).
 //
 // The frames `<Html>` pages gave are kept the same way in out/baked/pages/ (kind `pages`), named by the engine
 // (engine/src/outside/mod.rs `frame_name`), as the desktop's engine keeps them itself (cache.rs): one store, wherever
@@ -247,51 +248,60 @@ export function pruneBakedFrames(projectDir: string, budget: number, kind: Baked
 
 // The folders whose files a frame names without holding them: clips and pictures, faces, `<Html>` pages' sites
 const NAMED = ['media', 'fonts', 'sites'];
-let stamped: { dir: string; asked: string | null; at: number; stamp: string } | null = null;
+let stamped: { dir: string; at: number; stamp: string } | null = null;
+
+/** Says each file under `rel` in the project: its path, size and time. */
+function sayFiles(projectDir: string, rel: string, say: (line: string) => void) {
+  let names: string[];
+  try {
+    names = fs.readdirSync(path.join(projectDir, rel)).sort();
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    if (n.startsWith('.') || n === 'node_modules') continue;
+    const r = path.join(rel, n);
+    const st = fs.statSync(path.join(projectDir, r), { throwIfNoEntry: false });
+    if (!st) continue;
+    if (st.isDirectory()) sayFiles(projectDir, r, say);
+    else say(`${r}\0${st.size}\0${Math.round(st.mtimeMs)}\n`);
+  }
+}
+
+function hashed(all: (say: (line: string) => void) => void): string {
+  const h = crypto.createHash('sha256');
+  all((line) => h.update(line));
+  return h.digest('hex').slice(0, 32);
+}
 
 /** The project's files as a baked frame's key takes them: a hash of every file a frame can name (its path, size and
- * time), so a clip replaced under the same name bakes its frames again. With `files` (the paths a composition names,
- * relative to the project), media is only those: a clip it does not use, added or replaced, leaves its frames as they
- * were; fonts and sites are walked whole either way. Worked out at most once a second for the same ask. */
-export function bakedStamp(projectDir: string, files?: string[]): string {
-  const asked = files ? [...new Set(files)].sort().join('\n') : null;
-  // only the whole walk is kept for a second: a stage asks for the files it names each time one of them changes, and a
-  // file copied in slowly changes several times within a second, the last of which a kept stamp would not see
-  if (asked === null && stamped && stamped.dir === projectDir && stamped.asked === null && Date.now() - stamped.at < 1000) return stamped.stamp;
-  const h = crypto.createHash('sha256');
-  const walk = (rel: string) => {
-    const abs = path.join(projectDir, rel);
-    let names: string[];
-    try {
-      names = fs.readdirSync(abs).sort();
-    } catch {
-      return;
-    }
-    for (const n of names) {
-      if (n.startsWith('.') || n === 'node_modules') continue;
-      const r = path.join(rel, n);
-      const st = fs.statSync(path.join(projectDir, r), { throwIfNoEntry: false });
-      if (!st) continue;
-      if (st.isDirectory()) walk(r);
-      else h.update(`${r}\0${st.size}\0${Math.round(st.mtimeMs)}\n`);
-    }
-  };
-  if (asked !== null) {
-    h.update('named\n');
-    const root = path.resolve(projectDir) + path.sep;
-    for (const f of asked.split('\n').filter(Boolean)) {
-      const abs = path.resolve(projectDir, f);
-      // a name outside the project is no file of its own
-      if (!abs.startsWith(root)) continue;
-      const st = fs.statSync(abs, { throwIfNoEntry: false });
-      // a folder named, or a numbered sequence's pattern (`{n}`, `%04d`, `*`), is walked whole
-      if (st?.isDirectory()) walk(path.relative(projectDir, abs));
-      else if (!st && /[{}%*]/.test(f)) walk(path.relative(projectDir, path.dirname(abs)));
-      else h.update(st ? `${f}\0${st.size}\0${Math.round(st.mtimeMs)}\n` : `${f}\0missing\n`);
-    }
-  }
-  for (const d of asked === null ? NAMED : NAMED.filter((d) => d !== 'media')) walk(d);
-  const stamp = h.digest('hex').slice(0, 32);
-  stamped = { dir: projectDir, asked, at: Date.now(), stamp };
+ * time), so a clip replaced under the same name bakes its frames again. Worked out at most once a second. */
+export function bakedStamp(projectDir: string): string {
+  if (stamped?.dir === projectDir && Date.now() - stamped.at < 1000) return stamped.stamp;
+  const stamp = hashed((say) => NAMED.forEach((d) => sayFiles(projectDir, d, say)));
+  stamped = { dir: projectDir, at: Date.now(), stamp };
   return stamp;
+}
+
+/** The same for a composition that names `files` (paths relative to the project): each with a version of its own, so
+ * one replaced leaves the frames that do not show it, and `stamp` for the fonts and sites, which any frame may use. A
+ * file in `media/` it does not name is in neither. Worked out anew each time: a stage asks as one of them changes, and
+ * a file copied in slowly changes several times within a second. */
+export function namedStamp(projectDir: string, files: string[]): { stamp: string; files: Record<string, string> } {
+  const root = path.resolve(projectDir) + path.sep;
+  const versions: Record<string, string> = {};
+  for (const f of new Set(files)) {
+    const abs = path.resolve(projectDir, f);
+    // a name outside the project is no file of its own
+    if (!abs.startsWith(root)) continue;
+    const st = fs.statSync(abs, { throwIfNoEntry: false });
+    // a folder named, or a numbered sequence's pattern (`{n}`, `%04d`, `*`), is walked whole
+    const folder = st?.isDirectory() ? abs : !st && /[{}%*]/.test(f) ? path.dirname(abs) : null;
+    versions[f] = folder
+      ? hashed((say) => sayFiles(projectDir, path.relative(projectDir, folder), say))
+      : st
+        ? `${st.size}-${Math.round(st.mtimeMs)}`
+        : 'missing';
+  }
+  return { stamp: hashed((say) => NAMED.filter((d) => d !== 'media').forEach((d) => sayFiles(projectDir, d, say))), files: versions };
 }
