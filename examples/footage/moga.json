@@ -1,1 +1,12 @@
-{ "name": "Footage", "lang": "en" }
+{
+  "name": "Footage",
+  "lang": "en",
+  "format": "3.0",
+  "packages": {
+    "@moga/footage": {
+      "name": "@moga/footage",
+      "version": "1.0.0",
+      "hash": "sha256-b449cc5d0bc9600c3b4ef78070736274a2d9cbc2ec2f35ba6b0d674fda50bd69"
+    }
+  }
+}
