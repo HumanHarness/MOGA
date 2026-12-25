@@ -3,6 +3,9 @@
 // - Fast frames first. A key frame is decoded alone: the decoder skips every frame that is not one (skip_frame nokey)
 //   and its loop filter, and the demuxer seeks straight to it. Where key frames lie too far apart for a slot (a
 //   long-GOP camera file), the slot's grid point is decoded exactly later, as the Studio asks for it after the key frames.
+// - The grid points decoded from one key frame are read in one pass from it, each frame kept as it goes by: decoding up
+//   to a grid point costs the frames from its key frame, so three in one 2 s GOP of a 4K HEVC file took 4.0 s one by
+//   one and 2.0 s together, byte for byte the same stills (#2920).
 // - From the H.264 proxy where one is made (ops/proxy.ts anyProxy): a 720p H.264 file with a key frame every half
 //   second, decoded exactly at the asked time in 40-55 ms, against 170-360 ms for a key frame of a 4K source (Mac mini,
 //   M2 Pro, #2164). Its colour is read through the same look as the source's.
@@ -23,11 +26,11 @@
 //   needs it. Its decoder runs below the drawing thread (`background`).
 import fs from 'node:fs';
 import path from 'node:path';
-import { type Asked, type FileLadder } from '../core/clip-stills.ts';
+import { BATCH, keyBefore, type Asked, type FileLadder } from '../core/clip-stills.ts';
 import { log } from '../core/log.ts';
 import { cacheFolder } from './cache-store.ts';
 import { noteHeld, stripBudget, within } from './disk-budget.ts';
-import { withFfmpegBudget, ffmpeg, runFfmpegBytes } from './ffmpeg.ts';
+import { withFfmpegBudget, ffmpeg, runFfmpegBytes, streamFfmpeg } from './ffmpeg.ts';
 import { lookOf, type Look } from './input-look.ts';
 import { colourAt, fingerprint } from './media-ids.ts';
 import { logLook, probeMedia } from './media-read.ts';
@@ -44,7 +47,7 @@ const QUALITY = 70;
 // sched: later via jobs
 const STILL_GIB = 0.25;
 /** The most stills one batch makes before it gives its place back, so asked work behind it waits little. */
-export const BATCH = 12;
+export { BATCH };
 
 /** A file's ladder of times and its picture's size, as the Studio lays its clips' slots out. */
 export type ClipStrip = { ladder: FileLadder; width: number; height: number };
@@ -164,6 +167,66 @@ export function stillArgs(s: StillSource | string, a: Asked, w: number, h: numbe
   ];
 }
 
+/** The ffmpeg arguments that decode the grid points `times` (ascending, all after one key frame) of `s` in one pass,
+ * `w`×`h` raw RGB each, in order: each frame that is the first at or after one of the times, as `-ss` alone picks it.
+ * One frame can be that of several times (a frame held past them, as in a screen recording's pause), so the log names
+ * each frame's time (`showinfo`, read by framesOf). */
+export function passArgs(s: StillSource, times: number[], w: number, h: number, look: Look | undefined): string[] {
+  const scale = `scale=${w}:${h}:flags=fast_bilinear`;
+  // A frame is kept when it is the first at or after one of the times. The first is the frame `-ss` keeps itself. For
+  // the rest, each time is rounded to the file's clock as `-ss` rounds it (to the nearest tick), and frames are compared
+  // in ticks, so a clock as coarse as 1/25 s keeps the frame a decode at that time alone keeps.
+  const first = ['isnan(prev_pts)', ...times.slice(1).map((t) => `gte(pts\\,round(${t}/TB))*lt(prev_pts\\,round(${t}/TB))`)].join('+');
+  return [
+    '-v',
+    'info',
+    '-hide_banner',
+    '-threads',
+    '1',
+    '-skip_loop_filter',
+    'all',
+    ...(s.hw ? ['-hwaccel', s.hw] : []),
+    // from the first time on, the file's own times kept from its first frame, so the filter reads them as asked
+    '-ss',
+    String(times[0]!),
+    '-copyts',
+    '-start_at_zero',
+    '-i',
+    s.file,
+    '-an',
+    '-vf',
+    `select='${first}',showinfo,${look ? logLook(s.file, look, scale) : `${scale},format=rgb24`}`,
+    '-fps_mode',
+    'passthrough',
+    '-frames:v',
+    String(times.length),
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgb24',
+    'pipe:1',
+  ];
+}
+
+/** Reads passArgs' log: each frame it gives, by its place in the output, as its time in ticks of the file's clock. */
+export function framesOf(): { at: (number | undefined)[]; tick: (t: number) => number; log: (line: string) => boolean } {
+  const at: (number | undefined)[] = [];
+  let tb: [number, number] | undefined; // a frame is read only once its clock is
+  return {
+    at,
+    // a time in ticks, rounded as `-ss` rounds it (and passArgs' select)
+    tick: (t) => (tb ? Math.round((t * tb[1]) / tb[0]) : NaN),
+    log: (line) => {
+      const config = /\bconfig in time_base: (\d+)\/(\d+)/.exec(line);
+      if (config) tb = [Number(config[1]), Number(config[2])];
+      // a frame's line, its prefix (the filter's name) possibly cut off by the progress lines written between
+      const frame = config ? null : /(?:^|\] )n:\s*(\d+) pts:\s*(-?\d+)/.exec(line);
+      if (frame && tb) at[Number(frame[1])] = Number(frame[2]);
+      return !!config || !!frame || line.includes('[Parsed_showinfo');
+    },
+  };
+}
+
 /**
  * The stills of `src` at the asked times, `height` px high: those kept as they are, the rest made (at most BATCH,
  * in the order asked) once the account gives this work a place. Answers only the stills there are: a time it did not
@@ -201,20 +264,24 @@ export async function clipStills(
       leave = await holdPlace({ gib: STILL_GIB, signal: stop.signal, class: 'later', giveBack: () => stop.abort(new Error('memory asked back')) });
       const from = o.tab ? { file: f } : await withFfmpegBudget(async () => stillSource(dir, src, f));
       let made = 0;
-      for (const a of missing) {
+      for (const group of passesOf(missing, from, strip.ladder, !!o.tab)) {
         if (stop.signal.aborted) break;
-        const k = keyOf(a);
-        if (store.has(k)) continue;
-        let p = making.get(k);
-        if (!p) {
-          p = withFfmpegBudget(() => makeOne(from, a, w, height, look, (bytes) => store.put(k, bytes), stop.signal, o.tab, outDir)).finally(() =>
-            making.delete(k),
-          );
-          making.set(k, p);
-        }
-        await p.then(
-          () => made++,
-          (e) => !stop.signal.aborted && log('warn', 'clip_stills.still', { data: { src, t: a.t, msg: (e as Error).message } }),
+        const todo = group.filter((a) => !store.has(keyOf(a)));
+        // those another ask is already making are waited on, the rest made here: in one pass when more than one
+        const fresh = todo.filter((a) => !making.has(keyOf(a)));
+        const put = (a: Asked) => (bytes: Buffer) => store.put(keyOf(a), bytes);
+        const work =
+          fresh.length > 1
+            ? withFfmpegBudget(() => makePass(from, fresh, w, height, look, put, stop.signal))
+            : fresh.length
+              ? withFfmpegBudget(() => makeOne(from, fresh[0]!, w, height, look, put(fresh[0]!), stop.signal, o.tab, outDir))
+              : Promise.resolve();
+        const mine = work.finally(() => fresh.forEach((a) => making.delete(keyOf(a))));
+        for (const a of fresh) making.set(keyOf(a), mine);
+        const waited = todo.filter((a) => !fresh.includes(a)).map((a) => making.get(keyOf(a))!);
+        await Promise.all([mine, ...waited]).then(
+          () => (made += todo.length),
+          (e) => !stop.signal.aborted && log('warn', 'clip_stills.still', { data: { src, t: todo[0]?.t, msg: (e as Error).message } }),
         );
       }
       if (made) await store.settle();
@@ -227,6 +294,69 @@ export async function clipStills(
     }
   }
   return wanted.filter((a) => fs.existsSync(store.file(keyOf(a)))).map((a) => ({ t: a.t, file: store.file(keyOf(a)) }));
+}
+
+/** The stills to make, in the order asked, as one decoder's work each: a key frame, a still of a proxy or of the tab
+ * alone (each decodes from close by); the grid points after one key frame of the file together, in one pass. */
+function passesOf(missing: Asked[], from: StillSource, ladder: FileLadder, tab: boolean): Asked[][] {
+  const together = !tab && !from.exact;
+  const groups = new Map<string, Asked[]>();
+  for (const a of missing) {
+    const lead = a.key || !together ? -1 : keyBefore(ladder.keys, a.t);
+    const k = lead < 0 ? `t${a.t}` : `k${lead}`;
+    groups.set(k, [...(groups.get(k) ?? []), a]);
+  }
+  return [...groups.values()].map((g) => g.sort((x, y) => x.t - y.t));
+}
+
+/** Decodes the grid points `asked` (ascending, after one key frame) in one pass and hands each WebP to `put` as its
+ * frame comes: a frame is the still of every time from just past the frame before it up to its own. A time no frame
+ * was known to be for (the pass ended, or its frame's time was not read) is decoded on its own. */
+async function makePass(
+  from: StillSource,
+  asked: Asked[],
+  w: number,
+  h: number,
+  look: Look | undefined,
+  put: (a: Asked) => (bytes: Buffer) => Promise<void>,
+  signal: AbortSignal,
+): Promise<void> {
+  const size = w * h * 3;
+  const frames = framesOf();
+  let held: Buffer = Buffer.alloc(0);
+  let n = 0; // frames handed on
+  let next = 0; // the first time not yet given a frame
+  const take = async () => {
+    // a frame waits for its time, and those after it with it
+    while (held.length >= size && frames.at[n] !== undefined) {
+      const pts = frames.at[n++]!;
+      const mine: Asked[] = [];
+      while (next < asked.length && frames.tick(asked[next]!.t) <= pts) mine.push(asked[next++]!);
+      if (mine.length) {
+        const webp = Buffer.from(await encodeWebp(rgba(held.subarray(0, size), w * h), w, h, QUALITY));
+        for (const a of mine) await put(a)(webp);
+      }
+      held = held.subarray(size);
+    }
+  };
+  // sched: later via jobs
+  for await (const d of streamFfmpeg(
+    ffmpeg(),
+    passArgs(
+      from,
+      asked.map((a) => a.t),
+      w,
+      h,
+      look,
+    ),
+    { signal, background: true, log: frames.log },
+  )) {
+    held = held.length ? Buffer.concat([held, d]) : d;
+    await take();
+    if (next === asked.length) break;
+  }
+  await take();
+  for (const a of asked.slice(next)) await makeOne(from, a, w, h, look, put(a), signal, undefined, '');
 }
 
 /** Decodes one still and hands its WebP to `put`. */
