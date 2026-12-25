@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmpProject } from './helpers.ts';
+import { filmProject, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
@@ -269,4 +269,14 @@ test('each guarded Studio write lacks its required target on a Host that ignores
     assert.ok(target, op.name);
     assert.equal(Object.hasOwn(body, target), false, op.name);
   }
+});
+
+test('a TSX composition takes a description, which goes stale when its file changes', async () => {
+  const film = createContext(filmProject());
+  const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, film);
+  await go('describe', { ref: 'composition:teaser', text: 'Product launch film' });
+  assert.equal((await go('search', { q: 'product launch', kind: 'composition' }))[0].ref, 'composition:teaser');
+  assert.equal((await go('lookup', { ref: 'composition:teaser' })).described.stale, undefined);
+  await go('set_props', { composition: 'teaser', layer: 'cta', props: { y: 700 } });
+  assert.equal((await go('lookup', { ref: 'composition:teaser' })).described.stale, true);
 });

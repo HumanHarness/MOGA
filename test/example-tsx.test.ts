@@ -51,7 +51,7 @@ test('a bad element fails lint while it looks the same, under any name, until it
   editFilm(dir, (s) => s.replace('id="cta"', 'id="button"'));
   assert.deepEqual(await repeated(), [['button', e.id]]);
   assert.deepEqual((await run('check_examples', {})).repeated, [{ composition: 'teaser', example: e.id, element: 'button' }]);
-  editFilm(dir, (s) => s.replace('y={640}\n        w={480}', 'y={660}\n        w={480}'));
+  editFilm(dir, (s) => s.replace('w={480}\n        x={960}', 'w={500}\n        x={960}'));
   assert.deepEqual(await repeated(), []);
   assert.equal((await run('check_examples', { composition: 'teaser' })).verdict, 'pass');
 });
