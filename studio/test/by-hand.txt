@@ -310,7 +310,6 @@ studio/test/timeline-key-pick.test.tsx
 studio/test/timeline-key-shape.test.tsx
 studio/test/timeline-kinds.test.tsx
 studio/test/timeline-lower-half.test.tsx
-studio/test/timeline-move-row.test.tsx
 studio/test/timeline-move.test.tsx
 studio/test/timeline-paint.test.tsx
 studio/test/timeline-panel.test.tsx

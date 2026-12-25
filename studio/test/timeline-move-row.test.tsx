@@ -1,8 +1,7 @@
 // A clip dragged up on the web target, in a layer composition in TSX: the end card dragged two rows up takes the intro's
 // row, drawn over it (move_elements with row), its time unchanged, written once when let go; one undo puts it back
 // (docs/decisions/timeline.md#move). Pictures land in out/studio-nsh/timeline-move-row-*.png.
-// Against a running `moga serve` on port 8790 with the demo seeded (node scripts/studio-seed.ts --timeline-layers),
-// whose `timed` it opens: nsh test --target web test/timeline-move-row.test.tsx
+// It opens the seeded demo's `timed`: node scripts/studio-ui.ts studio/test/timeline-move-row.test.tsx
 import { expect, test } from 'nsh/test';
 import { open, THEMES } from './studio';
 

@@ -136,7 +136,7 @@ if (import.meta.main) {
   const files = process.argv.length > 2 ? process.argv.slice(2) : part(listed());
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-studio-ui-'));
   try {
-    const seeded = execFileSync(process.execPath, ['scripts/studio-seed.ts', '--tracks', '--units', '--nested', '--subtitles'], {
+    const seeded = execFileSync(process.execPath, ['scripts/studio-seed.ts', '--tracks', '--units', '--nested', '--subtitles', '--timeline-layers'], {
       cwd: REPO,
       encoding: 'utf8',
       env: { ...process.env, MOGA_HOME: path.join(scratch, 'seed-home'), TMPDIR: scratch },

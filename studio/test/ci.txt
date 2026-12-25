@@ -93,6 +93,7 @@ studio/test/timeline-clip-wave.test.tsx
 studio/test/timeline-drag-again.test.tsx
 studio/test/timeline-drop.test.tsx
 studio/test/timeline-halves-choice.test.tsx
+studio/test/timeline-move-row.test.tsx
 studio/test/timeline-move-track.test.tsx
 studio/test/timeline-nest-clips.test.tsx
 studio/test/timeline-new-track.test.tsx
