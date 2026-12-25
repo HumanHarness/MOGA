@@ -98,12 +98,14 @@ export function webIndexStore(): IndexStore {
   // the lock, while this tab holds it: calling it gives it up
   let letGo: (() => void) | null = null;
   let wanted = false;
+  // while this tab asks for the lock: another tab may ask too, and says so before this one has it
+  let asking = false;
   // one turn at a time in this tab
   let queue: Promise<unknown> = Promise.resolve();
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(CHANNEL) : null;
   if (channel)
     channel.onmessage = (e) => {
-      if (e.data !== 'want' || !letGo) return;
+      if (e.data !== 'want' || !(letGo || asking)) return;
       wanted = true;
       // between searches: given up now; during one, as it ends
       queue = queue.then(() => wanted && release());
@@ -129,6 +131,7 @@ export function webIndexStore(): IndexStore {
   /** Whether this tab has the files now: false when another tab kept them past WAIT. */
   async function take(sqlite3: Sqlite3): Promise<boolean> {
     if (letGo || pool === null || typeof navigator === 'undefined' || !navigator.locks) return true;
+    asking = true;
     channel?.postMessage('want');
     const got = await new Promise<boolean>((done) => {
       void navigator.locks
@@ -143,6 +146,7 @@ export function webIndexStore(): IndexStore {
         )
         .catch(() => done(false));
     });
+    asking = false;
     if (!got) return false;
     if (pool === undefined) {
       try {

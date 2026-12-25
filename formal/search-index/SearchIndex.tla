@@ -12,14 +12,16 @@
    reads it again first.
 
    Exclusive: no two tabs have the files at once. Fresh: no tab writes from what it knew of an index another tab has
-   written since. Ends: a search a tab asks for ends, unless that tab is frozen.
+   written since. Told: a tab that has the files knows when another waits for them, so none waits out its IDLE. Ends: a
+   search a tab asks for ends, unless that tab is frozen.
 
    The configs: SearchIndex as built (passes); NoLock, a tab opening the files without the lock (Exclusive violated);
-   NoStamp, a tab trusting what it knows without checking the stamp (Fresh violated); NoWait, a search waiting on the
+   NoStamp, a tab trusting what it knows without checking the stamp (Fresh violated); NoHear, a tab that hears another
+   ask only once it has the files, not while it asks for them itself (Told violated); NoWait, a search waiting on the
    lock however long a frozen tab keeps it (Ends violated). *)
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Tabs, MaxWrites, Lock, Stamp, Wait
+CONSTANTS Tabs, MaxWrites, Lock, Stamp, Hear, Wait
 
 None == "none"
 Other == MaxWrites + 1
@@ -29,7 +31,7 @@ VARIABLES
     holder,   \* the tab the lock is granted to, or None
     queue,    \* the tabs asking for the lock, in the order they asked
     open,     \* each tab: whether it has the files open
-    wanted,   \* each tab: whether another tab has said it wants the files since this one took them
+    wanted,   \* each tab: whether another tab has said it wants the files since this one asked for them
     frozen,   \* each tab: whether the browser has frozen it
     disk,     \* the stamp the index in storage has: one more for each write
     known,    \* each tab: the stamp of the index as it knows it (Other: what it knows is of another index, its own in memory)
@@ -69,7 +71,7 @@ Ask(t) ==
        ELSE IF Lock
        THEN /\ pc' = [pc EXCEPT ![t] = "asking"]
             /\ queue' = Append(queue, t)
-            /\ wanted' = [u \in Tabs |-> IF u = t THEN wanted[u] ELSE TRUE]
+            /\ wanted' = [u \in Tabs |-> wanted[u] \/ (u # t /\ (holder = u \/ (Hear /\ pc[u] = "asking")))]
             /\ UNCHANGED <<holder, open>>
        \* NoLock: the files opened at once
        ELSE /\ pc' = [pc EXCEPT ![t] = "searching"]
@@ -85,8 +87,7 @@ Grant ==
        /\ queue' = Tail(queue)
        /\ open' = [open EXCEPT ![t] = TRUE]
        /\ pc' = [pc EXCEPT ![t] = "searching"]
-       /\ wanted' = [wanted EXCEPT ![t] = FALSE]
-    /\ UNCHANGED <<frozen, disk, known, stale>>
+    /\ UNCHANGED <<wanted, frozen, disk, known, stale>>
 
 \* A search with the files: the stamp checked (what the tab knows read again when it is another), the lines that
 \* changed written with a new stamp (or nothing written), and the files given up if another tab asked meanwhile.
@@ -145,5 +146,6 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 
 Exclusive == \A t, u \in Tabs : open[t] /\ open[u] => t = u
 Fresh == ~stale
+Told == holder # None /\ queue # <<>> => wanted[holder]
 Ends == \A t \in Tabs : pc[t] = "asking" ~> (pc[t] # "asking" \/ frozen[t])
 =============================================================================

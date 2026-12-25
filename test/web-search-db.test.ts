@@ -156,3 +156,26 @@ test('an index an earlier version left is removed, and the first visit after an 
   assert.notEqual(now[0], old);
   await context.close();
 });
+
+test('tabs that search at once each have the files as soon as the search before ends', { timeout: 120_000 }, async () => {
+  const context = await browser.newContext();
+  const tabs = [(await visit(context)).page, (await visit(context)).page];
+  for (const tab of tabs) assert.deepEqual(await search(tab, '/p', lines(1, '同时'), '同时'), ['own']);
+  // the files kept from both until both ask for them, so that each says so before either has them
+  const keeper = (await visit(context)).page;
+  await keeper.evaluate(
+    () =>
+      new Promise<void>(
+        (held) => void navigator.locks.request('moga-search-index', () => new Promise<void>((go) => (Object.assign(globalThis, { go }), held()))),
+      ),
+  );
+  const both = tabs.map((tab) => search(tab, '/p', lines(1, '同时'), '九十二度'));
+  await keeper.waitForFunction(async () => (await navigator.locks.query()).pending!.filter((l) => l.name === 'moga-search-index').length === 2);
+  const from = Date.now();
+  await keeper.evaluate(() => (globalThis as unknown as { go: () => void }).go());
+  assert.deepEqual(await Promise.all(both), [['heat'], ['heat']]);
+  const took = Date.now() - from;
+  // a tab lets the files go by itself three seconds after its last search (web/src/search-db.ts IDLE)
+  assert.ok(took < 3000, `one tab waited until the other had been idle: ${took} ms`);
+  await context.close();
+});
