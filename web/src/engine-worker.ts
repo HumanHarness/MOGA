@@ -7,10 +7,11 @@
 //                                                                    ← { moga: 'local', unsaved, kept? } as either changes (local-copy.ts)
 //   page → { moga: 'request', method, url, headers, body? } + port    the answer streams on the port, as boot.ts did
 //   page → { moga: 'settings', settings }                            the Studio's settings changed (its language)
+//   page → { moga: 'leave' }                                         the page is being left
 //   page → { moga: 'log', entry }                                    a line the page logged
 // In the phone app (`app`), a request to a plain-http address goes to the page, which has the app send it (app-net.ts).
 import './worker-globals.ts';
-import { start, contextOf, registry } from './moga.ts';
+import { start, contextOf, leave, registry } from './moga.ts';
 import { server } from './serve.ts';
 import { local, PROJECT, resumeMirror } from './store.ts';
 import { log, setSource, type Entry } from '../../core/log.ts';
@@ -36,6 +37,7 @@ me.addEventListener('message', (e: MessageEvent) => {
   const d = e.data as { moga?: string } | null;
   if (d?.moga === 'start') void boot(d as Start);
   else if (d?.moga === 'resume') resumeMirror();
+  else if (d?.moga === 'leave') leave();
   else if (d?.moga === 'settings') setSettings((d as { settings: string | null }).settings);
   else if (d?.moga === 'log') {
     // a line the page logged (a crash noticed at start, a stage's error): kept in this log, which a report sends

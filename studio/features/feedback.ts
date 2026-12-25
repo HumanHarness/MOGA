@@ -3,7 +3,7 @@
 // follows), and what the person says about it: a comment, or good or bad.
 import { keyOf, keysInput } from './key-pick';
 import { keyPicked } from './key-picked';
-import { keyParams, loadPicked, rows } from './timeline-rows';
+import { keyParams, loadPicked, rows, shownAsClip } from './timeline-rows';
 import { track } from './consent';
 import { askShare } from './feedback-share';
 import { batch, untracked } from 'nsh';
@@ -112,9 +112,9 @@ const samePick = (a: ElementPick, b: ElementPick) => a.layer === b.layer;
  * timeline holds. What was picked in another tab is not carried into an added pick here. */
 export function inView(k: ElementPick) {
   const f = untracked(layerFocus);
-  if (untracked(timeline)?.composition && untracked(openGroup) !== null) return untracked(directElements).some((p) => p.layer === k.layer);
-  if (f) return k.layer === f.layer && (!f.scene || !k.scene || k.scene === f.scene);
   const tl = untracked(timeline);
+  if (tl?.composition && untracked(openGroup) !== null) return untracked(directElements).some((p) => p.layer === k.layer) || shownAsClip(k.layer);
+  if (f) return k.layer === f.layer && (!f.scene || !k.scene || k.scene === f.scene);
   return !tl || !!partOf(tl, k.scene, k.layer);
 }
 /** What is picked now that an added pick builds on: only what the tab in front shows. */

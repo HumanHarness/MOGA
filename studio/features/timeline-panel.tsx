@@ -28,6 +28,7 @@ import { TimeRuler } from './timeline-ruler';
 import { PastEndBand, WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { keyedElements, opened, rows, type RowEdit } from './timeline-rows';
+import { clipPicked } from './timeline-pick';
 import './timeline-follow';
 import { LANE, PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
@@ -241,7 +242,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
   const w = here();
   const look = () => lookOfRow(r);
   // picked: its name on its label's container; under the pointer, paler; else no colour behind it
-  const picked = () => (track ? pickedTrack() === r.id : selection()?.layer === r.id);
+  const picked = () => (track ? pickedTrack() === r.id : clipPicked(r.id, r.id));
   const write = (...[op, input]: RowEdit<'set_track' | 'set_layers' | 'edit_elements' | 'add_track' | 'delete_track' | 'move_track'>) => {
     const v = rows()?.version;
     return rpc(op, { composition: timelineComposition(), ...input, ...(v ? { base: v } : {}) }, w).then(
