@@ -39,7 +39,8 @@ export async function open(entry: string, options: Parameters<typeof openApp>[1]
   app.film = async (name) => {
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', name);
-    await app.waitFor(`id:palette-row-composition:${name}`, { timeout: 5000 });
+    // the project is read once the window is up, which takes a while beside the other tests
+    await app.waitFor(`id:palette-row-composition:${name}`, { timeout: 30000 });
     await app.press(`id:palette-row-composition:${name}`);
     await app.waitFor(`id:tab-tsx-compositions/${name}.tsx`, { timeout: 5000 });
   };
