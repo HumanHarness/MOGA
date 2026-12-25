@@ -8,7 +8,7 @@ import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { scoped, scopedComputed, scopeEffect } from '../scope';
-import { activeTab, composition, tell, timeline, versions } from '../store';
+import { activeTab, shownComposition, tell, timeline, versions } from '../store';
 import { layerFocus } from './layer-focus';
 import { keyOf } from './tab-views';
 
@@ -143,7 +143,7 @@ scopeEffect(() => {
 
 /** How far the chip floats above the play bar's track: clear of the ticks over it. */
 const ABOVE = 4;
-const shown = () => !!composition() && !layerFocus() && (inEffect().hidden.length > 0 || inEffect().focused.length > 0);
+const shown = () => !!shownComposition() && !layerFocus() && (inEffect().hidden.length > 0 || inEffect().focused.length > 0);
 const label = () =>
   [
     ...(inEffect().hidden.length ? [tr('preview.hidden_n', { n: inEffect().hidden.length })] : []),
@@ -159,14 +159,14 @@ const hint = () => {
 };
 const icon = () => (inEffect().hidden.length ? 'eye-off' : 'scan');
 
-/** While anything in this tab is hidden or shown alone: a chip floating just above the play bar's right end, over the
- * empty space under the frame, that says what (the elements named on a pause); pressed (or its ✕), everything shows
+/** While anything in this tab is hidden or shown alone: a chip floating just above the middle of the play bar, over
+ * the space under the frame and beside the zoom controls at its right, that says what (the elements named on a pause); pressed (or its ✕), everything shows
  * again. It takes no room in the play row, so nothing there moves when it comes or goes. Laid in the play bar's own box
  * (`PlayBar`'s `badge`). */
 export function VisibilityBadge(props: { height: number }) {
   return (
     <If when={shown()}>
-      <View class="absolute right-0 flex-row" style={{ bottom: props.height + ABOVE }} onStartShouldSetResponder={() => true} testID="visibility-badge">
+      <View class="absolute inset-x-0 flex-row justify-center" style={{ bottom: props.height + ABOVE, pointerEvents: 'box-none' }} testID="visibility-badge">
         <Chip label={label()} icon={icon()} tone="primary" size="sm" hint={hint()} onPress={showAll} onRemove={showAll} testID="visibility" />
       </View>
     </If>

@@ -17,6 +17,7 @@ import { picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base, rpc, server } from '../api';
 import { viewFrom, shownLength } from './timeline-view';
 import { cacheStrip } from './cache-state';
+import { compositionOf } from './history-list';
 import { watchCache, type CacheBatch } from './cache-strip';
 import { stageNames } from './media-state';
 import { AT_START, moved, type StageMove } from './stage-clock.ts';
@@ -432,7 +433,7 @@ export function EngineView(props: {
       if (m.type === 'load') {
         seq = m.seq;
         // the film shown, changed, or another one
-        const film = (of: Msg | null) => of && JSON.stringify([of.composition, of.reference, of.package, of.version, of.branch]);
+        const film = (of: Msg | null) => of && JSON.stringify([of.composition, of.tsx, of.reference, of.package, of.version, of.branch]);
         move({ type: 'load', same: film(m) === film(loaded) });
         loaded = m;
         pinned = {
@@ -444,7 +445,7 @@ export function EngineView(props: {
         // its number first: each load is answered, the same source again too
         strip?.close();
         strip = undefined;
-        const composition = m.composition;
+        const composition = m.composition ?? (m.tsx && compositionOf(m.tsx));
         if (props.viewpoint && composition && !m.reference && !m.package && !m.version && !m.branch) {
           const project = base.of(w)();
           const id = ++generation;

@@ -36,7 +36,6 @@ import {
   shownNotes,
   opened,
   opening,
-  timeline,
   sendKey,
 } from '../store';
 import { keepTyped, typedBefore, typedKey } from './typed-drafts';
@@ -679,7 +678,7 @@ function previewOf(d: Draft): string {
     if (q.kind === 'example') return still(q.id);
     if (q.kind === 'note' && q.on) return q.on.startsWith('media:') && IMAGE.test(q.on) ? fileUrl(q.on.slice(6)) : '';
     if (q.kind === 'moment' || q.kind === 'note') {
-      const t = q.kind === 'moment' ? q.t : timeline()?.notes.find((n) => n.id === q.id)?.t;
+      const t = q.kind === 'moment' ? q.t : shownNotes().find((n) => n.id === q.id)?.t;
       const f = t !== undefined ? stillOf(q.composition, t) : undefined;
       return f ? outUrl(f) : '';
     }

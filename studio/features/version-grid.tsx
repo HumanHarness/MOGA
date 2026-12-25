@@ -1,8 +1,9 @@
 // Each stage stays loaded as the person enlarges a picture or switches versions.
+import { previewFormat } from './preview-format';
 import { batch, computed, signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { scoped, scopedComputed, bind } from '../scope';
-import { playhead, playing, timeline } from '../store';
+import { playhead, playing } from '../store';
 import { Icon } from '../ui/icon';
 import { heardVolume } from './volume';
 import { Chip } from '../ui/chip';
@@ -202,7 +203,7 @@ function GridRow(props: { index: number; title: string }) {
 // Choose the layout with the largest frames. Two portrait versions fit side by side,
 // two wide ones can stack. Three or four versions normally fill a 2 × 2 grid.
 export function gridLayout(room: { width: number; height: number }) {
-  const aspect = (timeline()?.width ?? 16) / (timeline()?.height ?? 9);
+  const aspect = (previewFormat()?.width ?? 16) / (previewFormat()?.height ?? 9);
   const count = focus() === null ? (grid()?.length ?? 1) : 1;
   const gap = 8;
   const columns = Array.from({ length: count }, (_, i) => i + 1);

@@ -113,6 +113,7 @@ studio/test/timeline-type-keep.test.tsx
 studio/test/token-choices.test.tsx
 studio/test/toolbar-no-chat.test.tsx
 studio/test/transcribe.test.tsx
+studio/test/tsx-front.test.tsx
 studio/test/undo-read.test.tsx
 studio/test/unplayable-notice.test.tsx
 studio/test/used-in.test.tsx

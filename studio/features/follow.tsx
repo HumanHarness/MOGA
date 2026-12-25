@@ -10,7 +10,7 @@
 import { signal, Storage, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Message } from '../api';
-import { active, chat, playhead, playing, selection, timeline } from '../store';
+import { active, chat, playhead, playing, selection, duration } from '../store';
 import { isOpen, PREVIEW } from '../panels';
 import { perScope, scoped, scopeEffect } from '../scope';
 import { IconButton } from '../ui/button';
@@ -182,7 +182,7 @@ watch('scrub', playhead, () => {
   return playing() || Math.abs(s.head - was) < SCRUB_S ? null : {};
 });
 // play pressed, or stopped before its end (the end of the film stops by itself)
-watch('play', playing, () => (playing() ? {} : { kind: 'stop', atEnd: playhead() >= (timeline()?.duration ?? 0) - SCRUB_S }));
+watch('play', playing, () => (playing() ? {} : { kind: 'stop', atEnd: playhead() >= duration() - SCRUB_S }));
 
 /** The toggle at the right of the conversation's header: following the chat's agent on (tonal, as the preview header's
  * toggles are) or off on this device; standard while paused, and a press takes following up again. Whom the preview follows shows on the preview itself

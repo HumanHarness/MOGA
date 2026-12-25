@@ -16,7 +16,23 @@ import { frameLayout, noteFrame } from './pick-toolbar';
 import { Edge } from '../ui/pick-box';
 import type { Region } from '../api';
 import { WEB } from '../api';
-import { activeTab, asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration } from '../store';
+import {
+  activeTab,
+  asset,
+  composition,
+  info,
+  reference,
+  mediaFile,
+  docItem,
+  noteOn,
+  playhead,
+  playing,
+  quote,
+  selection,
+  shownComposition,
+  timeline,
+  duration,
+} from '../store';
 import { CommentButton, StillPane } from './item-notes';
 import { viewOnlyNow } from './read-only';
 import { TsxCode } from './tsx-code-panel';
@@ -77,7 +93,7 @@ import { StageFrame } from './stage-frame';
 import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { PenOverlay, penPress, penMove, penRelease, resetPen } from './pen-tool';
 import { tsxShown, stageHtml } from './stage-page';
-import { tsxState } from './tsx-open';
+import { tsxFormat, tsxState } from './tsx-open';
 import { canvasHover, clearHover } from './element-hover';
 import { frameEffectDrop } from './preview-effect-drop';
 import { SLOW_MS, copyDiagnosis, drawn, failed, hit, loadProgress, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
@@ -494,10 +510,11 @@ function StageSkeleton() {
   const name = () =>
     (reference()
       ? reference().split('/').pop()
-      : composition()
-        ? (info()?.compositions.find((c) => c.name === composition())?.title ?? composition())
+      : shownComposition()
+        ? (info()?.compositions.find((c) => c.name === shownComposition())?.title ?? shownComposition())
         : asset()) ?? '';
-  const meta = () => (tl() ? `${tl()!.width}×${tl()!.height} · ${+tl()!.fps.toFixed(3)} fps · ${tl()!.duration.toFixed(1)} s` : '');
+  const format = () => tl() ?? tsxFormat();
+  const meta = () => (format() ? `${format()!.width}×${format()!.height} · ${+format()!.fps.toFixed(3)} fps · ${format()!.duration.toFixed(1)} s` : '');
   /** The step a slow load waits on: the document (web), the frame taking it, or the stage drawing it. */
   const waiting = () => {
     const last = t()?.steps.at(-1)?.step;
@@ -705,7 +722,7 @@ export function PreviewPane() {
                         <TakeButton tool={take} />
                       </If>
                       {/* 批注 (item-notes.tsx); nothing to write on a project this device only views (a link's view, a reader) */}
-                      <If when={(composition() || noteOn()) && !viewOnlyNow()}>
+                      <If when={(shownComposition() || noteOn()) && !viewOnlyNow()}>
                         <CommentButton words={rowWidth() >= ROW_WORDS} />
                       </If>
                       {/* the batch of notes for the person's own agent, handed over at once (hand-feedback.tsx) */}

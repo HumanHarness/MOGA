@@ -2,12 +2,13 @@
 // everywhere, on a track composition, on a layer composition or over the graph view (key-presets.ts), and a scope's
 // keys come from the preset chosen for it (MOGA's, DaVinci Resolve's, Premiere Pro's or After Effects',
 // presets/keys/*.json) with the person's own on top.
+import { frameRate } from './features/frame-rate';
 import { effect, keymap, signal, Storage } from 'nsh';
 import { actionsIn, normal, slot, type Action, type Scope } from './key-presets';
 import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction, shown } from './key-store';
 
 export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
-import { noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline } from './store';
+import { noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, duration } from './store';
 import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
 import { newWindow } from './windows';
@@ -46,8 +47,8 @@ import { graphHere, toggleCut } from './features/graph-tools';
 export type { Action } from './key-presets';
 
 const deleteSelection = () => void (undoPoint() || deleteFocusedKey() || deletePickedKeys() || closePickedGap() || deletePicked());
-const fps = () => timeline()?.fps ?? 30;
-const end = () => timeline()?.duration ?? 0;
+const fps = () => frameRate();
+const end = () => duration();
 /** Moves the playhead to a frame, kept inside the film. */
 const toFrame = (f: number) => seek(Math.max(0, Math.min(Math.round(f), Math.max(0, Math.round(end() * fps()) - 1))) / fps());
 const frameNow = () => Math.round(playhead() * fps());

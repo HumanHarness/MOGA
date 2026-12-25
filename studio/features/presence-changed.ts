@@ -5,7 +5,7 @@
 // Studio shows nothing: they saw it as they made it.
 import { clientName } from '../../core/clients.ts';
 import { rpc, type Commit } from '../api';
-import { composition } from '../store';
+import { shownComposition } from '../store';
 import { landed } from '../landed';
 import { here, perScope, scoped } from '../scope';
 import { presence } from './presence';
@@ -48,7 +48,7 @@ export function authorOf(c: Commit): { id: string; name: string } | null {
 /** What landed on the composition in front, each with whose it is, the elements it changed there, and its words. */
 export type Landed = { id: string; name: string; layers: string[]; message: string; commit: string };
 export function landedHere(): Landed[] {
-  const comp = composition();
+  const comp = shownComposition();
   if (!comp) return [];
   return landed().flatMap((c) => {
     const who = authorOf(c);

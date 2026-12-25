@@ -7,7 +7,7 @@
 // guide only (`enter`/`leave`): never saved, never in the project's history. What a demo changes that the person did
 // not ask for (a search typed, a zoom, the playhead, what is picked) is put back as each task ends.
 import { t as tr } from 'nsh/i18n';
-import { composition, duration, playhead, selection, sessionsOpen, timeline, type Selection } from '../store';
+import { duration, playhead, selection, sessionsOpen, shownComposition, type Selection } from '../store';
 import { frameRate } from './frame-rate';
 import { spots } from '../ui/spot';
 import { registerGuide, type Guide } from './guides';
@@ -22,7 +22,7 @@ const putBack = () => {
   selection.set(before.selection);
   seek(before.playhead);
 };
-const noFilm = () => (composition() && timeline() ? null : tr('guide.panel.no_film'));
+const noFilm = () => (shownComposition() ? null : tr('guide.panel.no_film'));
 const d = () => duration() || 0;
 
 // ---- the library: rows to work on, in the language Studio shows

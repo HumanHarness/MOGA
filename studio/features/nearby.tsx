@@ -15,7 +15,7 @@ import { previewFormat } from './preview-format';
 import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { asset, composition, lang, mode, playing, selection, stamp, timeline } from '../store';
+import { asset, lang, mode, playing, selection, stamp, timeline, shownComposition } from '../store';
 import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { POINTER } from '../ui/cursors';
@@ -133,7 +133,7 @@ function frameStill(onIn: () => void) {
   let asked = 0;
   let wait: ReturnType<typeof setTimeout> | undefined;
   const ask = (t: number, version: number) => {
-    const target = untracked(composition) ? { composition: untracked(composition) } : untracked(asset) ? { asset: untracked(asset) } : null;
+    const target = untracked(shownComposition) ? { composition: untracked(shownComposition) } : untracked(asset) ? { asset: untracked(asset) } : null;
     const theme = untracked(mode);
     const language = untracked(lang);
     const k = target ? JSON.stringify([base(), target, t, theme, language, version]) : '';
@@ -284,7 +284,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     const theme = mode();
     if (playing()) return;
     const when = `${from}|${to}`;
-    const source = JSON.stringify([base(), composition(), asset(), from, theme, lang()]);
+    const source = JSON.stringify([base(), shownComposition(), asset(), from, theme, lang()]);
     const version = drawnRevision();
     if (k === kept.key && when === kept.when && source === kept.source && version === kept.version) return;
     // Boxes and a still can arrive in either order. Retire the old crops as soon as their frame changes,
