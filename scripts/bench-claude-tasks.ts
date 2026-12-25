@@ -5,6 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { FORMAT } from '../core/format-version.ts';
 import { createContext } from '../ops/context.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
 import { registry } from '../ops/registry.ts';
@@ -186,18 +187,23 @@ export const TASKS: Task[] = [
         'film',
         `    <Rect id="ground" w={1280} h={720} x={640} y={360} fill="#101820" />
     <Text id="heading" text="本周数据" size={64} x={640} y={90} color="#ffffff" />
-    <Group id="chart" x={640} y={400} start={1.2} duration={5} scale={[{ at: 0, value: 0.6 }, { at: 0.8, value: 1, ease: 'out(3)' }]}>
-      <Rect id="bar1" w={90} h={[{ at: 0.2, value: 0 }, { at: 1, value: 180 }]} x={-150} y={0} fill="#75ead2" />
-      <Rect id="bar2" w={90} h={[{ at: 0.4, value: 0 }, { at: 1.2, value: 260 }]} x={0} y={0} fill="#f5a524" />
-      <Rect id="bar3" w={90} h={t => 120 + 40 * sin(t * 2)} x={150} y={0} fill="#7765df" />
-    </Group>
+    <Chart id="chart" x={640} y={400} start={1.2} duration={5} scale={[{ at: 0, value: 0.6 }, { at: 0.8, value: 1, ease: 'out(3)' }]} />
     <Rect id="line" w={900} h={4} x={640} y={600} fill="#445" />
     <Ellipse id="badge" w={80} h={80} x={[{ at: 0, value: 1000 }, { at: 1, value: 900 }]} y={200} fill="#ff5566" start={2.5} duration={3} />
     <Text id="caption" text="增长 38%" size={40} x={900} y={280} color="#ffffff" start={2.8} duration={4.1} opacity={[{ at: 0, value: 0 }, { at: 0.4, value: 1 }]} />
     <Rect id="underline" w={[{ at: 0, value: 0 }, { at: 0.6, value: 160 }]} h={6} x={900} y={312} fill="#ff5566" start={3.1} duration={3.8} />
     <Text id="source" text="来源：后台" size={24} x={640} y={680} color="#99a" />`,
         'duration={8}',
+        'import Chart from "./film/chart.tsx";\n\n',
       ),
+      'film/chart': `export default () => (
+  <Group id="root">
+    <Rect id="bar1" w={90} h={[{ at: 0.2, value: 0 }, { at: 1, value: 180 }]} x={-150} y={0} fill="#75ead2" />
+    <Rect id="bar2" w={90} h={[{ at: 0.4, value: 0 }, { at: 1.2, value: 260 }]} x={0} y={0} fill="#f5a524" />
+    <Rect id="bar3" w={90} h={t => 120 + 40 * sin(t * 2)} x={150} y={0} fill="#7765df" />
+  </Group>
+);
+`,
     },
     gold: (d) => op(d, 'nest_elements', { composition: 'film', elements: ['chart', 'badge', 'caption', 'underline'], name: 'stats-card' }),
     check: async (d, _g, fx) => {
@@ -415,8 +421,12 @@ function pixels(comp: string, ts: number[]) {
 export function make(dir: string, t: Task) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'demo', lang: 'zh' }, null, 2) + '\n');
-  for (const [n, s] of Object.entries(t.files)) fs.writeFileSync(path.join(dir, 'compositions', `${n}.tsx`), s);
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'demo', lang: 'zh', format: FORMAT }, null, 2) + '\n');
+  for (const [n, s] of Object.entries(t.files)) {
+    const file = path.join(dir, 'compositions', `${n}.tsx`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, s);
+  }
   if (!Object.values(t.files).some((s) => s.includes('talk.mp4'))) return;
   fs.mkdirSync(path.join(dir, 'media'));
   const talk = [
