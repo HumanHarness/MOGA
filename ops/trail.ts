@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { whereOfNote } from './where.ts';
-import type { Doc, Note, NoteReply } from '../core/types.ts';
+import type { Note, NoteReply } from '../core/types.ts';
 import { whoWords } from './inbox.ts';
 import * as history from './history.ts';
 import { fieldDiff } from './history.ts';
@@ -53,6 +53,13 @@ export function keepOf(p: Project, composition: string, thread: NoteReply[]): No
   return [...last.keys()].filter((k) => !same(first.get(k), last.get(k))).map((k) => ({ path: k, rejected: first.get(k), accepted: last.get(k) }));
 }
 
+/** A composition as history's paths name its fields: its tree when it is in TSX, else its document; null when there is none. */
+export function docNow(p: Project, composition: string): unknown {
+  const file = fileOfComposition(p, composition);
+  if (!fs.existsSync(path.join(p.dir, file))) return null;
+  return isTsxPath(file) ? asTree(file, fs.readFileSync(path.join(p.dir, file), 'utf8')) : p.get('compositions', composition);
+}
+
 /** Kept values a document sets back to what the person rejected. */
 export function regressions(doc: unknown, notes: Note[]): { note: Note; path: string; value: unknown }[] {
   return notes.flatMap((n) =>
@@ -68,7 +75,7 @@ export function regressions(doc: unknown, notes: Note[]): { note: Note; path: st
  * What a change set back to a value the person once rejected, as a reminder for the agent (never a block: the person
  * may well have asked for the old value). Only what this change did, not what was already so before it.
  */
-export function reminder(before: Doc | null, after: Doc, notes: Note[]): string | undefined {
+export function reminder(before: unknown, after: unknown, notes: Note[]): string | undefined {
   const was = new Set((before ? regressions(before, notes) : []).map((b) => `${b.note.id}${b.path}`));
   const now = regressions(after, notes).filter((b) => !was.has(`${b.note.id}${b.path}`));
   if (!now.length) return undefined;
@@ -79,7 +86,7 @@ export function reminder(before: Doc | null, after: Doc, notes: Note[]): string 
 export function trail(p: Project, composition: string, reader: NoteReader = 'person') {
   // a TSX composition is its tree, as history diffs it and kept values name its fields
   const file = fileOfComposition(p, composition);
-  const doc = isTsxPath(file) ? asTree(file, fs.readFileSync(path.join(p.dir, file), 'utf8')) : p.get('compositions', composition);
+  const doc = docNow(p, composition);
   const notes = notesOf(p, composition, reader);
   const change = (id: string) => {
     const c = history.get(p, id);
