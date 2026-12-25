@@ -58,7 +58,8 @@ test('conversion reuses one native definition and isolates a project DOM compone
   assert.match(text, /<StatTile\b[^>]*id="first"[^>]*target=\{125\}/);
   assert.match(text, /<StatTile\b[^>]*id="second"[^>]*target=\{725\}/);
   assert.match(text, /<Html\b[^>]*pages\/local-caption\/index\.html/);
-  assert.ok(fs.existsSync(path.join(dir, 'pages/local-caption/index.html')));
+  // the project says nothing of where the MOGA that converted it is
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'pages/local-caption/index.html'), 'utf8'), /(\.\.\/){3}/);
   assert.ok((await compileTsx(dir, 'compositions/reuse.tsx')).composition);
   assert.equal(fs.readFileSync(path.join(dir, 'archive/json/compositions/reuse.json'), 'utf8'), source);
   await revertConversion(ctx);
