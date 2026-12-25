@@ -27,6 +27,7 @@ use crate::time::{Rate, ticks};
 
 mod ahead;
 pub use ahead::Turns;
+pub use reading::{Read, files_read};
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
@@ -56,6 +57,7 @@ pub mod libav;
 mod moving;
 pub mod places;
 mod proxy;
+mod reading;
 pub mod staging;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -1062,6 +1064,8 @@ pub struct Media {
     opening: HashMap<Stream, std::sync::mpsc::Receiver<Result<ahead::Reader, Error>>>,
     /// clips moving to another file of theirs, as the preview rests ([`Media::rest`])
     moves: moving::Moves,
+    /// which file each clip is read from ([`Media::file_read`])
+    reading: reading::Reading,
     requested: HashMap<Stream, Request>,
     looks: Looks,
     retiring: Vec<std::thread::JoinHandle<()>>,
@@ -1140,6 +1144,7 @@ impl Media {
             frames: HashMap::new(),
             opening: HashMap::new(),
             moves: Default::default(),
+            reading: Default::default(),
             requested: HashMap::new(),
             looks: Looks::default(),
             retiring: Vec::new(),
@@ -1565,6 +1570,7 @@ impl Media {
     /// A new frame is being drawn: a clip not asked for in the one before comes back into view (after a cut) rather
     /// than playing on.
     pub fn next_frame(&mut self) {
+        self.take_up_read();
         self.arrivals.reset();
         self.frame += 1;
         self.read_project_colours(true);
@@ -2140,10 +2146,12 @@ impl Media {
         if !self.frames.contains_key(src) {
             key.reading = reading.map(str::to_owned);
         }
-        let measured = self.steady.is_some().then(|| key.clone());
-        let got = self.still_drawn(key, k, fps);
-        if let Some(key) = measured {
+        let got = self.still_drawn(key.clone(), k, fps);
+        if self.steady.is_some() {
             self.note_steadiness(&key);
+        }
+        if got.is_ok() {
+            self.note_read(&key);
         }
         match &got {
             Ok((_, true)) => self.timely.exact += 1,

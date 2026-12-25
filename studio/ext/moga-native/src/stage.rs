@@ -56,6 +56,7 @@ use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::disk::{DiskSlot, Store};
 use moga_gpu::frame_cache::{FrameCache, Place, Target, content_key, painted_whole};
 use moga_gpu::gpu::{Making, Renderer};
+use moga_gpu::media::files_read;
 use moga_gpu::outside::handed::{Handed, HandedRenderer};
 use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_on};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step, tune_in_place};
@@ -228,6 +229,8 @@ struct Compiled {
     master: moga_gpu::sounds::Master,
     working: moga_gpu::colour::Working,
     view: Option<DisplayView>,
+    /// the file each clip is read from as it opens: its own or a proxy
+    read: moga_gpu::media::Read,
 }
 
 /// A source drawn: the engine's session holding it, with its faces and clips.
@@ -259,6 +262,7 @@ impl Compiled {
         let mut session = Session::new(false);
         session.painter.media = Some(
             moga_gpu::media::Media::new(moga_gpu::media::native(), self.dir)
+                .told(self.read)
                 // a frame not decoded in time is skipped, the one before held
                 .pace(moga_gpu::media::Pace::Live),
         );
@@ -893,6 +897,10 @@ fn compile(
     };
     Ok((
         Compiled {
+            read: files_read(
+                std::path::Path::new(&dir),
+                files_named(&comp).iter().flatten().map(String::as_str),
+            ),
             comp,
             faces: used,
             dir,
@@ -1204,10 +1212,14 @@ pub struct Stage {
     files: String,
     /// the versions of the clips and pictures the session shown opened (`Fetched::Compiled`)
     media: Files,
+    /// the same with the proxy each clip is read from, which is another picture (#2898)
+    shows: Files,
+    /// a clip drawn since was read from another file than `shows` says
+    read_anew: bool,
     /// what the keys of the frames kept take besides what is drawn: `files`, and the display view the frames leave
     /// through ([`Stage::restamp`])
     stamp: String,
-    /// the same with `media`, for what is kept by its content, which names a clip and not its version
+    /// the same with `shows`, for what is kept by its content, which names a clip and not its version
     content: String,
     /// the Studio's viewpoint (`viewpoint`) and its number, set in every composition drawn; none: its cameras film
     seen: Option<Seen>,
@@ -1273,6 +1285,14 @@ impl Stage {
     /// by its program. Frames are kept as they left through the view, so those kept through another are let go. The
     /// clips and pictures are in the composition's fingerprint ([`Stage::edited`]).
     fn restamp(&mut self) {
+        self.shows = self.media.clone();
+        if let Some(media) = (self.shown.as_ref()).and_then(|s| s.session.painter.media.as_ref()) {
+            for (src, version) in &mut self.shows {
+                if let Some(read) = media.file_read(src) {
+                    version.push_str(&format!(" read from {read}"));
+                }
+            }
+        }
         let view = self
             .shown
             .as_ref()
@@ -1281,7 +1301,7 @@ impl Stage {
             Some(v) => format!("{} view {:016x}", self.files, v.key()),
             None => self.files.clone(),
         };
-        self.content = format!("{stamp} media {:?}", self.media);
+        self.content = format!("{stamp} media {:?}", self.shows);
         if stamp == self.stamp {
             return;
         }
@@ -1344,10 +1364,15 @@ impl Stage {
                 self.pages = None;
             }
         }
+        self.print_again();
+    }
+
+    /// Tells the cache what is drawn now: the composition and the files it shows.
+    fn print_again(&mut self) {
         let Some(now) = self
             .shown
             .as_ref()
-            .and_then(|s| s.session.fingerprint(&self.media))
+            .and_then(|s| s.session.fingerprint(&self.shows))
         else {
             return;
         };
@@ -2334,6 +2359,11 @@ impl GpuRenderer for Stage {
                 log::info!("{line}");
             }
         }
+        if std::mem::take(&mut self.read_anew) {
+            self.restamp();
+            self.print_again();
+            self.last = None;
+        }
         let shelf = self.shelf.clone();
         let mut shelf = open(&shelf);
         let Some((_, gpu)) = self.gpu.as_mut() else {
@@ -2857,6 +2887,15 @@ impl GpuRenderer for Stage {
                 } else {
                     self.fill_failures += 1;
                 }
+            }
+        }
+        // a clip read from another file than frames are kept under: the next draw keeps them under it
+        if let Some(media) = &mut session.painter.media
+            && media.read_anew()
+        {
+            self.read_anew = true;
+            if let Some(waker) = &self.waker {
+                waker.wake();
             }
         }
         // A complete replacement around the playhead. Never walk the place map or touch the
@@ -4548,6 +4587,10 @@ mod give_back;
 
 #[cfg(test)]
 mod replaced;
+
+// the test makes proxies, named by Unix file times
+#[cfg(all(test, unix))]
+mod read_from;
 
 #[cfg(test)]
 mod resolution;

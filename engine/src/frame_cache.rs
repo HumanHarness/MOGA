@@ -1362,7 +1362,7 @@ pub fn painted_whole(painter: &crate::Painter, prims: &Prims) -> bool {
     prims.missing.is_empty()
         && painter.media.as_ref().is_none_or(|m| {
             let t = m.timeliness();
-            t.behind == 0 && t.waiting == 0
+            t.behind == 0 && t.waiting == 0 && m.read_as_told()
         })
 }
 
