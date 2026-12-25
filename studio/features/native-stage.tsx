@@ -62,6 +62,7 @@ const makeStage = () =>
       t: number;
       plays: number;
       playing: boolean;
+      held: boolean;
       request: number;
       follow: string[];
       asks: Ask[];
@@ -95,6 +96,7 @@ const makeStage = () =>
       't',
       'plays',
       'playing',
+      'held',
       'request',
       'follow',
       'asks',
@@ -212,6 +214,8 @@ export function EngineView(props: {
   const t = signal(AT_START.t);
   const plays = signal(AT_START.plays);
   const playing = signal(AT_START.playing);
+  /** `t` is where a pause took the film, as far as the Studio heard: the renderer holds the frame it drew last */
+  const held = signal(false);
   const request = signal(0);
   const followIds = signal<string[]>([]);
   const asks = signal<Ask[]>([]);
@@ -462,9 +466,11 @@ export function EngineView(props: {
         load.set(`${strip ? `strip-${generation}:${m.seq ?? 0}` : (m.seq ?? 0)} ${sourceUrl(m)}`);
       } else if (m.type === 'frame') {
         move({ type: 'frame', t: m.t });
+        held.set(m.held === true);
         if (m.request !== undefined) request.set(m.request);
       } else if (m.type === 'play') {
         move({ type: 'play', t: m.t });
+        held.set(false);
       } else if (m.type === 'tune') {
         // a version is drawn as it was written, never tuned (as the engine page draws it)
         if (!loaded || loaded.version !== undefined) return;
@@ -512,6 +518,7 @@ export function EngineView(props: {
       t={t()}
       plays={plays()}
       playing={playing()}
+      held={held()}
       request={request()}
       follow={followIds()}
       asks={asks()}
