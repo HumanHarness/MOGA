@@ -1,5 +1,5 @@
-// Project files as data: URLs (DP9), for pages in the tab that cannot ask this origin for them: the Studio's preview
-// frame and a code element's sandboxed page.
+// Project files as data: URLs (DP9), for a code element's sandboxed page in the phone app's preview, which cannot ask
+// this origin for them.
 import path from 'node:path';
 import { Buffer } from 'buffer';
 import fs from './node/fs.ts';
@@ -23,7 +23,7 @@ const TYPES: Record<string, string> = {
   ogg: 'audio/ogg',
 };
 /** A file's bytes as a data: URL. */
-export function dataUrl(f: string): string {
+function dataUrl(f: string): string {
   return `data:${TYPES[f.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream'};base64,${Buffer.from(fs.readFileSync(f) as Uint8Array).toString('base64')}`;
 }
 /** The media/… files a document names (its layers', and those a code layer's page names as /media/…). */
@@ -33,7 +33,7 @@ export function mediaPaths(v: unknown): string[] {
   return [...out];
 }
 /** Every media/… path in a document as a data: URL of the file's bytes. */
-export function inlineMedia<T>(v: T, dir: string): T {
+function inlineMedia<T>(v: T, dir: string): T {
   const seen = new Map<string, string>();
   const walk = (x: unknown): unknown => {
     if (typeof x === 'string') {
@@ -53,4 +53,17 @@ export function inlineMedia<T>(v: T, dir: string): T {
     return x;
   };
   return walk(v) as T;
+}
+/** A code element's page in a document with the files it names under /media/ as data: URLs: the page is of no origin
+ * (sandboxed), so the service worker that serves this origin's /media/ never sees what it asks for. */
+export function inlineCode<T>(v: T, dir: string, changed?: () => void): T {
+  if (Array.isArray(v)) return v.map((x) => inlineCode(x, dir, changed)) as T;
+  if (!v || typeof v !== 'object') return v;
+  const o = v as { type?: unknown; props?: { html?: unknown } };
+  if (o.type === 'code' && typeof o.props?.html === 'string') {
+    const html = inlineMedia(o.props.html, dir);
+    if (html !== o.props.html) changed?.();
+    return { ...o, props: { ...o.props, html } } as T;
+  }
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, inlineCode(x, dir, changed)])) as T;
 }

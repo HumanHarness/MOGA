@@ -18,7 +18,7 @@ import { KIND_WORDS } from './graph-search';
 import { nodeIcon } from './node-look';
 import type { Entry } from './palette-results';
 import { tsxOpen, editTsx } from './tsx-open';
-import { tsxPick } from './tsx-picked';
+import { newestPick } from './tsx-picked';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { EFFECT_PREVIEWS } from '../presets/effects/index';
 import { carrying } from '../ui/carrying';
@@ -46,13 +46,13 @@ export function openEffects(layer: string, sort: 'picture' | 'sound' = 'picture'
 export function effectFits(id: string, el: TsxEl): boolean {
   if (isSoundEffect(id)) return takesSound(el);
   const preset = EFFECT_PRESETS.find((p) => p.id === id);
-  return !!preset && presetFits(el, preset).ok;
+  return !!preset && presetFits(el, preset, tsxOpen()?.tree).ok;
 }
 
 /** The layers an effect chosen now goes on: the wand's, else what is picked (a node or wire picks its layer). */
 export function effectTargets(): string[] {
   if (effectFor()) return [effectFor()!];
-  const p = tsxPick();
+  const p = newestPick();
   return p.kind === 'none' ? [] : p.kind === 'layers' ? p.layers : [p.layer];
 }
 
@@ -116,7 +116,7 @@ export async function applyEffect(id: string, targets: string[] = effectTargets(
     // read again for each: the write before changed the file
     const tree = tsxOpen()?.tree;
     const layer = tree && compLayers(tree).find((l) => l.id === target);
-    if (!tree || !layer || !presetFits(layer, preset).ok) {
+    if (!tree || !layer || !presetFits(layer, preset, tree).ok) {
       skipped.push(target);
       continue;
     }

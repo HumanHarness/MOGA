@@ -96,6 +96,7 @@ test/convert-core.test.ts
 test/convert-grade.test.ts
 test/convert-ids.test.ts
 test/convert-live.test.ts
+test/convert-m3e.test.ts
 test/convert-monkey.test.ts
 test/convert-packaged.test.ts
 test/convert-pages.test.ts
@@ -143,6 +144,7 @@ test/engine-bake.test.ts
 test/engine-build.test.ts
 test/engine-download.test.ts
 test/engine-draw.test.ts
+test/engine-export.test.ts
 test/engine-history.test.ts
 test/engine-media.test.ts
 test/engine-page-seek.test.ts
@@ -258,6 +260,7 @@ test/inertia.test.ts
 test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/isolate.test.ts
+test/json-as-tsx-pages.test.ts
 test/keep-same.test.ts
 test/kept-params-monkey.test.ts
 test/key-pick.test.ts
@@ -389,6 +392,7 @@ test/pen.test.ts
 test/perf-lint.test.ts
 test/performance-keys.test.ts
 test/pick-under.test.ts
+test/picked-folder.test.ts
 test/place-link.test.ts
 test/placed-edits-monkey.test.ts
 test/playbar.test.ts
@@ -487,6 +491,7 @@ test/speech-crew-monkey.test.ts
 test/speech-job.test.ts
 test/speech.test.ts
 test/stage-asks-monkey.test.ts
+test/stage-clock.test.ts
 test/stage-fonts.test.ts
 test/stage-html.test.ts
 test/stage-look.test.ts
@@ -500,6 +505,7 @@ test/sync-coverage.test.ts
 test/sync-formats.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
+test/tab-behind.test.ts
 test/tab-range.test.ts
 test/tabs-gone.test.ts
 test/tags.test.ts

@@ -1,10 +1,9 @@
 // What shows the preview. On a desktop, always MOGA's engine drawn natively (features/native-stage.tsx, #1499), with no
 // web view: a composition in TSX as written, one still in JSON converted as it loads, and a reference video. In the web
-// version, a composition in TSX is drawn by the engine's page (runtime/engine-stage.html) in a web view, which asks the
-// Studio for the project's files (#2236, docs/decisions/web.md row 18); a project in JSON is converted to TSX as it
-// opens (convertOnOpen), and what the tab cannot convert yet (a part drawn as baked frames) stays on the DOM stage
-// (runtime/stage.html). In the phone app, the DOM stage or the engine's page, a beta turned on in Settings
-// (docs/decisions/gpu-engine.md, "The Studio's preview through the engine").
+// version, everything is drawn by the engine's page (runtime/engine-stage.html) in a web view, which asks the Studio for
+// the project's files (#2236, docs/decisions/web.md row 18): a project in JSON is converted to TSX as it opens
+// (convertOnOpen), and what is still in JSON as it is asked for (ops/json-as-tsx.ts). In the phone app, the DOM stage
+// (runtime/stage.html) or the engine's page, a beta turned on in Settings (docs/decisions/gpu-engine.md, "The Studio's preview through the engine").
 import { untracked } from 'nsh';
 import type { PreviewFrame } from '../../runtime/protocol.ts';
 import { t as tr } from 'nsh/i18n';
@@ -82,9 +81,10 @@ export const nativeStageShown = () => supportsNativePreview && !handsDoc();
  * (`nativeStageShown`). */
 export const stagePage = scopedComputed(() =>
   nativeStageShown() ||
+  WEB ||
   // a TSX tab, from the moment it is in front: its page starts while the file is still read, rather than the DOM
   // stage's starting first only to be left for this one once the tree is in
-  ((activeTab()?.kind === 'tsx' || !!namedTsx()) && (WEB || !handsDoc())) ||
+  ((activeTab()?.kind === 'tsx' || !!namedTsx()) && !handsDoc()) ||
   (enginePreview() && !handsDoc() && !!composition() && !reference() && !asset() && engineRefused()?.composition !== composition())
     ? 'engine-stage'
     : 'stage',

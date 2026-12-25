@@ -19,6 +19,8 @@ test('a page reads files of its project, and not what MOGA keeps there', () => {
     ['pages/a.html', 'pages/a.html'],
     ['media/%E5%9B%BE%201.png', 'media/图 1.png'],
     ['pages/data.json', 'pages/data.json'],
+    // made of a composition still in JSON, in the web version (ops/json-as-tsx.ts)
+    ['out/engine/pages/0a1b/film-code/index.html', 'out/engine/pages/0a1b/film-code/index.html'],
     // the address has nothing above the project to name
     ['../../media/a.png', 'media/a.png'],
   ])
@@ -28,6 +30,8 @@ test('a page reads files of its project, and not what MOGA keeps there', () => {
     '.git/config',
     'pages/.env',
     'out/a.mp4',
+    'out/engine/film.json',
+    'out/engine/pages/../film.json',
     'node_modules/x/a.js',
     'chats/1.jsonl',
     'a%2F..%2Fb',

@@ -38,6 +38,7 @@ import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, t
 import { onItsOwn } from '../ops/registry/part-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionProject, versionSource } from '../ops/engine-history.ts';
+import { jsonAsTsx } from '../ops/json-as-tsx.ts';
 import { marketSource } from '../ops/market-source.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { drawnLang } from '../ops/tsx-target.ts';
@@ -270,6 +271,7 @@ export function createHandler(
         const pkg = u.searchParams.get('package');
         if (pkg !== null) {
           try {
+            await ctx?.convertReady?.();
             const { source, dir, fonts, deviceHtml, publicHash } = await marketSource(
               pkg,
               u.searchParams.get('item') ?? '',
@@ -333,6 +335,24 @@ export function createHandler(
         const composition = u.searchParams.get('composition') || '';
         const theme = u.searchParams.get('theme') || undefined;
         const lang = u.searchParams.get('lang') || undefined;
+        // the tab's: its projects are in TSX once open, so JSON is an older version's, or what could not be converted
+        if (inTab) {
+          try {
+            await ctx?.convertReady?.();
+            const source = await jsonAsTsx(project, composition, version, lang);
+            return json(res, 200, {
+              ...source,
+              ...(version !== null ? { version } : {}),
+              sheets: packSheets(project.dir),
+              ...nativeFolders(project.dir),
+              colours: colourTable(project.dir),
+              working: projectWorking(project.dir),
+              colourConfig: await projectColourBundle(project.dir),
+            });
+          } catch (e) {
+            return json(res, 404, { error: (e as Error).message });
+          }
+        }
         let compiled, tune;
         // a composition still in JSON at an older version (the compare, studio/features/compare.tsx): converted from
         // that version's files, written out as a project of their own

@@ -12,7 +12,8 @@ import { Hint, IconButton } from '../ui/button';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { t as tr } from 'nsh/i18n';
 import { NoteDetail } from './note-detail';
-import { fmt, stamp, timeline } from '../store';
+import { fmt, stamp } from '../store';
+import { frameRate } from './frame-rate';
 import { noteFocused } from './feedback';
 import { feedbackShowing } from './agent-access';
 import { RightMenu } from '../ui/menu';
@@ -69,7 +70,7 @@ export function SaidCard() {
     const id = noteFocused();
     return id && !feedbackShowing() ? (items().find((x) => x.note?.id === id || x.example?.id === id) ?? null) : null;
   });
-  const fps = () => timeline()?.fps ?? 30;
+  const fps = () => frameRate();
   return (
     <View class="absolute inset-0" style={{ pointerEvents: 'box-none', cursor: ARROW }} onLayout={float.onArea}>
       <If when={it()}>
@@ -192,7 +193,7 @@ function namesOf(it: Item): string[] {
  */
 function Island(props: { it: Item; x: number; end: number | null; row: number; top: number }) {
   const it = () => props.it;
-  const fps = () => timeline()?.fps ?? 30;
+  const fps = () => frameRate();
   const when = () => `${stamp(it().t)}${it().to !== undefined && it().to! > it().t ? ` – ${stamp(it().to!)}` : ''}`;
   const words = () => [namesOf(it()).join(tr('common.list_sep')), when()].filter(Boolean).join(' · ');
   // from its icon's left edge to its stretch's end (and the icon's half past it); near the row's right end it is
@@ -340,7 +341,7 @@ function Cluster(props: { items: Item[]; x: number; top: number; picked: (it: It
                     <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{it.text}</Text>
                     <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                       {[
-                        `${fmt(it.t, timeline()?.fps ?? 30)}${it.to !== undefined ? ` – ${fmt(it.to, timeline()?.fps ?? 30)}` : ''}`,
+                        `${fmt(it.t, frameRate())}${it.to !== undefined ? ` – ${fmt(it.to, frameRate())}` : ''}`,
                         it.note?.unread ? tr('timeline.unread', { n: it.note.unread }) : '',
                         it.where,
                       ]
