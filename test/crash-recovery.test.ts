@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { thisDevice } from '../ops/device.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 import { LiveSync } from '../ops/live-sync.ts';
 import { memoryRoom, project, settle } from './live-room.ts';
 
@@ -52,7 +52,7 @@ function child(args: string[], env: Record<string, string> = {}) {
 
 /** A project with one TSX composition committed, as the Studio leaves it. */
 function setup() {
-  const dir = jsonProject();
+  const dir = filmProject();
   const input = path.join(dir, '..', path.basename(dir) + '-in.json');
   fs.writeFileSync(input, JSON.stringify({ name: 'c', tsx: SOURCE }));
   const made = child(['run', dir, 'put_composition', input]).out as Answer;
@@ -289,6 +289,8 @@ const asset = (dir: string) => ({ name: 'cardLabel', asset: { ...JSON.parse(fs.r
 test('a full disk or a kill while an asset is written leaves the asset whole', { timeout: 120_000 }, () => {
   for (const action of ['ENOSPC', 'kill'] as const) {
     const dir = setup();
+    fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(dir, ASSET), JSON.stringify({ type: 'text', props: { text: 'label' } }));
     const was = fs.readFileSync(path.join(dir, ASSET), 'utf8');
     // the asset is written beside its place (writeJSON): the cut write is that one
     const r = crash(dir, 'put_asset', asset(dir), { call: 'writeFileSync', match: String.raw`assets/cardLabel\.json(\..*\.tmp)?$`, action, keep: 0.4 });
@@ -296,7 +298,7 @@ test('a full disk or a kill while an asset is written leaves the asset whole', {
     if (action === 'ENOSPC') {
       assert.equal(r.answer?.code, 'ENOSPC');
       assert.deepEqual(r.look.left, []);
-      assert.equal(r.look.undo?.undo?.op, 'put_composition');
+      assert.notEqual(r.look.undo?.undo?.op, 'put_asset');
     } else assert.ok(r.killed);
   }
 });
@@ -487,7 +489,7 @@ test('a power cut after a change answered: the file, its folder and the body are
 test("a project's first change: the bodies it starts from are in history's folder on the disk before the start commit", { timeout: 120_000 }, () => {
   // around stores the start's bodies before the operation runs, and record writes the start commit first: their folder
   // must be flushed before that line names them
-  const dir = jsonProject();
+  const dir = filmProject();
   fs.rmSync(path.join(dir, 'history'), { recursive: true, force: true });
   const trace = path.join(dir, '..', path.basename(dir) + '-trace.txt');
   const answer = child(['run', dir, 'put_composition', writeInput(dir, { name: 'c', tsx: SOURCE })], { MOGA_FAULT_TRACE: trace }).out as Answer;

@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { jsonProject } from './helpers.ts';
+import { filmProject, jsonProject } from './helpers.ts';
+import { editFilm, FILM, retitled, titleIn } from './film.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { atomicWrites, tempBeside, writeFileAtomic } from '../ops/write-atomic.ts';
@@ -18,7 +19,7 @@ import { sweepTemps } from '../ops/history-files.ts';
 import { putAsideBack, setAside } from '../ops/history-aside.ts';
 
 test('a commit log line another process is still appending is not read, and nothing fails on it', () => {
-  const dir = jsonProject();
+  const dir = filmProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const log = path.join(dir, 'history', 'commits.jsonl');
@@ -36,14 +37,11 @@ test('a commit log line another process is still appending is not read, and noth
 });
 
 test('an object is written beside its place and renamed in, so a reader never opens one half written', () => {
-  const dir = jsonProject();
+  const dir = filmProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const objects = path.join(dir, 'history', 'objects');
-  const file = path.join(dir, 'compositions', 'teaser.json');
-  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-  doc.meta.label = 'a new body to store';
-  fs.writeFileSync(file, JSON.stringify(doc, null, 2) + '\n');
+  editFilm(dir, retitled('a new body to store'));
   const direct: string[] = [];
   const write = fs.writeFileSync;
   fs.writeFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
@@ -62,8 +60,8 @@ test('an object is written beside its place and renamed in, so a reader never op
     [],
     'no object is written in place',
   );
-  const h = c.tree['compositions/teaser.json']!;
-  assert.equal(JSON.parse(fs.readFileSync(path.join(objects, h), 'utf8')).meta.label, 'a new body to store');
+  const h = c.tree[FILM]!;
+  assert.equal(titleIn(fs.readFileSync(path.join(objects, h), 'utf8')), 'a new body to store');
   assert.deepEqual(
     fs.readdirSync(objects).filter((n) => n.endsWith('.tmp')),
     [],
@@ -72,7 +70,7 @@ test('an object is written beside its place and renamed in, so a reader never op
 });
 
 test('a commit line cut short by a crash is cut off before the next commit, and a bad line never hides the rest', () => {
-  const dir = jsonProject();
+  const dir = filmProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   const log = path.join(dir, 'history', 'commits.jsonl');
@@ -103,11 +101,11 @@ test('a commit line cut short by a crash is cut off before the next commit, and 
 });
 
 test('an object cut short (left empty by a power cut before it reached the disk) is written again by the next commit', () => {
-  const dir = jsonProject();
+  const dir = filmProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
-  const file = path.join(dir, 'compositions', 'teaser.json');
-  const h = history.head(p)!.tree['compositions/teaser.json']!;
+  const file = path.join(dir, FILM);
+  const h = history.head(p)!.tree[FILM]!;
   const obj = path.join(dir, 'history', 'objects', h);
   fs.writeFileSync(obj, '');
   // the same body again, as a later commit stores it (an undo back to it, or a change undone by hand)

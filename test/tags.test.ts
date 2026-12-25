@@ -7,9 +7,9 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { normaliseTag, normaliseTags, packageTags, TAG_MAX } from '../ops/tags.ts';
-import { seedComponent, legacyComponent, jsonProject } from './helpers.ts';
+import { filmProject, seedComponent, legacyComponent, tmpProject } from './helpers.ts';
 
-const dir = jsonProject('components');
+const dir = tmpProject('components');
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const rowOf = (b: any, kind: string, name: string) => b.items.find((r: any) => r.kind === kind && r.name === name);
@@ -66,7 +66,11 @@ test('the agent tags what it makes; the tags follow a rename and go with a delet
   await run('new_composition', { name: 'tagged-one', tags: ['Logo Reveal', 'minimal', 'a', 'b', 'c', 'd'] });
   let row = rowOf(await run('browse', {}), 'composition', 'tagged-one');
   assert.deepEqual(row.tags, ['logo-reveal', 'minimal', 'a', 'b', 'c'], 'at most five from the agent');
-  await run('put_composition', { name: 'tagged-one', composition: { version: 2, meta: { duration: 2 }, elements: [] }, tags: ['outro'] });
+  await run('put_composition', {
+    name: 'tagged-one',
+    tsx: 'export default (<Composition id="tagged-one" width={64} height={64} fps={30} duration={2} />);',
+    tags: ['outro'],
+  });
   row = rowOf(await run('browse', {}), 'composition', 'tagged-one');
   assert.ok(row.tags.includes('outro') && row.tags.includes('logo-reveal'), 'added to the tags it had');
   await run('rename', { kind: 'composition', from: 'tagged-one', to: 'tagged-two' });
@@ -89,8 +93,8 @@ test("an asset's tags from put_asset, and a description's tags show on its row a
 });
 
 test("a package carries its items' tags, outside its hash, and import puts them on what it brings", async () => {
-  const from = createContext(jsonProject());
-  const to = createContext(jsonProject());
+  const from = createContext(filmProject());
+  const to = createContext(filmProject());
   const on = (c: typeof from, name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, c);
   seedComponent(from.project.dir, { ...legacyComponent, tag: 'tag-ticker' });
   await on(from, 'tag', { items: [{ kind: 'component', name: 'tag-ticker' }], add: ['Ticker', 'Finance'] });

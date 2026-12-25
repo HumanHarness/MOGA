@@ -7,7 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { REPO, jsonProject } from './helpers.ts';
+import { REPO, filmProject } from './helpers.ts';
 
 const seen: any[] = [];
 let srv: http.Server;
@@ -53,7 +53,7 @@ before(async () => {
   delete process.env.NODE_USE_ENV_PROXY;
   const { registry } = await import('../ops/registry.ts');
   const { createContext } = await import('../ops/context.ts');
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   run = (name, input) => registry.run(name, input, ctx);
   ctxRef = ctx;
 });
@@ -148,7 +148,6 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
     refs: [
       { kind: 'composition', id: 'teaser', focus: true },
       { kind: 'layer', id: 'cta', scene: 'action' },
-      { kind: 'asset', id: 'ctaButton' },
       { kind: 'component', id: 'm3e-button', label: 'Button' },
     ],
   });
@@ -169,32 +168,18 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   assert.match(prompt, /<skill name="mark">/);
   // the keyframes quoted with the moment, by the element's path and value (docs/decisions/feedback.md §11)
   assert.match(prompt, /<\/moment>\n<keys element="teaser\/cta" value="scale" at="0\.5, 1\.4"\/>/);
-  // the composition comes as a tree of what is in it now, front to back as an editor's timeline shows it, each line
-  // with when it shows on the composition's clock; then the assets and token values it uses
+  // a pointed moment says where it is, and brings each pointed element's own lines
   assert.match(
     prompt,
-    /<composition-now name="teaser" size="1920x1080" fps="30"[^>]*>\n  \(front to back[^\n]*\n  endcard \(composition\) \/elements\/3 8–10\.667s[^\n]*\n    url \(subtitle\) \/elements\/3\/elements\/1 8–10\.667s /,
+    /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" frame="186" file="compositions\/teaser\.tsx" trail="none">/,
   );
-  assert.match(prompt, /\n    kicker \(shape\) \/elements\/0\/elements\/0 0–2\.667s [^\n]*\n<\/composition-now>/);
-  assert.match(prompt, /\n    cta \(ctaButton\) \/elements\/2\/elements\/1 5\.333–8s \{"y":620\} motion:pop@0\.5,press@1\.4\n/);
-  assert.match(prompt, /<assets-used>\n[\s\S]*ctaButton \(component\): /);
-  assert.match(prompt, /<tokens-used>\n[\s\S]*\{video\.type\.display-large\} 112\n/);
-  // a pointed moment says where it is and brings each pointed layer as it is now, with its patch path and asset
-  assert.match(
-    prompt,
-    /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867" frame="186" trail="none">/,
-  );
-  assert.match(
-    prompt,
-    /<element id="cta" path="\/elements\/2\/elements\/1" nesting="action" time="5\.333–8s" own="0\.867s">\{"use":"ctaButton","props":\{"y":620\}/,
-  );
-  assert.match(prompt, /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/);
+  assert.match(prompt, /<element id="cta" tag="Rect" lines="\d+-\d+" time="5\.333–8s" own="0\.867s">\n\d+\|      <Rect\n\d+\|        id="cta"/);
+  // the composition itself comes as where to read it
+  assert.match(prompt, /<composition-now name="teaser" format="tsx" file="compositions\/teaser\.tsx" size="1920x1080" fps="30"[^>]*\/>/);
   // the open tab and each mention arrive with what is known about them
-  assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
-  assert.match(prompt, /<mention kind="element" composition="teaser">\n  <element id="cta" path="\/elements\/2\/elements\/1">/);
-  assert.match(prompt, /<mention kind="asset" name="ctaButton" type="component" description="[^"]*">/);
-  assert.match(prompt, /<mention kind="component" id="m3e-button" ref="component:m3e-button" title="Button">/);
-  assert.match(prompt, /"type":"component","props":\{"tag":"m3e-button"\}/);
+  assert.match(prompt, /<looking-at kind="composition" name="teaser" file="compositions\/teaser\.tsx" title="Tobs teaser"[^>]* open-notes="0"\/>/);
+  assert.match(prompt, /<mention kind="element" composition="teaser" file="compositions\/teaser\.tsx" id="cta" tag="Rect" lines="\d+-\d+"/);
+  assert.match(prompt, /<mention kind="component" id="m3e-button" unavailable="true"\/>/);
   const bad = await run('list_notes', { composition: 'teaser' });
   assert.deepEqual(
     bad.map((e: any) => [e.text, e.t, e.layers]),
@@ -228,12 +213,14 @@ test('a second message goes on from the conversation as the model read it: same 
 });
 
 test('a change the person made between turns reaches the agent as the lines that changed', async () => {
-  const [chat] = await run('list_chats', {});
+  // a conversation that starts with nothing pointed at reads the film whole, then what changes in it
+  const chat = await run('new_chat', { engine: 'deepseek', composition: 'teaser' });
+  await run('chat_send', { chat: chat.id, text: '看看' });
   await run('set_props', { composition: 'teaser', layer: 'cta', props: { y: 777 } });
   seen.length = 0;
   await run('chat_send', { chat: chat.id, text: '再看看' });
   const prompt = seen[0].body.messages.at(-1).content;
-  assert.match(prompt, /<composition-changed name="teaser" since="your last turn">\n- cta [^\n]*\n\+ cta [^\n]*"y":777/);
+  assert.match(prompt, /<composition-changed name="teaser" since="your last turn">\nin Rect id="cta":\n- y=\{640\}\n\+ y=\{777\}\n/);
   assert.doesNotMatch(prompt, /<composition-now /);
 });
 
@@ -246,7 +233,7 @@ test('a conversation grown past the limit is compacted: earlier turns as a summa
   await run('chat_send', { chat: chat.id, text: '好了' });
   const msgs = seen[0].body.messages;
   assert.equal(msgs[0].role, 'system');
-  assert.match(msgs[1].content, /^<earlier-in-this-chat compacted="true">\n- asked: 这里按钮按下时形状来回变形\n  you called: note \{/);
+  assert.match(msgs[1].content, /^<earlier-in-this-chat compacted="true">\n- asked: 看看\n  you called: note \{/);
   // the last turn is kept as it was, after the summary
   assert.match(msgs[1].content, /<\/earlier-in-this-chat>\n\n[\s\S]*再看看/);
   assert.match(msgs.at(-1).content, /<composition-now name="teaser"/);
@@ -570,37 +557,27 @@ test('a note brings everything it is about as it is now: several picked elements
       quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
     });
   };
-  // each with its JSON Pointer, the nested compositions it sits in, and its time in the film (ops/where.ts, as list_notes gives it)
+  // each with its lines in the file and its time in the film (ops/where.ts, as list_notes gives it)
   const block = (id: string) =>
-    new RegExp(
-      `<element id="${id}" path="/elements/\\d+/elements/\\d+" nesting="\\w+" time="[\\d.]+–[\\d.]+s"( in-range="[\\d.]+–[\\d.]+s" own="[\\d.]+–[\\d.]+s")?>`,
-    );
+    new RegExp(`<element id="${id}" tag="\\w+" lines="[\\d-]+" time="[\\d.]+–[\\d.]+s"( in-range="[\\d.]+–[\\d.]+s" own="[\\d.]+–[\\d.]+s")?>`);
   // several elements picked together: each in full, not only the first
   const many = await prompt({ t: 2.667, to: 5.333, element: 'card1', elements: ['card1', 'card2', 'card3'], mentions: ['component:m3e-button'] });
   assert.match(many, /mentions="component:m3e-button"/);
   assert.match(many, /<note [^>]*elements="card1, card2, card3"[^>]*trail="none">/);
   for (const id of ['card1', 'card2', 'card3']) assert.match(many, block(id));
   assert.doesNotMatch(many.split('<composition-now')[0], /<element id="label1"/);
-  // with the motion they use measured, so a change to their timing needs no list_motion first
-  assert.match(many, /<motion-used>\n    grow \(enter\): \[\{"prop":"scale","from":0\.6,[^\n]*"settle":/);
-  // a track: every element showing its asset
-  const track = await prompt({ t: 2.667, to: 5.333, track: 'cardLabel' });
-  for (const id of ['label1', 'label2', 'label3']) assert.match(track, block(id));
-  assert.doesNotMatch(track.split('<composition-now')[0], /<element id="card1"/);
   // a stretch with nothing picked: what is on screen in it, on whole frames (5.333 is where action starts)
   const range = await prompt({ t: 5.333, to: 8 });
-  assert.match(range, /<note [^>]*in="action" time-in-it="0.000" frame="160" to-frame="240" elements-here="cta, ask" trail="none">/);
-  assert.match(range, block('ask'));
-  assert.match(range, block('cta'));
+  assert.match(range, /<note [^>]* frame="160" to-frame="240"[^>]*>[^<]*<here>\n    action Group [^\n]*\n    ask Text [^\n]*\n    cta Rect /);
   // each with its part of the stretch, on the film's clock and on its own (cta starts at 5.333 too)
-  assert.match(range, /<element id="cta" [^>]*time="5\.333–8s" in-range="5\.333–8\.000s" own="0\.000–2\.667s">/);
+  assert.match(range, /\n    cta Rect [^\n]* time=5\.333–8s in-range=5\.333–8\.000s own=0\.000–2\.667s\n/);
   // 批注 in a nested composition's tab: about it whole, and where the moment falls on its own clock (team starts at 2.667)
   const nested = await prompt({ t: 4, element: 'team' });
   assert.match(nested, /<note [^>]*element="team"[^>]*time-in-element="1.333"/);
   // 批注 on the composition itself: no element, and none is made one; what is on screen comes as what is here
   const whole = await prompt({ t: 1.2 });
   assert.doesNotMatch(whole, /<note [^>]*(element=|elements=|time-in-element=)/);
-  assert.match(whole, /<note [^>]*elements-here="/);
+  assert.match(whole, /<here>\n    intro Group [^\n]*\n    kicker Rect /);
   // earlier feedback on what it points at comes with it, so the agent need not read the trail
   const first = (await run('list_notes', { composition: 'teaser' })).find((n: any) => n.layers?.includes('card1'));
   const mentioned = ctxRef.chats.compose(c, { refs: [{ kind: 'note', id: first.id, composition: 'teaser' }], text: '改这一条' });
@@ -613,7 +590,7 @@ test('a note brings everything it is about as it is now: several picked elements
     /<trail>\[\{"id":"[^"]+","text":"再调一下","status":"open","layer":"card1","thread":\[\{"author":"[^"]+","text":"还是慢"\}\]\}\]<\/trail>/,
   );
   await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', elements: ['nope'] }), /element "nope" is not in teaser/);
-  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /no element in teaser is on track "nope"/);
+  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /teaser is in TSX and has no tracks: name its elements/);
 });
 
 test('prompt_preview gives each quote and mention of an unsent message the words chat_send puts in its prompt', async () => {
@@ -624,7 +601,7 @@ test('prompt_preview gives each quote and mention of an unsent message the words
   assert.equal(shown.quotes.length, 1);
   assert.equal(shown.refs.length, 1);
   assert.match(shown.quotes[0], /^<moment composition="teaser" t="5\.333" to="8\.000"[^>]*>/);
-  assert.match(shown.quotes[0], /<element id="cta" /);
+  assert.match(shown.quotes[0], /\n    cta Rect lines=/);
   const prompt = ctxRef.chats.compose(c, { id: 'm', role: 'user', text: '看看', at: new Date().toISOString(), quotes, refs } as never);
   for (const part of [...shown.quotes, ...shown.refs]) assert.ok(prompt.includes(part), part.slice(0, 80));
   // with no conversation yet: the composition the message is about

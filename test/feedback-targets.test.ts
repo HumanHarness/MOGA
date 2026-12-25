@@ -8,7 +8,7 @@ import { Library } from '../ops/library.ts';
 import { feedbackShape, idOfPath, ownClockStart, pathOf, targetPath } from '../core/feedback-targets.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
 test('a record from before: its element, the elements picked and a region become targets; time follows the first', () => {
   const s = feedbackShape(
@@ -50,17 +50,15 @@ test('paths and clocks', () => {
   assert.equal(ownClockStart(4, undefined), 4);
 });
 
-const dir = jsonProject();
+const dir = filmProject();
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
 test('add_note keeps targets and a time on the element’s own clock, and lists them', async () => {
   const n = await run('add_note', { composition: 'teaser', t: 9.2, to: 9.7, element: 'logo', region: { x: 10, y: 20, w: 30, h: 40 }, text: 'logo 太小' });
-  assert.deepEqual(n.targets, [{ element: 'teaser/logo', kind: 'text' }, { region: { x: 10, y: 20, w: 30, h: 40 } }]);
+  assert.deepEqual(n.targets, [{ element: 'teaser/logo', kind: 'Text' }, { region: { x: 10, y: 20, w: 30, h: 40 } }]);
   assert.equal(n.time.from, 0);
   assert.equal(n.time.length, 0.5);
-  const logo = (await run('get_composition', { name: 'teaser' })).elements;
-  assert.ok(logo, 'the composition is there');
   assert.ok(n.time.offset >= 0 && n.time.offset <= 9.2, `offset ${n.time.offset} is on the logo's own clock`);
   const stored = new Library(ctx.project).example(n.id);
   assert.deepEqual(stored.targets, n.targets, 'kept in the record');
@@ -88,13 +86,13 @@ test('a record saved before targets existed is listed with them', async () => {
     status: 'open',
   });
   const listed = (await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === 'nold01');
-  assert.deepEqual(listed.targets, [{ element: 'teaser/logo', kind: 'text' }]);
+  assert.deepEqual(listed.targets, [{ element: 'teaser/logo', kind: 'Text' }]);
   assert.equal(listed.time.from, 0);
   assert.equal(lib.example('nold01').targets, undefined, 'reading writes nothing');
 });
 
 test('add_note about a node of a layer keeps it after the layer, follows the layer, and says when the node is gone', async () => {
-  const d = jsonProject();
+  const d = filmProject();
   fs.copyFileSync(path.join(import.meta.dirname, '../engine/fixture/source/layers.tsx'), path.join(d, 'compositions/layers.tsx'));
   const c = createContext(d);
   const at = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, c);

@@ -6,13 +6,15 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import * as history from '../ops/history.ts';
+import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
-import { REPO, jsonProject } from './helpers.ts';
+import { REPO, filmProject } from './helpers.ts';
 import { AGENT_OPS, OUTSIDE_OPS } from '../agent/toolset.ts';
 import { MCP_CORE } from '../mcp/server.ts';
 
 test('MCP lists exactly the allowed operations with their schemas and annotations', async () => {
-  const dir = jsonProject();
+  const dir = filmProject();
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
     new StdioClientTransport({
@@ -45,14 +47,14 @@ test('MCP lists exactly the allowed operations with their schemas and annotation
     // the person's own operations are not reachable by name either
     const studio = await client.callTool({ name: 'review_change', arguments: {} });
     assert.equal(studio.isError, true);
-    // the project opened in JSON is in TSX now, converted as MOGA opened it: no one is asked to review that
+    // opening a project is no change to review
     assert.deepEqual(JSON.parse(((await client.callTool({ name: 'pending_changes', arguments: {} })).content as { text: string }[])[0].text), []);
     const lint = await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
     assert.equal(JSON.parse((lint.content as { text: string }[])[0].text).errors, 0);
     const bad = await client.callTool({ name: 'search', arguments: { ref: 'asset:missing' } });
     assert.equal(bad.isError, true);
     // what it changes through MOGA waits for review as one batch, named after the program that connected
-    const split = await client.callTool({ name: 'split_element', arguments: { composition: 'teaser', element: 'intro-frame', at: 1 } });
+    const split = await client.callTool({ name: 'split_element', arguments: { composition: 'teaser', element: 'headline', at: 1 } });
     assert.ok(!split.isError, JSON.stringify(split.content));
     const waiting = await client.callTool({ name: 'pending_changes', arguments: {} });
     const history = await client.callTool({ name: 'history', arguments: { pending: true } });
@@ -70,16 +72,16 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
   const client = new Client({ name: 'moga-test', version: '0' });
   const env = { ...(process.env as Record<string, string>) };
   delete env.MOGA_MCP_TOOLS;
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', jsonProject()], env }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', filmProject()], env }));
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), ['use_project', ...MCP_CORE, 'load_tools', 'run'].sort());
     // what MOGA's own agent reads before its first step comes with the server's instructions: the composition as an index
-    assert.match(client.getInstructions()!, /<composition-now name="teaser"[\s\S]*\(front to back/);
+    assert.match(client.getInstructions()!, /<composition-now name="teaser"[^\n]*>\nexport const meta/);
     const text = (r: any) => (r.content as { text: string }[])[0].text;
     assert.ok(tools.some((tool) => tool.name === 'element_params'));
-    const placement = JSON.parse(text(await client.callTool({ name: 'element_params', arguments: { composition: 'teaser', element: 'action-frame', t: 6 } })));
-    assert.deepEqual([placement.now.x, placement.now.y], [960, 540]);
+    const placement = JSON.parse(text(await client.callTool({ name: 'element_params', arguments: { composition: 'teaser', element: 'cta', t: 6 } })));
+    assert.deepEqual([placement.now.x, placement.now.y], [960, 640]);
     assert.ok(placement.params.some((p: { prop: string; keyable: boolean }) => p.prop === 'x' && p.keyable));
     const load = tools.find((t) => t.name === 'load_tools')!;
     assert.match(load.description!, /Versions: history/);
@@ -175,7 +177,7 @@ test('one MCP server, set up anywhere, picks a project, makes one and imports in
     // no project anywhere yet: it says how to pick one
     assert.match((await call('search', { kind: 'composition' })).error!, /use_project/);
     // a project it is pointed at by folder
-    const demo = jsonProject();
+    const demo = filmProject();
     const used = (await call('use_project', { project: demo })).value;
     assert.ok(used.compositions.includes('teaser'));
     const names = async () => (await call('search', { kind: 'composition' })).value.map((c: any) => c.name ?? c.id);
@@ -255,7 +257,8 @@ test('an edit answers an outside agent with ok and what it needs next, never the
   assert.deepEqual(compactEdit(undefined, undefined, undefined, ['v1', 'v2']), { ok: true, commit: 'v2', commits: ['v1', 'v2'] });
 
   // through the server: success is short, a failure says why
-  const project = jsonProject();
+  const project = filmProject();
+  history.checkpoint(new Project(project));
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
     new StdioClientTransport({
@@ -266,7 +269,6 @@ test('an edit answers an outside agent with ok and what it needs next, never the
   );
   try {
     const text = (r: Record<string, unknown>) => (r.content as { text: string }[])[0].text;
-    // the project opens in TSX with the first call
     await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
     const file = path.join(project, 'compositions/teaser.tsx');
     const refused = { name: 'convert_path', arguments: { path: 'compositions/teaser.tsx', element: 'nothing' } };
@@ -296,7 +298,7 @@ test('an edit answers an outside agent with ok and what it needs next, never the
 });
 
 test('the CLI keeps the project vocabulary and an agent can only suggest new tags', async () => {
-  const dir = jsonProject();
+  const dir = filmProject();
   const cli = (...args: string[]) =>
     JSON.parse(execFileSync(process.execPath, [path.join(REPO, 'cli/moga.ts'), ...args, '--json', '--project', dir], { encoding: 'utf8' }));
   const n = cli('add_note', '--composition', 'teaser', '--t', '1', '--text', 'Earlier');

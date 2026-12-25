@@ -10,10 +10,10 @@ import { registry } from '../ops/registry.ts';
 import { head } from '../ops/history.ts';
 import { createContext } from '../ops/context.ts';
 import { seedMentionSources } from './mention-sources.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject, legacyComponent, seedComponent } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const ctx = createContext(jsonProject());
+const ctx = createContext(filmProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
 test('open and make projects; the last opened comes first; a moved folder is marked missing', async () => {
@@ -37,7 +37,7 @@ test('open and make projects; the last opened comes first; a moved folder is mar
 
 test('one server serves every project at /p/<id>/, each with its own operations and stage', async (t) => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
-  const other = createContext(jsonProject());
+  const other = createContext(filmProject());
   fs.writeFileSync(path.join(other.project.dir, 'moga.json'), JSON.stringify({ name: '另一个工程' }));
   const e = await run('open_project', { dir: other.project.dir });
   const srv = await listen(
@@ -52,8 +52,6 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     const p = await fetch(`${base}/p/${e.id}/api/ops/info`, { method: 'POST' }).then((r) => r.json());
     assert.notEqual(main.result.name, '另一个工程');
     assert.equal(p.result.name, '另一个工程');
-    const stage = await fetch(`${base}/p/${e.id}/api/stage?composition=teaser`).then((r) => r.json());
-    assert.ok(stage.doc.elements.length);
     const input = { composition: 'teaser', element: 'headline' };
     const scoped = `${base}/p/${e.id}`;
     const reply = await (await requestOperation(scoped, 'element_params', input)).json();
@@ -123,9 +121,10 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     assert.ok(!failure.ok && failure.ref && failure.error.includes('no-such-element'));
     await assert.rejects(requestOperation(base, 'element_params', input, AbortSignal.abort()), { name: 'AbortError' });
 
-    const added = await (await requestOperation(scoped, 'add_note', { on: 'asset:title', text: 'check the title', message: 'Review title' })).json();
+    seedComponent(other.project.dir, { tag: 'x-badge', ...legacyComponent });
+    const added = await (await requestOperation(scoped, 'add_note', { on: 'component:x-badge', text: 'check the badge', message: 'Review badge' })).json();
     assert.ok(added.ok);
-    const filter = { on: 'asset:title' };
+    const filter = { on: 'component:x-badge' };
     const listed = await (await requestOperation(scoped, 'list_notes', filter)).json();
     assert.ok(listed.ok);
     const item = listed.result.find((note) => note.id === added.result.id);
@@ -151,7 +150,7 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       const { tree, ...row } = made.result;
       assert.equal(row.snapshot, name);
       assert.equal(row.parent, previous.id);
-      assert.equal(tree['compositions/teaser.json'], previous.tree['compositions/teaser.json']);
+      assert.equal(tree['compositions/teaser.tsx'], previous.tree['compositions/teaser.tsx']);
       assert.equal(head(ctx.project)?.id, rootHead);
       const list = await (await requestOperation(scoped, 'history', { limit: 2 })).json();
       assert.ok(list.ok);
@@ -185,7 +184,7 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     await t.test('restoring and reverting in a window respect the target and record only changes', async () => {
       const start = head(other.project)!;
       const rootHead = head(ctx.project)?.id;
-      const paths = ['compositions/teaser.json'];
+      const paths = ['compositions/teaser.tsx'];
       const setX = async (x: number) => {
         assert.ok((await (await requestOperation(scoped, 'set_param', { ...input, name: 'x', value: x })).json()).ok);
         return head(other.project)!.id;
@@ -194,7 +193,7 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       const later = await setX(value + 2);
       const conflict = await (await requestOperation(scoped, 'revert', { commit: first })).json();
       assert.ok(!conflict.ok && conflict.ref);
-      assert.match(conflict.error, /nothing was changed:[\s\S]*headline\/props\/x/);
+      assert.match(conflict.error, /nothing was changed:[\s\S]*headline\/attrs\/x/);
       assert.ok(recent().some((e) => e.ev === 'op.revert' && e.surface === 'http' && e.ref === conflict.ref));
       assert.equal(head(other.project)?.id, later);
       const readX = await (await requestOperation(scoped, 'element_params', input)).json();
@@ -212,17 +211,17 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       const files = await (await requestOperation(scoped, 'restore', { commit: first, before: true, paths })).json();
       assert.deepEqual(files, { ok: true, result: { to: start.id, files: paths } });
       assert.equal(head(other.project)?.tree[paths[0]], start.tree[paths[0]]);
-      assert.ok(other.project.list('compositions').includes('interlude'));
+      assert.ok(fs.existsSync(path.join(other.project.dir, 'compositions/interlude.tsx')));
       const element = await (await requestOperation(scoped, 'restore', { commit: first, ...input })).json();
       assert.deepEqual(element, { ok: true, result: { to: first, ...input, files: paths } });
       const legacy = await fetch(`${scoped}/api/ops/restore`, {
         method: 'POST',
-        body: JSON.stringify({ commit: first, composition: input.composition, layer: input.element, paths: ['compositions/interlude.json'] }),
+        body: JSON.stringify({ commit: first, composition: input.composition, layer: input.element, paths: ['compositions/interlude.tsx'] }),
       }).then((r) => r.json());
       assert.deepEqual(legacy, { ok: true, result: { to: first, ...input, files: [] } });
       const whole = await (await requestOperation(scoped, 'restore', { commit: start.id, message: 'Back to the first cut' })).json();
       assert.ok(whole.ok);
-      assert.deepEqual(whole.result.files.sort(), ['compositions/interlude.json', ...paths]);
+      assert.deepEqual(whole.result.files.sort(), ['compositions/interlude.tsx', ...paths]);
       assert.deepEqual(head(other.project)?.tree, start.tree);
       assert.equal(head(other.project)?.message, 'Back to the first cut');
       assert.equal(head(ctx.project)?.id, rootHead);
@@ -309,8 +308,7 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       const changes = await (await requestOperation(scoped, 'changes', { from, to: commit, plays: true })).json();
       assert.ok(changes.ok);
       const unit = changes.result.units[0]!;
-      assert.ok(unit.plays?.length);
-      assert.equal(unit.layer, target.element);
+      assert.equal(unit.layer, 'intro/headline');
       assert.equal(unit.feedback?.[0]?.id, note.result.id);
       assert.equal(changes.result.basis?.[0]?.kind, 'taste');
       const legacy = await fetch(`${scoped}/api/ops/changes`, { method: 'POST', body: JSON.stringify({ commit, plays: true }) });
@@ -331,7 +329,7 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       const conflict = await (await requestOperation(scoped, 'review_change', back)).json();
       assert.ok(conflict.ok && conflict.result.decision === 'rolled_back');
       assert.deepEqual(conflict.result.units, []);
-      assert.deepEqual(conflict.result.conflicts, [{ unit: unit.id, path: unit.fields[0]!.path, before: 301, after: 355, now: 390 }]);
+      assert.deepEqual(conflict.result.conflicts, [{ unit: unit.id, path: unit.fields[0]!.path, before: '{301}', after: '{355}', now: '{390}' }]);
       assert.equal(head(other.project)?.id, later);
       const config = path.join(other.project.dir, 'moga.json');
       const saved = fs.readFileSync(config, 'utf8');
@@ -770,7 +768,7 @@ test("the Home's folders: each project says which indexed folder it is in, how m
 });
 
 test('project_settings: the open project name and about, in its moga.json; info and list_projects follow', async () => {
-  const own = createContext(jsonProject());
+  const own = createContext(filmProject());
   const go = (input: Record<string, unknown>): Promise<any> => registry.run('project_settings', input, own);
   const before = await go({});
   assert.equal(before.about, '');

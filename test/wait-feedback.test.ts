@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
-const dir = jsonProject();
+const dir = filmProject();
 const agent = createContext(dir);
 agent.surface = 'mcp';
 agent.client = 'test-agent';
