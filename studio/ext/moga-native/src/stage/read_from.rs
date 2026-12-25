@@ -50,13 +50,18 @@ struct Film {
 impl Film {
     /// The clip's own grey is 0, its 720p proxy's 100 and its 540p proxy's 200.
     fn new(name: &str) -> Self {
+        Self::with(name, "")
+    }
+
+    /// The film with `other` layers on top.
+    fn with(name: &str, other: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("moga-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("media")).unwrap();
         std::fs::create_dir_all(dir.join("out/footage")).unwrap();
         std::fs::write(dir.join(CLIP), [0]).unwrap();
         let clip = format!(
-            r#"<Video id="v" src="{CLIP}" fit="fill" x={{32}} y={{32}} w={{64}} h={{64}}/>"#
+            r#"<Video id="v" src="{CLIP}" fit="fill" x={{32}} y={{32}} w={{64}} h={{64}}/>{other}"#
         );
         let mut rig = Rig::showing(64, 1, &clip);
         // nothing filled: only the frames asked for are drawn
@@ -162,6 +167,30 @@ impl Film {
         let shown = (0..30).map(|frame| self.frame(frame)).collect();
         (shown, self.rig.misses() - before)
     }
+
+    /// Lets the host draw what it is woken for until the preview has come to rest, or `enough` of its frames are found
+    /// under the names they have now. Answers how many are.
+    fn fill(&mut self, enough: impl Fn(usize) -> bool) -> usize {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut last = Instant::now();
+        loop {
+            assert!(Instant::now() < deadline, "it never came to rest");
+            if self.rig.draw_if_woken() {
+                last = Instant::now();
+            }
+            let stage = &self.rig.stage;
+            let sizes = Sizes::whole((64, 64));
+            let place = |f| place_of(f, sizes, stage.placed, stage.seen_n);
+            let shelf = open(&stage.shelf);
+            let held = shelf.frames.as_ref().map_or(0, |cache| {
+                (0..30).filter(|&f| cache.holds_place(place(f))).count()
+            });
+            if enough(held) || last.elapsed() > Duration::from_millis(900) {
+                return held;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
 }
 
 impl Drop for Film {
@@ -187,6 +216,30 @@ fn a_film_opened_again_shows_no_frame_of_the_file_it_read_before() {
     film.choose("auto", 720);
     film.open();
     assert_eq!(film.all(), (vec![100; 30], 0));
+}
+
+/// A resting preview fills the frames with pages in one walk over the film. Those it had filled when the clip moved to a
+/// proxy are owed again under their new names (#2912).
+#[test]
+fn a_film_with_a_page_is_filled_again_once_its_clip_is_read_from_another_file() {
+    let _account = account();
+    let page = r#"<Html id="page" x={8} y={8} w={16} h={16} src="page.html"/>"#;
+    let mut film = Film::with("read-from-page", page);
+    let stage = &mut film.rig.stage;
+    stage.origin = crate::pages::serving(|_| ());
+    stage.stamp = "files".into();
+    stage.files = "files".into();
+    stage.page_versions = [("page.html".to_owned(), 42)].into();
+    film.open();
+    film.fill(|held| held >= 10);
+    film.publish(720, 100);
+    film.fill(|held| held < 10);
+    film.fill(|held| held >= 10);
+    assert_eq!(film.read(), 100);
+    // and back, with the frame at which it was found out not taken for filled
+    film.choose("original", 720);
+    assert_eq!(film.fill(|_| false), 30);
+    assert_eq!(film.read(), 0);
 }
 
 /// Proxies made and chosen, the film opened again, plays and seeks in random orders: a frame shown is always one of the

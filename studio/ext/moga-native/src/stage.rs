@@ -1383,6 +1383,9 @@ impl Stage {
         if let Some(cache) = &mut open(&self.shelf).frames {
             cache.set_edit(now.identity(), |film| changed.contains(film));
         }
+        if let Some(pages) = &mut self.pages {
+            pages.walk_again();
+        }
         self.print = Some(now);
     }
 
@@ -2853,9 +2856,10 @@ impl GpuRenderer for Stage {
                     if let Some(live) = outside {
                         gpu.outside = live;
                     }
+                    // a clip read from another file than told is there: the frame is drawn again under its new name
                     let coming = (session.painter.media.as_ref()).is_some_and(|m| {
                         let t = m.timeliness();
-                        t.behind > 0 || t.waiting > 0
+                        t.behind > 0 || t.waiting > 0 || !m.read_as_told()
                     });
                     // done with this frame: it is kept, or is too much for the GPU by itself, or lacks a file that is
                     // not coming. More memory or time would not help the last two, and the others are filled
