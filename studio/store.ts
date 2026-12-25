@@ -523,8 +523,8 @@ export async function opened() {
       if (!opening.of(w)()) throw e;
     }
 }
-/** Shows the conversation `read` answers, unless another is asked for (or the project is left) meanwhile. */
-async function showChatOf(read: Promise<Chat>, id?: string) {
+/** Shows what `read` answers unless another is asked for meanwhile; closes the list if it was open then (`listed`). */
+async function showChatOf(read: Promise<Chat>, id?: string, listed = sessionsOpen()) {
   const w = here();
   const mine = { id, read };
   opening.set(mine);
@@ -535,7 +535,7 @@ async function showChatOf(read: Promise<Chat>, id?: string) {
         batch(() => {
           opening.set(null);
           chat.set(c);
-          sessionsOpen.set(false);
+          if (listed) sessionsOpen.set(false);
         });
         if (id && (working(c) || c.orchestrator)) follow(id);
       });
@@ -561,13 +561,13 @@ export async function loadChats() {
     if (!current()) return;
     return w.run(() => {
       chats.set(c);
-      if (!chat() && !opening() && c[0]) return openChat(c[0].id);
+      if (!chat() && !opening() && c[0]) return openChat(c[0].id, false);
     });
   });
   await Promise.all([ready, last]);
 }
-export async function openChat(id: string) {
-  await showChatOf(rpc('get_chat', { id }, here()), id);
+export async function openChat(id: string, listed?: boolean) {
+  await showChatOf(rpc('get_chat', { id }, here()), id, listed);
 }
 export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate = false): Promise<Chat> {
   const w = here();

@@ -8,7 +8,7 @@ The controller in `studio/features/market-stage.tsx` owns one item per mount.
 A load resets its outstanding draw and latest pending seek. A web layer sends
 the load sequence and a monotonically increasing frame request. A reply for
 another load or another request cannot finish the current draw. A request alone
-still identifies a shown reply from an older engine page. Legacy documents
+still identifies a shown reply from an older engine page. The phone app's documents
 and desktop frames keep their original message shape. A failure stops playback.
 Changing theme after failure waits for the replacement view to say hello.
 Disposal drops late HTML, document and message callbacks.

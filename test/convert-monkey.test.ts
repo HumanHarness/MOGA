@@ -29,7 +29,7 @@ const CONVERT = path.join(import.meta.dirname, '../engine/convert.ts');
 function converted(project: string, dir: string) {
   const out = path.join(dir, 'compositions');
   fs.rmSync(out, { recursive: true, force: true });
-  const r = spawnSync(process.execPath, [CONVERT, project, ROOT, '--out', out, '--live-components'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [CONVERT, project, ROOT, '--out', out], { encoding: 'utf8' });
   if (r.status !== 0) return { error: (r.stderr || r.stdout).trim().split('\n').slice(-4).join('\n') };
   const files = Object.fromEntries(
     (fs.readdirSync(out, { recursive: true }) as string[])

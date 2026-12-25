@@ -137,17 +137,12 @@ type Msg = {
   tune?: Record<string, Record<string, unknown>> | null;
 };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
-/** The name web/src/stage.ts gives the stage frames it makes. */
-const TAB_STAGE = 'moga-tab-stage';
 
 let perfAt = 0;
 const reply = (m: unknown) => {
   const s = JSON.stringify(m);
   const w = window as NshWindow;
-  // a stage the web version's page made for itself (web/src/stage.ts names it): answer that page, even where NSH's
-  // bridge is in every frame (an Android web view), which would carry the answer past it to the app
-  if (window.name === TAB_STAGE && parent !== window) parent.postMessage(s, '*');
-  else if (w.nsh) w.nsh.postMessage(s);
+  if (w.nsh) w.nsh.postMessage(s);
   else if (parent !== window) parent.postMessage(s, '*');
 };
 
@@ -400,9 +395,7 @@ function watch() {
   if (!follow.length || running || drawing || video || !window.MOGA?.compiled || ++tick % WATCH_EVERY) return;
   if (JSON.stringify(followed()) !== sent) sendBoxes();
 }
-// a stage the tab renders with (web/src/stage.ts) shows no picked layers, and a frame it asks for every frame would keep
-// each picture waiting on one (web/src/stage-capture.ts)
-if (window.name !== TAB_STAGE) requestAnimationFrame(watch);
+requestAnimationFrame(watch);
 
 // the layers picked in the app: where each is drawn on the frame shown, so its outline follows it through time
 let follow: { scene: string; layer: string }[] = [];
@@ -764,7 +757,7 @@ quietMenu(window);
 
 // a handed file's blob: URL is this frame's own (blob:null/…), which the app cannot fetch: it gets the file's path
 const handedPath = (u: string) => [...files].find(([, url]) => url === u)?.[0] ?? u;
-askVia(served() || window.name === TAB_STAGE ? null : reply);
+askVia(served() ? null : reply);
 handSoundTo((m) => reply({ type: 'sound', ...('voices' in m ? { ...m, voices: m.voices.map((v) => ({ ...v, url: handedPath(v.url) })) } : m) }));
 addEventListener('message', (e) => {
   if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;

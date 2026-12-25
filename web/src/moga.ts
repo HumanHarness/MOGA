@@ -27,7 +27,7 @@ import { setHubUrl } from '../../ops/hub-session.ts';
 import { configureWebHub, isUatRuntime } from './hub-config.ts';
 import { disableAnalytics } from '../../ops/analytics.ts';
 import { registerServiceWorker } from './sw-register.ts';
-import { setStageBase } from './stage-doc.ts';
+import { setBaseOf } from './site-base.ts';
 import { useIndexStore } from '../../ops/search-index.ts';
 import { webIndexStore } from './search-db.ts';
 
@@ -112,8 +112,8 @@ export async function start(
   return r;
 }
 
-// a stage asks the tab for a project's files where serve.ts serves it: the start project at the root, others at /p/<id>
-setStageBase((dir) => (path.resolve(dir) === path.resolve(PROJECT) ? '' : `/p/${idOf(dir)}`));
+// a page asks the tab for a project's files where serve.ts serves it: the start project at the root, others at /p/<id>
+setBaseOf((dir) => (path.resolve(dir) === path.resolve(PROJECT) ? '' : `/p/${idOf(dir)}`));
 
 // The modules the converter imports from a project's own components (engine/convert-core.ts: the official
 // transitions' drawing code, the icon button's sizes and icons), built with the site from MOGA's copies in examples/: the
@@ -133,12 +133,13 @@ const OFFICIAL = {
   ) as Record<string, () => Promise<string>>,
 };
 function officialModule(file: string, text: string): Promise<unknown> | null {
-  const tail = '/' + file.split('/').slice(-2).join('/');
+  // by its own name: MOGA's <m3e-…> components each carry the same m3e.ts and icons.ts
+  const tail = '/' + file.split('/').at(-1);
   const copies = Object.keys(OFFICIAL.text).filter((k) => k.endsWith(tail));
   if (!copies.length) return null;
   return (async () => {
     for (const k of copies) if ((await OFFICIAL.text[k]!()) === text) return OFFICIAL.code[k]!();
-    throw new Error(`${tail.slice(1)} is not MOGA's own, so it cannot be converted in the browser`);
+    throw new Error(`${file.split('/').slice(-2).join('/')} is not MOGA's own, so it cannot be converted in the browser`);
   })();
 }
 
@@ -151,7 +152,6 @@ export function contextOf(dir: string): Context {
     const project = new Project(dir);
     c = {
       project,
-      // a TSX composition's stills and videos drawn by MOGA's engine in the tab, the rest by the stage
       renderer: new EngineRenderer(project),
       chats: openChats(project),
       outDir: path.join(dir, 'out'),
