@@ -189,6 +189,33 @@ test('timeline with an element reads it as written, half way through its time', 
   await assert.rejects(registry.run('timeline', { composition: 'film', element: 'nope' }, ctx), /no element `nope`/);
 });
 
+test('timeline reads an element a component draws by the name it lists it under, and says which file it is written in', async () => {
+  const { dir, ctx } = project(`import Card from "./film/card.tsx";
+export default (
+  <Composition id="film" width={400} height={200} fps={30} duration={4}>
+    <Group id="cards">
+      <Card id="left" start={1} duration={2} x={100} />
+    </Group>
+  </Composition>
+);
+`);
+  fs.mkdirSync(path.join(dir, 'compositions', 'film'));
+  const component = (inner: string, imports = '') => `${imports}export default () => (\n  <Group id="root">\n    ${inner}\n  </Group>\n);\n`;
+  fs.writeFileSync(path.join(dir, 'compositions', 'film', 'card.tsx'), component('<Badge id="badge" />', 'import Badge from "./badge.tsx";\n'));
+  fs.writeFileSync(path.join(dir, 'compositions', 'film', 'badge.tsx'), component('<Rect id="plate" w={40} h={20} fill="#6b4f8a" />'));
+  const listed = ((await registry.run('timeline', { composition: 'film', t: 2 }, ctx)) as PlacedFrame).elements.map((e) => e.element);
+  assert.ok(listed.some((name) => name.endsWith('/plate')));
+  for (const element of listed) {
+    const r = (await registry.run('timeline', { composition: 'film', element }, ctx)) as { element: { tsx: { id: string; file?: string; start?: number } } };
+    assert.equal(r.element.tsx.id, element.split('/').at(-1));
+    if (element.endsWith('/plate')) {
+      assert.equal(r.element.tsx.file, 'compositions/film/badge.tsx');
+      assert.equal(r.element.tsx.start, 1);
+    }
+  }
+  await assert.rejects(registry.run('timeline', { composition: 'film', element: 'plate' }, ctx), /drawn as `[^`]*\/plate`/);
+});
+
 test('lint gives the compiler findings, and a file that does not compile says why', async () => {
   const { ctx } = project(SOURCE.replace('fill="#6b4f8a"', 'fill="#6b4f8a" wobble={3}'));
   const l = (await registry.run('lint', { composition: 'film' }, ctx)) as Lint;
