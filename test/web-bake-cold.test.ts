@@ -65,6 +65,20 @@ test('baked frames stay in browser storage, before and after a reload', { timeou
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(base);
   await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  // a small media file, as a visit left it in storage: the names of baked frames take its time
+  const stamp = () => page.evaluate(async () => ((await (await fetch('/api/baked-stamp')).json()) as { stamp: string }).stamp);
+  const none = await stamp();
+  await page.evaluate(async () => {
+    let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga');
+    for (const part of ['project', 'media']) dir = await dir.getDirectoryHandle(part, { create: true });
+    const w = await (await dir.getFileHandle('dot.png', { create: true })).createWritable();
+    await w.write(new Uint8Array(100));
+    await w.close();
+  });
+  await page.reload();
+  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  const stamped = await stamp();
+  assert.notEqual(stamped, none);
   // as runtime/engine-bake.ts puts them: the bytes are the server's to keep, not to read
   const put = await page.evaluate(async (names) => {
     const out: number[] = [];
@@ -111,6 +125,7 @@ test('baked frames stay in browser storage, before and after a reload', { timeou
   // the project's files come in when it is opened again: a request for them reads it
   assert.deepEqual(await frames(page), first);
   assert.deepEqual(await metadata(), firstMetadata);
+  assert.equal(await stamp(), stamped, 'a reload gives the files no other time, so the frames keep their names (#2899)');
   assert.equal(baked(await inStorage(page)).length, 2, 'after a reload, still in storage');
   // A second writer can shorten the OPFS file after the worker cached its size.
   const short = await page.evaluate(

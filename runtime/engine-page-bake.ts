@@ -4,7 +4,7 @@
 // (out/baked/pages/, runtime/engine-page-frames.ts). Playing then reads them back instead of drawing them.
 //
 // The engine says which page frames a stretch of the composition shows (`pageBake`: laid out only, nothing drawn),
-// named in preview mode on the web and export mode on the desktop. Those not kept yet (`/api/pages-kept`) are drawn one at
+// named in preview mode on the web and export mode on the desktop. Those not kept yet (`/api/baked-kept`) are drawn one at
 // a time, nearest the playhead first: from it to the end, then back from it to the start, by whoever draws pages
 // here: this browser (HTML-in-Canvas, under a key of its own so the preview's page is not stepped away from the
 // frame it shows) or the desktop's page server (CEF, `"bake": true`, which keeps them itself).

@@ -275,6 +275,11 @@ export async function serveEngine(
     }
     return !!head.baked?.length;
   };
+  /** Which of these frames are in the project's cache (out/baked/). */
+  const keptOf = async (kind: 'engine' | 'pages', names: string[]): Promise<string[]> => {
+    const res = await fetch(new URL(`api/baked-kept?kind=${kind}&names=${names.join(',')}`, root).href).catch(() => null);
+    return res?.ok ? (((await res.json()) as { kept?: string[] }).kept ?? []) : [];
+  };
   // pages drawn here or by the page server: each baked whole while the preview rests (runtime/engine-page-bake.ts)
   const pageBake = kept
     ? pageBaker({
@@ -283,10 +288,7 @@ export async function serveEngine(
         bake: bakeOne,
         preview: opts.pages === 'canvas',
         scale: () => quality.scale ?? 1,
-        keptOf: async (names) => {
-          const res = await fetch(new URL(`api/pages-kept?names=${names.join(',')}`, root).href).catch(() => null);
-          return res?.ok ? (((await res.json()) as { kept?: string[] }).kept ?? []) : [];
-        },
+        keptOf: (names) => keptOf('pages', names),
         busy: () => playingNow || paging,
       })
     : null;
@@ -533,7 +535,15 @@ export async function serveEngine(
   };
   const bake =
     target && !opts.opfs && !opts.files
-      ? baker(ask, exactly, root, opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v2:' : 'preview:', whole, () => quality)
+      ? baker(
+          ask,
+          exactly,
+          root,
+          opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v2:' : 'preview:',
+          whole,
+          () => quality,
+          (names) => keptOf('engine', names),
+        )
       : null;
   let restRate: Rate | null = null;
   /** A page shown here has other files now: nothing drawn from the old ones is shown or kept, and the frame on screen
@@ -628,7 +638,7 @@ export async function serveEngine(
       // a clip's colour interpretation: the driver hands its frames in as their own planes from then on, and what
       // was drawn from it before goes
       if (req.op === 'interpret') {
-        bake?.forget();
+        bake?.forget(true);
         fromDisk = [];
         pageEpoch++;
         kept?.forget();
@@ -649,6 +659,7 @@ export async function serveEngine(
       }
       // what frames draw changes: what the bake knew of them goes
       if (req.op === 'load' || req.op === 'tune' || req.op === 'shown') {
+        const edited = req.op !== 'load' || (!market && !req.market && req.entry === entry);
         if (req.op === 'load') {
           playing++;
           playingNow = false;
@@ -660,7 +671,7 @@ export async function serveEngine(
           unkept.clear();
         }
         lastAt = null;
-        bake?.forget();
+        bake?.forget(edited);
         fromDisk = [];
         pageEpoch++;
         kept?.forget(req.op === 'load');

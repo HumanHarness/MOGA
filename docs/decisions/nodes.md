@@ -328,9 +328,9 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   shapes becomes a `<Layer>` with its `Draw` (what the group drew, in its order) and `Output`, and each path
   operation's nested inputs are written above it and named in `in`. A `Group` that times, masks, clips, turns in depth
   or holds anything that is not a node stays until `Group` becomes a folder only. Checks:
-  `test/explicit-layers.test.ts` (every layer made breaks no rule, on every engine TSX file) and
-  `test/explicit-frames.test.ts` (every fixture, and every example converted, draws the same display list on every
-  tenth frame with no new lint; run by hand with the engine built). A file the tree cannot read, such as one where
+  `test/explicit-layers.test.ts` (every layer made breaks no rule, on every engine TSX file). The form
+  before it, with groups that place, does not compile any more, so there is nothing left to draw it against; what
+  depends on depth is drawn in `test/depth-render.test.ts`. A file the tree cannot read, such as one where
   the converter gives two siblings one id, is still written as before.
 - **Then (TB3).** An error stops only its layer: the engine reads a layer with an error of [§5](#lint) (so what
   follows it still resolves), leaves it out of the picture and draws the rest; only an error outside every layer

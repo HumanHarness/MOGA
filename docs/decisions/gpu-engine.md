@@ -435,7 +435,7 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Baked whole while the preview rests** (Vain, 2026-12-15; built on the web). A page cannot keep up live, so
     every frame each `<Html>` element shows is drawn once and kept, and playing reads them back. When the preview
     stops (a pause, a seek, the end) the web asks the engine which page frames a stretch of 10 frames shows
-    (`pageBake`: laid out only, named as an export names them), skips those kept (`/api/pages-kept`), and draws the
+    (`pageBake`: laid out only, named as an export names them), skips those kept (`/api/baked-kept`), and draws the
     rest one at a time with HTML-in-Canvas, under a key of its own so the shown page is not stepped away. It goes
     from the playhead to the end, then back from the playhead to the start, and waits while the preview plays or
     draws its own pages. Built in runtime/engine-page-bake.ts.

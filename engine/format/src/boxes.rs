@@ -126,6 +126,9 @@ pub struct Mark {
     /// the track it is a clip of, which draws nothing itself; empty for any other element
     pub(crate) track: String,
     pub(crate) effect_pass: bool,
+    /// one of the elements a folder holds, for the folder: under a camera each is drawn at its own depth, so the folder
+    /// has a run for each
+    pub(crate) folded: bool,
     pub start: usize,
     pub end: usize,
     /// whether it holds other elements (a group, a row, a component placed): its box is around what it drew
@@ -436,21 +439,27 @@ pub fn boxes(
             true => {
                 // its own space: the one its first push opens, warp included, so what it holds is measured flat in it
                 let own = match run.first() {
-                    Some(Item::Push { .. }) if run.len() > 1 => space[m.start + 1],
+                    Some(Item::Push { .. }) if run.len() > 1 && !m.folded => space[m.start + 1],
                     _ => space[m.start],
                 };
                 let (inner, inner_proj) = (own.at, own.proj);
                 let (back, back_proj) = (inner.inverse(), inv3(&inner_proj).unwrap_or(ID3));
                 let mut bounds: Option<Rect> = None;
-                for (k, item) in run.iter().enumerate() {
-                    if fills[m.start + k] {
+                let parts = every
+                    .iter()
+                    .filter(|o| m.folded && o.folded && o.id == m.id);
+                let runs = std::iter::once(m).chain(parts.filter(|o| o.start != m.start));
+                for (k, item) in
+                    runs.flat_map(|o| (o.start..o.end).zip(&frame.items[o.start..o.end]))
+                {
+                    if fills[k] {
                         continue;
                     }
                     let Some((place, r, _)) = shape(item, text) else {
                         continue;
                     };
                     let placed = crate::placed(&place, r.width(), r.height());
-                    let s = space[m.start + k];
+                    let s = space[k];
                     let to = back * s.at * placed;
                     let to_proj = mul3(&back_proj, &mul3(&s.proj, &of_affine(placed)));
                     for [x, y] in quad(&to_proj, to, r) {
@@ -1447,6 +1456,54 @@ export default (
         assert_eq!(drawn(&[], &["v2"]), [true, false, true]);
         let held = comp.boxes(0.5, &["g"], None).remove(0);
         assert_eq!(held.track.as_deref(), Some("v3"));
+    }
+
+    #[test]
+    fn a_folder_in_depth_draws_what_the_same_elements_do_without_it() {
+        let film = |inside: &str| {
+            let src = format!(
+                r##"export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{4}}>
+    <Camera id="cam" x={{320}} y={{180}} lens={{800}} aperture={{10}} />
+    {inside}
+  </Composition>
+);"##
+            );
+            let out = compile(&src);
+            let why = format!("{:?}", out.diagnostics);
+            out.comp.expect(&why)
+        };
+        let flying = r##"<Rect id="blue" x={320} y={180} z={[{ at: 0, value: -3000 }, { at: 4, value: 200 }]} w={120} h={120} fill="#00f" />"##;
+        let far = r##"<Rect id="far" x={380} y={180} z={-1200} w={160} h={160} fill="#0f0" />"##;
+        let near = r##"<Rect id="near" x={260} y={t => positionOf("far").y} z={-200} w={160} h={160} fill="#f00" />"##;
+        let plain = film(&format!("{flying}{far}{near}"));
+        for inside in [
+            format!(r#"{flying}<Group id="cards">{far}{near}</Group>"#),
+            format!(r#"{flying}<Group id="cards"><Group id="back">{far}</Group>{near}</Group>"#),
+            format!(r#"<Group id="all">{flying}{far}{near}</Group>"#),
+        ] {
+            let grouped = film(&inside);
+            for t in [0.0, 1.0, 2.0, 2.6, 3.0, 3.9] {
+                let items = |c: &crate::format::Comp| format!("{:?}", c.frame(t).items);
+                assert_eq!(items(&grouped), items(&plain), "{inside} at {t}");
+            }
+        }
+
+        // the folder is still picked, measured and hidden as one, while blue is drawn between what it holds
+        let cards = film(&format!(r#"{flying}<Group id="cards">{far}{near}</Group>"#));
+        let on = |x: f64, hidden: &[&str]| {
+            let hits = cards.hit(2.6, x, 180.0, &[], hidden, None);
+            hits.into_iter().flat_map(|h| h.ids).collect::<Vec<_>>()
+        };
+        assert!(on(215.0, &[]).contains(&"near".to_owned()));
+        assert!(on(215.0, &["cards"]).is_empty());
+        let of = |id: &str| cards.boxes(2.6, &[id], None).remove(0);
+        let left = |b: &super::PreviewBox| b.quad.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+        let right = |b: &super::PreviewBox| b.quad.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+        let (whole, far, near) = (of("cards"), of("far"), of("near"));
+        assert!((left(&whole) - left(&near)).abs() < 0.01);
+        assert!((right(&whole) - right(&far)).abs() < 0.01);
+        assert_eq!(far.within, ["cards"]);
     }
 
     #[test]

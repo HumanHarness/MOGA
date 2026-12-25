@@ -570,12 +570,35 @@ pub struct Painter {
     pub kept_layers: Option<Arc<layer_cache::KeptKeys>>,
     /// faces added so far: a steady element sampled or kept with other faces is not the same
     faces: u64,
+    /// the faces given so far, by what each is ([`Painter::faces_of`])
+    given: Vec<Given>,
+    /// the faces a text's words can be drawn with, by its words and family list; emptied when a face is given
+    given_to: HashMap<u128, u128>,
     /// the host's stamp for the project's files ([`Painter::set_stamp`]), in each cached layer's name
     stamp: u128,
     /// The display view every frame it paints leaves through (docs/decisions/colour.md#views): the working space to
     /// a display's code values, run once on the finished frame in place of the output transform. None: the output
     /// transform (`view` in the protocol, `--view` of moga-gpu).
     pub view: Option<Arc<ocio::Program>>,
+}
+
+/// A face given to a painter: what it is (its file and how it was given), and which words it draws.
+struct Given {
+    id: u128,
+    /// lower case
+    families: Vec<String>,
+    /// the characters it was given for; empty: any
+    ranges: Vec<(u32, u32)>,
+    /// an emoji face, which draws what a text's own fonts have not
+    colour: bool,
+}
+
+impl Given {
+    fn has(&self, c: u32) -> bool {
+        self.ranges
+            .iter()
+            .any(|&(from, to)| (from..=to).contains(&c))
+    }
 }
 
 impl format::Lay for Painter {
@@ -617,6 +640,8 @@ impl Painter {
             working: colour::Working::BT709,
             kept_layers: None,
             faces: 0,
+            given: vec![],
+            given_to: HashMap::new(),
             stamp: 0,
             view: None,
         }
@@ -672,6 +697,9 @@ impl Painter {
         let colour = skrifa::FontRef::from_index(&data, 0)
             .is_ok_and(|f| skrifa::raw::TableProvider::colr(&f).is_ok());
         self.faces += 1;
+        let mut id = xxhash_rust::xxh3::Xxh3Default::new();
+        id.update(&data);
+        id.update(format!("{family:?}{ranges:?}{weight:?}{italic}").as_bytes());
         let families = self
             .fonts
             .collection
@@ -682,10 +710,65 @@ impl Painter {
                 families.iter().map(|(id, _)| *id),
             );
         }
-        families
+        let names: Vec<String> = families
             .iter()
             .filter_map(|(id, _)| self.fonts.collection.family_name(*id).map(str::to_owned))
-            .collect()
+            .collect();
+        let id = id.digest128();
+        if self.given.iter().all(|g| g.id != id) {
+            self.given.push(Given {
+                id,
+                families: names.iter().map(|n| n.to_lowercase()).collect(),
+                ranges: ranges.to_vec(),
+                colour,
+            });
+            self.given_to.clear();
+        }
+        names
+    }
+
+    /// The faces the words of `frame` can be drawn with, as one number: the same whatever other faces were given and
+    /// in whatever order, another once one that draws a character of them is. A frame names its fonts but does not
+    /// hold them, so the names frames are kept under take this in (`frame_cache::content_key`).
+    pub(crate) fn faces_of(&mut self, frame: &Frame) -> u128 {
+        let mut all = xxhash_rust::xxh3::Xxh3Default::new();
+        for item in frame.flat_items() {
+            if let Item::Text { text, family, .. } = item {
+                all.update(&self.faces_for(text, family).to_le_bytes());
+            }
+        }
+        all.digest128()
+    }
+
+    fn faces_for(&mut self, text: &str, family: &str) -> u128 {
+        /// Texts remembered at most: words that count or type give a new one every frame.
+        const TEXTS: usize = 4096;
+        let asked = xxhash_rust::xxh3::xxh3_128(format!("{family}\0{text}").as_bytes());
+        if let Some(faces) = self.given_to.get(&asked) {
+            return *faces;
+        }
+        let named: Vec<String> = family
+            .split(',')
+            .map(|f| f.trim().trim_matches(['"', '\'']).to_lowercase())
+            .collect();
+        let mut ids: Vec<u128> = self
+            .given
+            .iter()
+            .filter(|g| g.colour || g.families.iter().any(|f| named.contains(f)))
+            .filter(|g| g.ranges.is_empty() || text.chars().any(|c| g.has(c as u32)))
+            .map(|g| g.id)
+            .collect();
+        ids.sort_unstable();
+        let mut faces = xxhash_rust::xxh3::Xxh3Default::new();
+        for id in ids {
+            faces.update(&id.to_le_bytes());
+        }
+        let faces = faces.digest128();
+        if self.given_to.len() >= TEXTS {
+            self.given_to.clear();
+        }
+        self.given_to.insert(asked, faces);
+        faces
     }
 
     /// The primitives of one frame.
@@ -3957,6 +4040,62 @@ mod emoji_tests {
         let x0 = paths.iter().map(|p| p.bounds[0]).fold(f32::MAX, f32::min);
         let x1 = paths.iter().map(|p| p.bounds[2]).fold(f32::MIN, f32::max);
         assert!((60.0..110.0).contains(&(x1 - x0)), "{x0}..{x1}");
+    }
+}
+
+/// The faces a frame's kept copies are named with ([`Painter::faces_of`], #2899).
+#[cfg(test)]
+mod faces_of_tests {
+    use super::*;
+
+    const EMOJI: &[u8] = include_bytes!("../fixture/fonts/noto-color-emoji-subset.ttf");
+
+    fn give(p: &mut Painter, family: &str, ranges: &[(u32, u32)]) {
+        let face = FaceInfo {
+            family: Some(family),
+            ranges,
+            weight: None,
+            italic: false,
+        };
+        p.add_font(EMOJI, face).unwrap();
+    }
+
+    fn named(p: &mut Painter, source: &str) -> u128 {
+        let comp = crate::format::compile(source).comp.unwrap();
+        let frame = comp.frame_lay(0.0, p);
+        frame_cache::content_key(&frame, "", p).unwrap()
+    }
+
+    /// Steady words, in a steady element's own layer.
+    const WORDS: &str = r##"export default (<Composition id="t" width={400} height={200} fps={10} duration={1}><Text id="hi" text={"ab"} size={40} font="Mine" /></Composition>);"##;
+
+    #[test]
+    fn a_frame_keeps_its_name_whatever_faces_were_added_for_others() {
+        // the emoji faces draw no letter: given for their own characters, as the stage's sheets give them
+        let emoji = [(0x1f600, 0x1f64f)];
+        let mut one = Painter::new(false);
+        give(&mut one, "Mine", &[(0x61, 0x7a)]);
+        let name = named(&mut one, WORDS);
+        give(&mut one, "Another", &emoji);
+        assert_eq!(named(&mut one, WORDS), name, "a face for other words");
+        // another session: more faces, in another order, one of them twice
+        let mut two = Painter::new(false);
+        give(&mut two, "Another", &emoji);
+        give(&mut two, "Third", &emoji);
+        give(&mut two, "Mine", &[(0x61, 0x7a)]);
+        give(&mut two, "Third", &emoji);
+        assert_eq!(named(&mut two, WORDS), name, "another session");
+    }
+
+    #[test]
+    fn a_frame_drawn_without_a_face_its_words_need_is_not_the_one_drawn_with_it() {
+        let mut p = Painter::new(false);
+        let without = named(&mut p, WORDS);
+        give(&mut p, "mine", &[(0x61, 0x61)]);
+        let some = named(&mut p, WORDS);
+        assert_ne!(some, without, "a face came for one letter");
+        give(&mut p, "Mine", &[(0x62, 0x62)]);
+        assert_ne!(named(&mut p, WORDS), some, "and one for the other");
     }
 }
 

@@ -1,13 +1,13 @@
 // What is hidden (H) or shown alone (F) on the preview is said on a chip over the play bar's right end, and one press
 // shows everything again: hidden, alone, both; only in the tab it was pressed in; undo puts it back; the play row's
-// controls never move. At a desktop's and an iPad's size, light and dark. nsh test --target web
-// test/visibility.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
+// controls never move. At a desktop's and an iPad's size, light and dark. The elements are picked on the timeline, which
+// a run with no window draws too: node scripts/studio-ui.ts studio/test/visibility.test.tsx
 import { expect, test } from 'nsh/test';
 import { open, THEMES } from './studio';
-import { pickOnFrame, quiet, SEEDED } from './place';
+import { quiet } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-// the conversation and the preview
+// the conversation, and the preview over the timeline
 const SIMPLE = JSON.stringify({
   layout: {
     t: 'split',
@@ -15,7 +15,15 @@ const SIMPLE = JSON.stringify({
     axis: 'row',
     kids: [
       { t: 'stack', id: 'a', tabs: ['chat'] },
-      { t: 'stack', id: 'b', tabs: ['preview'] },
+      {
+        t: 'split',
+        id: 'c',
+        axis: 'col',
+        kids: [
+          { t: 'stack', id: 'b', tabs: ['preview'] },
+          { t: 'stack', id: 'd', tabs: ['timeline'] },
+        ],
+      },
     ],
   },
 });
@@ -41,9 +49,10 @@ const oneLine = (app: App, size: string) => {
 };
 /** The chip always floats over the play bar's right end: the play row has no room set aside for it. */
 const where = (app: App) => (app.shows('id:visibility-badge') ? 'badge' : 'row');
-/** Picks what is drawn mid-frame at `t` and presses a key on it (h hides, f shows it alone), then lets the pick go. */
-async function onPicked(app: App, t: number, key: 'h' | 'f') {
-  await pickOnFrame(app, t);
+/** Picks a clip on the timeline and presses a key on it (h hides, f shows it alone), then lets the pick go. */
+async function onPicked(app: App, clip: string, key: 'h' | 'f') {
+  await app.waitFor(`id:timeline-clip-${clip}`, { timeout: 10000 });
+  await app.drag(`id:timeline-clip-${clip}`, { x: 0, y: 0 });
   await app.waitFor('id:pick-toolbar', { timeout: 5000 });
   await app.keyboard.press(key);
   await app.press('id:pick-close');
@@ -83,7 +92,7 @@ for (const [size, box] of Object.entries(SIZES))
       await app.screenshot(out(`visibility-none-${size}-${colorScheme}`));
 
       // hidden: said in the tool row, the other controls where they were; pressed, it shows again
-      await onPicked(app, SEEDED.headline, 'h');
+      await onPicked(app, 'v2/title', 'h');
       await app.waitFor('id:visibility', { timeout: 3000 });
       expect(said(app)).toContain('隐藏了：');
       expect(said(app)).not.toContain('只看：');
@@ -102,15 +111,15 @@ for (const [size, box] of Object.entries(SIZES))
       await showAll(app);
 
       // alone: the same
-      await onPicked(app, SEEDED.headline, 'f');
+      await onPicked(app, 'v2/title', 'f');
       await app.waitFor('id:visibility', { timeout: 3000 });
       expect(said(app)).toContain('只看：');
       expect(said(app)).not.toContain('隐藏了：');
       await showAll(app);
 
       // both at once: one hidden, one alone, both said; one press clears both
-      await onPicked(app, SEEDED.headline, 'h');
-      await onPicked(app, SEEDED.cta, 'f');
+      await onPicked(app, 'v2/title', 'h');
+      await onPicked(app, 'v1/shot-a', 'f');
       await app.waitFor('id:visibility', { timeout: 3000 });
       expect(said(app)).toContain('隐藏了：');
       expect(said(app)).toContain('只看：');
@@ -119,17 +128,17 @@ for (const [size, box] of Object.entries(SIZES))
       await quiet(app);
       await app.screenshot(out(`visibility-both-${size}-${colorScheme}`));
 
-      // another tab looks at its own: nothing hidden there; hiding in it, then showing all back in the teaser, leaves it
+      // another tab looks at its own: nothing hidden there; hiding in it, then showing all back in the first, leaves it
       await openTab(app, 'teaser-slash');
       expect(chip(app)).toBe(false);
-      await onPicked(app, 1, 'h');
+      await onPicked(app, 'chip', 'h');
       await app.waitFor('id:visibility', { timeout: 3000 });
-      await openTab(app, 'teaser');
+      await openTab(app, 'cut');
       expect(said(app)).toContain('只看：');
       await showAll(app);
       await openTab(app, 'teaser-slash');
       expect(chip(app)).toBe(true);
       await showAll(app);
-      await openTab(app, 'teaser');
+      await openTab(app, 'cut');
       expect(chip(app)).toBe(false);
     }, 120000);

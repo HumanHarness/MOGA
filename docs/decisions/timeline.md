@@ -509,8 +509,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   square and undoes it. Curved paths with their own handles wait for the wgpu position model.
 - **Then.** Keyframe rows a little taller (34, from 28) so the number field has room above and below.
 - **Then.** Keyframe shapes ([§7.13](#keyframe-rows)): the timeline's rows and the preview panel's keyframe row draw
-  each keyframe by its ease; `studio/test/timeline-key-shape.test.tsx` keys `intro-glow`'s
-  scale beside its linear X.
+  each keyframe by its ease (`core/key-shape.ts`, `test/key-shape.test.ts`).
 - **Then.** Layer groups ([§7.15](#group-layer)), `ops/registry/timeline-group.ts`: `group_elements` makes the
   picked layers side by side where the topmost was (each keeps its place in time and on the frame), `ungroup_elements`
   leaves every layer where it is, `set_group` renames or colours the group. `I9` holds after any change
