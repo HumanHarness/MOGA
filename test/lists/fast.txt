@@ -286,6 +286,7 @@ test/library-sync.test.ts
 test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
+test/lint-pages.test.ts
 test/listed-sample.test.ts
 test/listen-volume.test.ts
 test/live-agent-attribution.test.ts
@@ -312,6 +313,7 @@ test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
 test/live-sync-weak.test.ts
 test/live-sync.test.ts
+test/live-told.test.ts
 test/live-turn-left.test.ts
 test/live-twin.test.ts
 test/live-undo-delivery.test.ts
