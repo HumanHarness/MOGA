@@ -17,7 +17,7 @@ import { handSoundTo, setVolume } from './sound.ts';
 import { comparisonSound } from './compare-sound.ts';
 import { engineMixer } from './engine-sound.ts';
 import { picks, type Box, type Outline } from './region.ts';
-import { drawnBoxes, followedBoxes, type PreviewBox } from '../core/preview-boxes.ts';
+import { calledIn, drawnBoxes, followedBoxes, type PreviewBox } from '../core/preview-boxes.ts';
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
@@ -162,7 +162,7 @@ let solo: string[] = [];
 let hidden: string[] = [];
 /** The elements heard alone, as the engine was last told (none: the whole film's sound). */
 let heard: string[] = [];
-const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
+const shownHere = (b: { frame: PreviewBox }) => (!solo.length || calledIn(solo, b.frame)) && !calledIn(hidden, b.frame);
 let width = 0;
 let height = 0;
 
@@ -187,7 +187,7 @@ async function reportBoxes(command?: number) {
 }
 /** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
 const drawnAt = async (seconds: number) =>
-  (await boxesAt(seconds, Object.keys(owners).filter(shownHere))).map(({ id, box }) => ({ element: id, scene: owners[id]!, box }));
+  (await boxesAt(seconds, Object.keys(owners))).filter(shownHere).map(({ id, box }) => ({ element: id, scene: owners[id]!, box }));
 /** The message's own time (`t`, or `t` to `to`, a note's stretch), else the frame shown. */
 const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
@@ -598,7 +598,7 @@ async function handle(m: Msg) {
     const hit = (await e.ask<Under[]>({ op: 'hit', at: at(t), x: m.x, y: m.y })).answer;
     const picked = await pickAnswer(
       hit,
-      (id) => id in owners && shownHere(id),
+      (id) => id in owners,
       (ids) => boxesAt(t, ids),
       owners,
       m.picked ?? [],

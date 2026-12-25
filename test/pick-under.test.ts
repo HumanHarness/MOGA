@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clicked, entered, landed, pickAnswer, pickableUnder, stacked, type Under } from '../core/pick-under.ts';
+import { calledIn } from '../core/preview-boxes.ts';
 
 const chain = ['intro-world', 'intro-frame', 'intro-look', 'intro'];
 const under: Under[] = [
@@ -118,4 +119,10 @@ test('a stage answers a pick with the stack, its boxes and what holds each eleme
   assert.deepEqual(got.within, { headline: chain });
   assert.equal(asked.length, 1);
   assert.equal(clicked(got.under, [{ id: 'headline', within: got.within.headline! }]), 'headline');
+});
+
+test('solo and hide name an element as the timeline does: by its id, its track, or its path of ids', () => {
+  const second = { id: 'box', within: ['g'], track: 'v2' };
+  for (const name of ['box', 'v2', 'g/box', 'v2/g/box']) assert.equal(calledIn([name], second), true, name);
+  for (const name of ['v1/box', 'g', 'h/box', 'abox']) assert.equal(calledIn([name], second), false, name);
 });
