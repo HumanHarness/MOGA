@@ -244,6 +244,7 @@ pub(super) fn laid(nodes: &mut [Node]) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::compile_parts as compile;
     use super::*;
 
     fn film(layers: &str) -> String {
@@ -310,7 +311,7 @@ mod tests {
         );
         // what is off in the matte is no part of it
         let logo = format!(
-            r#"<Group id="logo" x={{0}} off>{}{}</Group>"#,
+            r#"<Part id="logo" x={{0}} off>{}{}</Part>"#,
             rect("ring", RED, ""),
             rect("guide", "#00ff00", "off")
         );
@@ -469,7 +470,7 @@ export default () => (<Shot id="s" />);"#;
                 Some((source, mode)) => {
                     let through = by_hand(of, source, n);
                     format!(
-                        r#"<Group id="g{id}" mask="{mode}" {}>{through}{}</Group>"#,
+                        r#"<Part id="g{id}" mask="{mode}" {}>{through}{}</Part>"#,
                         m.blend,
                         rect(&id, &m.fill, &m.time)
                     )

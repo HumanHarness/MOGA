@@ -52,6 +52,7 @@ use oxc_ast::ast::*;
 use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
+use crate::eval::own_tokens::OwnTokens;
 use crate::eval::tokens::{self, Scheme, Theme};
 use crate::paint::KeySpace;
 use crate::parse::{composition_rate, frame_seconds, number, string_number, time};
@@ -582,6 +583,8 @@ pub struct Node {
     pub(crate) effect_pass: bool,
     /// The group an effect puts the picture it takes in, written nowhere: what it holds is still selected and edited.
     pub(crate) effect_picture: bool,
+    /// The `param:<name>`s its page declares as strings: given as written, also when the words name a colour ("silver").
+    pub(crate) page_words: Vec<&'static str>,
     /// a `<Layer>` or a component placed: one layer, where a `<Group>` only folds the rows of those it holds
     pub(crate) whole: bool,
     pub kind: Kind,
@@ -632,6 +635,8 @@ mod particle_forces;
 mod particle_limit;
 mod repeat;
 mod steady;
+#[cfg(test)]
+mod testing;
 mod text_marks;
 mod viewpoint;
 pub use steady::forget as forget_steady;
@@ -1626,6 +1631,7 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         given: None,
         effect_pass: false,
         effect_picture: false,
+        page_words: vec![],
         whole: false,
         memo: Memo::default(),
     }
@@ -2320,13 +2326,15 @@ pub struct ColorKey {
 pub enum KeyColor {
     Rgba([f32; 4]),
     Token(Arc<str>),
+    /// one in a light theme, another in a dark one: a token of the project's own
+    Themed(Arc<[KeyColor; 2]>),
     Gradient(Arc<crate::paint::Gradient>),
 }
 
 impl KeyColor {
     fn gradient(&self, css: &str) -> Option<std::borrow::Cow<'_, crate::paint::Gradient>> {
         let Self::Gradient(g) = self else { return None };
-        Some(if css.contains('{') {
+        Some(if css.contains('{') || light_dark(css).is_some() {
             std::borrow::Cow::Owned(crate::paint::Gradient::parse(&shown(css)).ok()?)
         } else {
             std::borrow::Cow::Borrowed(g)
@@ -2337,6 +2345,7 @@ impl KeyColor {
         Some(match self {
             Self::Gradient(_) => return None,
             Self::Rgba(c) => *c,
+            Self::Themed(both) => return both[(LOOK.get().1 == Theme::Dark) as usize].rgba(),
             Self::Token(name) => {
                 let (scheme, theme) = LOOK.get();
                 let v = tokens::color(name, scheme, theme).unwrap_or(0);
@@ -4229,6 +4238,9 @@ const PLACE: &[Spec] = &[
     p("muted", Type::Bool, false, None),
     p("locked", Type::Bool, false, None),
     p("label", Type::String, false, None),
+    // what people call it, any text beside its id (docs/decisions/tsx-format.md#ids): for the timeline and the
+    // operations' answers, never drawn
+    p("displayName", Type::String, false, None),
 ];
 
 /// Whether this element or one in it is solo.
@@ -4642,6 +4654,8 @@ const TRACK: &[Spec] = &[
     p("locked", Type::Bool, false, None),
     p("sync", Type::Bool, false, None),
     p("label", Type::String, false, None),
+    // what people call it, any text beside its id; its number is still its place
+    p("displayName", Type::String, false, None),
     // its fader: what is heard of every sound on it, 1 as its clips have it (0 to 2, +6 dB at most), not keyed
     p("volume", Type::Number, false, Some((0.0, 2.0))),
 ];
@@ -4679,7 +4693,6 @@ const GROUP: &[Spec] = &[
     p("speed", Type::Number, true, Some((-100.0, 100.0))),
     p("offset", Type::Number, false, None),
     p("blend", Type::Blend, true, None),
-    p("mask", Type::Mask, false, None),
     // its children's time as a value of its own (a time remap), in place of speed and offset
     p("time", Type::Number, true, None),
     // its children seen only on frames of this rate, as a composition keeps its own frames inside another
@@ -5253,13 +5266,29 @@ pub fn compile_in(
     lang: Option<&str>,
     read: &dyn Fn(&str) -> Option<String>,
 ) -> Output {
-    let (root, packages) = project_root(entry, read);
+    let (root, config) = project_root(entry, read);
+    let in_root = |rel: &str| match root.as_str() {
+        "" => rel.to_owned(),
+        root => format!("{root}/{rel}"),
+    };
+    let packages = config["packages"]
+        .as_object()
+        .map(|m| m.keys().filter(|k| k.starts_with('@')).cloned().collect())
+        .unwrap_or_default();
+    let tokens_at = config["tokens"]
+        .as_str()
+        .map(|rel| in_root(rel.trim_start_matches("./")));
+    let tokens = match OwnTokens::read(tokens_at.as_deref().and_then(read).as_deref()) {
+        Ok(t) => t,
+        Err(e) => {
+            let at = tokens_at.unwrap_or_default();
+            let message = format!("{at} is not a tree of design tokens: {e}");
+            return failed(at, "bad-tokens", message);
+        }
+    };
     let mut messages = HashMap::new();
     if let Some(lang) = lang {
-        let at = match root.as_str() {
-            "" => format!("locales/{lang}.json"),
-            root => format!("{root}/locales/{lang}.json"),
-        };
+        let at = in_root(&format!("locales/{lang}.json"));
         let found =
             read(&at).ok_or_else(|| ("missing-file", format!("there are no translations at {at}")));
         match found.and_then(|text| {
@@ -5281,6 +5310,7 @@ pub fn compile_in(
         pages_said: std::collections::HashSet::new(),
         root,
         packages,
+        tokens: std::rc::Rc::new(tokens),
         lang: lang.map(str::to_owned),
         messages,
         words: vec![],
@@ -5332,6 +5362,8 @@ struct Project<'r> {
     /// the packages its moga.json names by package name (`@moga/motion`); keys that are a component's tag are 0.x
     /// packages, not imported by name
     packages: std::collections::BTreeSet<String>,
+    /// MOGA's video tokens and the project's own, from the file its moga.json names (`tokens`)
+    tokens: std::rc::Rc<OwnTokens>,
     /// the language it is compiled in, when not the one it is written in, and that language's translations
     lang: Option<String>,
     messages: HashMap<String, String>,
@@ -5340,12 +5372,9 @@ struct Project<'r> {
     noted: std::collections::HashSet<Words>,
 }
 
-/// The project an entry file is in: the nearest folder up from it with a moga.json (read through `read`), and the
-/// package names that moga.json's `packages` holds.
-fn project_root(
-    entry: &str,
-    read: &dyn Fn(&str) -> Option<String>,
-) -> (String, std::collections::BTreeSet<String>) {
+/// The project an entry file is in: the nearest folder up from it with a moga.json (read through `read`), and that
+/// moga.json (null when there is none, or it does not parse).
+fn project_root(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> (String, serde_json::Value) {
     let mut parts: Vec<&str> = entry.split('/').collect();
     parts.pop();
     let start = parts.join("/");
@@ -5357,12 +5386,7 @@ fn project_root(
             format!("{dir}/moga.json")
         };
         if let Some(text) = read(&at) {
-            let packages = serde_json::from_str::<serde_json::Value>(&text)
-                .ok()
-                .and_then(|v| v.get("packages")?.as_object().cloned())
-                .map(|m| m.keys().filter(|k| k.starts_with('@')).cloned().collect())
-                .unwrap_or_default();
-            return (dir, packages);
+            return (dir, serde_json::from_str(&text).unwrap_or_default());
         }
         // up a folder; never past the first part of an absolute path
         if parts.is_empty() || parts == [""] {
@@ -5725,8 +5749,8 @@ impl Compiler<'_, '_> {
     /// what they give, at render. What is wrong in the page itself (its block, a network load, a real-time clock) is
     /// said against the page's own file, once per page. A page that cannot be read (no such file, or a source compiled
     /// on its own, with no project to read from) is not checked here. A parameter the page says to translate is given in
-    /// the language compiled in, its default as well.
-    fn page_check(&mut self, el: &JSXElement, id: &str, props: &mut Props) {
+    /// the language compiled in, its default as well. Gives the parameters the page declares as strings (`page_words`).
+    fn page_check(&mut self, el: &JSXElement, id: &str, props: &mut Props) -> Vec<&'static str> {
         use crate::html_page::{self, ParamValue};
         let attrs: Vec<&JSXAttribute> = el
             .opening_element
@@ -5771,10 +5795,10 @@ impl Compiler<'_, '_> {
                     _ => None,
                 })
         else {
-            return;
+            return vec![];
         };
         if src.contains("://") || src.starts_with("data:") {
-            return;
+            return vec![];
         }
         let (root, read) = {
             let p = self.project.borrow();
@@ -5789,7 +5813,7 @@ impl Compiler<'_, '_> {
             .map(|t| (path.clone(), t))
             .or_else(|| read(&index).map(|t| (index, t)))
         else {
-            return;
+            return vec![];
         };
         let declared = html_page::page_params(&page);
         // the page's own issues, against its file, once per page
@@ -5887,6 +5911,12 @@ impl Compiler<'_, '_> {
                 props.insert(full, Param::Fixed(Value::Str(said)));
             }
         }
+        declared
+            .params
+            .iter()
+            .filter(|(_, p)| matches!(p.ty, html_page::ParamType::String))
+            .map(|(name, _)| intern(&format!("param:{name}")))
+            .collect()
     }
 
     /// `import Badge from "./badge.tsx"`: each import compiled (once per project) and named for this file's elements.
@@ -6814,6 +6844,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            page_words: vec![],
             whole: false,
             memo: Memo::default(),
         })
@@ -6984,6 +7015,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            page_words: vec![],
             whole: false,
             memo: Memo::default(),
         })
@@ -7002,6 +7034,39 @@ impl Compiler<'_, '_> {
         d.element = Some(element.to_owned());
         d.suggestion = Some("close the gap, or fill it with a clip".into());
         self.out.diagnostics.push(d);
+    }
+
+    /// A `<Group>` folds rows in the timeline and draws nothing of its own: it takes its id, its name, its label and the switches.
+    fn folder(&mut self, el: &JSXElement, id: &str) {
+        const TAKES: [&str; 7] = [
+            "id",
+            "displayName",
+            "label",
+            "off",
+            "solo",
+            "muted",
+            "locked",
+        ];
+        for a in &el.opening_element.attributes {
+            let JSXAttributeItem::Attribute(a) = a else {
+                continue;
+            };
+            let name = attr_name(a);
+            if TAKES.contains(&name.as_str()) {
+                continue;
+            }
+            self.error(
+                "group-folder",
+                &format!("<Group> `{id}` is a folder in the timeline: it takes no `{name}`"),
+                a.span,
+                Some(id),
+                Some(&name),
+                Some(
+                    "put it on the layer it holds; for several layers together, move them to a composition of their own and place that"
+                        .into(),
+                ),
+            );
+        }
     }
 
     /// One element and what it holds.
@@ -7096,6 +7161,9 @@ impl Compiler<'_, '_> {
             own_time(&mut props, self.rate);
         }
         let id = id.unwrap_or_default();
+        if tag == "Group" {
+            self.folder(el, &id);
+        }
         self.remember_inputs(&id, &props, None);
         if !rig.is_empty() && self.controls.contains_key(&id) {
             self.typed.insert(
@@ -7105,8 +7173,9 @@ impl Compiler<'_, '_> {
                     .collect(),
             );
         }
+        let mut page_words = vec![];
         if kind == Kind::Html {
-            self.page_check(el, &id, &mut props);
+            page_words = self.page_check(el, &id, &mut props);
         }
         if kind == Kind::SoundEffect {
             self.sound_effect(el, &tag, &id, &mut props);
@@ -7384,16 +7453,6 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        if props.contains_key("mask") && children.len() < 2 {
-            self.error(
-                "mask-needs-content",
-                "a masked group's first child is the mask; what it shows comes after it",
-                el.opening_element.span,
-                Some(&id),
-                Some("mask"),
-                Some("put the mask shape first, then what it reveals".into()),
-            );
-        }
         // a page reads its own length (`moga.duration`): the clip it is in
         if kind == Kind::Html && !props.contains_key("duration") {
             let start = match props.get("start") {
@@ -7438,6 +7497,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            page_words,
             whole: tag == "Layer",
             memo: Memo::default(),
         })
@@ -8022,6 +8082,7 @@ impl Compiler<'_, '_> {
             matte: None,
             effect_pass: false,
             effect_picture: false,
+            page_words: vec![],
             whole: true,
             memo: Memo::default(),
         })
@@ -8599,6 +8660,9 @@ impl Compiler<'_, '_> {
         path: &str,
         attribute: bool,
     ) -> Option<Param> {
+        // the project's own colours as their values
+        let own = (spec.ty == Type::Color).then(|| self.own_css(v)).flatten();
+        let v = own.as_deref().unwrap_or(v);
         match spec.ty {
             // an element followed is a measure now (docs/decisions/camera.md, point 4a)
             Type::Number | Type::Motion if spec.name == "target" && v.trim().starts_with('@') => {
@@ -8696,7 +8760,9 @@ impl Compiler<'_, '_> {
             Type::Color if light_dark(v).is_some() => {
                 let (a, b) = light_dark(v).unwrap();
                 let ok = [a, b].iter().all(|c| {
-                    if tokens::reference(c).is_some() {
+                    if spec.gradient && crate::paint::Gradient::is_gradient(c) {
+                        self.gradient(c, span, spec, el).is_some()
+                    } else if tokens::reference(c).is_some() {
                         self.color_token(c, span, spec, el).is_some()
                     } else {
                         crate::color(c).is_some() || ::color::parse_color(c).is_ok()
@@ -8725,7 +8791,7 @@ impl Compiler<'_, '_> {
                 self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
                 None
             }
-            Type::Spring => match Ease::token(v) {
+            Type::Spring => match self.motion(v) {
                 Some(Ease::Spring { k, z }) => Some(Param::Fixed(Value::Spring { k, z })),
                 _ => {
                     self.error(
@@ -8739,9 +8805,11 @@ impl Compiler<'_, '_> {
                     None
                 }
             },
-            Type::Curve => match Ease::token(v).or_else(|| Ease::named(v)) {
+            Type::Curve => match self.motion(v).or_else(|| Ease::named(v)) {
                 Some(Ease::Linear | Ease::Curve(_) | Ease::CubicBezier(_)) => {
-                    Some(Param::Fixed(Value::Str(v.to_owned())))
+                    let tokens = self.own_tokens();
+                    let own = tokens.ease(v).and_then(|(_, written)| written);
+                    Some(Param::Fixed(Value::Str(own.unwrap_or(v).to_owned())))
                 }
                 _ => {
                     let suggestion = closest(v, &["linear", "in", "out", "inOut"])
@@ -8947,6 +9015,31 @@ impl Compiler<'_, '_> {
         self.literal_at(v, span, spec, el, path, false)
     }
 
+    fn own_tokens(&self) -> std::rc::Rc<OwnTokens> {
+        self.project.borrow().tokens.clone()
+    }
+
+    /// A colour, or a gradient, with the project's own tokens in it as their values; None when it names none.
+    fn own_css(&self, css: &str) -> Option<String> {
+        css.contains('{')
+            .then(|| self.own_tokens().css(css, light_dark(css)))?
+    }
+
+    /// An ease or a spring named by a token: the project's own first.
+    fn motion(&self, name: &str) -> Option<Ease> {
+        let own = self.own_tokens().ease(name).map(|(e, _)| e);
+        own.or_else(|| Ease::token(name))
+    }
+
+    /// Every token an ease can name, or a spring alone: what a misspelt one is told to pick from.
+    fn motions(&self, springs: bool) -> Vec<String> {
+        let kit = Ease::TOKENS
+            .iter()
+            .filter(|t| !springs || t.contains(".spring."))
+            .map(|t| t.to_string());
+        kit.chain(self.own_tokens().eases(springs)).collect()
+    }
+
     /// A colour token (`"{md.sys.color.primary}"`), checked: Some(its name) when it is one of M3 Expressive's colours.
     fn color_token<'s>(
         &mut self,
@@ -8959,7 +9052,9 @@ impl Compiler<'_, '_> {
         if tokens::color(name, Scheme::default(), Theme::Light).is_some() {
             return Some(name);
         }
-        let names: Vec<&str> = tokens::names().collect();
+        let own = self.own_tokens();
+        let kit = tokens::names().map(|n| -> &str { n });
+        let names: Vec<&str> = kit.chain(own.colors()).collect();
         let hint = closest(name, &names)
             .map(|n| format!("did you mean \"{{{n}}}\"?"))
             .unwrap_or_else(|| "a colour token such as \"{md.sys.color.primary}\"".into());
@@ -9127,6 +9222,17 @@ impl Compiler<'_, '_> {
                 return self.string(&v.clone(), x.span(), spec, el, path);
             }
             return Some(param.clone());
+        }
+        // a token that is a number, as the whole value
+        if let Expression::CallExpression(call) = x
+            && spec.ty == Type::Number
+            && matches!(&call.callee, Expression::Identifier(f) if f.name == "token")
+        {
+            let Expr::Num(n) = self.token(call, spec, el)? else {
+                return None;
+            };
+            self.check_range(n, x.span(), spec, el);
+            return Some(Param::Fixed(Value::Num(n)));
         }
         if let Some(n) = number(x) {
             if spec.ty != Type::Number {
@@ -10011,7 +10117,8 @@ impl Compiler<'_, '_> {
                 );
             };
             let n = n.value.as_str().unwrap_or("");
-            let Some(e) = Ease::token(n)
+            let Some(e) = self
+                .motion(n)
                 .or_else(|| Ease::named(n))
                 .filter(|e| *e != Ease::Bezier)
             else {
@@ -10835,16 +10942,19 @@ impl Compiler<'_, '_> {
             return None;
         };
         let written = lit.value.as_str().unwrap_or("");
-        if let Some(v) = tokens::number(written) {
+        let own = self.own_tokens();
+        if let Some(v) = own.number(written).or_else(|| tokens::number(written)) {
             return Some(Expr::Num(v));
         }
         let bare = tokens::reference(written).unwrap_or(written.trim());
-        let full = if bare.starts_with("md.") {
+        let full = if bare.starts_with("md.") || own.is_color(bare) {
             bare.to_owned()
         } else {
             format!("md.sys.{bare}")
         };
-        let (msg, sug) = if tokens::color(&full, Scheme::default(), Theme::Light).is_some() {
+        let (msg, sug) = if own.is_color(&full)
+            || tokens::color(&full, Scheme::default(), Theme::Light).is_some()
+        {
             (
                 format!(
                     "`{bare}` is a colour, not a number; give it as a colour, as `fill=\"{{{full}}}\"`"
@@ -10852,8 +10962,10 @@ impl Compiler<'_, '_> {
                 None,
             )
         } else {
-            let names: Vec<&str> = tokens::number_names().collect();
+            let kit = tokens::number_names().map(|n| -> &str { n });
+            let names: Vec<&str> = kit.chain(own.numbers()).collect();
             let sug = closest(&full, &names)
+                .or_else(|| closest(bare, &names))
                 .map(|s| format!("did you mean `{}`?", s.trim_start_matches("md.sys.")));
             (
                 format!(
@@ -11119,6 +11231,27 @@ impl Compiler<'_, '_> {
         Some(Param::Outlines(Arc::new(out)))
     }
 
+    /// A key whose colour is one in a light theme and another in a dark one.
+    fn themed(
+        &mut self,
+        light: &str,
+        dark: &str,
+        span: Span,
+        spec: &Spec,
+        el: &str,
+    ) -> Option<KeyColor> {
+        if spec.gradient && crate::paint::Gradient::is_gradient(light) {
+            self.gradient(dark, span, spec, el)?;
+            let light = self.gradient(light, span, spec, el)?;
+            return Some(KeyColor::Gradient(Arc::new(light)));
+        }
+        let one = |css: &str| match tokens::reference(css) {
+            Some(name) => KeyColor::Token(name.into()),
+            None => KeyColor::Rgba(crate::color(css).unwrap_or([0.0; 4])),
+        };
+        Some(KeyColor::Themed(Arc::new([one(light), one(dark)])))
+    }
+
     fn color_keys(
         &mut self,
         arr: &ArrayExpression,
@@ -11141,7 +11274,15 @@ impl Compiler<'_, '_> {
                         "value" => {
                             if let Expression::StringLiteral(s) = v {
                                 let css = s.value.as_str().unwrap_or("");
+                                let own = self.own_css(css);
+                                let css = own.as_deref().unwrap_or(css);
                                 raw = css.to_string();
+                                if own.is_some()
+                                    && let Some((light, dark)) = light_dark(css)
+                                {
+                                    value = Some(self.themed(light, dark, s.span, spec, el)?);
+                                    continue;
+                                }
                                 if spec.gradient && crate::paint::Gradient::is_gradient(css) {
                                     value = Some(KeyColor::Gradient(Arc::new(
                                         self.gradient(css, s.span, spec, el)?,
@@ -11402,6 +11543,11 @@ impl Compiler<'_, '_> {
                                     value = Some(0.0);
                                     live = Some(live_index(&id, f));
                                 }
+                                // `token("size.title")`
+                                Some(Expr::Num(n)) => {
+                                    self.check_range(n, v.span(), spec, el);
+                                    value = Some(n);
+                                }
                                 Some(_) => {
                                     self.error(
                                         "bad-keyframe",
@@ -11647,14 +11793,14 @@ impl Compiler<'_, '_> {
             Expression::StringLiteral(s) => {
                 let name = s.value.as_str().unwrap_or("");
                 let found = if name.starts_with('{') {
-                    Ease::token(name)
+                    self.motion(name)
                 } else {
                     Ease::named(name)
                 };
                 if found.is_none() {
                     // never silently linear
                     let suggestion = if name.starts_with('{') {
-                        closest(name, Ease::TOKENS).map(|n| format!("did you mean \"{n}\"?"))
+                        closest(name, &self.motions(false)).map(|n| format!("did you mean \"{n}\"?"))
                     } else {
                         closest(name, EASES).map(|n| format!("did you mean \"{n}\"?"))
                     }
@@ -11803,14 +11949,12 @@ impl Compiler<'_, '_> {
     fn spring(&mut self, v: &Expression, el: &str, spec: &Spec, path: &str) -> Option<Ease> {
         if let Expression::StringLiteral(s) = v {
             let name = s.value.as_str().unwrap_or("");
-            let found = Ease::token(name).filter(|e| matches!(e, Ease::Spring { .. }));
+            let found = self
+                .motion(name)
+                .filter(|e| matches!(e, Ease::Spring { .. }));
             if found.is_none() {
-                let springs: Vec<&str> = Ease::TOKENS
-                    .iter()
-                    .copied()
-                    .filter(|t| t.contains(".spring."))
-                    .collect();
-                let suggestion = closest(name, &springs).map(|n| format!("did you mean \"{n}\"?"));
+                let suggestion =
+                    closest(name, &self.motions(true)).map(|n| format!("did you mean \"{n}\"?"));
                 self.error(
                     "unknown-ease",
                     &format!("there is no spring token \"{name}\""),
@@ -12376,7 +12520,8 @@ impl Comp {
         let view = self.viewpoint.map(|v| v.cam(at.size));
         let clips =
             clips && view.is_none() && !self.nodes.iter().any(|node| node.kind == Kind::Camera);
-        contents(&self.nodes, at, false, &cx, &mut items, view, clips);
+        let whole = Whole { view, clips };
+        contents(&self.nodes, at, false, &cx, &mut items, Some(whole));
         Frame {
             width: self.width,
             height: self.height,
@@ -13138,6 +13283,7 @@ impl Comp {
                 given: None,
                 effect_pass: false,
                 effect_picture: false,
+                page_words: vec![],
                 whole: false,
                 memo: Memo::default(),
                 id: "ground".into(),
@@ -13174,6 +13320,7 @@ impl Comp {
                 given: None,
                 effect_pass: false,
                 effect_picture: false,
+                page_words: vec![],
                 whole: false,
                 memo: Memo::default(),
                 id: self.id,
@@ -13220,6 +13367,7 @@ impl Node {
             given,
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            page_words: self.page_words.clone(),
             whole: self.whole,
             memo: Memo::default(),
             id,
@@ -13394,6 +13542,7 @@ impl Node {
             }),
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            page_words: self.page_words.clone(),
             whole: self.whole,
             memo: Memo::default(),
             id: format!("{}-{n}", self.id),
@@ -14070,7 +14219,12 @@ impl Node {
                 let c = if let Some(b) = keys.get(i + 1).filter(|_| t.t > a.at) {
                     let u = ease(&b.ease, (t.t - a.at) / (b.at - a.at).max(1e-9))?.clamp(0., 1.);
                     if let Some(g) = a.value.gradient(&a.raw) {
-                        return Some(g.mix(&a.raw, b.value.gradient(&b.raw)?.as_ref(), u, b.space));
+                        let b_ = b.value.gradient(&b.raw)?;
+                        // its shape is written in it: the one of the theme drawn
+                        return Some(match light_dark(&a.raw) {
+                            Some(_) => g.mix(&shown(&a.raw), b_.as_ref(), u, b.space),
+                            None => g.mix(&a.raw, b_.as_ref(), u, b.space),
+                        });
                     }
                     b.space.mix(a.value.rgba()?, b.value.rgba()?, u as f32)
                 } else if matches!(a.value, KeyColor::Gradient(_)) {
@@ -14222,6 +14376,9 @@ impl Node {
             .filter_map(|(k, p)| {
                 let name = k.strip_prefix("param:")?;
                 let v = match p {
+                    Param::Fixed(Value::Str(s)) if self.page_words.contains(k) => {
+                        ParamValue::String(s.clone())
+                    }
                     Param::Fixed(Value::Str(s)) => {
                         match self.color_of(Some(p), t).and_then(|c| crate::color(&c)) {
                             Some(c) => ParamValue::Color(straight(c)),
@@ -15625,7 +15782,7 @@ impl Node {
                         exposure: None,
                         ..t
                     };
-                    contents(std::slice::from_ref(ch), at, false, cx, items, None, false);
+                    contents(std::slice::from_ref(ch), at, false, cx, items, None);
                 }
                 if child_clip {
                     items.push(Item::Pop);
@@ -15709,15 +15866,7 @@ impl Node {
                     depth: through.and(local.depth),
                     ..t
                 };
-                contents(
-                    &self.children,
-                    inner,
-                    mask.is_some(),
-                    cx,
-                    items,
-                    None,
-                    false,
-                );
+                contents(&self.children, inner, mask.is_some(), cx, items, None);
                 items.push(Item::Pop);
             }
             Kind::Instances => {
@@ -16304,7 +16453,16 @@ mod wind {
     }
 }
 
-/// A container's elements at its own time: seen through its last camera (or the Studio's viewpoint, `view`, for the
+/// How the composition itself is drawn, where a container inside it is not.
+#[derive(Clone, Copy, Default)]
+struct Whole {
+    /// the Studio's viewpoint, in place of the composition's camera
+    view: Option<Cam>,
+    /// only what holds a video
+    clips: bool,
+}
+
+/// A container's elements at its own time: seen through its last camera (or the Studio's viewpoint, for the
 /// composition itself), ordered by depth, the first one the mask when it is masked.
 fn contents(
     children: &[Node],
@@ -16312,9 +16470,9 @@ fn contents(
     masked: bool,
     cx: &Cx,
     items: &mut Vec<Item>,
-    view: Option<Cam>,
-    clips: bool,
+    whole: Option<Whole>,
 ) {
+    let Whole { view, clips } = whole.unwrap_or_default();
     let _scope = Scope::enter(children, inner);
     // the composition's own elements may be steady (`steady`); the containers inside them are not
     let shared = steady::Frame::take();
@@ -16376,7 +16534,7 @@ fn contents(
     // depth orders what has it (nearer over farther), the rest keep their order; under a perspective camera an
     // element in front comes after every depth and a fixed one after that, and a line in depth is ordered piece by
     // piece (unless this is the inside of one piece already being drawn)
-    let whole = PIECE.with(|c| c.get()).is_none();
+    let entire = PIECE.with(|c| c.get()).is_none();
     let mut order: Vec<(usize, &Node, Option<usize>)> = vec![];
     let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
     let mut any = false;
@@ -16396,7 +16554,7 @@ fn contents(
         }
         let c = c.matted();
         let inner = c.view(inner, flat);
-        let deep = inner.cam.is_some() && whole;
+        let deep = inner.cam.is_some() && entire;
         let class = if !deep {
             0
         } else if c.fixed() {
@@ -16484,6 +16642,10 @@ fn contents(
             }),
             displace: None,
         });
+    }
+    // the ground is the first of what an adjustment changes; a composition inside another draws its own as an element
+    if whole.is_some() && !grades.is_empty() {
+        items.push(Item::Ground);
     }
     // a mask not drawn now lets nothing through (`inverse`: everything), rather than leaving what follows to be it
     if masked && !order.iter().any(|(n, ..)| *n == 0) {
@@ -17121,8 +17283,58 @@ fn apple_system(stack: &str) -> String {
 /// A keyframed value at `t`: held before the first key and after the last, each segment eased into its key.
 pub use crate::eval::keys::sample;
 
+/// `compile` for a test's film, whose `<Part>`s are files of their own (`testing`).
+#[cfg(test)]
+pub(crate) fn compile_parts(source: &str) -> Output {
+    if source.contains("<Part ") {
+        compile_parts_of([("main.tsx", source)])
+    } else {
+        compile(source)
+    }
+}
+
+/// `compile_files` from `main.tsx`, with the parts in these files. A part of several elements holds them as a group the
+/// engine makes does, with no folder between.
+#[cfg(test)]
+pub(crate) fn compile_parts_of<'a>(
+    written: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Output {
+    fn bare(nodes: &mut [Node], masks: &[(String, String)]) {
+        for n in nodes {
+            if let Some((_, how)) = masks
+                .iter()
+                .find(|(id, _)| n.id.rsplit('/').next() == Some(id))
+            {
+                n.props
+                    .insert("mask", Param::Fixed(Value::Str(how.clone())));
+                n.memo = Memo::default();
+            }
+            if let [root] = &mut n.children[..]
+                && root.kind == Kind::Group
+                && root.props.is_empty()
+                && root.id == format!("{}/root", n.id)
+            {
+                n.children = std::mem::take(&mut root.children);
+            }
+            bare(&mut n.children, masks);
+        }
+    }
+    let written: Vec<_> = written.into_iter().collect();
+    let masks: Vec<_> = written
+        .iter()
+        .flat_map(|(_, s)| testing::masks(s))
+        .collect();
+    let files = testing::expand(written);
+    let mut out = compile_files("main.tsx", &|p| files.get(p).cloned());
+    if let Some(comp) = &mut out.comp {
+        bare(&mut comp.nodes, &masks);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    use super::compile_parts as compile;
     use super::*;
 
     #[test]
@@ -17178,22 +17390,31 @@ mod tests {
     fn a_value_is_read_at_the_elements_own_time() {
         let src = r##"export default (
   <Composition id="c" width={640} height={360} fps={30} duration={4}>
-    <Group id="g" start={1}>
+    <Part id="g" start={1}>
       <Rect id="r" w={100} h={50} x={[{ at: 0, value: 0 }, { at: 2, value: 200 }]} y={(t) => t * 10} fill="#fff" />
-    </Group>
+    </Part>
   </Composition>
 );"##;
         let out = compile(src);
         let comp = out.comp.expect("compiles");
         // at 2 s the group has run 1 s: halfway along x's keys
-        assert_eq!(comp.value_at("r", "x", 2.0), Some(serde_json::json!(100.0)));
-        assert_eq!(comp.value_at("r", "y", 2.0), Some(serde_json::json!(10.0)));
-        assert_eq!(comp.value_at("r", "w", 0.0), Some(serde_json::json!(100.0)));
         assert_eq!(
-            comp.value_at("r", "fill", 0.0),
+            comp.value_at("g/r", "x", 2.0),
+            Some(serde_json::json!(100.0))
+        );
+        assert_eq!(
+            comp.value_at("g/r", "y", 2.0),
+            Some(serde_json::json!(10.0))
+        );
+        assert_eq!(
+            comp.value_at("g/r", "w", 0.0),
+            Some(serde_json::json!(100.0))
+        );
+        assert_eq!(
+            comp.value_at("g/r", "fill", 0.0),
             Some(serde_json::json!("#fff"))
         );
-        assert_eq!(comp.value_at("r", "rotate", 0.0), None);
+        assert_eq!(comp.value_at("g/r", "rotate", 0.0), None);
         assert_eq!(comp.value_at("nobody", "x", 0.0), None);
     }
 
@@ -17360,9 +17581,11 @@ export default (
         let src = r##"export default (
   <Composition id="r" width={640} height={360} duration="90f" fps={30}>
     <Marker id="cut" at="75f" />
-    <Group id="g" start="30f" duration={"45f"}>
+    <Layer id="g" start="30f" duration={"45f"}>
       <Rect id="box" w={40} h={40} y={90} x={[{at:0,value:20},{at:"30f",value:100}]} fill="#fff" />
-    </Group>
+      <Draw id="draw" in={ref("box")} />
+      <Output id="out" in={ref("draw")} />
+    </Layer>
   </Composition>
 );"##;
         for (fps, second) in [("30", 1.0), ("60", 0.5), ("29.97", 1.001)] {
@@ -17422,10 +17645,10 @@ export default (
       y={{{{keys:[{{at:0,value:10}},{{at:"{b}f",value:20,ease:"hold"}}],expr:(value,t)=>value}}}}
       size={{{{keys:[{{at:0,value:20}},{{at:"4f",value:100,ease:"linear"}}],expr:(value,t)=>value}}}}
       rotate={{{{keys:[{{at:0,value:10}},{{at:"{b}f",value:20,ease:"hold"}}],expr:(value,t)=>valueAt(t)}}}} />
-    <Group id="g" start="{a}f">
+    <Part id="g" start="{a}f">
       <Text id="child" start="{b}f" duration="6f"
         text={{[{{at:0,value:"inner first"}},{{at:"2f",value:"inner second"}}]}} />
-    </Group>
+    </Part>
   </Composition>
 );"##
                 ));
@@ -17529,15 +17752,18 @@ export default (
     fn a_group_with_its_own_rate_holds_until_the_next_frame() {
         let src = r##"export default (
   <Composition id="c" duration="120f" fps={30}>
-    <Group id="g" start="3f" duration="6f" fps={30}>
+    <Part id="g" start="3f" duration="6f" fps={30}>
       <Text id="t" text={[{at:0,value:"first"},{at:"1f",value:"second"}]} />
-    </Group>
+    </Part>
   </Composition>
 );"##;
         let c = compile(src).comp.unwrap();
         let before = c.time_of(4) - 1. / TICKS as f64;
-        assert_eq!(c.value_at("t", "text", before), Some("first".into()));
-        assert_eq!(c.value_at("t", "text", c.time_of(4)), Some("second".into()));
+        assert_eq!(c.value_at("g/t", "text", before), Some("first".into()));
+        assert_eq!(
+            c.value_at("g/t", "text", c.time_of(4)),
+            Some("second".into())
+        );
         assert!(!c.frame(c.time_of(8)).items.is_empty());
         assert!(c.frame(c.time_of(9)).items.is_empty());
     }
@@ -17683,9 +17909,9 @@ export default <Composition id="shot" fps={24}><Bar id="b" /></Composition>;"#
         let group = compile(&format!(
             r##"export default (
   <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
-    <Group id="card" x={{320}} y={{180}}>
+    <Part id="card" x={{320}} y={{180}}>
 {SHAPES}
-    </Group>
+    </Part>
   </Composition>
 );"##
         ));
@@ -17944,10 +18170,10 @@ export default <Composition id="shot" fps={24}><Bar id="b" /></Composition>;"#
         format!(
             r##"export default (
   <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
-    <Group id="card" x={{320}} y={{180}}>
+    <Part id="card" x={{320}} y={{180}}>
 {SHAPES}
 {adjust}
-    </Group>
+    </Part>
   </Composition>
 );"##
         )
@@ -18020,9 +18246,9 @@ export default <Composition id="shot" fps={24}><Bar id="b" /></Composition>;"#
         assert!(matches!(items.last(), Some(Item::Pop)), "{items:?}");
         assert!(!items.iter().any(|i| matches!(i, Item::Shader { .. })));
 
-        let loose = compile(&group_of(&format!(
-            "      <Shader id=\"tint\" w={{100}} h={{100}} frag=\"{FRAG}\" />"
-        )));
+        let loose = compile(&format!(
+            "export default (<Composition id=\"c\" width={{100}} height={{100}} duration={{1}}><Shader id=\"tint\" w={{100}} h={{100}} frag=\"{FRAG}\" /></Composition>);"
+        ));
         assert!(
             loose
                 .diagnostics
@@ -18292,6 +18518,36 @@ void main() {
                 .as_str(),
         );
         assert!(page_codes(&o, "main.tsx").is_empty(), "{:?}", o.diagnostics);
+    }
+
+    #[test]
+    fn a_page_reads_a_declared_string_as_written_even_when_it_names_a_colour() {
+        use crate::outside::ParamValue;
+        let read = |o: Output, name: &str| {
+            assert_eq!(o.errors(), 0, "{:#?}", o.diagnostics);
+            let page = o
+                .comp
+                .unwrap()
+                .frame(0.0)
+                .items
+                .into_iter()
+                .find_map(|i| match i {
+                    Item::Outside { params, .. } => Some(params),
+                    _ => None,
+                });
+            page.unwrap()
+                .into_iter()
+                .find(|(n, _)| n == name)
+                .unwrap()
+                .1
+        };
+        let silver = ParamValue::String("silver".into());
+        assert_eq!(read(with_page(r#"param:label="silver""#), "label"), silver);
+        assert_eq!(read(with_page("param:label={`silver`}"), "label"), silver);
+        assert_eq!(
+            read(with_page(r##"param:color="#c0c0c0""##), "color"),
+            ParamValue::Color([192, 192, 192, 255])
+        );
     }
 
     #[test]
@@ -18768,9 +19024,9 @@ void main() { gl_FragColor = texture2D(uLost, gl_FragCoord.xy / uRes); }`}
         format!(
             r##"export default (
   <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
-    <Group id="card" x={{320}} y={{180}}>
+    <Part id="card" x={{320}} y={{180}}>
 {body}
-    </Group>
+    </Part>
   </Composition>
 );"##
         )
@@ -18784,7 +19040,7 @@ void main() { gl_FragColor = texture2D(uLost, gl_FragCoord.xy / uRes); }`}
                 "      <Shadow id=\"sh\" in={ref(\"draw\")} blur={(t) => 2 + t * 8} y={8} color=\"#102030\" opacity={0.4} />",
                 "sh",
                 format!(
-                    "<Group id=\"sh\" blur={{(t) => 2 + t * 8}} opacity={{0.4}} x={{0}} y={{8}} mask=\"alpha\">\n{}\n<Rect id=\"sh:color\" w={{100000}} h={{100000}} fill=\"#102030\" />\n</Group>\n{}",
+                    "<Part id=\"sh\" blur={{(t) => 2 + t * 8}} opacity={{0.4}} x={{0}} y={{8}} mask=\"alpha\">\n{}\n<Rect id=\"sh:color\" w={{100000}} h={{100000}} fill=\"#102030\" />\n</Part>\n{}",
                     shapes("sh:shape"),
                     shapes("sh:picture")
                 ),
@@ -18793,7 +19049,7 @@ void main() { gl_FragColor = texture2D(uLost, gl_FragCoord.xy / uRes); }`}
                 "      <Glow id=\"gl\" in={ref(\"draw\")} radius={10} />",
                 "gl",
                 format!(
-                    "<Group id=\"gl\" blur={{10}} opacity={{1}} blend=\"add\">\n{}\n</Group>\n{}",
+                    "<Part id=\"gl\" blur={{10}} opacity={{1}} blend=\"add\">\n{}\n</Part>\n{}",
                     shapes("gl:shape"),
                     shapes("gl:picture")
                 ),
@@ -18802,7 +19058,7 @@ void main() { gl_FragColor = texture2D(uLost, gl_FragCoord.xy / uRes); }`}
                 "      <Glow id=\"gl\" in={ref(\"draw\")} radius={6} color=\"#ffcc00\" opacity={0.7} />\n      <Blur id=\"soft\" in={ref(\"gl\")} radius={2} />",
                 "soft",
                 format!(
-                    "<Group id=\"gl\" blur={{6}} opacity={{0.7}} blend=\"add\" mask=\"alpha\">\n{}\n<Rect id=\"gl:color\" w={{100000}} h={{100000}} fill=\"#ffcc00\" />\n</Group>\n{}\n<Grade id=\"soft\" blur={{2}} />",
+                    "<Part id=\"gl\" blur={{6}} opacity={{0.7}} blend=\"add\" mask=\"alpha\">\n{}\n<Rect id=\"gl:color\" w={{100000}} h={{100000}} fill=\"#ffcc00\" />\n</Part>\n{}\n<Grade id=\"soft\" blur={{2}} />",
                     shapes("gl:shape"),
                     shapes("gl:picture")
                 ),
@@ -19122,6 +19378,7 @@ void main() { gl_FragColor = texture2D(uLost, gl_FragCoord.xy / uRes); }`}
                 } => format!("push {mask:?} {} {blur}", grade.is_some()),
                 Item::MaskEnd => "end".into(),
                 Item::Backdrop => "backdrop".into(),
+                Item::Ground => "ground".into(),
                 Item::Pop => "pop".into(),
                 _ => "draw".into(),
             })
@@ -19173,9 +19430,9 @@ export default (
       <Star id="from" points={6} radius={90} inner={0.6} />
       <Ellipse id="to" w={180} h={180} />
     </Morph>
-    <Group id="titles" x={1080} y={500}>
+    <Part id="titles" x={1080} y={500}>
       <Text id="title" text="Frames on the GPU" size={64} color="#2a3a6a" />
-    </Group>
+    </Part>
   </Composition>
 );
 "##;
@@ -19274,9 +19531,11 @@ export default (
             .iter()
             .find(|d| d.code == "unknown-prop")
             .unwrap();
+        let main = &testing::files(&src)["main.tsx"];
+        let line = 1 + main.lines().position(|l| l.contains("radus")).unwrap();
         assert_eq!(
-            (d.line, d.element.as_deref(), d.param.as_deref()),
-            (4, Some("card"), Some("radus"))
+            (d.line as usize, d.element.as_deref(), d.param.as_deref()),
+            (line, Some("card"), Some("radus"))
         );
         // and they are what an agent reads
         assert!(
@@ -19461,9 +19720,9 @@ export default (
     #[test]
     fn a_camera_moves_and_looks_in_depth() {
         let src = FILM.replace(
-            r#"<Group id="titles""#,
+            r#"<Part id="titles""#,
             r#"<Camera id="cam" position={[{ at: 0, value: [0, 0, 400] }, { at: 4, value: [0, -40, 0], path: { in: [0, 0, 120] } }]} target={[960, 540, -200]} />
-    <Group id="titles""#,
+    <Part id="titles""#,
         );
         let out = compile(&src);
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
@@ -19515,6 +19774,172 @@ export default (
             codes.contains(&"unknown-prop") && codes.contains(&"not-literal"),
             "{codes:?}"
         );
+    }
+
+    /// A film of a project whose own tokens are these, and the file it imports.
+    fn with_own(elements: &str) -> Output {
+        const TOKENS: &str = r##"{
+            "brand": {
+                "red": { "$type": "color", "$value": "#d93025", "$extensions": { "dark": "#f28b82" } },
+                "ink": { "$type": "color", "$value": "{brand.red}" },
+                "kit": { "$type": "color", "$value": "{md.sys.color.primary}" },
+                "loop": { "$type": "color", "$value": "{brand.loop}" }
+            },
+            "md": { "sys": { "color": { "primary": { "$type": "color", "$value": "#123456" } } } },
+            "size": { "title": { "$type": "dimension", "$value": "96px" }, "same": { "$type": "dimension", "$value": "{size.title}" } },
+            "ease": {
+                "back": { "$type": "curve", "$value": { "curve": "outBack(1.4)", "dur": 0.6 } },
+                "shift": { "$type": "transition", "$value": { "duration": "930ms", "timingFunction": [0.85, 0.1, 0.05, 0.9] } },
+                "soft": { "$type": "spring", "$value": { "stiffness": 100, "dampingRatio": 1 } }
+            }
+        }"##;
+        let main = format!(
+            r##"import Card from "./card.tsx";
+export default (<Composition id="main" width={{400}} height={{300}} fps={{30}} duration={{2}}>{elements}</Composition>);"##
+        );
+        compile_files("film/main.tsx", &|p| {
+            match p {
+            "film/moga.json" => Some(r#"{ "tokens": "design/own.json" }"#.into()),
+            "film/design/own.json" => Some(TOKENS.into()),
+            "film/main.tsx" => Some(main.clone()),
+            "film/card.tsx" => Some(
+                r##"export default (<Composition id="card" width={400} height={300} fps={30} duration={2}><Rect id="box" x={0} y={0} w={token("size.title")} h={9} fill="{brand.red}" /></Composition>);"##
+                    .into(),
+            ),
+            _ => None,
+        }
+        })
+    }
+
+    #[test]
+    fn a_projects_own_tokens_are_read_wherever_a_token_is() {
+        let drawn = |elements: &str, theme: Theme| {
+            let out = with_own(elements);
+            let mut comp = out
+                .comp
+                .unwrap_or_else(|| panic!("{elements}: {:#?}", out.diagnostics));
+            comp.theme = theme;
+            format!("{:?}", comp.frame(0.0))
+        };
+        let rect = |fill: &str| {
+            format!(r##"<Rect id="r" x={{0}} y={{0}} w={{9}} h={{9}} fill={fill} />"##)
+        };
+        // the same picture as with the values written out, light and dark
+        for (own, light, dark) in [
+            (r##""{brand.red}""##, r##""#d93025""##, r##""#f28b82""##),
+            (r##""{brand.ink}""##, r##""#d93025""##, r##""#f28b82""##),
+            (
+                r##""{md.sys.color.primary}""##,
+                r##""#123456""##,
+                r##""#123456""##,
+            ),
+            (r##""{brand.kit}""##, r##""#123456""##, r##""#123456""##),
+            (
+                r##""light-dark(#fff, {brand.red})""##,
+                r##""#fff""##,
+                r##""#f28b82""##,
+            ),
+            (
+                r##""linear-gradient(90deg, {brand.red}, {md.sys.color.surface})""##,
+                r##""linear-gradient(90deg, #d93025, {md.sys.color.surface})""##,
+                r##""linear-gradient(90deg, #f28b82, {md.sys.color.surface})""##,
+            ),
+            (
+                r##"{[{ at: 0, value: "{brand.red}" }, { at: 1, value: "#fff" }]}"##,
+                r##"{[{ at: 0, value: "#d93025" }, { at: 1, value: "#fff" }]}"##,
+                r##"{[{ at: 0, value: "#f28b82" }, { at: 1, value: "#fff" }]}"##,
+            ),
+            (
+                r##"{[{ at: -1, value: "linear-gradient(90deg, {brand.red}, #000)" }, { at: 1, value: "linear-gradient(90deg, #fff, #000)" }]}"##,
+                r##"{[{ at: -1, value: "linear-gradient(90deg, #d93025, #000)" }, { at: 1, value: "linear-gradient(90deg, #fff, #000)" }]}"##,
+                r##"{[{ at: -1, value: "linear-gradient(90deg, #f28b82, #000)" }, { at: 1, value: "linear-gradient(90deg, #fff, #000)" }]}"##,
+            ),
+        ] {
+            for (theme, value) in [(Theme::Light, light), (Theme::Dark, dark)] {
+                assert_eq!(
+                    drawn(&rect(own), theme),
+                    drawn(&rect(value), theme),
+                    "{own} {theme:?}"
+                );
+            }
+        }
+        let same = |own: &str, written: &str| {
+            assert_eq!(
+                drawn(own, Theme::Light),
+                drawn(written, Theme::Light),
+                "{own}"
+            );
+        };
+        // in a file it imports, as a number, a text's marks and an ease
+        let card = drawn("<Card id=\"c\" />", Theme::Dark);
+        assert!(card.contains("#f28b82"), "{card}");
+        let size = |w: &str| rect("\"#fff\"").replace("w={9}", &format!("w={{{w}}}"));
+        same(&size("token(\"size.same\")"), &size("96"));
+        same(&size("t => token(\"size.same\") + t"), &size("96"));
+        same(
+            &size("[{ at: 0, value: token(\"size.title\") }]"),
+            &size("[{ at: 0, value: 96 }]"),
+        );
+        same(&size("token(\"video.type.headline\")"), &size("48"));
+        let text = |c: &str| {
+            format!(
+                r##"<Text id="t" x={{0}} y={{0}} text="so red" size={{20}} color="#000" marks={{[{{ text: "red", color: "{c}" }}]}} />"##
+            )
+        };
+        same(&text("{brand.red}"), &text("#d93025"));
+        let ease = |e: &str| {
+            size(&format!(
+                "[{{ at: -1, value: 0 }}, {{ at: 1, value: 90, {e} }}]"
+            ))
+        };
+        same(
+            &ease(r#"ease: "{ease.back}""#),
+            &ease(r#"ease: "outBack(1.4)""#),
+        );
+        same(
+            &ease(r#"ease: "{ease.shift}""#),
+            &ease("ease: [0.85, 0.1, 0.05, 0.9]"),
+        );
+        same(
+            &ease(r#"spring: "{ease.soft}""#),
+            &ease("spring: { stiffness: 100, damping: 1 }"),
+        );
+    }
+
+    #[test]
+    fn a_token_the_project_has_not_is_refused_with_the_nearest() {
+        let said = |elements: &str| {
+            let d = with_own(elements).diagnostics;
+            d.iter()
+                .map(|d| format!("{} {}", d.code, d.suggestion.clone().unwrap_or_default()))
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        let rect =
+            |attrs: &str| format!(r##"<Rect id="r" x={{0}} y={{0}} w={{9}} h={{9}} {attrs} />"##);
+        let got = said(&rect(r##"fill="{brand.rde}""##));
+        assert!(
+            got.contains("unknown-token") && got.contains("{brand.red}"),
+            "{got}"
+        );
+        // one that leads back to itself is no colour
+        assert!(said(&rect(r##"fill="{brand.loop}""##)).contains("unknown-token"));
+        let got = said(&rect(r##"opacity={token("size.titel")}"##));
+        assert!(got.contains("size.title"), "{got}");
+        let got = said(&rect(
+            r##"x={[{ at: 0, value: 0 }, { at: 1, value: 1, ease: "{ease.bakc}" }]}"##,
+        ));
+        assert!(
+            got.contains("unknown-ease") && got.contains("{ease.back}"),
+            "{got}"
+        );
+        let broken = compile_files("main.tsx", &|p| match p {
+            "moga.json" => Some(r#"{ "tokens": "tokens.json" }"#.into()),
+            "tokens.json" => Some("{ no".into()),
+            _ => Some(FILM.into()),
+        });
+        assert_eq!(broken.diagnostics[0].code, "bad-tokens");
+        assert_eq!(broken.diagnostics[0].file.as_deref(), Some("tokens.json"));
     }
 
     #[test]
@@ -19627,8 +20052,8 @@ export default (
         assert_eq!(card(&with("t => duration - t")).num("x", 1.0, 0.0), 3.0);
         let src = FILM
             .replace(
-                r#"<Group id="titles" x={1080} y={500}>"#,
-                r#"<Group id="titles" x={1080} y={500} start={1} duration={2}>"#,
+                r#"<Part id="titles" x={1080} y={500}>"#,
+                r#"<Part id="titles" x={1080} y={500} start={1} duration={2}>"#,
             )
             .replace(r#"size={64}"#, r#"size={t => duration * 10 + start}"#);
         let comp = compile(&src).comp.unwrap();
@@ -19715,6 +20140,7 @@ export default (
         assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
         let e = out.editable.iter().find(|e| e.path == "star/x").unwrap();
         assert!(e.computed);
+        let src = &testing::files(&src)["main.tsx"];
         assert!(src[e.start as usize..e.end as usize].starts_with("t =>"));
         let star = &out.comp.unwrap().nodes[1];
         assert!((star.num("x", 0.5, 0.0) - 740.0).abs() < 1e-9);
@@ -19876,11 +20302,11 @@ export default (
     ]} />
   </Composition>
 );"##;
-        let animation = |source: &str| {
+        let animation = |source: &str, id: &str| {
             let out = compile(source);
             assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
             let comp = out.comp.unwrap();
-            let props = crate::summary::props(&comp, "p", 0.0).unwrap();
+            let props = crate::summary::props(&comp, id, 0.0).unwrap();
             let d = props.iter().find(|p| p.name == "d").unwrap();
             assert_eq!(
                 d.stops.iter().map(|k| k.0).collect::<Vec<_>>(),
@@ -19897,12 +20323,13 @@ export default (
                     .unwrap()
             }
         };
-        let reference = animation(src);
-        let delayed = animation(&src.replace("start={0}", "start={2}"));
+        let reference = animation(src, "p");
+        let delayed = animation(&src.replace("start={0}", "start={2}"), "p");
         let nested = animation(
             &src.replace("start={0}", "start={1}")
-                .replace("<Path", r#"<Group id="g" start={1}><Path"#)
-                .replace("/>", "/></Group>"),
+                .replace("<Path", r#"<Part id="g" start={1}><Path"#)
+                .replace("/>", "/></Part>"),
+            "g/p",
         );
         assert_ne!(reference(0), reference(8));
         for i in 0..=8 {
@@ -20189,13 +20616,13 @@ export default (
     fn groups_are_containers_with_time_blend_and_mask() {
         let src = r##"export default (
   <Composition id="c" width={200} height={200}>
-    <Group id="late" start={1} duration={2} speed={2} offset={0.5} blend="screen">
+    <Part id="late" start={1} duration={2} speed={2} offset={0.5} blend="screen">
       <Rect id="bar" w={t => t * 10} h={10} fill="#000" />
-    </Group>
-    <Group id="masked" mask="luma">
+    </Part>
+    <Part id="masked" mask="luma">
       <Ellipse id="hole" w={50} h={50} fill="#fff" />
       <Rect id="under" w={100} h={100} fill="#f00" />
-    </Group>
+    </Part>
   </Composition>
 );"##;
         let out = compile(src);
@@ -20210,6 +20637,7 @@ export default (
                 Item::Push { mask, blend, .. } => format!("push {mask:?} {blend:?}"),
                 Item::MaskEnd => "end".into(),
                 Item::Backdrop => "backdrop".into(),
+                Item::Ground => "ground".into(),
                 Item::Pop => "pop".into(),
                 _ => "draw".into(),
             })
@@ -20226,21 +20654,6 @@ export default (
         };
         assert!((w - 15.0).abs() < 1e-6, "{w}");
         assert!(comp.frame(3.0).items.len() == 5);
-
-        let codes = |src: &str| -> Vec<_> {
-            compile(src)
-                .diagnostics
-                .iter()
-                .map(|d| (d.code, d.suggestion.clone()))
-                .collect()
-        };
-        let typo = codes(&src.replace("mask=\"luma\"", "mask=\"lumma\""));
-        assert!(
-            typo.contains(&("bad-value", Some("did you mean \"luma\"?".into()))),
-            "{typo:?}"
-        );
-        let empty = codes(&src.replace("<Rect id=\"under\" w={100} h={100} fill=\"#f00\" />", ""));
-        assert_eq!(empty[0].0, "mask-needs-content", "{empty:?}");
     }
 
     #[test]
@@ -20394,9 +20807,9 @@ export default (
         );
         // in a group with no place of its own (scaleZ alone leaves it seen through by the camera)
         let grouped = compile_items(
-            r##"<Group id="g" scaleZ={2}>
+            r##"<Part id="g" scaleZ={2}>
       <Rect id="r" x={400} y={200} z={100} w={10} h={10} fill="#000" />
-    </Group>"##,
+    </Part>"##,
         );
         let alone = compile_items(
             r##"<Group id="g">
@@ -20814,15 +21227,15 @@ export default (
         let nested = r##"export default (
   <Composition id="c" width={1280} height={720} fps={30} duration={4}>
     <Camera id="cam" x={640} y={360} lens={1000} z={1500} />
-    <Group id="shot" x={100} y={0} start={1}>
+    <Part id="shot" x={100} y={0} start={1}>
       <Rect id="deep" x={(t) => 10 * t} y={0} z={-500} w={20} h={20} fill="#e33" />
-    </Group>
+    </Part>
   </Composition>
 );"##;
         let comp = compile(nested).comp.unwrap();
         let scope = Scope::enter(&comp.nodes, at(3.0));
         assert_eq!(
-            [measure_of("deep", 0), measure_of("deep", 3)],
+            [measure_of("shot/deep", 0), measure_of("shot/deep", 3)],
             [120.0, 2000.0]
         );
         drop(scope);
@@ -20858,9 +21271,9 @@ export default (
   <Composition id="c" width={400} height={200}>
     <Camera id="cam" lens={1000} z={1000} />
     <Rect id="fixed" fixed w={10} h={10} fill="#00f" />
-    <Group id="window" start={0} duration={10}>
+    <Part id="window" start={0} duration={10}>
       <Rect id="carrier" z={-500} front={[{ at: 0, value: 0 }, { at: 1, value: 0 }, { at: 1.01, value: 1 }]} w={10} h={10} fill="#f00" />
-    </Group>
+    </Part>
     <Rect id="card" z={100} w={10} h={10} fill="#0f0" />
   </Composition>
 );"##;
@@ -20902,11 +21315,12 @@ export default (
             .map(|i| match i {
                 Item::Push { grade: Some(g), .. } => format!("grade {} {}", g.saturation, g.mix),
                 Item::Push { .. } => "push".into(),
+                Item::Ground => "ground".into(),
                 Item::Pop => "pop".into(),
                 _ => "draw".into(),
             })
             .collect();
-        assert_eq!(kinds, ["grade 0 0.5", "draw", "pop", "draw"]);
+        assert_eq!(kinds, ["grade 0 0.5", "ground", "draw", "pop", "draw"]);
     }
 
     #[test]
@@ -20977,17 +21391,16 @@ export default () => (<Group id="o"><C id="in" start={1} k={2} /></Group>);"##,
 import Outer from "./outer.tsx";
 export default (
   <Composition id="t" width={400} height={400} fps={10} duration={8}>
-    <Group id="g" start={1}>
+    <Part id="g" start={1}>
       <C id="a" duration={3} />
       <C id="b" k={1} />
-    </Group>
+    </Part>
     <Outer id="nest" duration={6} />
   </Composition>
 );"##,
             ),
         ]);
-        let read = |p: &str| files.get(p).map(|s| s.to_string());
-        let out = compile_files("main.tsx", &read);
+        let out = compile_parts_of(files);
         assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
         let comp = out.comp.unwrap();
         fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
@@ -21002,8 +21415,8 @@ export default (
         let w = |id: &str| find(&comp.nodes, id).unwrap().num("w", At::default(), 0.0);
         // its own duration; or the rest of the clip it is in (the group from 1 s: 7 s); inside another component, the
         // rest of that one's instance (6 s from 1 s)
-        assert_eq!(w("a/r"), 300.0);
-        assert_eq!(w("b/r"), 701.0);
+        assert_eq!(w("g/a/r"), 300.0);
+        assert_eq!(w("g/b/r"), 701.0);
         assert_eq!(w("nest/in/r"), 502.0);
         let h = find(&comp.nodes, "nest/in/r")
             .unwrap()
@@ -21417,11 +21830,11 @@ export default (
         let out = compile(
             r##"export default (
   <Composition id="t" width={400} height={400} fps={10} duration={3}>
-    <Group id="g" start={1} duration={2}>
+    <Part id="g" start={1} duration={2}>
       <Html id="page" x={200} y={200} w={300} h={150} src="pages/chart.html" />
       <Html id="web" x={200} y={200} w={300} h={150} src="https://example.com/" />
       <Html id="component" x={200} y={200} w={300} h={150} src="components/km-cloud" />
-    </Group>
+    </Part>
   </Composition>
 );"##,
         );
@@ -21453,7 +21866,7 @@ export default (
         let out = compile(
             r##"export default (
   <Composition id="t" width={400} height={400} fps={10} duration={3}>
-    <Group id="g" start={1} duration={2}>
+    <Part id="g" start={1} duration={2}>
       <Html id="page" x={200} y={200} w={300} h={150} src="pages/knot.html"
         param:speed={(t) => 1 + t * 0.5}
         param:size={[{ at: 0, value: 10 }, { at: 2, value: 30 }]}
@@ -21461,7 +21874,7 @@ export default (
         param:ink="#6750a480"
         param:accent="{md.sys.color.primary}"
         param:label="Hello" />
-    </Group>
+    </Part>
   </Composition>
 );"##,
         );
@@ -21530,9 +21943,9 @@ export default (
         let out = compile(
             r##"export default (
   <Composition id="t" width={400} height={400} fps={10} duration={3}>
-    <Group id="g" start={1} duration={2}>
+    <Part id="g" start={1} duration={2}>
       <Html id="page" x={200} y={200} w={300} h={150} src="components/km-cloud" frames="baked/ab/f{n}.png" />
-    </Group>
+    </Part>
   </Composition>
 );"##,
         );
@@ -21737,7 +22150,7 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
             r##"export default (
   <Composition id="t" width={400} height={400}>
     <Row id="r" x={200} y={200} gap={0}>
-      <Group id="a" rotate={5}><Rect id="ap" w={100} h={40} fill="#000" /></Group>
+      <Part id="a" rotate={5}><Rect id="ap" w={100} h={40} fill="#000" /></Part>
       <Group id="b"><Rect id="bp" w={60} h={40} fill="#000" x={10} /></Group>
     </Row>
   </Composition>
@@ -21770,7 +22183,7 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
     <Row id="r" x={200} y={200}>
       <Group id="empty" />
       <Repeat id="copies" count={3}><Rect id="c" w={10} h={10} fill="#000" /></Repeat>
-      <Group id="sized" w={40} h={40} />
+      <Part id="sized" w={40} h={40} />
     </Row>
   </Composition>
 );"##,
@@ -22180,12 +22593,11 @@ export default (
         let files: HashMap<&str, &str> = HashMap::from([
             (
                 "strap.tsx",
-                r##"export const params = { name: { type: "string", default: "Ada" } };
+                r##"import Plate from "./plate.tsx";
+export const params = { name: { type: "string", default: "Ada" } };
 export default () => (
   <Group id="strap">
-    <Group id="wipe" clip w={(t) => size("words").w * t} h={(t) => size("words").h}>
-      <Rect id="plate" x={(t) => size("words").w / 2} y={(t) => size("words").h / 2} w={(t) => size("words").w} h={(t) => size("bar").h} fill="#000" />
-    </Group>
+    <Plate id="wipe" clip w={(t) => size("words").w * t} h={(t) => size("words").h} across={(t) => size("words").w} down={(t) => size("words").h} bar={(t) => size("bar").h} />
     <Row id="words" padding={10}>
       <Rect id="bar" w={10} h={(t) => 30 + t * 10} fill="#f00" />
       <Text id="name" text={name} size={20} />
@@ -22194,19 +22606,23 @@ export default () => (
 );"##,
             ),
             (
+                "plate.tsx",
+                r##"export const params = { across: { type: "number", default: 0 }, down: { type: "number", default: 0 }, bar: { type: "number", default: 0 } };
+export default () => (<Rect id="plate" x={across / 2} y={down / 2} w={across} h={bar} fill="#000" />);"##,
+            ),
+            (
                 "main.tsx",
                 r##"import Strap from "./strap.tsx";
 export default (
   <Composition id="c" width={400} height={400}>
-    <Group id="late" start={1}>
+    <Part id="late" start={1}>
       <Strap id="s" x={100} y={300} name="Ada Lovelace" />
-    </Group>
+    </Part>
   </Composition>
 );"##,
             ),
         ]);
-        let read = |p: &str| files.get(p).map(|s| s.to_string());
-        let out = compile_files("main.tsx", &read);
+        let out = compile_parts_of(files);
         assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
         let comp = out.comp.unwrap();
         // at 1.5 s: the group's own time is 0.5, so the bar is 35 high and the row 55; the text (12 characters at
@@ -22437,7 +22853,7 @@ export default (
             (
                 "lib/blob.tsx",
                 r##"export const params = { size: { type: "number", default: 100 } };
-export default () => (<Group id="root" scale={size / 100}><Path id="outline" d="M-50 0 C-50 -60 50 -60 50 0 C50 60 -50 60 -50 0 Z" /></Group>);"##,
+export default () => (<Path id="outline" scale={size / 100} d="M-50 0 C-50 -60 50 -60 50 0 C50 60 -50 60 -50 0 Z" />);"##,
             ),
             (
                 "main.tsx",
@@ -22504,9 +22920,9 @@ export default (
                 r##"import Shot from "./shot.tsx";
 export default (
   <Composition id="film" width={1000} height={1000}>
-    <Group id="cut" time={t => max(0, t - 1) * 2}>
+    <Part id="cut" time={t => max(0, t - 1) * 2}>
       <Shot id="s" />
-    </Group>
+    </Part>
     <Camera id="cam" lens={1000} z={1000} />
     <Rect id="far" x={0} y={0} z={-1000} w={50} h={50} fill="#f00" />
     <Rect id="near" x={0} y={0} z={500} w={60} h={60} fill="#00f" />
@@ -22514,8 +22930,7 @@ export default (
 );"##,
             ),
         ]);
-        let read = |p: &str| files.get(p).map(|s| s.to_string());
-        let out = compile_files("main.tsx", &read);
+        let out = compile_parts_of(files);
         assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
         let comp = out.comp.unwrap();
         let boxes = |t: f64| -> Vec<(f64, f64, f64)> {
@@ -22730,7 +23145,7 @@ export default (
         };
         assert_eq!(
             at(
-                r#"<Group id="g" start={1}><Rect id="r" w={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} h={10} /></Group>"#
+                r#"<Part id="g" start={1}><Rect id="r" w={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} h={10} /></Part>"#
             ),
             at(r#"<Rect id="r" w={20} h={10} />"#)
         );
@@ -23316,20 +23731,20 @@ export default (<Composition id="f" width={{100}} height={{100}} fps={{30}} dura
       <Rect id="ground" w={{100}} h={{100}} fill="#000" />
     </Track>
     <Track id="over">
-      <Group id="nest" x={{50}} y={{50}}>
-        <Group id="fit" x={{-50}} y={{-50}}>
-          <Group id="clock" {a}>
+      <Part id="nest" x={{50}} y={{50}}>
+        <Part id="fit" x={{-50}} y={{-50}}>
+          <Part id="clock" {a}>
             <Rect id="r" w={{10}} h={{10}} fill="#f00" />
-          </Group>
-        </Group>
-      </Group>
-      <Group id="nest-2" x={{50}} y={{50}}>
-        <Group id="fit" x={{-50}} y={{-50}}>
-          <Group id="clock" {b}>
+          </Part>
+        </Part>
+      </Part>
+      <Part id="nest-2" x={{50}} y={{50}}>
+        <Part id="fit" x={{-50}} y={{-50}}>
+          <Part id="clock" {b}>
             <Rect id="r" w={{10}} h={{10}} fill="#0f0" />
-          </Group>
-        </Group>
-      </Group>
+          </Part>
+        </Part>
+      </Part>
     </Track>
   </Composition>
 );"##

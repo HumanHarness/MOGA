@@ -1,0 +1,68 @@
+// <step-flow> (examples/callouts/components/step-flow): a process as numbered steps in a row. Each step pops in unlit,
+// left to right; then a line runs from one to the next, lighting each as it arrives. Keyframe `active` (0, 1, 2…) to
+// walk through the steps with a voice instead, and `focus` to push it back. It fills a `width` × `height` box centred
+// where it is placed (the stage's element box), its type scaled with the box (designed at 1600 × 600).
+//
+// The stage takes its steps as one string ("Write: a sentence, Render: in the cloud"); the converter splits it into
+// `items` (the labels) and `details` (`listed` in engine/convert.ts). The steps and their details are two `map`s, as a
+// text is only ever its own list's item; `room` is 1 when any step has a detail (`implied`). The stage's start is
+// `delay`. Each step pops in 0.1 s after the one before from `delay` seconds in, the flow starts once they have and
+// reaches a step every `every` seconds on an in-out glide; it holds 1.5 s at least (or `hold` seconds) and leaves so it
+// is gone at the element's end. An unlit label is at 0.82, as light in linear light as the stage's 0.62 in sRGB.
+import StepFlowStage from './step-flow/stage.tsx';
+
+// prettier-ignore
+export const meta = {"preview":{"duration":4}};
+
+export const params = {
+  items: { type: 'list', default: ['Write', 'Render', 'Share'], group: 'Text', translate: true },
+  details: { type: 'list', default: ['a sentence', 'in the cloud', 'one link'], group: 'Text', translate: true },
+  room: { type: 'number', default: 1, min: 0, max: 1, group: 'Text' },
+  every: { type: 'number', default: 0.8, min: 0.3, group: 'Timing' },
+  active: { type: 'number', default: -1, group: 'Look' },
+  delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
+  hold: { type: 'number', default: 0, min: 0, group: 'Timing' },
+  exit: { type: 'number', default: 1, min: 0, max: 1, group: 'Timing' },
+  focus: { type: 'number', default: 1, group: 'Look' },
+  width: { type: 'number', default: 1600, min: 1, group: 'Box' },
+  height: { type: 'number', default: 600, min: 1, group: 'Box' },
+};
+
+export default function StepFlow() {
+  const sc = max(0.25, min(width / 1600, height / 600));
+  const n = items.length;
+  const col = width / max(1, n);
+  const d = min(150 * sc, col * 0.42);
+  const blockH = d + 28 * sc + 56 * sc * 1.2 + (room > 0 ? 12 * sc + 38 * sc * 1.25 * 2 : 0);
+  const cy = (height - blockH) / 2 + d / 2;
+  const each = max(0.3, every);
+  const runAt = delay + 0.2 + n * 0.1 + 0.35;
+  const landed = active >= 0 ? delay + 1 : runAt + each * (n - 1) + 0.6;
+  const leave = hold > 0 ? landed + hold : duration > 0 ? max(landed + 1.5, duration - 0.4) : landed + 2.5;
+  const l = exit > 0 && t > leave ? clamp(ease('in(3)', t - leave, 0.4), 0, 1) : 0;
+  const drift = clamp((t - landed) / max(1, leave - landed + 1), 0, 1);
+  // how far the flow has run: -1 before the first step lights, n - 1 once the last has
+  const prog =
+    active >= 0 ? min(n - 1, active) : sum(items, (item, j) => clamp(ease('inOut(2)', t - runAt - j * each, j === 0 ? 0.25 : min(0.6, each * 0.7)), 0, 1)) - 1;
+  return (
+    <Group id="root">
+      <StepFlowStage
+        id="stage"
+        active={active}
+        blur={(1 - clamp(focus, 0, 1)) * 10 * sc}
+        delay={delay}
+        details={details}
+        every={every}
+        exit={exit}
+        focus={focus}
+        height={height}
+        hold={hold}
+        items={items}
+        room={room}
+        scale={(1 + 0.015 * (0.5 - cos(PI * drift) / 2)) * (0.94 + 0.06 * clamp(focus, 0, 1))}
+        width={width}
+        y={height * 0.05 + l * 40 * sc}
+      />
+    </Group>
+  );
+}

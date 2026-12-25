@@ -16,6 +16,7 @@ import { durationSeconds } from '../../core/rate.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
 import { IMPORT, tsxUsedIn } from './tsx-used-in.ts';
+import { metaOf, withMeta, type TsxMeta } from '../tsx-meta.ts';
 import { hasParts, partsFolder, tsxFiles } from '../tsx-files.ts';
 import { printTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
@@ -51,6 +52,19 @@ export function tsxSetFormat(
     tree = ok(editTree(tree, { edit: 'attr', element: root.id, attr, value: attrSource(v) }));
   writeTsxTree(ctx.project.dir, rel, tree);
   return { composition: nameOf(rel), meta: { duration: num('duration', 0), ...meta } };
+}
+
+/** `set_label` on a TSX composition: its label and icon are in its meta; null takes one away. */
+export function tsxSetLabel(ctx: Context, rel: string, i: { element?: string; label?: string | null; icon?: string | null }) {
+  if (i.element) throw new Error(`a group of a TSX composition has no colour label or icon: label ${nameOf(rel)} itself, without element`);
+  const { tree } = readTsx(ctx.project.dir, rel);
+  const next = withMeta(tree, {
+    ...(i.label !== undefined ? { label: i.label ?? undefined } : {}),
+    ...(i.icon !== undefined ? { icon: i.icon ?? undefined } : {}),
+  } as Partial<TsxMeta>);
+  writeTsxTree(ctx.project.dir, rel, next);
+  const { label, icon } = metaOf(next);
+  return { composition: nameOf(rel), label: label ?? null, icon: icon ?? null };
 }
 
 export async function tsxDeleteComposition(ctx: Context, rel: string, i: { name: string; examples?: 'keep' | 'delete' }) {

@@ -1,5 +1,5 @@
 // The search index in the web version (#2437): ops/search-index.ts's IndexStore over SQLite's WebAssembly build, the
-// same FTS5 trigram queries as the desktop's node:sqlite. Loaded on the first search, never at start. Each scope's
+// same FTS5 trigram queries as the desktop's node:sqlite. Loaded as the Studio's search opens (ops/search-index.ts ready) or on the first search, never at start. Each scope's
 // index is a database in the origin private file system through the opfs-sahpool VFS, which needs no cross-origin
 // isolation, so after a reload the index is there and only what changed since is indexed again.
 //
@@ -34,6 +34,10 @@ const IDLE = 3000;
 const WAIT = 4000;
 /** How many scopes' indexes the pool keeps (a project has two: its things and its inbox). */
 const KEEP = 16;
+/** The size of a page of a scope's file, in bytes, and of the pages kept in memory, in KB. Each page read is a call to
+ * the browser's storage, and SQLite's own 4 KB pages and 2 MB of cache made thousands of them. */
+const PAGE = 32768;
+const CACHE = 65536;
 /** When each scope's file was last opened, in a database of its own in the pool. */
 const USED = '/used.sqlite3';
 
@@ -161,7 +165,9 @@ export function webIndexStore(): IndexStore {
     makeRoom(p, file);
     // this file and its journal, besides every file the pool holds now
     await p.reserveMinimumCapacity(Number(p.getFileCount()) + 2);
-    return opened(new p.OpfsSAHPoolDb(file));
+    const db = new p.OpfsSAHPoolDb(file);
+    db.exec(`PRAGMA page_size = ${PAGE}; PRAGMA cache_size = -${CACHE};`);
+    return opened(db);
   }
 
   /** Records that `file` is used now, and removes the files of the scopes used longest ago (or never recorded) past

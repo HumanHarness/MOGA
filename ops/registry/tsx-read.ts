@@ -1,4 +1,10 @@
+import { placeTsxNotes } from '../feedback.ts';
+import { notesFor, unreadOn, withUnread } from '../inbox.ts';
+import { Library } from '../library.ts';
+import { repeatsIn } from './tsx-judge.ts';
 import { mediaFindings } from '../tsx-media.ts';
+import { sizeFindings } from '../tsx-token-rules.ts';
+import { labelFindings } from '../tsx-meta.ts';
 import { projectFindings } from '../tsx-rules.ts';
 import { attributes } from '../../core/tsx-properties.ts';
 import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
@@ -22,7 +28,7 @@ import { instanceAttrs, trackKind, resting, rigControls, keyable } from '../../c
 import { dependencies } from '../../core/tsx-dependencies.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
-import { layerRef, valueOf } from '../../core/tsx-values.ts';
+import { layerRef, valueOf, displayNameOf } from '../../core/tsx-values.ts';
 import { numberOf, windowOf } from '../../core/tsx-time.ts';
 import { isTrackTree, lanes, switchOf } from '../../core/tsx-tracks.ts';
 import { knownMedia, readAhead } from '../media-read.ts';
@@ -100,7 +106,7 @@ function index(els: TsxElement[], duration: number) {
         continue;
       }
       const start = at + (el.start ?? 0);
-      const end = el.duration !== undefined ? start + el.duration : el.start === undefined ? until : undefined;
+      const end = el.duration !== undefined ? start + el.duration : until;
       if (ids.has(id)) shared.add(id);
       ids.add(id);
       entries.push({ id, parent, path, el, start, end });
@@ -244,7 +250,7 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
   }
   // an element alone: where it sits half-way through its time, so one call answers "where is it"
   const t = i.t ?? (whole ? +(((whole.tsx.start ?? 0) + (whole.tsx.end ?? c.duration)) / 2).toFixed(3) : undefined);
-  if (t === undefined) return overview(rel, c, by);
+  if (t === undefined) return overview(ctx, rel, c, by);
   const at = await drawn(ctx, rel, c, indexed, { ...i, t });
   if (whole) return { size, at, element: whole };
   return Array.isArray(at) ? at : { size, ...at };
@@ -266,7 +272,18 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
   }));
   issues.push(...mediaFindings(ctx.project.dir, s.files));
   if (lang) issues.push(...untranslated(ctx.project, s.words ?? [], lang));
-  if (s.composition) issues.push(...(await projectFindings(ctx.project.dir, rel, !!input.render)));
+  // bad examples are failing test cases: what a person marked bad must not come back unchanged
+  for (const { example: e, element } of repeatsIn(ctx.project, rel))
+    issues.push({
+      rule: 'example/repeat',
+      severity: 'error',
+      message: `${element} is unchanged from bad example ${e.id}: ${e.note}`,
+      fix: `Change it so the problem is gone (get_example ${e.id} shows what was judged), or, if the judgement no longer holds, remove_example ${e.id}.`,
+      element,
+      example: e.id,
+    });
+  if (s.composition) issues.push(...labelFindings(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8'))));
+  if (s.composition) issues.push(...sizeFindings(ctx.project, rel), ...(await projectFindings(ctx.project.dir, rel, !!input.render)));
   const reviews = issues.filter((i) => i.severity === 'review').length;
   return {
     ...(reviews ? { reviews } : {}),
@@ -280,7 +297,13 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
 const nestedName = (file?: string) => /(?:^|\/)compositions\/([^/]+)\.tsx$/.exec(file ?? '')?.[1] ?? null;
 
 /** `timeline` without a time: the composition's format, and a track for each element with when it is on screen. */
-function overview(rel: string, c: { width: number; height: number; fps: number; duration: number }, by: ReturnType<typeof index>['by']): TimelineOverview {
+function overview(
+  ctx: Context,
+  rel: string,
+  c: { width: number; height: number; fps: number; duration: number },
+  by: ReturnType<typeof index>['by'],
+): TimelineOverview {
+  const name = nestedName(rel) ?? rel;
   return {
     composition: rel,
     asset: null,
@@ -297,8 +320,9 @@ function overview(rel: string, c: { width: number; height: number; fps: number; 
       type: e.kind,
       parts: [{ in: e.in ?? '', element: id, start: e.start ?? 0, end: e.end ?? c.duration }],
     })),
-    examples: [],
-    notes: [],
+    examples: new Library(ctx.project).examples({ composition: name }).map(({ snapshot: _s, ...e }) => e),
+    // every piece of feedback, comments and marks alike, where it sits now
+    notes: withUnread(unreadOn(ctx, name), placeTsxNotes(ctx.project, name, notesFor(ctx, name))),
   };
 }
 
@@ -624,8 +648,11 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
       const plays = file ? playsOf(el) : undefined;
       const wave = waveOf(ctx.project.dir, el);
+      // what people call it (`displayName`, any text); the id stays what the operations name it by
+      const named = displayNameOf(el);
       const clip = {
         element: id,
+        ...(named ? { name: named } : {}),
         ...(file ? { src: file } : {}),
         type,
         ...span,
@@ -652,6 +679,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       rows.push({
         id,
         label: el.id,
+        ...(named ? { name: named } : {}),
         layer: { type: clip.type, ...(parent ? { group: parent } : {}), ...switches(el), ...own, ...(heard(el, e) ? { sound: true } : {}) },
         tsx: {
           path: at.join('/'),
@@ -666,7 +694,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
         clips: [clip],
       });
       if (kids.length) {
-        groups.push({ id, name: el.id });
+        groups.push({ id, name: named || el.id });
         // what it holds counts from its own start, which for a wrapped clip is its track's
         walk(kids, e?.children ?? [], at, lane ? from + (e?.start ?? 0) : start, lane ? until : clip.end);
       }
@@ -710,12 +738,12 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       .filter((t) => t.tag === 'Track')
       .map((t, k): TimelineRow => {
         const on = (a: string) => switchOf(t, a);
-        const name = t.attrs.name === undefined ? null : valueOf(t.attrs.name);
+        const name = displayNameOf(t);
         const volume = t.attrs.volume === undefined ? undefined : text(t, 'volume');
         return {
           id: t.id,
           label: String(k + 1),
-          ...(name?.kind === 'text' ? { name: name.text } : {}),
+          ...(name ? { name } : {}),
           ...(on('off') ? { off: true } : {}),
           ...(on('solo') ? { solo: true } : {}),
           ...(on('muted') ? { muted: true } : {}),

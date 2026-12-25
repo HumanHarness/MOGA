@@ -29,7 +29,9 @@ function mixedEdit(id: string, open: string, text: string, changes: Change[]) {
             const prior = plain(source);
             let wanted = prior;
             if (at === undefined) {
-              if (typeof prior !== 'number' || prior === value) throw new Error(`Fixture changed at ${element}.${attr}`);
+              // (a size kept as its token, {token("video.type.headline")}, rests too)
+              const rests = typeof prior === 'number' || source.startsWith('{token(');
+              if (!rests || prior === value) throw new Error(`Fixture changed at ${element}.${attr}`);
               wanted = value;
             } else {
               const hits = isKeys(prior) ? prior.filter((k) => k.at === at) : [];

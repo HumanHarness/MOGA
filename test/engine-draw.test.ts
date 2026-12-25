@@ -23,9 +23,7 @@ import { engineBinary, engineMemoryArgs } from '../ops/engine-render.ts';
 const film = `export default (
   <Composition id="film" width={320} height={180} fps={30} duration={4}>
     <Rect id="ground" w={320} h={180} x={160} y={90} fill="#202020" />
-    <Group id="card" start={1} duration={2}>
-      <Rect id="plate" w={100} h={60} x={[{ at: 0, value: 60 }, { at: 2, value: 260 }]} y={90} fill="#ff0000" />
-    </Group>
+    <Rect id="card" start={1} duration={2} w={100} h={60} x={[{ at: 0, value: 60 }, { at: 2, value: 260 }]} y={90} fill="#ff0000" />
   </Composition>
 );
 `;
@@ -34,7 +32,7 @@ const film = `export default (
 const standIn = { skip: process.platform === 'win32' && 'the stand-in engine is a script with a #! line' };
 
 // the stand-in: --summary, --out (frames from..to by step), --encode (an MP4 of from..to)
-const fake = (dir: string, mode: 'current' | 'legacy' | 'sound' = 'current') => {
+const fake = (dir: string, mode: 'current' | 'legacy' | 'sound' | 'stuck' = 'current') => {
   const png = path.join(dir, 'frame.png');
   spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=32x18', '-frames:v', '1', png]);
   const bin = path.join(dir, 'moga-gpu');
@@ -79,6 +77,14 @@ if (has('--summary')) {
 const from = Number(v('--from')), to = Number(v('--to'));
 if (mode==='legacy') { console.error('unknown argument --memory-budget'); process.exit(1); }
 if (has('--encode')) {
+  // the first encode never ends: what it wrote so far is there
+  const first = path.join(path.dirname(process.argv[1]), 'first');
+  if (mode === 'stuck' && !fs.existsSync(first)) {
+    fs.writeFileSync(first, '');
+    fs.writeFileSync(v('--encode'), 'half');
+    setInterval(() => {}, 1000);
+    return;
+  }
   const n = to - from + 1;
   const r = spawnSync(${JSON.stringify(ffmpeg())}, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=30', '-frames:v', String(n), '-pix_fmt', 'yuv420p', v('--encode')]);
   if (r.status) process.exit(1);
@@ -154,10 +160,6 @@ test('still, look, preview and render of a TSX composition go to the engine', st
     assert.equal(render.frames, 30);
     assert.equal(render.width, 320);
     assert.ok(fs.existsSync(path.join(dir, render.out)));
-    await assert.rejects(
-      Promise.resolve().then(() => registry.run('render', { composition: 'film', transparent: true }, ctx)),
-      /TSX composition renders whole/,
-    );
   });
   const calls = fs.readFileSync(path.join(tools, 'calls'), 'utf8');
   // stills from the project's engine kept running (ops/engine-session.ts), started once for the still and the look
@@ -192,6 +194,22 @@ test('several videos count their frames as one, from the first to the last', sta
       [1, 9, 10, 11, 29, 30],
     );
     assert.ok(seen.every(([, total]) => total === 30));
+  });
+});
+
+test('a cancelled render is over once its unfinished file is gone, so the next one of that file keeps its own', { ...standIn, timeout: 30_000 }, async (t) => {
+  const { dir, ctx } = project();
+  t.after(() => ctx.renderer.close());
+  await withGpu(fake(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-')), 'stuck'), async () => {
+    const i = { composition: 'film', to: 1, out: 'out/film.mp4' };
+    const out = path.join(dir, 'out');
+    const files = () => (fs.existsSync(out) ? fs.readdirSync(out) : []).filter((f) => f.includes('film'));
+    const job = (await registry.run('render', { ...i, background: true }, { ...ctx, surface: 'http' })) as { id: string };
+    while (!files().length) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(((await registry.run('cancel', { job: job.id }, ctx)) as { status: string }).status, 'cancelled');
+    assert.deepEqual(files(), []);
+    assert.equal(((await registry.run('render', i, ctx)) as { frames: number }).frames, 30);
+    assert.deepEqual(files(), ['film.mp4']);
   });
 });
 
@@ -237,7 +255,7 @@ test(
   { skip: !fs.existsSync(real) && 'moga-gpu is not built' },
   async () => {
     const { dir, ctx } = project();
-    const text = film.replace(/    <Group[\s\S]*<\/Group>\n/, '    <Text id="line" x={160} y={90} size={60} color="#ffffff" text="MOGA 字幕" />\n');
+    const text = film.replace(/    <Rect id="card".*\n/, '    <Text id="line" x={160} y={90} size={60} color="#ffffff" text="MOGA 字幕" />\n');
     fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), text);
     const bin = path.join(tmpProject(), path.basename(real));
     fs.copyFileSync(real, bin);
@@ -273,7 +291,7 @@ test(
       `export default function Plate() {\n  return (\n    <Group id="plate">\n      <Rect id="face" w={100} h={60} x={160} y={90} fill="${fill}" />\n    </Group>\n  );\n}\n`;
     fs.mkdirSync(path.dirname(plate), { recursive: true });
     fs.writeFileSync(plate, part('#ff0000'));
-    fs.writeFileSync(file, `import Plate from '../components/plate.tsx';\n\n` + film.replace(/    <Group[\s\S]*<\/Group>\n/, '    <Plate id="card" />\n'));
+    fs.writeFileSync(file, `import Plate from '../components/plate.tsx';\n\n` + film.replace(/    <Rect id="card".*\n/, '    <Plate id="card" />\n'));
     const then = history.checkpoint(ctx.project)!;
     // only the component changes: the composition's own file is the same in both versions
     fs.writeFileSync(plate, part('#0000ff'));

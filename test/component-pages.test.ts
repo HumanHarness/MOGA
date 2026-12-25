@@ -5,6 +5,7 @@ import { after } from 'node:test';
 import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { registry } from '../ops/registry.ts';
@@ -136,5 +137,47 @@ drawn("a component's Hub cover is cut to what it draws, as the library's card is
     // its part of the frame is about 530 px wide: drawn at about 2.4 pixels a CSS pixel, not enlarged afterwards
     assert.ok(p.width >= 1200 && p.width <= 1300, `a 240 px ring's cover is ${p.width} wide, not cut and drawn sharp`);
     assert.ok(Math.abs(p.width / p.height - 16 / 9) < 0.02, `not 16:9: ${p.width}×${p.height}`);
+  }
+});
+
+drawn("a converted project moved to another folder still draws its own component, in MOGA's faces", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-moved-'));
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{}');
+  // green when the page has the face, red when it does not
+  seedComponent(dir, {
+    tag: 'has-face',
+    code: `export default class extends HTMLElement {
+  renderAt() {
+    const has = [...document.fonts].some((f) => f.family.includes('Noto Serif'));
+    this.style.display = 'block';
+    this.style.background = has ? '#00ff00' : '#ff0000';
+  }
+}`,
+    schema: { properties: {} },
+  });
+  const props = { tag: 'has-face', attrs: {}, x: 160, y: 90, w: 320, h: 180 };
+  fs.writeFileSync(
+    path.join(dir, 'compositions/faces.json'),
+    JSON.stringify({ version: 2, meta: { width: 320, height: 180, fps: 30, duration: 1 }, elements: [{ id: 'face', type: 'component', props }] }),
+  );
+  await registry.run('convert_project', {}, open(dir));
+  const moved = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-moved-')), 'a', 'deeper', 'folder');
+  fs.mkdirSync(path.dirname(moved), { recursive: true });
+  fs.renameSync(dir, moved);
+  const page = path.join(moved, 'pages/has-face/index.html');
+  const written = fs.readFileSync(page, 'utf8');
+  // and one converted earlier, whose links lead to the MOGA of another computer
+  for (const html of [written, written.replaceAll('"../../', '"../../../../../../gone/moga/')]) {
+    fs.writeFileSync(page, html);
+    const local = createContext(moved);
+    try {
+      const [still] = (await registry.run('still', { composition: 'faces', t: [0] }, local)) as { file: string }[];
+      const p = PNG.sync.read(fs.readFileSync(path.join(moved, still!.file)));
+      const middle = (Math.floor(p.height / 2) * p.width + Math.floor(p.width / 2)) * 4;
+      assert.deepEqual([...p.data.subarray(middle, middle + 3)], [0, 255, 0]);
+    } finally {
+      await local.renderer.close();
+    }
   }
 });

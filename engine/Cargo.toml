@@ -28,6 +28,9 @@ libav = ["dep:ffmpeg-sys-next", "dep:libloading"]
 # scripts/linux-ffmpeg.sh builds
 libav-static = ["libav", "ffmpeg-sys-next/static"]
 
+[build-dependencies]
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
 [dependencies]
 moga-format = { path = "format" }
 moga-cpu = { path = "cpu" }

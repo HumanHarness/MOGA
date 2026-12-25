@@ -5,7 +5,7 @@ import bytes from '../engine/format/dist/full/moga_format_bytes.js';
 import { generateCases, materialize, MAX_CASES, MAX_SEED, parseCase, shrinkCase, type GpuCase } from '../engine/ax/cases.ts';
 
 initSync({ module: Buffer.from(bytes, 'base64') });
-const files = (source: string) => JSON.stringify({ 'case.tsx': source });
+const files = (run: { source: string; files?: Record<string, string> }) => JSON.stringify({ 'case.tsx': run.source, ...run.files });
 const [mip, slots, control] = generateCases(1, 3);
 
 test('GPU cases replay from bounded data and compile with the engine without a GPU', () => {
@@ -17,8 +17,8 @@ test('GPU cases replay from bounded data and compile with the engine without a G
     assert.deepEqual(replay, c);
     const { a, b } = materialize(replay);
     assert.equal(a.to, b.to);
-    for (const source of new Set([a.source, b.source])) {
-      const { composition, diagnostics } = JSON.parse(compile('case.tsx', files(source)));
+    for (const run of a.source === b.source ? [a] : [a, b]) {
+      const { composition, diagnostics } = JSON.parse(compile('case.tsx', files(run)));
       assert.deepEqual(diagnostics, []);
       assert.ok(composition.elements.length > 0);
       assert.ok(a.to < composition.fps * composition.duration);
@@ -31,10 +31,10 @@ test('the image changes scale on playback and reaches the same transform as the 
   assert.equal(media, 'examples/product-ui');
   assert.equal(a.source, b.source);
   assert.deepEqual([a.from, a.to, b.from, b.to], [0, 1, 1, 1]);
-  const [first, last] = JSON.parse(at('case.tsx', files(a.source), '[0,1]')).frames;
+  const [first, last] = JSON.parse(at('case.tsx', files(a), '[0,1]')).frames;
   assert.deepEqual(first[0].matrix.slice(0, 4), [0.32, 0, 0, 0.2]);
   assert.deepEqual(last[0].matrix.slice(0, 4), [0.32, 0, 0, 1]);
-  assert.deepEqual(JSON.parse(at('case.tsx', files(materialize(control).a.source), '[0,1]')).frames, [last, last]);
+  assert.deepEqual(JSON.parse(at('case.tsx', files(materialize(control).a), '[0,1]')).frames, [last, last]);
 });
 
 test('only the covered bar changes width, even after reducing 28 siblings to one', async () => {
@@ -45,7 +45,7 @@ test('only the covered bar changes width, even after reducing 28 siblings to one
     [value, 1],
   ] as const) {
     const { a, b } = materialize(c);
-    assert.equal(a.source.match(/<Group id="g\d+"/g)?.length, count);
+    assert.equal(a.source.match(/<Layer id="g\d+"/g)?.length, count);
     assert.notEqual(a.source, b.source);
     assert.equal(a.source.replace('w={572}', 'w={573}'), b.source);
   }

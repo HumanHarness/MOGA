@@ -26,9 +26,10 @@ const slide = [
 const half = 0.5;
 export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={20}>
-    <Group id="folder" opacity={fade} x={slide}>
-      <Group id="inner" x={slide} opacity={half}>
-        <Rect id="deep" w={40} h={40} fill="#fff" opacity={fade} start={1} duration={4} />
+    <Group id="folder">
+      <Group id="inner">
+        <Rect id="deep" w={40} h={40} fill="#fff" opacity={fade} x={slide} start={1} duration={4} />
+        <Rect id="still" w={40} h={40} fill="#fff" opacity={half} />
       </Group>
       <Rect id="timed" w={40} h={40} fill="#fff" x={slide} start={2} duration={5} />
     </Group>
@@ -38,8 +39,8 @@ export default (
       <Draw id="draw" in={[ref("node")]} />
       <Output id="out" in={ref("draw")} />
     </Layer>
-    <Group id="own" start={3} duration={6} x={slide}>
-      <Rect id="held" w={40} h={40} fill="#fff" opacity={fade} />
+    <Group id="own">
+      <Rect id="held" w={40} h={40} fill="#fff" opacity={fade} x={slide} start={3} duration={6} />
     </Group>
   </Composition>
 );

@@ -57,6 +57,14 @@ and `RetryBrowser` attempts to initialize CEF twice in one process.
   in which the page server gives nothing. `Together` asks both for the first
   frame that lacks either, so the slow page holds the quick one at the
   playhead. How long an answer takes is counted in answers, not in time.
+- `Steps` plays one page asked for several film frames at a time, in ticks of time: the trip of an ask, a first frame
+  that takes longer, a page quicker or slower than the film, and one jump. A quick page is there at every frame, a
+  slow one stays within three of the film, a page is never sent back to a frame before one it drew, no frame of
+  before the jump is taken after it, and at most one is drawn for nobody. `StepsOne` names one frame an ask,
+  `StepsAll` passes over none, `StepsAgain` asks again for frames passed over, `StepsLate` takes what was asked for
+  before the jump, and `StepsDeaf` draws the whole ask after it. Several pages and memory are outside it.
+  `random_playing_seeking_and_answers_never_take_a_frame_that_is_not_whole` in `studio/ext/moga-native/src/pages.rs`
+  and the relay's random test in `test/pages-relay.test.ts` run the same steps on the code.
 - `LateHash` follows a page whose folder is still being hashed as its
   composition loads, with its files changing at any moment. A frame is kept
   only under the files it was drawn from, and is kept once the hash has come

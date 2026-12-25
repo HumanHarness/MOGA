@@ -55,7 +55,7 @@ import { Button } from '../ui/button';
 import { KeyCap } from '../ui/keycap';
 import { Button as Press } from 'nsh/base';
 import { drill, drillItems, DrillPath, frontLayers, goIn, goOut, opens as opensIn } from './palette-drill';
-import { askSaid, chooseSaid, enters, forgetSaid, saidEntries, SaidAround } from './palette-said';
+import { askSaid, readySaid, chooseSaid, enters, forgetSaid, saidEntries, SaidAround } from './palette-said';
 
 // ---- picking: @ in a note opens the palette to name several things at once. The arrows take the keys from the search
 // field to the cards (the highlighted one is the focused one), Space or Tab checks it, / goes back to the field to type
@@ -511,8 +511,7 @@ export function Palette() {
   // the library as it is now, each time the palette opens
   effect(() => {
     if (!paletteOpen()) return;
-    const setRows = rows.set;
-    const setCounts = counts.set;
+    const [setRows, setCounts] = [rows.set, counts.set];
     rpc('browse', { deep: true, kind: LISTED }, here()).then(
       (l) => {
         setRows(l.items);
@@ -520,6 +519,7 @@ export function Palette() {
       },
       () => setRows([]),
     );
+    if (!picking()) readySaid(here());
   });
   // elements: the search operation finds them by any field; the list keeps those whose name or words match. Moments
   // said, by the same words (palette-said.tsx). The last answer asked for wins

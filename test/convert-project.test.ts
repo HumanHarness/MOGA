@@ -1,17 +1,21 @@
 // convert_project (ops/registry/convert-project.ts, issue #1327): a JSON project written as TSX once, the library's
 // components as packages, the JSON kept aside, undone as one change; one that would not compile changes nothing.
+import { FORMAT } from '../core/format-version.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { seedComponent, legacyComponent, REPO, tmpProject } from './helpers.ts';
+import { seedComponent, legacyComponent, jsonProject, REPO, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
+import { MG } from '../ops/project.ts';
 import { folderFiles } from '../ops/packages.ts';
 import { exampleHash, exampleHashes, nodeHost } from '../engine/convert-host.ts';
 import { convertComposition } from '../engine/convert-core.ts';
-import { compileTsx } from '../ops/tsx-compile.ts';
+import { compileTsx, compileTsxSources } from '../ops/tsx-compile.ts';
+import { sourceFiles } from '../ops/engine-preview.ts';
+import { versionSource } from '../ops/engine-history.ts';
 import { projectNow } from '../agent/project-now.ts';
 import { compositionNow } from '../agent/composition-index.ts';
 import { overview } from '../mcp/server.ts';
@@ -58,7 +62,8 @@ test('conversion reuses one native definition and isolates a project DOM compone
   assert.match(text, /<StatTile\b[^>]*id="first"[^>]*target=\{125\}/);
   assert.match(text, /<StatTile\b[^>]*id="second"[^>]*target=\{725\}/);
   assert.match(text, /<Html\b[^>]*pages\/local-caption\/index\.html/);
-  assert.ok(fs.existsSync(path.join(dir, 'pages/local-caption/index.html')));
+  // the project says nothing of where the MOGA that converted it is
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'pages/local-caption/index.html'), 'utf8'), /(\.\.\/){3}/);
   assert.ok((await compileTsx(dir, 'compositions/reuse.tsx')).composition);
   assert.equal(fs.readFileSync(path.join(dir, 'archive/json/compositions/reuse.json'), 'utf8'), source);
   await revertConversion(ctx);
@@ -202,8 +207,8 @@ test("in the tab, where only the hashes of MOGA's example components come with t
   fs.rmSync(repo, { recursive: true, force: true });
 });
 
-test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and going back to before it from history puts it back', async () => {
-  const dir = tmpProject('launch');
+test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and going back to before it stays in that format', async () => {
+  const dir = jsonProject('launch');
   const ctx = createContext(dir);
   const json = ls(dir, 'compositions');
   // a note on an element, said while the composition is in JSON
@@ -268,6 +273,70 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
   assert.deepEqual(((await registry.run('convert_project', {}, ctx)) as Converted).packages, ['@moga/launch']);
 });
 
+test("a project's own colours, sizes and eases keep their names, the ones in TASTE.md now in its tokens file, and going back to before it puts both back", async () => {
+  const dir = tmpProject();
+  fs.rmSync(path.join(dir, 'compositions'), { recursive: true, force: true });
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  const put = (rel: string, v: unknown) => fs.writeFileSync(path.join(dir, rel), typeof v === 'string' ? v : JSON.stringify(v));
+  const read = (rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
+  const taste = `---\nextends: moga\nmaxHold: 4\ntokens:\n  brand:\n    ink: { $type: color, $value: "#101010", $extensions: { dark: "#f0f0f0" } }\n    red: { $type: color, $value: "#c00000" }\n---\n\nInk on paper.\n`;
+  put('TASTE.md', taste);
+  put('moga.json', { name: 'brand', tokens: 'design/tokens.json' });
+  fs.mkdirSync(path.join(dir, 'design'));
+  const tokens = {
+    brand: { red: { $type: 'color', $value: '#ff0000' }, blue: { $type: 'color', $value: '#0000ff' } },
+    size: { title: { $type: 'dimension', $value: 96 }, card: { $type: 'dimension', $value: 24 } },
+    move: { in: { $type: 'spring', $value: { stiffness: 300, dampingRatio: 0.9 } } },
+    md: { sys: { color: { primary: { $type: 'color', $value: '#123456' } } } },
+  };
+  put('design/tokens.json', tokens);
+  put('compositions/film.json', {
+    version: 2,
+    meta: { width: 640, height: 360, fps: 30, duration: 2, background: '{brand.ink}' },
+    elements: [
+      { id: 'title', type: 'text', props: { text: 'Hi', x: 320, y: 100, fontSize: '{size.title}', color: '{brand.red}' } },
+      { id: 'note', type: 'text', props: { text: 'Small', x: 320, y: 180, fontSize: '{video.type.body}', color: '{md.sys.color.on-surface}' } },
+      {
+        id: 'card',
+        type: 'shape',
+        props: { kind: 'rect', x: 100, y: 260, w: 120, h: 80, radius: '{size.card}', fill: '{md.sys.color.primary}' },
+        anim: [{ prop: 'x', at: 0, from: 100, to: 400, ease: '{move.in}' }],
+      },
+      {
+        id: 'turns',
+        type: 'shape',
+        props: { kind: 'rect', x: 500, y: 260, w: 80, h: 80, fill: '{brand.red}' },
+        anim: [{ prop: 'fill', at: 0.5, to: '{brand.blue}', dur: 0.5 }],
+      },
+    ],
+  });
+  const was = read('compositions/film.json');
+  const ctx = createContext(dir);
+  await registry.run('convert_project', {}, ctx);
+  const text = read('compositions/film.tsx');
+  assert.match(text, /<Composition[^>]* background="\{brand\.ink\}"/);
+  assert.match(text, /<Text id="title"[^>]* size=\{token\("size\.title"\)\}[^>]* color="\{brand\.red\}"/);
+  assert.match(text, /<Text id="note"[^>]* size=\{token\("video\.type\.body"\)\}[^>]* color="\{md\.sys\.color\.on-surface\}"/);
+  assert.match(text, /<Rect id="card"[^>]* radius=\{token\("size\.card"\)\}[^>]* fill="\{md\.sys\.color\.primary\}"/);
+  assert.match(text, /spring: "\{move\.in\}"/);
+  // a colour that moves is written as what it is on the way
+  assert.doesNotMatch(text, /brand\.blue/);
+  // the token TASTE.md had over the file's is the one the film was drawn with
+  const now = JSON.parse(read('design/tokens.json'));
+  assert.equal(now.brand.red.$value, '#c00000');
+  assert.equal(now.brand.ink.$extensions.dark, '#f0f0f0');
+  assert.deepEqual({ ...now, brand: 0 }, { ...tokens, brand: 0 });
+  assert.equal(read('TASTE.md'), `---\nextends: moga\nmaxHold: 4\n---\n\nInk on paper.\n`);
+  assert.deepEqual((await compileTsx(dir, 'compositions/film.tsx')).diagnostics, []);
+  // changing it changes the film
+  await registry.run('put_token', { ref: '{brand.red}', type: 'color', value: '#00ff00' }, ctx);
+  assert.equal(ctx.project.tokens().brand && MG.flattenTokens(ctx.project.tokens())['brand.red']!.value, '#00ff00');
+
+  await registry.run('undo', {}, ctx);
+  await revertConversion(ctx);
+  assert.deepEqual([read('compositions/film.json'), read('TASTE.md'), JSON.parse(read('design/tokens.json'))], [was, taste, tokens]);
+});
+
 test('the JSON assets go aside with the compositions, and going back to before it from history puts them back', async () => {
   const dir = tmpProject('tobs');
   const ctx = createContext(dir);
@@ -289,7 +358,7 @@ test('the JSON assets go aside with the compositions, and going back to before i
 });
 
 test('a composition with a TSX file of its name stays in JSON; one that would not compile changes nothing', async () => {
-  const dir = tmpProject('launch');
+  const dir = jsonProject('launch');
   const ctx = createContext(dir);
   fs.writeFileSync(
     path.join(dir, 'compositions/showcase.tsx'),
@@ -312,7 +381,7 @@ test('a composition with a TSX file of its name stays in JSON; one that would no
 });
 
 test('a project a program opens is converted before its first operation; a test or a script opening it is not', async () => {
-  const dir = tmpProject('launch');
+  const dir = jsonProject('launch');
   await registry.run('read_tsx', {}, createContext(dir));
   assert.ok(fs.existsSync(path.join(dir, 'compositions/showcase.json')));
   const opened = createContext(dir, { opened: true });
@@ -325,7 +394,7 @@ test('a project a program opens is converted before its first operation; a test 
   assert.match(JSON.stringify(log), /convert_project/);
 });
 
-test('a TSX project of format 1.0 is written in the format of today once: its clock groups gone, its notes on what they held, going back to before it from history puts it back', async () => {
+test('a TSX project of format 1.0 is written in the format of today once: its clock groups gone, its notes on what they held, going back to before it stays in that format', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
   fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'old' }));
@@ -341,18 +410,20 @@ test('a TSX project of format 1.0 is written in the format of today once: its cl
   const ctx = createContext(dir);
   await registry.run('add_note', { composition: 'film', t: 1.5, element: 'dot@time/dot', text: 'too small' }, ctx);
   const r = (await registry.run('convert_project', {}, ctx)) as Converted;
-  assert.deepEqual(r.migrated, { from: '1.0', to: '3.0', files: ['compositions/film.tsx'] });
-  const dot = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children[0]!;
+  assert.deepEqual(r.migrated, { from: '1.0', to: FORMAT, files: ['compositions/film.tsx'] });
+  const now = fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8');
+  const dot = parseTsx(now).root[0]!.children[0]!;
   // its keys counted from the clock group's start, which is its own now
   assert.deepEqual([dot.id, dot.attrs.start, dot.attrs.duration, dot.attrs.w], ['dot', '{1}', '{2}', '{[{at: 1, value: 10}, {at: 2, value: 40}]}']);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, '3.0');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
   const [note] = (await registry.run('list_notes', { composition: 'film' }, ctx)) as { targets: { element?: string }[] }[];
   assert.equal(note!.targets[0]!.element, 'film/dot');
   // once
   assert.equal(((await registry.run('convert_project', {}, ctx)) as Converted).migrated, undefined);
   await revertConversion(ctx);
-  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, undefined);
+  // back to before it is the project as it was then, in the format of now
+  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), now);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
 });
 
 const errorsIn = (all: { severity: string; message: string }[]) => all.filter((d) => d.severity === 'error').map((d) => d.message);
@@ -393,8 +464,57 @@ test('a TSX project of format 2.0 keeps its groups as folders: what they did goe
   assert.deepEqual(on('stage').targets, [{ element: 'film/stage', kind: stage!.tag }]);
   assert.match(on('stage/in/late').targets[0]!.element!, /^film\/stage\/(.+\/)?late$/);
   await revertConversion(ctx);
-  assert.deepEqual(ls(dir, 'compositions'), ['film.tsx']);
-  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
+  // back to before it is the project as it was then, in the format of now
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
+  assert.deepEqual(errorsIn((await compileTsx(dir, 'compositions/film.tsx')).diagnostics), []);
+});
+
+test('an older version of a project converted since is drawn, copied from and gone back to in the format of now', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-older-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'older', format: '2.0' }));
+  const rel = 'compositions/film.tsx';
+  const film = (fill: string) => `export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={4}>
+    <Group id="card" start={1} duration={2}>
+      <Rect id="plate" w={10} h={10} fill="${fill}" />
+      <Text id="name" text="Hi" size={12} color="#fff" />
+    </Group>
+    <Rect id="dot" x={9} w={4} h={4} fill="#0f0" />
+  </Composition>
+);
+`;
+  const text = () => fs.readFileSync(path.join(dir, rel), 'utf8');
+  const project = () =>
+    (fs.readdirSync(path.join(dir, 'compositions'), { recursive: true }) as string[])
+      .filter((f) => f.endsWith('.tsx'))
+      .sort()
+      .map((f) => [f, fs.readFileSync(path.join(dir, 'compositions', f), 'utf8')]);
+  fs.writeFileSync(path.join(dir, rel), film('#abcdef'));
+  const ctx = createContext(dir);
+  const run = (op: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(op, input, ctx);
+  const older = (await run('snapshot', { name: 'older' })).id as string;
+  await run('convert_project');
+  const then = project();
+  await run('delete_elements', { composition: 'film', elements: ['card'] });
+  assert.doesNotMatch(JSON.stringify(project()), /#abcdef/);
+
+  // the compare's picture of it
+  const { entry, files } = sourceFiles(path.join(dir, rel), { root: dir, read: versionSource(ctx.project, older) });
+  const drawn = await compileTsxSources(entry, files);
+  assert.deepEqual(errorsIn(drawn.diagnostics), []);
+  assert.match(JSON.stringify(files), /#abcdef/);
+  // copied from
+  await run('paste_elements', { composition: 'film', elements: ['card'], fromVersion: older, at: 0 });
+  assert.match(text(), /id="card/);
+  assert.deepEqual(errorsIn((await compileTsx(dir, rel)).diagnostics), []);
+  // gone back to, its composition alone and whole
+  await run('restore', { commit: older, paths: [rel] });
+  assert.deepEqual(project(), then);
+  await run('delete_elements', { composition: 'film', elements: ['card'] });
+  await run('restore', { commit: older });
+  assert.deepEqual(project(), then);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
 });
 
 test('a project whose files are not read yet is not taken for one with nothing in JSON', async () => {

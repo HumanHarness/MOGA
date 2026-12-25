@@ -13,7 +13,7 @@ import path from 'node:path';
 import { noteAddress, noteAddresses } from './composition-note-addresses.ts';
 import * as MG from '../core/core.ts';
 import type { Asset, Doc, DocV1, Layer, Scene } from '../core/types.ts';
-import type { Example, JudgedExample, ListedExample, TemplateKind, TemplateSummary, Verdict } from '../core/library.ts';
+import { isTsxSnapshot, type Example, type JudgedExample, type ListedExample, type TemplateKind, type TemplateSummary, type Verdict } from '../core/library.ts';
 export type { Example, Region, Scope, TemplateKind, Verdict } from '../core/library.ts';
 import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
@@ -21,7 +21,9 @@ import { relPath, toSlashes } from './rel.ts';
 import { onExists } from './note-on.ts';
 import { onFile, withFile } from './note-file.ts';
 import { coded } from '../core/error-code.ts';
+import { tsxNames } from './tsx-where.ts';
 import { framesOf } from './note-frame-files.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 /** The files kept with an example: its frame, clip and strip, and the clip of each fix it was given. */
 const filesOf = (e: Example): string[] => [e.still, e.stillEnd, e.clip, e.strip, ...(e.attempts ?? []).map((a) => a.clip)].filter((f): f is string => !!f);
@@ -52,7 +54,7 @@ export function asExample(raw: (Example | (Omit<Example, 'scope'> & { scope: 'sc
 const wholeShot = (e: Pick<Example, 'scope' | 'snapshot'>) => e.scope === 'layer' && typeof (e.snapshot as { scene?: unknown })?.scene === 'object';
 const writeJSON = (p: string, v: unknown) => {
   fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
+  writeFileAtomic(p, JSON.stringify(v, null, 2) + '\n');
 };
 // x…: made here; n… and j…: a person's comment and a model's finding, from when they lived in the composition
 const ID = /^[a-z][a-z0-9]{4,24}$/;
@@ -159,6 +161,9 @@ const shotOf = (c: MG.Compiled, id: string): MG.CompiledGroup | undefined => {
   return l ? MG.groupOf(c, l.group) : undefined;
 };
 
+/** What a person says of a part of the work, before the rest of the example is filled in. */
+export type Judgement = Omit<JudgedExample, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'author'> & { author?: string };
+
 export class Library {
   private project: Project;
   constructor(project: Project) {
@@ -222,7 +227,7 @@ export class Library {
   gone(e: Example): boolean {
     if (e.reference) return !fs.existsSync(path.resolve(this.project.dir, e.reference));
     if (e.on) return !onExists(this.project, e.on);
-    if (e.composition) return !this.project.list('compositions').includes(e.composition);
+    if (e.composition) return ![...this.project.list('compositions'), ...tsxNames(this.project)].includes(e.composition);
     if (e.asset) return !this.project.list('assets').includes(e.asset);
     return false;
   }
@@ -264,8 +269,9 @@ export class Library {
       .filter((f) => !kept.has(f));
   }
 
-  /** Make an example from a judgement: resolves the target, snapshots it and fingerprints the element. */
-  make(input: Omit<JudgedExample, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'author'> & { author?: string }): JudgedExample {
+  /** Make an example from a judgement: resolves the target, snapshots it and fingerprints the element. judgeTsx: what is
+   * kept of a composition in TSX (ops/registry/tsx-judge.ts), undefined for one in JSON. */
+  make(input: Judgement, judgeTsx?: (i: Judgement) => (Partial<JudgedExample> & { snapshot: unknown }) | undefined): JudgedExample {
     // scope scene and a scene field are the old way to name a nested composition
     const i = asExample(input as Example) as typeof input;
     const assets = this.project.assets();
@@ -296,6 +302,8 @@ export class Library {
       return { ...base, snapshot: a, hash: fingerprint(a) };
     }
     if (!i.composition) throw new Error(`scope ${i.scope} needs composition`);
+    const tsx = judgeTsx?.(i);
+    if (tsx) return { ...base, ...tsx };
     const doc = this.project.get('compositions', i.composition);
     const c = MG.compile({ ...doc, assets: { ...assets, ...doc.assets } }, this.project.tokens());
     const scene = (g: MG.CompiledGroup) => shotScene(doc, c, g);
@@ -407,6 +415,8 @@ export class Library {
     if (e.verdict !== 'good') throw new Error(`example ${e.id} is a bad example; only good ones are reused`);
     const desc = description || e.note;
     const s = e.snapshot as any;
+    if (isTsxSnapshot(s))
+      throw new Error(`example ${e.id} is of a TSX composition, and templates are of JSON ones: write what is good about it as a component in components/`);
     if (e.scope === 'asset') throw new Error(`example ${e.id} is already the asset "${e.asset}"`);
     if (e.scope === 'layer' && !wholeShot(e)) {
       const l: Layer = s.layer;

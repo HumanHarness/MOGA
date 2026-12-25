@@ -11,6 +11,7 @@ import type { CopyKeep } from './live-keep.ts';
 import { syncedBytes } from './sync-kinds.ts';
 import { markReview, pendingReview } from './live-review.ts';
 import { Unread } from './live-unread.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 /** What a copy (ops/live-copy.ts) lends its fence: its turn of work and its lock, the files changed here (its dirty
  * set, stamps looked at), the room's files (shadow), reading and writing files, whether a file could not be read when
@@ -345,7 +346,7 @@ export function noteFenced(
     ...(kept.files.length ? { kept: { dir: kept.dir, files: kept.files, ...(kept.person?.length ? { person: kept.person } : {}) } } : {}),
   });
   fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, JSON.stringify(chat, null, 2) + '\n');
+  writeFileAtomic(abs, JSON.stringify(chat, null, 2) + '\n');
   return rel;
 }
 

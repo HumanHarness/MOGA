@@ -879,7 +879,7 @@ wrap_load_handler! {
 }
 
 wrap_resource_request_handler! {
-    struct Fetches { _x: (), }
+    struct Fetches { own: std::sync::Arc<super::OwnSheets>, }
     impl ResourceRequestHandler {
         // every load goes ahead: the trait's default answer is RV_CANCEL (0), which would cancel the page itself
         fn on_before_resource_load(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut cef::Request>, _callback: Option<&mut Callback>) -> ReturnValue {
@@ -891,7 +891,10 @@ wrap_resource_request_handler! {
                     // on CEF's IO thread, as below
                     let mut task = SeenLive::new(b.identifier(), format!("loads {url}"));
                     post_task(ThreadId::UI, Some(&mut task));
-                } else if url.starts_with("file://") {
+                } else if let Some(sheet) = self.own.instead_of(&url) {
+                    // MOGA's own sheet by the path it had where the page was written: read from this MOGA
+                    request.set_url(Some(&sheet.into()));
+                } else if url.starts_with("file://") && !self.own.holds(&url) {
                     let mut task = SeenFile::new(b.identifier(), url);
                     post_task(ThreadId::UI, Some(&mut task));
                 }
@@ -1119,6 +1122,7 @@ struct Shown {
 /// The CEF outside renderer: a browser per page (its source, size and scale), kept between frames.
 pub struct Cef {
     base: PathBuf,
+    own: std::sync::Arc<super::OwnSheets>,
     cache: PathBuf,
     pages: HashMap<(String, [u32; 2], u32), Page>,
     reloads: usize,
@@ -1219,8 +1223,9 @@ const IDLE_FRAMES: u64 = 30;
 
 impl Cef {
     /// Starts CEF in this process. `base` is the project's folder, which .html sources are found in. Once a process:
-    /// CEF cannot start again after it has shut down.
-    pub fn new(base: impl Into<PathBuf>) -> Result<Self, String> {
+    /// CEF cannot start again after it has shut down. `sheets`: MOGA's own style sheets
+    /// ([`crate::fonts::stage_sheets`]), which a converted component's page links.
+    pub fn new(base: impl Into<PathBuf>, sheets: &[PathBuf]) -> Result<Self, String> {
         static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err("CEF runs once a process".into());
@@ -1267,8 +1272,18 @@ impl Cef {
         {
             return Err("CEF did not start".into());
         }
+        let base = base.into();
+        let own = super::OwnSheets::new(
+            sheets
+                .iter()
+                .filter_map(|s| Some(file_url(&s.canonicalize().ok()?.to_string_lossy()))),
+            base.canonicalize()
+                .ok()
+                .map(|b| file_url(&b.to_string_lossy())),
+        );
         Ok(Cef {
-            base: base.into(),
+            base,
+            own: own.into(),
             cache,
             pages: HashMap::new(),
             reloads: 0,
@@ -1324,7 +1339,7 @@ impl Cef {
             Paints::new(()),
             Loads::new(()),
             Says::new(()),
-            Requests::new(Fetches::new(())),
+            Requests::new(Fetches::new(self.own.clone())),
         );
         // the page's size must be known before CEF first asks for it: held under a placeholder id until the
         // browser has one
@@ -1811,14 +1826,14 @@ impl OutsideRenderer for Cef {
         result
     }
 
-    fn pump(&mut self, budget: Duration, due: Option<&[Request]>) {
+    fn pump(&mut self, budget: Duration, first: bool) {
         // one pass of CEF's work may wait on the display (about a refresh, under a window's event loop): pages are
         // pumped together, not each in turn
         let start = Instant::now();
         let keys: Vec<_> = self.pages.keys().cloned().collect();
         loop {
             do_message_loop_work();
-            let (mut waiting, mut late, mut done) = (false, false, false);
+            let (mut waiting, mut done) = (false, false);
             for key in &keys {
                 let waits = self.step(key);
                 if let Some(page) = self.pages.get_mut(key) {
@@ -1827,13 +1842,8 @@ impl OutsideRenderer for Cef {
                     page.waits = waits && page.owes();
                 }
                 waiting |= waits;
-                late |= waits
-                    && due.is_some_and(|due| {
-                        (due.iter())
-                            .any(|r| (r.src, r.css, r.scale.to_bits()) == (&key.0, key.1, key.2))
-                    });
             }
-            if !waiting || (due.is_some() && done && !late) || start.elapsed() >= budget {
+            if !waiting || (first && done) || start.elapsed() >= budget {
                 return;
             }
         }

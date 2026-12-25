@@ -16,6 +16,8 @@ import { active, openTab, tabs } from '../store';
 import { tabShows } from './tab-views';
 import { boxOf, columnArea, columnRef, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
+import { aloneId } from './alone';
+import { sourceEntry } from './open-layer';
 import { columnSizes } from './preview-layout';
 import { secondPress } from './double-press';
 import { ElementList, elementsShown } from './tab-elements';
@@ -222,6 +224,8 @@ function PinGrid(props: { room: number }) {
   };
   const items = (p: Pin): MenuEntries => [
     openIndex(p) < 0 && { label: tr('preview.tab_open'), icon: 'app-window', onSelect: () => openTab(p), testID: 'pin-menu-open' },
+    // a pin has no row for the button a tab in the list has (tabs.tsx)
+    front() === pinKey(p) && sourceEntry(aloneId()),
     ...tabItems({ kind: p.kind, name: p.name }),
     { type: 'separator' },
     ...pinAndPlaces({ kind: p.kind, name: p.name }),

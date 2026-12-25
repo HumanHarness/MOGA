@@ -5,12 +5,12 @@ import { layerName } from './labels';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { WEB } from '../api';
-import { composition, selection, shownComposition, timeline } from '../store';
+import { selection, shownComposition, timeline } from '../store';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { scopedComputed } from '../scope';
 import { exportFile } from './export-files';
-import { EXPORTS, isTsx, openComps, openExport, openFrameExport, openLayerExport, pct, pickedLayer, renderNow, running, waiting } from './export';
+import { EXPORTS, keepsAlpha, openComps, openExport, openFrameExport, openLayerExport, pct, pickedLayer, renderNow, running, waiting } from './export';
 
 /** What is open and picked, for the panel's shortcuts: the composition on screen, and the element picked on the
  * timeline or the preview when it is made from an asset or draws one of the project's own components. */
@@ -35,7 +35,12 @@ export const moreItems = () => {
     { value: 'tabs', title: tr('export.render_tabs', { n }), icon: 'film' as const, disabled: n < 2 },
     { value: 'dialog', title: tr('export.render_settings'), icon: 'sliders-horizontal' as const, disabled: !shownComposition() },
     { value: 'frame', title: tr('export.frame_menu'), icon: 'image' as const, disabled: !shownComposition() },
-    { value: 'layer', title: tr('export.offer_layer'), icon: 'layers' as const, disabled: !composition() || isTsx(composition()) || !pickedLayer() },
+    {
+      value: 'layer',
+      title: tr('export.offer_layer'),
+      icon: 'layers' as const,
+      disabled: !shownComposition() || !keepsAlpha(shownComposition()) || !pickedLayer(),
+    },
     { value: 'composition', title: zipped(tr('export.file_composition')), icon: DEFAULT_ICON, disabled: !shownComposition() },
     { value: 'asset', title: zipped(tr('export.file_asset')), icon: 'shapes' as const, disabled: !p?.asset },
     { value: 'component', title: tr('export.file_component'), icon: 'file-code' as const, disabled: !p?.component },

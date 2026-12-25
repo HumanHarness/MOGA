@@ -292,25 +292,46 @@ export function fixOf(e: Example): Partial<Example> {
   return e.resolution ? {} : { resolution: a.message };
 }
 
-/**
- * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
- * and is stale when what it is about changed after it was said (changed: how many fields).
- */
-export function placeNotes(p: Project, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
-  const file = `compositions/${composition}.json`;
+/** The fields of a file changed since a version, by their history paths; none when that version is not kept. */
+function changesOf(p: Project, file: string): (version: string) => string[] {
   const since = new Map<string, string[]>();
-  const changedSince = (v: string) => {
+  return (v) => {
     if (!since.has(v))
       try {
         since.set(
           v,
-          history.diff(p, v, undefined, file).files.flatMap((f) => f.changes.map((x) => x.path).filter((p) => !p.startsWith('/notes'))),
+          history.diff(p, v, undefined, file).files.flatMap((f) => f.changes.map((x) => x.path).filter((x) => !x.startsWith('/notes'))),
         );
       } catch {
         since.set(v, []);
       }
     return since.get(v)!;
   };
+}
+
+/** placeNotes for a TSX composition, from where its feedback was already placed (`placed`). */
+export function placeTsxNotes(p: Project, composition: string, notes: Note[]) {
+  const changedSince = changesOf(p, `compositions/${composition}.tsx`);
+  return notes.map((n) => {
+    if (!n.placed || !n.anchor) return n;
+    if (n.placed.targets.length && n.placed.targets.every((x) => x.gone)) return { ...n, lost: true };
+    const { t, to } = n.placed;
+    // an element is /children/<id> in the file's tree, at any depth
+    const under = n.layer ? `/children/${n.layer.split('/').at(-1)}/` : '/';
+    // moving it in the cut is not a change to what the note is about
+    const moved = [`${under}attrs/start`, `${under}attrs/duration`];
+    const from = n.thread?.findLast((r) => r.commit)?.commit ?? n.anchor.version;
+    const changed = changedSince(from).filter((x) => `${x}/`.includes(under) && !moved.some((m) => x.endsWith(m))).length;
+    return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
+  });
+}
+
+/**
+ * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
+ * and is stale when what it is about changed after it was said (changed: how many fields).
+ */
+export function placeNotes(p: Project, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
+  const changedSince = changesOf(p, `compositions/${composition}.json`);
   return notes.map((n) => {
     if (!n.anchor) return n;
     // about an element: on its clock; else on the clock of the composition it was said in ("" the top one)

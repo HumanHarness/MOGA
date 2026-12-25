@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { jsonProject } from './helpers.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
@@ -15,10 +15,8 @@ for (const [example, composition] of [
   ['transitions', 'showcase'],
 ] as const)
   test(`${example} ${composition} converts to TSX that parses: a scene's ground is written once`, (t) => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-convert-ids-'));
-    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-    const dir = path.join(tmp, example);
-    fs.cpSync(path.join(REPO, 'examples', example), dir, { recursive: true });
+    const dir = jsonProject(example);
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const out = path.join(dir, 'out', composition);
     execFileSync(process.execPath, [path.join(REPO, 'engine/convert.ts'), dir, composition, '--out', out], { cwd: REPO, stdio: 'pipe' });
     for (const f of fs.readdirSync(out).filter((f) => f.endsWith('.tsx'))) assert.doesNotThrow(() => parseTsx(fs.readFileSync(path.join(out, f), 'utf8')), f);

@@ -29,6 +29,22 @@ pub fn list(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(v)
 }
 
+/// When a file was last written and how long it is, which tell one written since from one that stands. None when it
+/// cannot be told.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn written(path: &Path) -> Option<Written> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn written(_: &Path) -> Option<Written> {
+    None
+}
+
+/// What [`written`] answers.
+pub type Written = (std::time::SystemTime, u64);
+
 #[cfg(target_arch = "wasm32")]
 fn asked(path: &Path) -> String {
     format!(

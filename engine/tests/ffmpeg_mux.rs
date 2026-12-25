@@ -39,6 +39,7 @@ fn film(size: &str, fps: f64, frames: usize, tone: Option<&str>, planned: bool) 
         planned.then_some(frames),
         rate,
         192,
+        "aac",
     );
     let mut cmd = Command::new("ffmpeg");
     cmd.args([
