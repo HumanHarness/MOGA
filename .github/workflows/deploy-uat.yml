@@ -50,6 +50,9 @@ jobs:
   # Pins the commit and builds the site, without deployment credentials: it runs third-party actions and builds NSH, so
   # it shares no runner with the job that holds the Cloudflare token.
   build-web:
+    permissions:
+      contents: read
+      actions: read
     if: >-
       (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/wgpu')) ||
       (github.event_name == 'workflow_run' &&
@@ -111,34 +114,53 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - uses: ./.github/actions/format-wasm
-      - run: pnpm install --frozen-lockfile
-      # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
-      - uses: actions/cache@v6
+      # What the tested run built from this commit (ci.yml's ui-perf): the Studio's page and the Wasm it loads. Nothing is
+      # compiled twice, and no build cache is kept for a deploy: GitHub drops the caches used least recently first, so
+      # after a few hours without a deploy it had none
+      - name: Find the CI run of this commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ steps.resolve.outputs.target_sha }}
+        run: |
+          RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=feature%2Fwgpu&event=push&status=success&head_sha=$TARGET_SHA&per_page=1" --jq '.workflow_runs[0].id // empty')
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+      - id: parts
+        if: steps.ci.outputs.run != ''
+        continue-on-error: true # kept for a day, and not made by a push that left the Studio alone: then it is all built here
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          path: ~/.cache/moga-nsh
-          key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
-      - run: node scripts/setup-nsh.ts
+          name: web-parts
+          path: .
+          run-id: ${{ steps.ci.outputs.run }}
+          github-token: ${{ github.token }}
+      - if: steps.parts.outcome != 'success'
+        uses: ./.github/actions/format-wasm
+      - run: pnpm install --frozen-lockfile
+      # NSH from the project's fork at the revision moga-native pins (scripts/setup-nsh.ts)
+      - if: steps.parts.outcome != 'success'
+        run: node scripts/setup-nsh.ts
       # the engine's Wasm build ships in the site (web/src/engine-draw.ts draws TSX with it): Rust from
       # rust-toolchain.toml, with wasm32, and wasm-bindgen at Cargo.lock's version
-      - run: rustup show active-toolchain || rustup toolchain install
-      - uses: taiki-e/install-action@v2
+      - if: steps.parts.outcome != 'success'
+        run: rustup show active-toolchain || rustup toolchain install
+      - if: steps.parts.outcome != 'success'
+        uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            engine/target
-          key: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'rust-toolchain.toml') }}
       - name: Build UAT Studio Web
-        run: node scripts/uat-deploy.ts build-web --hub-url "$MOGA_UAT_HUB_URL"
+        env:
+          PREBUILT: ${{ steps.parts.outcome == 'success' && '--prebuilt' || '' }}
+        run: node scripts/uat-deploy.ts build-web --hub-url "$MOGA_UAT_HUB_URL" $PREBUILT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: uat-studio-web
-          path: web/dist/
+          path: |
+            web/dist/
+            engine/format/dist/
+          include-hidden-files: true # the hash engine/format/dist was built from
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 1
           overwrite: true
 
   deploy:
@@ -178,7 +200,11 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - uses: ./.github/actions/format-wasm
+      # the site, and the format's Wasm, which the install would build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: uat-studio-web
+          path: .
       - run: pnpm install --frozen-lockfile
 
       - name: Guard against delayed stale runs rolling back UAT
@@ -206,12 +232,6 @@ jobs:
           set -euo pipefail
           node scripts/uat-deploy.ts migrate-hub --dry-run --require-config
           node scripts/uat-deploy.ts deploy-hub --dry-run --sha "$TARGET_SHA"
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        if: env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true'
-        with:
-          name: uat-studio-web
-          path: web/dist/
 
       - name: Validate and dry-run UAT Studio Web bundle
         if: env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true'
@@ -286,6 +306,37 @@ jobs:
           set -euo pipefail
           ARGS=(smoke --hub-url "$MOGA_UAT_HUB_URL" --web-url "$MOGA_UAT_WEB_URL" --sha "$TARGET_SHA")
           node scripts/uat-deploy.ts "${ARGS[@]}"
+
+      # A run that deploys nothing ends green: say so where the run is read, on its page and in its summary.
+      - name: Warn that nothing was deployed
+        if: env.DRY_RUN != 'true' && steps.gate.outputs.decision != 'deploy' && steps.gate.outputs.decision != 'rollback'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DECISION: ${{ steps.gate.outputs.decision || steps.stale.outputs.decision }}
+          LIVE_SHA: ${{ steps.stale.outputs.live_sha }}
+        shell: node --unhandled-rejections=strict {0}
+        run: |
+          const { TARGET_SHA, DECISION, LIVE_SHA, GH_TOKEN, GITHUB_REPOSITORY, GITHUB_STEP_SUMMARY } = process.env;
+          async function head() {
+            const response = await fetch('https://api.github.com/repos/' + GITHUB_REPOSITORY + '/git/ref/heads/feature/wgpu', {
+              headers: { authorization: 'Bearer ' + GH_TOKEN },
+              signal: AbortSignal.timeout(15000),
+            });
+            if (!response.ok) throw new Error('GitHub returned ' + response.status);
+            return (await response.json()).object.sha;
+          }
+          async function why() {
+            if (DECISION === 'stale') return 'feature/wgpu is now at ' + (await head().catch(e => 'another commit (' + e.message + ')'));
+            if (DECISION === 'skip-stale') return 'UAT already runs the newer ' + LIVE_SHA;
+            if (DECISION === 'skip-duplicate') return 'UAT already runs this commit';
+            if (DECISION === 'unverified') return 'its push CI run, or its place on feature/wgpu, could not be verified';
+            return 'the decision was ' + (DECISION || 'missing');
+          }
+          why().then(reason => {
+            const said = 'Nothing deployed: ' + reason + '. ' + TARGET_SHA + ' was not deployed by this run.';
+            console.log('::warning title=Nothing deployed to UAT::' + said);
+            process.getBuiltinModule('fs').appendFileSync(GITHUB_STEP_SUMMARY, '> [!WARNING]\n> ' + said + '\n\n');
+          });
 
       - name: Write deployment summary
         if: always()
