@@ -109,7 +109,6 @@ test/cores.test.ts
 test/cost-lint.test.ts
 test/covers.test.ts
 test/crash-recovery.test.ts
-test/crop-fit.test.ts
 test/curve-maths.test.ts
 test/curve-presets.test.ts
 test/curve-zoom.test.ts
@@ -134,7 +133,6 @@ test/edge-follow.test.ts
 test/edit-rpc.test.ts
 test/effect-presets.test.ts
 test/effects-lint.test.ts
-test/element-colors.test.ts
 test/element-history.test.ts
 test/element-revert.test.ts
 test/element-search.test.ts
@@ -384,7 +382,6 @@ test/panel-events.test.ts
 test/panel-handoff.test.ts
 test/panel-landings.test.ts
 test/param-looks.test.ts
-test/params-sync.test.ts
 test/params.test.ts
 test/path.test.ts
 test/pen-release.test.ts

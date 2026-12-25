@@ -56,19 +56,3 @@ for (const mapped of [true, false])
       [base + 'used_in', { composition: 'parent' }],
     ]);
   });
-
-test('an inline composition goes up on its parent clock without a timed lookup', async () => {
-  const app = await open('./used-in-entry.tsx', {
-    network: { ...lists, ['POST ' + base + 'timeline']: timeline, ['POST ' + base + 'used_in']: ok([]) },
-  });
-  await app.keyboard.press('f8');
-  await app.waitFor('id:used-in');
-  await app.press('id:used-in');
-  await app.waitFor('text:preview/parent/1.5/0//');
-  expect(
-    app
-      .requests()
-      .filter((r) => r.url.endsWith('/used_in'))
-      .map((r) => JSON.parse(r.body!)),
-  ).toEqual([{ composition: 'parent' }]);
-});

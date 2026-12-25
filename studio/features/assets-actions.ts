@@ -17,7 +17,7 @@ import { missingFiles, openMissing, refetch, relink } from './missing';
 import { startPublishFolder, startPublish, startPublishItems } from './publish';
 import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
-import { compositionTab } from './open-composition';
+import { compositionTab, openComposition } from './open-composition';
 import { allFolders, askRenameFolder, enter, moveFolder, moveRows, pickedRows, removeFolder } from './assets-folders';
 import { browse, importing, keyOf, picked, refOf, type Row } from './assets-library';
 import { tagging, taggable } from './assets-tags';
@@ -76,7 +76,7 @@ export function open(r: Row) {
   if (!opens(r)) return cite(r);
   // a composition written in TSX opens as its file, read and edited by its layers' nodes (tsx-open.ts)
   if (r.tsx) return openPreview({ kind: 'tsx', name: r.tsx });
-  if (r.kind === 'composition' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
+  if (r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
   // a rule, a skill or a code file is text: it opens to be read
   else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openPreview({ kind: 'doc', name: `${r.kind}:${r.name}` });
   // a token opens in the project's tokens, to be set
@@ -113,7 +113,7 @@ export async function importRow(r: Row) {
     await w.run(refresh);
     await w.run(browse);
     w.run(() => {
-      if (r.kind === 'composition') openTab({ kind: r.kind, name: got.name });
+      if (r.kind === 'composition') openComposition(got.name);
       tell(tr('library.copied_in', { title: r.title }));
     });
   } catch (e) {

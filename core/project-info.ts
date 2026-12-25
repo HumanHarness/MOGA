@@ -1,4 +1,5 @@
 import type { PageDomains } from './page-domains.ts';
+import type { Origin } from './types.ts';
 
 /** A cover picked by hand: a composition at t (default 40% of the way through), or a file at t seconds (a video's). */
 export type CoverChoice = { composition: string; t?: number | string } | { media: string; t?: number };
@@ -57,6 +58,8 @@ export type ProjectInfo = {
     icon?: string;
     /** Written in TSX (compositions/<name>.tsx): drawn by the engine, rendered whole, opaque and as written. */
     format?: 'tsx';
+    /** Where it was copied from, in the project it was copied into. */
+    from?: Origin;
   }[];
   tokens: number;
   langs: string[];

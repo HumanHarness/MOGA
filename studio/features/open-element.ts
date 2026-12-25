@@ -5,11 +5,9 @@
 import { untracked } from 'nsh';
 import { ownId } from '../../core/element-search.ts';
 import { rpc, timelineOf, type Timeline } from '../api';
-import { active, activeTab, composition, openTab, playhead, shownComposition, tabs, timeline, tsxOpen } from '../store';
+import { active, activeTab, openTab, playhead, shownComposition, tabs, tsxOpen } from '../store';
 import { openSide, PREVIEW } from '../panels';
 import { here, scoped, scopeEffect } from '../scope';
-import { timelineName } from './history-list';
-import { layerFocus } from './layer-focus';
 import { openComposition } from './open-composition';
 import { pickLayer, pickMany, seek } from './feedback';
 import { layersPick } from './tsx-pick';
@@ -43,7 +41,7 @@ export type Opened = {
 
 /** An element chosen in a composition whose timeline is still on its way: picked once it is in. */
 const pending = scoped<Opened | null>(null);
-/** The timeline a composition in TSX was asked for to land `el` in: its tab reads the file's tree and holds no timeline. */
+/** The timeline asked for to land `el` in: a composition's tab reads the file's tree and holds no timeline. */
 const asked = scoped<{ el: Opened; timeline: Timeline } | null>(null);
 
 /** An element of a component a composition places, picked in that component's file. */
@@ -63,25 +61,22 @@ export function openElement(el: Opened) {
   openComposition(el.composition);
   pending.set(el);
   asked.set(null);
-  if (activeTab()?.kind === 'tsx')
-    void rpc('timeline', { composition: el.composition }, w).then(
-      (timeline) => w.run(() => pending() === el && asked.set({ el, timeline: timelineOf(timeline) })),
-      () => w.run(() => pending() === el && pending.set(null)),
-    );
+  void rpc('timeline', { composition: el.composition }, w).then(
+    (timeline) => w.run(() => pending() === el && asked.set({ el, timeline: timelineOf(timeline) })),
+    () => w.run(() => pending() === el && pending.set(null)),
+  );
   if (tabs()[active()]?.compare) tabs.set(tabs().map((x, k) => (k === active() ? { ...x, compare: undefined } : x)));
   if (!el.quiet) openSide(PREVIEW);
 }
 
 scopeEffect(() => {
   const el = pending();
-  const tl = asked()?.timeline ?? timeline();
-  const focus = layerFocus();
+  const tl = asked()?.timeline;
   if (!el) return;
   // another composition brought to the front first: the pick is let go, not kept to jump on the way back
   if (shownComposition() !== el.composition) return untracked(() => pending.set(null));
-  if (!tl || timelineName(tl) !== el.composition) return;
   // the layers a pick names are the open file's
-  if (asked() && tsxOpen()?.path !== activeTab()?.name) return;
+  if (!tl || tsxOpen()?.path !== activeTab()?.name) return;
   untracked(() => {
     if (el.id === undefined) {
       pending.set(null);
@@ -103,14 +98,6 @@ scopeEffect(() => {
       return el.done?.();
     }
     const parent = part.parent ?? part.scene;
-    // a composition in TSX picks inside its groups where it is; one by name opens the group's own tab
-    if (parent && composition() && focus?.layer !== parent) {
-      const group = tl.compositions?.find((g) => g.id === parent);
-      if (group) {
-        openTab({ kind: 'doc', name: `layer:${el.composition}#${group.parent ?? ''}#${parent}` });
-        return;
-      }
-    }
     pending.set(null);
     const t = playhead();
     if (el.t !== undefined) seek(Math.min(el.t, tl.duration));
@@ -119,7 +106,7 @@ scopeEffect(() => {
     const more = (el.also ?? []).map(partOf).filter((p) => !!p && (p.parent ?? p.scene) === parent && p.layer !== part.layer);
     if (more.length) pickMany([part, ...more].map((p) => ({ scene: p!.scene, layer: p!.layer })));
     else pickLayer(part.scene, part.layer);
-    if (asked()) pickTsx(more.length ? layersPick([part, ...more].map((p) => p!.layer)) : { kind: 'layer', layer: part.layer });
+    pickTsx(more.length ? layersPick([part, ...more].map((p) => p!.layer)) : { kind: 'layer', layer: part.layer });
     el.done?.();
   });
 });

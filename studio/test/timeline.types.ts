@@ -17,8 +17,7 @@ async function timelineQueries() {
   // @ts-expect-error a stretch has no single frame number
   void stretch.frame;
   const detail = await rpc('timeline', { composition: 'teaser', t: 0, element: 'headline' });
-  if ('at' in detail && 'element' in detail.element) void detail.element.element.props;
-  if ('at' in detail && 'tsx' in detail.element) void detail.element.tsx.attrs;
+  if ('at' in detail) void detail.element.tsx.attrs;
   // @ts-expect-error a clip overview cannot inspect a composition element
   void rpc('timeline', { reference: 'movie.mp4', element: 'headline' });
   // @ts-expect-error misspelled property

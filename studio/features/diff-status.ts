@@ -31,7 +31,7 @@ export type DiffStatus = Unit['status'];
 /** Each status in a label colour of the theme, as the outlines and the rows draw it. */
 export const DIFF_LOOK: Record<DiffStatus, Label> = { changed: 'amber', added: 'green', removed: 'red' };
 
-/** The element a unit is about, by the id the element list and the stage know it by: a layer, or a nested composition. */
+/** The element a unit is about, by the id the element list and the stage know it by: a layer. */
 const elementOf = (u: Unit) => (u.kind === 'layer' ? u.layer : undefined);
 /** The step's unit for each element of the composition shown, by id; empty outside compare mode. */
 export const diffUnits = scopedComputed(() => {
@@ -43,14 +43,5 @@ export const diffUnits = scopedComputed(() => {
   }
   return out;
 });
-/** The step's units inside each composition nested in the one shown, by its id: its row counts as changed. */
-export const insideUnits = scopedComputed(() => {
-  const out = new Map<string, Unit[]>();
-  if (!comparing()) return out;
-  for (const u of stepUnits()) if (u.scene && u.layer !== u.scene) out.set(u.scene, [...(out.get(u.scene) ?? []), u]);
-  return out;
-});
 /** What the step did to each element of the composition shown, by id. */
 export const diffStatus = scopedComputed(() => new Map([...diffUnits()].map(([id, u]) => [id, u.status] as const)));
-/** The step's removed elements, in the order the diff lists them: the after side lacks them, so the list adds them. */
-export const removedElements = scopedComputed(() => [...diffStatus()].flatMap(([id, s]) => (s === 'removed' ? [id] : [])));

@@ -34,10 +34,10 @@ for (const [size, box] of Object.entries(SIZES))
       await app.screenshot(out(`compare-ranges-${size}-${colorScheme}`));
       // the element list shows only what the version changed (a nested composition with a change inside counts), the
       // rest a press away; a press on one takes the playhead to where its change starts playing: badge, added at 3.867 s
-      await app.waitFor('id:element-row-team', { timeout: 5000 });
-      expect(app.shows('id:element-row-action')).toBe(false);
+      await app.waitFor('id:tsx-layer-team', { timeout: 5000 });
+      expect(app.shows('id:tsx-layer-action')).toBe(false);
       expect(app.shows('id:element-diff-rest')).toBe(true);
-      await app.press('id:element-row-team');
+      await app.press('id:tsx-layer-team');
       await app.waitFor('text:0:03.87', { timeout: 5000 });
       await app.wait(1500);
       await app.screenshot(out(`compare-ranges-jump-${size}-${colorScheme}`));

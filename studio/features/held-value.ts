@@ -245,5 +245,3 @@ export function holder(log: (msg: string) => void = console.error) {
   holders.add(new WeakRef(api));
   return api;
 }
-
-export type Holder = ReturnType<typeof holder>;

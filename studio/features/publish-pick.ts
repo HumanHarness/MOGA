@@ -1,9 +1,9 @@
-import { isSourceComponent } from '../../core/library.ts';
 // What of the library can go to the Marketplace from an item's own menu, kept free of the UI so it is tested on its own
 // (test/publish-pick.test.ts): a project component alone is its own package, anything else (or several picked) is a
 // bundle of exactly those items (hub_publish { items }), and what a bundle leaves out is said with why.
 
-import type { Kind } from '../../core/library.ts';
+import { isSourceComponent, type Kind } from '../../core/library.ts';
+import { tabComposition } from './history-list.ts';
 
 /** The parts of a library row (assets-library.ts Row) this reads; no import, so Node tests it without the Studio. */
 export type Picked = { kind: Kind; name: string; title: string; detail: string; tags: string[]; project?: unknown };
@@ -23,8 +23,10 @@ export const publishWay = (rows: { kind: string; detail?: string; project?: unkn
 
 /** The library item a preview tab shows, when it is one a bundle can carry: a composition, a media file, or a skill or
  * rule read as text (a doc tab, "<kind>:<name>"). */
-export function tabItem(t: { kind: string; name: string }): { kind: 'composition' | 'media' | 'skill' | 'rule'; name: string } | null {
-  if (t.kind === 'composition' || t.kind === 'media') return { kind: t.kind, name: t.name };
+export function tabItem(t: { kind: string; name: string; only?: string }): { kind: 'composition' | 'media' | 'skill' | 'rule'; name: string } | null {
+  if (t.kind === 'media') return { kind: t.kind, name: t.name };
+  const composition = !t.only && tabComposition(t);
+  if (composition) return { kind: 'composition', name: composition };
   const m = t.kind === 'doc' ? /^(skill|rule):(.+)$/.exec(t.name) : null;
   return m ? { kind: m[1] as 'skill' | 'rule', name: m[2]! } : null;
 }

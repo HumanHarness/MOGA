@@ -58,25 +58,26 @@ function publishTab(t: Tab | undefined): MenuEntries {
 /** What a tab of a composition or a reference can do as the library's row does: go into the message, have its
  * name copied, become a video, take another name. */
 export const tabItems = (t: Tab | undefined): MenuEntries => {
-  if (!t || !(t.kind === 'composition' || t.kind === 'reference')) return [];
-  const kind = t.kind;
+  const name = t && !t.only ? (tabComposition(t) ?? (t.kind === 'reference' ? t.name : undefined)) : undefined;
+  if (!t || !name) return [];
+  const kind = t.kind === 'reference' ? t.kind : 'composition';
   const title = tabTitle(t);
   return [
     {
       label: tr('menu.preview.quote'),
       icon: 'quote',
       onSelect: () => {
-        mention({ kind, id: t.name, label: title });
+        mention({ kind, id: name, label: title });
         tell(tr('library.quoted', { title }));
       },
       testID: 'tab-menu-quote',
     },
-    { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(t.name, title), testID: 'tab-menu-copy' },
-    kind === 'composition' && { label: tr('library.export_as_video_one'), icon: 'film', onSelect: () => openExport([t.name]), testID: 'tab-menu-export' },
+    { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(name, title), testID: 'tab-menu-copy' },
+    kind === 'composition' && { label: tr('library.export_as_video_one'), icon: 'film', onSelect: () => openExport([name]), testID: 'tab-menu-export' },
     RENAMED.has(kind) && {
       label: tr('menu.library.rename'),
       icon: 'pencil-line',
-      onSelect: () => void renameItem(kind, t.name, title),
+      onSelect: () => void renameItem(kind, name, title),
       testID: 'tab-menu-rename',
     },
   ];
@@ -161,7 +162,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
   const items = computed(() => [
     { value: 'new:composition', title: tr('preview.new_composition'), icon: 'layers-plus' as const },
     ...(info()?.compositions ?? []).map((c) => ({
-      value: 'format' in c && c.format === 'tsx' ? `tsx:compositions/${c.name}.tsx` : `composition:${c.name}`,
+      value: `tsx:compositions/${c.name}.tsx`,
       title: `${tr('preview.kind.composition')} · ${c.title}`,
       icon: iconOfComposition(c.icon),
     })),

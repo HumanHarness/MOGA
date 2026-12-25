@@ -24,29 +24,30 @@ for (const size of SIZES)
       });
       await app.waitFor('id:rail-library', { timeout: 30000 });
       await app.press('id:rail-library');
-      await app.waitFor('id:card-asset-botCard', { timeout: 10000 });
-      await app.waitFor('id:card-asset-cardLabel', { timeout: 10000 });
-      const bg = (id: string) => app.viewStyle(`id:card-asset-${id}`)?.backgroundColor;
-      const idle = bg('cardLabel');
+      await app.waitFor('id:card-component-m3e-button', { timeout: 10000 });
+      await app.waitFor('id:card-component-m3e-chip', { timeout: 10000 });
+      const bg = (id: string) => app.viewStyle(`id:card-component-${id}`)?.backgroundColor;
+      const idle = bg('m3e-chip');
       // a click on the title picks the card
-      await app.press('id:card-asset-botCard >> text:botCard');
+      await app.press('id:card-component-m3e-button >> text:Button');
       await app.wait(300);
-      const picked = bg('botCard');
+      const picked = bg('m3e-button');
       expect(picked !== idle).toBe(true);
-      expect(bg('cardLabel')).toBe(idle);
+      expect(bg('m3e-chip')).toBe(idle);
       await app.screenshot(out(`picked-${size.name}-${colorScheme}`));
       // a click on another card's bottom padding, under every line of words, picks that one instead
-      const card = app.layout('id:card-asset-cardLabel')!;
-      await app.press('id:card-asset-cardLabel', { position: { x: card.width / 2, y: card.height - 4 } });
+      const card = app.layout('id:card-component-m3e-chip')!;
+      await app.press('id:card-component-m3e-chip', { position: { x: card.width / 2, y: card.height - 4 } });
       await app.wait(300);
-      expect(bg('cardLabel')).toBe(picked);
-      expect(bg('botCard') !== picked).toBe(true);
+      expect(bg('m3e-chip')).toBe(picked);
+      expect(bg('m3e-button') !== picked).toBe(true);
       // the @ button cites its card and leaves what is picked as it was
-      await app.press('id:cite-asset-botCard');
+      await app.press('id:cite-component-m3e-button');
       await app.wait(300);
-      expect(bg('cardLabel')).toBe(picked);
-      expect(bg('botCard') !== picked).toBe(true);
+      expect(bg('m3e-chip')).toBe(picked);
+      expect(bg('m3e-button') !== picked).toBe(true);
       // a double click on the title opens the picture in its tab
+      await app.type('id:browse-search', 'coffee');
       await app.waitFor('id:card-media-media/coffee.webp', { timeout: 10000 });
       await app.press('id:card-media-media/coffee.webp >> text:coffee.webp');
       await app.press('id:card-media-media/coffee.webp >> text:coffee.webp');

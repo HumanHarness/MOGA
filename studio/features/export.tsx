@@ -16,7 +16,7 @@ import { dialogBox } from '../ui/dialog';
 import { rpc, WEB, type Timeline } from '../api';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { RenderedVideo } from '../../core/render-rpc.ts';
-import { composition, info, mode, playhead, selection, shownComposition, tabs, tell, tellError, timeline } from '../store';
+import { info, mode, playhead, selection, shownComposition, tabs, tell, tellError } from '../store';
 import { tabComposition } from './history-list';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
@@ -139,7 +139,7 @@ const targets = scoped<string[]>([]);
 /** Opened from the preview: this tab, or every composition tab. Opened from the library: what was picked. */
 const scope = scoped<'this' | 'tabs' | 'picked'>('this');
 const file = scoped('');
-const range = scoped<'whole' | 'scene' | 'selection' | 'element'>('whole');
+const range = scoped<'whole' | 'selection' | 'element'>('whole');
 /** The element the dialog can render alone: the one picked, as the dialog opens. */
 const alone = scoped('');
 /** Light or dark: the preview's, as the dialog opens. A video has one look; the tokens' light and dark values are not an export choice. */
@@ -150,8 +150,6 @@ const size = scoped<'full' | 'half'>('full');
 const problem = scoped('');
 
 const sourceLang = () => info()?.langs?.[0];
-/** The scene under the playhead. */
-const sceneNow = () => timeline()?.scenes.find((s) => playhead() >= s.start && playhead() < s.end) ?? timeline()?.scenes.at(-1);
 /** The work area, which export can take alone (docs/decisions/timeline.md §7.5). */
 const stretch = () => workArea();
 
@@ -164,7 +162,6 @@ export const pickedLayer = () => {
 
 /** Every composition open in a tab, a TSX one (its file's tab) by its name. */
 export const openComps = () => [...new Set(tabs().flatMap((t) => tabComposition(t) ?? []))];
-export const isTsx = (name: string) => info()?.compositions.find((c) => c.name === name)?.format === 'tsx';
 /** Only the open composition alone has a scene under the playhead and a stretch picked on the ruler. */
 const single = () => targets().length === 1 && targets()[0] === shownComposition();
 
@@ -181,7 +178,7 @@ function prepare(names?: string[]) {
   pickFormat('mp4');
   exportKind.set('video');
   resetSound();
-  resetLoudness(list.filter(isTsx));
+  resetLoudness(list);
   // a one-frame composition is a picture: the dialog opens on 图片, on the playhead's frame
   const d = list.length === 1 ? formatOf(list[0]) : undefined;
   resetFrame(d ? playheadFrame(d) : 0);
@@ -230,13 +227,12 @@ export function renderNow(all = false) {
 const FILE = /^[^\\/:*?"<>|]{1,80}$/;
 /** A composition's size, frame rate and length: the open one's timeline, else as info lists it (a TSX one too). */
 export const formatOf = (name: string): Pick<Timeline, 'width' | 'height' | 'fps' | 'duration'> | undefined =>
-  name === composition() && timeline() ? timeline()! : info()?.compositions.find((c) => c.name === name);
+  info()?.compositions.find((c) => c.name === name);
 const even = (n: number) => Math.round(n / 2) * 2;
 /** How long one composition's video is, by the range picked. */
 const secondsOf = (name: string) => {
   const d = formatOf(name);
   if (!d) return 0;
-  if (single() && range() === 'scene' && sceneNow()) return sceneNow()!.end - sceneNow()!.start;
   if (single() && range() === 'selection' && stretch()) return stretch()!.to - stretch()!.from;
   if (single() && range() === 'element' && alone()) {
     const clips = rows()?.rows.flatMap((r) => r.clips.filter((c) => c.element === alone())) ?? [];
@@ -285,22 +281,9 @@ async function enqueue(folder?: string) {
   const many = names.length > 1;
   if (!names.length || (!many && !FILE.test(file().trim()))) return;
   void askPermission();
-  const scene = single() && range() === 'scene' ? sceneNow() : undefined;
   const one = single() && range() === 'element' && alone() ? alone() : '';
-  const where = one
-    ? { element: one, alone: true }
-    : scene?.id
-      ? { element: scene.id }
-      : single() && range() === 'selection' && stretch()
-        ? { from: stretch()!.from, to: stretch()!.to }
-        : {};
-  const part = one
-    ? tr('export.range_element', { id: one })
-    : scene
-      ? tr('export.range_scene_of', { id: scene.id })
-      : 'from' in where
-        ? tr('export.range_selection')
-        : tr('export.range_whole');
+  const where = one ? { element: one, alone: true } : single() && range() === 'selection' && stretch() ? { from: stretch()!.from, to: stretch()!.to } : {};
+  const part = one ? tr('export.range_element', { id: one }) : 'from' in where ? tr('export.range_selection') : tr('export.range_whole');
   // 声音: the sound alone, in the source language, read as the composition is now
   const listen = names.length === 1 && exportKind() === 'sound';
   const ext = listen ? soundExt() : format();
@@ -656,7 +639,6 @@ export function ExportDialog() {
               testID="export-range"
               items={[
                 { value: 'whole' as const, label: tr('export.range_whole') },
-                { value: 'scene' as const, label: tr('export.range_scene_of', { id: sceneNow()?.id ?? '' }) },
                 ...(stretch() ? [{ value: 'selection' as const, label: tr('export.range_selection') }] : []),
                 ...(alone() ? [{ value: 'element' as const, label: tr('export.range_element', { id: alone() }) }] : []),
               ]}
@@ -697,7 +679,7 @@ export function ExportDialog() {
               </If>
             </View>
           </View>
-          <Loudness label={label} note={note} names={targets().filter(isTsx)} />
+          <Loudness label={label} note={note} names={targets()} />
           <View class={listen() ? 'hidden' : 'gap-(--space-5)'}>
             <If when={others().length}>
               <View class="gap-(--space-2)">

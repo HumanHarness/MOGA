@@ -45,7 +45,7 @@ for (const colorScheme of THEMES)
     await app.press('id:palette-row-composition:teaser');
     await app.waitFor('id:tab-tsx-compositions/teaser.tsx', { timeout: 5000 });
     // its own timeline is in (its intro listed in the tab column), so a time set now is not reset by the load
-    await app.waitFor('id:element-row-intro', { timeout: 20000 });
+    await app.waitFor('id:tsx-layer-intro', { timeout: 20000 });
     await app.wait(1000);
     // the intro's title, where the kicker, headline and sub sit together
     await app.clear('id:clock');
@@ -112,7 +112,7 @@ test('附近 is reached and used with presses alone', async () => {
   await app.type('id:palette-input', 'teaser');
   await app.waitFor('id:palette-row-composition:teaser', { timeout: 5000 });
   await app.press('id:palette-row-composition:teaser');
-  await app.waitFor('id:element-row-intro', { timeout: 20000 });
+  await app.waitFor('id:tsx-layer-intro', { timeout: 20000 });
   await app.wait(1000);
   await app.clear('id:clock');
   await app.type('id:clock', '1.2');
@@ -147,7 +147,7 @@ for (const colorScheme of THEMES)
     await app.type('id:palette-input', 'teaser');
     await app.waitFor('id:palette-row-composition:teaser', { timeout: 5000 });
     await app.press('id:palette-row-composition:teaser');
-    await app.waitFor('id:element-row-intro', { timeout: 20000 });
+    await app.waitFor('id:tsx-layer-intro', { timeout: 20000 });
     await app.wait(1000);
     await app.clear('id:clock');
     await app.type('id:clock', '1.2');

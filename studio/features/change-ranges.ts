@@ -29,6 +29,3 @@ export function changeRanges(units: RangeUnit[], delta = 0): ChangeRange[] {
   }
   return out;
 }
-
-/** Where a unit's change starts playing on the shared clock. */
-export const changeStart = (u: RangeUnit): number | null => u.after?.start ?? u.before?.start ?? null;

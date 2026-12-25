@@ -36,6 +36,9 @@ test('a composition whose meta is written as a formatter leaves it keeps its tit
   assert.deepEqual([(await row()).title, (await row()).icon], ["It's on", 'rocket']);
   await run('set_label', { composition: 'written', label: 'green' });
   assert.deepEqual([(await row()).title, (await row()).icon, (await row()).label], ["It's on", 'rocket', 'green']);
+  // the library's row says it too: it is found and listed by its title, not by its file's name
+  const listed = (await run('browse', {})).items.find((r: any) => r.kind === 'composition' && r.name === 'written');
+  assert.deepEqual([listed.title, listed.detail], ["It's on", '合成 · 1.0 s · 0 个元素']);
   // what is worked out is not read, so not written over either
   const worked = film("{ title: 'a' + 'b' }");
   fs.writeFileSync(f, worked);

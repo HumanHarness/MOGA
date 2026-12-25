@@ -1,7 +1,7 @@
 // Nested compositions are picked by what shows at the playhead: in the reel, shot-one (on top) plays 0–2 s and shot-two
 // (under it) from 4 s, both elements spanning the whole reel. A click at 5 s picks shot-two, not the shot on top whose
 // picture has ended; at 1 s it picks shot-one. In the tab column's element list a press on a nested composition picks
-// it like any element (the row is marked), its open button opens it in a tab. Against a running `moga serve` (port
+// it like any element (the row is marked). Against a running `moga serve` (port
 // 8790) on the demo project with its nested compositions (node scripts/studio-seed.ts --nested). Pictures in
 // out/studio-nsh/nested-pick-*.png.
 // nsh test --target web test/nested-pick.test.tsx
@@ -19,7 +19,7 @@ async function goTo(app: App, t: string) {
 /** A click on the middle of the frame, where both shots are laid. */
 const clickMiddle = (app: App) => app.drag('id:inspector', { x: 0, y: 0 });
 /** The element's row in the list is marked picked, and the selection toolbar is up. */
-const isPicked = (app: App, id: string) => app.accessibility(`id:element-row-${id}`)?.selected === true;
+const isPicked = (app: App, id: string) => app.accessibility(`id:tsx-layer-${id}`)?.selected === true;
 const picked = (app: App, id: string) => app.waitUntil(() => isPicked(app, id) && app.shows('id:selection-toolbar'), { timeout: 5000 });
 
 for (const colorScheme of THEMES)
@@ -59,12 +59,9 @@ for (const colorScheme of THEMES)
     await app.wait(300);
 
     // the element list: a press picks the nested composition instead of opening it
-    await app.press('id:element-row-shot-two');
+    await app.press('id:tsx-layer-shot-two');
     await picked(app, 'shot-two');
     expect(app.shows('id:tab-tsx-compositions/shot-two.tsx')).toBe(false);
     await app.wait(500);
     await app.screenshot(out(`nested-pick-list-${colorScheme}`));
-    // its open button opens it in a tab
-    await app.press('id:element-open-shot-two');
-    await app.waitFor('id:tab-tsx-compositions/shot-two.tsx', { timeout: 5000 });
   }, 120000);

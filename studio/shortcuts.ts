@@ -8,7 +8,7 @@ import { actionsIn, normal, slot, type Action, type Scope } from './key-presets'
 import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction, shown } from './key-store';
 
 export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
-import { noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, duration } from './store';
+import { noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, duration } from './store';
 import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
 import { newWindow } from './windows';
@@ -53,7 +53,7 @@ const end = () => duration();
 const toFrame = (f: number) => seek(Math.max(0, Math.min(Math.round(f), Math.max(0, Math.round(end() * fps()) - 1))) / fps());
 const frameNow = () => Math.round(playhead() * fps());
 /** Scene starts (and the end), for jumping cut to cut. */
-const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start), ...cameraCuts(), end()])].sort((a, b) => a - b);
+const cuts = () => [...new Set([...cameraCuts(), end()])].sort((a, b) => a - b);
 
 /** Zooms the interface and says to what, for a moment, as a browser shows its zoom. */
 export function zoomAndSay(how: () => void) {

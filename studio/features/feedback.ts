@@ -3,16 +3,15 @@
 // follows), and what the person says about it: a comment, or good or bad.
 import { keyOf, keysInput } from './key-pick';
 import { keyPicked } from './key-picked';
-import { keyParams, loadPicked, rows, shownAsClip } from './timeline-rows';
+import { keyParams, loadPicked, rows, clipOf } from './timeline-rows';
 import { track } from './consent';
 import { askShare } from './feedback-share';
 import { batch, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import type { RpcInput } from '../../core/operation-rpc.ts';
-import { rpc, type Ref, type Region, type Timeline } from '../api';
+import { rpc, type Ref, type Region } from '../api';
 import {
   active,
-  composition,
   duration,
   extras,
   mediaFile,
@@ -34,14 +33,13 @@ import {
 } from '../store';
 import { frameRate } from './frame-rate';
 import { addNote } from '../notes';
-import { directElements, layerFocus, layerSpan, openGroup } from './layer-focus';
 import { isSound } from './tab-look';
-import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
-export { hiddenTracks, solo, soloTracks };
+import { hiddenLayers, hiddenPicks, solo, soloLayers, alonePicks } from './visibility';
+export { hiddenPicks, solo, alonePicks };
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 import { layerName } from './labels';
-import { aloneLook } from './alone';
+import { aloneLook, aloneSpan } from './alone';
 import { carryNodePick, pickedNode } from './node-pick';
 import { pickedNodes } from './graph-select';
 
@@ -56,7 +54,7 @@ export const soundTab = () => {
 };
 /** Whether the tab in front is a library item with no time of its own (a picture, a text): its notes have no moment,
  * only a circled part of a picture. */
-export const timeless = () => !composition() && !!noteOn() && !timeline() && !soundTab();
+export const timeless = () => !!noteOn() && !timeline() && !soundTab();
 /** How long the clock a comment's time is on runs: the film's (a composition in TSX has no timeline response; its own
  * `duration` says), a reference video's or a sound's. */
 export const clockEnd = () => duration();
@@ -81,9 +79,6 @@ export const rewind = () =>
 const secs = (a: number, b: number) => (b > a ? `${a.toFixed(2)} – ${b.toFixed(2)} s` : `${a.toFixed(2)} s`);
 
 // ---- choosing: every way of pointing ends in a Selection with the stretch it covers
-const partOf = (tl: Timeline, scene: string, layer: string) =>
-  tl.tracks.flatMap((x) => x.parts.map((p) => ({ ...p, track: x.track }))).find((p) => p.scene === scene && p.layer === layer);
-
 /** The moment a new pick is about: the frame it was picked on. Dragging the toolbar's range bar makes it a stretch. */
 const pickedAt = () => {
   const t = +untracked(playhead).toFixed(3);
@@ -91,14 +86,11 @@ const pickedAt = () => {
 };
 
 export function pickLayer(scene: string, layer: string, box?: Region) {
-  const tl = timeline();
-  const p = tl && partOf(tl, scene, layer);
   selection.set({
     scope: 'layer',
     scene,
     layer,
     ...pickedAt(),
-    ...(p ? { track: p.track } : {}),
     ...(box ? { box } : {}),
     picks: [{ scene, layer }],
     label: tr('pick.layer', { name: layer }),
@@ -107,17 +99,8 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
 }
 // element ids are unique in a composition, so an element is the same pick whichever scene the press named it in
 const samePick = (a: ElementPick, b: ElementPick) => a.layer === b.layer;
-/** Whether an element can be picked in the tab in front: a layer's tab only its own element, any other tab what its
- * timeline holds. What was picked in another tab is not carried into an added pick here. */
-export function inView(k: ElementPick) {
-  const f = untracked(layerFocus);
-  const tl = untracked(timeline);
-  if (tl?.composition && untracked(openGroup) !== null) return untracked(directElements).some((p) => p.layer === k.layer) || shownAsClip(k.layer);
-  if (f) return k.layer === f.layer && (!f.scene || !k.scene || k.scene === f.scene);
-  return !tl || !!partOf(tl, k.scene, k.layer);
-}
-/** What is picked now that an added pick builds on: only what the tab in front shows. */
-export const pickedHere = () => elementsOf(untracked(selection)).filter(inView);
+/** What is picked now that an added pick builds on. */
+export const pickedHere = () => elementsOf(untracked(selection));
 /** The elements a selection picks: its own list, or its layers in its scene. */
 export function picksOf(s: Selection | null | undefined): ElementPick[] {
   if (!s) return [];
@@ -153,9 +136,7 @@ export function pickMany(picks: ElementPick[], boxes: Record<string, Region> = {
 export function elementsOf(s: Selection | null | undefined): ElementPick[] {
   const picks = picksOf(s);
   if (picks.length || !s) return picks;
-  const tl = untracked(timeline);
-  const sceneOf = (layer: string) => tl?.tracks.flatMap((x) => x.parts).find((p) => p.layer === layer)?.scene;
-  return (s.layers ?? (s.layer ? [s.layer] : [])).map((layer) => ({ scene: sceneOf(layer) ?? s.scene ?? '', layer }));
+  return (s.layers ?? (s.layer ? [s.layer] : [])).map((layer) => ({ scene: s.scene ?? '', layer }));
 }
 /**
  * Picking is additive everywhere (docs/decisions/studio.md#selection-model): a press on an element, on the frame, on its
@@ -165,47 +146,20 @@ export function elementsOf(s: Selection | null | undefined): ElementPick[] {
  */
 export function toggleLayer(scene: string, layer: string, box?: Region) {
   const s = untracked(selection);
-  const before = elementsOf(s).filter(inView);
+  const before = elementsOf(s);
   const boxes: Record<string, Region> = { ...(s?.boxes ?? (s?.layer && s.box ? { [s.layer]: s.box } : {})) };
   const one = { scene, layer };
   const picks = before.some((k) => samePick(k, one)) ? before.filter((k) => !samePick(k, one)) : [...before, one];
   if (box) boxes[layer] = box;
   pickMany(picks, boxes);
   // a stretch the person dragged out stays as the pick grows or shrinks
-  const kept = s && s.from !== undefined && (s.to ?? s.from) > s.from && s.scope !== 'scene' && s.scope !== 'track' && s.scope !== 'composition';
+  const kept = s && s.from !== undefined && (s.to ?? s.from) > s.from && s.scope !== 'composition';
   const after = untracked(selection);
   if (kept && after) selection.set({ ...after, from: s.from, to: s.to });
 }
-const anchor = scoped<{ tab: string; id: string } | null>(null);
-/** Shift selects a contiguous range in sidebar order; Ctrl/Command toggles just the pressed element. */
-export function selectElement(scene: string, layer: string, box?: Region, held?: Held, additive = false, order = directElements()) {
-  scene = order.find((p) => p.layer === layer)?.scene ?? scene;
-  const tab = composition() + '#' + (openGroup() ?? ''),
-    a = anchor();
-  if (held?.shift && a?.tab === tab && pickedHere().length) {
-    const first = order.findIndex((p) => p.layer === a.id),
-      last = order.findIndex((p) => p.layer === layer);
-    if (first >= 0 && last >= 0) {
-      const range = order.slice(Math.min(first, last), Math.max(first, last) + 1);
-      const keep = togglesOne(held) ? pickedHere().filter((p) => !range.some((k) => k.layer === p.layer)) : [];
-      return pickMany(
-        [...keep, ...range].map((p) => ({ scene: p.scene, layer: p.layer })),
-        box ? { [layer]: box } : {},
-      );
-    }
-  }
-  anchor.set({ tab, id: layer });
+/** A pick of one element: alone, or with Ctrl, Command or `additive` added to what is picked. */
+export function selectElement(scene: string, layer: string, box?: Region, held?: Held, additive = false) {
   return (togglesOne(held) || additive ? toggleLayer : pickLayer)(scene, layer, box);
-}
-export function pickScene(scene: string) {
-  const s = timeline()?.scenes.find((x) => x.id === scene);
-  selection.set({ scope: 'scene', scene, ...(s ? { from: s.start, to: s.end } : {}), label: tr('pick.scene', { name: scene }) });
-}
-export function pickTrack(track: string) {
-  const t = timeline()?.tracks.find((x) => x.track === track);
-  const from = t ? Math.min(...t.parts.map((p) => p.start)) : undefined;
-  const to = t ? Math.max(...t.parts.map((p) => p.end)) : undefined;
-  selection.set({ scope: 'track', track, ...(from !== undefined ? { from, to } : {}), label: tr('pick.track', { name: track }) });
 }
 export function pickComposition() {
   selection.set({
@@ -232,7 +186,6 @@ export type Subject = {
   to?: number;
   element?: string;
   scene?: string;
-  group?: boolean;
   label: string;
   detail: string;
   /** A library item that is not a composition (noteOn, kind:name): the note is on it, whole or at its moment. */
@@ -249,10 +202,7 @@ export function previewed(): Subject | null {
   const c = untracked(noteComposition);
   if (!c) return itemPreviewed();
   const t = +untracked(playhead).toFixed(3);
-  const f = untracked(layerFocus);
-  if (!f) return { t, label: untracked(timeline)?.composition ?? c, detail: tr('scope.composition') };
-  const group = !!untracked(timeline)?.scenes.some((x) => x.id === f.layer);
-  return { t, element: f.layer, scene: f.scene || undefined, group, label: layerName(f.layer), detail: group ? tr('scope.scene') : tr('pick.component') };
+  return { t, label: c, detail: tr('scope.composition') };
 }
 /** What kind of thing an item is, in the words the library uses for it. */
 function detailOf(kind: string, name: string): string {
@@ -307,7 +257,6 @@ const MENTIONED = new Set(['reference', 'media', 'rule', 'code']);
 function markedOf(p: Subject): Selection {
   const to = p.to !== undefined && p.to > p.t ? p.to : undefined;
   if (!p.element) return to !== undefined ? { scope: 'range', from: p.t, to, label: p.label } : { scope: 'frame', t: p.t, label: p.label };
-  if (p.group) return { scope: 'scene', scene: p.element, from: p.t, to: to ?? p.t, label: p.label };
   return { scope: 'layer', scene: p.scene, layer: p.element, from: p.t, to: to ?? p.t, label: p.label };
 }
 
@@ -334,12 +283,12 @@ export const levels = scopedComputed((): Level[] => {
         ? { key: 'range', label: secs(about.t, about.to!), detail: tr('pick.range'), active: false, go: () => {} }
         : { key: 'frame', label: `${about.t.toFixed(2)} s`, detail: tr('scope.frame'), active: false, go: () => {} },
       {
-        key: about.element ? (about.group ? 'scene' : 'layer') : 'composition',
+        key: about.element ? 'layer' : 'composition',
         label: about.label,
         detail: about.detail,
         active: true,
         go: () => {},
-        ...(about.element && !about.group ? { element: about.element } : {}),
+        ...(about.element ? { element: about.element } : {}),
       },
     ];
   }
@@ -382,7 +331,6 @@ export const levels = scopedComputed((): Level[] => {
       go: () => {},
     });
   const layer = s.scope === 'layer' && !(s.layers && s.layers.length > 1) ? s.layer : undefined;
-  const track = s.track ?? (layer && s.scene ? partOf(tl, s.scene, layer)?.track : undefined);
   if (layer && s.scene)
     out.push({
       key: 'layer',
@@ -392,10 +340,6 @@ export const levels = scopedComputed((): Level[] => {
       go: () => pickLayer(s.scene!, layer, s.box),
       element: layer,
     });
-  if (track && track !== layer) out.push({ key: 'track', label: track, detail: tr('scope.asset'), active: s.scope === 'track', go: () => pickTrack(track) });
-  const scenes = new Set(picksOf(s).map((k) => k.scene));
-  if (s.scene && scenes.size <= 1)
-    out.push({ key: 'scene', label: s.scene, detail: tr('scope.scene'), active: s.scope === 'scene', go: () => pickScene(s.scene!) });
   out.push({
     key: 'composition',
     label: tl.composition ?? tl.reference?.split('/').pop() ?? '',
@@ -499,17 +443,12 @@ export function pickStretch(from: number, to: number) {
   selection.set(null);
   setSpan(from, to, untracked(playhead));
 }
-/** When what is picked is on screen: its elements' (or its scene's) time in the film, the band a stretch is chosen in. */
+/** When what is picked is on screen: its elements' time in the film, the band a stretch is chosen in. */
 export const life = scopedComputed<{ start: number; end: number } | null>(() => {
-  const s = selection();
-  const tl = timeline();
-  if (!s || !tl) return null;
-  const parts = picksOf(s)
-    .map((k) => partOf(tl, k.scene, k.layer))
-    .filter((p) => !!p);
-  if (parts.length) return { start: Math.min(...parts.map((p) => p.start)), end: Math.max(...parts.map((p) => p.end)) };
-  const sc = s.scene ? tl.scenes.find((x) => x.id === s.scene) : undefined;
-  return sc ? { start: sc.start, end: sc.end } : null;
+  const clips = picksOf(selection())
+    .map((k) => clipOf(k.layer))
+    .filter((c) => !!c);
+  return clips.length ? { start: Math.min(...clips.map((c) => c.start)), end: Math.max(...clips.map((c) => c.end)) } : null;
 });
 
 // ---- saying something about it
@@ -556,20 +495,17 @@ function markInput(sel: Selection, verdict: 'good' | 'bad', note: string, rating
   const film = noteComposition();
   const element = sel.layer ?? sel.scene;
   const where = { region: sel.region, t: sel.t, from: sel.from, to: sel.to, element, elements: sel.layers, track: sel.track };
-  if (sel.scope === 'layer' || sel.scope === 'scene') {
+  if (sel.scope === 'layer') {
     // A whole element needs no stretch. For part of it the library also records its local seconds.
-    if (sel.scope === 'layer' && where.from !== undefined) {
-      const p = timeline()
-        ?.tracks.flatMap((x) => x.parts)
-        .find((x) => x.scene === sel.scene && x.layer === sel.layer);
+    if (where.from !== undefined) {
+      const p = clipOf(sel.layer ?? '');
       if (p && where.from <= p.start + 1e-3 && (where.to ?? where.from) >= p.end - 1e-3) {
         where.from = undefined;
         where.to = undefined;
       }
     }
-    return { ...said, ...where, scope: 'element', composition: film, element: sel.scope === 'layer' ? sel.layer : sel.scene };
+    return { ...said, ...where, scope: 'element', composition: film, element: sel.layer };
   }
-  if (sel.scope === 'track') return { ...said, ...where, scope: 'track', composition: film, track: sel.track };
   return { ...said, ...where, scope: sel.scope, composition: film };
 }
 
@@ -619,12 +555,11 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
             scene: about ? about.scene : s.scene,
             // a nested composition picked whole: the note is on it, not on the film
             // on an item (an asset, a video): about the item at its moment or in its circled part, not its elements
-            ...(item ? {} : { layer: about ? about.element : (s.layer ?? (s.scope === 'scene' ? s.scene : undefined)) }),
+            ...(item ? {} : { layer: about ? about.element : s.layer }),
             // nodes picked in the graph view: the note is about them too, after their layer
             ...(!item && !about && s.layer && pickedNodes().length ? { nodes: pickedNodes() } : {}),
             ...(!about && s.region ? { region: s.region } : {}),
             ...(!item && (layers.length > 1 || (layers.length && !s.layer)) ? { layers } : {}),
-            ...(!item && s.scope === 'track' && s.track ? { track: s.track } : {}),
           },
           text,
           quoted,
@@ -654,15 +589,15 @@ scopeEffect(() => {
 export function isFocused() {
   const l = selection()?.layer;
   if (l) return solo() === l;
-  const ts = pickedTracks();
-  return ts.length > 0 && soloTracks().length === ts.length && ts.every((t) => soloTracks().includes(t));
+  const ts = pickedLayers();
+  return ts.length > 0 && alonePicks().length === ts.length && ts.every((t) => alonePicks().includes(t));
 }
 /** Shows only what is picked, or everything again (F): one component alone, or the tracks several sit on. */
 export function toggleFocus() {
   const l = selection()?.layer;
   if (l) return solo.set(solo() === l ? null : l);
-  const ts = pickedTracks();
-  if (ts.length) soloTracks.set(isFocused() ? [] : ts);
+  const ts = pickedLayers();
+  if (ts.length) alonePicks.set(isFocused() ? [] : ts);
 }
 /** The selection toolbar's words, given the focus by Enter once something is picked. */
 export const setSayInput = (r: ReturnType<typeof sayInput>['now']) => (sayInput().now = r);
@@ -679,50 +614,31 @@ export function sayAboutIt() {
   writing.set('note');
   setTimeout(() => void focusSay(), 0);
 }
-const flip = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
-export const toggleHidden = (track: string) => hiddenTracks.set(flip(hiddenTracks(), track));
-export const toggleSolo = (track: string) => soloTracks.set(flip(soloTracks(), track));
-/** The tracks what is picked sits on: a track itself, or the tracks of its elements. */
-export function pickedTracks() {
+/** The elements picked, which H hides and F shows alone. */
+export function pickedLayers() {
   const s = selection();
-  if (s?.scope === 'track' && s.track) return [s.track];
-  const ls = s?.layer ? [s.layer] : (s?.layers ?? []);
-  const tracks = timeline()?.tracks ?? [];
-  // an element the timeline does not list (one a composition it imports draws, picked on the frame) is hidden by itself
-  const own = ls.filter((l) => !tracks.some((t) => t.parts.some((p) => p.layer === l)));
-  return [...tracks.filter((t) => t.parts.some((p) => ls.includes(p.layer))).map((t) => t.track), ...own];
+  return s?.layer ? [s.layer] : (s?.layers ?? []);
 }
-/** Whether every track of what is picked is hidden on the preview. */
+/** Whether everything picked is hidden on the preview. */
 export const pickedHidden = () => {
-  const ts = pickedTracks();
-  return ts.length > 0 && ts.every((t) => hiddenTracks().includes(t));
+  const ts = pickedLayers();
+  return ts.length > 0 && ts.every((t) => hiddenPicks().includes(t));
 };
 /** Hides what is picked on the preview, or shows it again (H). */
 export function toggleHide() {
-  const ts = pickedTracks();
+  const ts = pickedLayers();
   if (!ts.length) return;
-  hiddenTracks.set(pickedHidden() ? hiddenTracks().filter((t) => !ts.includes(t)) : [...new Set([...hiddenTracks(), ...ts])]);
+  hiddenPicks.set(pickedHidden() ? hiddenPicks().filter((t) => !ts.includes(t)) : [...new Set([...hiddenPicks(), ...ts])]);
 }
-/** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks' (visibility.tsx). */
+/** What the preview shows: the components alone , and those hidden (visibility.tsx). */
 export const looking = scopedComputed(() => {
   const own = aloneLook();
   if (own) return own;
-  const tl = timeline();
-  // a layer's tab draws its element alone, whatever else is soloed; a nested composition's tab draws what is in it
-  const f = layerFocus();
-  if (f && tl && openGroup() === f.layer) {
-    const inside = new Set([f.layer]);
-    for (const g of tl.compositions ?? []) if (g.parent && inside.has(g.parent)) inside.add(g.id);
-    return { layers: [...inside, ...tl.tracks.flatMap((t) => t.parts.filter((p) => inside.has(p.parent ?? p.scene)).map((p) => p.layer))], hidden: [] };
-  }
-  // an adjustment element's tab shows what it grades: the whole picture, nothing left out
-  if (f && tl?.tracks.some((t) => t.type === 'adjustment' && t.parts.some((p) => p.layer === f.layer))) return { layers: [], hidden: [] };
-  if (f) return { layers: [f.layer], hidden: [] };
   return { layers: soloLayers(), hidden: hiddenLayers() };
 });
-// a layer's tab keeps the playhead inside its element's stretch
+// an element's own tab keeps the playhead inside its element's stretch
 scopeEffect(() => {
-  const s = layerSpan();
+  const s = aloneSpan();
   if (!s) return;
   untracked(() => {
     const t = playhead();

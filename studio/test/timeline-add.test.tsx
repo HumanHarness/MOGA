@@ -1,7 +1,6 @@
 // The timeline's ＋ on the web target (docs/decisions/timeline.md §7.3): with nothing picked, a new text goes at the
 // playhead (4 s) on the top track, and since a clip is there, onto a new track on top, covering
-// nothing; it is picked at once; one undo takes it back. (A picked clip's note card covers the timeline's header, so the
-// picked track's case is the node test's: test/timeline-add.test.ts.) Pictures land in out/studio-nsh/timeline-add-*.png.
+// nothing; it is picked at once; one undo takes it back. (A picked clip's note card covers the timeline's header.) Pictures land in out/studio-nsh/timeline-add-*.png.
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks), whose `cut` it opens: nsh test --target web test/timeline-add.test.tsx
 import { expect, test } from 'nsh/test';

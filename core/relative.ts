@@ -18,7 +18,7 @@ export function restOf(props: Props, prop: string, defaults: Record<string, numb
 
 /** A hand-keyed segment with its "+N" / "-N" from and to made absolute; num reads a resting value (a token) as a number.
  * Its fields come in name order: copies of a live-synced project can hold one keyframe's fields in another order (one
- * wrote it whole, the other took its fields one by one), and the frame keys hash what is compiled (core/bake-key.ts). */
+ * wrote it whole, the other took its fields one by one), and the frame keys hash what is compiled. */
 export function relativeSegment<S extends Segment>(seg: S, props: Props, num: (v: unknown) => number, defaults: Record<string, number>[]): S {
   const rest = () => num(restOf(props, seg.prop, defaults));
   const out = { ...seg, to: relativeValue(seg.to, rest), ...(seg.from !== undefined ? { from: relativeValue(seg.from, rest) } : {}) };

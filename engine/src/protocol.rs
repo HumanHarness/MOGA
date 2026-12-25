@@ -35,7 +35,7 @@
 //!                                              top of 16-bit words, little-endian
 //!   { op: "deliver", colour? }                 → {}: the colour the frames `planes` reads back leave in ("srgb", "p3",
 //!                                              "pq", "hlg"); left out: BT.709. `pixels` are always 8-bit sRGB
-//!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
+//!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
 //!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha, point? }, …]: what is drawn under the point,
 //!                                              front to back, as `shown` leaves it, each with the elements holding it

@@ -7,14 +7,13 @@ import { Command, Popover, type CommandItem } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { CompositionUse } from '../../core/timeline-rpc.ts';
 import { rpc } from '../api';
-import { activeTab, info, playhead, revision, selection, shownComposition, stamp, timeline, tsxOpen } from '../store';
+import { activeTab, info, playhead, revision, selection, shownComposition, stamp, tsxOpen } from '../store';
 import { here, scoped, scopeEffect, type Win } from '../scope';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
-import { compositionOf, timelineName } from './history-list';
-import { layerFocus, layerSpan } from './layer-focus';
+import { compositionOf } from './history-list';
 import { openComposition } from './open-composition';
 import { seek, subject } from './feedback';
 
@@ -39,18 +38,9 @@ const askedFor = scoped('');
 scopeEffect(() => {
   const c = shownComposition();
   revision();
-  // a layer's tab (a code layer, a nested composition, any element played alone) is inside the composition that holds
-  // it: up is that composition, at the same time (the tab plays on its clock)
-  const f = layerFocus();
-  const key = f ? `layer:${f.composition}#${f.layer}` : c;
-  if (untracked(askedFor) !== key) {
-    askedFor.set(key);
+  if (untracked(askedFor) !== c) {
+    askedFor.set(c);
     uses.set([]);
-  }
-  if (f) {
-    const span = layerSpan();
-    uses.set([{ composition: f.composition, element: f.layer, in: f.scene || f.composition, start: span?.from ?? 0, end: span?.to ?? 0 }]);
-    return;
   }
   if (!c) return;
   const w = here();
@@ -61,9 +51,8 @@ scopeEffect(() => {
 // commented on (either opens the feedback toolbar; going up is only looking around, so nothing from below comes along)
 scopeEffect(() => {
   const p = pending();
-  const tl = timeline();
-  // a composition in TSX is in once its file is read (its tab holds no timeline)
-  if (!p || shownComposition() !== p.composition || (timelineName(tl) !== p.composition && tsxOpen()?.path !== activeTab()?.name)) return;
+  // it is in once its file is read
+  if (!p || shownComposition() !== p.composition || tsxOpen()?.path !== activeTab()?.name) return;
   untracked(() => {
     pending.set(null);
     seek(p.at);
@@ -78,11 +67,9 @@ export async function goUp(u: CompositionUse) {
   const from = shownComposition();
   const t = playhead();
   usesOpen.set(false);
-  const f = layerFocus();
-  const now = f ? [] : await usesOf(from, w, t);
+  const now = await usesOf(from, w, t);
   w.run(() => {
-    const at = f ? t : (now.find((x) => keyOf(x) === keyOf(u))?.at ?? u.start);
-    // the tab first: a layer's tab is on the same composition, so its timeline must not count as the one gone up to
+    const at = now.find((x) => keyOf(x) === keyOf(u))?.at ?? u.start;
     openComposition(u.composition);
     pending.set({ composition: u.composition, at });
   });

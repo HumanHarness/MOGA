@@ -31,6 +31,7 @@ const read = (project: Project, name: string): TsxTree | null => {
 };
 /** Every element under the root. */
 const elementsOf = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => [e, ...elementsOf(e.children)]);
+const elementCount = (t: TsxTree | null) => elementsOf(t?.root[0]?.children ?? []).length;
 /** The compositions composition `name` nests: the ones its file, or a file of its parts, imports. */
 function nestsOf(project: Project, name: string): string[] {
   const own = `compositions/${name}.tsx`;
@@ -47,12 +48,19 @@ function nestsOf(project: Project, name: string): string[] {
 /** A TSX composition's label and icon, from its file's meta; the defaults for none, or a file that does not read. */
 const tsxLabelsOf = (t: TsxTree | null) => labelsOf(t ? metaOf(t) : undefined, !!t && isTrackTree(t));
 
-/** What the library's row of a TSX composition says of it beside its name: its label and icon, its length, and
- * where it was copied from. */
+/** What the library's row of a TSX composition says of it beside its name: its title, label and icon, its length and
+ * how many elements it has, and where it was copied from. */
 export function tsxRow(project: Project, name: string) {
   const t = read(project, name);
-  const from = t && metaOf(t).from;
-  return { ...tsxLabelsOf(t), duration: (t && formatOf(t))?.duration, ...(from ? { from } : {}) };
+  const { title, from } = t ? metaOf(t) : {};
+  const { duration = 0 } = (t && formatOf(t)) ?? {};
+  return {
+    title: title || name,
+    detail: `合成 · ${duration.toFixed(1)} s · ${elementCount(t)} 个元素`,
+    ...tsxLabelsOf(t),
+    duration,
+    ...(from ? { from } : {}),
+  };
 }
 
 /** A TSX composition as info lists one; `open` counts each composition's open comments. */
@@ -66,7 +74,7 @@ export function tsxSummary(project: Project, name: string, open = openNotes(proj
     title: meta.title || name,
     ...tsxLabelsOf(t),
     duration: f.duration,
-    elements: t ? elementsOf(t.root[0]?.children ?? []).length : 0,
+    elements: elementCount(t),
     nested: nests.length,
     width: f.width,
     height: f.height,
@@ -74,6 +82,7 @@ export function tsxSummary(project: Project, name: string, open = openNotes(proj
     nests,
     openNotes: open.get(name) ?? 0,
     format: 'tsx' as const,
+    ...(meta.from ? { from: meta.from } : {}),
   };
 }
 

@@ -16,12 +16,10 @@ import { errorWords } from './error-words';
 import { stepHistory, writeOnRows } from './own-writes';
 import { magneticOn, trackOfElement } from './timeline-gaps';
 
-/** The element ids a delete would take out of the composition: the picked elements, or the nested composition picked. */
+/** The element ids a delete would take out of the composition. */
 export function deletable(s: Selection | null | undefined): string[] {
   if (!s) return [];
-  const picks = picksOf(s);
-  if (picks.length) return [...new Set(picks.map((p) => p.layer))];
-  return s.scope === 'scene' && s.scene ? [s.scene] : [];
+  return [...new Set(picksOf(s).map((p) => p.layer))];
 }
 
 /** Takes what is picked out of the composition in front, in one change, and lets the pick go. `ripple`: in a track

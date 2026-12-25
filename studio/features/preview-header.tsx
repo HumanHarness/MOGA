@@ -5,11 +5,10 @@ import { canvasZoom, showTitleSafe } from './preview-zoom';
 import { Button, ButtonWords } from '../ui/button';
 import { previewFormat } from './preview-format';
 import { PreviewHistory } from './preview-history';
-import { composition, lint, reference, shownComposition } from '../store';
+import { lint, reference, shownComposition } from '../store';
 import { ReadOnlyChip } from './read-only';
 import { SourceButton } from './source-button';
 import { aloneId } from './alone';
-import { layerFocus } from './layer-focus';
 import { PanelHeader } from '../ui/panel';
 import { PREVIEW } from '../panels';
 import { ExportButton, ExportProgress } from './export-menu';
@@ -36,10 +35,10 @@ import { failed, refreshSlow, ready } from './preview-stage';
 
 export function Toolbar(props: { still: () => boolean }) {
   const still = props.still;
-  const frame = () => !!(composition() || tsxShown()) && !still();
+  const frame = () => !!tsxShown() && !still();
   const picking = () => frame() && !comparing();
-  const source = () => !!(composition() || tsxShown() || layerFocus()) && !comparing();
-  const canExport = () => !!shownComposition() && !reference() && !still() && !layerFocus() && !aloneId();
+  const source = () => !!tsxShown() && !comparing();
+  const canExport = () => !!shownComposition() && !reference() && !still() && !aloneId();
   return (
     <PanelHeader
       icon="video"

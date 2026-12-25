@@ -9,7 +9,6 @@ import type { ParamLook } from './param-look';
 import { VALUE_DRAG } from './cursors';
 import { spot } from './spot';
 import { Hint } from './button';
-import { ColorDots } from './color-dots';
 import { scrubbing, type Scrub } from './scrub';
 import { t as tr } from 'nsh/i18n';
 import { CONTROL_HEIGHT } from './control';
@@ -52,8 +51,6 @@ export function Chip(props: {
   mark?: JSX.Element;
   /** A short figure after the label, quieter than it (how many people chose a tag). */
   count?: string;
-  /** An element's main colours, as dots after the label (ui/color-dots.tsx); the chip's own colours stay as they are. */
-  colors?: readonly string[];
   /** Its press went down and came up (pressed, or dragged off): what it names is outlined while a finger holds it. */
   onPressDown?: () => void;
   onPressUp?: () => void;
@@ -127,12 +124,6 @@ export function Chip(props: {
         >
           {props.label}
         </Text>
-      ) : null}
-      {props.colors?.length ? (
-        // by the label's first line, as the icon is
-        <View class={`${line()} shrink-0 justify-center`}>
-          <ColorDots colors={props.colors} testID={props.testID ? `${props.testID}-colors` : undefined} />
-        </View>
       ) : null}
       {props.count ? (
         <Text class={`shrink-0 text-(length:--type-label-medium) leading-(--type-label-medium-line) tabular-nums ${TEXT[tone()]} opacity-70`}>

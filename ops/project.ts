@@ -7,8 +7,8 @@
 //   media/                    videos and images kept with the project (references, footage)
 //   TASTE.md                  the project's taste: extends a style package (styles/<name>/STYLE.md), see taste.ts
 //   locales/<lang>.json       translations of the readable text: { "source string": "translation" }
-//   assets/<name>.json        reusable element: { description, type, props, anim, preview? }
-//   compositions/<name>.json  timeline: { meta, scenes[] }, layers reference assets with "use"
+//   compositions/<name>.tsx   a composition: its elements, their times and keyframes (one in JSON, with the assets it uses
+//                             from assets/<name>.json, is converted when the project is opened)
 //   library/examples/<id>.json  feedback: comments, findings and marks, one record each (library.ts); a composition's
 //                             notes[] (where comments used to live) move there when it is read or written
 //   components/<tag>/         the project's own components: component.js + schema.json (components.ts); M3 Expressive's

@@ -11,12 +11,12 @@ import { effect } from 'nsh';
 import { base, rpc, stillInProject, working } from '../api';
 import { here, perScope } from '../scope';
 import { paramWrites, previewRevision } from '../timeline-read';
-import { chat, composition, follow, info, loadVersions, openTab, refresh, reviseProject, tabs, tell, timeline, versions } from '../store';
+import { chat, follow, info, loadVersions, openTab, refresh, reviseProject, tabs, tell, versions } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { usesStageComponent } from './preview-stage';
 import { restoredPins } from './pins';
 import { dropMissing } from './drop-gone';
-import { pickLayer, seek } from './feedback';
+import { seek } from './feedback';
 import { startGuide } from './guide';
 import { tourGuide } from './agent-tour';
 import type { Tour } from '../../core/tour-rpc.ts';
@@ -32,6 +32,7 @@ import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
 import { outsideHeard } from './outside-notice';
 import { joinPresence, myPresenceId, presence, type Participant } from './presence';
+import { openComposition } from './open-composition';
 import { followProxies, heardProxy, restoreProxies } from './proxy';
 import { heardTranscription, restoreTranscriptions } from './transcribe';
 import type { Job } from '../../core/render-rpc.ts';
@@ -84,8 +85,7 @@ function prune(): Promise<void> {
   return k.pruning;
 }
 /** Whether the stage draws from this file. */
-const shows = (f: string) =>
-  (!!composition() && f === `compositions/${composition()}.json`) || f.startsWith('tokens') || f.startsWith('components/') || f.startsWith('pages/');
+const shows = (f: string) => f.startsWith('tokens') || f.startsWith('components/') || f.startsWith('pages/');
 /** What is on the stage changed: draw it again, once for the files heard of together (a component is several files,
  * a project read is all of them; each bump of the revision asks for the uses, the media states and the missing media
  * again and reloads the stage). */
@@ -135,9 +135,7 @@ function changed(file: string) {
   // with its source: a change to it (here, from an agent or another device) is drawn again, over the frame on screen
   if (f === 'moga.json') previewRevision.update((n) => n + 1);
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
-  const made = /^compositions\/([^/]+)\.(json|tsx)$/.exec(f);
-  if (made && info()?.compositions.length === 0 && !tabs().length)
-    openTab(made[2] === 'tsx' ? { kind: 'tsx', name: f } : { kind: 'composition', name: made[1]! });
+  if (/^compositions\/[^/]+\.tsx$/.test(f) && info()?.compositions.length === 0 && !tabs().length) openTab({ kind: 'tsx', name: f });
   // the open conversation, a message or reply from another device in it
   const talk = /^chats\/([^/]+)\.json$/.exec(f);
   if (talk) return void chatChanged(talk[1]!);
@@ -201,21 +199,10 @@ async function show(s: Show) {
 }
 
 async function showTarget(s: Show) {
-  const w = here();
   if (s.compare) return openComparison(s.compare, s.t);
-  const item = s.composition && info()?.compositions.find((c) => c.name === s.composition);
-  if (item && 'format' in item && item.format === 'tsx' && s.element) return openProperty(item.name, s.element, s.attr, s.t);
-  if (item && 'format' in item && item.format === 'tsx') openTab({ kind: 'tsx', name: `compositions/${item.name}.tsx` });
-  else openTab({ kind: 'composition', name: s.composition! });
+  if (s.element) return openProperty(s.composition!, s.element, s.attr, s.t);
+  openComposition(s.composition!);
   if (s.t !== undefined) seek(s.t);
-  if (!s.element) return;
-  // the row the element is drawn in: its stretch on screen at t, else its first
-  for (let i = 0; i < 40 && timeline.of(w)()?.composition !== (s.composition ?? null); i++) await new Promise((r) => setTimeout(r, 50));
-  const tl = timeline.of(w)();
-  const t = s.t ?? 0;
-  const parts = tl?.tracks.flatMap((x) => x.parts).filter((p) => p.layer === s.element) ?? [];
-  const part = parts.find((p) => t >= p.start && t < p.end) ?? parts[0];
-  if (part) w.run(() => pickLayer(part.scene, s.element!));
 }
 
 /** Listens for as long as the window is on this server and project; reconnects when the stream drops. */

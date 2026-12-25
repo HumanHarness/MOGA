@@ -1,5 +1,5 @@
 // A state machine as a table: where each state may go. Every state that a value moves through (live sync's link,
-// ops/live-link.ts; the params panel's sync, studio/features/params-sync.ts; a held value, studio/features/held-value.ts)
+// ops/live-link.ts; a held value, studio/features/held-value.ts)
 // keeps its table next to its type and moves only through `move`, so a move the table does not have is a bug that
 // throws, said in one way, and the same table is what its TLA+ model checks (formal/). The design lint
 // keeps it so (state/table, scripts/state-tables.ts).

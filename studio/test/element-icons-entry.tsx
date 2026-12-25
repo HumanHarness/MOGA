@@ -1,10 +1,9 @@
 // A test-only entry: the app, plus F6, which writes a composition with one element of each kind (words, a star,
-// code, a nested composition, a group, a colour grade), opens it at 1 s and opens three of its
-// elements in tabs of their own (element-icons.test.tsx); F8 puts the composition teaser in front, F9 it again. F7
+// code, a nested composition, a group, a colour grade), and opens it at 1 s (element-icons.test.tsx). F7
 // deletes it.
 import { keymap } from 'nsh';
 import { rpc } from '../api';
-import { loadProject, openTab, playhead } from '../store';
+import { loadProject, playhead } from '../store';
 import { openComposition } from '../features/open-composition';
 import '../App';
 
@@ -29,13 +28,9 @@ keymap.bind(
       void rpc('put_composition', { name: 'icons-demo', tsx: DEMO })
         .then(() => loadProject())
         .then(() => {
-          for (const id of ['wave', 'grade', 'star']) openTab({ kind: 'doc', name: `layer:icons-demo##${id}` });
           openComposition('icons-demo');
           playhead.set(1);
         }),
-    // another composition in front: the element tabs keep their own icons
-    f8: () => openComposition('teaser'),
-    f9: () => openComposition('icons-demo'),
     f7: () => void rpc('delete_composition', { name: 'icons-demo' }).then(() => loadProject()),
   },
   { when: 'always' },

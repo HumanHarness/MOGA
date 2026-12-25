@@ -24,27 +24,27 @@ for (const colorScheme of ['light', 'dark'] as const)
     // no button that changes the film from here
     expect(app.shows('label:把模板')).toBe(false);
     await pickFilter(app, 'kind-skill');
-    await app.waitFor('id:row-skill-review', { timeout: 5000 });
-    await app.hover('id:cite-skill-review');
-    await app.waitFor('text:在对话里引用技能 /review', { timeout: 3000 });
+    await app.waitFor('id:row-skill-reuse', { timeout: 5000 });
+    await app.hover('id:cite-skill-reuse');
+    await app.waitFor('text:在对话里引用技能 /reuse', { timeout: 3000 });
     await app.screenshot(out(`library-skills-${colorScheme}`));
-    await app.press('id:cite-skill-review');
-    await app.waitFor('text:/review', { timeout: 3000 });
+    await app.press('id:cite-skill-reuse');
+    await app.waitFor('text:/reuse', { timeout: 3000 });
     // the snack bar says where it went, in the other panel
-    await app.waitFor('id:notice >> text:对话框里用上了 /review', { timeout: 3000 });
+    await app.waitFor('id:notice >> text:对话框里用上了 /reuse', { timeout: 3000 });
     // an asset goes in as a reference
     await pickFilter(app, 'kind-skill');
     await pickFilter(app, 'kind-asset');
-    await app.waitFor('id:cite-asset-botCard', { timeout: 5000 });
-    await app.press('id:cite-asset-botCard');
+    await app.waitFor('id:cite-component-m3e-button', { timeout: 5000 });
+    await app.press('id:cite-component-m3e-button');
     await app.waitFor('id:draft-chips');
-    expect(app.texts()).toContain('botCard');
+    expect(app.texts()).toContain('Button');
     await app.waitFor('id:notice-action >> text:撤回', { timeout: 3000 });
     await app.screenshot(out(`library-cite-${colorScheme}`));
     // 撤回 takes the reference back out
     await app.press('id:notice-action');
     await app.wait(200);
-    expect(app.shows('id:draft-chips >> text:botCard')).toBe(false);
+    expect(app.shows('id:draft-chips >> text:Button')).toBe(false);
     expect(app.shows('id:notice')).toBe(false);
     await app.rightClick('id:handle-library');
     await app.press('id:close-library');

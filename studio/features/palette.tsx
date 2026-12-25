@@ -17,7 +17,8 @@ import { dialogBox } from '../ui/dialog';
 import { LOOK, kindLabel } from '../ui/labels';
 import { ownId } from '../../core/element-search.ts';
 import { rpc, projectId, type Ref } from '../api';
-import { active, citing, composition, draftSkill, info, paletteOpen, playhead, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
+import { tabComposition } from './history-list';
+import { active, citing, draftSkill, info, paletteOpen, sessionsOpen, tabs, tell, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
 import { showChat } from './hub-view';
 import { windowSize } from '../ui/panel';
@@ -111,29 +112,6 @@ function endPick(got: Entry[] | null) {
   else req?.cancel();
 }
 const confirmPick = (fallback?: Entry) => endPick(checked().length ? checked() : fallback ? [fallback] : []);
-/** What is drawn at the playhead in the composition in front, as elements: a pick's first group. */
-function onScreen(): El[] {
-  const tl = timeline();
-  const c = composition();
-  // a composition in TSX open in front: its layers, which @ can open (palette-drill.tsx)
-  if (!tl || !c) return frontLayers();
-  const t = playhead();
-  return tl.tracks.flatMap((k) =>
-    k.parts
-      .filter((p) => t >= p.start && t < p.end)
-      .map((p) => ({
-        composition: c,
-        id: p.layer,
-        ...(p.name ? { name: p.name } : {}),
-        type: k.type,
-        ...(k.composition ? { shows: k.composition } : {}),
-        in: p.scene,
-        time: `${p.start.toFixed(1)}–${p.end.toFixed(1)} s`,
-        at: t,
-      })),
-  );
-}
-
 /** Where the palette sits: in the upper part of the window, as a search sheet does. */
 const PALETTE_WIDTH = 640;
 /** Wider for the grid: room for three or four cards across (less in a narrow window). */
@@ -230,8 +208,11 @@ const recentKey = (project: string) => `moga.palette-recent.${project}`;
 /** The project open here (a served project in the browser has only its info's). */
 const project = () => projectId() || info()?.id || '';
 /** The library row a preview tab shows (a layer's tab shows none). */
-export const tabKey = (t: Tab): string | null =>
-  t.kind === 'doc' ? (t.name.startsWith('layer:') ? null : t.name) : t.kind === 'market' ? null : `${t.kind}:${t.name}`;
+export const tabKey = (t: Tab): string | null => {
+  const composition = tabComposition(t);
+  if (composition !== undefined) return `composition:${composition}`;
+  return t.kind === 'doc' ? t.name : t.kind === 'market' ? null : `${t.kind}:${t.name}`;
+};
 function remember(key: string, el?: El) {
   const id = project();
   if (!id || (recent()[0] === key && !el)) return;
@@ -281,7 +262,7 @@ const listed = scopedComputed<Item[]>(() => {
   // a pick starts with what is on screen now, matched like the rest
   const now: Item[] =
     picking() && (!on.length || on.includes('element'))
-      ? onScreen()
+      ? frontLayers()
           .map((el) => ({ ...ofElement(el), key: `now:${elementKey(el)}` }))
           .filter((e) => (!q || matchScore(e.fields, q) > 0) && picking()!.can(e))
           .map((entry) => ({ entry, group: 'now' as Group }))

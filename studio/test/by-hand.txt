@@ -59,7 +59,6 @@ studio/test/context-ring-shots.test.tsx
 studio/test/cover-drop.test.tsx
 studio/test/cover.test.tsx
 studio/test/creator-shots.test.tsx
-studio/test/crop-trim.test.tsx
 studio/test/curve-presets-window.test.tsx
 studio/test/curve-zoom.test.tsx
 studio/test/curve.test.tsx
@@ -67,16 +66,13 @@ studio/test/custom-provider-list.test.tsx
 studio/test/custom-provider.test.tsx
 studio/test/description.test.tsx
 studio/test/diagnostics-window.test.tsx
-studio/test/diff-rows.test.tsx
 studio/test/dockshot.test.tsx
 studio/test/double-press.test.tsx
 studio/test/download-shots.test.tsx
 studio/test/drag-chip-edge.test.tsx
 studio/test/drag-hold.test.tsx
 studio/test/edge-follow.test.tsx
-studio/test/element-adjust.test.tsx
 studio/test/element-delete.test.tsx
-studio/test/element-peek.test.tsx
 studio/test/element-revert.test.tsx
 studio/test/error-words.test.tsx
 studio/test/export-any-frame.test.tsx
@@ -152,7 +148,6 @@ studio/test/launcher-home.test.tsx
 studio/test/launcher.test.tsx
 studio/test/layer-edits.test.tsx
 studio/test/layer-effect-add.test.tsx
-studio/test/layer-focus-shots.test.tsx
 studio/test/layer-package.test.tsx
 studio/test/layout.test.tsx
 studio/test/lib-shots.test.tsx
@@ -289,8 +284,6 @@ studio/test/steer-shots.test.tsx
 studio/test/subtitle-drop.test.tsx
 studio/test/tab-column.test.tsx
 studio/test/tab-drag.test.tsx
-studio/test/tab-elements.test.tsx
-studio/test/tab-range.test.tsx
 studio/test/tab-split-shots.test.tsx
 studio/test/tabs-place.test.tsx
 studio/test/tags-shots.test.tsx
@@ -332,7 +325,6 @@ studio/test/transcribe-shots.test.tsx
 studio/test/transform-box.test.tsx
 studio/test/tray-agent.test.tsx
 studio/test/tray.test.tsx
-studio/test/trim-bar-layer.test.tsx
 studio/test/tsx-alone.test.tsx
 studio/test/tsx-code.test.tsx
 studio/test/tsx-comment.test.tsx
@@ -351,6 +343,5 @@ studio/test/usage.test.tsx
 studio/test/used-in-window.test.tsx
 studio/test/value-fields.test.tsx
 studio/test/version-grid.test.tsx
-studio/test/visibility-rows.test.tsx
 studio/test/volume.test.tsx
 studio/test/windows.test.tsx

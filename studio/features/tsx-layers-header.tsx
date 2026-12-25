@@ -13,8 +13,9 @@ import { addLayers, holdLayers, layersDrafts, setLayers } from './held-layers';
 import { tsxOpen } from './tsx-open';
 import { FixedRow } from './tsx-layers-fixed';
 import { sharedFixed, sharedNow, sharedNumbers, type Fixed, type Shared } from './tsx-layers';
-import { findLayer, layersPick, pickedLayers } from './tsx-pick';
-import { pickTsx, tsxPick } from './tsx-picked';
+import { findLayer, pickedLayers } from './tsx-pick';
+import { tsxPick } from './tsx-picked';
+import { pickRows } from './pick-rows';
 
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
@@ -34,7 +35,7 @@ export function LayersHeader(props: { reveal: (layer: string) => void }) {
         <Text class={`flex-1 ${LABEL} font-medium tabular-nums text-foreground`} testID="tsx-layers-n">
           {tr('graph.layers_n', { n: ids().length })}
         </Text>
-        <IconButton icon="x" label={tr('graph.layers_clear')} size="sm" onPress={() => pickTsx({ kind: 'none' })} testID="tsx-layers-clear" />
+        <IconButton icon="x" label={tr('graph.layers_clear')} size="sm" onPress={() => pickRows([])} testID="tsx-layers-clear" />
       </View>
       <View class="flex-row flex-wrap gap-(--space-1)">
         <Each of={ids()} key={(id: string) => id}>
@@ -42,10 +43,15 @@ export function LayersHeader(props: { reveal: (layer: string) => void }) {
             <Chip
               label={id()}
               onPress={() => {
-                pickTsx({ kind: 'layer', layer: id() });
+                pickRows([id()]);
                 props.reveal(id());
               }}
-              onRemove={() => pickTsx(layersPick(ids().filter((x) => x !== id())))}
+              onRemove={() =>
+                pickRows(
+                  ids().filter((x) => x !== id()),
+                  true,
+                )
+              }
               testID={`tsx-layers-chip-${id()}`}
             />
           )}

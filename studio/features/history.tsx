@@ -16,11 +16,24 @@ import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
 import { rpc, type Commit, type Unit } from '../api';
-import { activeTab, composition, docItem, info, loadVersions, mediaFile, refresh, restoreTo, reviseProject, tell, timeline, versions } from '../store';
-import { layerFocus } from './layer-focus';
+import {
+  activeTab,
+  docItem,
+  info,
+  loadVersions,
+  mediaFile,
+  refresh,
+  restoreTo,
+  reviseProject,
+  tell,
+  versions,
+  shownComposition,
+  shownNotes,
+  examples,
+} from '../store';
 import { Chip } from '../ui/chip';
 import { compositionIcon, compositionLabel } from './labels';
-import { compositionsOf, otherFiles, shown, tabComposition } from './history-list';
+import { compositionsOf, otherFiles, shown } from './history-list';
 import { RightMenu, type MenuEntries } from '../ui/menu';
 import { copy } from './copy';
 import { asked, openSide } from '../panels';
@@ -85,7 +98,7 @@ export function lookAt(c: Commit, at?: number) {
  * any is open). */
 export function shownIn(c: Commit) {
   const touched = compositionsOf(c);
-  const open = tabComposition(activeTab()) ?? composition();
+  const open = shownComposition();
   return open && (!touched.length || touched.includes(open)) ? undefined : touched[0];
 }
 /** Opens the history on one version (from a note's thread): before and after in the preview. */
@@ -149,9 +162,7 @@ export function RevertButton() {
 /** The element or composition in front of the preview, whose versions the popover's first tab lists (null: a
  * picture, a text…). */
 export function scopeInFront(): Scope {
-  const f = layerFocus();
-  if (f) return { composition: f.composition, element: f.layer };
-  const c = tabComposition(activeTab()) ?? composition();
+  const c = shownComposition();
   return c && !docItem() && !mediaFile() ? { composition: c } : null;
 }
 /** Looks at what is in front as it is now against a version, in its own tab's compare mode: the compare bar's ✕ ends it. */
@@ -256,12 +267,10 @@ function namesOf(c: Commit) {
 /** The comment (or good or bad mark) a version was made for, in its own words: the agent names it, or the comment's
  * thread names the version. */
 function madeFor(c: Commit) {
-  const tl = timeline();
-  if (!tl) return null;
-  const note = tl.notes.find(
+  const note = shownNotes().find(
     (n) => !!c.feedback?.includes(n.id) || !!n.thread?.some((r) => r.commit === c.id) || !!n.attempts?.some((a) => a.commits.includes(c.id)),
   );
-  const text = note?.text ?? tl.examples.find((e) => c.feedback?.includes(e.id))?.note ?? '';
+  const text = note?.text ?? examples().find((e) => c.feedback?.includes(e.id))?.note ?? '';
   return text.trim() || null;
 }
 

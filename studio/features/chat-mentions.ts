@@ -2,11 +2,13 @@
 // parts of what is on screen, skills, and the product's codebases, documents and lint rules. Split from chat.tsx.
 import { type IconName } from '../ui/icon';
 import { fileUrl, type Codebase, type Example, type Ref } from '../api';
-import { composition, info, tabs, playhead, examples, references, media, timeline, listedAsNote, shownComposition, shownNotes } from '../store';
+import { info, tabs, playhead, examples, references, media, listedAsNote, shownComposition, shownNotes } from '../store';
 import { clock, span } from './draft';
 import { iconOf, localDetail, refOf, type Row } from './assets-library';
 import { quoteSelection } from './said-moment';
-import { iconOfComposition } from '../ui/labels';
+import { tabComposition } from './history-list';
+import type { RowClip } from '../../core/timeline-edit-rpc.ts';
+import { rows } from './timeline-rows';
 import { compositionIcon, elementLook, fileIcon, layerName } from './labels';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
@@ -122,46 +124,48 @@ export function feedbackOptions(): Option[] {
   return out;
 }
 export function mentionOptions(query: string): Option[] {
-  const tl = timeline();
   const out: Option[] = [];
-  // what is on screen at the playhead comes first: the whole frame, its scene, the elements in it
-  if (tl && composition()) {
+  // what is on screen at the playhead comes first: the whole frame, then the elements in it
+  const film = shownComposition();
+  const clips = film ? (rows()?.rows ?? []).flatMap((r) => r.clips) : [];
+  const mention = (c: RowClip) => ({
+    label: c.name ?? layerName(c.element),
+    icon: elementLook(c.element, film).icon,
+    ref: { kind: 'layer' as const, id: c.element, composition: film, label: c.name ?? layerName(c.element) },
+  });
+  if (film) {
     const t = playhead();
-    const sc = tl.scenes.find((s) => t >= s.start && t < s.end) ?? tl.scenes.at(-1);
     out.push({
       key: 'now:frame',
       label: tr('chat.whole_frame'),
-      detail: `${tl.composition} · ${t.toFixed(2)} s`,
+      detail: `${film} · ${t.toFixed(2)} s`,
       group: tr('chat.g.now'),
       icon: 'scan',
       search: '画面 frame 当前 现在',
       run: () => quoteSelection(null),
     });
-    if (sc)
-      out.push({
-        key: 'now:scene:' + sc.id,
-        label: sc.id,
-        detail: tr('chat.scene_detail', { span: `${sc.start.toFixed(1)}–${sc.end.toFixed(1)} s` }),
-        group: tr('chat.g.now'),
-        icon: iconOfComposition(sc.icon),
-        search: '合成 composition',
-        ref: { kind: 'scene', id: sc.id, label: sc.id },
-      });
-    for (const track of tl.tracks)
-      for (const p of track.parts.filter((x) => t >= x.start && t < x.end))
-        out.push({
-          key: `now:layer:${p.scene}/${p.layer}`,
-          label: layerName(p.layer),
-          detail: tr('chat.layer_now', { scene: p.scene }),
-          group: tr('chat.g.now'),
-          icon: elementLook(p.layer, tl.composition).icon,
-          search: '组件 element layer',
-          ref: { kind: 'layer', id: p.layer, scene: p.scene, composition: tl.composition ?? undefined, label: layerName(p.layer) },
-        });
+    for (const c of clips.filter((x) => t >= x.start && t < x.end))
+      out.push({ ...mention(c), key: `now:layer:${c.element}`, detail: tr('chat.layer_now'), group: tr('chat.g.now'), search: '组件 element layer' });
   }
+  const offered = new Set<string>();
   for (const t of tabs()) {
-    // a composition in TSX is not yet a reference the agent takes (it reads one with read_tsx)
-    if (t.kind === 'market' || t.kind === 'tsx') continue;
+    if (t.kind === 'market') continue;
+    const film = tabComposition(t);
+    if (film !== undefined) {
+      if (offered.has(film)) continue;
+      offered.add(film);
+      out.push({
+        key: `tab:composition:${film}`,
+        label: tabTitle('composition', film),
+        detail: tr('chat.composition'),
+        search: film,
+        group: tr('chat.g.tabs'),
+        icon: compositionIcon(film),
+        ref: { kind: 'composition', id: film, label: tabTitle('composition', film) },
+      });
+      continue;
+    }
+    if (t.kind === 'tsx') continue; // a component's own file is not a reference the agent takes
     if (t.kind === 'doc') {
       // an open rule or code file is offered as itself; a skill is reached with /
       const [kind, ...rest] = t.name.split(':');
@@ -180,10 +184,10 @@ export function mentionOptions(query: string): Option[] {
     out.push({
       key: `tab:${t.kind}:${t.name}`,
       label: tabTitle(t.kind, t.name),
-      detail: t.kind === 'composition' ? tr('chat.composition') : tr('chat.asset'),
+      detail: tr('chat.asset'),
       search: t.name,
       group: tr('chat.g.tabs'),
-      icon: t.kind === 'composition' ? compositionIcon(t.name) : 'shapes',
+      icon: 'shapes',
       ref: { kind: t.kind, id: t.name, label: tabTitle(t.kind, t.name) },
     });
   }
@@ -211,7 +215,7 @@ export function mentionOptions(query: string): Option[] {
     });
   for (const r of mentionRows()) {
     const ref = refOf(r);
-    if (!ref || (r.kind === 'composition' && tabs().some((t) => t.kind === r.kind && t.name === r.name))) continue;
+    if (!ref || (r.kind === 'composition' && offered.has(r.name))) continue;
     out.push({
       key: r.kind + ':' + r.name,
       label: r.title,
@@ -222,25 +226,7 @@ export function mentionOptions(query: string): Option[] {
       ref,
     });
   }
-  for (const s of tl?.scenes ?? [])
-    out.push({
-      key: 'scene:' + s.id,
-      label: s.id,
-      detail: tr('chat.scene_detail', { span: `${s.start.toFixed(1)}–${s.end.toFixed(1)} s` }),
-      group: tr('chat.g.in_frame'),
-      icon: iconOfComposition(s.icon),
-      ref: { kind: 'scene', id: s.id, label: s.id },
-    });
-  for (const t of tl?.tracks ?? [])
-    for (const p of t.parts)
-      out.push({
-        key: `layer:${p.scene}/${p.layer}`,
-        label: layerName(p.layer),
-        detail: tr('chat.layer_detail', { scene: p.scene }),
-        group: tr('chat.g.in_frame'),
-        icon: elementLook(p.layer, tl!.composition).icon,
-        ref: { kind: 'layer', id: p.layer, scene: p.scene, composition: tl!.composition ?? undefined, label: layerName(p.layer) },
-      });
+  for (const c of clips) out.push({ ...mention(c), key: `layer:${c.element}`, detail: tr('chat.layer_detail'), group: tr('chat.g.in_frame') });
   // every word must match the path, the description or the tags: "cta 不好", "teaser/endcard", "@agent"
   const words = query
     .toLowerCase()
