@@ -164,6 +164,7 @@
         "core/tsx-reader.ts",
         "ops/inbox.ts",
         "ops/projects.ts",
+        "core/page-domains-named.ts",
         "core/page-domains.ts",
         "core/project-info.ts",
         "ops/home.ts",

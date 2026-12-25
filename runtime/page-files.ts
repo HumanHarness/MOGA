@@ -6,9 +6,8 @@
 // anything at a web address it names. A project file it asks for while it runs is read by the same rules (`later`).
 import type { ImportSpecifier } from 'es-module-lexer/minimal';
 import { bodyScript, headScript, PROJECT, type PageParts } from './page-document.ts';
-import { THREE_VERSION } from './code.ts';
 import { mogaSheet, type MogaSheets } from './stage-fonts.ts';
-import { domainRefused, domainsIn, publicAddress } from '../core/page-domains.ts';
+import { domainRefused, domainsIn, publicAddress, THREE, THREE_VERSION } from '../core/page-domains.ts';
 
 const MB = 1024 * 1024;
 const LIMITS = { files: 2000, asks: 5000, bytes: 1024 * MB, webFile: 64 * MB, webFiles: 300, webMs: 20_000 };
@@ -52,8 +51,6 @@ const NOTHING = /^(data|blob|about|javascript|mailto):|^#|^$/i;
 
 /** Where the web version keeps the three.js MOGA ships (web/vite.config.ts `threeFiles`), read only when a page asks. */
 export const threeFiles = (site: string) => new URL(`/assets/three-${THREE_VERSION}/`, site).href;
-/** The addresses MOGA's pages name three.js by (engine/convert-pages.ts): the same version only. */
-const THREE = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'].map((cdn) => `${cdn}three@${THREE_VERSION}/`);
 
 /** The project file an address of the page's names, by its path in the project; an error for one a page may not read. */
 export function projectPath(u: URL): string {

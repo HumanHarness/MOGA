@@ -3,9 +3,11 @@
 (* The domains a project lets its Html pages read from, on this device:    *)
 (* core/page-domains.ts, ops/page-domains.ts, runtime/page-files.ts,       *)
 (* engine/src/outside/domains.rs. The list is in the project, so others    *)
-(* change it (sync, a folder copied here). The Studio shows what it holds  *)
-(* that this device never showed, and the person says they have read what  *)
-(* is on screen, which may be older than the project by then.              *)
+(* change it (sync, a folder copied here, opening a project from before    *)
+(* there was a list, which names what its pages write out). The Studio     *)
+(* shows what it holds that this device never showed, and the person says  *)
+(* they have read what is on screen, which may be older than the project   *)
+(* by then.                                                                *)
 (***************************************************************************)
 EXTENDS FiniteSets
 

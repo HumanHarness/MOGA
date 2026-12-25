@@ -28,6 +28,11 @@ export function publicAddress(u: URL): boolean {
   return host.includes('.') && !/\.(localhost|local|internal|intranet|lan|home|corp|home\.arpa|test|invalid)$/.test(host);
 }
 
+/** The three.js MOGA ships (package.json): a code layer imports "three" and "three/addons/…" with nothing to bring in. */
+export const THREE_VERSION = '0.187.0';
+/** The addresses MOGA's pages name it by (engine/convert-pages.ts), the same version only: read whatever a project says. */
+export const THREE = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'].map((cdn) => `${cdn}three@${THREE_VERSION}/`);
+
 /** How many domains a project may name: a list a person can read. */
 export const MOST_DOMAINS = 50;
 

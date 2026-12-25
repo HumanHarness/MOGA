@@ -113,6 +113,8 @@ model's depth by it, since the engine stretches only the picture's x and y.
   it and `engine/src/outside/domains.rs` the desktop, by the cases in `engine/fixture/outside/domains.json`. Anything
   else is not asked for, and the page fails with the domain. The list is hashed with the page's folder, so a change of
   it opens the page again and names new frames. `formal/page-domains` checks the list and what the person was shown.
+  A project of format 4.0 or earlier gets the domains its pages write out as it moves to 5.0
+  (`core/page-domains-named.ts`), so it draws what it drew, and the person is shown them as any others.
   A load that is allowed is still flagged (`html/network`, warning: the render depends on that server); copy the file
   into the project instead.
 

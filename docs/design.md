@@ -154,6 +154,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-reader.ts`
   - `ops/inbox.ts`
   - `ops/projects.ts`
+  - `core/page-domains-named.ts`
   - `core/page-domains.ts`
   - `core/project-info.ts`
   - `ops/home.ts`
