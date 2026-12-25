@@ -2583,7 +2583,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('undo', {
     fr: 'FR1',
     description:
-      'Take back the last change to the project made here, whoever made it (the person, an agent, an edit outside MOGA): its files go back to just before it. With live sync, a change from another device is never undone here, and one changed since on another device goes back property by property, keeping their change. Recorded as a commit, so redo puts it back. Undo again takes back the one before. It stops at a migration MOGA made of the project files (convert_project, separate_compositions): restore with before goes back over one.',
+      'Take back the last change to the project made here, whoever made it (the person, an agent, an edit outside MOGA): its files go back to just before it. With live sync, a change from another device is never undone here, and one changed since on another device goes back property by property, keeping their change. Recorded as a commit, so redo puts it back. Undo again takes back the one before. It stops at a migration MOGA made of the project files (convert_project, separate_compositions): restore with before goes back over one, to the project as it was then, in the format of now.',
     mutates: true,
     keepsHistory: true,
     run: (ctx) => {
@@ -2795,7 +2795,7 @@ export const registry = {
       i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
       i = byName(ctx, name, i);
       i = checkedInput(op, i);
-      const who = commitOf(ctx, name, op.mutates ? (mayWrite(ctx.project), checkClaims(ctx.project, ctx.by, i)) : i);
+      const who = commitOf(ctx, name, op.mutates ? (ctx.converting || mayWrite(ctx.project), checkClaims(ctx.project, ctx.by, i)) : i);
       checkChangeRefs(ctx, who);
       // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
       const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
