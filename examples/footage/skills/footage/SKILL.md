@@ -21,22 +21,16 @@ Match the clip to the theme the shot is in: a dark clip under a light theme's da
 
 ## Put it in a shot
 
-Place it as a `video` element that fills the frame, first in the shot so everything else draws over it:
+Place it as a `<Video>` that fills the frame, first in the shot so everything else draws over it:
 
-```json
-{
-  "id": "bg",
-  "type": "video",
-  "start": 0,
-  "end": 4.5,
-  "props": { "src": "/media/footage/leaf-shadows.mp4", "x": 960, "y": 540, "w": 1920, "h": 1080, "fit": "cover" }
-}
+```tsx
+<Video id="bg" src="media/footage/leaf-shadows.mp4" x={960} y={540} w={1920} h={1080} fit="cover" duration={4.5} />
 ```
 
 - **Longer than ten seconds:** put the same clip again right after itself (`start` 10, 20, …). It loops without a seam, so the join does not show.
-- **Different shots, same clip:** start each at another `in` (seconds into the file), so they do not open on the same frame.
-- **Slower:** `rate` 0.5 makes it calmer; the loop still joins, just every 20 seconds.
-- **Words over it:** keep the words on the clip's quiet part, or put a scrim under them (a `shape` filling the frame with a surface colour at 30–50 % opacity). The light clips are bright: dark text reads, white text needs a scrim.
-- **Film look:** `film-grain` from `@moga/backgrounds` over the clip, and an `adjustment` with a LUT to grade it with the rest of the film.
+- **Different shots, same clip:** start each at another `offset` (seconds into the file), so they do not open on the same frame.
+- **Slower:** `speed={0.5}` makes it calmer; the loop still joins, just every 20 seconds.
+- **Words over it:** keep the words on the clip's quiet part, or put a scrim under them (a `<Rect>` filling the frame with a surface colour at 30–50 % opacity). The light clips are bright: dark text reads, white text needs a scrim.
+- **Film look:** `film-grain` from `@moga/backgrounds` over the clip, and a `<Grade>` with a `lut` to grade it with the rest of the film.
 
 One clip per shot. Two moving clips crossfaded is a muddle; cut between them on a beat instead, or use a transition from `@moga/transitions`.
