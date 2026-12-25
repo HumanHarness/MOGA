@@ -1,7 +1,7 @@
 // A made-up customer, staff and payment provider acting on a real Hub in any order, against a ledger of what the
 // provider really took (docs/decisions/hub.md#lifecycle). A walk is a list of numbered steps; what each does is read
 // from its numbers and from what is possible then, so any part of a walk is a walk, and a failing one can be cut down.
-// formal/billing/Money.tla checks the same rules on a model.
+// formal/money/Money.tla checks the same rules on a model.
 import { orgStateOf } from '../hub/org-life.ts';
 import type { OrgProfile } from '../hub/org-pay.ts';
 import { paymentsWaiting } from '../hub/billing-review.ts';
