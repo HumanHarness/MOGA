@@ -54,13 +54,13 @@ export function setTokenNode(p: Project, name: string, node: Node): void {
 }
 function writeOwn(p: Project, tree: Node) {
   const rel = ownFile(p);
-  fs.writeFileSync(path.resolve(p.dir, rel), JSON.stringify(tree, null, 2) + '\n');
+  writeFileAtomic(path.resolve(p.dir, rel), JSON.stringify(tree, null, 2) + '\n');
   if (!p.config.tokens) {
     // named in moga.json, so the project reads it and the history keeps it
     const file = path.join(p.dir, 'moga.json');
     const json = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
     json.tokens = rel;
-    fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n');
+    writeFileAtomic(file, JSON.stringify(json, null, 2) + '\n');
     p.config.tokens = rel;
   }
 }

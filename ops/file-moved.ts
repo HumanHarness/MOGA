@@ -9,6 +9,7 @@ import { followMoves, renameInFilms } from './media-follow.ts';
 import { onMoved, tsxSrc } from './media-ids.ts';
 import { asKept } from './media-now.ts';
 import { renamed } from './organize.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 export function followFile(dir: string, from: string, to: string) {
   // said by where it goes: another file may have been at this path before, and which one a name meant then cannot be told
@@ -28,7 +29,7 @@ export function followFile(dir: string, from: string, to: string) {
       ...(e.on && names.has(e.on) ? { on: names.get(e.on) } : {}),
       ...(e.mentions ? { mentions: e.mentions.map((m) => names.get(m) ?? m) } : {}),
     };
-    if (JSON.stringify(now) !== JSON.stringify(e)) fs.writeFileSync(path.join(examples, n), jsonText(`library/examples/${n}`, now));
+    if (JSON.stringify(now) !== JSON.stringify(e)) writeFileAtomic(path.join(examples, n), jsonText(`library/examples/${n}`, now));
   }
 }
 onMoved.follow = followFile;

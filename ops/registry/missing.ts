@@ -15,6 +15,7 @@ import type { Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { mutateComposition } from './editing.ts';
 import { takeUpload } from './files.ts';
+import { writeFileAtomic } from '../write-atomic.ts';
 
 /** Every composition that still names a file by an old path names it by its new id instead. */
 function rewriteIn(ctx: Context) {
@@ -92,7 +93,7 @@ export const MISSING_OPERATIONS: Operation[] = [
       const f = path.join(ctx.project.dir, 'moga.json');
       const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
       cfg.references = (cfg.references as string[]).filter((x) => path.resolve(ctx.project.dir, x) !== from);
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      writeFileAtomic(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
       for (const n of ctx.project.list('compositions'))
         if (clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(from))

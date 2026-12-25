@@ -44,6 +44,7 @@ import { describeImported } from './item-tags.ts';
 import { normaliseTags } from './tags.ts';
 import { download, type Download } from './download.ts';
 import { jsonText, sortedKeys } from '../core/json-tables.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 export { contentHash, EXT, fileName, readPackage, type Manifest } from './package-format.ts';
 
@@ -162,7 +163,7 @@ export function setRecord(p: Project, tag: string, rec: PackageRecord | undefine
   else delete all[tag];
   if (Object.keys(all).length) json.packages = sortedKeys(all);
   else delete json.packages;
-  fs.writeFileSync(file, jsonText('moga.json', json));
+  writeFileAtomic(file, jsonText('moga.json', json));
   (p.config as { packages?: unknown }).packages = json.packages;
 }
 
