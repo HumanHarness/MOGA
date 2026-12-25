@@ -21,6 +21,7 @@ const packages = {
   'engine-test': drawing,
   'engine-compare': drawing,
   cef: drawing,
+  'npm-package': drawing,
   'studio-native': 'libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers clang llvm',
   'studio-ui': 'mesa-vulkan-drivers ffmpeg libfontconfig1-dev libasound2-dev pkg-config clang llvm',
   'ui-perf': 'clang llvm',

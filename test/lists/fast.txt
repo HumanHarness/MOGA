@@ -120,6 +120,7 @@ test/design-lint.test.ts
 test/design.test.ts
 test/diagnostics-rpc.test.ts
 test/disk-total.test.ts
+test/doctor-engine.test.ts
 test/documents.test.ts
 test/download-group.test.ts
 test/download-queue.test.ts

@@ -6,7 +6,18 @@ import assert from 'node:assert/strict';
 import { parallelChecks, testGroups, runChecks, type CheckLane } from '../scripts/check-plan.ts';
 import { testFiles } from '../scripts/tests.ts';
 import { PROJECTS, reached } from '../scripts/scene-ci.ts';
-import { formalGroups, reachesFormal, reaches, reachesCef, reachesCi, reachesEngine, reachesLinuxFfmpeg, reachesUi, SKIP } from '../scripts/changes.ts';
+import {
+  formalGroups,
+  reachesFormal,
+  reaches,
+  reachesCef,
+  reachesCi,
+  reachesEngine,
+  reachesLinuxFfmpeg,
+  reachesPackages,
+  reachesUi,
+  SKIP,
+} from '../scripts/changes.ts';
 
 test('scene CI renders the example projects a change can reach: its own, none, or all of them', () => {
   assert.deepEqual(reached(['examples/tobs/compositions/teaser.json', 'examples/depth/moga.json']), ['tobs', 'depth']);
@@ -92,6 +103,13 @@ test("the Linux app's FFmpeg is built and tested for its script and the code tha
     assert.equal(reachesLinuxFfmpeg([f]), true, f);
   for (const f of ['engine/src/gpu.rs', 'ops/registry.ts', 'studio/app.tsx']) assert.equal(reachesLinuxFfmpeg([f]), false, f);
   assert.equal(reachesLinuxFfmpeg(null), true);
+});
+
+test('the npm package and the Docker image are installed and tried for what makes them and how they find the engine and its fonts', () => {
+  for (const f of ['Dockerfile', 'scripts/npm-package.ts', 'ops/engine-package.ts', 'cli/run.ts', 'engine/src/fonts.rs', 'runtime/stage.html'])
+    assert.equal(reachesPackages([f]), true, f);
+  for (const f of ['engine/src/gpu.rs', 'ops/registry.ts', 'studio/app.tsx', 'README.md']) assert.equal(reachesPackages([f]), false, f);
+  assert.equal(reachesPackages(null), true);
 });
 
 const plan: { name: string; lane?: CheckLane }[] = [

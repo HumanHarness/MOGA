@@ -5,7 +5,7 @@
 // exact grid points; a slot scrolled away before its turn is never sent. One ask at a time for the whole Studio, a
 // batch of one file's stills, made on the server as `later` work (ops/clip-stills.ts): never ahead of what plays.
 import { cleanup, computed, Image, signal, Text, untracked, View, type Signal } from 'nsh';
-import { nearest, slotsOf, type Asked, type FileLadder, type Slot } from '../../core/clip-stills.ts';
+import { nearest, nextAsk, slotsOf, type Asked, type FileLadder, type Slot } from '../../core/clip-stills.ts';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
 import { base, rpc, viewable } from '../api';
 import { outPath } from '../file-url';
@@ -24,8 +24,6 @@ const BAR_PX = 28;
 /** How high a still drawn `h` px high is made: twice, for a Retina screen, in two sizes only, so a track resized by its
  * foot asks again for none of the stills it has (a still of 56 px drawn up to 28, of 112 above). */
 export const stillPx = (h: number) => (h <= BAR_PX ? 2 * BAR_PX : 4 * BAR_PX);
-/** The most stills one ask carries (ops/clip-stills.ts makes at most that many before it lets others go first). */
-const ASK = 12;
 /** How long the queue rests between asks, and how often it looks again while stills are owed. */
 const REST_MS = 120;
 /** A still the server did not give this many times is not asked again this session (a frame it cannot decode). */
@@ -82,8 +80,8 @@ function nudge(delay = REST_MS) {
   }, delay);
 }
 
-/** Sends the most pressing batch: a file with key frames owed before one with only grid points owed; up to ASK of that
- * file's owed stills, key frames first, each clip's nearest the playhead first. */
+/** Sends the most pressing batch: a file with key frames owed before one with only grid points owed; of that file's owed
+ * stills (each clip's nearest the playhead first), its key frames, else the grid points one pass reads (nextAsk). */
 async function next() {
   const owed = new Map<File, Asked[]>();
   for (const entry of wanting.values()) {
@@ -99,14 +97,9 @@ async function next() {
   }
   if (!pick) return;
   const [file, list] = pick;
-  const seen = new Set<number>();
-  const batch = [...list.filter((a) => a.key), ...list.filter((a) => !a.key)]
-    .filter((a) => {
-      if (seen.has(a.t)) return false;
-      seen.add(a.t);
-      return true;
-    })
-    .slice(0, ASK);
+  const strip = untracked(file.strip);
+  if (!strip) return;
+  const batch = nextAsk(list, strip.ladder);
   asking = true;
   try {
     const r = await rpc('clip_stills', { src: file.src, height: file.px, stills: batch }, file.scope);

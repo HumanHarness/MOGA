@@ -481,7 +481,7 @@ moga ci                            # 每个 composition：lint + golden 帧比�
 claude mcp add moga -s user -- npx -y moga-studio@latest mcp
 ```
 
-Codex 或其他 MCP 客户端，命令同样是 `npx -y moga-studio@latest mcp`（`@latest` 让 npx 每次启动时取最新版的 MOGA，而不是一直用第一次缓存的那份）。渲染需要 MOGA 的引擎 `moga-gpu`（桌面版自带；从源码用 `cargo build --release --manifest-path engine/Cargo.toml` 编译，再用 `MOGA_GPU` 指给它），以及 `PATH` 里的 ffmpeg；`npx -y moga-studio doctor` 会检查 ffmpeg，缺了会给出安装命令。详见 [npm 包页面](https://www.npmjs.com/package/moga-studio)。
+Codex 或其他 MCP 客户端，命令同样是 `npx -y moga-studio@latest mcp`（`@latest` 让 npx 每次启动时取最新版的 MOGA，而不是一直用第一次缓存的那份）。MOGA 的引擎 `moga-gpu` 随包一起安装，支持 macOS、Windows x64 和 Linux x64（从源码运行时用 `cargo build --release --manifest-path engine/Cargo.toml` 编译）。渲染还需要 `PATH` 里的 ffmpeg；`npx -y moga-studio doctor` 会检查这两样，缺了会给出安装命令。详见 [npm 包页面](https://www.npmjs.com/package/moga-studio)。
 
 服务器默认只列出 agent 几乎每一步都要用的工具（`search`、`lookup`、`look`、`lint`、`describe`、`inbox`、`trail`、`get_composition`、`timeline`、`element_params`、`put_composition`），合成本身是 TSX 文件，agent 用自己的文件工具改它；另加两个：`load_tools` 按类别列出其余工具的名字，`run` 按名字调用其中任意一个。这样 agent 上下文里的工具定义只占几千 token，而不是几万。如需把每个操作都列成单独的工具，设置 `MOGA_MCP_TOOLS=all`。
 
@@ -489,7 +489,7 @@ Codex 或其他 MCP 客户端，命令同样是 `npx -y moga-studio@latest mcp`�
 
 一个 server 可以在所有工程之间切换：`use_project`、`open_project`、`new_project`，再用 `import_file` 把电脑上的文件导进来。渲染出的帧以图片返回，Agent 看得见自己做了什么。
 
-也可以用 Docker 跑，Chromium 和 ffmpeg 都已装好：
+也可以用 Docker 跑，引擎和 ffmpeg 都已装好（第一次构建会编译引擎）：
 
 ```bash
 docker build -t moga https://github.com/HumanHarness/MOGA.git

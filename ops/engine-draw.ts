@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Effect } from 'effect';
+import { downloadsCef, ensureCef } from './cef.ts';
 import { holdCores, shareOf } from './cores.ts';
 import { errorCode } from '../core/error-code.ts';
 import { ALPHA_CODECS, audioCodecOf, audioCodecRefusal, cropAt, ENCODE_DEFAULTS, videoExt } from './encode.ts';
@@ -31,6 +32,7 @@ import { sourceFiles } from './engine-preview.ts';
 /** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF,
  * keeping their frames in `project`'s out/baked/pages/. */
 const gpu = async (args: string[], pages = false, project?: string, signal?: AbortSignal, onFrame?: (done: number) => void): Promise<Ran> => {
+  if (pages && downloadsCef()) await ensureCef();
   const run = engineCommand(pages, project);
   const r = await runEngine(run.bin, [...args, ...run.outside, ...(project ? engineMemoryArgs() : [])], run.env, signal, onFrame);
   if (r.code && project && /unknown (argument|option).*--memory-budget/i.test(r.err)) throw new Error(ENGINE_MEMORY_UPGRADE);

@@ -133,6 +133,21 @@ const LINUX_FFMPEG = [
   /^scripts\/changes\.ts$/,
 ];
 export const reachesLinuxFfmpeg = (files: string[] | null) => files === null || files.some((f) => LINUX_FFMPEG.some((r) => r.test(f)));
+// The npm packages and the Docker image, each installed as a person gets it and asked for a still: what makes them, what
+// they are made from that a checkout does not show missing (how the engine and the fonts are found), and the job itself.
+const PACKAGES = [
+  /^(?:Dockerfile|\.dockerignore)$/,
+  /^scripts\/(?:npm-package|engine-package|bundle|format-wasm)\.ts$/,
+  /^ops\/(?:engine-package|engine-check|engine-render|cef)\.ts$/,
+  /^cli\/(?:packaged|run)\.ts$/,
+  /^engine\/src\/fonts\.rs$/,
+  /^engine\/(?:Cargo\.toml|Cargo\.lock|build\.rs)$/,
+  /^runtime\/stage\.html$/,
+  /^rust-toolchain\.toml$/,
+  /^\.github\/workflows\/ci\.yml$/,
+  /^scripts\/changes\.ts$/,
+];
+export const reachesPackages = (files: string[] | null) => files === null || files.some((f) => PACKAGES.some((r) => r.test(f)));
 // The formal models (formal/<name>, `pnpm verify:<name>`) a change reaches: its own folder, TLC's runner, a file of the
 // code it names (formal/<name>'s files mention the code they stand for, as ops/live-copy.ts), or a changed file that
 // names the model (formal/<name>). A model tied to no code either way runs when the Studio may have changed
@@ -237,6 +252,6 @@ if (import.meta.main) {
   if (files === null) console.error('Cannot compare revisions; running all CI checks.');
   const models = reachesFormal(files);
   console.log(
-    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nlinux-ffmpeg=${reachesLinuxFfmpeg(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(formalGroups(models.filter((model) => model !== 'sync')))}`,
+    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nlinux-ffmpeg=${reachesLinuxFfmpeg(files)}\npackages=${reachesPackages(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(formalGroups(models.filter((model) => model !== 'sync')))}`,
   );
 }

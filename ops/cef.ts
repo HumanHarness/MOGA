@@ -56,6 +56,10 @@ export function cefFound(): string | undefined {
   return fs.existsSync(path.join(dir, DONE)) ? dir : undefined;
 }
 
+/** Whether CEF comes by download, the first time a page is drawn: the desktop app's MOGA (cli/run.ts, where the one it
+ * carries is missing) and npm's. A build from source finds the CEF it was built with. */
+export const downloadsCef = () => process.env.MOGA_DESKTOP === '1' || process.env.MOGA_NPM === '1';
+
 /** What a moga-gpu built with CEF needs in its environment to find the CEF in `dir`. */
 export function cefEnv(dir: string, platform: string = process.platform): Record<string, string> {
   const env: Record<string, string> = { MOGA_CEF_PATH: dir };

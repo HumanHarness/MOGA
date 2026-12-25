@@ -493,7 +493,7 @@ Add it once from npm, no clone needed:
 claude mcp add moga -s user -- npx -y moga-studio@latest mcp
 ```
 
-For Codex, or any other MCP client, the command is `npx -y moga-studio@latest mcp` (`@latest` has npx fetch the newest MOGA when it starts, not the copy it cached the first time). Rendering needs MOGA's engine, `moga-gpu` (the desktop app carries it; from a checkout, `cargo build --release --manifest-path engine/Cargo.toml` builds it, and `MOGA_GPU` names it), and ffmpeg on your `PATH`; `npx -y moga-studio doctor` checks ffmpeg and prints the command that installs it. The [package page](https://www.npmjs.com/package/moga-studio) has the details.
+For Codex, or any other MCP client, the command is `npx -y moga-studio@latest mcp` (`@latest` has npx fetch the newest MOGA when it starts, not the copy it cached the first time). MOGA's engine, `moga-gpu`, comes with the package for macOS, Windows x64 and Linux x64 (from a checkout, `cargo build --release --manifest-path engine/Cargo.toml` builds it). Rendering also needs ffmpeg on your `PATH`; `npx -y moga-studio doctor` checks both and prints the command for what is missing. The [package page](https://www.npmjs.com/package/moga-studio) has the details.
 
 The server lists the tools an agent uses on almost every step (`search`, `lookup`, `look`, `lint`, `describe`, `inbox`, `trail`, `get_composition`, `timeline`, `element_params`, `put_composition`); the agent changes a composition as its TSX file, with its own file tools, plus `load_tools`, which names the rest by area, and `run`, which calls any of them. An agent's context then holds a few thousand tokens of tools instead of tens of thousands. To list every operation as its own tool, set `MOGA_MCP_TOOLS=all`.
 
@@ -501,7 +501,7 @@ Working in this repo, its `.mcp.json` already registers `moga mcp`, so Claude Co
 
 One server works across projects: `use_project`, `open_project` and `new_project` switch between them, and `import_file` brings files in from your computer. Rendered frames come back as images, so the agent sees what it made.
 
-Or run it in Docker, with Chromium and ffmpeg included:
+Or run it in Docker, with the engine and ffmpeg included (the first build compiles the engine):
 
 ```bash
 docker build -t moga https://github.com/HumanHarness/MOGA.git

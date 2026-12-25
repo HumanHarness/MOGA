@@ -691,7 +691,10 @@ _Accepted (#2164)._
   filter, the demuxer seeks straight to it, and the frame is scaled to the lane's height (twice, for a Retina screen)
   in the decoder's process and handed back as pixels, nothing full size written. The Studio asks for the key frames on
   screen first, nearest the playhead, then the grid points that had none near (long-GOP camera files), decoded exactly;
-  meanwhile such a slot shows the nearest still made within its span.
+  meanwhile such a slot shows the nearest still made within its span. An ask holds key frames alone while any are owed,
+  since a batch answers once all its stills are made and one grid point costs several key frames; then the grid points
+  after one key frame, decoded together in one pass from it, each kept as its frame goes by: decoding to a grid point
+  costs every frame from its key frame, so one pass costs the farthest, not their sum (#2920).
 - **Kept.** Each still is a small WebP in `out/strips/` named by the file's fingerprint (size, first and last MiB), its
   colour interpretation, the height and the time (`ops/clip-stills.ts`): never stale, and one still serves every clip of
   the file at any in-point, every composition and every window. The folder keeps to its share of the cache disk (1 %,

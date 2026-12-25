@@ -27,7 +27,7 @@ import { filePath } from '../ops/media-ids.ts';
 import { mediaLines } from './media-lines.ts';
 import { describedLine, descriptionOf, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, mentioned } from '../ops/codebases.ts';
-import { documentRef, GUIDE } from './ref-material.ts';
+import { documentRef, GUIDE, withoutMentions } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
@@ -205,7 +205,7 @@ export class Chats {
             count: messages.length,
             last: m?.at ?? c.createdAt,
             status: m ? (m.status ?? 'done') : ('empty' as const),
-            preview: (m?.error || m?.text || '')
+            preview: withoutMentions(m?.error || m?.text || '')
               .replace(/[*`#>_~]+/g, '')
               .replace(/\s+/g, ' ')
               .trim()
