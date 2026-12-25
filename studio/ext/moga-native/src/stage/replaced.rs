@@ -1,6 +1,6 @@
 // A clip or picture replaced under its name (#2885): only the frames that show it are drawn again, and no frame shows
 // the file as it was.
-use super::give_back::{FORMAT, Rig, account};
+use super::give_back::{Rig, account};
 use super::*;
 
 /// Each a picture of one pixel, by its colour.
@@ -109,50 +109,12 @@ impl Film {
         self.rig.stage.set_prop("t", Some(&json!(t)));
         let drawn = self.rig.drawn();
         // in the middle, where a picture is whatever its height
-        let got = [16, 48].map(|x| self.pixel(&drawn, x, 32));
+        let got = [16, 48].map(|x| self.rig.pixel(&drawn, x, 32));
         let due = [(0..15, 0), (18..30, 1)].map(|(on, file)| match on.contains(&frame) {
             true => PICTURES[self.files[file]].0,
             false => [0; 3],
         });
         assert_eq!(got, due, "frame {frame} of {:?}, {what}", self.files);
-    }
-
-    fn pixel(&self, drawn: &wgpu::Texture, x: u32, y: u32) -> [u8; 3] {
-        assert_eq!(FORMAT.block_copy_size(None), Some(4));
-        let (device, queue) = (&self.rig.device, &self.rig.queue);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 4,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                origin: wgpu::Origin3d { x, y, z: 0 },
-                ..drawn.as_image_copy()
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: Default::default(),
-            },
-            wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-        );
-        queue.submit([encoder.finish()]);
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let bytes = buffer.slice(..).get_mapped_range().unwrap();
-        [bytes[0], bytes[1], bytes[2]]
-    }
-
-    /// How many frames were drawn, not found kept, since it was made.
-    fn drawn(&self) -> u64 {
-        let shelf = open(&self.rig.stage.shelf);
-        shelf.frames.as_ref().map_or(0, |c| c.stats().misses)
     }
 }
 
@@ -167,9 +129,9 @@ fn replacing_one_picture_keeps_the_frames_that_do_not_show_it() {
     let _account = account();
     let mut film = Film::new("replaced");
     let round = |film: &mut Film, what: &str| {
-        let before = film.drawn();
+        let before = film.rig.misses();
         (0..30).for_each(|frame| film.shows(frame, what));
-        film.drawn() - before
+        film.rig.misses() - before
     };
     let first = round(&mut film, "first shown");
     assert!(first > 0);
@@ -220,6 +182,6 @@ fn whatever_is_replaced_no_frame_shows_the_file_before() {
                 _ => film.shows(random(30), &format!("seed {seed} step {step}")),
             }
         }
-        assert!(film.drawn() > 0);
+        assert!(film.rig.misses() > 0);
     }
 }
