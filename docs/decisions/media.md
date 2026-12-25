@@ -268,7 +268,8 @@ go; of media it stamps only the files the composition names, `changed::files_nam
 replaced there that it does not use keeps every frame, where any file in `media/` let them all go before. The server's
 file watch tells the Studio of a file in `media/` changed from outside MOGA, which draws again what uses it and so
 fetches the stamp again: before, a clip replaced under its name went on showing the old one, cache or not, until the
-next edit). Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
+next edit). The faces the frame's words can be drawn with are in it too (`Painter::faces_of`), and no others: a font added
+for another composition renames nothing (#2899). Hashing a frame through its `Debug` text took 155 ms on 56,320 stars against
 30 ms to sample it on BEAR-PC, and made such a composition 3.5 times slower with the cache on; serialized it still
 took 65 ms there, against 46 ms to draw the whole frame, so playing keeps frames under their place alone
 (`place_key`) and only a paused frame is hashed for its content. A hold keeps its content key, so it is kept once;

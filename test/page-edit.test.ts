@@ -55,7 +55,7 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
     const u = new URL(String(input));
     if (u.pathname === '/api/baked-stamp') return Response.json({ stamp: bakedStamp(dir) });
     if (u.pathname === '/api/page-folder') return Response.json({ hash: await pageFolderHash(dir, u.searchParams.get('src')!) });
-    if (u.pathname === '/api/pages-kept') return Response.json({ kept: [] });
+    if (u.pathname === '/api/baked-kept') return Response.json({ kept: [] });
     if (init?.method === 'PUT') {
       baked.set(u.pathname, new Uint8Array(init.body as Uint8Array));
       return new Response(null, { status: 204 });
