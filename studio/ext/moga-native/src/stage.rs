@@ -180,6 +180,14 @@ fn placing(film: (f64, f64), view: (f64, f64), placed: Option<Placed>) -> [f64; 
 /// the frame cache, which shows it again by its place.
 type Last = (i64, Sizes, Option<Placed>, Option<moga_gpu::Prims>);
 
+/// A picture on the screen, as the frame cache names it: its place, which has the view's size, and its stamp.
+#[derive(PartialEq)]
+struct Picture {
+    frame: u128,
+    stamp: String,
+    format: wgpu::TextureFormat,
+}
+
 /// What `/api/engine-source` answers (server/http.ts).
 #[derive(serde::Deserialize)]
 struct Source {
@@ -1124,6 +1132,8 @@ pub struct Stage {
     /// the film frame last drawn while playing, at the view's size, with what it drew: a display frame that falls in
     /// the same film frame draws it again without sampling, painting or reading ahead, and sends no `time`
     last: Option<Last>,
+    /// the picture the last draw left on the screen, when the cache keeps it: paused, it stands until another is due
+    on_screen: Option<Picture>,
     /// where the whole frame is in the view (`view`), or None to fit it whole
     placed: Option<Placed>,
     /// the resolution the preview is drawn at, as a share of the composition's (`resolution`), or None for
@@ -2250,6 +2260,8 @@ impl GpuRenderer for Stage {
     fn render(&mut self, frame: &mut GpuFrame<'_>) {
         let begun = Instant::now();
         let mut events: Vec<(&'static str, JsonValue)> = vec![];
+        // whatever this draw does instead of showing a picture leaves none
+        let on_screen = self.on_screen.take();
         self.take_loaded(&mut events);
         if std::mem::take(&mut self.tuned_here) {
             events.push(("tuned", json!({})));
@@ -2545,7 +2557,17 @@ impl GpuRenderer for Stage {
         cache.give_way();
         cache.tend(gpu);
         let redraw = Instant::now();
-        let prims = if cache.show_place(gpu, place, target) {
+        let picture = Picture {
+            frame: cache.place_key(place),
+            stamp: self.stamp.clone(),
+            format: view.texture().format(),
+        };
+        // resting, each frame filled or page saved ahead wakes the view, and the picture stands (#2743)
+        let stands = !self.playback.playing()
+            && on_screen.as_ref() == Some(&picture)
+            && cache.still_shows(gpu, place, (width, height, picture.format))
+            && frame.keep();
+        let prims = if stands || cache.show_place(gpu, place, target) {
             None
         } else {
             let mut drawn = match session.frame_at(at) {
@@ -2597,6 +2619,12 @@ impl GpuRenderer for Stage {
                 Some(prims)
             }
         };
+        // one drawn without a page or clip still to come is not kept, and is drawn again
+        self.on_screen = cache.holds_place(place).then_some(picture);
+        if stands {
+            // nothing was submitted, which is when the cache's writes and reads are heard of
+            let _ = moga_gpu::gpu::poll(&gpu.device, wgpu::PollType::Poll);
+        }
         // Sample the next layout rather than adding one frame to a page's local clock.
         if let Some(pages) = &mut self.pages {
             let playing = self.playback.playing();
@@ -4591,6 +4619,9 @@ mod replaced;
 // the test makes proxies, named by Unix file times
 #[cfg(all(test, unix))]
 mod read_from;
+
+#[cfg(test)]
+mod stands;
 
 #[cfg(test)]
 mod resolution;
