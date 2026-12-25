@@ -16,6 +16,7 @@ import { readArgs } from './args.ts';
 import { sayWaiting, serveInBackground } from './background.ts';
 import { shareServe, useServe } from './serve.ts';
 import { keyed, serveKey } from '../server/serve-key.ts';
+import { withoutKey } from '../core/serve-info.ts';
 import { MOGA_VERSION } from '../core/extension-manifest.ts';
 import { keepLog, takeOrFind, type Held } from '../ops/shared-serve.ts';
 import { idOf, listProjects, newProject, openProject } from '../ops/projects.ts';
@@ -223,7 +224,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     // every project's caches keep to one total on their disk
     keepSwept();
     shared.up(srv, base);
-    console.log(`MOGA → ${base}/${main ? `  (${main.project.dir})` : ''}`);
+    // one that keeps what it prints in a file (keepLog) writes no key there: serve.json, which only its user can read, has it
+    console.log(`MOGA → ${flags['leave-when-idle'] ? withoutKey(base) : base}/${main ? `  (${main.project.dir})` : ''}`);
     return;
   }
   const op = OPS[cmd];
