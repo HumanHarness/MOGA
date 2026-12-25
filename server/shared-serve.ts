@@ -24,8 +24,10 @@ const PACE = {
 };
 
 export type Uses = {
-  /** agents' sessions open over HTTP */
+  /** agents' sessions open */
   sessions(): number;
+  /** what they asked over the channel and wait for (mcp/door.ts): a handover waits for it too */
+  calls(): number;
   /** programs that borrow memory from its broker (ops/broker.ts), but for those it started itself */
   borrowers(): number;
   /** jobs, turns and downloads at work: it neither leaves nor hands over before they end */
@@ -73,7 +75,7 @@ export function sharedServe(o: {
       leave(why);
     };
     const jobs = o.uses.jobs();
-    if (handing) return void (calls || jobs || go('a newer MOGA takes over'));
+    if (handing) return void (calls || o.uses.calls() || jobs || go('a newer MOGA takes over'));
     if (!o.leaves) return;
     const others = open || o.uses.sessions() || o.uses.borrowers();
     if (others) appWasLast = false;

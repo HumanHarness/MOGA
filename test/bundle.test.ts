@@ -2,10 +2,15 @@
 // keeps each loaded module's source, at two bytes a character once one of them is past Latin-1 (#2526).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Project } from '../ops/project.ts';
+import { idOf } from '../ops/projects.ts';
+import { askServe } from '../ops/shared-serve.ts';
+import { compositionNames } from '../ops/tsx-list.ts';
 import { asciiSource, bundlePrograms, PROGRAMS } from '../scripts/bundle.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -50,11 +55,12 @@ test('the app bundles every program as ASCII; its CLI reads what it rarely uses 
     return read;
   };
   const size = (read: Set<string>) => [...read].reduce((n, f) => n + files.get(f)!.bytes, 0);
-  const cli = [...files.keys()].find((f) => files.get(f)!.entryPoint === 'cli/moga.ts');
-  const start = loads(cli!);
+  // moga.js only chooses: every command but `moga mcp` and `serve --background` goes on in the file of cli/run.ts
+  const start = loads([...files.keys()].find((f) => files.get(f)!.entryPoint === 'cli/run.ts')!);
   // the program that only finds or starts a serve leaves the rest of MOGA unread (#2788)
   assert.ok(size(loads('moga.js')) < size(start) / 10, `the starter reads ${size(loads('moga.js'))} of ${size(start)} bytes`);
   const inputs = [...start].flatMap((f) => Object.keys(files.get(f)!.inputs));
+  assert.ok(inputs.includes('ops/registry.ts'), 'the operations are read at start');
   for (const rare of [/node_modules\/unpdf\//, /moga_format_bytes/, /quickjs-singlefile/])
     assert.deepEqual(
       inputs.filter((i) => rare.test(i)),
@@ -88,6 +94,40 @@ test('the app bundles every program as ASCII; its CLI reads what it rarely uses 
   assert.ok(fs.readdirSync(path.join(compiled, ours[0]!), { recursive: true }).length > 1, 'its code is kept');
   assert.ok(builds.length < 5, 'older builds go');
 });
+
+test(
+  "the app's own engine draws, whichever program started the serve",
+  { skip: process.platform === 'win32' && 'a script stands in for the engine' },
+  async (t) => {
+    // as the app unpacks it (scripts/engine-build.ts): moga/dist beside bin/
+    const engine = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-engine-'));
+    const pkg = path.join(engine, 'moga');
+    const dir = tmpProject('launch');
+    const ran = path.join(engine, 'ran');
+    fs.mkdirSync(pkg);
+    fs.mkdirSync(path.join(engine, 'bin'));
+    for (const f of ['runtime', 'core', 'tokens', 'styles', 'skills', 'node_modules']) fs.symlinkSync(path.join(ROOT, f), path.join(pkg, f), 'junction');
+    for (const f of ['moga_format.wasm', 'full/moga_format.wasm']) fs.cpSync(path.join(ROOT, 'engine/format/dist', f), path.join(pkg, 'engine/format/dist', f));
+    await bundlePrograms(path.join(pkg, 'dist'), 'app');
+    for (const tool of ['ffmpeg', 'moga-gpu'])
+      fs.writeFileSync(path.join(engine, 'bin', tool), `#!/bin/sh\necho ${tool} >> '${ran}'\nexit 1\n`, { mode: 0o755 });
+
+    // an agent is the first to need a serve, and the app then works in it
+    const { MOGA_GPU: _, ...env } = process.env;
+    const agent = spawn(process.execPath, [path.join(pkg, 'dist', 'moga.js'), 'mcp', '--project', dir], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+    t.after(() => {
+      agent.kill();
+      fs.rmSync(engine, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const hello = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } };
+    agent.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: hello }) + '\n');
+    await once(agent.stdout, 'data');
+    const { url } = JSON.parse(fs.readFileSync(path.join(process.env.MOGA_HOME!, 'serve', 'serve.json'), 'utf8')) as { url: string };
+    await askServe('POST', `${url}/p/${idOf(dir)}/api/ops/render`, { composition: compositionNames(new Project(dir))[0] }, 60_000);
+    assert.match(fs.readFileSync(ran, 'utf8'), /moga-gpu/);
+  },
+);
 
 test('a regular expression matches the same once it is ASCII, and other text past ASCII is refused', () => {
   const code =

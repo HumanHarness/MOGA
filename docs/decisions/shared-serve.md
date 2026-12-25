@@ -1,6 +1,6 @@
 # Shared serve: one `moga serve` for every local agent
 
-Status: **being built** (#2410): steps 1 to 3 and 6a of [§12](#steps) are, each said there as built; the rest is proposed. The direction was agreed by a person on 2026-12-22: local agents on a device share one `moga serve`,
+Status: **being built** (#2410): steps 1 to 5 and 6a of [§12](#steps) are, each said there as built; the rest is proposed. The direction was agreed by a person on 2026-12-22: local agents on a device share one `moga serve`,
 `moga mcp` stays the command an agent starts and only forwards, and the shared `moga serve` notices a project file
 changed without MOGA. What is still a person's to choose is in [§10](#decisions).
 
@@ -180,8 +180,8 @@ A serve can die, and a connection can close while both ends live. What holds:
 6. **An operation cut off between its writes.** An operation that writes several files notes each file's content
    before its first write (`ops/history.ts:361-382`) and puts its own writes back if it fails. A serve that dies
    in the middle leaves some files written and no commit. The serve that starts next finds the note under the lock
-   and puts them back, since the call was not answered and will be sent again. Today's note
-   lives only in memory (checked 2026-12-23); keeping it on disk is part of step 5 of [§12](#steps).
+   and puts them back, since the call was not answered and will be sent again (`PutBack.tla`;
+   as built, [§12](#steps) step 5).
 
 **May `moga mcp` do the work itself when no serve can be had?** Today it always does. Options:
 
@@ -229,7 +229,8 @@ another language would have to be built and shipped for each system to save a st
 agent. What keeps it light is what it loads, not what it is written in: **it loads no operation, no renderer and
 no engine**, only the reading of `serve.json`, the channel and the copying of messages, and a check
 (`test/agent-surface.test.ts` is the place) fails when the forwarder's entry reaches `ops/`. How much memory one
-holds and how long it takes to start **were not measured**. Any number of them use the one serve.
+holds: about 18 MB of its own and 67 MB with what Node shares, bundled as it is shipped (2026-12-23, Linux, Node 26, one
+run). Any number of them use the one serve.
 
 **Which of the two ways an agent should take.** An agent with a machine of its own (a coding agent on this device,
 or in a sandbox where MOGA can be installed) works on a folder through a serve there, and its changes reach a
@@ -554,6 +555,20 @@ connecting, sending, making and answering.
 | `OneProject`  | `PerSession`  | `OwnProject` violated   | 23     |
 | `ByCurrent`   | `Carried`     | `RightProject` violated | 227    |
 
+**`PutBack`**: one operation that writes two files, a serve that dies twice at any step (while it puts back too), and a
+program that writes each file once without the lock. Safety `Whole` (done, each file has it once), `OutsideKept` (what the
+program wrote stays); liveness `Told`. Run 2026-12-24 (Linux, four cores) with the step 5 code, which it describes.
+
+| Configuration   | Switch off  | Result                 | States |
+| --------------- | ----------- | ---------------------- | ------ |
+| `PutBack`       | none        | no error               | 1,083  |
+| `NoteLate`      | `NoteFirst` | `Whole` violated       | 1,081  |
+| `DoneTakenBack` | `AskDone`   | `Whole` violated       | 470    |
+| `PutBackBlind`  | `OnlyOwn`   | `OutsideKept` violated | 123    |
+
+`Whole` does not hold for a file the program wrote on top of a half made operation: putting it back would lose the
+program's, so it stays, and the operation is made on it again.
+
 **`Leave`**: two programs that want a serve, up to two that leave and one that dies at any step, so up to eight
 started. Safety `TypeOK`, `OneServe`, `NoneDropped` (a serve that leaves drops no request it took), `FileTrue` (while a
 serve answers, the file is its own); liveness `Served` (every program is in the end answered). Run 2026-12-23 (Linux,
@@ -645,9 +660,15 @@ has it and again when it is sent again); `commitFirst`: `start, connect, call, a
 recorded and then shown); `lockBound`: `begin, lock, end` (the lock is never given back and the content never
 taken).
 
-**What it does not say**: anything about the product, and anything about time. A monkey on real processes (two
-`moga mcp` forwarders, a serve killed at random, an editor writing files) is the test to write with the
-implementation; it is specified by the acceptance list of #2410 and **was not written or run**.
+**What it does not say**: anything about the product, and anything about time.
+
+**On real processes**: `test/forward-monkey.test.ts` (in the fast list; `SEED=7 STEPS=100` replays). Two `moga mcp` on one
+project send edits, notes and reads, up to four at once, while the serve is killed at a random moment or at a random one of its
+own writes, starting included, or hands over to a newer MOGA, at times while a conversation of MOGA's own is
+answering, whose agent's calls all have to be taken. Each call is answered once; each edit and note is there
+once, and each edit is one version; the files are the last version's. It found that a note, which the history does not
+keep, was made twice, and that a call whose project was converted first was taken for made. No editor writes beside
+them in it: that is `PutBack` and the watch's tests.
 
 ### 11.3 From requirement to check
 
@@ -655,7 +676,7 @@ implementation; it is specified by the acceptance list of #2410 and **was not wr
 | ------------------------------ | -------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | FR6.6.1 there once             | `OneServe`, `NoneDropped`, `Served`          | `Serve`, `Leave`; `TwoServes`, `LockFirst`, `LeaveTwoSteps`     | guard `oneLock`; `race`                                                    | the time it waits before it leaves, and the handover: `test/shared-serve.test.ts` and, from a seed, `test/serve-leave-monkey.test.ts`, in no model |
 | FR6.6.2 its own place          | `OwnProject`, `RightProject`                 | `Serve`; `OneProject`, `ByCurrent`                              | guards `perSession`, `carried`                                             | the shared renderer's count of users: no model                                                                                                     |
-| FR6.6.3 not lost, not twice    | `AppliedOnce`, `Truthful`, `Done`            | `Serve`; `SentAgain`, `AnswerFirst`                             | guards `byId`, `commitFirst`; `crash`, `cut`                               | an operation cut off between its writes (rule 6): **no model**; step 5                                                                             |
+| FR6.6.3 not lost, not twice    | `AppliedOnce`, `Truthful`, `Done`            | `Serve`; `SentAgain`, `AnswerFirst`                             | guards `byId`, `commitFirst`; `crash`, `cut`                               | an operation cut off between its writes (rule 6): `PutBack`, and `test/forward-monkey.test.ts` on real processes                                   |
 | FR6.6.4 the door, versions     | —                                            | —                                                               | —                                                                          | **nothing checks it**; versions are in the broker's monkey only as a pattern                                                                       |
 | FR6.6.5 work beside            | —                                            | —                                                               | —                                                                          | **no model**; `test/server-unblocked.test.ts` widened is the check, a measurement                                                                  |
 | FR1.11 every change known      | `Caught`                                     | `Watch`; `NotifyOnly`, `NoStartLook`, `DropBroken`, `StaleLock` | guards `poll`, `startLook`, `keepBroken`, `lockBound`; `Caught` at the end | many files at once, a removal, a rename: **no model**; the lock's ten seconds are one look                                                         |
@@ -742,12 +763,35 @@ In a room, a change sent before it is named reaches the other copies as made out
   refused it, is only read, or was given up after ten minutes offline ([sync.md](./sync.md#reconnect)); it is found
   again at the next start.
 - **Handing over** (`POST /api/serve/handover`, from a newer version only): the old serve takes no new job, ends after
-  the calls and jobs it has, and the new one starts. The app says that it waits for an older MOGA.
+  the calls and jobs it has, and the new one starts. The app says that it waits for an older MOGA. A turn of MOGA's own
+  that is running is such a job, so its agent's calls, and the renders they start, are taken until the turn ends: sent
+  to the next serve, they would wait for one that waits for them. An agent from outside goes to the next serve; when
+  that takes more than a minute, it is told how many jobs the old one still finishes.
 
-Not in it: putting back an operation cut off between its writes ([§4](#loss) rule 6). The note of what it wrote is in
-memory only, so today what it wrote stays and is recorded as made outside MOGA, as
-[sync.md](./sync.md) decided for a crash (#2046). That is right while nobody sends the call again. It must change
-with step 5, where the forwarder does, so it is moved there.
+**Steps 4 and 5 as built** (2026-12-24, #2575): agents work in the one serve.
+
+- **The forwarder** (`mcp/forward.ts`): `cli/moga.ts` loads it alone for `moga mcp`, in the packages too
+  (`scripts/bundle.ts` splits what is imported when used), and `test/agent-surface.test.ts` fails when it reaches more than finding the serve needs.
+  It keeps each request until its answer came. A serve that was killed as it started, saying nothing, is started once
+  more; after that, or after a minute, what waits is answered with the reason.
+- **The door** (`mcp/door.ts`, `mcp/channel.ts`): a socket in `<home>/serve`, a folder only the user can open; on Windows
+  a pipe with a random name that only `serve.json` tells. So this way in needs no secret. A session keeps its project and
+  the answers nobody has got yet for a minute after its connection ends; a connection that comes back within it is
+  given them, and nothing is made again.
+- **Calls by id**: the session and the request's number (`Context.call`, `Commit.call`). A call that was first sent to another
+  serve says so, with the project it was for. One that is in the history is answered with its versions and not made. One
+  that is no change to the project and cannot be made twice (a download, a transcription) is answered that its result
+  is not known.
+- **Put back** (`ops/history-note.ts`): what an agent's operation writes is noted beside undo's record before each file
+  is replaced. Whoever takes the project's lock next puts it back, unless the operation was done: its commit is there,
+  or, for what the history does not keep (feedback), its call is in the list of those made. Files an operation deletes or
+  copies in are not noted. An operation of a person's has no call that is made again, so what a crash left of it stays and
+  is recorded as made outside MOGA (#2046, [sync.md](./sync.md)).
+- **Who is at work** is known in one place, so an agent is told of every other on the project; the request files a
+  separate `moga mcp` left for the Studio are gone.
+
+Left: the secret for the serve's HTTP address ([§5](#door)), a pull request of its own. After a serve was killed in the
+middle of a change, the next change waits up to ten seconds for the project's lock to count as left (`ops/history-lock.ts`).
 
 Steps 1 and 2 need no shared serve and are worth having by themselves: they are what "the server notices a direct
 edit" asks, for the serve there is today. Steps 3–5 are the sharing. A `moga mcp` of a version before step 5 goes

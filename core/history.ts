@@ -24,6 +24,8 @@ export type Commit = {
   feedback?: string[];
   /** What the agent read and followed to make it (ops/refs.ts: rule:…, feedback:…, commit:…), as it named them. */
   basis?: string[];
+  /** The agent's call that made it (Context.call). */
+  call?: string;
   /** The device it was made on (ops/device.ts). */
   device?: Device;
   /** Made on another device and brought here by live sync (ops/live-sync.ts). */

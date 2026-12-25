@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { build } from 'esbuild';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
 import { AGENT_OPS, LOAD, RUN, toolset } from '../agent/toolset.ts';
@@ -39,4 +40,32 @@ test('an agent calls only the tools pinned in agent/tools.json, and the list onl
     [...pinned.sent].sort(),
   );
   for (const o of registry.operations) assert.equal(s.has(o.name), AGENT_OPS.has(o.name), o.name);
+});
+
+// docs/decisions/shared-serve.md#loss: `moga mcp` is one process for each agent, so what it loads each of them holds
+test('moga mcp only forwards: it reaches no operation, renderer or engine', async () => {
+  const r = await build({
+    entryPoints: [path.join(import.meta.dirname, '../mcp/forward.ts')],
+    absWorkingDir: path.join(import.meta.dirname, '..'),
+    bundle: true,
+    write: false,
+    platform: 'node',
+    format: 'esm',
+    packages: 'external',
+    metafile: true,
+  });
+  const [out] = Object.values(r.metafile.outputs);
+  assert.deepEqual(
+    out!.imports.filter((i) => !i.path.startsWith('node:')).map((i) => i.path),
+    [],
+    'it needs a package',
+  );
+  // finding the serve and starting it, and nothing else of MOGA's work
+  const light = ['ops/home.ts', 'ops/process-lock.ts', 'ops/shared-serve.ts', 'ops/write-atomic.ts'];
+  assert.deepEqual(
+    Object.keys(r.metafile.inputs).filter((f) => !f.startsWith('core/') && !f.startsWith('mcp/') && !light.includes(f)),
+    [],
+    'the forwarder loads more than it needs',
+  );
+  for (const f of ['mcp/server.ts', 'mcp/door.ts']) assert.ok(!(f in r.metafile.inputs), f);
 });

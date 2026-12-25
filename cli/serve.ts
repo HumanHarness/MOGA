@@ -6,6 +6,7 @@ import { workingFolders } from '../agent/working.ts';
 import { MOGA_VERSION } from '../core/extension-manifest.ts';
 import { logError } from '../core/log.ts';
 import { SERVE_PROTOCOLS, type ServeInfo } from '../core/serve-info.ts';
+import type { Door } from '../mcp/door.ts';
 import { sessionsOpen } from '../mcp/http.ts';
 import { startBroker } from '../ops/broker.ts';
 import { downloadsRunning } from '../ops/download.ts';
@@ -28,24 +29,30 @@ function unsent(dir: string): boolean {
 }
 
 /** This process as the home's serve: `handler` to answer with, `up` once it listens. */
-export function shareServe(held: Held, opened: () => string[], leaves: boolean) {
+export function shareServe(held: Held, door: Door, opened: () => string[], leaves: boolean) {
   let info: ServeInfo;
+  const jobs = () => jobsRunning() + workingFolders().length + downloadsRunning();
   const broker = startBroker((e) => logError('broker', e));
   const shared = sharedServe({
     info: () => info,
     leaves,
     uses: {
-      sessions: sessionsOpen,
+      sessions: () => sessionsOpen() + door.sessions(),
+      calls: door.calls,
       borrowers: broker.clients,
-      jobs: () => jobsRunning() + workingFolders().length + downloadsRunning(),
+      jobs,
       unsent: () => opened().filter(unsent).length,
     },
-    handingOver: () => (jobGate.closed = true),
+    handingOver: () => {
+      // a turn at work is finished whole, with the renders and exports it asks for
+      jobGate.closed = () => !workingFolders().length;
+      door.drain(jobs);
+    },
   });
   return {
     handler: shared.handler,
     up(srv: Server, url: string) {
-      info = { pid: process.pid, started: new Date().toISOString(), url, version: MOGA_VERSION, protocols: SERVE_PROTOCOLS, from: REPO };
+      info = { pid: process.pid, started: new Date().toISOString(), url, channel: door.channel, version: MOGA_VERSION, protocols: SERVE_PROTOCOLS, from: REPO };
       let ending = false;
       const end = () => {
         // asked again while it ends (a second Ctrl+C): at once
@@ -53,6 +60,7 @@ export function shareServe(held: Held, opened: () => string[], leaves: boolean) 
         ending = true;
         srv.close();
         srv.closeAllConnections();
+        door.close();
         // its page servers are told to stop first, so CEF's processes end with it (#1550); the lock is given up last
         void Promise.all([endPages(), broker.stop()])
           .catch((e) => logError('serve.end', e))
@@ -64,6 +72,8 @@ export function shareServe(held: Held, opened: () => string[], leaves: boolean) 
       for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, end);
       shared.start(end);
       held.publish(info);
+      // nobody can come to it any more, and what it has open lies in the home that is gone
+      if (leaves) setInterval(() => held.found() || end(), 5000).unref();
     },
   };
 }

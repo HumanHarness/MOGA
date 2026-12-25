@@ -191,6 +191,7 @@ test/footage-codec.test.ts
 test/footage.test.ts
 test/format-wasm.test.ts
 test/format.test.ts
+test/forward-monkey.test.ts
 test/frame-diff.test.ts
 test/frame-gesture.test.ts
 test/frame-grab.test.ts

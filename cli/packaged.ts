@@ -7,7 +7,7 @@ import { serveInBackground } from './background.ts';
 import { keepCompiled } from './compiled.ts';
 
 const args = process.argv.slice(2);
-if (args[0] === 'serve' && args.includes('--background')) await serveInBackground(args.includes('--desktop'));
+if (args[0] === 'serve' && args.includes('--background')) await serveInBackground();
 else {
   keepCompiled(process.argv[1]!);
   await import('./moga.ts');

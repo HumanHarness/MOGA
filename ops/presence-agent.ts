@@ -11,7 +11,6 @@ import { BEAT_MS, reportHere, stamp, writeReport, type Report } from './presence
 
 /** This process serves the Studio (moga serve, the web version): it holds the participants. */
 let host = false;
-export const hasPresenceHost = () => host;
 export const presenceHost = () => void (host = true);
 
 function chatTitle(ctx: Context, chat: string): string | undefined {
