@@ -1,5 +1,5 @@
 // MOGA stage runtime: builds DOM from a compiled doc and paints any time t on demand.
-// Protocol (shared with the promo render.cjs): window.ready, window.TOTAL, window.renderFrame(t).
+// Protocol (shared with the promo render.cjs): window.TOTAL, window.renderFrame(t).
 // Component layers are the project's own custom elements (doc.components: a module whose default export is the element
 // class, defined here before the build); M3 Expressive's (<m3e-button>…) come into a project as packages like any other.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
@@ -845,23 +845,4 @@ type Theme = 'light' | 'dark';
       return theme;
     },
   };
-
-  // stand-alone mode: stage.html?composition=teaser | ?asset=botCard [&theme=dark] [&lang=en]  (served by moga serve)
-  const q = new URLSearchParams(location.search);
-  window.ready = (async () => {
-    const asset = q.get('asset'),
-      composition = q.get('composition');
-    const key = asset ? 'asset=' + encodeURIComponent(asset) : composition ? 'composition=' + encodeURIComponent(composition) : null;
-    if (!key) return;
-    const lang = q.get('lang');
-    const { doc, tokens } = (await fetch('../api/stage?' + key + (lang ? '&lang=' + encodeURIComponent(lang) : '')).then((r) => r.json())) as {
-      doc: Doc;
-      tokens: TokenTree;
-    };
-    viewGroup(q.get('group') ?? '');
-    const th = q.get('theme');
-    if (th === 'light' || th === 'dark') doc.meta = { ...doc.meta, theme: th };
-    await load(doc, tokens, { previewScale: Number(q.get('previewScale')) });
-    if (q.get('t')) renderFrame(Number(q.get('t')));
-  })();
 }
