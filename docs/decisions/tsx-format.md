@@ -343,7 +343,11 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   `moga.json` does not name and whose copy is not there is `unknown-package`, with the command that adds it
   (`moga add @moga/motion`); a named one whose copy is missing is `missing-file`. Files inside a package import each
   other relatively (`engine/format/src/format.rs` `imports`). A package is still a copy, pinned by its hash
-  ([package](../../GLOSSARY.md)): renders never fetch it.
+  ([package](../../GLOSSARY.md)): renders never fetch it. A package of an earlier major is here in today's format,
+  so its record also says what MOGA wrote (`written`, the hash of the copy as it was imported or converted; left out
+  when that is what was published): `hash` is which package it is, and the copy was changed here when it holds
+  anything but `written` (`ops/source-packages.ts` `copyHash`, #2648). History keeps the record and not the files, so
+  a version from before the conversion is drawn with the copy here of that same package.
 - **Media** is a project path in a string (`src="media/clip.mp4"`), as `import_file` answers it. The compiler lists the
   files a composition names (`engine/format/src/summary.rs` `Named`), and `lint` and the answer to an edit check each is
   there (`ops/tsx-media.ts`): `media/missing`, or `media/unknown` for an id (`media:<id>`), with the path to write. Its
