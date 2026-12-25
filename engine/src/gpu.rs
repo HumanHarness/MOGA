@@ -5167,7 +5167,7 @@ pub async fn device(
 }
 
 /// A device on one of `backends`, a discrete GPU's before another's; `None` where this machine has none.
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn device_on(
     backends: wgpu::Backends,
 ) -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
