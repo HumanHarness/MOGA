@@ -162,3 +162,9 @@ export function mediaNamed(els: TsxEl[]): string[] {
   walk(els);
   return [...out];
 }
+
+/** What people call an element or a track (`displayName`, any text written as a string), '' when it has none. */
+export function displayNameOf(el: TsxEl): string {
+  const v = el.attrs.displayName === undefined ? null : valueOf(el.attrs.displayName);
+  return v?.kind === 'text' ? v.text : v?.kind === 'color' ? v.color : '';
+}

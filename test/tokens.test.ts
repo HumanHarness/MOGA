@@ -10,7 +10,6 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { jsonProject } from './helpers.ts';
-import { patchJson } from './patch-json.ts';
 
 process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 type Tok = { ref: string; type: string; value: unknown; dark?: unknown; own?: boolean; uses?: number };
@@ -33,10 +32,9 @@ test('a token is made, used, changed, listed with its uses, and taken back by un
   // the file is the project's own, named in moga.json
   assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'moga.json'), 'utf8')).tokens, 'tokens.json');
 
-  await run('new_composition', { name: 'promo' });
-  await patchJson(run, {
+  await run('put_composition', {
     name: 'promo',
-    patch: [{ op: 'add', path: '/elements/-', value: { id: 'title', type: 'text', props: { text: 'Hi', color: '{brand.red}' } } }],
+    tsx: `export default <Composition id="promo" width={400} height={400} fps={30} duration={2}><Text id="title" text="Hi" color="{brand.red}" /></Composition>;`,
   });
   assert.equal((await find('{brand.red}'))!.uses, 1);
 
@@ -49,11 +47,15 @@ test('a token is made, used, changed, listed with its uses, and taken back by un
   assert.equal(primary.own, true);
 
   // the project's value of a kit token, used, goes back to the kit's and the use keeps it
-  await patchJson(run, { name: 'promo', patch: [{ op: 'replace', path: '/elements/0/props/color', value: '{md.sys.color.primary}' }] });
+  await run('set_tsx_attr', { path: 'compositions/promo.tsx', element: 'title', attr: 'color', value: '"{md.sys.color.primary}"' });
   await run('delete_token', { ref: '{md.sys.color.primary}' });
   assert.notEqual((await find('{md.sys.color.primary}'))!.value, '#123456');
   assert.equal((await find('{md.sys.color.primary}'))!.own, false);
-  await patchJson(run, { name: 'promo', patch: [{ op: 'replace', path: '/elements/0/props/color', value: '{brand.red}' }] });
+  await run('set_tsx_attr', { path: 'compositions/promo.tsx', element: 'title', attr: 'color', value: '"{brand.red}"' });
+
+  // the film draws with it
+  const lint = await run('lint', { composition: 'promo' });
+  assert.deepEqual([lint.errors, lint.warnings], [0, 0]);
 
   // changed, then undone
   await run('put_token', { ref: '{brand.red}', value: '#ff0000' });
@@ -67,18 +69,16 @@ test('a token in use is deleted only with another put in its place; a kit token 
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_token', { ref: '{brand.red}', type: 'color', value: '#d93025' });
   await run('put_token', { ref: '{brand.blue}', type: 'color', value: '#1a73e8' });
-  await run('new_composition', { name: 'promo' });
-  await patchJson(run, {
+  await run('put_composition', {
     name: 'promo',
-    patch: [{ op: 'add', path: '/elements/-', value: { id: 'title', type: 'text', props: { text: 'Hi', color: '{brand.red}' } } }],
+    tsx: `export default <Composition id="promo" width={400} height={400} fps={30} duration={2}><Text id="title" text="Hi" color="{brand.red}" /></Composition>;`,
   });
 
   await assert.rejects(run('delete_token', { ref: '{brand.red}' }), /used in 1 place.*promo/s);
   await assert.rejects(run('delete_token', { ref: '{md.sys.color.primary}' }), /not one of the project's own/);
   await assert.rejects(run('delete_token', { ref: '{brand.red}', replace: '{brand.nope}' }), /no token \{brand\.nope\}/);
   await run('delete_token', { ref: '{brand.red}', replace: '{brand.blue}' });
-  const doc = JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'compositions', 'promo.json'), 'utf8'));
-  assert.equal(doc.elements[0].props.color, '{brand.blue}');
+  assert.match(fs.readFileSync(path.join(ctx.project.dir, 'compositions', 'promo.tsx'), 'utf8'), /color="\{brand\.blue\}"/);
   const all = (await run('list_tokens', {})) as Tok[];
   assert.ok(!all.some((t) => t.ref === '{brand.red}'));
   // an unused one goes at once, and a bad name is refused
@@ -103,13 +103,15 @@ test('lint names the token a raw size already is, the project’s own first', as
   const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_token', { ref: '{size.title}', type: 'dimension', value: 96 });
-  await run('new_composition', { name: 'promo' });
-  const text = (id: string, fontSize: number) => ({ op: 'add', path: '/elements/-', value: { id, type: 'text', props: { text: 'Hi', fontSize } } });
-  await patchJson(run, { name: 'promo', patch: [text('a', 48), text('b', 96), text('c', 51)] });
+  const text = (id: string, size: number) => `<Text id="${id}" text="Hi" size={${size}} />`;
+  await run('put_composition', {
+    name: 'promo',
+    tsx: `export default <Composition id="promo" width={400} height={400} fps={30} duration={2}>${text('a', 48)}${text('b', 96)}${text('c', 51)}</Composition>;`,
+  });
   const raw = ((await run('lint', { composition: 'promo', render: false })).issues as { rule: string; message: string }[])
     .filter((x) => x.rule === 'token/raw-size')
     .map((x) => x.message);
-  assert.deepEqual(raw, ['fontSize: 48 is {video.type.headline}', 'fontSize: 96 is {size.title}']);
+  assert.deepEqual(raw, ['size: 48 is {video.type.headline}', 'size: 96 is {size.title}']);
 });
 
 test("tokens of another project's are copied in like files: the same one shared, a different one replaced or kept as a copy", async () => {
@@ -196,13 +198,10 @@ test('an ease is a token too: a curve or a transition that a keyframe names, ref
   // a hand-keyed segment that names one moves on it, and lint takes it as a token, not a raw ease
   await run('put_composition', {
     name: 'breath',
-    composition: {
-      version: 2,
-      meta: { width: 400, height: 400, fps: 10, duration: 3, theme: 'light' },
-      elements: [
-        { id: 'dot', type: 'shape', props: { x: 200, y: 200, w: 40, h: 40 }, anim: [{ prop: 'scale', to: 1.2, at: 0, ease: '{poster.ease.breathe}' }] },
-      ],
-    },
+    tsx: `export default (<Composition id="breath" width={400} height={400} fps={10} duration={3}>
+      <Rect id="dot" fill="{md.sys.color.primary}" x={200} y={200} w={40} h={40}
+        scale={[{ at: 0, value: 1 }, { at: 1.4, value: 1.2, ease: '{poster.ease.breathe}' }]} />
+    </Composition>);`,
   });
   const lint = await run('lint', { composition: 'breath', render: false });
   assert.ok(!lint.issues.some((x: any) => x.rule === 'token/raw-ease' || x.rule === 'token/unknown'), JSON.stringify(lint.issues));

@@ -30,8 +30,6 @@ import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { colourTable, placeholdersLater } from '../ops/media-ids.ts';
-import { readOwn } from '../ops/tokens.ts';
-import { flattenTokens } from '../core/core.ts';
 import { projectColourBundle, projectWorking } from '../ops/project-working.ts';
 import { previewView } from '../ops/colour-views.ts';
 import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
@@ -314,8 +312,6 @@ export function createHandler(
                   parseTsx,
                   read ? null : JSON.parse(u.searchParams.get('tune') || 'null'),
                   read,
-                  read ? {} : flattenTokens(readOwn(project)),
-                  u.searchParams.get('theme') ?? 'light',
                   drawnLang(project, u.searchParams.get('lang') ?? undefined),
                 ),
                 u.searchParams.get('theme') ?? 'light',

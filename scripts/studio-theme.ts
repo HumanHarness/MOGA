@@ -1,10 +1,12 @@
 // Writes the desktop app's theme (studio/theme.json, NSH's shadcn-style cssVars) from the M3 Expressive tokens, so the app's
 // chrome and the videos share one source: the classic-blue tonal-spot scheme, M3 Expressive corners. Run after
 // tokens/m3e.json changes; `pnpm lint` fails when the file is stale.
+// Also the colour labels as dots for the desktop's menus (studio/art/labels, scripts/label-dots.ts).
 //   node scripts/studio-theme.ts [--check]
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
+import { dotRows, holds, png } from './label-dots.ts';
 
 // M3's own colour code: its published modules leave `.js` off a few relative imports, which Node's loader needs
 registerHooks({
@@ -233,20 +235,32 @@ const theme = {
     dark: vars('dark'),
   },
 };
-const files: [string, unknown][] = [
+const check = process.argv.includes('--check');
+/** Writes `name`, or with --check says it is stale and stops. */
+function put(name: string, body: string | Buffer, same: (had: Buffer) => boolean) {
+  const out = path.join(REPO, name);
+  if (!check) {
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, body);
+    console.log('wrote ' + name);
+  } else if (!fs.existsSync(out) || !same(fs.readFileSync(out))) {
+    console.error(`${name} is stale: run node scripts/studio-theme.ts`);
+    process.exit(1);
+  }
+}
+for (const [name, body] of [
   ['studio/theme.json', theme],
   ['studio/themes.json', schemes],
-];
-for (const [name, body] of files) {
-  const out = path.join(REPO, name);
+] as const) {
   const text = JSON.stringify(body, null, 2) + '\n';
-  if (process.argv.includes('--check')) {
-    if (!fs.existsSync(out) || fs.readFileSync(out, 'utf8') !== text) {
-      console.error(`${name} is stale: run node scripts/studio-theme.ts`);
-      process.exit(1);
+  put(name, text, (had) => had.toString() === text);
+}
+// the labels as dots for the desktop's menus (scripts/label-dots.ts)
+for (const mode of ['light', 'dark'] as const) {
+  const colours = theme.cssVars[mode] as Record<string, string>;
+  for (const l of LABELS)
+    for (const checked of [false, true]) {
+      const rows = dotRows(colours[`label-${l}`]!, checked ? colours.background : undefined);
+      put(`studio/art/labels/${l}-${mode}${checked ? '-checked' : ''}.png`, png(rows), (had) => holds(had, rows));
     }
-  } else {
-    fs.writeFileSync(out, text);
-    console.log('wrote ' + name);
-  }
 }

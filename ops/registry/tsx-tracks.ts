@@ -9,6 +9,7 @@ import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { findElement, setAttr } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { numberOf } from '../../core/tsx-time.ts';
+import { textSource } from '../../core/tsx-values.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
 import {
   addTrack,
@@ -38,7 +39,6 @@ import { ok } from './tsx-elements.ts';
 import { checkLayerBase, tsxDeleteElements, tsxMoveElements, tsxSplitElement, tsxTrimElements, windows, type TsxTimelineInput } from './tsx-timeline.ts';
 
 type Time = number | string;
-const ID = /^[A-Za-z_][\w-]*$/;
 const LAYERS = 'is for track compositions: a layer composition has a row per element';
 
 /** The file's tree, refused unless it is a track composition. */
@@ -168,18 +168,18 @@ export function tsxInsertGap(ctx: Context, rel: string, i: { at: Time; length: T
   return { moved: timed(tree, pushed.changed) };
 }
 
-/** A track's id from the name asked for: a TSX track is called by its id. */
-function idFrom(name: string): string {
-  const id = name.replace(/\s+/g, ' ').trim();
-  if (!ID.test(id))
-    throw new Error(`a TSX track is called by its id: \`${name}\` is not one (a letter first, then letters, digits, - or _); its number shows otherwise`);
-  return id;
-}
+/** A track's name as written (`displayName`, any text, its spaces run together), or null for none: the track keeps its id. */
+const nameSource = (name: string) => {
+  const shown = name.replace(/\s+/g, ' ').trim();
+  return shown ? textSource(shown) : null;
+};
 
 export function tsxAddTrack(ctx: Context, rel: string, i: { at?: number; name?: string }) {
   let tree = trackTree(ctx, rel, 'add_track');
-  const id = i.name !== undefined && i.name.trim() ? idFrom(i.name) : trackId(tree, 'v');
+  const id = trackId(tree, 'v');
   tree = addTrack(tree, i.at ?? lanes(tree).length, id);
+  const named = i.name === undefined ? null : nameSource(i.name);
+  if (named) tree = ok(setAttr(tree, `${tree.root[0]!.id}/${id}`, 'displayName', named));
   writeTsxTree(ctx.project.dir, rel, tree);
   return { track: id, tracks: lanes(tree).map((l) => l.id) };
 }
@@ -242,17 +242,11 @@ export function tsxSetTrack(
     if (i.label !== undefined) set(id, 'label', i.label === null ? null : JSON.stringify(i.label));
     // its fader: 1 is as its clips have it, so it is taken out
     if (i.volume !== undefined) set(id, 'volume', i.volume === 1 ? null : `{${+i.volume.toFixed(3)}}`);
-  }
-  let out = ids;
-  if (i.name !== undefined) {
-    const to = idFrom(i.name);
-    if (to !== ids[0]) {
-      tree = ok(editTree(tree, { edit: 'rename', element: `${root}/${ids[0]}`, to }));
-      out = [to];
-    }
+    // its name, any text, beside its id, which stays (an empty one takes it away)
+    if (i.name !== undefined) set(id, 'displayName', nameSource(i.name));
   }
   writeTsxTree(ctx.project.dir, rel, tree);
-  return { tracks: out };
+  return { tracks: ids };
 }
 
 /** What a sound separated from a video keeps of it: where it plays from, and when. */
