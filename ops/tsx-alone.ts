@@ -17,12 +17,12 @@ export function noGround(dir: string, rel: string): boolean {
   return v.kind === 'text' && isClear(v.text);
 }
 
-/** Past this many frames an element's boxes are read at evenly spaced ones. */
-const MOMENTS = 600;
+/** Frames whose boxes are read at once. */
+const AT_ONCE = 300;
 
 /** One element of a TSX composition as an export of it alone takes it: the id the engine draws it by, and where it is
- * drawn over the range as one box (`crop`). No box (the whole frame) for one that holds text, whose size only the engine
- * knows, or that draws nothing with a size. `name` is its id or its path of ids (`v1/title`, as the timeline names a
+ * drawn over the range as one box (`crop`). No box (the whole frame) for one that may paint outside its box (`spills`:
+ * a shadow, a blur, a stroke, the copies of a `<Repeat>`, words), or that draws nothing with a size. `name` is its id or its path of ids (`v1/title`, as the timeline names a
  * track's clip). Throws when the composition has no such element, or several with its id. */
 export async function alone(
   dir: string,
@@ -33,7 +33,8 @@ export async function alone(
 ): Promise<{ solo: string; crop?: Crop }> {
   const { composition } = await compileTsx(dir, rel, undefined, lang);
   if (!composition) return { solo: name }; // the draw says why it does not compile
-  const every = (els: TsxElement[]): TsxElement[] => els.flatMap((e) => [e, ...every(e.children ?? [])]);
+  // a shadow or a glow draws what it takes in once more: that copy is no element of its own
+  const every = (els: TsxElement[]): TsxElement[] => els.flatMap((e) => (e.effectPass ? [] : [e, ...every(e.children ?? [])]));
   const all = every(composition.elements);
   // the compiler's id leaves out the track or group it is in and keeps the composition it is placed by: `v1/title` is
   // `title`, `intro/card/plate` is `intro/plate`
@@ -64,28 +65,23 @@ async function boxOf(
   film: { width: number; height: number; fps: number },
   lang?: string,
 ): Promise<Crop | undefined> {
-  const worded = (e: TsxElement): boolean => e.kind === 'Text' || !!e.children?.some(worded);
-  if (worded(el)) return undefined;
-  const frames = range.toFrame - range.fromFrame;
-  const n = Math.min(frames, MOMENTS);
-  const times = Array.from({ length: n }, (_, k) => (range.fromFrame + (n === 1 ? 0 : Math.round((k * (frames - 1)) / (n - 1)))) / film.fps);
-  const got = await tsxBoxesAt(dir, rel, times, lang);
-  if (!('frames' in got)) return undefined;
-  const at = got.frames.flat().filter((b) => b.visible && (b.id === el.id || b.within.includes(el.id)));
-  const [xs, ys] = [0, 1].map((k) => at.flatMap((b) => b.quad.map((p) => p[k]!))) as [number[], number[]];
-  if (!xs.length) return undefined;
-  const side = (v: number[], max: number) =>
-    [
-      Math.max(
-        0,
-        v.reduce((a, b) => Math.min(a, b)),
-      ),
-      Math.min(
-        max,
-        v.reduce((a, b) => Math.max(a, b)),
-      ),
-    ] as const;
-  const [l, r] = side(xs, film.width);
-  const [t, b] = side(ys, film.height);
+  const box = [Infinity, Infinity, -Infinity, -Infinity] as [number, number, number, number];
+  for (let from = range.fromFrame; from < range.toFrame; from += AT_ONCE) {
+    const times = Array.from({ length: Math.min(AT_ONCE, range.toFrame - from) }, (_, k) => (from + k) / film.fps);
+    const got = await tsxBoxesAt(dir, rel, times, lang);
+    if (!('frames' in got)) return undefined;
+    for (const b of got.frames.flat()) {
+      if (b.id !== el.id && !b.within.includes(el.id)) continue;
+      if (b.drawn && b.spills) return undefined;
+      if (!b.visible) continue;
+      for (const [x, y] of b.quad) {
+        box[0] = Math.min(box[0], x);
+        box[1] = Math.min(box[1], y);
+        box[2] = Math.max(box[2], x);
+        box[3] = Math.max(box[3], y);
+      }
+    }
+  }
+  const [l, t, r, b] = [Math.max(0, box[0]), Math.max(0, box[1]), Math.min(film.width, box[2]), Math.min(film.height, box[3])];
   return r > l && b > t ? { x: l, y: t, w: r - l, h: b - t } : undefined;
 }

@@ -11,6 +11,7 @@ import { createContext } from '../ops/context.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
 import { alone, noGround } from '../ops/tsx-alone.ts';
+import { compileTsx } from '../ops/tsx-compile.ts';
 
 // a red plate half see-through that crosses the frame over a blue background, a green one beside it, and words
 const film = `export default (
@@ -45,6 +46,27 @@ test('an element’s box is all of where it is drawn over the range, and the who
   assert.ok(first.w < all.w / 3, 'a shorter range is where it was then');
   assert.equal(await box('words'), undefined);
   await assert.rejects(box('nope'), /"nope" not found/);
+});
+
+test('an element drawn past its box is exported whole: its shadow, its stroke, its copies in a Repeat', async () => {
+  const dir = project();
+  const face = '<Rect id="face" w={40} h={40} x={60} y={60} fill="#ff0000" />';
+  const crop = async (inside: string, id: string) => {
+    fs.writeFileSync(
+      path.join(dir, 'compositions/near.tsx'),
+      `export default <Composition id="near" width={320} height={180} fps={30} duration={1}>${inside}</Composition>;`,
+    );
+    assert.deepEqual((await compileTsx(dir, 'compositions/near.tsx')).diagnostics, []);
+    return (await alone(dir, 'compositions/near.tsx', id, { fromFrame: 0, toFrame: 30 })).crop;
+  };
+  assert.deepEqual(await crop(face, 'face'), { x: 40, y: 40, w: 40, h: 40 });
+  const shadow = `<Layer id="card">${face}<Draw id="draw" in={[ref("face")]} /><Shadow id="shade" in={ref("draw")} x={30} y={20} blur={6} /><Output id="out" in={ref("shade")} /></Layer>`;
+  assert.equal(await crop(shadow, 'card'), undefined);
+  assert.equal(await crop(shadow, 'face'), undefined);
+  const repeat = `<Repeat id="row" count={3} x={80}>${face}</Repeat>`;
+  assert.equal(await crop(repeat, 'face'), undefined);
+  assert.equal(await crop(repeat, 'row'), undefined);
+  assert.equal(await crop('<Path id="line" d="M20 20 L90 20" stroke="#ff0000" strokeWidth={12} />', 'line'), undefined);
 });
 
 test('an element is named by its id or its path, through a track and into a composition placed in another', async () => {
