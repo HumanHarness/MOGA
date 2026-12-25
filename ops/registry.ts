@@ -328,7 +328,7 @@ async function searchRows(ctx: Context, i: In) {
   const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
   const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
   // what is said: through the index, which passes over each file that did not change; only the lines found come back
-  const said = want('said') && terms.length ? saidSources(ctx.project.dir, tsxNames(ctx.project)) : undefined;
+  const said = want('said') && (kinds || terms.length) ? saidSources(ctx.project.dir, tsxNames(ctx.project)) : undefined;
   const { found, score, share, more } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf, said);
   const inComposition = (h: Hit) =>
     !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
@@ -415,6 +415,7 @@ function allCases(ctx: Context): Case[] {
 // ---- a mark on a stretch keeps the stretch as a clip: rendered after the mark is saved, so marking stays instant
 export { clipsSettled } from './registry/background.ts';
 import { keeping } from './registry/background.ts';
+import { changeConfig } from './config-file.ts';
 
 /** The seconds a mark covers on its own clock, or undefined for a single frame. */
 async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: number } | undefined> {
@@ -1191,10 +1192,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     run: async (ctx, i) => {
       if (!path.isAbsolute(i.path)) throw new Error('link a video by its absolute path; videos inside the project need no link');
       const r = probeReference(ctx.project.dir, i.path);
-      const f = path.join(ctx.project.dir, 'moga.json');
-      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
-      cfg.references = [...new Set([...(cfg.references ?? []), r.path])];
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      const cfg = changeConfig(ctx.project.dir, (c) => (c.references = [...new Set([...(c.references ?? []), r.path])]));
       ctx.project.config.references = cfg.references;
       const identified = (await takeIn(ctx.project.dir, r.path, { original: i.path }))!;
       prepareProxy(ctx.project.dir, r.path);
@@ -1250,11 +1248,10 @@ export const OPERATIONS: Operation[] = tsxRouted([
     positional: ['height'],
     run: (ctx, i) => {
       if (i.height === undefined) return { height: clipHeight(ctx), heights: CLIP_HEIGHTS };
-      const f = path.join(ctx.project.dir, 'moga.json');
-      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
-      if (i.height === 720) delete cfg.clipHeight;
-      else cfg.clipHeight = i.height;
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      const cfg = changeConfig(ctx.project.dir, (c) => {
+        if (i.height === 720) delete c.clipHeight;
+        else c.clipHeight = i.height;
+      });
       ctx.project.config.clipHeight = cfg.clipHeight;
       return { height: clipHeight(ctx), heights: CLIP_HEIGHTS };
     },
@@ -1412,13 +1409,10 @@ export const OPERATIONS: Operation[] = tsxRouted([
         if (!fs.existsSync(dir)) throw new Error(`component "${from}" not found (search kind component lists them)`);
         if (fs.existsSync(path.join(componentsDir(p.dir), to))) throw new Error(`there is already a component "${to}"`);
         fs.renameSync(dir, path.join(componentsDir(p.dir), to));
-        const f = path.join(p.dir, 'moga.json');
-        const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
-        if (cfg.packages?.[from]) {
-          cfg.packages = Object.fromEntries(Object.entries(cfg.packages).map(([k, v]) => [k === from ? to : k, v]));
-          fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
-          (p.config as Record<string, unknown>).packages = cfg.packages;
-        }
+        const { packages } = changeConfig(p.dir, (c) => {
+          if (c.packages?.[from]) c.packages = Object.fromEntries(Object.entries(c.packages).map(([k, v]) => [k === from ? to : k, v]));
+        });
+        if (packages) (p.config as Record<string, unknown>).packages = packages;
       } else {
         const plural = kind === 'composition' ? 'compositions' : 'assets';
         p.get(plural as 'assets', from); // throws, naming what there is, when there is none
@@ -1518,9 +1512,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
       const linked = (cfg.references ?? []) as string[];
       let how: 'unlinked' | 'deleted';
       if (linked.some((l) => path.resolve(ctx.project.dir, l) === abs)) {
-        cfg.references = linked.filter((l) => path.resolve(ctx.project.dir, l) !== abs);
-        fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
-        ctx.project.config.references = cfg.references;
+        const kept = linked.filter((l) => path.resolve(ctx.project.dir, l) !== abs);
+        ctx.project.config.references = changeConfig(ctx.project.dir, (c) => (c.references = kept)).references;
         how = 'unlinked';
       } else if (abs.startsWith(path.join(ctx.project.dir, 'media') + path.sep) && fs.existsSync(abs)) {
         fs.rmSync(abs);
