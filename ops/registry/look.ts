@@ -19,7 +19,7 @@ import { frameDiff } from '../frame-diff.ts';
 import { Library } from '../library.ts';
 import { lookSheet, type Still } from '../render.ts';
 import { drawnLang, tsxTarget } from '../tsx-target.ts';
-import { versionFolder } from './branch-store.ts';
+import { versionFolder } from '../engine-history.ts';
 import { mediaKind, probeReference, referenceFile, referenceFrame } from '../references.ts';
 import { S, langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
 import { coded } from '../../core/error-code.ts';

@@ -18,7 +18,8 @@ import { withoutTokens } from '../taste.ts';
 import { carried, collectText, saidIn } from '../../core/i18n.ts';
 import { sortedKeys } from '../../core/json-tables.ts';
 import type { Doc, TokenTree } from '../../core/types.ts';
-import { packSource, importSource } from '../source-packages.ts';
+import { packSource, importSource, rewriting } from '../source-packages.ts';
+import type { PackageRecord } from '../packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { convertComposition, convertible } from '../../engine/convert-core.ts';
 import { nodeHost } from '../../engine/convert-host.ts';
@@ -32,6 +33,7 @@ import { movedLayers, movedTarget, upgradeProject } from '../../core/project-for
 import { formatFile, type Files } from '../../core/sync-patch.ts';
 import { upgrade } from '../../core/tsx-upgrade.ts';
 import { remoteWrites } from '../live-sync.ts';
+import { writeFileAtomic } from '../write-atomic.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
 /** Where the JSON files go, from the project. */
@@ -71,7 +73,7 @@ function tsxUnder(dir: string, sub: string): string[] {
  */
 function migrateFormat(dir: string, write: (rel: string, data: string) => void, out: Converted): void {
   const read = (rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
-  const config = JSON.parse(read('moga.json')) as { format?: unknown };
+  const config = JSON.parse(read('moga.json')) as { format?: unknown; packages?: Record<string, PackageRecord> };
   if (!behind(config.format)) return;
   const files: Files = { 'moga.json': config };
   for (const rel of ['compositions', 'components', 'packages'].flatMap((sub) => tsxUnder(dir, sub))) files[rel] = read(rel);
@@ -80,8 +82,9 @@ function migrateFormat(dir: string, write: (rel: string, data: string) => void, 
     files[`library/examples/${n}`] = JSON.parse(read(`library/examples/${n}`));
   const now = upgradeProject(files);
   out.notes.push(...now.notes);
+  const packages = rewriting(dir, config.packages);
   for (const rel of now.changed) write(rel, formatFile(rel, now.files[rel]));
-  write('moga.json', JSON.stringify(now.files['moga.json'], null, 2) + '\n');
+  write('moga.json', JSON.stringify({ ...(now.files['moga.json'] as object), ...(config.packages ? { packages: packages() } : {}) }, null, 2) + '\n');
   out.migrated = { from: formatOf(config.format), to: FORMAT, files: now.changed.filter((f) => f.endsWith('.tsx')) };
 }
 
@@ -206,7 +209,8 @@ export async function convertProject(
     const file = path.join(dir, rel);
     if (!before.has(rel)) before.set(rel, fs.existsSync(file) ? fs.readFileSync(file) : null);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, data);
+    // recorded as this operation's own (ops/history.ts keep): the packages it adds later write moga.json again
+    writeFileAtomic(file, data);
   };
   const config = fs.readFileSync(path.join(dir, 'moga.json'));
   // what is in TSX already, in today's format: what this conversion writes is

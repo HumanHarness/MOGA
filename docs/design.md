@@ -171,6 +171,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/trash.ts`
   - `ops/reveal.ts`
   - `ops/write-atomic.ts`
+  - `ops/config-file.ts`
   - `ops/disk-guard.ts`
   - `ops/exchange.ts`
   - `ops/token-carry.ts`

@@ -23,6 +23,7 @@ import { onFile, withFile } from './note-file.ts';
 import { coded } from '../core/error-code.ts';
 import { tsxNames } from './tsx-where.ts';
 import { framesOf } from './note-frame-files.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 /** The files kept with an example: its frame, clip and strip, and the clip of each fix it was given. */
 const filesOf = (e: Example): string[] => [e.still, e.stillEnd, e.clip, e.strip, ...(e.attempts ?? []).map((a) => a.clip)].filter((f): f is string => !!f);
@@ -53,7 +54,7 @@ export function asExample(raw: (Example | (Omit<Example, 'scope'> & { scope: 'sc
 const wholeShot = (e: Pick<Example, 'scope' | 'snapshot'>) => e.scope === 'layer' && typeof (e.snapshot as { scene?: unknown })?.scene === 'object';
 const writeJSON = (p: string, v: unknown) => {
   fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
+  writeFileAtomic(p, JSON.stringify(v, null, 2) + '\n');
 };
 // x…: made here; n… and j…: a person's comment and a model's finding, from when they lived in the composition
 const ID = /^[a-z][a-z0-9]{4,24}$/;

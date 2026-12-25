@@ -12,6 +12,7 @@ import type { Progress } from './cloud.ts';
 import type { ShareView } from './project.ts';
 import { SHARE_PARTS, type SharePart } from './package-format.ts';
 import { coded } from '../core/error-code.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 /** Where a link opens: the web version's viewer. */
 export const SHARE_APP = 'https://app.trymoga.app';
@@ -152,7 +153,7 @@ async function writeShared(
 const setConfig = (dir: string, add: Record<string, unknown>) => {
   const cfg = path.join(dir, 'moga.json');
   const m = fs.existsSync(cfg) ? JSON.parse(fs.readFileSync(cfg, 'utf8')) : {};
-  fs.writeFileSync(cfg, JSON.stringify({ ...m, ...add }, null, 2) + '\n');
+  writeFileAtomic(cfg, JSON.stringify({ ...m, ...add }, null, 2) + '\n');
 };
 
 /** The folder a link was opened in before, if it is still listed. */

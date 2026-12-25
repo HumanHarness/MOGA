@@ -2,21 +2,33 @@
 // in it, in today's format (ops/version-files.ts).
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { jsonText } from '../core/json-tables.ts';
 import { parseFile } from '../core/sync-patch.ts';
 import { isTsxPath } from '../core/tsx-tree.ts';
 import { pagePath } from './history-files.ts';
 import { get, hash, objectFile, treeNow } from './history.ts';
 import { textNow } from './media-now.ts';
+import type { PackageRecord } from './packages.ts';
 import type { Project } from './project.ts';
+import { heldNow, sourceRecords } from './source-packages.ts';
 import { partsFolder } from './tsx-files.ts';
-import { movedFiles } from './version-files.ts';
+import { movedFiles, versionFile } from './version-files.ts';
+
+/** The version's settings where its packages' copies here are written otherwise than it says (source-packages.ts). */
+function settingsHeld(p: Project, id: string): Record<string, string> {
+  const then = versionFile(p, id, 'moga.json') as { packages?: Record<string, PackageRecord> } | undefined;
+  if (!then?.packages) return {};
+  const packages = heldNow(then.packages, sourceRecords(p));
+  return isDeepStrictEqual(packages, then.packages) ? {} : { 'moga.json': jsonText('moga.json', { ...then, packages }) };
+}
 
 /** Makes the files match a commit (all tracked files, or only `paths`). The caller records it as a commit. */
 export function restore(p: Project, id: string, o: { before?: boolean; paths?: string[] } = {}) {
   const c = get(p, id);
   const at = o.before ? c.parent : c.id;
   const kept = at ? get(p, at).tree : {};
-  const moved = at ? movedFiles(p, at) : {};
+  const moved = at ? { ...movedFiles(p, at), ...settingsHeld(p, at) } : {};
   const to: Record<string, string> = { ...kept };
   for (const [f, text] of Object.entries(moved)) to[f] = hash(Buffer.from(text));
   const now = treeNow(p).tree;

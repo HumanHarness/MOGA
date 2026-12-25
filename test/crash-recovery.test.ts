@@ -303,6 +303,31 @@ test('a full disk or a kill while an asset is written leaves the asset whole', {
   }
 });
 
+// what MOGA keeps of a project beside its compositions is written whole too: beside its place, then renamed over it
+const KEPT = [
+  ['tokens.json', { brand: { ink: { $type: 'color', $value: '#123456' } } }, 'put_token', { ref: '{brand.red}', type: 'color', value: '#d93025' }],
+  ['descriptions.json', {}, 'describe', { ref: 'composition:teaser', text: 'x'.repeat(200) }],
+  ['library/folders.json', {}, 'make_folder', { folder: '片头' }],
+  ['moga.json', null, 'clip_height', { height: 480 }],
+] as const;
+for (const [file, first, op, input] of KEPT)
+  test(`a full disk or a kill while ${file} is written leaves it whole`, { timeout: 120_000 }, () => {
+    for (const action of ['ENOSPC', 'kill'] as const) {
+      const dir = setup();
+      const at = path.join(dir, file);
+      fs.mkdirSync(path.dirname(at), { recursive: true });
+      if (first) fs.writeFileSync(at, JSON.stringify(first));
+      const was = fs.readFileSync(at, 'utf8');
+      const match = `${file.replaceAll('.', String.raw`\.`)}(\\..*\\.tmp)?$`;
+      const r = crash(dir, op, input, { call: 'writeFileSync', match, action, keep: 0.4 });
+      assert.equal(r.text(file), was, `${action}: ${file} is as it was`);
+      if (action === 'ENOSPC') {
+        assert.equal(r.answer?.code, 'ENOSPC');
+        assert.deepEqual(r.look.left, []);
+      } else assert.ok(r.killed);
+    }
+  });
+
 function writeInput(dir: string, input: object) {
   const file = path.join(dir, '..', path.basename(dir) + `-${Math.random().toString(36).slice(2)}.json`);
   fs.writeFileSync(file, JSON.stringify(input));
