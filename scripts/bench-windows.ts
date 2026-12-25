@@ -9,7 +9,8 @@ const length = Buffer.alloc(4);
 let buffer = Buffer.alloc(1024 * 1024);
 type Usage = { parent: number; created: bigint; bytes: number; cpu: number };
 
-export function windowsTree(root: number) {
+/** Every process there is, by its id. */
+function windowsProcesses() {
   if (process.arch !== 'x64' && process.arch !== 'arm64') throw new Error('bench needs 64-bit Windows');
   for (;;) {
     const status = nt.NtQuerySystemInformation(5, buffer, buffer.length, length);
@@ -31,6 +32,11 @@ export function windowsTree(root: number) {
     if (!next) break;
     at += next;
   }
+  return rows;
+}
+
+/** `root` and all it started, without `skip` and what that started. */
+export function windowsTree(root: number, skip?: number, rows = windowsProcesses()) {
   const self = rows.get(root);
   if (!self?.bytes) throw new Error(`missing working set for PID ${root}`);
   const tree = new Map([[root, self]]);
@@ -38,7 +44,7 @@ export function windowsTree(root: number) {
     grew = false;
     for (const [pid, row] of rows) {
       const parent = tree.get(row.parent);
-      if (parent && row.created >= parent.created && !tree.has(pid)) {
+      if (parent && pid !== skip && row.created >= parent.created && !tree.has(pid)) {
         tree.set(pid, row);
         grew = true;
       }
@@ -48,19 +54,31 @@ export function windowsTree(root: number) {
 }
 
 // Sum deltas while each child is alive. Subtracting two tree totals loses the CPU of children that exited.
-export function windowsUsage() {
-  let last = windowsTree(process.pid);
+// `elsewhere` is what the processes outside the tree used, added up the same way. What the whole computer did less
+// `seconds` is no measure of it: the end of a child that exits between two looks would count as another program's.
+export function windowsUsage(skip?: number) {
+  let last = windowsProcesses();
   const start = performance.now();
   let seconds = 0;
+  let elsewhere = 0;
+  // a child of ours stays ours when the one that started it has ended
+  const ours = new Map<number, bigint>();
   return () => {
-    const tree = windowsTree(process.pid);
+    const rows = windowsProcesses();
+    const tree = windowsTree(process.pid, skip, rows);
     let bytes = 0;
-    for (const [pid, row] of tree) {
-      bytes += row.bytes;
+    for (const [pid, row] of rows) {
+      // process 0 is the cores' idle time
+      if (!pid || pid === skip) continue;
       const old = last.get(pid);
-      seconds += row.cpu - (old?.created === row.created ? old.cpu : 0);
+      const used = row.cpu - (old?.created === row.created ? old.cpu : 0);
+      if (tree.has(pid) || ours.get(pid) === row.created) {
+        ours.set(pid, row.created);
+        bytes += row.bytes;
+        seconds += used;
+      } else elsewhere += used;
     }
-    last = tree;
-    return { rss: bytes / 1048576, seconds, cores: seconds / ((performance.now() - start) / 1000) };
+    last = rows;
+    return { rss: bytes / 1048576, seconds, elsewhere, cores: seconds / ((performance.now() - start) / 1000) };
   };
 }

@@ -11,7 +11,8 @@
 //   node scripts/studio-release.ts package [--sign "<Developer ID Application: …>"] [--notary-profile <profile>]
 //       On each OS (macOS, then Windows and Linux): packages the Studio for this machine into out/release/ as the
 //       archive the updater downloads (MOGA-<version>-<os>-<arch>.tar.gz / .zip; macOS gets one for Apple silicon and one for Intel). Windows
-//       also gets the installer, MOGA-<version>-windows-x86_64-setup.exe (needs Inno Setup 6); the zip is the portable copy. With --sign and
+//       also gets the installer, MOGA-<version>-windows-x86_64-setup.exe (needs Inno Setup 6); the zip is the portable copy. Linux
+//       also gets an AppImage, which updates itself from its own archive; the .tar.gz is the copy to unpack. With --sign and
 //       --notary-profile (`xcrun notarytool store-credentials`) the macOS app is signed, notarized, stapled and
 //       archived again.
 //   node scripts/studio-release.ts upload
@@ -28,7 +29,7 @@
 // Add the version to studio/changelog.json, then raise "version" and "build" in studio/nsh.json, and MOGA_VERSION in
 // core/extension-manifest.ts, before packaging: the updater offers only a newer version.
 // Before publishing, go through docs/release-checklist.md on each OS.
-// Needs nsh on PATH; upload and publish need gh, publish also wrangler (logged in to the trymoga.app account).
+// Needs the pinned nsh (node scripts/setup-nsh.ts); upload and publish need gh, publish also wrangler (logged in to the trymoga.app account).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -36,6 +37,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildEngine, clearEngine, linuxFfmpeg } from './engine-build.ts';
+import { usePinnedNsh } from './setup-nsh.ts';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STUDIO = path.join(REPO, 'studio');
@@ -84,7 +86,7 @@ function withLibav(pack: (env: Record<string, string>) => void) {
 /** The archives of this version in out/release, as `nsh package` names them for the updater. */
 function archives(version: string) {
   if (!fs.existsSync(OUT)) return [];
-  const re = new RegExp(`-${version.replace(/\./g, '\\.')}-(macos|windows|linux)-[^.]+\\.(tar\\.gz|zip)$`);
+  const re = new RegExp(`-${version.replace(/\./g, '\\.')}-(macos|windows|linux)-[^.]+\\.(tar\\.gz|zip|AppImage)$`);
   return fs
     .readdirSync(OUT)
     .filter((f) => re.test(f))
@@ -109,16 +111,22 @@ function repoOf(a: NshJson) {
 
 type Download = { url: string; size: number; sha256: string };
 /** The website's key for a download: macos-arm64, macos-x64, windows-x64, linux-x64; a universal Mac file would be both.
- * With a Windows installer, the installer is windows-x64 and the zip windows-x64-portable. */
-function platformsOf(file: string, installer: boolean): string[] {
-  const m = /-(macos|windows|linux)-([a-z0-9_]+)(-setup\.exe|\.tar\.gz|\.zip)$/.exec(file);
+ * With a Windows installer, the installer is windows-x64 and the zip windows-x64-portable; with an AppImage, it is
+ * linux-x64 and the .tar.gz linux-x64-portable. */
+function platformsOf(file: string, all: string[]): string[] {
+  const m = /-(macos|windows|linux)-([a-z0-9_]+)(-setup\.exe|\.tar\.gz|\.zip|\.AppImage)$/.exec(file);
   if (!m) return [];
   const arch = m[2] === 'universal' ? ['arm64', 'x64'] : [m[2] === 'aarch64' ? 'arm64' : m[2] === 'x86_64' ? 'x64' : m[2]];
-  const portable = m[1] === 'windows' && m[3] === '.zip' && installer ? '-portable' : '';
+  const installed = { windows: '-setup.exe', linux: '.AppImage' }[m[1]!];
+  const portable = installed && m[3] !== installed && all.some((f) => f.endsWith(installed)) ? '-portable' : '';
   return arch.map((x) => `${m[1]}-${x}${portable}`);
 }
-const contentType = (name: string) =>
-  name.endsWith('.zip') ? 'application/zip' : name.endsWith('.exe') ? 'application/vnd.microsoft.portable-executable' : 'application/gzip';
+const TYPES: Record<string, string> = {
+  '.zip': 'application/zip',
+  '.exe': 'application/vnd.microsoft.portable-executable',
+  '.AppImage': 'application/vnd.appimage',
+};
+const contentType = (name: string) => TYPES[path.extname(name)] ?? 'application/gzip';
 function r2Put(bucket: string, key: string, file: string, type: string, cache: string) {
   run('npx', ['wrangler', 'r2', 'object', 'put', `${bucket}/${key}`, '--remote', '--file', file, '--content-type', type, '--cache-control', cache]);
 }
@@ -127,13 +135,12 @@ function r2Put(bucket: string, key: string, file: string, type: string, cache: s
 function toR2(version: string, bucket: string, downloads: string[], written: string[]) {
   const forever = 'public, max-age=31536000, immutable';
   const platforms: Record<string, Download> = {};
-  const installer = downloads.some((f) => f.endsWith('-setup.exe'));
   for (const f of downloads) {
     const name = path.basename(f);
     r2Put(bucket, `v${version}/${name}`, f, contentType(name), forever);
     const bytes = fs.readFileSync(f);
     const d = { url: `${DOWNLOADS}/v${version}/${name}`, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
-    for (const p of platformsOf(name, installer)) platforms[p] = d;
+    for (const p of platformsOf(name, downloads)) platforms[p] = d;
   }
   for (const f of written.filter((x) => x.startsWith('notes.'))) r2Put(bucket, `v${version}/${f}`, path.join(OUT, f), 'text/markdown; charset=utf-8', forever);
   type Listing = { latest: string; versions: { version: string; date: string; notes: string; platforms: Record<string, Download> }[] };
@@ -192,6 +199,7 @@ if (command === 'keys') {
   fs.writeFileSync(MANIFEST, `${JSON.stringify(a, null, 2)}\n`);
   console.log(`studio/nsh.json now updates from ${github ?? url}. Keep ${UPDATE_KEY}.secret safe and out of git: losing it means a new app to every user.`);
 } else if (command === 'package') {
+  usePinnedNsh();
   const target = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux';
   const a = app();
   if (!a.updater) fail('studio/nsh.json has no "updater": run `keys` first, or the app will never look for updates');
@@ -216,10 +224,12 @@ if (command === 'keys') {
     // it ad hoc, as a test build has always been
     const signAs = sign ?? (target === 'macos' ? '-' : undefined);
     const args = ['package', '--target', target, '-o', OUT, ...(arch ? ['--arch', arch] : []), ...(signAs ? ['--sign', signAs] : [])];
-    if (target === 'linux') withLibav((env) => run('nsh', args, STUDIO, env));
+    if (target === 'linux')
+      withLibav((env) => run('nsh', [...args, '--format', 'appimage'], STUDIO, { ...env, NSH_APPIMAGETOOL: path.join(REPO, 'scripts/linux-appimagetool.sh') }));
     else run('nsh', args, STUDIO);
-    const archive = archives(a.version).find((f) => f.includes(`-${target}-${file}`));
-    if (!archive) fail(`nsh package wrote no update archive for ${target}${arch ? ` ${arch}` : ''} in ${OUT}`);
+    const made = archives(a.version).filter((f) => f.includes(`-${target}-${file}`));
+    const archive = made.find((f) => !f.endsWith('.AppImage'));
+    if (!archive || (target === 'linux' && made.length < 2)) fail(`nsh package wrote no update archive for ${target}${arch ? ` ${arch}` : ''} in ${OUT}`);
     if (target === 'windows') {
       // nsh names the installer <name>-setup.exe whatever the version; the release keeps every version's under v<version>/
       const setup = path.join(OUT, `${a.name}-setup.exe`);
@@ -246,7 +256,7 @@ if (command === 'keys') {
           : 'Signed ad hoc: fine to test, but Gatekeeper stops it on other Macs. Give --sign and --notary-profile to ship.',
       );
     }
-    console.log(`ready: ${archive}`);
+    for (const f of made) console.log(`ready: ${f}`);
   }
   clearEngine();
 } else if (command === 'upload') {
@@ -282,6 +292,8 @@ if (command === 'keys') {
   const setups = installers(a.version);
   if (files.some((f) => f.includes('-windows-')) && !setups.length)
     fail(`release ${tag} has a Windows zip but no installer: run \`package\` and \`upload\` on Windows with Inno Setup 6`);
+  if (files.some((f) => f.includes('-linux-')) && !files.some((f) => f.endsWith('.AppImage')))
+    fail(`release ${tag} has a Linux .tar.gz but no AppImage: run \`package\` and \`upload\` on Linux`);
   run('nsh', [
     'update-manifest',
     '--entry',

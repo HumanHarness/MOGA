@@ -1,7 +1,7 @@
 // Colour configurations (OpenColorIO, docs/decisions/colour.md#ocio) read and evaluated by the engine's own code
 // (engine/format/src/ocio, in the Wasm that ops/format-full.ts loads): a config file with the files it
 // names, as one bundle, never anything else on the machine. Nothing here belongs to a project yet: the operations
-// take a config by its path. The Hub's Worker has no such Wasm (hub/engine/tsx-compile.ts says so).
+// take a config by its path.
 import fs from 'node:fs';
 import path from 'node:path';
 import { load } from './format-full.ts';

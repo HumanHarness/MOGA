@@ -37,6 +37,8 @@ export async function open(entry: string, options: Parameters<typeof openApp>[1]
   // with no window nothing draws: there the clock says the composition has come, where the stage is there before it
   app.staged = async (o) => app.waitFor((await saved(() => shoot())) ? 'id:stage-ready' : 'id:clock', o);
   app.film = async (name) => {
+    // a project just read opens a composition, whose clock this is: until then the palette has none to list
+    await app.waitFor('id:clock', { timeout: 30000 });
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', name);
     await app.waitFor(`id:palette-row-composition:${name}`, { timeout: 5000 });

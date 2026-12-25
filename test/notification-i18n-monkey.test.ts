@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 import { seeded } from './large-project.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
@@ -43,8 +43,8 @@ function assertLocalizedRefusal(err: unknown, expectedCodes?: readonly ErrorCode
   return c.code;
 }
 
-test('negative and past-end keyframes work end-to-end on TSX and JSON, while particle life curves stay in [0, 1]', async () => {
-  const dir = jsonProject();
+test('negative and past-end keyframes work end-to-end, while particle life curves stay in [0, 1]', async () => {
+  const dir = filmProject();
   const abs = path.join(dir, 'compositions/ae.tsx');
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(
@@ -121,24 +121,6 @@ test('negative and past-end keyframes work end-to-end on TSX and JSON, while par
       return true;
     },
   );
-
-  // JSON composition: set_param with negative t and past-end t
-  await run('new_composition', { name: 'json_ae', duration: 4, fps: 30 });
-  await run('edit_elements', {
-    composition: 'json_ae',
-    elements: [{ element: 'title', start: 1, end: 3 }],
-  }).catch(() => {});
-  const jsonDoc = ctx.project.get('compositions', 'json_ae') as { elements?: { id: string }[] };
-  const elId = jsonDoc.elements?.[0]?.id;
-  if (elId) {
-    await run('set_param', { composition: 'json_ae', element: elId, name: 'x', t: -0.5, value: 100 });
-    await run('set_param', { composition: 'json_ae', element: elId, name: 'x', t: 2.5, value: 400 });
-    const jp = (await run('element_params', { composition: 'json_ae', element: elId, t: -0.5 })) as ElementParams;
-    assert.deepEqual(
-      jp.params.find((p) => p.name === 'x')?.stops?.map((s) => s.t),
-      [-0.5, 2.5],
-    );
-  }
 });
 
 const SEEDS = process.env.SEED !== undefined ? [Number(process.env.SEED)] : [4021, 4022, 4023];
@@ -147,7 +129,7 @@ const STEPS = Number(process.env.STEPS ?? 80);
 for (const seed of SEEDS)
   test(`monkey: every refused Studio action yields a finite localized error code and leaves files untouched (seed ${seed})`, async () => {
     const random = seeded(seed);
-    const dir = jsonProject();
+    const dir = filmProject();
     const layersFile = path.join(dir, 'compositions/layers.tsx');
     const tracksFile = path.join(dir, 'compositions/tracks.tsx');
     fs.mkdirSync(path.dirname(layersFile), { recursive: true });

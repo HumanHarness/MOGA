@@ -229,7 +229,8 @@ off part of the way never reads as a project; Firefox and Safari let no page wri
 
 **When storage refuses or loses the project** (_changed 2026-12-19_, #2046). The tab keeps its projects in memory and
 mirrors them, so a change can be only in the tab; the Studio says which of three states a project is in: only in this
-tab (未保存到本机 on the rail, above any word about the cloud; `cloud_sync_status` `local`, `web/src/local-copy.ts`),
+tab (未保存到本机 on the rail, above any word about the cloud; `cloud_sync_status` `local`, `web/src/local-copy.ts`; a
+write only on its way there, as every edit's is for a moment, once it has lasted 1.5 s, and until then never 已同步, #2856),
 saved here but not uploaded (离线, whose line says it uploads once back online), or in the cloud (已同步). A first start
 with no room for the tab's folder in OPFS (or no OPFS) starts in memory and writes nothing that visit, rather than not
 starting, and never writes a fresh project over one it could not read. A write OPFS refuses is said at once (full

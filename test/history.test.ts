@@ -6,47 +6,46 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
-import { patchJson } from './patch-json.ts';
+import { FILM, attrIn, editFilm } from './film.ts';
+import { filmProject } from './helpers.ts';
 
-const ctx = createContext(jsonProject());
+const ctx = createContext(filmProject());
 const agent = { ...ctx, surface: 'mcp' as const, by: { chat: 'c1', message: 'm1' } };
 const run = (name: string, input: Record<string, unknown>, c = ctx): Promise<any> => registry.run(name, input, c);
-const title = async () => (await run('get_composition', { name: 'teaser' })).meta.title;
+// the film's headline: what these tests change and look at
+const title = () => attrIn(ctx.project.dir, 'headline', 'text');
+const retitle = (text: string, c = ctx) => run('set_props', { composition: 'teaser', element: 'headline', props: { text } }, c);
 
 test('a change is a commit that says who made it, with what operation, and what it changed', async () => {
-  const before = await title();
-  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v2' }] }, agent);
+  const before = title();
+  await retitle('v2', agent);
   const log = await run('history', {});
   // the first change also records where the project started
   assert.equal(log.at(-1).op, 'start');
   const c = log[0];
-  assert.equal(c.op, 'put_composition');
+  assert.equal(c.op, 'set_props');
   assert.equal(c.author.kind, 'agent');
   assert.deepEqual(c.author.by, { chat: 'c1', message: 'm1' });
   assert.deepEqual(
     c.changes.map((x: any) => x.path),
-    ['compositions/teaser.json'],
+    [FILM],
   );
   const d = await run('diff', { from: log[1].id, to: c.id });
-  const field = d.files[0].changes.find((x: any) => x.path === '/meta/title');
-  assert.deepEqual([field.before, field.after], [before, 'v2']);
+  const field = d.files[0].changes.find((x: any) => x.path.endsWith('/headline/attrs/text'));
+  assert.deepEqual([field.before, field.after], [`"${before}"`, '"v2"']);
   // history answers the rest from the same call: what a commit changed, a file as it was, what no one has looked at
   const what = await run('history', { commit: c.id });
-  assert.ok(JSON.stringify(what).includes('"after":"v2"'), JSON.stringify(what).slice(0, 300));
-  assert.equal((await run('history', { commit: log[1].id, path: 'compositions/teaser.json' })).meta.title, before);
+  assert.ok(JSON.stringify(what).includes('v2'), JSON.stringify(what).slice(0, 300));
+  assert.ok((await run('history', { commit: log[1].id, path: FILM })).includes(`text="${before}"`));
   assert.ok(Array.isArray(await run('history', { pending: true })));
   // an operation that changes nothing adds no commit
-  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v2' }] });
+  await retitle('v2');
   assert.equal((await run('history', {})).length, log.length);
 });
 
 test('an edit made outside MOGA is recorded before the next operation, as the person', async () => {
-  const f = path.join(ctx.project.dir, 'compositions/teaser.json');
-  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
-  doc.meta.title = 'by hand';
-  fs.writeFileSync(f, JSON.stringify(doc, null, 2) + '\n');
-  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v3' }] });
+  editFilm(ctx.project.dir, (s) => s.replace('text="v2"', 'text="by hand"'));
+  await retitle('v3');
   const [after, outside] = await run('history', {});
   assert.equal(outside.op, 'outside');
   assert.equal(outside.author.kind, 'person');
@@ -54,22 +53,22 @@ test('an edit made outside MOGA is recorded before the next operation, as the pe
 });
 
 test('restore goes back to a version as a new commit, so it can be undone too', async () => {
-  const log = await run('history', { path: 'compositions/teaser.json' });
-  const v2 = log.find((c: any) => c.op === 'put_composition' && c.author.kind === 'agent');
+  const log = await run('history', { path: FILM });
+  const v2 = log.find((c: any) => c.op === 'set_props' && c.author.kind === 'agent');
   await run('restore', { commit: v2.id });
-  assert.equal(await title(), 'v2');
+  assert.equal(title(), 'v2');
   const [r] = await run('history', {});
   assert.equal(r.op, 'restore');
   await run('restore', { commit: r.parent });
-  assert.equal(await title(), 'v3');
+  assert.equal(title(), 'v3');
 });
 
 test('before: undoes everything from a commit on, as Cursor goes back to before a message', async () => {
   await run('put_asset', { name: 'extra', asset: { type: 'rect', props: { w: 10, h: 10 } } }, agent);
-  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v4' }] }, agent);
+  await retitle('v4', agent);
   const [last, first] = await run('history', {});
   await run('restore', { commit: first.id, before: true });
-  assert.equal(await title(), 'v3');
+  assert.equal(title(), 'v3');
   assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'assets/extra.json')), 'an asset added after it is gone again');
   assert.ok(last);
 });
@@ -82,18 +81,18 @@ test('a snapshot names the current version', async () => {
 });
 
 test('show reads a file as it was in a commit', async () => {
-  const log = await run('history', { path: 'compositions/teaser.json' });
-  const v2 = log.findLast((c: any) => c.op === 'put_composition' && c.author.kind === 'agent');
-  const doc = await run('show', { commit: v2.id, path: 'compositions/teaser.json' });
-  assert.equal(doc.meta.title, 'v2');
+  const log = await run('history', { path: FILM });
+  const v2 = log.findLast((c: any) => c.op === 'set_props' && c.author.kind === 'agent');
+  const doc = await run('show', { commit: v2.id, path: FILM });
+  assert.match(doc, /text="v2"/);
 });
 
 test('a conversation turn starts at a checkpoint, and going back to it undoes what the turn did', async () => {
   const { checkpoint } = await import('../ops/history.ts');
   const at = checkpoint(ctx.project);
-  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'turn' }] }, agent);
+  await retitle('turn', agent);
   await run('restore', { commit: at });
-  assert.notEqual(await title(), 'turn');
+  assert.notEqual(title(), 'turn');
   // nothing changed since: the checkpoint is the version the project is at
   assert.equal(checkpoint(ctx.project), (await run('history', { limit: 1 }))[0].id);
 });

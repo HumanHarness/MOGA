@@ -124,8 +124,7 @@ fn seeded_disk_monkey() {
 #[test]
 #[ignore = "1800 GPU readbacks on a local disk"]
 fn pressure_reopens_every_window() {
-    let instance = wgpu::Instance::default();
-    let (adapter, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+    let (adapter, device, queue) = pollster::block_on(device(None)).unwrap();
     eprintln!("adapter: {}", adapter.get_info().name);
     let mut gpu = Renderer::new(device, queue);
     let format = gpu.target(16, 8).format();

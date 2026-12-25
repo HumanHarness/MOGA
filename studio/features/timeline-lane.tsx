@@ -5,7 +5,7 @@ import { signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { here, scoped } from '../scope';
-import { playhead, selection, timelineComposition, moveTarget } from '../store';
+import { playhead, timelineComposition, moveTarget } from '../store';
 import { Icon } from '../ui/icon';
 import type { IconName } from '../ui/icons';
 import { LOOK, type Look } from '../ui/labels';
@@ -13,7 +13,6 @@ import { RightMenu } from '../ui/menu';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
 import { secondPress } from './double-press';
-import { toggleLayer } from './feedback';
 import {
   cancelMove,
   cancelSlip,
@@ -33,7 +32,8 @@ import {
 import { clipWords, iconOfClip, iconOfRow, isFolder, labelOfClip, lookOfRow } from './timeline-looks';
 import { toggleOpen } from './timeline-keys';
 import { laneBoxGesture } from './timeline-lane-box';
-import { clipPlays, pickedClip, rows } from './timeline-rows';
+import { clipPicked, pressClip } from './timeline-pick';
+import { clipPlays, rows } from './timeline-rows';
 import './timeline-follow';
 import { ClipKeyChip } from './timeline-clip-keys';
 import { laneHeight } from './timeline-track-height';
@@ -43,7 +43,7 @@ import { clipHalves, landing, type Half } from './timeline-halves';
 import { pickedTrack } from './timeline-track-pick';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
-import { pickClip, CameraShade } from './timeline-depth';
+import { CameraShade } from './timeline-depth';
 import { clipMenu } from './timeline-clip-menu';
 import { query } from './timeline-header';
 import { FolderStripes, LaneTrack, ROW_GAP } from './timeline-folder';
@@ -186,14 +186,14 @@ function Clip(props: {
     const s = slipDraft();
     return s?.element === c().element ? s.by : null;
   };
-  // Shift on a press that does not move adds it to the pick or takes it out (⌘G groups the picked)
-  let shiftHeld = false;
+  // the keys held as it was pressed: on a press that does not move, what it does to the pick (timeline-pick.ts)
+  let keys: GestureResponderEvent['modifiers'];
   let tooled: { tool: Tool; at: number } | null = null; // Blade or Pick forward (timeline-tools.tsx): acts on release
   let pressed: Half | null = null; // the half pressed, with its halves on (timeline-halves.tsx)
   const grant = (e: GestureResponderEvent, half?: Half) => {
     const r = rows();
     pressed = half ?? null;
-    shiftHeld = !!e.modifiers?.shift;
+    keys = e.modifiers;
     const tool = toolNow();
     tooled = !props.locked && (tool === 'blade' || tool === 'pick') ? { tool, at: start() + e.locationX * props.per() } : null;
     x0 = inContent(e).pageX;
@@ -265,15 +265,14 @@ function Clip(props: {
     holdMove(drag, { by: at - c().start, ...to, insert, overwrite: half === 'over', ripple: drag.tracks && magneticOn(props.row) });
   };
   const release = () => {
-    if (tooled) pressWithTool(tooled.tool, c().element, props.row, tooled.at, shiftHeld, w);
+    if (tooled) pressWithTool(tooled.tool, c().element, props.row, tooled.at, !!keys?.shift, w);
     else if (slip && moving) void dropSlip(slip);
     else if (drag && moving) void dropMove(drag);
-    else if (shiftHeld) toggleLayer('', c().element);
     else {
-      pickClip(c().element, !!props.filming);
+      const alone = pressClip(props.row, c().element, keys, !!props.filming);
       pickedTrack.set(null);
       // a folder's bar pressed twice folds or opens it, as its chevron does
-      if (props.folder && secondPress(`timeline-folder:${props.row}`)) toggleOpen(props.row, 'all', w);
+      if (alone && props.folder && secondPress(`timeline-folder:${props.row}`)) toggleOpen(props.row, 'all', w);
     }
     slip = null;
     drag = null;
@@ -289,7 +288,7 @@ function Clip(props: {
     snapLine.set(null);
   };
   const press = clipPress({ grant, move, release, terminate });
-  const picked = () => pickedClip(selection()?.layer, props.row, c().element);
+  const picked = () => clipPicked(props.row, c().element);
   const look = () => props.look;
   // dimmed: an agent's change lights others, a search on a track composition misses it (§7.8), or it is hidden alone
   const dimmed = () => (lit()?.elements.size && !lit()!.elements.has(c().element)) || missed(c()) || c().off;

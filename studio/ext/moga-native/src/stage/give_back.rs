@@ -24,9 +24,7 @@ impl Rig {
     }
 
     pub(super) fn showing(size: u32, seconds: i64, layers: &str) -> Self {
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) =
-            pollster::block_on(moga_gpu::gpu::device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(moga_gpu::gpu::device(None)).unwrap();
         let mut stage = Stage::new();
         // the first draw is the host's
         let woken = Arc::new(AtomicBool::new(true));

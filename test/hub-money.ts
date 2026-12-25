@@ -1,7 +1,7 @@
 // A made-up customer, staff and payment provider acting on a real Hub in any order, against a ledger of what the
 // provider really took (docs/decisions/hub.md#lifecycle). A walk is a list of numbered steps; what each does is read
 // from its numbers and from what is possible then, so any part of a walk is a walk, and a failing one can be cut down.
-// formal/billing/Money.tla checks the same rules on a model.
+// formal/money/Money.tla checks the same rules on a model.
 import { orgStateOf } from '../hub/org-life.ts';
 import type { OrgProfile } from '../hub/org-pay.ts';
 import { paymentsWaiting } from '../hub/billing-review.ts';
@@ -43,7 +43,16 @@ export function steps(seed: number, length: number): Step[] {
 type Checkout = { ext: string; kind: 'subscription' | 'prepaid' | 'change'; seats: number; base: number; order: Order | null; used: boolean; months: number };
 /** failing: a charge failed and may still go through; stopping: canceled since, and not over yet; canceling: until its
  * period ends, charged no more. */
-type Order = { id: string; checkout: Checkout; status: 'live' | 'failing' | 'canceling' | 'stopping' | 'ended'; end: number; seats: number; last?: boolean };
+type Order = {
+  id: string;
+  checkout: Checkout;
+  status: 'live' | 'failing' | 'canceling' | 'stopping' | 'ended';
+  end: number;
+  seats: number;
+  last?: boolean;
+  /** the order a change of seats opened in its place */
+  next?: Order;
+};
 /** Money the provider took. `given`: the organization had it at some moment after the Hub heard. */
 type Pay = {
   order: Order;
@@ -170,6 +179,17 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
       log.push(words);
       const p = await profile();
       const { pay } = e;
+      const replaced = e.type === 'subscription.canceled' && !gone && orders.find((q) => q.id === e.data.orderId)?.next;
+      if (
+        replaced &&
+        usable(before) &&
+        !p.gift &&
+        news.some((q) => q.type === 'subscription.payment_succeeded' && q.data.orderId === replaced.id && q.answered) &&
+        !news.some((q) => q.type === 'subscription.canceled' && q.data.orderId === replaced.id && q.heard)
+      ) {
+        count('the order a paid change replaced ends');
+        if (!usable(p)) throw new Broken('stopped', `${words}\na paid change of seats stopped it: ${JSON.stringify(p)}`);
+      } else if (replaced && usable(before) && !usable(p)) count('a change stops it until its news comes');
       e.heard ||= r.status === 200 || how !== 'whole';
       if (r.status !== 200 && r.status < 500) throw new Broken('refused', words);
       if (r.status !== 200 && how === 'whole') throw new Broken('unavailable', words);
@@ -306,7 +326,7 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
       log.push(`${iso(time)} owner deletes${how}: ${r.status}`);
       if (r.status !== 200) {
         if (unset && JSON.stringify(await profile()) !== was) throw new Broken('hidden', 'refused with payments not set up, and it changed');
-        // Waffo ends the order a change of seats replaced without a word, so the Hub may think it still charges
+        // the end of the order a change of seats replaced may never be told, so the Hub may think it still charges
         const told = (q: Order) => q.status === 'ended' && news.some((e) => e.type === 'subscription.canceled' && e.data.orderId === q.id && e.answered);
         const known = orders.filter((q) => q.checkout.kind !== 'prepaid' && news.some((e) => e.data.orderId === q.id && (e.heard || e.answered)));
         if (unset && known.every(told)) throw new Broken('hidden', 'refused with payments not set up, and every order is known to be over');
@@ -380,13 +400,24 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
         if (open.kind === 'change') {
           let o = open.order!;
           const more = open.seats > o.seats;
-          // Waffo's documentation has a change open a new order and end the old one without a word
+          // Waffo opens a new order, takes the money, and ends the old one before it tells of the change (seen on its Test
+          // Mode 2026-12-25; its documentation says it does not tell that end, so it does not always here)
           const anew = a * 1000 - Math.floor(a * 1000) < 0.5;
           if (anew) {
-            o.status = 'ended';
-            o = { id: `O${n}_${orders.length}`, checkout: open, status: 'live', end: o.end, seats: open.seats };
+            const from = o;
+            from.status = 'ended';
+            o = from.next = { id: `O${n}_${orders.length}`, checkout: open, status: 'live', end: from.end, seats: open.seats };
             orders.push(o);
             count('change opens a new order');
+            const price = await env.DB.prepare('SELECT change_price AS p FROM billing_test_checkouts WHERE external_id = ?')
+              .bind(open.ext)
+              .first<{ p: string }>();
+            if (more) tell('subscription.payment_succeeded', o, open, { chargedAmount: price!.p });
+            if (c < 0.85) {
+              tick(c);
+              tell('subscription.canceled', from, from.checkout);
+            }
+            tick(b);
           }
           o.seats = open.seats;
           did('pay change', ` ${open.ext}: ${open.seats} seats${anew ? `, as ${o.id}` : ''}`);

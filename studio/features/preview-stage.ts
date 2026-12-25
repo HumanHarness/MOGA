@@ -88,6 +88,8 @@ export const st = perScope(() => ({
   /** Each play, including a loop within the same load, owns its reports. */
   playId: 0,
   seeksAtPlay: 0,
+  /** The time a pause was asked to hold, until the stage says which frame it held (`shown`), and the request once asked. */
+  hold: null as null | { t: number; request?: number },
   record: null as null | ((t: number, ended: boolean) => boolean),
   stalled: '',
 }));
@@ -106,17 +108,36 @@ export const post = (m: object) => {
 export const choicesOpened = (attr: string) => {
   if (attr === 'blend') post({ type: 'blend-modes' });
 };
-/** Between Studio redraws the stage can already be several frames ahead. A moved playhead takes precedence. */
-function heldTime() {
+/** Whether the playhead is where the play that ran took it: nobody moved it since. */
+function followsPlay() {
   const own = st();
-  const t = untracked(playhead);
-  return own.lastT >= 0 && t === own.headT && own.seeksAtPlay === untracked(seekCount) ? own.lastT : t;
+  return own.lastT >= 0 && untracked(playhead) === own.headT && own.seeksAtPlay === untracked(seekCount);
+}
+/** Between Studio redraws the stage can already be several frames ahead. A moved playhead takes precedence. */
+const heldTime = () => (followsPlay() ? st().lastT : untracked(playhead));
+/** Paused where a play got to, the stage holds the frame it drew last, which can be one the Studio has not heard of
+ * (#2776), and `shown` says which. A frame asked for by hand is drawn as asked. */
+function askFrame(t: number, request: number) {
+  const own = st();
+  const at = followsPlay() ? own.lastT : t;
+  const held = followsPlay() || own.hold?.t === at;
+  own.hold = held ? { t: at, request } : null;
+  post({ type: 'frame', t: at, request, ...(held ? { held } : {}) });
+}
+/** The stage said which frame it drew: the playhead goes to the one a pause held, unless it was moved meanwhile. */
+function heldAt(request?: number, t?: number) {
+  const own = st();
+  const hold = own.hold;
+  if (hold?.request === undefined || request !== hold.request) return;
+  own.hold = null;
+  if (t !== undefined && !playing() && untracked(playhead) === hold.t) playhead.set(t);
 }
 function playAt(t: number) {
   const own = st();
   own.seeksAtPlay = untracked(seekCount);
   own.headT = t;
   own.lastT = -1;
+  own.hold = null;
   playhead.set(t);
   post({ type: 'play', t, playId: ++own.playId });
 }
@@ -463,6 +484,7 @@ export function onMessage(data: string, source?: WebViewRef | null) {
   } else if (m.type === 'shown') {
     const { request, t } = m as { request?: number; t?: number };
     shown(request, t);
+    heldAt(request, t);
     if (!playing()) hoverAgain();
   } else if (m.type === 'progress') {
     const p = m as { done?: number; total?: number };
@@ -664,7 +686,7 @@ scopeEffect(() => {
   }
   const t = playhead();
   if (!ready()) return frameReset();
-  drawFrame(t, (t, request) => post({ type: 'frame', t, request }), !untracked(reference));
+  drawFrame(t, askFrame, !untracked(reference));
 });
 
 /** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */
@@ -687,7 +709,10 @@ scopeEffect(() => {
     own.playAt = 0;
     own.playFrames = 0;
     // paused, the playhead lands on the frame the stage last showed, unless it was moved meanwhile
-    playhead.set(heldTime());
+    const t = heldTime();
+    // before what it is told by is cleared: the frame may be asked for after this (the effect above)
+    if (followsPlay() && own.hold?.t !== t) own.hold = { t };
+    playhead.set(t);
     own.headT = own.lastT = -1;
     return;
   }

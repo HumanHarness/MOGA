@@ -21,6 +21,8 @@ import { placeholdersLater, withPlaceholders } from '../ops/media-ids.ts';
 import { pngWidth, readPng, shrink, writePng } from '../ops/png-work.ts';
 import { readReferences, referenceFrame } from '../ops/references.ts';
 import { registry } from '../ops/registry.ts';
+import { decodeWebp } from '../ops/webp.ts';
+import { losslessWebp } from '../ops/webp-work.ts';
 import { REPO, tmpProject } from './helpers.ts';
 
 async function beside<T>(work: Promise<T>): Promise<{ answer: T; turns: number }> {
@@ -101,6 +103,26 @@ test('a PNG is written and read beside the server, with the pixels this thread w
   // a file that is no PNG fails alone; the worker goes on
   await assert.rejects(readPng(Buffer.from('not a picture')));
   assert.equal((await readPng(wrote.answer, 64)).width, 64);
+});
+
+test("a note's frame is encoded beside the server, every pixel kept, one after another", async () => {
+  const [w, h] = [1280, 720];
+  const raw = new Uint8Array(pixels(w, h));
+  const before = raw.slice();
+  const one = await beside(losslessWebp(raw, w, h));
+  assert.ok(one.turns > 100, `encoded on this thread (${one.turns} turns)`);
+  assert.deepEqual(raw, before, 'the pixels stay the asker’s');
+  const back = await decodeWebp(one.answer);
+  assert.deepEqual([back.width, back.height], [w, h]);
+  assert.ok(Buffer.from(back.data).equals(Buffer.from(raw)), 'a pixel changed');
+  // one that fails is told so and holds up none after it
+  const done: string[] = [];
+  await Promise.all([
+    losslessWebp(raw, w, h).then(() => done.push('frame')),
+    assert.rejects(losslessWebp(new Uint8Array(4), 20_000, 1)).then(() => done.push('bad')),
+    losslessWebp(new Uint8Array(16), 2, 2).then(() => done.push('small')),
+  ]);
+  assert.deepEqual(done, ['frame', 'bad', 'small']);
 });
 
 test('the worker runs from the bundled CLI, whose names a bundler changes', async () => {

@@ -3,7 +3,7 @@
 // follows), and what the person says about it: a comment, or good or bad.
 import { keyOf, keysInput } from './key-pick';
 import { keyPicked } from './key-picked';
-import { keyParams, loadPicked, rows } from './timeline-rows';
+import { keyParams, loadPicked, rows, shownAsClip } from './timeline-rows';
 import { track } from './consent';
 import { askShare } from './feedback-share';
 import { batch, untracked } from 'nsh';
@@ -112,9 +112,9 @@ const samePick = (a: ElementPick, b: ElementPick) => a.layer === b.layer;
  * timeline holds. What was picked in another tab is not carried into an added pick here. */
 export function inView(k: ElementPick) {
   const f = untracked(layerFocus);
-  if (untracked(timeline)?.composition && untracked(openGroup) !== null) return untracked(directElements).some((p) => p.layer === k.layer);
-  if (f) return k.layer === f.layer && (!f.scene || !k.scene || k.scene === f.scene);
   const tl = untracked(timeline);
+  if (tl?.composition && untracked(openGroup) !== null) return untracked(directElements).some((p) => p.layer === k.layer) || shownAsClip(k.layer);
+  if (f) return k.layer === f.layer && (!f.scene || !k.scene || k.scene === f.scene);
   return !tl || !!partOf(tl, k.scene, k.layer);
 }
 /** What is picked now that an added pick builds on: only what the tab in front shows. */
@@ -209,12 +209,11 @@ export function pickTrack(track: string) {
   selection.set({ scope: 'track', track, ...(from !== undefined ? { from, to } : {}), label: tr('pick.track', { name: track }) });
 }
 export function pickComposition() {
-  const d = timeline()?.duration ?? 0;
   selection.set({
     scope: 'composition',
     from: 0,
-    to: d,
-    label: composition() ? tr('pick.composition', { name: composition() }) : tr('pick.track', { name: asset() }),
+    to: clockEnd(),
+    label: noteComposition() ? tr('pick.composition', { name: noteComposition() }) : tr('pick.track', { name: asset() }),
   });
 }
 
@@ -282,7 +281,7 @@ function itemPreviewed(): Subject | null {
 }
 /** Whether a good or bad mark can be made in the tab in front: a composition, an asset or a reference video (a mark keeps
  * a frame of what it judged); a picture, a sound or a text takes comments only. */
-export const markable = () => !!(composition() || asset() || reference());
+export const markable = () => !!(noteComposition() || asset() || reference());
 /** 批注 (C): the toolbar about what the preview shows, whole, at the playhead; playing stops, the pick is untouched. */
 export function commentOnPreviewed() {
   const p = previewed();
@@ -556,7 +555,7 @@ function markInput(sel: Selection, verdict: 'good' | 'bad', note: string, rating
     };
   }
 
-  const film = composition();
+  const film = noteComposition();
   const element = sel.layer ?? sel.scene;
   const where = { region: sel.region, t: sel.t, from: sel.from, to: sel.to, element, elements: sel.layers, track: sel.track };
   if (!film && (sel.scope === 'composition' || sel.scope === 'frame')) return { ...said, ...where, scope: 'asset', asset: asset() };

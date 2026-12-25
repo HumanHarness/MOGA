@@ -23,7 +23,8 @@ export function remaining(start: number, now: number, lastTest: number, limit: n
 }
 
 // --test-force-exit can truncate a child's events even on exit 0. Require a successful
-// summary for each entry. On a failed process with incomplete evidence retry the entire list.
+// summary for each entry. A file that failed explains a failed process: run it and those without a summary again, and
+// keep what passed. With no such file any of them may have failed it, so retry the entire list.
 export function retryPlan(report: string, entries: string[], code: number) {
   const fallback = { pending: entries, drain: code === 0 ? entries : [] };
   try {
@@ -43,7 +44,7 @@ export function retryPlan(report: string, entries: string[], code: number) {
     if (code === 0) return { pending, drain: pending };
     if (!pending.length) return fallback;
     const drain = entries.filter((f) => !files.has(f));
-    return { pending: drain.length ? entries : pending, drain };
+    return { pending: drain.length === pending.length ? entries : pending, drain };
   } catch {
     return fallback;
   }

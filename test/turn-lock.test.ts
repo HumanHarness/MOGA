@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { jsonProject } from './helpers.ts';
+import { editFilm, retitled } from './film.ts';
+import { filmProject } from './helpers.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { nameChanges } from '../ops/history-names.ts';
@@ -17,14 +18,11 @@ const agent = (chat: string) => ({ kind: 'agent' as const, surface: 'mcp' as con
 
 /** A project with history started, and the other process half way through a change: lock held, file written, no commit. */
 function halfWay() {
-  const dir = jsonProject();
+  const dir = filmProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   fs.mkdirSync(path.join(dir, 'history', 'lock'));
-  const file = path.join(dir, 'compositions', 'teaser.json');
-  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-  doc.meta.label = 'moved by the url assignment';
-  fs.writeFileSync(file, JSON.stringify(doc, null, 2) + '\n');
+  editFilm(dir, retitled('moved by the url assignment'));
   /** The other process finishes: records its change under its author and lets go of the lock. */
   const finish = () => {
     const c = history.record(p, { author: agent('url'), op: 'edit_elements', message: 'url down' });
@@ -36,7 +34,7 @@ function halfWay() {
 
 test("a turn that names a file while another process is half way through a change leaves that change to it, and records none of it as this turn's", async () => {
   const { p, finish } = halfWay();
-  const naming = nameChanges(p, agent('cta'), ['compositions/teaser.json']);
+  const naming = nameChanges(p, agent('cta'), ['compositions/teaser.tsx']);
   const theirs = finish();
   const mine = await naming;
   assert.ok(theirs, "the other process's change is recorded under its own author");

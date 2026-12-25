@@ -50,7 +50,7 @@ export async function carried<T>(p: Project, name: string, i: In, change: () => 
     return r;
   }
   const home = name === 'rename' ? (i.kind === 'composition' ? i.from : undefined) : i.composition;
-  if (typeof home !== 'string' || !p.list('compositions').includes(home)) return change();
+  if (typeof home !== 'string' || !worldIn(p, home).home) return change();
   const lib = new Library(p);
   const mine = lib.examples({ composition: home, all: true }).filter((e) => !e.on && e.scope !== 'asset' && e.scope !== 'reference');
   if (!mine.length) return change();

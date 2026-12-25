@@ -1,5 +1,6 @@
 // The two versions of a composition or asset share a playhead. A narrow preview can stack the frames.
 // In chat or on a phone the same pair can play inline, with a play bar of its own.
+import { previewFormat } from './preview-format';
 import { ARROW } from '../ui/cursors';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel, layerName } from './labels';
@@ -384,8 +385,8 @@ const marked = (side: 'before' | 'after') =>
 type Mark = { layer: string; box: Region };
 const markBoxes = { before: scoped<Mark[]>([]), after: scoped<Mark[]>([]) };
 function Marks(props: { side: 'before' | 'after'; width: number }) {
-  const W = () => timeline()?.width ?? 1920,
-    H = () => timeline()?.height ?? 1080;
+  const W = () => previewFormat()?.width ?? 1920,
+    H = () => previewFormat()?.height ?? 1080;
   const k = () => props.width / W();
   const on = () => new Set(marked(props.side).map((m) => m.layer));
   // a layer over (nearly) the whole frame, a background or a grain, would only tint it all: those are not outlined
@@ -592,8 +593,8 @@ export const changedRanges = () => {
  * looked at and the verdicts being in the review side panel. The preview's drag around them scrubs by this width. */
 export function compareFrame(room: { width: number; height: number }) {
   if (grid()) return { ...gridLayout(room), stacked: false };
-  const aw = timeline()?.width ?? 16,
-    ah = timeline()?.height ?? 9;
+  const aw = previewFormat()?.width ?? 16,
+    ah = previewFormat()?.height ?? 9;
   const H = Math.max(80, room.height - 24),
     W = room.width;
   const fit = (w: number, h: number) => Math.max(0, Math.min(w / aw, h / ah));
@@ -641,8 +642,8 @@ const INLINE_PAD = 40;
 
 // Both inline players reserve room for two frames across the available width.
 export function pairHeight(width: number) {
-  const aw = timeline()?.width ?? 16;
-  const ah = timeline()?.height ?? 9;
+  const aw = previewFormat()?.width ?? 16;
+  const ah = previewFormat()?.height ?? 9;
   return Math.round((((width - 16) / 2) * ah) / aw);
 }
 

@@ -6,17 +6,18 @@
 import { untracked } from 'nsh';
 import { later } from '../background';
 import { outUrl, rpc } from '../api';
-import { composition, mode, playhead, playing, timeline } from '../store';
+import { mode, playhead, playing, shownComposition } from '../store';
 import { here, scoped } from '../scope';
 import { sharedThread } from './preview-quality';
+import { loadRevision } from './stage-page';
 
 /** The picture of a frame (its URL under out/) and the time it is of; shown only while that is the playhead's. */
 export const underlay = scoped<{ t: number; url: string } | null>(null);
 
-/** Stills made, by frame and theme, while the film is as it was (the same timeline). */
-const made = { tl: null as unknown, stills: new Map<string, string>() };
-const madeFor = (tl: unknown) => {
-  if (made.tl !== tl) Object.assign(made, { tl, stills: new Map() });
+/** Stills made, by frame and theme, while the film is as it was (what the preview loads again on). */
+const made = { film: '', stills: new Map<string, string>() };
+const madeFor = (film: string) => {
+  if (made.film !== film) Object.assign(made, { film, stills: new Map() });
   return made.stills;
 };
 
@@ -27,17 +28,24 @@ const PRIORITY = 7000;
  * was already. A time the playhead has left by then is dropped. */
 export function drewAt(t: number) {
   if (!sharedThread) return;
-  const name = untracked(composition);
-  const tl = untracked(timeline);
+  const name = untracked(shownComposition);
+  const film = untracked(loadRevision);
   const theme = untracked(mode);
-  if (!name || !tl || untracked(playing)) return;
+  if (!name || untracked(playing)) return;
   const key = `${name}@${t}:${theme}`;
-  const have = madeFor(tl).get(key);
+  const have = madeFor(film).get(key);
   if (have) return underlay.set({ t, url: have });
   const w = here();
   const now = () =>
     !w.closed &&
-    w.run(() => untracked(composition) === name && untracked(playhead) === t && untracked(mode) === theme && untracked(timeline) === tl && !untracked(playing));
+    w.run(
+      () =>
+        untracked(shownComposition) === name &&
+        untracked(playhead) === t &&
+        untracked(mode) === theme &&
+        untracked(loadRevision) === film &&
+        !untracked(playing),
+    );
   later({
     priority: () => (now() ? PRIORITY : 1e9),
     run: async (signal) => {
@@ -51,7 +59,7 @@ export function drewAt(t: number) {
       const file = r[0]?.file;
       if (!file) return;
       const url = outUrl(file);
-      madeFor(tl).set(key, url);
+      madeFor(film).set(key, url);
       if (now()) w.run(() => underlay.set({ t, url }));
     },
   });

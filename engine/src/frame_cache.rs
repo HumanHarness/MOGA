@@ -1380,8 +1380,7 @@ mod tests {
     include!("frame_cache/pressure.rs");
 
     pub(super) fn renderer() -> Renderer {
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         Renderer::new(device, queue)
     }
 

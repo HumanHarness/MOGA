@@ -1213,3 +1213,192 @@ fn the_page_server_bakes_a_page_s_frames_into_its_cache() {
     assert_eq!(kept, 2, "each frame baked is kept");
     let _ = std::fs::remove_dir_all(cache);
 }
+
+/// A film of lost.html, `frames` long, whose page loses its WebGL context as `lose` says, in a folder of its own.
+fn losing(project: &Path, lose: &str, frames: u32) -> PathBuf {
+    std::fs::create_dir_all(project).unwrap();
+    std::fs::write(
+        project.join("lost.html"),
+        include_str!("../fixture/outside/lost.html"),
+    )
+    .unwrap();
+    let film = project.join(format!("{lose}-{frames}.tsx"));
+    let duration = f64::from(frames) / 30.0;
+    std::fs::write(
+        &film,
+        format!(
+            r##"export default (
+  <Composition id="lost" width={{320}} height={{180}} fps={{30}} duration={{{duration}}} background="#000000">
+    <Html id="lost" x={{160}} y={{90}} w={{320}} h={{180}} src="lost.html" param:lose="{lose}" />
+  </Composition>
+);
+"##
+        ),
+    )
+    .unwrap();
+    film
+}
+
+fn frames_in(out: &Path) -> Vec<Vec<u8>> {
+    let mut files: Vec<_> = std::fs::read_dir(out)
+        .map(|dir| dir.map(|e| e.unwrap().path()).collect())
+        .unwrap_or_default();
+    files.sort();
+    files.iter().map(|f| std::fs::read(f).unwrap()).collect()
+}
+
+/// A WebGL context the browser takes away (#2619): the export is the same bytes as one without the loss, and a page
+/// that loses it each time stops the export, with no blank frame written or kept.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_that_loses_its_webgl_context_is_drawn_as_if_it_had_not() {
+    let (project, outs) = (scratch("lost"), scratch("lost-out"));
+    let run = |lose: &str| {
+        let film = losing(&project, lose, 9);
+        let (out, cache) = (outs.join(lose), outs.join(format!("{lose}-kept")));
+        let done = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+            .arg("--source")
+            .arg(film)
+            .args(["--outside", "cef", "--page-cache"])
+            .arg(&cache)
+            .arg("--out")
+            .arg(&out)
+            .output()
+            .expect("moga-gpu runs");
+        let said = String::from_utf8_lossy(&done.stderr).into_owned();
+        let kept = frames_in(&cache).len();
+        (done.status.success(), said, frames_in(&out), kept)
+    };
+    let (ok, said, never, kept) = run("never");
+    assert!(ok, "{said}");
+    assert_eq!((never.len(), kept), (9, 9));
+    let frame = pixels(&never[8]);
+    near(at(&frame, 300, 90), [0, 255, 0], "the page's green");
+    near(at(&frame, 8, 90), [255; 3], "the bar of the steps so far");
+    for lose in ["once", "given"] {
+        let (ok, said, frames, _) = run(lose);
+        assert!(ok, "{lose}: {said}");
+        assert!(frames == never, "{lose}: a frame differs");
+    }
+    let (ok, said, frames, kept) = run("always");
+    assert!(!ok, "a page without its context exported");
+    assert!(
+        said.contains("lost.html") && said.contains("frame 5: the page lost its WebGL context"),
+        "{said}"
+    );
+    assert!(frames.len() <= 5 && frames == never[..frames.len()]);
+    assert!(kept <= 5, "{kept} frames kept of 5 drawn");
+    let _ = std::fs::remove_dir_all(project);
+    let _ = std::fs::remove_dir_all(outs);
+}
+
+/// The same in a preview, which shows no blank frame and says why a page has none.
+#[test]
+#[ignore = "needs CEF"]
+fn a_preview_of_a_page_that_loses_its_webgl_context_shows_no_blank_frame() {
+    let mut server = Server::new("lost");
+    let of = |lose: &str, n: usize, frame: i64| {
+        placed(
+            "lost.html",
+            n,
+            frame,
+            &[(
+                "lose",
+                serde_json::json!({ "type": "string", "value": lose }),
+            )],
+        )
+    };
+    let is_whole = |frame: &(Vec<u8>, usize), steps: usize, name: &str| {
+        near(at(frame, 300, 90), [0, 255, 0], name);
+        near(at(frame, 4 * steps - 2, 90), [255; 3], name);
+        near(at(frame, 4 * steps + 2, 90), [0, 255, 0], name);
+    };
+    for frame in [4, 5, 6] {
+        let (got, _) = server.whole(&[of("once", 0, frame)]);
+        is_whole(&got[0], frame as usize, &format!("frame {frame}"));
+    }
+    let mut said = String::new();
+    for _ in 0..200 {
+        let (json, _) = server.ask(100, &[of("always", 1, 5)]);
+        assert_ne!(json["pages"][0]["frame"], 5, "a blank frame: {json}");
+        if json["errors"] != serde_json::json!([]) {
+            said = json["errors"].to_string();
+            break;
+        }
+    }
+    assert!(said.contains("lost its WebGL context"), "{said}");
+    let (got, _) = server.whole(&[of("always", 1, 6)]);
+    is_whole(&got[0], 6, "the frame after");
+}
+
+/// The processes of `parent` that Chromium started as `kind`.
+#[cfg(target_os = "linux")]
+fn children(parent: u32, kind: &str) -> Vec<String> {
+    let flag = format!("--type={kind}");
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .flatten()
+        .filter_map(|e| {
+            let line = std::fs::read(e.path().join("cmdline")).ok()?;
+            let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+            let of = stat.rsplit_once(')')?.1.split_whitespace().nth(1)?;
+            (of == parent.to_string() && line.split(|b| *b == 0).any(|a| a == flag.as_bytes()))
+                .then(|| e.file_name().to_string_lossy().into_owned())
+        })
+        .collect()
+}
+
+/// Chromium's GPU process, or the page's own, ends in the middle of an export (#2619): the same bytes again. A page
+/// whose process ends each time stops it.
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "needs CEF"]
+fn an_export_goes_on_when_a_process_of_chromium_ends() {
+    let (project, outs) = (scratch("ended"), scratch("ended-out"));
+    let film = losing(&project, "never", 60);
+    let run = |name: &str, end: Option<(&str, bool)>| {
+        let (out, log) = (outs.join(name), project.join(format!("{name}.log")));
+        let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+            .arg("--source")
+            .arg(&film)
+            .args(["--outside", "cef", "--out"])
+            .arg(&out)
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .expect("moga-gpu runs");
+        let written = || std::fs::read_dir(&out).map_or(0, Iterator::count);
+        let mut ended = 0;
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if let Some((kind, always)) = end
+                && written() >= 20
+                && (always || ended == 0)
+            {
+                for id in children(child.id(), kind) {
+                    let done = Command::new("kill").args(["-9", &id]).status().unwrap();
+                    ended += usize::from(done.success());
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        let said = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(ended > 0, end.is_some(), "{name}: {ended} ended");
+        (status.success(), said, frames_in(&out))
+    };
+    let (ok, said, whole) = run("whole", None);
+    assert!(ok, "{said}");
+    assert_eq!(whole.len(), 60);
+    for kind in ["gpu-process", "renderer"] {
+        let (ok, said, frames) = run(kind, Some((kind, false)));
+        assert!(ok, "{kind}: {said}");
+        assert!(frames == whole, "{kind}: a frame differs");
+    }
+    let (ok, said, frames) = run("always", Some(("renderer", true)));
+    assert!(!ok, "a page without a process exported");
+    assert!(said.contains("the page's process ended"), "{said}");
+    assert!(frames.len() < 60 && frames == whole[..frames.len()]);
+    let _ = std::fs::remove_dir_all(project);
+    let _ = std::fs::remove_dir_all(outs);
+}

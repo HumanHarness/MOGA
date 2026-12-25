@@ -10,13 +10,13 @@ import { PNG } from 'pngjs';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
 test('covers, cards and refs through HTTP and Hono', async () => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
-  const ctx = createContext(jsonProject());
-  const there = jsonProject();
-  fs.copyFileSync(path.join(there, 'compositions', 'teaser.json'), path.join(there, 'compositions', 'only-there.json'));
+  const ctx = createContext(filmProject());
+  const there = filmProject();
+  fs.copyFileSync(path.join(there, 'compositions', 'teaser.tsx'), path.join(there, 'compositions', 'only-there.tsx'));
   const other = createContext(there);
   const e = (await registry.run('open_project', { dir: other.project.dir }, ctx)) as { id: string };
   const srv = await listen(
@@ -49,9 +49,9 @@ test('covers, cards and refs through HTTP and Hono', async () => {
     ).json();
     assert.deepEqual(missing.ok ? null : missing.error, 'out/stills/f.png: no such still');
     const outside = await (
-      await requestOperation(scoped, 'cut_still', { file: 'compositions/teaser.json', cuts: [{ x: 0, y: 0, w: 1, h: 1, width: 1, height: 1 }] })
+      await requestOperation(scoped, 'cut_still', { file: 'compositions/teaser.tsx', cuts: [{ x: 0, y: 0, w: 1, h: 1, width: 1, height: 1 }] })
     ).json();
-    assert.deepEqual(outside.ok ? null : outside.error, 'compositions/teaser.json: not a still under out/ (a .png still wrote)');
+    assert.deepEqual(outside.ok ? null : outside.error, 'compositions/teaser.tsx: not a still under out/ (a .png still wrote)');
     const huge = await (await plain(scoped, 'cut_still', { file: 'out/stills/f.png', cuts: [{ x: 0, y: 0, w: 1, h: 1, width: 2048, height: 1 }] })).json();
     assert.deepEqual([huge.ok, huge.error], [false, 'invalid input for cut_still: cuts.0.width must be <= 1024']);
 
@@ -66,7 +66,7 @@ test('covers, cards and refs through HTTP and Hono', async () => {
       ['only-there', 'teaser'],
     );
     const here = await (await requestOperation(base, 'lookup', { ref: 'composition:only-there' })).json();
-    assert.deepEqual(here.ok ? null : here.error, 'composition "only-there" not found. The compositions: teaser, teaser-slash');
+    assert.deepEqual(here.ok ? null : here.error, 'composition "only-there" not found. The compositions: teaser');
     const nope = await (await requestOperation(base, 'lookup', { ref: 'nope:x' })).json();
     assert.match(nope.ok ? '' : nope.error, /^"nope:x" is not a ref: <kind>:<id>, kind one of rule, taste, /);
     const none = await (await plain(base, 'lookup', { ref: [] })).json();
@@ -74,9 +74,9 @@ test('covers, cards and refs through HTTP and Hono', async () => {
 
     // still and reference_frame refuse what they cannot draw before opening a page
     const fr = await (await requestOperation(scoped, 'still', { composition: 'only-there', t: [1], lang: 'fr' })).json();
-    assert.deepEqual(fr.ok ? null : fr.error, 'no translations for "fr" (add locales/fr.json; languages: zh, en)');
+    assert.deepEqual(fr.ok ? null : fr.error, 'no translations for "fr" (add locales/fr.json; languages: zh)');
     const nothing = await (await requestOperation(base, 'still', { composition: 'only-there', t: [1] })).json();
-    assert.deepEqual(nothing.ok ? null : nothing.error, 'composition "only-there" not found. The compositions: teaser, teaser-slash');
+    assert.deepEqual(nothing.ok ? null : nothing.error, 'composition "only-there" not found. The compositions: teaser');
     const noTimes = await (await plain(base, 'still', { composition: 'teaser', t: [] })).json();
     assert.deepEqual([noTimes.ok, noTimes.error], [false, 'invalid input for still: t must NOT have fewer than 1 items']);
     const noRef = await (await requestOperation(scoped, 'reference_frame', {})).json();

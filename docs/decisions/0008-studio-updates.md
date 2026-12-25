@@ -47,5 +47,9 @@ which writes and signs `latest.json` and uploads it after the archives.
   installer (`MOGA-<version>-windows-x86_64-setup.exe`, Inno Setup 6 on the packaging machine, per user, no admin),
   which the website offers as `windows-x64` in `releases.json`, and the portable zip as `windows-x64-portable`; the
   updater takes the zip either way.
+  Linux: two downloads as well: the AppImage, which the website offers as `linux-x64`, and the `.tar.gz` as
+  `linux-x64-portable`. Each updates from its own kind (`linux-x86_64-appimage` and `linux-x86_64` in the manifest): a new
+  AppImage takes the place of the old file, under the name the person gave it. It carries GTK 4 for desktops without one
+  and uses the system's where there is one (`scripts/linux-appimagetool.sh`).
 - Not used yet: code-only `.nshpkg` updates (they need a root key and release certificates, `nsh keygen` /
   `nsh certify`). They are the path for iOS, where an app cannot replace itself.

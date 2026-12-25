@@ -13,7 +13,7 @@ import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
 import { DRAG_PX } from './param-looks';
 import { compositionLength, timeLength } from './timeline-view';
-import { composition, playhead } from '../store';
+import { playhead, shownComposition } from '../store';
 import { base } from '../api';
 import { cacheStrip } from './cache-state';
 import { spans } from './cache-strip';
@@ -48,7 +48,7 @@ const CURSOR: Record<Grip, (held: boolean) => Cursor> = {
 export function RangeBar(props: Clock) {
   const ranges = (tier: 'memory' | 'disk') => {
     const cache = cacheStrip();
-    if (!cache || cache.project !== base() || cache.composition !== composition()) return [];
+    if (!cache || cache.project !== base() || cache.composition !== shownComposition()) return [];
     return spans(cache.value[tier], cache.value.fps, compositionLength(), props.x);
   };
   const per = () => props.length() / Math.max(1, props.width());

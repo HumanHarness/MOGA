@@ -921,9 +921,7 @@ pub(super) mod tests {
 
     #[test]
     fn metal_wakes_the_export_thread_without_polling() {
-        let instance = wgpu::Instance::default();
-        let (adapter, device, queue) =
-            pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
+        let (adapter, device, queue) = pollster::block_on(crate::gpu::device(None)).unwrap();
         if adapter.get_info().backend != wgpu::Backend::Metal {
             return;
         }
@@ -966,9 +964,7 @@ pub(super) mod tests {
 
     /// Each frame is brighter than its predecessor, so reuse or reordering shows up on decode.
     fn export(codec: Codec, fps: f64, frames: u64, path: &std::path::Path, prioritize_speed: bool) {
-        let instance = wgpu::Instance::default();
-        let (adapter, device, queue) =
-            pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
+        let (adapter, device, queue) = pollster::block_on(crate::gpu::device(None)).unwrap();
         let (w, h) = (256, 144);
         let frame = device.create_texture(&wgpu::TextureDescriptor {
             label: None,

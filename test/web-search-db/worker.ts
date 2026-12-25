@@ -2,8 +2,10 @@
 import { matching, useIndexStore, type Doc } from '../../ops/search-index.ts';
 import { webIndexStore } from '../../web/src/search-db.ts';
 
-useIndexStore(webIndexStore());
-self.onmessage = async (e: MessageEvent<{ id: number; scope: string; docs: Doc[]; words: string[][] }>) => {
+const store = webIndexStore();
+useIndexStore(store);
+self.onmessage = async (e: MessageEvent<'leave' | { id: number; scope: string; docs: Doc[]; words: string[][] }>) => {
+  if (e.data === 'leave') return store.leave();
   const { id, scope, docs, words } = e.data;
   try {
     self.postMessage({ id, keys: [...(await matching(scope, docs, words))].sort() });

@@ -553,3 +553,57 @@ test('timeline layers expose the same resting values as preview and refuse keys 
     assert.equal((await read(element)).get(name)?.keyable, false, element + '/' + name);
   await assert.rejects(registry.run('set_param', { composition: 'film', element: 'movie', name: 'pitch', t: 1, value: 'shift' }, ctx), /cannot be keyframed/);
 });
+
+test("an Html page's own values come with the label, type and range the page declares, and the ones left out at its default", async () => {
+  const { dir, ctx } = project(`export default (
+  <Composition id="film" width={400} height={200} fps={30} duration={2}>
+    <Html id="dial" src="pages/dial" w={400} h={200} x={200} y={100} param:angle={[{ at: 0, value: 0 }, { at: 1, value: 90 }]} param:shape="soft" />
+    <Html id="bare" src="pages/gone.html" w={400} h={200} x={200} y={100} param:angle={12} />
+  </Composition>
+);
+`);
+  fs.mkdirSync(path.join(dir, 'pages/dial'), { recursive: true });
+  const params = {
+    angle: { type: 'number', label: 'Turn', min: 0, max: 360, default: 5, group: 'Look' },
+    shape: { type: 'string', default: 'square' },
+    tint: { type: 'color', label: 'Tint', default: '#336699' },
+  };
+  fs.writeFileSync(path.join(dir, 'pages/dial/index.html'), `<!doctype html><script type="application/moga+json">${JSON.stringify({ params })}</script>`);
+  const of = async (element: string) => {
+    const got = (await registry.run('element_params', { composition: 'film', element }, ctx)) as ElementParams;
+    return (name: string) => got.params.find((p) => p.name === name)!;
+  };
+  const dial = await of('dial');
+  const angle = dial('param:angle');
+  assert.deepEqual([angle.label, angle.type, angle.min, angle.max, angle.group, angle.stops!.length], ['Turn', 'number', 0, 360, 'Look', 2]);
+  assert.deepEqual([dial('param:shape').label, dial('param:shape').type, dial('param:shape').value], ['shape', 'text', 'soft']);
+  assert.deepEqual([dial('param:tint').type, dial('param:tint').value, dial('param:tint').keyable], ['color', '#336699', true]);
+  // a page that is not there says nothing about a value the element writes
+  assert.equal((await of('bare'))('param:angle').label, 'param:angle');
+
+  // a value the element left at its default is set as any other
+  await registry.run('set_param', { composition: 'film', element: 'dial', name: 'param:tint', value: '#ff0000' }, ctx);
+  assert.equal((await of('dial'))('param:tint').value, '#ff0000');
+  assert.match(fs.readFileSync(path.join(dir, 'compositions/film.tsx'), 'utf8'), /param:tint="#ff0000"/);
+});
+
+test("the Studio's rows for an Html page's values follow what the page declares", async () => {
+  const { dir, ctx } = project(`export default (
+  <Composition id="film" width={400} height={200} fps={30} duration={2}>
+    <Html id="dial" src="pages/dial.html" w={400} h={200} x={200} y={100} param:turn={40} param:shape="soft" />
+    <Html id="bare" src="pages/gone.html" w={400} h={200} x={200} y={100} param:shape="soft" param:tint="#336699" />
+  </Composition>
+);
+`);
+  fs.mkdirSync(path.join(dir, 'pages'));
+  const params = { turn: { type: 'number', label: 'Turn', min: 0, max: 360 }, shape: { type: 'string' }, size: { type: 'number', default: 12 } };
+  fs.writeFileSync(path.join(dir, 'pages/dial.html'), `<script type="application/moga+json">${JSON.stringify({ params })}</script>`);
+  const { tree } = readTsx(ctx.project.dir, 'compositions/film.tsx');
+  const rows = new Map(tsxParams('compositions/film.tsx', tree, true).params.map((x) => [x.name, x]));
+  const turn = rows.get('dial/param:turn')!;
+  assert.deepEqual([turn.label, turn.min, turn.max], ['dial · Turn', 0, 360]);
+  assert.equal(rows.get('dial/param:size')!.value, 12);
+  // a text is a text, also where no page says so: a colour field would refuse it
+  assert.equal(rows.get('dial/param:shape')!.type, 'text');
+  assert.deepEqual([rows.get('bare/param:shape')!.type, rows.get('bare/param:tint')!.type], ['text', 'color']);
+});

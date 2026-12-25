@@ -6,6 +6,8 @@
 import { instanceAttrs, lensPx, layerLogAttrs, layerCstAttrs } from './tsx-inputs.ts';
 import { isEffect } from './node-edits.ts';
 import { inDepth } from './layer-depth.ts';
+import { pageValuesOf } from './page-values.ts';
+import { textSource } from './tsx-values.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
 
 /** Elements with no place of their own to show. */
@@ -64,5 +66,7 @@ export function attributes(n: TsxEl, tree?: TsxTree) {
     if (attrs.time === undefined) attrs.speed ??= '{1}';
     if (attrs.time !== undefined || attrs.speed !== '{1}') attrs.pitch ??= '"keep"';
   }
+  for (const [name, d] of Object.entries(pageValuesOf(tree, n) ?? {}))
+    if (d.default !== undefined) attrs[name] ??= typeof d.default === 'number' ? `{${d.default}}` : textSource(d.default);
   return attrs;
 }

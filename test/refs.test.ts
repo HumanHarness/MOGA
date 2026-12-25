@@ -7,10 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const ctx = createContext(jsonProject());
+const ctx = createContext(filmProject());
 const agent = { ...createContext(ctx.project.dir), surface: 'mcp' as const };
 const run = (name: string, input: Record<string, unknown>, c = ctx): Promise<any> => registry.run(name, input, c);
 after(() => {
@@ -21,7 +21,7 @@ const head = async () => (await run('history', { limit: 1 }))[0].id as string;
 
 test('search finds rules, feedback and changes in brief, each a ref that lookup opens in full', async () => {
   const note = await run('add_note', { composition: 'teaser', t: 0.5, layer: 'logo', text: '标志和标语挤在一起了，'.repeat(12) });
-  await run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 180 }, feedback: [note.id], message: '标志缩小，让开标语' }, agent);
+  await run('set_props', { composition: 'teaser', layer: 'logo', props: { size: 180 }, feedback: [note.id], message: '标志缩小，让开标语' }, agent);
 
   const rules = await run('search', { q: 'collision', kind: 'rule' });
   assert.equal(rules[0].ref, 'rule:layout/collision');
@@ -51,7 +51,7 @@ test('search finds rules, feedback and changes in brief, each a ref that lookup 
   assert.deepEqual(opened[2].detail.feedback, [`feedback:${note.id}`]);
   assert.deepEqual(
     opened[2].detail.fields.map((f: { path: string; after: unknown }) => [f.path, f.after]),
-    [['/elements/endcard/elements/logo/props/fontSize', 180]],
+    [['/root/teaser/children/endcard/children/logo/attrs/size', '{180}']],
   );
   await assert.rejects(run('lookup', { ref: 'rule:nope/nothing' }), /no rule/);
   await assert.rejects(run('lookup', { ref: 'nope:x' }), /not a ref/);
@@ -65,7 +65,7 @@ test('a change names what it was based on; changes shows each ref in brief with 
     {
       composition: 'teaser',
       layer: 'logo',
-      props: { fontSize: 170 },
+      props: { size: 170 },
       message: '按碰撞规则让开标语',
       basis: ['rule:layout/collision', 'taste', `commit:${earlier.slice(0, 8)}`],
     },
@@ -89,7 +89,7 @@ test('a change names what it was based on; changes shows each ref in brief with 
 
   // a made-up ref links the change to nothing: refused, and nothing changes
   await assert.rejects(
-    run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 1 }, basis: ['rule:made/up'] }, agent),
+    run('set_props', { composition: 'teaser', layer: 'logo', props: { size: 1 }, basis: ['rule:made/up'] }, agent),
     /nothing at ref "rule:made\/up"/,
   );
   assert.equal(await head(), to);
@@ -97,11 +97,7 @@ test('a change names what it was based on; changes shows each ref in brief with 
 
 test('the feedback a change answers is not repeated in its basis', async () => {
   const note = await run('add_note', { composition: 'teaser', t: 0.5, layer: 'logo', text: '标志再大一点' });
-  await run(
-    'set_props',
-    { composition: 'teaser', layer: 'logo', props: { fontSize: 200 }, feedback: [note.id], basis: [`feedback:${note.id}`, 'taste'] },
-    agent,
-  );
+  await run('set_props', { composition: 'teaser', layer: 'logo', props: { size: 200 }, feedback: [note.id], basis: [`feedback:${note.id}`, 'taste'] }, agent);
   assert.deepEqual((await run('lookup', { ref: `commit:${await head()}` })).detail.basis, ['taste']);
 });
 
@@ -117,7 +113,7 @@ test("a project's own code rule is a ref too", async () => {
 });
 
 test('lookup opens a TSX composition found by search without sending the keyframes', async (t) => {
-  const dir = jsonProject();
+  const dir = filmProject();
   const local = createContext(dir);
   t.after(async () => {
     await local.renderer.close();
@@ -140,6 +136,6 @@ export default (
   assert.match(part.summary, /640×360.*30 fps.*2 s/);
   assert.equal(part.detail.path, file);
   assert.doesNotMatch(JSON.stringify(part), /get_composition|value:320|plate/);
-  assert.ok(Array.isArray(teaser.detail.elements));
+  assert.equal(teaser.detail.path, 'compositions/teaser.tsx');
   await assert.rejects(run('lookup', { ref: 'composition:absent' }, local), /not found/);
 });

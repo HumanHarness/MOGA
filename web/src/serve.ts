@@ -12,7 +12,7 @@ import { bakedFile, serveBaked } from './serve-baked.ts';
 import { inlineCode, mediaPaths } from './inline.ts';
 import fs, { written } from './node/fs.ts';
 import { storePreviewFrame } from './preview-frame.ts';
-import { ensureProject, flush, unloadedProjects } from './store.ts';
+import { ensureProject, flush, local, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
 import { sendFile } from '../../ops/stage-server.ts';
@@ -22,6 +22,7 @@ import { downloadEvents, type Download } from '../../ops/download.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../../ops/presence.ts';
 import { presenceHost } from '../../ops/presence-agent.ts';
 import { heard, liveBring } from '../../ops/live-sync.ts';
+import { statusMoved } from '../../ops/live-told.ts';
 import type { registry as Registry } from '../../ops/registry.ts';
 
 export type Wire = { method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
@@ -173,8 +174,15 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
   });
 
   // and live sync's: a chat whose reply another device is making, a media file on its way (no write seen here)
-  heard.add((dir, file) => {
+  const told = (dir: string, file: string) => {
     if (dir === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ file })}\n\n`));
+  };
+  heard.add(told);
+  // browser storage has the last change (local-copy.ts): the status no longer says it is only in this tab (#2856)
+  let only = local.unsaved();
+  local.onChange(({ unsaved }) => {
+    if (only && !unsaved) statusMoved(o.projectDir, told);
+    only = unsaved;
   });
 
   // a request for the project's files (media, a stage, a page) reads the project from browser storage first; an

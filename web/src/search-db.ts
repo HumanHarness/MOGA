@@ -6,8 +6,10 @@
 // That VFS holds its files open, so only one tab of the origin can use them at a time. A tab takes the lock LOCK
 // (navigator.locks) before it opens them and keeps them for its searches and IDLE after the last; a tab that wants them
 // says so on CHANNEL and asks for the lock, and the tab that has them closes its databases, lets the files go
-// (pauseVfs) and gives the lock up as soon as its own search is done. A search that waits past WAIT (the other tab
-// frozen in the background) reads an index of its own in memory. Where the VFS cannot start (the engine in the page,
+// (pauseVfs) and gives the lock up as soon as its own search is done. A page the person leaves lets them go too
+// (leave): Safari keeps it for the back button with its worker stopped, the lock still held and no message heard. A
+// search that waits past WAIT (the other tab frozen in the middle of a search) reads an index of its own in memory, and
+// so do the ones after it, without waiting, until the lock is free. Where the VFS cannot start (the engine in the page,
 // or no OPFS, as in some private windows), the indexes are kept in memory for the visit, with the same queries.
 //
 // The index is only a cache: losing it costs time, never the answer. A scope's file that fails (storage full, a
@@ -15,8 +17,8 @@
 // builds the file again. The pool keeps the indexes of the KEEP scopes used last, so those of projects deleted or not
 // opened for long do not stay forever.
 // formal/search-index checks the turns: no two tabs have the files at once, no tab writes from an index another tab
-// has changed since, and a search ends unless its own tab is frozen.
-import type { IndexDb, IndexStore } from '../../ops/search-index.ts';
+// has changed since, no page left keeps the files between searches, and a search ends unless its own tab is frozen.
+import { INDEX_VERSION, type IndexDb, type IndexStore } from '../../ops/search-index.ts';
 
 type Sqlite3 = Awaited<ReturnType<(typeof import('@sqlite.org/sqlite-wasm'))['default']>>;
 type Pool = Awaited<ReturnType<Sqlite3['installOpfsSAHPoolVfs']>>;
@@ -41,11 +43,15 @@ const CACHE = 65536;
 /** When each scope's file was last opened, in a database of its own in the pool. */
 const USED = '/used.sqlite3';
 
+/** The start of every scope's file, and of those of this version: a file of another has other tables and pages. */
+const INDEX = '/index-';
+const CURRENT = `${INDEX}v${INDEX_VERSION}-`;
+
 /** A scope's file in the pool: a hash of its name (a project's folder and what is searched in it). */
 function fileOf(scope: string) {
   let h = 0x811c9dc5;
   for (let k = 0; k < scope.length; k++) h = Math.imul(h ^ scope.charCodeAt(k), 0x01000193);
-  return `/index-${(h >>> 0).toString(16)}-${scope.length}.sqlite3`;
+  return `${CURRENT}${(h >>> 0).toString(16)}-${scope.length}.sqlite3`;
 }
 
 /** One database open, with its statements prepared once and finalised as it closes. */
@@ -80,7 +86,8 @@ function opened(db: Db): IndexDb & { close(): void } {
 
 const failed = (what: string, e: unknown) => console.warn(`search index: ${what}; searching an index in memory`, e);
 
-export function webIndexStore(): IndexStore {
+/** The store, and `leave`, called as the page is left. */
+export function webIndexStore(): IndexStore & { leave(): void } {
   let lib: Promise<Sqlite3> | undefined;
   // the pool once installed (null: it could not start, and the indexes are in memory); undefined: not tried yet
   let pool: Pool | null | undefined;
@@ -94,12 +101,18 @@ export function webIndexStore(): IndexStore {
   // the lock, while this tab holds it: calling it gives it up
   let letGo: (() => void) | null = null;
   let wanted = false;
+  // while this tab asks for the lock: another tab may ask too, and says so before this one has it
+  let asking = false;
+  // a request for the lock that a search gave up on: it stays, and says when the lock is free
+  let late = false;
+  // ends the request for the lock, made or late
+  let request: AbortController | undefined;
   // one turn at a time in this tab
   let queue: Promise<unknown> = Promise.resolve();
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(CHANNEL) : null;
   if (channel)
     channel.onmessage = (e) => {
-      if (e.data !== 'want' || !letGo) return;
+      if (e.data !== 'want' || !(letGo || asking)) return;
       wanted = true;
       // between searches: given up now; during one, as it ends
       queue = queue.then(() => wanted && release());
@@ -125,20 +138,32 @@ export function webIndexStore(): IndexStore {
   /** Whether this tab has the files now: false when another tab kept them past WAIT. */
   async function take(sqlite3: Sqlite3): Promise<boolean> {
     if (letGo || pool === null || typeof navigator === 'undefined' || !navigator.locks) return true;
+    if (late) return false;
+    asking = true;
     channel?.postMessage('want');
+    const { signal } = (request = new AbortController());
     const got = await new Promise<boolean>((done) => {
-      void navigator.locks
-        .request(
-          LOCK,
-          { signal: AbortSignal.timeout(WAIT) },
-          () =>
-            new Promise<void>((held) => {
-              letGo = held;
-              done(true);
-            }),
-        )
-        .catch(() => done(false));
+      const waited = setTimeout(() => {
+        late = true;
+        done(false);
+      }, WAIT);
+      navigator.locks
+        .request(LOCK, { signal }, () => {
+          clearTimeout(waited);
+          // free at last, with no search waiting: the next one asks again and has it at once
+          if (late) return void (late = false);
+          return new Promise<void>((held) => {
+            letGo = held;
+            done(true);
+          });
+        })
+        .catch(() => {
+          clearTimeout(waited);
+          late = false;
+          done(false);
+        });
     });
+    asking = false;
     if (!got) return false;
     if (pool === undefined) {
       try {
@@ -170,17 +195,19 @@ export function webIndexStore(): IndexStore {
     return opened(db);
   }
 
-  /** Records that `file` is used now, and removes the files of the scopes used longest ago (or never recorded) past
-   * KEEP. When the record itself fails it is removed and kept again from now on: a scope's index never waits on it. */
+  /** Records that `file` is used now, and removes the files of other versions, and past KEEP those of the scopes used
+   * longest ago (or never recorded). When the record itself fails it is removed and kept again from now on: a scope's
+   * index never waits on it. */
   function makeRoom(p: Pool, file: string) {
     try {
       used ??= opened(new p.OpfsSAHPoolDb(USED));
       used.exec('CREATE TABLE IF NOT EXISTS used (file TEXT PRIMARY KEY, at INTEGER NOT NULL)');
       const at = new Map(used.all('SELECT file, at FROM used').map((r) => [r.file as string, r.at as number]));
       const open = new Set([...dbs.keys()].map(fileOf));
-      const kept = p.getFileNames().filter((f) => f.startsWith('/index-') && f.endsWith('.sqlite3') && f !== file);
+      const files = p.getFileNames().filter((f) => f.startsWith(INDEX) && f.endsWith('.sqlite3') && f !== file);
+      const kept = files.filter((f) => f.startsWith(CURRENT));
       const old = kept.filter((f) => !open.has(f)).sort((a, b) => (at.get(a) ?? 0) - (at.get(b) ?? 0));
-      const out = old.slice(0, Math.max(0, kept.length + 1 - KEEP));
+      const out = [...files.filter((f) => !f.startsWith(CURRENT)), ...old.slice(0, Math.max(0, kept.length + 1 - KEEP))];
       for (const f of out) {
         p.unlink(f);
         p.unlink(`${f}-journal`);
@@ -249,6 +276,10 @@ export function webIndexStore(): IndexStore {
   }
 
   return {
+    leave() {
+      request?.abort();
+      queue = queue.then(() => letGo && release());
+    },
     turn<T>(scope: string, f: (db: IndexDb) => T): Promise<T> {
       const run = queue.then(async () => {
         const { db, sqlite3, file } = await dbFor(scope);

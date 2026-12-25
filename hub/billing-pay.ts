@@ -181,7 +181,11 @@ export async function cancelOrg(env: Env, id: string, org: OrgProfile): Promise<
     const c = await cancelOrder(env, order);
     if (!c.ok)
       return fail(c.status === 503 ? 503 : 502, `the change of seats that waits for the next period was not canceled (${c.message}); try again in a minute`);
-    await env.DB.prepare("UPDATE billing_test_checkouts SET status = 'canceled', updated_at = ? WHERE order_id = ? AND status = 'pending'")
+    // one paid for already still takes effect, and lasts until its period ends
+    await env.DB.prepare(
+      `UPDATE billing_test_checkouts SET status = 'canceled', updated_at = ? WHERE order_id = ? AND status = 'pending' AND external_id NOT IN
+         (SELECT external_id FROM billing_test_events WHERE event_type = 'subscription.payment_succeeded' AND external_id IS NOT NULL)`,
+    )
       .bind(now(), order)
       .run();
   }

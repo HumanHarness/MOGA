@@ -17,11 +17,20 @@ const feedbackCode = bridge('feedback.ts');
 const native = bridge('native-stage.tsx');
 const signal = <T>(value: T) => Object.assign(() => value, { set: (next: T) => (value = next) });
 type Ref = { postMessage(data: string): void };
-type Renderer = { onLoaded(data: object): void; onTime(data: { t: number; plays?: number }): void; onEnded(data?: { plays?: number }): void };
-type Command = { type: string; tune?: object | null; t?: number; seq?: number; playId?: number };
+type Renderer = {
+  t: number;
+  held: boolean;
+  playing: boolean;
+  onShown(data: { request: number; t: number }): Promise<void>;
+  onLoaded(data: object): void;
+  onTime(data: { t: number; plays?: number }): void;
+  onEnded(data?: { plays?: number }): void;
+};
+type Command = { type: string; held?: boolean; request?: number; tune?: object | null; t?: number; seq?: number; playId?: number };
 
 function studio() {
   let ms = 100;
+  let requests = 0;
   const playing = signal(false);
   const playhead = signal(0);
   const composition = signal('cards');
@@ -51,6 +60,9 @@ function studio() {
     AT_START,
     moved,
     shown: noop,
+    drawFrame: (t: number, draw: (t: number, request: number) => void) => draw(t, ++requests),
+    frameReset: noop,
+    nativeStageShown: () => true,
     hoverAgain: () => hover.push('again'),
     clearHover: () => hover.push('clear'),
     here: () => ({ run: (f: () => void) => f() }),
@@ -153,12 +165,19 @@ function studio() {
   };
   return {
     p,
+    feedback,
     mount,
     seek(t: number) {
       feedback.seek(t);
       effects.at(-1)!();
     },
     play,
+    /** The effects of the playhead (the frame asked for) and of playing (where the playhead lands), in either order. */
+    settle(playingFirst = false) {
+      const from = playhead();
+      for (const at of playingFirst ? [-1, -2] : [-2, -1]) effects.at(at)!();
+      if (playhead() !== from) effects.at(-2)!();
+    },
     playing,
     playhead,
     composition,
@@ -735,5 +754,47 @@ test('a written tune covers the old document until the load carrying the write i
     else if (end === 'page gone') s.close();
     await back;
     assert.equal(untunes(), end === 'page gone' ? 0 : 1, end);
+  }
+});
+
+test('a pause holds the frame the stage drew last, heard of or not, and the playhead goes to it (#2776)', async () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    let state = seed;
+    const random = (below: number) => (state = (state * 48271) % 2147483647) % below;
+    const s = studio();
+    s.playhead.set(1);
+    s.settle();
+    for (let round = 0; round < 12; round++) {
+      const why = `seed ${seed}, round ${round}`;
+      s.play();
+      let heard = Math.round(s.playhead() * 30);
+      for (let n = 1 + random(6); n > 0; n--) s.time(++heard, 5 + random(60));
+      // drawn, and not heard of yet
+      const drawn = heard + random(3);
+      const byHand = random(3) === 0;
+      if (byHand) s.feedback.seek((heard - 1) / 30);
+      s.playing.set(false);
+      s.settle(random(2) === 0);
+      const ask = s.last()!;
+      assert.equal(ask.held ?? false, !byHand, why);
+      if (byHand) {
+        assert.equal(ask.t, (heard - 1) / 30, why);
+        continue;
+      }
+      assert.equal(ask.t, heard / 30, why);
+      const moved = random(3) === 0;
+      if (moved) {
+        // elsewhere and back to the frame the pause named, before the stage has answered
+        for (const t of [0, ask.t!]) {
+          s.playhead.set(t);
+          s.settle();
+        }
+        assert.equal(s.last()!.held, undefined, why);
+      }
+      s.p.onMessage(JSON.stringify({ type: 'shown', request: ask.request, t: drawn / 30 }));
+      assert.equal(s.playhead(), moved ? ask.t : drawn / 30, why);
+      if (s.playhead() !== ask.t) s.settle();
+      assert.equal(s.last()!.t, s.playhead(), why);
+    }
   }
 });

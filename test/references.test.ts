@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { MG } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { createHandler } from '../server/http.ts';
@@ -223,10 +222,12 @@ test('a video on disk is used where it is: linked, not copied, played from there
   // a layer names it by its absolute path; the stage server gives its frames, and nothing outside the links
   await run('put_composition', {
     name: 'cut',
-    composition: {
-      meta: { width: 160, height: 90, fps: 30 },
-      scenes: [{ id: 's', start: 0, end: 2, layers: [{ id: 'v', type: 'video', props: { src, x: 80, y: 45, w: 160, h: 90 } }] }],
-    },
+    tsx: `export default (
+  <Composition id="cut" width={160} height={90} fps={30} duration={2}>
+    <Video id="v" src=${JSON.stringify(src)} x={80} y={45} w={160} h={90} />
+  </Composition>
+);
+`,
   });
   await run('put_composition', {
     name: 'film',
@@ -246,9 +247,6 @@ test('a video on disk is used where it is: linked, not copied, played from there
   assert.deepEqual(await run('missing_references', {}), [{ path: src, name: 'podcast.mp4', compositions: ['cut', 'film'] }]);
   assert.equal((await run('relink_reference', { from: src, to: moved })).path, moved);
   assert.deepEqual(await run('missing_references', {}), []);
-  // the layer names it by its id, which now leads to where it is
-  assert.equal(MG.docLayers(ctx.project.get('compositions', 'cut'))[0].layer.props!.src, 'media:podcast');
-  assert.equal(MG.docLayers(ctx.project.stageDoc('cut'))[0].layer.props!.src, moved);
   // a film in TSX names it by its path, written again
   assert.match(
     fs.readFileSync(path.join(ctx.project.dir, 'compositions/film.tsx'), 'utf8'),
