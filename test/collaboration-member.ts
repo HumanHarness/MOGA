@@ -1,5 +1,6 @@
 // Real registry and live sync on one organisation member's copy. Tests can hold both
 // directions of its socket independently. Only project changes enter the queues.
+import { FORMAT } from '../core/format-version.ts';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -60,7 +61,7 @@ export function member(
     typeof initial === 'object'
       ? initial
       : initial
-        ? { 'moga.json': { name: 'Test', format: '3.0', lang: 'zh' }, [file]: source }
+        ? { 'moga.json': { name: 'Test', format: FORMAT, lang: 'zh' }, [file]: source }
         : { 'moga.json': { name: 'Empty' } },
   );
   const ctx = createContext(dir);

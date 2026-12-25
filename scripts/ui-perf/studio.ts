@@ -48,6 +48,8 @@ export type Studio = {
   stage: () => Frame | undefined;
   /** operations asked for since the last `takeOps()`, by name */
   takeOps: () => Record<string, number>;
+  /** operations asked for and not answered yet, by name */
+  openOps: () => string[];
   /** each operation asked for since the last `takeAsks()`, with what it was asked (its name and body), and how often */
   takeAsks: () => Map<string, number>;
   /** errors thrown in the page, and whether the tab crashed */
@@ -255,15 +257,23 @@ export async function openStudio(
   page.on('crash', () => (crashed = true));
   const ops: Record<string, number> = {};
   const asks = new Map<string, number>();
+  const open = new Map<unknown, string>();
+  const opOf = (url: string) => /\/api\/ops\/([a-z_]+)/.exec(url)?.[1];
   const count = (url: string, body: string | null) => {
-    const m = /\/api\/ops\/([a-z_]+)/.exec(url);
-    if (!m) return;
-    ops[m[1]!] = (ops[m[1]!] ?? 0) + 1;
-    const k = `${m[1]} ${(body ?? '').slice(0, 300)}`;
+    const op = opOf(url);
+    if (!op) return;
+    ops[op] = (ops[op] ?? 0) + 1;
+    const k = `${op} ${(body ?? '').slice(0, 300)}`;
     asks.set(k, (asks.get(k) ?? 0) + 1);
   };
   // the tab's own MOGA answers in a service worker: its fetches are seen on the context, the page's on the page
-  context.on('request', (r) => count(r.url(), r.postData()));
+  context.on('request', (r) => {
+    count(r.url(), r.postData());
+    const op = opOf(r.url());
+    if (op) open.set(r, op);
+  });
+  context.on('requestfinished', (r) => open.delete(r));
+  context.on('requestfailed', (r) => open.delete(r));
 
   const started = () => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 120_000 });
   await page.goto(base);
@@ -392,6 +402,7 @@ export async function openStudio(
       asks.clear();
       return out;
     },
+    openOps: () => [...open.values()],
     takeOps: () => {
       const out = { ...ops };
       for (const k of Object.keys(ops)) delete ops[k];

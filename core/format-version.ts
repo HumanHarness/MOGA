@@ -4,7 +4,7 @@
 /** The format a project is written in when moga.json says none (tsx-format.md#versions). */
 export const FIRST_FORMAT = '1.0';
 /** The format this MOGA writes. */
-export const FORMAT = '3.1';
+export const FORMAT = '4.0';
 
 /** The format a project's moga.json (or a source package's `engine`) says its files are written in. */
 export const formatOf = (said: unknown): string => (typeof said === 'string' ? said : FIRST_FORMAT);
@@ -13,6 +13,9 @@ export const major = (format: string) => Number(format.split('.')[0]);
 
 /** Whether files that say this format are to be written in today's. */
 export const behind = (said: unknown): boolean => major(formatOf(said)) < major(FORMAT);
+
+/** Whether files that say this format were written by a newer MOGA: they are neither moved nor marked older. */
+export const ahead = (said: unknown): boolean => major(formatOf(said)) > major(FORMAT);
 
 /** The format of a project given as its files (its moga.json as read). */
 export const projectFormat = (files: Record<string, unknown>): string => formatOf((files['moga.json'] as { format?: unknown } | null | undefined)?.format);

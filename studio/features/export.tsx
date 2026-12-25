@@ -168,9 +168,6 @@ export const pickedLayer = () => {
 /** Every composition open in a tab, a TSX one (its file's tab) by its name. */
 export const openComps = () => [...new Set(tabs().flatMap((t) => tabComposition(t) ?? []))];
 export const isTsx = (name: string) => info()?.compositions.find((c) => c.name === name)?.format === 'tsx';
-/** Whether a composition can be exported without its background, and one element of it alone. The browser's engine
- * writes a TSX one whole and opaque (web/src/engine-draw.ts). */
-export const keepsAlpha = (name: string) => !WEB || !isTsx(name);
 /** Only the open composition alone has a scene under the playhead and a stretch picked on the ruler. */
 const single = () => targets().length === 1 && targets()[0] === shownComposition();
 
@@ -183,7 +180,7 @@ function prepare(names?: string[]) {
   targets.set(list);
   file.set(list[0]);
   range.set(single() && stretch() ? 'selection' : 'whole');
-  alone.set(single() && keepsAlpha(list[0]) ? pickedLayer() : '');
+  alone.set(single() ? pickedLayer() : '');
   pickFormat('mp4');
   resetDeck();
   resetSound();
@@ -695,7 +692,7 @@ export function ExportDialog() {
             <SoundOptions label={label} note={note} seconds={seconds()} />
           </If>
           <View class={listen() ? 'hidden' : 'gap-(--space-5)'}>
-            <FormatPicker label={label} note={note} opaque={!targets().every(keepsAlpha)} />
+            <FormatPicker label={label} note={note} />
             <View class="gap-(--space-2)">
               <Text class={label}>{tr('export.quality')}</Text>
               <Segmented

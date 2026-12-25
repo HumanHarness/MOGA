@@ -56,52 +56,6 @@ export const pageUrl =
   (src: string) =>
     /^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), new URL(base, document.baseURI)).href;
 
-// A package never receives the stage origin. Only the pinned, self-contained device
-// page is eligible. Send clock commands through a private port, without a URL resolver.
-export function deviceDocument(src: string, html: string, shim: string) {
-  if (!html || src !== 'packages/@moga/product-ui/pages/device-3d.html') throw new Error('unavailable package page');
-  const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
-  // Chromium can report a successful paint while omitting an opaque-origin iframe.
-  // This pinned page draws one WebGL canvas. Copy it inside its sandbox, including
-  // the entrance opacity and excluding the clock marker, then transfer only pixels.
-  const bridge = `(() => {
-    const tick = requestAnimationFrame.bind(window);
-    addEventListener('message', function connect(e) {
-      if (e.source !== parent || !e.ports[0]) return;
-      removeEventListener('message', connect);
-      const port = e.ports[0];
-      port.onmessage = ({ data: { frame, fps, state, width, height } }) => {
-        try {
-          window.__moga.goto(frame, fps, state);
-          function check() {
-            const shown = window.__moga.shown();
-            if (shown === ${LOST}) return port.postMessage({ lost: true });
-            if (shown === 65535 || shown === 65534) return port.postMessage(null);
-            if (shown !== frame + 1) return tick(check);
-            try {
-              const source = document.querySelector('device-3d canvas');
-              const target = new OffscreenCanvas(width, height);
-              const g = target.getContext('2d');
-              g.globalAlpha = Number(getComputedStyle(source).opacity);
-              g.drawImage(source, 0, 0, source.width, source.height * (innerHeight - ${MARKER}) / innerHeight, 0, 0, width, height);
-              if (!window.__moga.whole()) return port.postMessage({ lost: true });
-              const bitmap = target.transferToImageBitmap();
-              try { port.postMessage({ frame, bitmap }, [bitmap]); }
-              catch (error) { bitmap.close(); throw error; }
-            } catch { port.postMessage(null); }
-          }
-          check();
-        } catch { port.postMessage(null); }
-      };
-    });
-  })();`;
-  return html.replace(
-    '<!doctype html>',
-    () =>
-      `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><script>${bridge}</script><script>${shim.replace(/<\/script/gi, '<\\/script')}</script>`,
-  );
-}
-
 /** A caller that has already authorized and verified these bytes binds them to one source.
  * This is not a resolver and is never populated from page metadata. */
 export type VerifiedPage = { readonly src: string; readonly html: string };
@@ -253,6 +207,9 @@ export type DrawerOptions = {
   own?: string[];
   /** The web's fetch: another one in tests. */
   web?: typeof fetch;
+  /** All the files there are, by path, in base64: a Hub item's before it is imported (ops/market-source.ts). Its pages
+   * read these and what MOGA ships, never the open project or the web. */
+  files?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -260,7 +217,7 @@ export type DrawerOptions = {
  * (`pageShim`). One page is drawn at a time, each in a frame with an origin of its own, where it draws itself
  * (runtime/page-document.ts) and hands its picture over a private port.
  */
-export function pageDrawer(url: (src: string) => string, shim: string, device?: string | VerifiedPage, o: DrawerOptions = {}) {
+export function pageDrawer(url: (src: string) => string, shim: string, bound?: VerifiedPage, o: DrawerOptions = {}) {
   // On top of the stage, too faint to see and never pressed. Each page is laid out and painted whole, and shows one
   // pixel no other covers: Chromium paints a frame that is covered whole once a second, and a picture waits for a paint.
   const holder = document.createElement('div');
@@ -313,7 +270,11 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       }
     });
   };
-  const local = (path: string) => fetch(url(path.split('/').map(encodeURIComponent).join('/')));
+  const local = async (path: string) => {
+    if (!o.files) return fetch(url(path.split('/').map(encodeURIComponent).join('/')));
+    const text = Object.hasOwn(o.files, path) ? o.files[path] : undefined;
+    return text === undefined ? new Response(null, { status: 404 }) : new Response(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
+  };
 
   const open = (w: PageWanted): Page => {
     const iframe = document.createElement('iframe');
@@ -330,7 +291,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       ready: Promise.resolve(),
       opened: performance.now(),
       at: -1,
-      onward: typeof device === 'string',
+      onward: false,
       shown: false,
       missing: new Set(),
       release: () => {
@@ -350,7 +311,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         try {
           iframe.contentWindow!.postMessage(hello, '*', [channel.port2]);
         } catch {
-          p.failed = 'package page failed';
+          p.failed = 'page capture failed';
           p.job?.end(undefined, p.failed);
         }
       };
@@ -368,38 +329,30 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         });
         return;
       }
-      // the adapter of the published device page knows no job numbers: it answers one frame at a time
       const numbers = [data?.id, data?.generation].filter((n) => n !== undefined);
-      const mine = !!job && (typeof device === 'string' || (numbers.length > 0 && numbers.every((n) => n === job.id)));
+      const mine = !!job && numbers.length > 0 && numbers.every((n) => n === job.id);
       if (!mine) return void (data?.bitmap instanceof ImageBitmap && data.bitmap.close());
       if (data?.again) return job.end(undefined, 'again');
       if (data?.lost) return job.end(undefined, 'lost');
       const [, , width, height, frame] = JSON.parse(job.key) as [number, unknown, number, number, number];
       const b: unknown = data?.bitmap;
-      const said = typeof device === 'string' || (data?.width === width && data?.height === height);
+      const said = data?.width === width && data?.height === height;
       if (typeof data?.live === 'string') p.live ??= data.live.slice(0, 200);
       if (b instanceof ImageBitmap && said && data.frame === frame && b.width === width && b.height === height) return job.end(b);
       if (b instanceof ImageBitmap) b.close();
-      job.end(
-        undefined,
-        typeof data?.error === 'string' ? data.error.slice(0, 2000) : typeof device === 'string' ? 'package page failed' : 'page capture failed',
-      );
+      job.end(undefined, typeof data?.error === 'string' ? data.error.slice(0, 2000) : 'page capture failed');
     };
-    if (typeof device === 'string') {
-      show(deviceDocument(w.src, device, shim), null);
-      return p;
-    }
     const read = async (signal: AbortSignal): Promise<Read> => {
       const at = /^https?:/i.test(w.src) ? new URL(w.src) : new URL(w.src.replace(/^\.?\//, ''), PROJECT);
-      if (device) {
-        if (typeof device === 'string' || device.src !== w.src || !device.html) throw new Error('page source denied');
-        return { html: device.html, from: at };
+      if (bound) {
+        if (bound.src !== w.src || !bound.html) throw new Error('page source denied');
+        return { html: bound.html, from: at };
       }
       // asked before the page is read: files changed since fail the check before a frame is kept (`same`), while a
       // hash asked after could name the page read before them
       const folder = await o.folder?.(w.src).catch(() => undefined);
       if (signal.aborted) throw new Error(letGo);
-      const files = pageFiles({ page: at, read: local, three: o.three ?? '', sheets: o.sheets, own: own(), signal, web: o.web });
+      const files = pageFiles({ page: at, read: local, three: o.three ?? '', sheets: o.sheets, own: own(), signal, web: o.web, offline: !!o.files });
       const page = await files.file(at);
       if (!page) throw new Error(`${w.src}: 404`);
       return { html: await page.blob.text(), from: page.url, files, folder };
@@ -421,7 +374,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         show(framed(captureDocument(r.html, shim, nonce)), nonce);
         return;
       }
-      if (device || !drawsPages()) throw new Error(unsupported);
+      if (bound || !drawsPages()) throw new Error(unsupported);
       const parts = await (r.parts ??= readPage(r.html, r.from, shim, r.files!));
       if (controller.signal.aborted) throw new Error(letGo);
       for (const name of parts.missing) p.missing.add(name);
@@ -492,7 +445,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         try {
           p.port.postMessage({ id, generation: id, frame: w.frame, fps: w.fps, state: w.state ?? null, css: w.css, width: w.width, height: w.height });
         } catch {
-          job.end(undefined, typeof device === 'string' ? 'package page failed' : 'page capture failed');
+          job.end(undefined, 'page capture failed');
         }
       },
       () => job.end(undefined, p.failed),
@@ -505,13 +458,12 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     if (disposed) throw new Error(letGo);
     if (typeof MessageChannel !== 'function') throw new Error(unsupported);
     if (
-      typeof device !== 'string' &&
-      (!Number.isSafeInteger(w.frame) ||
-        w.frame < 0 ||
-        w.frame + 1 >= LATE ||
-        ![...w.css, w.width, w.height].every((n) => Number.isSafeInteger(n) && n > 0 && n <= SIDE) ||
-        !Number.isFinite(w.fps) ||
-        w.fps <= 0)
+      !Number.isSafeInteger(w.frame) ||
+      w.frame < 0 ||
+      w.frame + 1 >= LATE ||
+      ![...w.css, w.width, w.height].every((n) => Number.isSafeInteger(n) && n > 0 && n <= SIDE) ||
+      !Number.isFinite(w.fps) ||
+      w.fps <= 0
     )
       throw new Error('invalid page frame');
     let p = pages.get(w.key);
@@ -582,8 +534,8 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         } catch (e) {
           const error = e instanceof Error ? e.message : String(e);
           // a frame that failed or came late leaves its page open for the next; one that did not load says so again
-          // without being read again, until its files are others. A package's page is opened again: nobody waits for it
-          if (device !== undefined || error === unsupported) close(w.key);
+          // without being read again, until its files are others
+          if (bound || error === unsupported) close(w.key);
           out.errors.push({ key: w.key, error });
         }
       }

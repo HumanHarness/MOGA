@@ -91,8 +91,7 @@ export const encLine = (e: Enc) =>
   ].join(' · ');
 
 /** The file a video is written as, and whether it keeps transparency (which MP4 cannot). */
-/** `opaque`: what is exported has no clear ground to keep (a TSX composition renders opaque). */
-export function FormatPicker(props: { label: string; note: string; opaque?: boolean }) {
+export function FormatPicker(props: { label: string; note: string }) {
   return (
     <View class="gap-(--space-2)">
       <Text class={props.label}>{tr('export.format')}</Text>
@@ -108,12 +107,10 @@ export function FormatPicker(props: { label: string; note: string; opaque?: bool
         ]}
       />
       <Text class={props.note}>{tr(`export.format_${format()}_note`)}</Text>
-      <If when={!props.opaque}>
-        <View class="flex-row items-center gap-(--space-4)">
-          <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{tr('export.transparent')}</Text>
-          <Switch checked={transparent()} onChange={pickTransparent} label={tr('export.transparent')} testID="export-transparent" />
-        </View>
-      </If>
+      <View class="flex-row items-center gap-(--space-4)">
+        <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{tr('export.transparent')}</Text>
+        <Switch checked={transparent()} onChange={pickTransparent} label={tr('export.transparent')} testID="export-transparent" />
+      </View>
       <If when={transparent()}>
         <Text class={props.note}>{tr('export.transparent_note')}</Text>
       </If>

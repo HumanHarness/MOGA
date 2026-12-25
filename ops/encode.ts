@@ -225,3 +225,12 @@ export function imagePipeArgs(
     out,
   ];
 }
+
+/** A part of the film in the pixels the engine draws it at, grown to even ones: nothing of it is cut, and 4:2:0 keeps
+ * its colours in place. */
+export function cropAt(c: Crop, scale: number, size: { w: number; h: number }): Crop {
+  const down = (n: number, max: number) => Math.min(max - 2, Math.max(0, Math.floor((n * scale) / 2) * 2));
+  const up = (n: number, max: number) => Math.min(max, Math.ceil((n * scale) / 2) * 2);
+  const [x, y] = [down(c.x, size.w), down(c.y, size.h)];
+  return { x, y, w: Math.max(2, up(c.x + c.w, size.w) - x), h: Math.max(2, up(c.y + c.h, size.h) - y) };
+}

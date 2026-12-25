@@ -288,7 +288,8 @@ impl Playback {
         }
         if let Some(at) = due {
             let soon = comp.clip_frame_lay(at, &mut *painter);
-            painter.preroll_from(t, at, &soon, |p, s| comp.clip_frame_lay(s, &mut *p));
+            let lead = (at - t).rem_euclid(comp.duration);
+            painter.preroll_from(t, at, lead, &soon, |p, s| comp.clip_frame_lay(s, &mut *p));
         }
     }
 

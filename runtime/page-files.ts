@@ -113,6 +113,8 @@ export type PageReader = {
   signal?: AbortSignal;
   /** The web's fetch: another one in tests. */
   web?: typeof fetch;
+  /** Nothing but what MOGA ships is read from the web. */
+  offline?: boolean;
 };
 
 /** `ours`: one of MOGA's own, which may name others of its own. */
@@ -136,6 +138,7 @@ export function pageFiles(o: PageReader) {
   };
 
   const fromWeb = async (u: URL): Promise<Got> => {
+    if (o.offline) throw new Error(`${u.href}: a preview reads nothing from the web; import it to see it whole`);
     if (!webAddress(u, o.own)) throw new Error(`${u.href}: a page's files come from its project or from a public https address`);
     if (!fixedAddress(u.href)) live ??= `loads ${u.href.slice(0, 200)}`;
     if (++webFiles > LIMITS.webFiles) throw new Error(`the page names over ${LIMITS.webFiles} files on the web`);

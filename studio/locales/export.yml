@@ -961,6 +961,16 @@ export.offer_layer_body:
   de: 'Nur %{name}, in eigener Größe, ohne Hintergrund (WebM oder ProRes)'
   fr: '%{name} seul, à sa propre taille, sans fond (WebM ou ProRes)'
   pt: 'Só %{name}, no próprio tamanho, sem fundo (WebM ou ProRes)'
+export.offer_layer_body_web:
+  en: '%{name} alone, at its own size, with no background (WebM)'
+  zh: '单独导出 %{name}，按它自己的大小，没有背景（WebM）'
+  zh-Hant: '單獨匯出 %{name}，按它自己的大小，沒有背景（WebM）'
+  ja: '%{name} だけを、それ自身のサイズで、背景なしで（WebM）'
+  ko: '%{name}만 자신의 크기로, 배경 없이(WebM)'
+  es: '%{name} sola, a su propio tamaño, sin fondo (WebM)'
+  de: 'Nur %{name}, in eigener Größe, ohne Hintergrund (WebM)'
+  fr: '%{name} seul, à sa propre taille, sans fond (WebM)'
+  pt: 'Só %{name}, no próprio tamanho, sem fundo (WebM)'
 export.quick_layer:
   en: '%{name}, transparent'
   zh: '%{name}，透明'

@@ -1,7 +1,7 @@
 {
   "name": "Data motion",
   "lang": "en",
-  "format": "3.0",
+  "format": "4.0",
   "packages": {
     "@moga/data-motion": {
       "name": "@moga/data-motion",

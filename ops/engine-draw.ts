@@ -7,11 +7,12 @@
 // after. Stills are drawn by the project's engine kept running (ops/engine-session.ts), but for a composition with
 // `<Html>` layers, drawn here.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Effect } from 'effect';
 import { holdCores, shareOf } from './cores.ts';
 import { errorCode } from '../core/error-code.ts';
-import { ALPHA_CODECS, audioCodecOf, audioCodecRefusal, ENCODE_DEFAULTS, videoExt, type Crop } from './encode.ts';
+import { ALPHA_CODECS, audioCodecOf, audioCodecRefusal, cropAt, ENCODE_DEFAULTS, videoExt } from './encode.ts';
 import { runEngine, type Ran } from './engine-run.ts';
 import { ENGINE_MEMORY_UPGRADE, engineCommand, engineEncodeArgs, engineMemoryArgs, hasPages } from './engine-render.ts';
 import { projectWorking } from './project-working.ts';
@@ -25,6 +26,7 @@ import { RenderError, Renderer, type EngineView, type Still, type StillOptions, 
 import { srcFile } from './media-ids.ts';
 import { sessionStills } from './engine-session.ts';
 import { drawnLang, tsxTarget } from './tsx-target.ts';
+import { sourceFiles } from './engine-preview.ts';
 
 /** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF,
  * keeping their frames in `project`'s out/baked/pages/. */
@@ -40,6 +42,38 @@ type Format = { width: number; height: number; fps: number; frames: number; page
 
 /** The language a source's words are drawn in (moga-gpu `--lang`), or nothing for the one it is written in. */
 const langArgs = (lang: string | undefined): string[] => (lang ? ['--lang', lang] : []);
+
+/** The file moga-gpu reads a composition from (`--source`): the project's own, or, where what the engine is to draw is
+ * not what is on disk (a view of a public link in an older format, moved in memory: ops/engine-preview.ts sourceFiles),
+ * a copy of those files in a folder outside the project, laid out as they are, so each import and the moga.json found
+ * up from the entry read as they would in the project. Its pictures and sounds still come from the project (`--media`).
+ * `done` removes the copy. */
+function drawnSource(dir: string, rel: string, lang?: string): { file: string; done: () => void } {
+  const file = path.join(dir, rel);
+  const { entry, files } = sourceFiles(file, undefined, lang);
+  const differs = Object.entries(files).some(([f, text]) => !fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== text);
+  if (!differs) return { file, done: () => {} };
+  const keys = Object.keys(files).map((f) => path.resolve(f));
+  let top = path.dirname(keys[0]!);
+  while (keys.some((k) => path.relative(top, k).startsWith('..')) && path.dirname(top) !== top) top = path.dirname(top);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-source-'));
+  for (const [f, text] of Object.entries(files)) {
+    const to = path.join(tmp, path.relative(top, path.resolve(f)));
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(to, text);
+  }
+  return { file: path.join(tmp, path.relative(top, path.resolve(entry))), done: () => fs.rmSync(tmp, { recursive: true, force: true }) };
+}
+
+/** `fn` with the file moga-gpu reads the composition from (drawnSource), its copy removed after. */
+async function fromSource<T>(dir: string, rel: string, lang: string | undefined, fn: (file: string) => Promise<T>): Promise<T> {
+  const src = drawnSource(dir, rel, lang);
+  try {
+    return await fn(src.file);
+  } finally {
+    src.done();
+  }
+}
 
 /** The composition's format, as the engine compiles it; an error names what does not compile. */
 async function formatOf(file: string, signal?: AbortSignal, lang?: string): Promise<Format> {
@@ -88,14 +122,23 @@ function viewArgs(v: EngineView | undefined): string[] {
 
 /** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png), drawn by one engine: with
  * `<Html>` layers, one start of CEF however the frames are spread. */
-export async function engineStills(
+export function engineStills(
   dir: string,
   rel: string,
   frames: number[],
   o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string; sources?: string },
   signal?: AbortSignal,
 ): Promise<Still[]> {
-  const file = path.join(o.sources ?? dir, rel);
+  return fromSource(o.sources ?? dir, rel, o.lang, (file) => stillsFrom(file, dir, frames, o, signal));
+}
+
+async function stillsFrom(
+  file: string,
+  dir: string,
+  frames: number[],
+  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string },
+  signal?: AbortSignal,
+): Promise<Still[]> {
   const { fps, pages } = await formatOf(file, signal, o.lang);
   if (!frames.length) return []; // nothing to draw, as a session answers it
   fs.mkdirSync(o.outDir, { recursive: true });
@@ -140,15 +183,6 @@ export async function engineStills(
   }
 }
 
-/** A part of the film in the pixels it is drawn at, grown to even ones: nothing of it is cut, and 4:2:0 keeps its
- * colours in place. */
-function cropAt(c: Crop, scale: number, size: { w: number; h: number }): Crop {
-  const down = (n: number, max: number) => Math.min(max - 2, Math.max(0, Math.floor((n * scale) / 2) * 2));
-  const up = (n: number, max: number) => Math.min(max, Math.ceil((n * scale) / 2) * 2);
-  const [x, y] = [down(c.x, size.w), down(c.y, size.h)];
-  return { x, y, w: Math.max(2, up(c.x + c.w, size.w) - x), h: Math.max(2, up(c.y + c.h, size.h) - y) };
-}
-
 /** The bitrates Media Foundation's AAC encoder takes (engine/src/encode/windows.rs aac_bytes). */
 const MF_AAC_KBPS = [96, 128, 160, 192];
 
@@ -165,15 +199,18 @@ const heard = (dir: string, sounds: PlacedSound[], signal?: AbortSignal) =>
 /** A TSX composition's sound as the engine places it (its `<Audio>` elements and its videos' own sound, each heard
  * until its file ends), with its master and frame rate: what export_sound mixes by itself (ops/sound-export.ts). */
 export async function engineSoundOf(dir: string, rel: string) {
-  const f = await formatOf(path.join(dir, rel));
+  const f = await fromSource(dir, rel, undefined, (file) => formatOf(file));
   return { sounds: await heard(dir, f.sounds), master: f.master, fps: f.fps, frames: f.frames };
 }
 
 /** A video of a TSX composition's range, drawn and encoded by the engine: an H.264 or H.265 MP4, a VP9 WebM or a
  * ProRes .mov, the last two with the film's transparency when `alpha` asks for it. */
-export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & { lang?: string }, signal?: AbortSignal): Promise<VideoResult> {
+export function engineVideoOf(dir: string, rel: string, o: VideoOptions & { lang?: string }, signal?: AbortSignal): Promise<VideoResult> {
+  return fromSource(dir, rel, o.lang, (file) => videoFrom(file, dir, o, signal));
+}
+
+async function videoFrom(file: string, dir: string, o: VideoOptions & { lang?: string }, signal?: AbortSignal): Promise<VideoResult> {
   const t0 = Date.now();
-  const file = path.join(dir, rel);
   const f = await formatOf(file, signal, o.lang);
   const range = o.range ?? { fromFrame: 0, toFrame: f.frames };
   const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];

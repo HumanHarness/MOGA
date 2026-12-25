@@ -22,6 +22,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { FORMAT } from '../core/format-version.ts';
 import { CHUNK } from '../ops/cloud.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
@@ -232,7 +233,7 @@ export async function largeProject(o: { seed?: number; scale?: ScaleName | Scale
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), text);
   };
-  put('moga.json', JSON.stringify({ name: `Large ${seed}`, format: '3.0', lang: 'zh' }, null, 2) + '\n');
+  put('moga.json', JSON.stringify({ name: `Large ${seed}`, format: FORMAT, lang: 'zh' }, null, 2) + '\n');
 
   // media
   const pictures: string[] = [];

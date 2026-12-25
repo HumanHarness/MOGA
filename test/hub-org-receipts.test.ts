@@ -48,6 +48,22 @@ test('a change of seats charges the difference at once and the new price after',
   assert.equal(await paid('difference_two', change, 4, 'PAY_d3', money('30.00')), 'look');
 });
 
+test('fewer seats charge nothing while they wait; nothing charged is off anywhere else', async () => {
+  const o = await owner('nothing');
+  await o.send('subscription.activated', 'one', await o.checkout({ pay: 'subscription', seats: 3 }), 0, 1);
+  const less = await o.checkout({ seats: 1 });
+  assert.equal(await paid('nothing_two', less, 1, 'PAY_n1', money('0.00')), 'paid');
+  await news('subscription.plan_change_scheduled', 'nothing_two', less, 1, 'nothing:s', {});
+  assert.deepEqual([(await o.org()).seats, await why(less)], [3, []]);
+  assert.equal(await paid('nothing_one', o.first, 2, 'PAY_n2', money('0.00')), 'look');
+  await o.send('subscription.plan_changed', 'two', less, 3, 1);
+  assert.equal(await paid('nothing_two', less, 4, 'PAY_n3', money('0.00')), 'look');
+
+  const more = await owner('nothingmore');
+  await more.send('subscription.activated', 'one', more.first, 0, 1);
+  assert.equal(await paid('nothingmore_two', await more.checkout({ seats: 2 }), 1, 'PAY_n4', money('0.00')), 'look');
+});
+
 test('a one-time order says what it took itself; off, it still opens the organization', async () => {
   const o = await owner('oncepaid', 'prepaid');
   const data = { orderId: 'ORD_oncepaid', orderMerchantExternalId: o.first, ...money('12.00', '3.00') };

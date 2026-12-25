@@ -6,7 +6,7 @@ import { drawerScript } from './page-drawer.ts';
 
 declare const pageDrawer: typeof import('../runtime/engine-pages.ts').pageDrawer;
 
-test('the isolated Marketplace device delivers visible, changing pixels and releases the frame', async (t) => {
+test("a Hub item's 3D device draws visible, changing pixels from the files handed to it, and is let go", async (t) => {
   const browser = await launchChromium();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -19,7 +19,8 @@ test('the isolated Marketplace device delivers visible, changing pixels and rele
           throw new Error('unexpected URL');
         },
         shim,
-        html,
+        undefined,
+        { files: { 'packages/@moga/product-ui/pages/device-3d.html': btoa(html) } },
       );
       const canvas = document.createElement('canvas');
       canvas.width = 430;
