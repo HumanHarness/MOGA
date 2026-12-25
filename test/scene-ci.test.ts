@@ -47,7 +47,7 @@ test('CI and the local UI check skip only known unrelated paths', () => {
     assert.equal(reachesUi(files), true);
     assert.equal(reachesCi(files), true);
   }
-  for (const file of ['bench/native-render/frame.ts', 'formal/stage/test.tla', 'test/ops.test.ts', 'docs/design.md', 'examples/kinetic-type/moga.json']) {
+  for (const file of ['formal/stage/test.tla', 'test/ops.test.ts', 'docs/design.md', 'examples/kinetic-type/moga.json']) {
     assert.equal(reachesUi([file]), false);
     assert.equal(reachesCi([file]), true);
     assert.equal(reachesUi([file, 'studio/app.tsx']), true);
@@ -169,12 +169,11 @@ test('pre-push drains started work, propagates failure and stops dependent check
 test('pre-push runs every fast and render file once with either worker plan', () => {
   const fast = testFiles('fast'),
     render = testFiles('render');
-  assert.deepEqual(testGroups(fast, render, false), { fast, render, walk: [], pixels: [] });
+  assert.deepEqual(testGroups(fast, render, false), { fast, render, walk: [] });
   const groups = testGroups(fast, render, true);
   assert.deepEqual(groups.walk, ['test/monkey.test.ts']);
-  assert.deepEqual(groups.pixels, ['test/monkey-pixels.test.ts']);
   assert.deepEqual([...groups.fast, ...groups.walk].sort(), fast.sort());
-  assert.deepEqual([...groups.render, ...groups.pixels].sort(), render.sort());
+  assert.deepEqual([...groups.render].sort(), render.sort());
 });
 
 test('the full CI matrix queues the longest models first without adding them to unrelated changes', () => {
@@ -191,12 +190,10 @@ test('CI compares a pull request with the base its merge was made on, whatever l
 
 test('the models a change reaches share a few runners, each model on exactly one', () => {
   const every = reachesFormal(null).filter((m) => m !== 'sync');
-  for (const models of [every, every.slice(0, 7), ['media-ids'], ['bake-cache'], ['camera', 'bake-cache'], ['money', 'billing'], []]) {
+  for (const models of [every, every.slice(0, 7), ['media-ids'], ['camera', 'media-ids'], ['money', 'billing'], []]) {
     const groups = formalGroups(models);
     assert.deepEqual(groups.flatMap((g) => g.models.split(' ')).sort(), [...models].sort());
     assert.equal(new Set(groups.map((g) => g.name)).size, groups.length);
-    // the only one whose runner gets a browser
-    assert.ok(groups.every((g) => (g.name === 'bake-cache') === g.models.split(' ').includes('bake-cache')));
   }
   assert.ok(formalGroups(every).length * 5 < every.length);
 });
@@ -254,7 +251,6 @@ test('CI checks playback reports across the Studio, native stage and worker', ()
     'studio/features/stage-view.tsx',
     'studio/features/native-stage.tsx',
     'studio/ext/moga-native/src/stage.rs',
-    'runtime/host.ts',
     'runtime/engine-stage.ts',
     'runtime/engine-serve.ts',
     'runtime/engine-client.ts',

@@ -1,9 +1,8 @@
-// What MOGA needs beyond its own files (Node.js, Playwright's Chromium, ffmpeg), checked by the `doctor` operation, and
-// getting it: Settings › Diagnostics lists each need with the command that meets it and a button that downloads
-// Chromium; opened from `moga serve` (the npm package, where nothing came installed), the start screen shows the same
-// for what is missing. It calls only operations: `doctor`.
+// What MOGA needs beyond its own files (Node.js, ffmpeg), checked by the `doctor` operation: Settings › Diagnostics lists
+// each need with the command that meets it; opened from `moga serve` (the npm package, where nothing came installed), the
+// start screen shows the same for what is missing. It calls only operations: `doctor`.
 import { signal, Text, View, Clipboard } from 'nsh';
-import { Button, IconButton } from '../ui/button';
+import { IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { rpc, WEB } from '../api';
 import type { Check } from '../../core/diagnostics-rpc.ts';
@@ -15,21 +14,17 @@ type Report = { ok: boolean; checks: Check[] };
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 /** The last report, null until the first check answers. */
 export const report = signal<Report | null>(null);
-const fixing = signal(false);
 const problem = signal('');
 const copied = signal('');
 
-/** Checks again (fix: and downloads what it can). The web build runs in the page and needs nothing. */
-export async function loadDoctor(fix = false) {
+/** Checks again. The web build runs in the page and needs nothing. */
+export async function loadDoctor() {
   if (WEB) return;
-  if (fix) fixing.set(true);
   try {
-    report.set(await rpc('doctor', fix ? { fix } : {}));
+    report.set(await rpc('doctor', {}));
     problem.set('');
   } catch (e) {
     problem.set(withRef(e));
-  } finally {
-    fixing.set(false);
   }
 }
 
@@ -48,17 +43,6 @@ function Row(props: { c: Check }) {
           <Text class={`${SMALL} font-medium text-foreground`}>{tr(`doctor.${c.id}`)}</Text>
           <Text class={`${SMALL} truncate text-muted-foreground`}>{c.ok ? c.detail : tr(`doctor.${c.id}_need`)}</Text>
         </View>
-        {!c.ok && c.fixable ? (
-          <Button
-            label={fixing() ? tr('doctor.downloading') : tr('doctor.download')}
-            icon="download"
-            variant="tonal"
-            size="sm"
-            disabled={fixing()}
-            onPress={() => void loadDoctor(true)}
-            testID={`doctor-fix-${c.id}`}
-          />
-        ) : null}
       </View>
       {!c.ok && c.fix ? (
         <View class="ml-(--space-7) flex-row items-center gap-(--space-2) rounded-(--radius) bg-surface-container-highest px-(--space-3) py-(--space-1)">
@@ -96,7 +80,7 @@ export function DoctorChecks() {
   );
 }
 
-/** The start screen's word when something is missing: each missing need with its command, and Chromium's download. */
+/** The start screen's word when something is missing: each missing need with its command. */
 export function DoctorNotice() {
   void loadDoctor();
   const missing = () => (report()?.checks ?? []).filter((c) => !c.ok);

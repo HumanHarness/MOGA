@@ -307,7 +307,7 @@ export function EngineView(props: {
     const got = await askSeen<EngineBox[]>({ op: 'boxes', at: at(clock.now), ids });
     say({ type: 'boxes', t: clock.now, boxes: followedBoxes(drawnBoxes(got.answer), follow), viewpoint: got.viewpoint });
   };
-  /** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
+  /** Every pickable element drawn at `seconds`, with its group and box. */
   const drawnAt = async (seconds: number) =>
     (await boxesAt(seconds, Object.keys(owners()))).filter(shownHere).map(({ id, box }) => ({ element: id, scene: owners()[id]!, box }));
   const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [clock.now] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);

@@ -1,5 +1,4 @@
 // Stage server (DP2): what a stage page needs and nothing else.
-//   GET /api/stage?composition=x | ?asset=y  → { doc, tokens } for runtime/stage.html (&version=<commit>: as it was then)
 //   GET /runtime/*, /core/*, bundled fonts    → static files
 //   GET /media/*, /sites/*                    → the project's media/, kept sites' pictures
 //   GET /footage?src=media/x.mp4&fps=30&n=12  → frame n of a video layer's clip, as a still
@@ -18,7 +17,6 @@ import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'n
 import { listenFree } from './ports.ts';
 import { guarded } from './local-guard.ts';
 import { REPO, type Project } from './project.ts';
-import { stageDocAt } from './review.ts';
 
 type Res = ServerResponse;
 
@@ -128,38 +126,6 @@ export const json = (res: Res, code: number, v: unknown) => res.writeHead(code, 
 
 // Returns true when it answered the request.
 export function serveStage(project: Project, req: IncomingMessage, res: Res, u: URL): boolean {
-  if (u.pathname === '/api/stage') {
-    const asset = u.searchParams.get('asset');
-    const lang = u.searchParams.get('lang') || undefined;
-    const composition = u.searchParams.get('composition') || '';
-    // an older version (a commit), to show a change before and after
-    const version = u.searchParams.get('version');
-    // one element of a change before, the rest after (studio/features/compare.tsx)
-    const unit = u.searchParams.get('unit'),
-      on = u.searchParams.get('on');
-    const only = unit && on ? { only: { unit, on } } : {};
-    let doc;
-    try {
-      doc = version
-        ? stageDocAt(project, version, {
-            ...(asset ? { asset } : { composition }),
-            lang,
-            ...only,
-          })
-        : asset
-          ? project.assetDoc(asset, lang)
-          : project.stageDoc(composition, lang);
-    } catch (e) {
-      // not in that version (or not at all): an answer the compare can tell apart from a failure
-      json(res, 404, { error: (e as Error).message });
-      return true;
-    }
-    json(res, 200, {
-      doc,
-      tokens: version || asset ? project.tokens() : project.tokensFor(composition),
-    });
-    return true;
-  }
   // a reference video, inside the project or linked from elsewhere on disk (only the ones the project names)
   if (u.pathname === '/reference') {
     const ref = u.searchParams.get('path') || '';

@@ -1,7 +1,7 @@
 // The showcase look for the Studio's demo project: the Tobs teaser remade with live footage, textures and glows
 // (examples/showcase). The footage comes from Mixkit, whose licence does not allow passing the files on, so it is fetched
 // here, cut and kept in a cache (~/.moga/cache/showcase) rather than committed.
-//   node scripts/showcase.ts <project dir>   adds the footage and textures to <dir>/media and prints the teaser's path
+//   node scripts/showcase.ts <project dir>   adds the footage and textures to <dir>/media and makes its teaser the remade one
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,8 +12,8 @@ const HERE = path.join(REPO, 'examples/showcase');
 
 type Clip = { file: string; mixkit: number; from: number; dur: number };
 
-/** Puts the showcase footage and textures in the project's media/ and returns the remade teaser document. */
-export async function showcase(dir: string): Promise<Record<string, unknown>> {
+/** Puts the showcase footage, textures and words in the project; `showcaseFilm` then puts the film there. */
+export async function showcase(dir: string): Promise<void> {
   const media = path.join(dir, 'media');
   fs.mkdirSync(media, { recursive: true });
   const cache = path.join(os.homedir(), '.moga', 'cache', 'showcase');
@@ -41,11 +41,18 @@ export async function showcase(dir: string): Promise<Record<string, unknown>> {
     fs.writeFileSync(en, JSON.stringify(words, null, 2) + '\n');
   }
   for (const f of fs.readdirSync(path.join(HERE, 'textures'))) fs.copyFileSync(path.join(HERE, 'textures', f), path.join(media, f));
-  return JSON.parse(fs.readFileSync(path.join(HERE, 'teaser.json'), 'utf8'));
+}
+
+/** Writes the remade teaser over the project's own. */
+export function showcaseFilm(dir: string): void {
+  const to = path.join(dir, 'compositions');
+  fs.rmSync(path.join(to, 'teaser'), { recursive: true, force: true });
+  fs.cpSync(path.join(HERE, 'compositions'), to, { recursive: true });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const dir = path.resolve(process.argv[2] ?? '.');
   await showcase(dir);
-  console.log(path.join(HERE, 'teaser.json'));
+  showcaseFilm(dir);
+  console.log(path.join(dir, 'compositions/teaser.tsx'));
 }

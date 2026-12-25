@@ -164,26 +164,3 @@ test('seed 2358: concurrent first pages never multiply the emergency allowance',
   }
   assert.deepEqual(fs.readdirSync(dir), []);
 });
-
-test('a queued video gives the encoder back before sleeping and starts only after release', { timeout: 15000 }, async (t) => {
-  const { encoderR } = await import('../ops/render-encoder.ts');
-  setMemoryCap(3.25);
-  t.after(() => setMemoryCap(0));
-  const occupied = holdPages('stage', 1, 1.5);
-  const dir = path.join(home(), 'memory');
-  const out = path.join(home(), 'retry.mp4');
-  const render = () => Effect.scoped(Effect.map(encoderR(out, 24, true, undefined, { size: { w: 320, h: 180 } }), (ff) => ff.pid));
-  try {
-    const cancel = Effect.runFork(render());
-    await new Promise((r) => setTimeout(r, 150));
-    assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.claim')).length, 1);
-    await Effect.runPromise(Fiber.interrupt(cancel));
-    assert.ok(!fs.existsSync(out));
-    const retry = Effect.runPromise(render());
-    setTimeout(occupied.release, 150);
-    assert.ok(await retry);
-  } finally {
-    occupied.release();
-  }
-  assert.deepEqual(fs.readdirSync(dir), []);
-});

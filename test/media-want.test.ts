@@ -3,7 +3,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,10 +12,8 @@ import { holdMemory, leasePages, poolState } from '../ops/memory-lease.ts';
 import { reservedMiB } from '../ops/memory-ledger.ts';
 import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
 import { holdPlace } from '../ops/proxy-jobs.ts';
-import { encoderR } from '../ops/render-encoder.ts';
 import { home } from '../ops/projects.ts';
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-want-'));
 const ledger = () => path.join(home(), 'memory');
 const names = (end: string) => (fs.existsSync(ledger()) ? fs.readdirSync(ledger()).filter((n) => n.endsWith(end)) : []);
 const mib = (n: string) => Number(n.split('.')[1]);
@@ -121,16 +118,6 @@ test('each kind of work starts soon beside a full preview cache, which then fill
       Effect.scoped(
         Effect.gen(function* () {
           assert.equal(yield* leasePages('page', 3), 3);
-        }),
-      ),
-    ),
-  );
-  await soon('a Chromium export', () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const e = yield* encoderR(path.join(dir, 'x.mp4'), 30, true, undefined, { size: { w: 320, h: 180 }, workers: 3 });
-          assert.equal(e.pages.n, 3);
         }),
       ),
     ),

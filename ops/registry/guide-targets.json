@@ -4272,17 +4272,6 @@
       "file": "studio/features/doctor.tsx"
     },
     {
-      "id": "doctor-fix-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "Button",
-      "label": {
-        "en": "Downloading…",
-        "zh": "正在下载…"
-      },
-      "file": "studio/features/doctor.tsx"
-    },
-    {
       "id": "doctor-notice",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -10566,17 +10555,6 @@
       },
       "file": "studio/features/settings.tsx",
       "features": ["settings"]
-    },
-    {
-      "id": "settings-engine-preview",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "Switch",
-      "label": {
-        "en": "Preview with the MOGA engine (beta)",
-        "zh": "用 MOGA 引擎预览（Beta）"
-      },
-      "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-folder",

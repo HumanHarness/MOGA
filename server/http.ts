@@ -1,5 +1,5 @@
 // The full HTTP surface (DP6): the stage server, the operation API and the Studio app.
-//   GET  /api/stage, /runtime, /core, fonts       → ops/stage-server.ts
+//   GET  /runtime, /core, fonts       → ops/stage-server.ts
 //   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>, or
 //                                                 &version=<id> for one still in JSON at an older version)
 //   GET  /api/engine-source?package=<name>&item=<kind:name> → a Hub item as the engine's source (ops/market-preview.ts)

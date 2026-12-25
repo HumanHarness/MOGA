@@ -1,19 +1,19 @@
-// A composition's ground (core/ground.ts): a new composition is transparent, an old one with no background still
-// paints the surface, an MP4 shows black where nothing is painted, and a WebM keeps the transparency.
+// A composition's ground: a new composition is transparent, one from before TSX with no
+// background still paints the surface, an MP4 shows black where nothing is painted, and a WebM keeps the transparency.
 import { after } from 'node:test';
 import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { resolve } from '../core/core.ts';
-import { jsonProject } from './helpers.ts';
-import { patchJson } from './patch-json.ts';
+import { convertProject } from '../ops/registry/convert-project.ts';
+import { tmpProject } from './helpers.ts';
 
 const { PNG } = await import('pngjs');
-const ctx = createContext(jsonProject());
+const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 after(() => ctx.renderer.close());
 
@@ -26,17 +26,31 @@ const frameOf = (file: string, t: number, codec: string[] = []): Pic => {
   execFileSync('ffmpeg', ['-v', 'error', '-y', ...codec, '-ss', String(t), '-i', path.join(ctx.project.dir, file), '-frames:v', '1', '-pix_fmt', 'rgba', out]);
   return png(out);
 };
-const box = { id: 'box', type: 'shape', start: 0, end: 2, props: { x: 960, y: 540, w: 400, h: 300, fill: '#ff0000' } };
-const hex = (rgb: number[]) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+/** Puts a red box in the middle of an empty composition. */
+const box = (name: string) => {
+  const file = path.join(ctx.project.dir, 'compositions', `${name}.tsx`);
+  const tsx = fs.readFileSync(file, 'utf8');
+  const inside = '<Rect id="box" x={960} y={540} w={400} h={300} fill="#ff0000" />';
+  fs.writeFileSync(file, tsx.replace(' />\n);', `>\n    ${inside}\n  </Composition>\n);`));
+};
 
-test('a new composition is transparent; one that names no background still paints the surface', async () => {
-  const made = await run('new_composition', { name: 'clear', duration: 2 });
-  assert.equal(made.meta.background, 'transparent');
-  await patchJson(run, { name: 'clear', patch: [{ op: 'add', path: '/elements/-', value: box }] });
-  await run('put_composition', {
-    name: 'old',
-    composition: { version: 2, meta: { width: 1920, height: 1080, fps: 30, duration: 2, theme: 'light' }, elements: [box] },
-  });
+/** A project from before TSX with one composition that names no background, converted. */
+const converted = async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-test-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'Old' }));
+  const red = { id: 'box', type: 'shape', props: { x: 960, y: 540, w: 400, h: 300, fill: '#ff0000' } };
+  const old = { version: 2, meta: { width: 1920, height: 1080, fps: 30, duration: 2, theme: 'light' }, elements: [red] };
+  fs.writeFileSync(path.join(dir, 'compositions', 'old.json'), JSON.stringify(old));
+  const c = createContext(dir);
+  after(() => c.renderer.close());
+  await convertProject({ project: c.project }, {});
+  return c;
+};
+
+test('a new composition is transparent; one from before TSX that names no background still paints the surface', async () => {
+  await run('new_composition', { name: 'clear', duration: 2 });
+  box('clear');
 
   // a still keeps what is transparent: the corner is see-through, the box solid
   const [clear] = await run('still', { composition: 'clear', t: [1] });
@@ -45,10 +59,13 @@ test('a new composition is transparent; one that names no background still paint
   assert.deepEqual(at(c, 960, 540), [255, 0, 0, 255]);
 
   // the old composition paints the surface, as it always did
-  const [old] = await run('still', { composition: 'old', t: [1] });
-  const surface = resolve('{md.sys.color.surface}', ctx.project.compiled({ composition: 'old' }).tokens, 'light');
-  assert.equal(hex(at(png(old.file), 20, 20).slice(0, 3)), surface);
-  assert.equal(at(png(old.file), 20, 20)[3], 255);
+  const old = await converted();
+  const [frame] = (await registry.run('still', { composition: 'old', t: [1] }, old)) as { file: string }[];
+  const o = png(path.resolve(old.project.dir, frame!.file));
+  const [r, g, b, a] = at(o, 20, 20);
+  assert.ok(Math.min(r!, g!, b!) > 230, `the light surface, not ${at(o, 20, 20)}`);
+  assert.equal(a, 255);
+  assert.deepEqual(at(o, 960, 540), [255, 0, 0, 255]);
 });
 
 test('an MP4 shows black where the composition is transparent; a WebM keeps the transparency on its own', async () => {
@@ -72,76 +89,4 @@ test('an MP4 shows black where the composition is transparent; a WebM keeps the 
   const w = frameOf(webm.out, 0.1, ['-c:v', 'libvpx-vp9']);
   assert.equal(at(w, 20, 20)[3], 0, 'the corner stays see-through');
   assert.equal(at(w, 960, 540)[3], 255);
-
-  // an old composition renders as before: its surface, no alpha
-  const old = frameOf((await run('render', { composition: 'old', ...part })).out, 0.1);
-  assert.ok(
-    at(old, 20, 20)
-      .slice(0, 3)
-      .every((v) => v > 200),
-    `the light surface, not ${at(old, 20, 20)}`,
-  );
-});
-
-test('contrast over a transparent ground is not judged: the backdrop is not known until it is nested or exported', async () => {
-  const text = { id: 'line', type: 'text', start: 0, end: 2, props: { text: 'Hello', x: 960, y: 300, fontSize: 96, color: '#f0f0f0' } };
-  await patchJson(run, { name: 'clear', patch: [{ op: 'add', path: '/elements/-', value: text }] });
-  const contrast = async () => (await run('lint', { composition: 'clear' })).issues.filter((x: any) => x.rule === 'a11y/contrast' && x.element === 'line');
-  // nothing opaque under it all the way up: no error and no review, whatever an export lays it over
-  assert.deepEqual(await contrast(), []);
-  // something opaque under it in its own composition is judged as before
-  const plate = { id: 'plate', type: 'shape', start: 0, end: 2, props: { x: 960, y: 300, w: 600, h: 160, fill: '#ffffff' } };
-  await patchJson(run, { name: 'clear', patch: [{ op: 'add', path: '/elements/0', value: plate }] });
-  assert.match((await contrast())[0]?.message ?? '', /on #ffffff/);
-  // and so is a ground of its own
-  await patchJson(run, {
-    name: 'clear',
-    patch: [
-      { op: 'remove', path: '/elements/plate' },
-      { op: 'replace', path: '/meta/background', value: '#ffffff' },
-    ],
-  });
-  assert.match((await contrast())[0]?.message ?? '', /on #ffffff/);
-});
-
-test("a composition element's text is judged against what the composition holding it draws under it", async () => {
-  // a transparent card composition with light text and nothing under it at its own level
-  await run('put_composition', {
-    name: 'label',
-    composition: {
-      version: 2,
-      meta: { width: 800, height: 400, fps: 30, duration: 2, theme: 'light', background: 'transparent' },
-      elements: [{ id: 'word', type: 'text', start: 0, end: 2, props: { text: 'Hello', x: 400, y: 200, fontSize: 96, color: '#f0f0f0' } }],
-    },
-  });
-  const host = (background: string, under: object[] = []) =>
-    run('put_composition', {
-      name: 'host',
-      composition: {
-        version: 2,
-        meta: { width: 1920, height: 1080, fps: 30, duration: 2, theme: 'light', background },
-        elements: [...under, { id: 'card', type: 'composition', start: 0, end: 2, props: { composition: 'label', x: 960, y: 540, w: 800, h: 400 } }],
-      },
-    });
-  const contrast = async () =>
-    (await run('lint', { composition: 'host' })).issues.filter(
-      (x: any) => x.rule === 'a11y/contrast' && x.element === 'card' && /"word" inside it/.test(x.message),
-    );
-
-  // over the parent's white ground: unreadable
-  await host('#ffffff');
-  assert.match((await contrast())[0]?.message ?? '', /on #ffffff/);
-  // over its dark ground: fine
-  await host('#101010');
-  assert.deepEqual(await contrast(), []);
-  // a transparent parent with a white plate under the card: judged against the plate
-  await host('transparent', [{ id: 'plate', type: 'shape', start: 0, end: 2, props: { x: 960, y: 540, w: 1000, h: 600, fill: '#ffffff' } }]);
-  assert.match((await contrast())[0]?.message ?? '', /on #ffffff/);
-  // nothing opaque all the way up: not judged
-  await host('transparent');
-  assert.deepEqual(await contrast(), []);
-  // the card's own ground comes first: dark under the light text, over a white parent, is fine
-  await patchJson(run, { name: 'label', patch: [{ op: 'replace', path: '/meta/background', value: '#202020' }] });
-  await host('#ffffff');
-  assert.deepEqual(await contrast(), []);
 });

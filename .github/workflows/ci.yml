@@ -397,20 +397,6 @@ jobs:
         with:
           path: ~/.cache/moga-tla
           key: tla-${{ hashFiles('formal/tlc.mjs') }}
-      # bake-cache renders a monkey project's frames: Chromium's headless shell and ffmpeg, as the check job
-      - if: ${{ matrix.group.name == 'bake-cache' }}
-        uses: ./.github/actions/apt
-        with: { packages: ffmpeg }
-      - if: ${{ matrix.group.name == 'bake-cache' }}
-        id: pw
-        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-      - if: ${{ matrix.group.name == 'bake-cache' }}
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - if: ${{ matrix.group.name == 'bake-cache' }}
-        run: pnpm exec playwright install --only-shell chromium
       - run: node scripts/formal-ci.ts ${{ matrix.group.models }}
   # The engine's outside renderer on Linux (engine/src/outside/cef.rs, issue #1234): moga-gpu built with --features cef,
   # which also builds the code macOS shares, and the CEF tests (engine/tests/outside_cef.rs): each outside fixture

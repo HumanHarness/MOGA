@@ -50,7 +50,7 @@ drawn yet; they will be textures.
 
 ### Fonts
 
-The engine draws with the faces the stage loads, read from the stylesheets `runtime/stage.html` links: fontsource's
+The engine draws with the faces the stage loads, read from the stylesheets `runtime/stage.html` lists: fontsource's
 Roboto, Noto Sans SC, Noto Serif and JetBrains Mono, and Google Sans Flex from `runtime/m3e.css`. Each `@font-face` is
 registered with its family, weight, style and unicode-range (`engine/fonts.ts`, Fontique's overrides), so a family
 made of subsets is composed as a browser composes it, and only the subsets the frames use are loaded, as
@@ -228,12 +228,11 @@ manages 21 fps) and at WebKit's 72 fps requestAnimationFrame cap (5.58 ms; the D
 per frame is about twice the native CPU time (2.6 ms); caching segments that do not change between frames and Wasm
 SIMD are where to take it next.
 
-### The Studio's preview through the engine (plan, being built)
+### The Studio's preview through the engine (built)
 
-The preview is a web view of `runtime/stage.html` today, spoken to in messages (`studio/features/preview-stage.ts`:
-`load`, `frame`, `play`, `tune`, `follow` …; it answers `hello`, `loaded`, `time`, `boxes`, `hit` …). The engine's
-preview is a second page that speaks the same messages, so the Studio, the web version and the phone app keep one
-preview and choose the page:
+The preview is spoken to in messages (`studio/features/preview-stage.ts`:
+`load`, `frame`, `play`, `tune`, `follow` …; it answers `hello`, `loaded`, `time`, `boxes`, `hit` …). The desktop
+draws natively; the web version and the phone app open one page:
 
 1. **`runtime/engine-stage.html`**: the Wasm build over WebGPU, in the same web view. It asks MOGA for the
    composition's engine source (`/api/engine-source?composition=…`: the converted TSX and every file it imports, by

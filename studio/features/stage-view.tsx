@@ -4,7 +4,7 @@ import { cleanup, WebView, type WebViewRef } from 'nsh';
 import { base, SERVED } from '../api';
 import { bind, here } from '../scope';
 import { attachStage, onMessage, releaseStage, stageSrc } from './preview-stage';
-import { nativeStageShown, stagePage, stageHtml } from './stage-page';
+import { nativeStageShown, stageHtml } from './stage-page';
 import { EngineView } from './native-stage';
 import { stageViewpoint } from './viewpoint';
 
@@ -30,7 +30,7 @@ function WebStageView() {
       })}
       src={stageSrc() || undefined}
       html={stageSrc() ? undefined : stageHtml()}
-      baseUrl={`${base()}/runtime/${stagePage()}.html${SERVED ? '?served=1' : ''}`}
+      baseUrl={`${base()}/runtime/engine-stage.html${SERVED ? '?served=1' : ''}`}
       scrollable={false}
       onMessage={bind((e) => onMessage(e.data, mine))}
       class="absolute inset-0"

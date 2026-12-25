@@ -42,7 +42,6 @@ import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
-import { enginePreview, setEnginePreview, supportsNativePreview } from './preview-quality';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
@@ -486,13 +485,6 @@ export function Page(props: { id: Section }) {
           <Row title={tr('settings.ui_lang')} body={tr('settings.ui_lang_body')}>
             <LanguagePick testID="settings-ui-lang" />
           </Row>
-          {/* the preview through MOGA's own engine (a beta): the web version hands its stage the document, which the engine page
-              cannot take yet; a desktop always draws with the engine, natively */}
-          {WEB || supportsNativePreview ? null : (
-            <Row title={tr('settings.engine_preview')} body={tr('settings.engine_preview_body')}>
-              <Switch checked={enginePreview()} onChange={setEnginePreview} label={tr('settings.engine_preview')} testID="settings-engine-preview" />
-            </Row>
-          )}
           {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}
           {WEB ? null : (
             <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>

@@ -42,14 +42,11 @@ export const diagnosticsInputs = {
       inline: { type: 'boolean', default: false, description: "Also return the file's bytes, base64 (the web app saves them as a download)" },
     },
   },
-  doctor: {
-    type: 'object',
-    properties: { fix: { type: 'boolean', default: false, description: 'Download Chromium when it is missing' } },
-  },
+  doctor: { type: 'object', properties: {} },
 } as const;
 
 /** One thing MOGA needs on this computer, whether it is met, and the command that meets it. */
-export type Check = { id: 'node' | 'chromium' | 'ffmpeg'; ok: boolean; detail: string; need: string; fix?: string; fixable?: boolean; fixed?: boolean };
+export type Check = { id: 'node' | 'ffmpeg'; ok: boolean; detail: string; need: string; fix?: string };
 /** How many entries a packed log holds, and where they came from. */
 export type LogCounts = { entries: number; errors: number; fromDisk: number; fromApp: number; conversations?: number };
 

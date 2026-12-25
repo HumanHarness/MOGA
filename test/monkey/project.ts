@@ -1,4 +1,4 @@
-// The project the monkey acts on (test/monkey.test.ts keys, test/monkey-pixels.test.ts pixels): the documents in
+// The project the monkey acts on (test/monkey.test.ts): the documents in
 // test/monkey/fixture.ts. Its operations run through the real registry, as the Studio and agents run them; they make,
 // rename and delete compositions, so the project's compositions are read from its folder each time.
 import { seedComponent } from '../helpers.ts';

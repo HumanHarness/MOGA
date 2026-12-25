@@ -85,15 +85,14 @@ function printLint(r: CheckResult, composition: unknown) {
 type Doctor = {
   ok: boolean;
   summary: string;
-  checks: { id: string; ok: boolean; detail: string; need: string; fix?: string; fixable?: boolean; fixed?: boolean }[];
+  checks: { id: string; ok: boolean; detail: string; need: string; fix?: string }[];
 };
 function printDoctor(r: Doctor) {
   for (const c of r.checks) {
-    console.log(`${c.ok ? '✓' : '✗'} ${c.id.padEnd(9)} ${c.detail}${c.fixed ? ' (downloaded now)' : ''}`);
+    console.log(`${c.ok ? '✓' : '✗'} ${c.id.padEnd(9)} ${c.detail}`);
     if (!c.ok) console.log(`  ${''.padEnd(9)} ${c.need}\n  ${''.padEnd(9)} fix: ${c.fix}`);
   }
-  const auto = r.checks.some((c) => !c.ok && c.fixable);
-  console.log(`\n${r.summary}${auto ? ' `moga doctor --fix` downloads Chromium for you.' : ''}`);
+  console.log(`\n${r.summary}`);
 }
 
 /** Where `moga serve` starts when it is not run in a project: the project opened last, else a new empty one named in
@@ -177,12 +176,10 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     if (!node.ok) console.error(`MOGA: ${node.detail} is older than it needs (${node.need}); the Studio may not redraw every change. ${node.fix}`);
     // every other project the person works on is served too, at /p/<id>/ (list_projects), each with its own renderer;
     // one closed (deleted, or taken off the list with close) is served no more
-    let base = '';
     const { serveProjectMcp } = await import('../mcp/http.ts');
     const handlerFor = (c: Context) => createHandler(c.project, { registry, ctx: c, mcp: (req, res) => serveProjectMcp(c, req, res) });
-    const served = servedProjects((dir, id) => {
+    const served = servedProjects((dir) => {
       const c = { ...createContext(dir, { opened: true }), surface: 'cli' as const };
-      c.renderer.baseUrl = `${base}/p/${id}`;
       noteCaches(dir);
       return { handler: handlerFor(c), ctx: c };
     });
@@ -194,8 +191,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
       throw e;
     });
     const port = (srv.address() as { port: number }).port;
-    base = `http://127.0.0.1:${port}`;
-    ctx.renderer.baseUrl = base;
+    const base = `http://127.0.0.1:${port}`;
     openProject(ctx.project.dir);
     // live sync: the app is the one copy of each synced project on this computer; it hears every process's edits, and
     // runs the messages other devices send to the chats started here (their Claude Code or Codex session is here)

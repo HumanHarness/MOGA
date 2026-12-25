@@ -96,7 +96,7 @@ import { tsxShown, stageHtml } from './stage-page';
 import { tsxFormat, tsxState } from './tsx-open';
 import { canvasHover, clearHover } from './element-hover';
 import { frameEffectDrop } from './preview-effect-drop';
-import { SLOW_MS, copyDiagnosis, drawn, failed, hit, loadProgress, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
+import { SLOW_MS, copyDiagnosis, drawn, failed, hit, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
 import { editTextAt, finishTextEdit, TextEditor } from './text-edit';
 import { Outlines, regionNow } from './preview-outlines';
@@ -558,7 +558,7 @@ function StageSkeleton() {
         </Text>
         <If when={!failed() && stageHtml()}>
           <View class="w-40">
-            <LinearProgress value={loadProgress} testID="stage-progress" />
+            <LinearProgress value={() => null} testID="stage-progress" />
           </View>
         </If>
         <If when={failed() && t()?.error?.message}>

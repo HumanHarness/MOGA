@@ -18,6 +18,7 @@
     "bench/particles/*.tsx",
     "engine/fixture/projects/**",
     "test/fixtures/film/**",
+    "test/fixtures/studio-demo/**",
     ".agents/**",
     ".claude/**",
     "examples/**/media/**",

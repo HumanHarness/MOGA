@@ -386,41 +386,6 @@ test('a throwing launcher or progress callback leaves no claim or child', async 
   );
 });
 
-test('budget refusal leaves the existing render intact and gives the Studio a retryable error', async (t) => {
-  const { Renderer } = await import('../ops/render.ts');
-  const { Project } = await import('../ops/project.ts');
-  fs.writeFileSync(path.join(dir, 'moga.json'), '{}');
-  const project = new Project(dir);
-  t.mock.method(project, 'compiled', () => ({ meta: { width: 16, height: 16, fps: 24 } }));
-  const renderer = new Renderer(project);
-  t.after(() => renderer.close());
-  const out = path.join(dir, 'keep.mp4');
-  fs.writeFileSync(out, 'previous');
-  const acquire = renderer.encoderR.bind(renderer);
-  let partial = '';
-  t.mock.method(renderer, 'encoderR', (file: string, fps: number, fast: boolean) => {
-    partial = file;
-    fs.writeFileSync(file, 'incomplete');
-    return acquire(file, fps, fast, undefined, { size: { w: 320, h: 180 } });
-  });
-  setMemoryCap(UI_GIB);
-  t.after(() => setMemoryCap(0));
-  // another export has the one place an export has past the pool
-  const { holdFfmpeg } = await import('../ops/ffmpeg.ts');
-  const film = holdFfmpeg('ffmpeg');
-  t.after(film.release);
-  const range = { fromFrame: 0, toFrame: 1, frames: 1, from: 0, to: 1 / 24 };
-  const job = renderer.start('render', {}, () => renderer.videoE({ composition: 'one' }, { out, range }));
-  const failed = await renderer.wait(job.id);
-  film.release();
-  assert.equal(failed.status, 'failed');
-  assert.match(failed.error!, /Not enough memory/);
-  assert.match(partial, /\.partial\.mp4$/);
-  assert.equal(fs.existsSync(partial), false);
-  assert.equal(fs.readFileSync(out, 'utf8'), 'previous');
-  assert.equal(failed.code, 'media/memory');
-});
-
 test('an expired decoder scope cannot spend its place after the job returns', async (t) => {
   setMemoryCap(UI_GIB);
   t.after(() => setMemoryCap(0));

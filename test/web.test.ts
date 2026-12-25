@@ -50,8 +50,9 @@ test('the stage and engine pages are marked no-transform, so Cloudflare adds no 
       }),
   };
   const get = async (p: string) => (await worker.fetch(new Request(`https://app.trymoga.app${p}`), { ASSETS: html })).headers.get('cache-control');
-  for (const p of ['/stage', '/stage.html', '/engine', '/engine.html']) assert.equal(await get(p), 'public, max-age=0, must-revalidate, no-transform', p);
-  for (const p of ['/', '/index.html', '/stages']) assert.equal(await get(p), 'public, max-age=0, must-revalidate', p);
+  for (const p of ['/engine-stage', '/engine-stage.html', '/engine', '/engine.html'])
+    assert.equal(await get(p), 'public, max-age=0, must-revalidate, no-transform', p);
+  for (const p of ['/', '/index.html', '/engines']) assert.equal(await get(p), 'public, max-age=0, must-revalidate', p);
 });
 
 test('every provider a page cannot call has a relay to its own URL', async () => {
@@ -185,8 +186,8 @@ test('the Worker runs first only on the paths it answers, so the rest of the tab
     '/api/ops/track',
     '/p/p0123456789/api/ops/track',
     `/s/sh_${'a'.repeat(22)}`,
-    '/stage',
-    '/stage.html',
+    '/engine-stage',
+    '/engine-stage.html',
     '/engine',
     '/engine.html',
   ]) {

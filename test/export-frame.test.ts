@@ -135,19 +135,6 @@ test('export_frame refuses what a picture cannot hold', async () => {
   await assert.rejects(registry.run('export_frame', { composition: 'cover', lang: 'fr' }, ctx), /no translations for "fr"/);
 });
 
-test('a JSON composition one frame long at 23.976 fps exports as a transparent PNG', async () => {
-  const { dir, ctx } = project();
-  await registry.run('new_composition', { name: 'poster', tsx: false, width: 320, height: 180, fps: 23.976, duration: '1f', background: '#102030' }, ctx);
-  const tl = (await registry.run('timeline', { composition: 'poster' }, ctx)) as { duration: number };
-  assert.equal(tl.duration, 0.042, 'one frame at 24000/1001');
-  const r = (await registry.run('export_frame', { composition: 'poster', transparent: true }, ctx)) as { out: string; alpha: boolean };
-  assert.equal(r.alpha, true);
-  assert.equal(pixel(PNG.sync.read(fs.readFileSync(path.join(dir, r.out))), 10, 10)[3], 0);
-  const solid = (await registry.run('export_frame', { composition: 'poster' }, ctx)) as { out: string; alpha: boolean };
-  assert.equal(solid.alpha, false);
-  await ctx.renderer.close();
-});
-
 test('a keyed Blur on text softens the exported glyphs and undo restores the original layer', { skip }, async () => {
   const source = `export default (<Composition id="cover" width={480} height={270} fps={30} duration={2}>
     <Text id="title" x={240} y={135} rotate={8} scale={1.1} size={64} color="#ffffff" text="Sunrise" />

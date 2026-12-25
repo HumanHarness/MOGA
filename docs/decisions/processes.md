@@ -237,16 +237,14 @@ warm for a minute (`WARM_MS`), one for each project's renderer and one more for 
 still asks. A website is no longer taken as a reference (removed with its code in #2420, found to be of no use; what
 older projects captured is still read, `ops/sites.ts`), and a component's page is drawn by CEF:
 
-| What asks, or did                                               | Settled                                                                                                                                                                                                                                                                                                                                         |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A target that is not a TSX composition: a project still in JSON | **kept behind a setting that is off by default**, built: `MOGA_JSON_STAGE=1` (`jsonDrawn`, `ops/chromium.ts`); without it the ask is refused and says how to convert. A project in JSON is converted when it is opened (`convertOnOpen`), so the setting is for MOGA's own tests and examples, and goes with them. Converting starts no browser |
+| What asks, or did                                               | Settled                                                                                                                                                      |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A target that is not a TSX composition: a project still in JSON | **removed** (#2420): the ask is refused and says how to convert. A project in JSON is converted when it is opened (`convertOnOpen`), which starts no browser |
 
-What it saves: a browser that is not started holds nothing, so a TSX project has no Chromium process at all, and the
-download of a Chromium (`ops/chromium.ts`) is not needed on a device that never turns the setting on.
+What it saves: a browser that is not started holds nothing, and no Chromium is downloaded.
 
-So a TSX project never has a second browser: CEF is the one that draws pages, for the preview, for an export and
-for a component's picture, and the headless Chromium is left to the setting for projects in JSON and goes with it
-at 1.0. The other way round, Chromium alone and no CEF, was weighed and is not taken: a page's frames reach the
+CEF is the one browser that draws pages, for the preview, for an export and for a component's picture.
+The other way round, Chromium alone and no CEF, was weighed and is not taken: a page's frames reach the
 engine from CEF inside the engine's own process, and from the headless browser only as pictures encoded, passed
 through Node and decoded, one trip for each frame, which a preview cannot keep up with.
 

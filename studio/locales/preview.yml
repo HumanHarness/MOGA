@@ -1843,16 +1843,6 @@ preview.motion_item.full:
   de: 'Wird wie im Export gezeichnet.'
   fr: "Dessiné comme à l'export."
   pt: 'Desenhado como na exportação.'
-preview.motion_item.fast:
-  en: 'Leaves the streak off layers that fill the frame, so heavy shots play and bake faster.'
-  zh: '铺满画面的图层不加拖影，重镜头播放和烘焙都更快。'
-  zh-Hant: '鋪滿畫面的圖層不加拖影，重鏡頭播放和烘焙都更快。'
-  ja: '画面を覆うレイヤーには流れを付けず、重いショットの再生と焼き込みが速くなります。'
-  ko: '화면을 채우는 레이어에는 잔상을 넣지 않아 무거운 장면의 재생과 베이크가 빨라집니다.'
-  es: 'Sin estela en las capas que llenan el cuadro: las tomas pesadas se reproducen y hornean más rápido.'
-  de: 'Ohne Schliere bei bildfüllenden Ebenen: schwere Szenen laufen und backen schneller.'
-  fr: 'Pas de traînée sur les calques plein cadre : les plans lourds se lisent et se précalculent plus vite.'
-  pt: 'Sem rastro nas camadas que ocupam o quadro: cenas pesadas rodam e pré-renderizam mais rápido.'
 preview.motion_item.off:
   en: 'Draws no motion blur.'
   zh: '不画运动模糊。'
@@ -1883,16 +1873,6 @@ preview.motion.full:
   de: 'Voll'
   fr: 'Complet'
   pt: 'Completo'
-preview.motion.fast:
-  en: 'Fast'
-  zh: '快速'
-  zh-Hant: '快速'
-  ja: '高速'
-  ko: '빠르게'
-  es: 'Rápido'
-  de: 'Schnell'
-  fr: 'Rapide'
-  pt: 'Rápido'
 preview.motion.off:
   en: 'Off'
   zh: '关'

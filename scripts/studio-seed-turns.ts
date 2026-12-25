@@ -4,9 +4,10 @@
 //   node scripts/studio-seed-turns.ts <seeded dir>   (before serving it)
 import fs from 'node:fs';
 import path from 'node:path';
-import { clipsSettled, registry } from '../ops/registry.ts';
+import { clipsSettled } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
+import { setInTeaser } from './studio-seed-film.ts';
 
 const dir = process.argv[2]!;
 const ctx = createContext(dir);
@@ -18,12 +19,8 @@ const as = (chat: string, message: string) => ({ ...ctx, surface: 'mcp' as const
 // a small turn in the demo conversation
 const demo = JSON.parse(fs.readFileSync(path.join(chats, 'cdemo0001.json'), 'utf8'));
 let checkpoint = history.checkpoint(ctx.project);
-await registry.run(
-  'set_props',
-  { composition: 'teaser', element: 'kicker', props: { y: 380 }, message: '小标题上移，和主标题拉开' },
-  as('cdemo0001', 'mdemo04'),
-);
-await registry.run('set_props', { composition: 'teaser', element: 'url', props: { opacity: 0.6 }, message: '结尾网址调淡' }, as('cdemo0001', 'mdemo04'));
+await setInTeaser(as('cdemo0001', 'mdemo04'), 'kicker', 'y', '{380}', { message: '小标题上移，和主标题拉开' });
+await setInTeaser(as('cdemo0001', 'mdemo04'), 'url', 'opacity', '{0.6}', { message: '结尾网址调淡' });
 demo.messages.push(
   { id: 'mdemo03', role: 'user', text: '开头的小标题再往上一点，结尾网址淡一点', at: at(5) },
   {
@@ -44,8 +41,8 @@ write(demo);
 
 // an orchestrator hands the end card to an assignment, which changes it; the orchestrator answers from its report
 checkpoint = history.checkpoint(ctx.project);
-await registry.run('set_props', { composition: 'teaser', element: 'logo', props: { fontSize: 280 }, message: 'logo 放大到 280' }, as('cdemo0003', 'mdemo22'));
-await registry.run('set_props', { composition: 'teaser', element: 'url', props: { y: 760 }, message: '网址下移，离 logo 远一点' }, as('cdemo0003', 'mdemo22'));
+await setInTeaser(as('cdemo0003', 'mdemo22'), 'logo', 'size', '{280}', { message: 'logo 放大到 280' });
+await setInTeaser(as('cdemo0003', 'mdemo22'), 'url', 'y', '{760}', { message: '网址下移，离 logo 远一点' });
 const after = history.checkpoint(ctx.project);
 write({
   id: 'cdemo0002',

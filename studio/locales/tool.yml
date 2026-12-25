@@ -1682,16 +1682,6 @@ tool.pack_project_package:
   de: 'Projekt packen'
   fr: 'Empaqueter le projet'
   pt: 'Empacotar projeto'
-tool.market_preview:
-  en: 'Preview from market'
-  zh: '预览市场素材'
-  zh-Hant: '預覽市集素材'
-  ja: 'マーケットでプレビュー'
-  ko: '마켓 미리 보기'
-  es: 'Vista previa del mercado'
-  de: 'Marktvorschau'
-  fr: 'Aperçu du marché'
-  pt: 'Prévia do mercado'
 tool.colour_hint:
   en: 'Check footage for Log'
   zh: '检查素材是否为 Log'
@@ -2882,16 +2872,6 @@ tool.doctor:
   de: 'Umgebung prüfen'
   fr: 'Vérifier l’environnement'
   pt: 'Verificar ambiente'
-tool.profile:
-  en: 'Measure drawing cost'
-  zh: '测量绘制开销'
-  zh-Hant: '測量繪製開銷'
-  ja: '描画コストを計測'
-  ko: '그리기 비용 측정'
-  es: 'Medir coste de dibujo'
-  de: 'Zeichenaufwand messen'
-  fr: 'Mesurer le coût de rendu'
-  pt: 'Medir custo de desenho'
 tool.cut_still:
   en: 'Cut from still'
   zh: '从静帧裁切'

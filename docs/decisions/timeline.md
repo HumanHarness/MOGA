@@ -1202,10 +1202,8 @@ pivot): still one change, one undo. A JSON composition has no `scaleX`, so stret
 What the box is drawn from is the preview renderer's, behind one interface (`core/preview-boxes.ts`): `boxes(t, ids)`
 answers each element's local box, anchor, `matrix` (local pixels to frame pixels; only the best fit under perspective,
 `flat` says which), `quad` (the corners, exact) and `parent` (the space its x and y are in, a camera's at its depth, to
-the frame), and `hit(t, x, y)` the elements under a point as drawn. The WebView stage answers it today
-(`runtime/box-frame.ts`, read from its layout and checked against the browser's own box); the wgpu engine answers the
-same (`Comp::boxes`, `Comp::hit`), so the gestures (`core/transform-gesture.ts`) and the box
-(`studio/features/transform-box.tsx`) do not change when the preview does.
+the frame), and `hit(t, x, y)` the elements under a point as drawn. The engine answers it (`Comp::boxes`,
+`Comp::hit`); the gestures (`core/transform-gesture.ts`) and the box (`studio/features/transform-box.tsx`) ask only it.
 
 ### 7.20 The motion path on the frame
 

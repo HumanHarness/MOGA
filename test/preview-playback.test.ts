@@ -71,10 +71,10 @@ function studio() {
     server: () => '',
     base: () => '',
     noteStageFormat: noop,
-    refusedByEngine: (message: string) => assert.fail(message),
+    quietMenu: noop,
     stageFrame: noop,
+    stageHtml: () => 'page',
     stageNames: noop,
-    stagePage: () => 'engine-stage',
     loadWhat: () => ({ composition: composition() }),
     playing,
     playhead,
@@ -94,7 +94,6 @@ function studio() {
     openGroup: noop,
     previewMotion: noop,
     previewScale: noop,
-    handsDoc: noop,
     soundPlays: noop,
     playFrom: noop,
     tick: noop,
@@ -485,53 +484,6 @@ test('released renderer callbacks are inert even after replacement', () => {
   s.close();
 });
 
-test('DOM stage stamps the outgoing report before the port queues it and keeps legacy replies', () => {
-  const queue: Command[] = [];
-  let receive!: (event: { data: string }) => void;
-  let report!: (t: number | null) => void;
-  const noop = () => undefined;
-  const imports = {
-    onMounted: noop,
-    quietMenu: noop,
-    served: noop,
-    askVia: noop,
-    handSoundTo: noop,
-    comparisonSound: noop,
-    tally: { frames: 0 },
-    span: (_name: string, f: () => void) => f(),
-  };
-  runInNewContext(bridge('../../runtime/host.ts'), {
-    module: {},
-    require: () => imports,
-    window: {
-      nsh: { postMessage: (data: string) => queue.push(JSON.parse(data)) },
-      MOGA: { play: (_t: number, cb: typeof report) => (report = cb) },
-    },
-    visualViewport: null,
-    performance: { now: () => 10 },
-    requestAnimationFrame: noop,
-    setInterval: noop,
-    addEventListener: (name: string, cb: typeof receive) => {
-      if (name === 'message') receive = cb;
-    },
-  });
-  const play = (playId?: number) => receive({ data: JSON.stringify({ type: 'play', t: 0, playId }) });
-  play(41);
-  report(1);
-  report(null);
-  play(42);
-  report(2);
-  play();
-  report(null);
-  assert.deepEqual(queue, [
-    { type: 'hello' },
-    { type: 'time', t: 1, playId: 41 },
-    { type: 'ended', playId: 41 },
-    { type: 'time', t: 2, playId: 42 },
-    { type: 'ended' },
-  ]);
-});
-
 test('two worker pauses separated by a play each resolve on their own frame', async () => {
   const module = { exports: {} as typeof import('../runtime/engine-client.ts') };
   const commands: { moga: string; playId?: number }[] = [];
@@ -596,6 +548,7 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
   const imports = {
     addFonts: async () => {},
     addSheet: async () => {},
+    quietMenu() {},
     served: () => true,
     handSoundTo() {},
     comparisonSound: () => comparison,

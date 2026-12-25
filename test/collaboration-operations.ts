@@ -54,7 +54,7 @@ export const other = {
   'Cloud renders': 'cloud_render cloud_render_delete',
   'Market and packages': 'open_pack hub_publish hub_yank hub_request_public hub_creator hub_review hub_trust',
   'Account plans': 'hub_plan hub_org_ending hub_org_give hub_payments hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',
-  'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset doctor track',
+  'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset track',
   'Extensions on this computer': 'install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel',
   'Other projects': 'new_project duplicate_project',
   'Exports and jobs':
@@ -73,7 +73,7 @@ export const remaining = {
   'Cloud projects, spaces and links': 'cloud_projects hub_orgs hub_org cloud_share_info cloud_renders cloud_render_link',
   'Account and session': 'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_users hub_billing_portal hub_test_portal',
   Marketplace: [
-    'market_preview hub_search hub_hot_tags hub_items hub_info hub_outdated hub_mine hub_favorites hub_favorite hub_unfavorite',
+    'hub_search hub_hot_tags hub_items hub_info hub_outdated hub_mine hub_favorites hub_favorite hub_unfavorite',
     'hub_update hub_cover hub_unlist hub_relist hub_delete',
   ].join(' '),
   'Other services and model discovery': 'list_models list_agent_models beta beta_tags beta_related_tags curve_presets',
@@ -91,9 +91,9 @@ export const remaining = {
     'find_silence',
     'control_bake_target expression_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings camera_rig studio_map',
   ].join(' '),
-  'Inspect and render': 'lint motion elements_at still look profile sheet preview compare measure_loudness list_sound_effects',
+  'Inspect and render': 'lint motion elements_at still look sheet preview compare measure_loudness list_sound_effects',
   'Device and settings':
-    'list_engines list_providers memory caches usage activity logs analytics list_prices list_projects working_projects indexed_folders extensions',
+    'doctor list_engines list_providers memory caches usage activity logs analytics list_prices list_projects working_projects indexed_folders extensions',
 };
 
 // Relayed tags have the same meaning in both directions, although the payloads can differ.

@@ -1,6 +1,6 @@
 // The listening volume: how loud the Studio plays while a person watches, muted, turned down or up to 150%, never what
 // a render mixes. One level for the whole app, remembered: the stage that plays its own sound (the desktop) is told it
-// in a "volume" message (runtime/host.ts), the sounds a stage hands the app (an iPad: stage-sound.ts) and a sound
+// in a "volume" message (runtime/engine-stage.ts), the sounds a stage hands the app (an iPad: stage-sound.ts) and a sound
 // played from the library (listen.ts, which a media player caps at 100%) go through it here. In the preview's play
 // row, beside the loop button: one chip, its speaker and how loud, dragged sideways for the level and pressed to mute
 // or go back to 100%.

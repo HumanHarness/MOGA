@@ -1,6 +1,6 @@
-// The market preview's documents (ops/market-preview.ts): a bundle's composition read from a throwaway copy under the
-// MOGA home's cache, with its component and nested composition, its pictures kept, nothing of it in the open project
-// and no download counted; a component's from the Hub's own live preview. Against the Worker in this process.
+// What the market preview draws (ops/market-source.ts): a bundle's composition read from a throwaway copy under the MOGA
+// home's cache, with its component and nested composition, its pictures kept, nothing of it in the open project and no
+// download counted. Against the Worker in this process.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { cacheRoot, KEEP } from '../ops/market-preview.ts';
+import { cacheRoot } from '../ops/market-preview.ts';
 import { packSource } from '../ops/source-packages.ts';
 import { publish } from '../ops/hub.ts';
 import { marketSource } from '../ops/market-source.ts';
@@ -30,7 +30,7 @@ const run = (ctx: ReturnType<typeof createContext>, name: string, input: Record<
 
 const SCHEMA = { title: 'Score tile', type: 'object', properties: { value: { type: 'number', default: 1 } } };
 
-test("a bundle's composition and a component are previewed from the Hub, nothing coming into the project", async () => {
+test("a bundle's composition is previewed from the Hub, nothing coming into the project", async () => {
   const a = createContext(tmpProject());
   const c = path.join(a.project.dir, 'components', 'score-tile');
   fs.mkdirSync(c, { recursive: true });
@@ -55,17 +55,16 @@ test("a bundle's composition and a component are previewed from the Hub, nothing
   const downloads = async () => (await run(b, 'hub_info', { name: 'score-reel' })).imports;
   const was = await downloads();
 
-  const reel = await run(b, 'market_preview', { name: 'score-reel', item: 'composition:score-reel' });
-  assert.equal(reel.kind, 'composition');
-  assert.equal(reel.duration, 5);
-  assert.deepEqual(
-    reel.doc.elements.map((e: any) => e.id),
-    ['tile', 'end'],
+  const reel = await marketSource('score-reel', 'composition:score-reel');
+  assert.ok(!('skipped' in reel.source), JSON.stringify(reel.source));
+  // what it draws comes with it: its component's page, the nested composition, the picture's file
+  const files = (reel.source as { files: Record<string, string> }).files;
+  assert.ok(
+    Object.keys(files).some((f) => f.endsWith('compositions/end-card.tsx')),
+    Object.keys(files).join(', '),
   );
-  // what it draws comes with it: its component's code, the nested composition, the picture's path
-  assert.ok(reel.doc.components?.['score-tile'], 'its component is on the stage');
-  assert.ok(reel.doc.precomps?.['end-card'], 'the composition it nests is on the stage');
-  assert.ok(reel.tokens && typeof reel.tokens === 'object');
+  assert.ok(fs.existsSync(path.join(reel.dir, 'pages/score-tile/component.js')), 'its component');
+  assert.ok(fs.existsSync(path.join(reel.dir, 'media/logo.png')), 'its picture');
 
   // nothing of it in the open project, and no download counted
   assert.deepEqual(b.project.list('compositions'), before.compositions);
@@ -74,16 +73,8 @@ test("a bundle's composition and a component are previewed from the Hub, nothing
   assert.equal(await downloads(), was, 'a preview is no download');
   // the copy is in the cache, one folder per version
   assert.equal(fs.readdirSync(cacheRoot()).length, 1);
-  // asked again, it is read from the cache
-  assert.deepEqual((await run(b, 'market_preview', { name: 'score-reel', item: 'composition:end-card' })).doc.elements[0].id, 'logo');
-
-  // a component: the Hub's live preview of its package
-  const tile = await run(b, 'market_preview', { name: 'score-reel', item: 'component:score-tile' });
-  assert.equal(tile.kind, 'component');
-  assert.ok(tile.doc.components?.['score-tile']);
-  await assert.rejects(run(b, 'market_preview', { name: 'score-reel', item: 'component:nope' }), /no component "nope"/);
-  await assert.rejects(run(b, 'market_preview', { name: 'score-reel', item: 'skill:x' }), /component:<tag> or composition:<name>/);
-  assert.ok(KEEP >= 1);
+  await assert.rejects(marketSource('score-reel', 'component:nope'), /no .*nope|nope/);
+  await assert.rejects(marketSource('score-reel', 'skill:x'), /component:<tag> or composition:<name>/);
 });
 
 test('the Marketplace rejects an unreviewed page even at the expected path', async (t) => {
@@ -242,9 +233,6 @@ test('a package has a live preview: the Hub builds each component as MOGA does a
   const s = await res.json();
   assert.equal(s.name, 'beat-dot');
   const [item] = s.items;
-  const tile = await run(user, 'market_preview', { name: 'beat-dot', item: 'component:beat-dot' });
-  assert.deepEqual(tile.doc, item.doc);
-  assert.deepEqual(tile.tokens, s.tokens);
   assert.equal(item.title, 'Beat dot');
   assert.deepEqual([item.label, item.icon], ['green', 'rocket'], 'its chip takes the label and icon its schema gives');
   const c = item.doc.components['beat-dot'];

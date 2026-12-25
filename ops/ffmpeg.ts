@@ -1,4 +1,4 @@
-// ffmpeg, which encoding and reading footage need beyond MOGA's npm packages (Chromium: ops/chromium.ts). Installed
+// ffmpeg, which encoding and reading footage need beyond MOGA's npm packages. Installed
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { holdsPlace, reservePlace, tryFor, wantMemory, type Place } from './memory-ledger.ts';
