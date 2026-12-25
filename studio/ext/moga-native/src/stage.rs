@@ -218,7 +218,7 @@ struct DisplayView {
 /// that opened them).
 struct Compiled {
     comp: Comp,
-    faces: Vec<moga_gpu::fonts::Face>,
+    faces: moga_gpu::fonts::Used,
     dir: String,
     pickable: JsonValue,
     locked: Vec<String>,
@@ -250,7 +250,7 @@ fn on_tracks(nodes: &[format::Node]) -> bool {
 }
 
 impl Compiled {
-    /// The session for it, on the render thread: its faces registered (only those its text uses) and its clips opened
+    /// The session for it, on the render thread: its faces registered (the loader read them) and its clips opened
     /// from the project's folder, against the clock.
     fn open(self, real_time: Option<bool>) -> Result<Loaded, String> {
         let tracks = on_tracks(&self.comp.nodes);
@@ -266,7 +266,7 @@ impl Compiled {
             media.set_real_time(real_time.unwrap_or(tracks));
             config = media.has_colour_config();
         }
-        moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
+        self.faces.register(&mut session.painter);
         session.painter.working = self.working;
         if let Some(v) = &self.view {
             // found in the config the project's moga.json names (the session's media reads it); a view it lacks draws
@@ -372,6 +372,8 @@ impl Loader {
                 // Reuse only a source and file stamp the stage actually drew.
                 let mut last = 0;
                 let mut untuned: Option<Untuned> = None;
+                // the fonts' stylesheets, which hardly change from one load to the next
+                let mut sheets = moga_gpu::fonts::Sheets::default();
                 // the files the composition compiled last names ([`files_named`]): None, every file
                 let mut named: Option<Vec<String>> = None;
                 let mut plan = crate::pages::Plan::default();
@@ -467,7 +469,7 @@ impl Loader {
                                     Fetched::Unchanged(hash)
                                 } else {
                                     stamp_now = None;
-                                    match compile(&body) {
+                                    match compile(&body, &mut sheets) {
                                         Ok((compiled, base)) => {
                                             last = if tuned { 0 } else { hash };
                                             untuned = (!tuned).then_some(base);
@@ -493,7 +495,7 @@ impl Loader {
                     }
                     if let Some((t, seq)) = tune {
                         last = 0;
-                        answered.push(retune(&t, seq, untuned.as_ref()));
+                        answered.push(retune(&t, seq, untuned.as_ref(), &mut sheets));
                     }
                     for fetched in answered {
                         if answer.send((load_seq, fetched)).is_err() {
@@ -672,7 +674,12 @@ impl Store for Baked {
 
 /// The source drawn with values tuned: set in place in the untuned source where each is written as itself, else the
 /// load's source fetched again with them.
-fn retune(t: &Tune, seq: u64, base: Option<&Untuned>) -> Fetched {
+fn retune(
+    t: &Tune,
+    seq: u64,
+    base: Option<&Untuned>,
+    sheets: &mut moga_gpu::fonts::Sheets,
+) -> Fetched {
     let over = t.over.is_some();
     let in_place = base.and_then(|u| {
         let source = u.files.get(&u.entry)?;
@@ -692,11 +699,11 @@ fn retune(t: &Tune, seq: u64, base: Option<&Untuned>) -> Fetched {
     });
     let (compiled, faces) = match in_place {
         Some(done) => done,
-        None => match fetch(&t.url).and_then(|body| compile(&body)) {
-            Ok((compiled, _)) => {
+        None => match fetch(&t.url).and_then(|body| compile(&body, sheets)) {
+            Ok((compiled, base)) => {
                 return Fetched::Tuned {
                     comp: Box::new(compiled.comp),
-                    faces: compiled.faces,
+                    faces: base.faces,
                     over,
                     seq,
                 };
@@ -805,8 +812,11 @@ fn errors_of(out: &format::Output) -> Result<(), String> {
     }
 }
 
-/// Compiles a source and finds the faces it may use, with what a tune of it needs. Runs on the loader's thread.
-fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
+/// Compiles a source and reads the faces it uses, with what a tune of it needs. Runs on the loader's thread.
+fn compile(
+    body: &str,
+    sheets: &mut moga_gpu::fonts::Sheets,
+) -> Result<(Compiled, Untuned), String> {
     let got: Source = serde_json::from_str(body).map_err(|e| format!("engine source: {e}"))?;
     let entry = got.entry.ok_or_else(|| {
         got.skipped
@@ -838,21 +848,22 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
     let mut faces = vec![];
     if let Some(runtime) = &got.runtime {
         let runtime = std::path::Path::new(runtime);
-        faces.extend(moga_gpu::fonts::stage_faces(runtime)?);
-        faces.extend(moga_gpu::fonts::library_faces(runtime));
+        faces.extend(sheets.stage_faces(runtime)?);
+        faces.extend(sheets.library_faces(runtime));
     }
-    faces.extend(moga_gpu::fonts::project_faces(std::path::Path::new(&dir)));
+    faces.extend(sheets.project_faces(std::path::Path::new(&dir)));
+    let used = moga_gpu::fonts::Used::read(&faces, &comp.chars())?;
     let base = Untuned {
         entry,
         lang: got.lang,
         files,
         editable: std::mem::take(&mut compiled.editable),
-        faces: faces.clone(),
+        faces,
     };
     Ok((
         Compiled {
             comp,
-            faces,
+            faces: used,
             dir,
             pickable: got.pickable.unwrap_or_else(|| json!({})),
             locked: got.locked,
@@ -2990,7 +3001,11 @@ mod tests {
                 r#"export default <Composition id="{id}" width={{40}} height={{40}} fps={{30}} duration={{8}}><Html id="p" src="page.html" w={{4}} h={{4}} param:code={{{code}}}/></Composition>;"#
             );
             let body = json!({"entry":"film.tsx","files":{"film.tsx":film}});
-            Box::new(compile(&body.to_string()).unwrap().0)
+            Box::new(
+                compile(&body.to_string(), &mut Default::default())
+                    .unwrap()
+                    .0,
+            )
         };
         let mut state = 2478u64;
         let mut roll = move |n: u64| {
@@ -3054,7 +3069,11 @@ mod tests {
     fn stage_ready_monkey() {
         let compiled = || {
             let body = json!({"entry":"film.tsx","files":{"film.tsx":r#"export default <Composition id="film" width={40} height={40} fps={30} duration={8}/>;"#}});
-            Box::new(compile(&body.to_string()).unwrap().0)
+            Box::new(
+                compile(&body.to_string(), &mut Default::default())
+                    .unwrap()
+                    .0,
+            )
         };
         for seed in 1..=200u32 {
             let mut random = seed.wrapping_mul(0x9e37_79b9) | 1;
@@ -3153,7 +3172,11 @@ mod tests {
                 </Composition>;"#
             );
             let body = json!({"entry":"film.tsx","files":{"film.tsx":film}});
-            Box::new(compile(&body.to_string()).unwrap().0)
+            Box::new(
+                compile(&body.to_string(), &mut Default::default())
+                    .unwrap()
+                    .0,
+            )
         };
         let looks: [(&[&str], &[&str]); 5] = [
             (&[], &["music", "voice"]),
@@ -3313,7 +3336,11 @@ mod tests {
                 "dir": dir,
                 "monitorView": view.map(|v| json!({ "display": "sRGB", "view": v })),
             });
-            Box::new(compile(&source.to_string()).unwrap().0)
+            Box::new(
+                compile(&source.to_string(), &mut Default::default())
+                    .unwrap()
+                    .0,
+            )
         };
         let views = [None, Some("Film"), Some("Raw")];
         for seed in 1..=24u64 {
@@ -4134,7 +4161,14 @@ mod tests {
         };
         let compiled = || {
             let body = json!({"entry":"film.tsx","files":{"film.tsx":r#"export default <Composition id="film" width={40} height={40} fps={30} duration={8}/>;"#}});
-            Fetched::Compiled(9, Box::new(compile(&body.to_string()).unwrap().0))
+            Fetched::Compiled(
+                9,
+                Box::new(
+                    compile(&body.to_string(), &mut Default::default())
+                        .unwrap()
+                        .0,
+                ),
+            )
         };
         let mut events = vec![];
         stage.set_prop("load", Some(&json!("1 old")));
