@@ -52,6 +52,7 @@ use oxc_ast::ast::*;
 use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
+use crate::eval::own_tokens::OwnTokens;
 use crate::eval::tokens::{self, Scheme, Theme};
 use crate::paint::KeySpace;
 use crate::parse::{composition_rate, frame_seconds, number, string_number, time};
@@ -582,6 +583,8 @@ pub struct Node {
     pub(crate) effect_pass: bool,
     /// The group an effect puts the picture it takes in, written nowhere: what it holds is still selected and edited.
     pub(crate) effect_picture: bool,
+    /// The `param:<name>`s its page declares as strings: given as written, also when the words name a colour ("silver").
+    pub(crate) page_words: Vec<&'static str>,
     /// a `<Layer>` or a component placed: one layer, where a `<Group>` only folds the rows of those it holds
     pub(crate) whole: bool,
     pub kind: Kind,
@@ -1626,6 +1629,7 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         given: None,
         effect_pass: false,
         effect_picture: false,
+        page_words: vec![],
         whole: false,
         memo: Memo::default(),
     }
@@ -2320,13 +2324,15 @@ pub struct ColorKey {
 pub enum KeyColor {
     Rgba([f32; 4]),
     Token(Arc<str>),
+    /// one in a light theme, another in a dark one: a token of the project's own
+    Themed(Arc<[KeyColor; 2]>),
     Gradient(Arc<crate::paint::Gradient>),
 }
 
 impl KeyColor {
     fn gradient(&self, css: &str) -> Option<std::borrow::Cow<'_, crate::paint::Gradient>> {
         let Self::Gradient(g) = self else { return None };
-        Some(if css.contains('{') {
+        Some(if css.contains('{') || light_dark(css).is_some() {
             std::borrow::Cow::Owned(crate::paint::Gradient::parse(&shown(css)).ok()?)
         } else {
             std::borrow::Cow::Borrowed(g)
@@ -2337,6 +2343,7 @@ impl KeyColor {
         Some(match self {
             Self::Gradient(_) => return None,
             Self::Rgba(c) => *c,
+            Self::Themed(both) => return both[(LOOK.get().1 == Theme::Dark) as usize].rgba(),
             Self::Token(name) => {
                 let (scheme, theme) = LOOK.get();
                 let v = tokens::color(name, scheme, theme).unwrap_or(0);
@@ -2456,9 +2463,20 @@ fn straight(c: crate::Rgba) -> [u8; 4] {
     [un(c[0]), un(c[1]), un(c[2]), (a * 255.0).round() as u8]
 }
 
-/// Text a page parameter writes as a colour (a token, `transparent`, or a CSS colour), not as a string.
+/// Text a page parameter writes as a colour (a token, `transparent`, or a CSS colour), not as a string. A token begins
+/// it, `{name.of.one}`: JSON and a sentence with a brace in it are strings.
 fn looks_like_colour(s: &str) -> bool {
-    s.trim() == "transparent" || s.contains('{') || crate::color(s).is_some()
+    let s = s.trim();
+    let token = s
+        .strip_prefix('{')
+        .and_then(|s| s.split_once('}'))
+        .is_some_and(|(name, _)| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        });
+    s == "transparent" || token || crate::color(s).is_some()
 }
 
 /// A value computed from `t` (seconds). Plain arithmetic and a few pure functions, so a frame still depends on `t` alone.
@@ -5242,13 +5260,29 @@ pub fn compile_in(
     lang: Option<&str>,
     read: &dyn Fn(&str) -> Option<String>,
 ) -> Output {
-    let (root, packages) = project_root(entry, read);
+    let (root, config) = project_root(entry, read);
+    let in_root = |rel: &str| match root.as_str() {
+        "" => rel.to_owned(),
+        root => format!("{root}/{rel}"),
+    };
+    let packages = config["packages"]
+        .as_object()
+        .map(|m| m.keys().filter(|k| k.starts_with('@')).cloned().collect())
+        .unwrap_or_default();
+    let tokens_at = config["tokens"]
+        .as_str()
+        .map(|rel| in_root(rel.trim_start_matches("./")));
+    let tokens = match OwnTokens::read(tokens_at.as_deref().and_then(read).as_deref()) {
+        Ok(t) => t,
+        Err(e) => {
+            let at = tokens_at.unwrap_or_default();
+            let message = format!("{at} is not a tree of design tokens: {e}");
+            return failed(at, "bad-tokens", message);
+        }
+    };
     let mut messages = HashMap::new();
     if let Some(lang) = lang {
-        let at = match root.as_str() {
-            "" => format!("locales/{lang}.json"),
-            root => format!("{root}/locales/{lang}.json"),
-        };
+        let at = in_root(&format!("locales/{lang}.json"));
         let found =
             read(&at).ok_or_else(|| ("missing-file", format!("there are no translations at {at}")));
         match found.and_then(|text| {
@@ -5270,6 +5304,7 @@ pub fn compile_in(
         pages_said: std::collections::HashSet::new(),
         root,
         packages,
+        tokens: std::rc::Rc::new(tokens),
         lang: lang.map(str::to_owned),
         messages,
         words: vec![],
@@ -5321,6 +5356,8 @@ struct Project<'r> {
     /// the packages its moga.json names by package name (`@moga/motion`); keys that are a component's tag are 0.x
     /// packages, not imported by name
     packages: std::collections::BTreeSet<String>,
+    /// MOGA's video tokens and the project's own, from the file its moga.json names (`tokens`)
+    tokens: std::rc::Rc<OwnTokens>,
     /// the language it is compiled in, when not the one it is written in, and that language's translations
     lang: Option<String>,
     messages: HashMap<String, String>,
@@ -5329,12 +5366,9 @@ struct Project<'r> {
     noted: std::collections::HashSet<Words>,
 }
 
-/// The project an entry file is in: the nearest folder up from it with a moga.json (read through `read`), and the
-/// package names that moga.json's `packages` holds.
-fn project_root(
-    entry: &str,
-    read: &dyn Fn(&str) -> Option<String>,
-) -> (String, std::collections::BTreeSet<String>) {
+/// The project an entry file is in: the nearest folder up from it with a moga.json (read through `read`), and that
+/// moga.json (null when there is none, or it does not parse).
+fn project_root(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> (String, serde_json::Value) {
     let mut parts: Vec<&str> = entry.split('/').collect();
     parts.pop();
     let start = parts.join("/");
@@ -5346,12 +5380,7 @@ fn project_root(
             format!("{dir}/moga.json")
         };
         if let Some(text) = read(&at) {
-            let packages = serde_json::from_str::<serde_json::Value>(&text)
-                .ok()
-                .and_then(|v| v.get("packages")?.as_object().cloned())
-                .map(|m| m.keys().filter(|k| k.starts_with('@')).cloned().collect())
-                .unwrap_or_default();
-            return (dir, packages);
+            return (dir, serde_json::from_str(&text).unwrap_or_default());
         }
         // up a folder; never past the first part of an absolute path
         if parts.is_empty() || parts == [""] {
@@ -5714,8 +5743,8 @@ impl Compiler<'_, '_> {
     /// what they give, at render. What is wrong in the page itself (its block, a network load, a real-time clock) is
     /// said against the page's own file, once per page. A page that cannot be read (no such file, or a source compiled
     /// on its own, with no project to read from) is not checked here. A parameter the page says to translate is given in
-    /// the language compiled in, its default as well.
-    fn page_check(&mut self, el: &JSXElement, id: &str, props: &mut Props) {
+    /// the language compiled in, its default as well. Gives the parameters the page declares as strings (`page_words`).
+    fn page_check(&mut self, el: &JSXElement, id: &str, props: &mut Props) -> Vec<&'static str> {
         use crate::html_page::{self, ParamValue};
         let attrs: Vec<&JSXAttribute> = el
             .opening_element
@@ -5760,10 +5789,10 @@ impl Compiler<'_, '_> {
                     _ => None,
                 })
         else {
-            return;
+            return vec![];
         };
         if src.contains("://") || src.starts_with("data:") {
-            return;
+            return vec![];
         }
         let (root, read) = {
             let p = self.project.borrow();
@@ -5778,7 +5807,7 @@ impl Compiler<'_, '_> {
             .map(|t| (path.clone(), t))
             .or_else(|| read(&index).map(|t| (index, t)))
         else {
-            return;
+            return vec![];
         };
         let declared = html_page::page_params(&page);
         // the page's own issues, against its file, once per page
@@ -5876,6 +5905,12 @@ impl Compiler<'_, '_> {
                 props.insert(full, Param::Fixed(Value::Str(said)));
             }
         }
+        declared
+            .params
+            .iter()
+            .filter(|(_, p)| matches!(p.ty, html_page::ParamType::String))
+            .map(|(name, _)| intern(&format!("param:{name}")))
+            .collect()
     }
 
     /// `import Badge from "./badge.tsx"`: each import compiled (once per project) and named for this file's elements.
@@ -6803,6 +6838,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            page_words: vec![],
             whole: false,
             memo: Memo::default(),
         })
@@ -6973,6 +7009,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            page_words: vec![],
             whole: false,
             memo: Memo::default(),
         })
@@ -7094,8 +7131,9 @@ impl Compiler<'_, '_> {
                     .collect(),
             );
         }
+        let mut page_words = vec![];
         if kind == Kind::Html {
-            self.page_check(el, &id, &mut props);
+            page_words = self.page_check(el, &id, &mut props);
         }
         if kind == Kind::SoundEffect {
             self.sound_effect(el, &tag, &id, &mut props);
@@ -7427,6 +7465,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            page_words,
             whole: tag == "Layer",
             memo: Memo::default(),
         })
@@ -8011,6 +8050,7 @@ impl Compiler<'_, '_> {
             matte: None,
             effect_pass: false,
             effect_picture: false,
+            page_words: vec![],
             whole: true,
             memo: Memo::default(),
         })
@@ -8177,7 +8217,7 @@ impl Compiler<'_, '_> {
                 }))
             .then(|| {
                 let text = |t: &str| {
-                    if crate::color(t).is_some() || t.trim() == "transparent" || t.contains('{') {
+                    if looks_like_colour(t) {
                         Type::Color
                     } else {
                         Type::String
@@ -8588,6 +8628,9 @@ impl Compiler<'_, '_> {
         path: &str,
         attribute: bool,
     ) -> Option<Param> {
+        // the project's own colours as their values
+        let own = (spec.ty == Type::Color).then(|| self.own_css(v)).flatten();
+        let v = own.as_deref().unwrap_or(v);
         match spec.ty {
             // an element followed is a measure now (docs/decisions/camera.md, point 4a)
             Type::Number | Type::Motion if spec.name == "target" && v.trim().starts_with('@') => {
@@ -8685,7 +8728,9 @@ impl Compiler<'_, '_> {
             Type::Color if light_dark(v).is_some() => {
                 let (a, b) = light_dark(v).unwrap();
                 let ok = [a, b].iter().all(|c| {
-                    if tokens::reference(c).is_some() {
+                    if spec.gradient && crate::paint::Gradient::is_gradient(c) {
+                        self.gradient(c, span, spec, el).is_some()
+                    } else if tokens::reference(c).is_some() {
                         self.color_token(c, span, spec, el).is_some()
                     } else {
                         crate::color(c).is_some() || ::color::parse_color(c).is_ok()
@@ -8714,7 +8759,7 @@ impl Compiler<'_, '_> {
                 self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
                 None
             }
-            Type::Spring => match Ease::token(v) {
+            Type::Spring => match self.motion(v) {
                 Some(Ease::Spring { k, z }) => Some(Param::Fixed(Value::Spring { k, z })),
                 _ => {
                     self.error(
@@ -8728,9 +8773,11 @@ impl Compiler<'_, '_> {
                     None
                 }
             },
-            Type::Curve => match Ease::token(v).or_else(|| Ease::named(v)) {
+            Type::Curve => match self.motion(v).or_else(|| Ease::named(v)) {
                 Some(Ease::Linear | Ease::Curve(_) | Ease::CubicBezier(_)) => {
-                    Some(Param::Fixed(Value::Str(v.to_owned())))
+                    let tokens = self.own_tokens();
+                    let own = tokens.ease(v).and_then(|(_, written)| written);
+                    Some(Param::Fixed(Value::Str(own.unwrap_or(v).to_owned())))
                 }
                 _ => {
                     let suggestion = closest(v, &["linear", "in", "out", "inOut"])
@@ -8936,6 +8983,31 @@ impl Compiler<'_, '_> {
         self.literal_at(v, span, spec, el, path, false)
     }
 
+    fn own_tokens(&self) -> std::rc::Rc<OwnTokens> {
+        self.project.borrow().tokens.clone()
+    }
+
+    /// A colour, or a gradient, with the project's own tokens in it as their values; None when it names none.
+    fn own_css(&self, css: &str) -> Option<String> {
+        css.contains('{')
+            .then(|| self.own_tokens().css(css, light_dark(css)))?
+    }
+
+    /// An ease or a spring named by a token: the project's own first.
+    fn motion(&self, name: &str) -> Option<Ease> {
+        let own = self.own_tokens().ease(name).map(|(e, _)| e);
+        own.or_else(|| Ease::token(name))
+    }
+
+    /// Every token an ease can name, or a spring alone: what a misspelt one is told to pick from.
+    fn motions(&self, springs: bool) -> Vec<String> {
+        let kit = Ease::TOKENS
+            .iter()
+            .filter(|t| !springs || t.contains(".spring."))
+            .map(|t| t.to_string());
+        kit.chain(self.own_tokens().eases(springs)).collect()
+    }
+
     /// A colour token (`"{md.sys.color.primary}"`), checked: Some(its name) when it is one of M3 Expressive's colours.
     fn color_token<'s>(
         &mut self,
@@ -8948,7 +9020,9 @@ impl Compiler<'_, '_> {
         if tokens::color(name, Scheme::default(), Theme::Light).is_some() {
             return Some(name);
         }
-        let names: Vec<&str> = tokens::names().collect();
+        let own = self.own_tokens();
+        let kit = tokens::names().map(|n| -> &str { n });
+        let names: Vec<&str> = kit.chain(own.colors()).collect();
         let hint = closest(name, &names)
             .map(|n| format!("did you mean \"{{{n}}}\"?"))
             .unwrap_or_else(|| "a colour token such as \"{md.sys.color.primary}\"".into());
@@ -9116,6 +9190,17 @@ impl Compiler<'_, '_> {
                 return self.string(&v.clone(), x.span(), spec, el, path);
             }
             return Some(param.clone());
+        }
+        // a token that is a number, as the whole value
+        if let Expression::CallExpression(call) = x
+            && spec.ty == Type::Number
+            && matches!(&call.callee, Expression::Identifier(f) if f.name == "token")
+        {
+            let Expr::Num(n) = self.token(call, spec, el)? else {
+                return None;
+            };
+            self.check_range(n, x.span(), spec, el);
+            return Some(Param::Fixed(Value::Num(n)));
         }
         if let Some(n) = number(x) {
             if spec.ty != Type::Number {
@@ -10000,7 +10085,8 @@ impl Compiler<'_, '_> {
                 );
             };
             let n = n.value.as_str().unwrap_or("");
-            let Some(e) = Ease::token(n)
+            let Some(e) = self
+                .motion(n)
                 .or_else(|| Ease::named(n))
                 .filter(|e| *e != Ease::Bezier)
             else {
@@ -10824,16 +10910,19 @@ impl Compiler<'_, '_> {
             return None;
         };
         let written = lit.value.as_str().unwrap_or("");
-        if let Some(v) = tokens::number(written) {
+        let own = self.own_tokens();
+        if let Some(v) = own.number(written).or_else(|| tokens::number(written)) {
             return Some(Expr::Num(v));
         }
         let bare = tokens::reference(written).unwrap_or(written.trim());
-        let full = if bare.starts_with("md.") {
+        let full = if bare.starts_with("md.") || own.is_color(bare) {
             bare.to_owned()
         } else {
             format!("md.sys.{bare}")
         };
-        let (msg, sug) = if tokens::color(&full, Scheme::default(), Theme::Light).is_some() {
+        let (msg, sug) = if own.is_color(&full)
+            || tokens::color(&full, Scheme::default(), Theme::Light).is_some()
+        {
             (
                 format!(
                     "`{bare}` is a colour, not a number; give it as a colour, as `fill=\"{{{full}}}\"`"
@@ -10841,8 +10930,10 @@ impl Compiler<'_, '_> {
                 None,
             )
         } else {
-            let names: Vec<&str> = tokens::number_names().collect();
+            let kit = tokens::number_names().map(|n| -> &str { n });
+            let names: Vec<&str> = kit.chain(own.numbers()).collect();
             let sug = closest(&full, &names)
+                .or_else(|| closest(bare, &names))
                 .map(|s| format!("did you mean `{}`?", s.trim_start_matches("md.sys.")));
             (
                 format!(
@@ -11108,6 +11199,27 @@ impl Compiler<'_, '_> {
         Some(Param::Outlines(Arc::new(out)))
     }
 
+    /// A key whose colour is one in a light theme and another in a dark one.
+    fn themed(
+        &mut self,
+        light: &str,
+        dark: &str,
+        span: Span,
+        spec: &Spec,
+        el: &str,
+    ) -> Option<KeyColor> {
+        if spec.gradient && crate::paint::Gradient::is_gradient(light) {
+            self.gradient(dark, span, spec, el)?;
+            let light = self.gradient(light, span, spec, el)?;
+            return Some(KeyColor::Gradient(Arc::new(light)));
+        }
+        let one = |css: &str| match tokens::reference(css) {
+            Some(name) => KeyColor::Token(name.into()),
+            None => KeyColor::Rgba(crate::color(css).unwrap_or([0.0; 4])),
+        };
+        Some(KeyColor::Themed(Arc::new([one(light), one(dark)])))
+    }
+
     fn color_keys(
         &mut self,
         arr: &ArrayExpression,
@@ -11130,7 +11242,15 @@ impl Compiler<'_, '_> {
                         "value" => {
                             if let Expression::StringLiteral(s) = v {
                                 let css = s.value.as_str().unwrap_or("");
+                                let own = self.own_css(css);
+                                let css = own.as_deref().unwrap_or(css);
                                 raw = css.to_string();
+                                if own.is_some()
+                                    && let Some((light, dark)) = light_dark(css)
+                                {
+                                    value = Some(self.themed(light, dark, s.span, spec, el)?);
+                                    continue;
+                                }
                                 if spec.gradient && crate::paint::Gradient::is_gradient(css) {
                                     value = Some(KeyColor::Gradient(Arc::new(
                                         self.gradient(css, s.span, spec, el)?,
@@ -11391,6 +11511,11 @@ impl Compiler<'_, '_> {
                                     value = Some(0.0);
                                     live = Some(live_index(&id, f));
                                 }
+                                // `token("size.title")`
+                                Some(Expr::Num(n)) => {
+                                    self.check_range(n, v.span(), spec, el);
+                                    value = Some(n);
+                                }
                                 Some(_) => {
                                     self.error(
                                         "bad-keyframe",
@@ -11636,14 +11761,14 @@ impl Compiler<'_, '_> {
             Expression::StringLiteral(s) => {
                 let name = s.value.as_str().unwrap_or("");
                 let found = if name.starts_with('{') {
-                    Ease::token(name)
+                    self.motion(name)
                 } else {
                     Ease::named(name)
                 };
                 if found.is_none() {
                     // never silently linear
                     let suggestion = if name.starts_with('{') {
-                        closest(name, Ease::TOKENS).map(|n| format!("did you mean \"{n}\"?"))
+                        closest(name, &self.motions(false)).map(|n| format!("did you mean \"{n}\"?"))
                     } else {
                         closest(name, EASES).map(|n| format!("did you mean \"{n}\"?"))
                     }
@@ -11792,14 +11917,12 @@ impl Compiler<'_, '_> {
     fn spring(&mut self, v: &Expression, el: &str, spec: &Spec, path: &str) -> Option<Ease> {
         if let Expression::StringLiteral(s) = v {
             let name = s.value.as_str().unwrap_or("");
-            let found = Ease::token(name).filter(|e| matches!(e, Ease::Spring { .. }));
+            let found = self
+                .motion(name)
+                .filter(|e| matches!(e, Ease::Spring { .. }));
             if found.is_none() {
-                let springs: Vec<&str> = Ease::TOKENS
-                    .iter()
-                    .copied()
-                    .filter(|t| t.contains(".spring."))
-                    .collect();
-                let suggestion = closest(name, &springs).map(|n| format!("did you mean \"{n}\"?"));
+                let suggestion =
+                    closest(name, &self.motions(true)).map(|n| format!("did you mean \"{n}\"?"));
                 self.error(
                     "unknown-ease",
                     &format!("there is no spring token \"{name}\""),
@@ -13127,6 +13250,7 @@ impl Comp {
                 given: None,
                 effect_pass: false,
                 effect_picture: false,
+                page_words: vec![],
                 whole: false,
                 memo: Memo::default(),
                 id: "ground".into(),
@@ -13163,6 +13287,7 @@ impl Comp {
                 given: None,
                 effect_pass: false,
                 effect_picture: false,
+                page_words: vec![],
                 whole: false,
                 memo: Memo::default(),
                 id: self.id,
@@ -13209,6 +13334,7 @@ impl Node {
             given,
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            page_words: self.page_words.clone(),
             whole: self.whole,
             memo: Memo::default(),
             id,
@@ -13383,6 +13509,7 @@ impl Node {
             }),
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            page_words: self.page_words.clone(),
             whole: self.whole,
             memo: Memo::default(),
             id: format!("{}-{n}", self.id),
@@ -14059,7 +14186,12 @@ impl Node {
                 let c = if let Some(b) = keys.get(i + 1).filter(|_| t.t > a.at) {
                     let u = ease(&b.ease, (t.t - a.at) / (b.at - a.at).max(1e-9))?.clamp(0., 1.);
                     if let Some(g) = a.value.gradient(&a.raw) {
-                        return Some(g.mix(&a.raw, b.value.gradient(&b.raw)?.as_ref(), u, b.space));
+                        let b_ = b.value.gradient(&b.raw)?;
+                        // its shape is written in it: the one of the theme drawn
+                        return Some(match light_dark(&a.raw) {
+                            Some(_) => g.mix(&shown(&a.raw), b_.as_ref(), u, b.space),
+                            None => g.mix(&a.raw, b_.as_ref(), u, b.space),
+                        });
                     }
                     b.space.mix(a.value.rgba()?, b.value.rgba()?, u as f32)
                 } else if matches!(a.value, KeyColor::Gradient(_)) {
@@ -14211,6 +14343,9 @@ impl Node {
             .filter_map(|(k, p)| {
                 let name = k.strip_prefix("param:")?;
                 let v = match p {
+                    Param::Fixed(Value::Str(s)) if self.page_words.contains(k) => {
+                        ParamValue::String(s.clone())
+                    }
                     Param::Fixed(Value::Str(s)) => {
                         match self.color_of(Some(p), t).and_then(|c| crate::color(&c)) {
                             Some(c) => ParamValue::Color(straight(c)),
@@ -18284,6 +18419,49 @@ void main() {
     }
 
     #[test]
+    fn a_page_reads_a_declared_string_as_written_even_when_it_names_a_colour() {
+        use crate::outside::ParamValue;
+        let read = |o: Output, name: &str| {
+            assert_eq!(o.errors(), 0, "{:#?}", o.diagnostics);
+            let page = o
+                .comp
+                .unwrap()
+                .frame(0.0)
+                .items
+                .into_iter()
+                .find_map(|i| match i {
+                    Item::Outside { params, .. } => Some(params),
+                    _ => None,
+                });
+            page.unwrap()
+                .into_iter()
+                .find(|(n, _)| n == name)
+                .unwrap()
+                .1
+        };
+        let silver = ParamValue::String("silver".into());
+        assert_eq!(read(with_page(r#"param:label="silver""#), "label"), silver);
+        assert_eq!(read(with_page("param:label={`silver`}"), "label"), silver);
+        assert_eq!(
+            read(with_page(r##"param:color="#c0c0c0""##), "color"),
+            ParamValue::Color([192, 192, 192, 255])
+        );
+    }
+
+    #[test]
+    fn a_page_parameter_with_a_brace_in_it_is_text_and_a_token_is_a_colour() {
+        for (text, colour) in [
+            (r#"{"rows":[{"at":1}]}"#, false),
+            (r#"[{"at":1}]"#, false),
+            ("Hello {name}", false),
+            ("{md.sys.color.primary}", true),
+            ("{no.such.token}", true),
+        ] {
+            assert_eq!(looks_like_colour(text), colour, "{text}");
+        }
+    }
+
+    #[test]
     fn a_page_parameter_the_page_does_not_declare_is_named_with_the_nearest() {
         let o = with_page(r##"param:colour="#ff0000""##);
         let d = o
@@ -19491,6 +19669,172 @@ export default (
             codes.contains(&"unknown-prop") && codes.contains(&"not-literal"),
             "{codes:?}"
         );
+    }
+
+    /// A film of a project whose own tokens are these, and the file it imports.
+    fn with_own(elements: &str) -> Output {
+        const TOKENS: &str = r##"{
+            "brand": {
+                "red": { "$type": "color", "$value": "#d93025", "$extensions": { "dark": "#f28b82" } },
+                "ink": { "$type": "color", "$value": "{brand.red}" },
+                "kit": { "$type": "color", "$value": "{md.sys.color.primary}" },
+                "loop": { "$type": "color", "$value": "{brand.loop}" }
+            },
+            "md": { "sys": { "color": { "primary": { "$type": "color", "$value": "#123456" } } } },
+            "size": { "title": { "$type": "dimension", "$value": "96px" }, "same": { "$type": "dimension", "$value": "{size.title}" } },
+            "ease": {
+                "back": { "$type": "curve", "$value": { "curve": "outBack(1.4)", "dur": 0.6 } },
+                "shift": { "$type": "transition", "$value": { "duration": "930ms", "timingFunction": [0.85, 0.1, 0.05, 0.9] } },
+                "soft": { "$type": "spring", "$value": { "stiffness": 100, "dampingRatio": 1 } }
+            }
+        }"##;
+        let main = format!(
+            r##"import Card from "./card.tsx";
+export default (<Composition id="main" width={{400}} height={{300}} fps={{30}} duration={{2}}>{elements}</Composition>);"##
+        );
+        compile_files("film/main.tsx", &|p| {
+            match p {
+            "film/moga.json" => Some(r#"{ "tokens": "design/own.json" }"#.into()),
+            "film/design/own.json" => Some(TOKENS.into()),
+            "film/main.tsx" => Some(main.clone()),
+            "film/card.tsx" => Some(
+                r##"export default (<Composition id="card" width={400} height={300} fps={30} duration={2}><Rect id="box" x={0} y={0} w={token("size.title")} h={9} fill="{brand.red}" /></Composition>);"##
+                    .into(),
+            ),
+            _ => None,
+        }
+        })
+    }
+
+    #[test]
+    fn a_projects_own_tokens_are_read_wherever_a_token_is() {
+        let drawn = |elements: &str, theme: Theme| {
+            let out = with_own(elements);
+            let mut comp = out
+                .comp
+                .unwrap_or_else(|| panic!("{elements}: {:#?}", out.diagnostics));
+            comp.theme = theme;
+            format!("{:?}", comp.frame(0.0))
+        };
+        let rect = |fill: &str| {
+            format!(r##"<Rect id="r" x={{0}} y={{0}} w={{9}} h={{9}} fill={fill} />"##)
+        };
+        // the same picture as with the values written out, light and dark
+        for (own, light, dark) in [
+            (r##""{brand.red}""##, r##""#d93025""##, r##""#f28b82""##),
+            (r##""{brand.ink}""##, r##""#d93025""##, r##""#f28b82""##),
+            (
+                r##""{md.sys.color.primary}""##,
+                r##""#123456""##,
+                r##""#123456""##,
+            ),
+            (r##""{brand.kit}""##, r##""#123456""##, r##""#123456""##),
+            (
+                r##""light-dark(#fff, {brand.red})""##,
+                r##""#fff""##,
+                r##""#f28b82""##,
+            ),
+            (
+                r##""linear-gradient(90deg, {brand.red}, {md.sys.color.surface})""##,
+                r##""linear-gradient(90deg, #d93025, {md.sys.color.surface})""##,
+                r##""linear-gradient(90deg, #f28b82, {md.sys.color.surface})""##,
+            ),
+            (
+                r##"{[{ at: 0, value: "{brand.red}" }, { at: 1, value: "#fff" }]}"##,
+                r##"{[{ at: 0, value: "#d93025" }, { at: 1, value: "#fff" }]}"##,
+                r##"{[{ at: 0, value: "#f28b82" }, { at: 1, value: "#fff" }]}"##,
+            ),
+            (
+                r##"{[{ at: -1, value: "linear-gradient(90deg, {brand.red}, #000)" }, { at: 1, value: "linear-gradient(90deg, #fff, #000)" }]}"##,
+                r##"{[{ at: -1, value: "linear-gradient(90deg, #d93025, #000)" }, { at: 1, value: "linear-gradient(90deg, #fff, #000)" }]}"##,
+                r##"{[{ at: -1, value: "linear-gradient(90deg, #f28b82, #000)" }, { at: 1, value: "linear-gradient(90deg, #fff, #000)" }]}"##,
+            ),
+        ] {
+            for (theme, value) in [(Theme::Light, light), (Theme::Dark, dark)] {
+                assert_eq!(
+                    drawn(&rect(own), theme),
+                    drawn(&rect(value), theme),
+                    "{own} {theme:?}"
+                );
+            }
+        }
+        let same = |own: &str, written: &str| {
+            assert_eq!(
+                drawn(own, Theme::Light),
+                drawn(written, Theme::Light),
+                "{own}"
+            );
+        };
+        // in a file it imports, as a number, a text's marks and an ease
+        let card = drawn("<Card id=\"c\" />", Theme::Dark);
+        assert!(card.contains("#f28b82"), "{card}");
+        let size = |w: &str| rect("\"#fff\"").replace("w={9}", &format!("w={{{w}}}"));
+        same(&size("token(\"size.same\")"), &size("96"));
+        same(&size("t => token(\"size.same\") + t"), &size("96"));
+        same(
+            &size("[{ at: 0, value: token(\"size.title\") }]"),
+            &size("[{ at: 0, value: 96 }]"),
+        );
+        same(&size("token(\"video.type.headline\")"), &size("48"));
+        let text = |c: &str| {
+            format!(
+                r##"<Text id="t" x={{0}} y={{0}} text="so red" size={{20}} color="#000" marks={{[{{ text: "red", color: "{c}" }}]}} />"##
+            )
+        };
+        same(&text("{brand.red}"), &text("#d93025"));
+        let ease = |e: &str| {
+            size(&format!(
+                "[{{ at: -1, value: 0 }}, {{ at: 1, value: 90, {e} }}]"
+            ))
+        };
+        same(
+            &ease(r#"ease: "{ease.back}""#),
+            &ease(r#"ease: "outBack(1.4)""#),
+        );
+        same(
+            &ease(r#"ease: "{ease.shift}""#),
+            &ease("ease: [0.85, 0.1, 0.05, 0.9]"),
+        );
+        same(
+            &ease(r#"spring: "{ease.soft}""#),
+            &ease("spring: { stiffness: 100, damping: 1 }"),
+        );
+    }
+
+    #[test]
+    fn a_token_the_project_has_not_is_refused_with_the_nearest() {
+        let said = |elements: &str| {
+            let d = with_own(elements).diagnostics;
+            d.iter()
+                .map(|d| format!("{} {}", d.code, d.suggestion.clone().unwrap_or_default()))
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        let rect =
+            |attrs: &str| format!(r##"<Rect id="r" x={{0}} y={{0}} w={{9}} h={{9}} {attrs} />"##);
+        let got = said(&rect(r##"fill="{brand.rde}""##));
+        assert!(
+            got.contains("unknown-token") && got.contains("{brand.red}"),
+            "{got}"
+        );
+        // one that leads back to itself is no colour
+        assert!(said(&rect(r##"fill="{brand.loop}""##)).contains("unknown-token"));
+        let got = said(&rect(r##"opacity={token("size.titel")}"##));
+        assert!(got.contains("size.title"), "{got}");
+        let got = said(&rect(
+            r##"x={[{ at: 0, value: 0 }, { at: 1, value: 1, ease: "{ease.bakc}" }]}"##,
+        ));
+        assert!(
+            got.contains("unknown-ease") && got.contains("{ease.back}"),
+            "{got}"
+        );
+        let broken = compile_files("main.tsx", &|p| match p {
+            "moga.json" => Some(r#"{ "tokens": "tokens.json" }"#.into()),
+            "tokens.json" => Some("{ no".into()),
+            _ => Some(FILM.into()),
+        });
+        assert_eq!(broken.diagnostics[0].code, "bad-tokens");
+        assert_eq!(broken.diagnostics[0].file.as_deref(), Some("tokens.json"));
     }
 
     #[test]

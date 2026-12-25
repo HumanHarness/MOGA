@@ -13,6 +13,8 @@
     "engine/fixture/source/**/*.tsx",
     "engine/fixture/outside/**/*.tsx",
     "engine/library/**/*.tsx",
+    "examples/*/compositions/**/*.tsx",
+    "examples/*/packages/**/*.tsx",
     "bench/particles/*.tsx",
     "engine/fixture/projects/**",
     "test/fixtures/film/**",

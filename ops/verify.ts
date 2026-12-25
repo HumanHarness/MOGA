@@ -24,7 +24,7 @@ import { goldenPath, readGolden, writeGolden } from './golden.ts';
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
 export type VerifyContext = { project: Project; renderer: Renderer; outDir: string; signal?: AbortSignal };
 export type Pick1 = { composition?: string; asset?: string; lang?: string };
-export type CheckResult = { target: Target; errors: number; warnings: number; reviews: number; issues: Issue[] };
+export type CheckResult = { target: Target; errors: number; warnings: number; reviews: number; issues: Issue[]; note?: string };
 const target = (i: Pick1): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition || '' }), ...(i.lang ? { lang: i.lang } : {}) });
 const rel = (ctx: VerifyContext, f: string) => relPath(ctx.project.dir, f);
 
@@ -206,7 +206,10 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
         });
   }
   issues.push(...badExamples(ctx, i));
-  if (i.render !== false) {
+  // the web version draws no page to measure: the rules on the data are checked, and the answer says so
+  const wanted = i.render !== false;
+  const measured = wanted && !ctx.renderer.noPages;
+  if (measured) {
     const fps = c.meta.fps;
     const ts = shots(c).flatMap((s) => [Math.round((s.startFrame + s.endFrame) / 2) / fps, (s.endFrame - 1) / fps]);
     // the frame a pointer presses its target, where interaction/cursor-target looks at the hotspot
@@ -236,6 +239,7 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
     warnings: issues.filter((x) => x.severity === 'warn').length,
     reviews: issues.filter((x) => x.severity === 'review').length,
     issues,
+    ...(wanted && !measured ? { note: 'the checks that measure the drawn page were left out: only the desktop app runs them' } : {}),
   };
 }
 

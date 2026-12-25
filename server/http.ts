@@ -30,14 +30,13 @@ import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { colourTable, placeholdersLater } from '../ops/media-ids.ts';
-import { readOwn } from '../ops/tokens.ts';
-import { flattenTokens } from '../core/core.ts';
 import { projectColourBundle, projectWorking } from '../ops/project-working.ts';
 import { previewView } from '../ops/colour-views.ts';
 import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
 import { onItsOwn } from '../ops/registry/part-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionProject, versionSource } from '../ops/engine-history.ts';
+import { jsonAsTsx } from '../ops/json-as-tsx.ts';
 import { marketSource } from '../ops/market-source.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { drawnLang } from '../ops/tsx-target.ts';
@@ -270,6 +269,7 @@ export function createHandler(
         const pkg = u.searchParams.get('package');
         if (pkg !== null) {
           try {
+            await ctx?.convertReady?.();
             const { source, dir, fonts, deviceHtml, publicHash } = await marketSource(
               pkg,
               u.searchParams.get('item') ?? '',
@@ -310,8 +310,6 @@ export function createHandler(
                   parseTsx,
                   read ? null : JSON.parse(u.searchParams.get('tune') || 'null'),
                   read,
-                  read ? {} : flattenTokens(readOwn(project)),
-                  u.searchParams.get('theme') ?? 'light',
                   drawnLang(project, u.searchParams.get('lang') ?? undefined),
                 ),
                 u.searchParams.get('theme') ?? 'light',
@@ -333,6 +331,24 @@ export function createHandler(
         const composition = u.searchParams.get('composition') || '';
         const theme = u.searchParams.get('theme') || undefined;
         const lang = u.searchParams.get('lang') || undefined;
+        // the tab's: its projects are in TSX once open, so JSON is an older version's, or what could not be converted
+        if (inTab) {
+          try {
+            await ctx?.convertReady?.();
+            const source = await jsonAsTsx(project, composition, version, lang);
+            return json(res, 200, {
+              ...source,
+              ...(version !== null ? { version } : {}),
+              sheets: packSheets(project.dir),
+              ...nativeFolders(project.dir),
+              colours: colourTable(project.dir),
+              working: projectWorking(project.dir),
+              colourConfig: await projectColourBundle(project.dir),
+            });
+          } catch (e) {
+            return json(res, 404, { error: (e as Error).message });
+          }
+        }
         let compiled, tune;
         // a composition still in JSON at an older version (the compare, studio/features/compare.tsx): converted from
         // that version's files, written out as a project of their own
@@ -379,19 +395,20 @@ export function createHandler(
         for await (const c of req) chunks.push(c as Buffer);
         const pages = pagesFor(project.dir);
         const waiting = pages && pagesWaiting();
+        const ask: unknown = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+        // sent as they come: each page frame is wanted as soon as it is drawn
+        const left = new AbortController();
+        res.on('close', () => left.abort());
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
+        const hearing = { part: (b: Buffer) => void res.write(b), left: left.signal };
         const answer = waiting
           ? waiting
           : pages
-            ? await pages.ask(JSON.parse(Buffer.concat(chunks).toString() || '{}')).catch((e: Error) => frame({ error: e.message }))
+            ? await pages.ask(ask, hearing).catch((e: Error) => frame({ error: e.message }))
             : frame({
                 error: 'no moga-gpu built with --features cef: <Html> pages are drawn as nothing',
               });
-        res
-          .writeHead(200, {
-            'content-type': 'application/octet-stream',
-            'cache-control': 'no-store',
-          })
-          .end(answer);
+        res.end(answer);
         return;
       }
       if (u.pathname === '/api/events') {

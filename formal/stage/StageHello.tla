@@ -25,6 +25,8 @@ EXTENDS Naturals
 CONSTANTS
     Watch,       \* TRUE: the watchdog (the code): every second, a page that owes an answer and has been silent too long is
                  \* started again, whatever it owes; FALSE: the hello timer before it (Cap, ArmOnMount below)
+    Native,      \* TRUE: the stage is no page but drawn in the Studio's own process (nativeStageShown): never started
+                 \* again (#2770). It has nothing to fetch and no process of its own, so its configs have no Stalls
     Release,     \* TRUE: a web view that goes clears st().web (stage-view.tsx StageView, releaseStage)
     ResetAtHello,\* TRUE: the restart count goes back to 0 at a hello; FALSE: only once the page draws (Answer)
     Cap,         \* TRUE: a silent page is started again at most twice (the code before #574)
@@ -155,7 +157,7 @@ TooQuiet ==
 
 (* The watchdog (setInterval in preview-stage.ts): the page is started again (helloAt = 0, retry). *)
 Watchdog ==
-    /\ Watch /\ Owes /\ TooQuiet
+    /\ Watch /\ ~Native /\ Owes /\ TooQuiet
     /\ page' = (IF view THEN "loading" ELSE page) /\ hello' = FALSE /\ ready' = FALSE /\ pending' = TRUE
     /\ restarts' = (IF restarts < 3 THEN restarts + 1 ELSE 3)
     /\ UNCHANGED <<html, view, mounted, timer, stalls, mounts, edits, covers, chore, bad>>
@@ -191,6 +193,9 @@ TypeOK ==
 
 (* 2: no cover starts while the preview loads. *)
 CoverWaits == ~bad
+
+(* A stage that stalls nowhere is never started again, however long it takes: a desktop's (Native). *)
+NeverCut == restarts = 0
 
 (* 1: in the end the preview, while it is there, shows what it is asked to show. *)
 EventuallyReady == <>[](view => ready /\ ~pending)

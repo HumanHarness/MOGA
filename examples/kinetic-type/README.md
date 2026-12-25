@@ -10,7 +10,7 @@ Five components that each carry one kind of moving type as a single element, fil
 | `word-swap`        | a lead and trail that stay while one word rolls through the slot, the slot (or pill) following its width        | `index`, `focus`    |
 | `keyword-captions` | short-video captions, each word popping in as it is said, `[keywords]` larger on a highlighter                  | `lift`              |
 
-Units move in reading order: a word in Latin, a character in Chinese. Each leaves so it is gone at its element's end (or after `hold` seconds). `compositions/showcase.json` plays every effect, light and dark.
+Units move in reading order: a word in Latin, a character in Chinese. Each leaves so it is gone at its element's end (or after `hold` seconds). `compositions/showcase.tsx` plays every effect.
 
 ```
 node scripts/official-package.ts kinetic-type [project…]     # pack out/packages/moga-kinetic-type-<v>.mogapkg, import it into each project

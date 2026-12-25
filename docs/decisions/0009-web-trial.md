@@ -16,7 +16,7 @@ with nothing installed and no MOGA backend holding their project or key.
 | Install                   | none                                                                                                                                    | none                             | the desktop app or CLI                   |
 | Our server state          | none: a stateless Worker relays only providers without CORS                                                                             | projects, keys, render workers   | none                                     |
 | Same behaviour as desktop | same `ops/registry.ts`, `core/`, `runtime/`, `agent/chat.ts`; only `ops/render.ts` and `agent/engines.ts` are swapped                   | same                             | same                                     |
-| Export                    | stage frames pictured in the tab (snapdom) and encoded with WebCodecs (mediabunny), as ClipCombo does                                   | headless Chromium + ffmpeg       | the local renderer                       |
+| Export                    | frames drawn by the engine's Wasm in the tab and encoded with WebCodecs (mediabunny)                                                    | headless Chromium + ffmpeg       | the local renderer                       |
 | Agent                     | one tool-calling loop on the visitor's own key: DeepSeek, OpenCode Go, OpenRouter, Anthropic, OpenAI, Gemini, any OpenAI-compatible URL | our keys or theirs on our server | their subscription                       |
 
 A local subscription (Claude Code, Codex) cannot be reached from a web page without the person running something
@@ -37,10 +37,9 @@ element.
 
 Since 2026-12-07 MOGA runs in a worker of the tab, not in the page (`web/src/engine-worker.ts`): the page registers
 the service worker, starts the worker and hands it each request the service worker forwards, with the port the answer
-streams back on. What needs a document stays in the page and is asked for over calls (`web/src/rpc.ts`): a stage in an
-iframe for stills, looks and exports (`stage-host.ts`, `stage-remote.ts`) and the sound mixed with Web Audio
-(`audio-mix.ts`); the export encodes the stage's RGBA pixels in the worker, with no canvas between. The worker is what
-lets a media file be read from OPFS a range at a time (`web/src/node/handles.ts`) instead of held in memory. The phone
+streams back on. What needs a document stays in the page and is asked for over calls (`web/src/rpc.ts`), such as an
+`<Html>` page's picture. Stills, looks, films and their sound are the engine's (`engine-draw.ts`), drawn in the worker
+and encoded there. The worker is what lets a media file be read from OPFS a range at a time (`web/src/node/handles.ts`) instead of held in memory. The phone
 app's engine page runs MOGA in a worker the same way (`engine-host.ts`), turning each of the app's requests into one
 for the worker. `?engine=page` runs MOGA in the page as before.
 
@@ -54,13 +53,9 @@ update it rather than a request left waiting. Such a server needs no key (`keyle
 declares the local network on iOS (`NSLocalNetworkUsageDescription`, `NSAllowsLocalNetworking`) and plain http on
 Android (`usesCleartextTraffic`) in `studio/nsh.json`.
 
-That stage iframe is sandboxed (`sandbox="allow-scripts"`, its page given as `srcdoc`), so its origin is opaque and
-Chrome, with site isolation on as it ships, runs it in a process of its own: a render, a cover or a bake drawing frames
-never holds up the Studio's own thread (measured: a 1 s busy loop in the stage left the page with no gap over 250 ms,
-against 1000 ms in a same-origin iframe). A subdomain would not do this, being the same site. With no origin the stage
-cannot reach the service worker, so the page hands it the document's media as blobs before a load, fetches a still it
-asks for, and the stage sends each picture back as an `ImageBitmap` (`web/src/stage-bridge.ts`). Safari has no
-out-of-process iframes; there the stage still shares the page's thread.
+Until 2026-12-23 stills and exports came from a stage iframe pictured with snapdom. That is gone (#2236): the engine
+draws them, so they look as the preview and the desktop do, and since it draws off the page's thread a render never
+holds up the Studio (`test/web-render-busy.test.ts`).
 
 The agent is the `api` engine (`agent/providers.ts`, `agent/api-chat.ts`): one OpenAI-compatible tool-calling loop on
 the person's own key for DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini or any compatible URL. It is the

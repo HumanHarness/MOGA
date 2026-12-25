@@ -15,9 +15,14 @@ import { download, type Download } from './download.ts';
 import { hubUrl, info, parseRef } from './hub.ts';
 import { addLater, dropLater, fetchLater, mediaLater } from './media-later.ts';
 import { liveMedia } from './media-away.ts';
-import { idOf, mediaTable, MEDIA_REF, pathOf, repoint, type MediaFrom } from './media-ids.ts';
+import { idOf, known, mediaTable, MEDIA_REF, pathOf, repoint, type MediaFrom } from './media-ids.ts';
 import { readAny } from './package-format.ts';
 import type { Project } from './project.ts';
+import { mediaNames } from '../core/media-names.ts';
+import { tsxFiles } from './tsx-files.ts';
+import { parseTsx } from './tsx-format-reader.ts';
+import { followMoves } from './media-follow.ts';
+import { nowNamed } from './media-now.ts';
 import { kindInMedia, mediaKind, type MediaKind } from './references.ts';
 import { relPath } from './rel.ts';
 
@@ -113,6 +118,28 @@ export function missingMedia(p: Project): MissingFile[] {
     for (const s of named({ ...d, elements: [] })) {
       const m = check(s);
       if (m && !seen.has(s)) useOf(m, { composition: n, elements: [] });
+    }
+  }
+  for (const file of tsxFiles(dir)) {
+    let names;
+    try {
+      names = mediaNames(parseTsx(fs.readFileSync(path.join(dir, file), 'utf8')));
+    } catch {
+      continue;
+    }
+    // a part is of the film its folder is named after
+    const composition = file.replace(/^compositions\//, '').replace(/(\/.*)?\.tsx$/, '');
+    for (const { element, name } of names) {
+      const at = name.startsWith('../') ? path.resolve(dir, name) : asRel(name);
+      if (isFile(abs(dir, at))) {
+        known(dir, at);
+        continue;
+      }
+      // found again a moment ago, by another name of it in this file
+      if (nowNamed(dir)(name) !== undefined) continue;
+      const id = Object.entries(mediaTable(dir)).find(([, e]) => e.path === at)?.[0];
+      const m = check(id ? `media:${id}` : name);
+      if (m) useOf(m, { composition, elements: element ? [element] : [] });
     }
   }
   for (const [n, a] of Object.entries(p.assets()))
@@ -212,6 +239,7 @@ export function relinkMedia(p: Project, media: string, r: Replacement, rewrite: 
       const f = path.join(path.dirname(path.resolve(r.path)), o.name);
       if (o.kind === kindInMedia(f) && isFile(f)) also.push(relinkOne(p, o, { path: f }, rewrite));
     }
+  followMoves(p.dir);
   return { ...done, name: path.basename(done.path), also };
 }
 

@@ -133,7 +133,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Change a composition\'s size (a named `format`, or width and height in pixels; `orientation` turns it), frame rate (1 to 120) or duration (seconds, or whole frames: "1f"). Times stay in seconds, so elements keep their length; frames are counted at the new rate. Elements keep their pixel positions: move them for the new frame.',
+      'Change a composition\'s size (a named `format`, or width and height in pixels; `orientation` turns it), frame rate (1 to 120), duration (seconds, or whole frames: "1f") or background. Times stay in seconds, so elements keep their length; frames are counted at the new rate. Elements keep their pixel positions: move them for the new frame.',
     mutates: true,
     positional: ['composition'],
     run: (ctx, i) => {
@@ -141,7 +141,13 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       const size = formatSize(i, { width: cur.width, height: cur.height });
       evenSides(size);
       const doc = mutateComposition(ctx, i.composition, (d) => {
-        d.meta = { ...d.meta, ...size, ...(i.fps ? { fps: i.fps } : {}), ...(i.duration !== undefined ? { duration: i.duration } : {}) };
+        d.meta = {
+          ...d.meta,
+          ...size,
+          ...(i.fps ? { fps: i.fps } : {}),
+          ...(i.duration !== undefined ? { duration: i.duration } : {}),
+          ...(i.background ? { background: i.background } : {}),
+        };
       });
       return { composition: i.composition, meta: doc.meta };
     },

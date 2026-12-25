@@ -1,6 +1,7 @@
 import { operationBody } from '../studio/operation-client.ts';
 import { runRpcOperation } from '../ops/operation.ts';
-// get_composition, set_format and delete_composition on a TSX composition (ops/registry/tsx-compositions.ts).
+// get_composition, set_format and delete_composition on a TSX composition (ops/registry/tsx-compositions.ts), and
+// move_elements into another element's row (ops/registry/tsx-timeline.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -64,6 +65,24 @@ test('set_label gives a TSX composition its label and icon, shown in info and th
   assert.match(found[0].message, /cat/);
   await run('new_composition', { name: 'cut', timeline: 'tracks' });
   assert.equal((await run('info', {})).compositions.find((c: any) => c.name === 'cut').icon, 'track-composition');
+});
+
+test('set_format changes the background too, and only what it is given', async () => {
+  const { dir, ctx } = project();
+  await registry.run('set_format', { composition: 'film', background: '{md.sys.color.surface}' }, ctx);
+  const root = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!;
+  assert.equal(root.attrs.background, '"{md.sys.color.surface}"');
+  assert.deepEqual([root.attrs.width, root.attrs.fps], ['{1280}', '{30}']);
+});
+
+test('move_elements takes an element into the row of another: above it from below, below it from above', async () => {
+  const { dir, ctx } = project();
+  const order = () => parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children.map((c) => c.id);
+  await registry.run('move_elements', { composition: 'film', elements: ['ground'], by: 0, row: 'end' }, ctx);
+  assert.deepEqual(order(), ['end', 'ground']);
+  await registry.run('move_elements', { composition: 'film', elements: ['ground'], by: 0, row: 'end' }, ctx);
+  assert.deepEqual(order(), ['ground', 'end']);
+  await assert.rejects(registry.run('move_elements', { composition: 'film', elements: ['ground', 'end'], by: 0, row: 'end' }, ctx), /row moves one element/);
 });
 
 test('delete_composition removes a TSX composition, refused while another draws it', async () => {

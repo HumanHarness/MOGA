@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxSnapshot, type Example, type TsxSnapshot } from '../../core/library.ts';
 import { fileOf } from '../code-rules.ts';
+import { BUILT } from '../components.ts';
 import { CODE_RULE_ID } from '../taste.ts';
 import { RULES } from '../../core/lint.ts';
 import type { Context } from '../context.ts';
@@ -45,8 +46,9 @@ export async function proveExample(ctx: Context, e: Example, named: string): Pro
 }
 
 async function proveTsx(ctx: Context, e: Example, s: TsxSnapshot, rule: string): Promise<GuardProof> {
-  // the files as they were judged, in a folder of their own: what they import is the version judged too
-  const at = `compositions/zz-example-${e.id}`;
+  // the files as they were judged, in a folder of their own: what they import is the version judged too. A built folder,
+  // which no list shows and no sync, upload or bundle carries
+  const at = `compositions/${BUILT}/example-${e.id}`;
   const root = path.join(ctx.project.dir, at);
   try {
     for (const [rel, text] of Object.entries(s.files)) {
@@ -57,10 +59,13 @@ async function proveTsx(ctx: Context, e: Example, s: TsxSnapshot, rule: string):
     }
     const { issues } = await tsxLint(ctx, `${at}/${s.file}`, { render: true });
     const own = (id?: string) => !s.element || id === s.element || !!id?.startsWith(s.element + '/');
-    const hits = issues.filter((x) => x.rule === rule && x.severity !== 'review' && own(x.element));
+    // what was judged is always a repeat of itself: that rule proves nothing here
+    const hits = issues.filter((x) => x.rule === rule && x.rule !== 'example/repeat' && x.severity !== 'review' && own(x.element));
     return { example: e.id, rule, caught: hits.length > 0, issues: hits };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+    // the folder all of them go in, once the last is done
+    if (fs.existsSync(path.dirname(root)) && !fs.readdirSync(path.dirname(root)).length) fs.rmdirSync(path.dirname(root));
   }
 }
 

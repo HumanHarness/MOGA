@@ -5,11 +5,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { EFFECT_PRESETS, presetFits } from '../core/effect-presets.ts';
-import { compileTsxSources } from '../ops/tsx-compile.ts';
+import { FORMAT } from '../core/format-version.ts';
+import { compileTsx, compileTsxSources, tsxBoxesAt } from '../ops/tsx-compile.ts';
+import { readTsx, writeTsxNodes } from '../ops/tsx-nodes.ts';
+import { schedules } from './collaboration-seeds.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { addNode, broken } from '../core/node-edits.ts';
 import { drawnWith } from '../scripts/effect-previews.ts';
@@ -71,6 +75,115 @@ test('each picture preset turns a standalone text into one editable, compilable 
   assert.equal(title.tag, 'Text');
   assert.deepEqual(title.children, []);
 });
+
+/** A film that places another composition, its attributes given, with the engine's reading of both. */
+function placing(attrs: string, more = '') {
+  const card = `export const params = { title: { type: "string", default: "Hi" }, label: { type: "string", default: "low" } };
+export default function Card() {
+  return (
+    <Group id="root">
+      <Text id="words" text={title} x={320} y={180} size={40} color="#fff" />
+      <Text id="small" text={label} x={320} y={260} size={20} color="#fff" start={1} />
+      <Audio id="voice" src="/media/voice.wav" />
+    </Group>
+  );
+}
+`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-placed-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ format: FORMAT }));
+  fs.writeFileSync(path.join(dir, 'compositions/card.tsx'), card);
+  fs.writeFileSync(
+    path.join(dir, 'compositions/film.tsx'),
+    `import Card from "./card.tsx";
+
+export default (
+  <Composition id="film" width={640} height={360} fps={30} duration={6}>
+    <Card id="card"${attrs} />${more}
+  </Composition>
+);
+`,
+  );
+  return { dir, tree: readTsx(dir, 'compositions/film.tsx').tree };
+}
+/** What is drawn of the card's words, and when each of its sounds is heard. */
+async function played(dir: string) {
+  const rel = 'compositions/film.tsx';
+  const boxes = await tsxBoxesAt(dir, rel, [0.2, 0.9, 1.7, 2.6, 4]);
+  assert.ok('frames' in boxes, JSON.stringify(boxes));
+  const { composition, diagnostics } = await compileTsx(dir, rel);
+  assert.deepEqual(
+    diagnostics.filter((d) => d.severity === 'error'),
+    [],
+  );
+  const words = (id: string) => /(^|\/)(words|small)$/.exec(id)?.[2];
+  const round = (n: number) => +n.toFixed(3);
+  return {
+    seen: boxes.frames.map((f) => f.filter((b) => words(b.id)).map((b) => [words(b.id), b.visible, ...b.quad.flat().map(round)])),
+    heard: ((composition as { sounds?: { id: string }[] }).sounds ?? []).map((s) => ({ ...s, id: undefined })),
+  };
+}
+
+test('a composition placed in another takes every picture preset, and moves, plays and sounds as it did', async () => {
+  const written =
+    ' title="Hello" start={0.5} duration={4} speed={1.5} x={[{ at: 0, value: 0 }, { at: 1, value: 30 }]} anchorX={320} anchorY={180} rotate={8} scale={0.8} label="red"';
+  const { dir, tree } = placing(written);
+  const before = await played(dir);
+  assert.equal(before.heard.length, 1);
+  assert.ok(before.seen.flat().some((b) => b[1]));
+  for (const p of EFFECT_PRESETS) {
+    assert.deepEqual(presetFits(tree.root[0]!.children[0]!, p, tree), { ok: true }, p.id);
+    writeTsxNodes(dir, 'compositions/film.tsx', 'card', { edit: 'add', node: { id: 'fx', tag: p.tag, attrs: p.attrs }, inputs: [] });
+    const [card] = readTsx(dir, 'compositions/film.tsx').tree.root[0]!.children;
+    assert.equal(card!.tag, 'Layer');
+    assert.deepEqual(broken(card!), []);
+    assert.deepEqual(
+      card!.children.map((c) => c.tag),
+      ['Card', 'Draw', p.tag, 'Output'],
+    );
+    // its parameters stay the component's, one named as a switch is too
+    assert.deepEqual(Object.keys(card!.children[0]!.attrs).sort(), ['label', 'speed', 'title']);
+    assert.deepEqual(await played(dir), before, p.id);
+    fs.writeFileSync(path.join(dir, 'compositions/film.tsx'), printTree(tree));
+  }
+  // what is no component of a file read here takes none
+  assert.equal(presetFits({ ...tree.root[0]!.children[0]!, tag: 'Missing' }, EFFECT_PRESETS[0]!, tree).ok, false);
+});
+
+schedules(
+  'a placed composition with any placement, time and effects is drawn and heard as without them',
+  async (_seed, random) => {
+    const pick = <T>(of: T[]) => of[Math.floor(random() * of.length)]!;
+    const num = (lo: number, hi: number) => +(lo + random() * (hi - lo)).toFixed(2);
+    const value = (lo: number, hi: number) =>
+      random() < 0.6 ? `{${num(lo, hi)}}` : `{[{ at: 0, value: ${num(lo, hi)} }, { at: ${num(0.5, 2)}, value: ${num(lo, hi)}, ease: "linear" }]}`;
+    const may: Record<string, () => string> = {
+      start: () => `{${num(0, 2)}}`,
+      duration: () => `{${num(1, 4)}}`,
+      speed: () => `{${num(0.5, 2)}}`,
+      offset: () => `{${num(0, 1)}}`,
+      x: () => value(-90, 90),
+      y: () => value(-90, 90),
+      anchorX: () => value(0, 640),
+      anchorY: () => value(0, 360),
+      rotate: () => value(-90, 90),
+      scale: () => value(0.3, 2),
+      scaleX: () => value(-1, 2),
+      opacity: () => value(0.2, 1),
+      muted: () => '{true}',
+      title: () => '"Other"',
+    };
+    const attrs = Object.entries(may).flatMap(([k, v]) => (random() < 0.5 ? [` ${k}=${v()}`] : []));
+    const { dir } = placing(attrs.join(''));
+    const before = await played(dir);
+    for (let n = 0; n < 3; n++) {
+      const p = pick([...EFFECT_PRESETS]);
+      writeTsxNodes(dir, 'compositions/film.tsx', 'card', { edit: 'add', node: { id: `fx${n}`, tag: p.tag, attrs: p.attrs }, inputs: [] });
+      assert.deepEqual(await played(dir), before, `${attrs.join('')} ${p.id}`);
+    }
+  },
+  12,
+);
 
 test('each preset has its name and hint in every language', () => {
   const words = parse(fs.readFileSync(path.join(root, 'studio/locales/effects.yml'), 'utf8')) as Record<string, Record<string, string>>;

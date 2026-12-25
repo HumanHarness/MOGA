@@ -443,14 +443,14 @@ export class Chats {
           .join('')}\n</${tag}>`;
       }
       if (r.kind === 'codebase') {
-        const c = summarize(splitCodeId(codebases(this.project.config), r.id).codebase);
+        const c = summarize(splitCodeId(codebases(this.project), r.id).codebase);
         return `<${tag} kind="codebase" name="${c.name}" folder="${esc(c.path)}" files="${c.files}" components="${c.components}" styles="${c.styles}">${c.tokens
           .map((t) => `\n  <tokens path="${esc(path.join(c.path, t))}"/>`)
           .join('')}\n</${tag}>`;
       }
       if (r.kind === 'code') {
         // a file or a folder of the product's source, where it is on disk: the agent reads it with its own tools
-        const { codebase, path: rel } = splitCodeId(codebases(this.project.config), r.id);
+        const { codebase, path: rel } = splitCodeId(codebases(this.project), r.id);
         const f = inside(codebase, rel);
         const folder = fs.statSync(f).isDirectory();
         return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
@@ -513,7 +513,7 @@ export class Chats {
 
   /** What the agent is told about the product's codebases, when the project links any. */
   private codeNote(): string {
-    const all = codebases(this.project.config);
+    const all = codebases(this.project);
     if (!all.length) return '';
     return `The product's own source is linked (${all.map((c) => `${c.name} at ${c.path}`).join('; ')}). When a video shows the product, build it from that source: read its tokens and components with your file tools, carry its colours, corners, type and motion into the project's tokens, and rebuild its screens with the same structure, copy and spacing. A <mention kind="code">, "code-folder" or "codebase" is what the person pointed at: read it first. Never change files in a codebase.`;
   }
@@ -665,7 +665,7 @@ export class Chats {
             conversation: c.id,
             turn: reply.id,
             projectDir: this.project.dir,
-            dirs: codebases(this.project.config).map((x) => x.path),
+            dirs: codebases(this.project).map((x) => x.path),
             repo: this.repo,
             signal: abort.signal,
             ...(c.model ? { model: c.model } : {}),

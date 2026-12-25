@@ -10,7 +10,7 @@ Five components for the moments an explainer is built from, filed in the library
 | `step-flow`    | numbered steps in a row, the line filling from one to the next as each lights up                             | `active`, `focus`   |
 | `hub-spokes`   | a hub with spokes drawing out to the items around it, a pulse running along each while it holds              | `focus`             |
 
-Strokes wobble like a hand's but are the same every render. Colours are the scheme's roles, so light, dark and the project's seed all work. `compositions/showcase.json` plays every component, light and dark.
+Strokes wobble like a hand's but are the same every render. Colours are the scheme's roles, so light, dark and the project's seed all work. `compositions/showcase.tsx` plays every component.
 
 ```
 node scripts/official-package.ts callouts [project…]     # pack out/packages/moga-callouts-<v>.mogapkg, import it into each project

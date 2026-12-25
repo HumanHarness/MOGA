@@ -152,3 +152,99 @@ fn a_video_no_decoder_reads_fails_a_frame_read_back_and_not_the_preview() {
     assert_eq!(painter.paint(&pixels).0.missing.len(), 1);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The one-colour film `background` as `planes` reads it back after `deliver`: its first Y, Cb and Cr words or bytes
+/// as codes of their own depth, and the layout the answer names. `browser`: on a device with no optional features, as a
+/// browser's has no 16-bit normalised textures.
+fn delivered(
+    browser: bool,
+    deliver: serde_json::Value,
+    background: &str,
+) -> ([f64; 3], &'static str) {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (device, queue) = if browser {
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .unwrap()
+    } else {
+        (device, queue)
+    };
+    let mut gpu = Renderer::new(device, queue);
+    let mut session = Session::new(false);
+    let film = format!(
+        r##"export default <Composition id="film" width={{64}} height={{32}} fps={{30}} duration={{1}} background="{background}" />;"##
+    );
+    let load = json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": film } });
+    for req in [load, deliver] {
+        session
+            .answer(serde_json::from_value(req).unwrap(), None)
+            .map(|_| ())
+            .unwrap();
+    }
+    let req = json!({ "op": "planes", "at": { "frame": 0, "rate": { "num": 30, "den": 1 } } });
+    let step = session
+        .answer(serde_json::from_value(req).unwrap(), None)
+        .unwrap();
+    session.leave(&mut gpu, &step);
+    let Step::Planes(frame, size) = step else {
+        panic!("planes")
+    };
+    let (_, _, px) = pollster::block_on(protocol::planes(
+        &mut session.painter,
+        &mut gpu,
+        &mut None,
+        &frame,
+        size,
+    ))
+    .unwrap();
+    let ten = session.layout() == "p010";
+    assert_eq!(px.len(), 64 * 32 * 3 / 2 * if ten { 2 } else { 1 });
+    let code = |i: usize| {
+        if ten {
+            f64::from(u16::from_le_bytes([px[i * 2], px[i * 2 + 1]]) >> 6)
+        } else {
+            f64::from(px[i])
+        }
+    };
+    ([0, 64 * 32, 64 * 32 + 1].map(code), session.layout())
+}
+
+/// A film leaves in Display P3 as 8-bit planes and in PQ or HLG as 10-bit ones, with that colour's own values and
+/// matrix, as the desktop's export writes them.
+#[test]
+fn a_film_is_read_back_in_the_colour_it_is_delivered_in() {
+    use moga_gpu::colour::{Output, from_working, srgb_decode};
+    // sRGB's #ff8000
+    let orange = [1.0, srgb_decode(128.0 / 255.0), 0.0];
+    for (name, out, layout, depth) in [
+        ("srgb", Output::Srgb, "nv12", 1.0),
+        ("p3", Output::DisplayP3, "nv12", 1.0),
+        ("pq", Output::Pq, "p010", 4.0),
+        ("hlg", Output::Hlg, "p010", 4.0),
+    ] {
+        let [r, g, b] = from_working(orange, out).map(|v| v.clamp(0.0, 1.0));
+        let (kr, kb) = out.primaries().luma();
+        let y = kr * r + (1.0 - kr - kb) * g + kb * b;
+        let want = [
+            16.0 + 219.0 * y,
+            128.0 + 224.0 * (b - y) / (2.0 * (1.0 - kb)),
+            128.0 + 224.0 * (r - y) / (2.0 * (1.0 - kr)),
+        ]
+        .map(|v| v * depth);
+        for browser in [false, true] {
+            let deliver = json!({ "op": "deliver", "colour": name });
+            let (got, said) = delivered(browser, deliver, "#ff8000");
+            assert_eq!(said, layout, "{name}");
+            for (g, w) in got.iter().zip(want) {
+                assert!(
+                    (g - w).abs() <= 1.5,
+                    "{name}, browser {browser}: {got:?} against {want:?}"
+                );
+            }
+        }
+    }
+}

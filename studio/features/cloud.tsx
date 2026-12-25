@@ -22,6 +22,7 @@ import { here } from '../scope';
 import { account, Avatar, contentsLine } from './account';
 import { loadOrgs, myOrgs } from './org-data';
 import { inSpace, loadSpacePackages, SpacePackages, SpaceSwitch, spaceLine } from './cloud-space';
+import { writesFolders } from './picked-folder.ts';
 import { exportProject, packProject } from './projects';
 import { openProjectSettings } from './project-settings';
 import { startPublishWhole } from './publish';
@@ -59,6 +60,7 @@ export const bytes = (n: number) => (n < 1024 ? '1 KB' : size(n));
  * Its settings first (its name and about, project-settings.tsx), then a .moga file, a copy in a project folder, or a project package on the Marketplace that whoever opens it gets as a
  * project of their own (publish.tsx). */
 export function ProjectMenu() {
+  const noFolders = WEB && !writesFolders();
   return (
     <Picker
       lead="folder-cog"
@@ -69,12 +71,12 @@ export function ProjectMenu() {
       items={[
         { value: 'settings', title: tr('projects.settings_menu'), icon: 'sliders-horizontal' },
         { value: 'pack', title: tr('cloud.project_pack'), icon: 'box' },
-        // a tab cannot reach the computer's folders (agent/web-note.ts DESKTOP_ONLY)
+        // Firefox and Safari let no page write into a folder
         {
           value: 'folder',
-          title: WEB ? `${tr('cloud.project_copy')} · ${tr('web.desktop_only')}` : tr('cloud.project_copy'),
+          title: noFolders ? `${tr('cloud.project_copy')} · ${tr('web.needs_folders')}` : tr('cloud.project_copy'),
           icon: 'folder-input',
-          disabled: WEB,
+          disabled: noFolders,
         },
         { value: 'market', title: tr('publish.project_menu'), icon: 'store' },
         // a read-only link to the cloud project, anyone opens it (public-share.tsx)

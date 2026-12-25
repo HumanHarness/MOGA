@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import type { Page } from 'playwright';
+import { chromium, type LaunchOptions, type Page } from 'playwright';
 import { test } from './slow-test.ts';
 import { drawerScript } from './page-drawer.ts';
 import { launchChromium } from './web-chromium.ts';
@@ -72,9 +72,9 @@ const draw = (page: Page, src: string, frames: number[], points: [number, number
     { src, frames, points, budget, shim },
   ) as Promise<Shot[]>;
 
-async function open(t: { after(f: () => unknown): void }, files: Record<string, string | Buffer>) {
+async function open(t: { after(f: () => unknown): void }, files: Record<string, string | Buffer>, o: LaunchOptions = {}) {
   const s = await site(files);
-  const browser = await launchChromium();
+  const browser = await launchChromium(o);
   t.after(async () => {
     await browser.close();
     s.close();
@@ -345,4 +345,158 @@ test('every frame that shows a page someone wrote is sandboxed without an origin
   };
   for (const dir of ['runtime', 'web/src', 'studio', 'ops', 'server']) walk(dir);
   assert.ok(made.includes('runtime/engine-pages.ts') && made.includes('runtime/page-document.ts'), String(made));
+});
+
+test("MOGA's faces reach a page file by file, as it shows their characters, before the frame that shows them", async (t) => {
+  const face = (script: string) => fs.readFileSync(path.join(REPO, `node_modules/@fontsource/roboto/files/roboto-${script}-400-normal.woff2`));
+  const rule = (src: string, range: string) => `@font-face{font-family:Roboto;font-weight:400;src:url(${src}) format("woff2");unicode-range:${range}}`;
+  const LATIN = 'U+0000-00FF',
+    GREEK = 'U+0370-03FF',
+    CYRILLIC = 'U+0400-045F';
+  const written = (script: string) => `data:font/woff2;base64,${face(script).toString('base64')}`;
+  // Latin until the second frame, then Cyrillic too
+  const body = (
+    style: string,
+  ) => `<!doctype html>${style}<style>body{margin:0;font:40px Roboto,monospace;color:#000;background:#fff}</style><body><p id=p>Wing</p>
+    <script>window.seek = (t) => { p.textContent = t < 0.02 ? 'Wing' : 'Жук Wing'; };</script>`;
+  const { page, s, can } = await open(t, {
+    // by the path MOGA had where the page was written
+    'far.html': body('<link rel=stylesheet href="../../opt/moga/node_modules/@fontsource/roboto/400.css">'),
+    'written.html': body(`<style>${rule(written('latin'), LATIN)}${rule(written('cyrillic'), CYRILLIC)}</style>`),
+    'none.html': body(''),
+    'latin.woff2': face('latin'),
+    'greek.woff2': face('greek'),
+    'cyrillic.woff2': face('cyrillic'),
+  });
+  if (!can) return;
+  const css = rule(`${s.url}project/latin.woff2`, LATIN) + rule(`${s.url}project/greek.woff2`, GREEK) + rule(`${s.url}project/cyrillic.woff2`, CYRILLIC);
+  const shots = (src: string, frames: number[]) =>
+    page.evaluate(
+      async ({ src, frames, shim, css }) => {
+        const d = pageDrawer((f) => new URL('project/' + f, document.baseURI).href, shim, undefined, {
+          sheets: async (name) => (name === '@fontsource/roboto/400.css' ? css : null),
+        });
+        const out: string[] = [];
+        for (const frame of frames) {
+          const state = { mode: 'export' };
+          const want = {
+            key: 'a',
+            src,
+            t: frame / 30,
+            frame,
+            fps: 30,
+            css: [200, 90] as [number, number],
+            scale: 1,
+            width: 200,
+            height: 90,
+            owed: true,
+            state,
+          };
+          const { drawn, errors } = await d.draw([want], 15_000);
+          if (!drawn[0]) throw new Error(errors[0]?.error);
+          const g = new OffscreenCanvas(200, 90).getContext('2d')!;
+          g.drawImage(drawn[0].bitmap, 0, 0);
+          const hash = await crypto.subtle.digest('SHA-256', g.getImageData(0, 0, 200, 90).data);
+          out.push([...new Uint8Array(hash)].join());
+        }
+        d.dispose();
+        return out;
+      },
+      { src, frames, shim, css },
+    );
+  const fonts = () => s.asked.filter((u) => u.endsWith('.woff2')).map((u) => path.basename(u));
+  const want = await shots('written.html', [0, 1]);
+  assert.deepEqual(await shots('far.html', [0, 1]), want);
+  assert.deepEqual(fonts(), ['latin.woff2', 'cyrillic.woff2']);
+  assert.notDeepEqual(await shots('none.html', [0, 1]), want);
+});
+
+/** Two pages shown together, drawn frame by frame under a studio that covers the window and does nothing: how long each
+ * drawing took, and how many of the pages have a pixel nothing covers. */
+const underStudio = (page: Page, frames: number) =>
+  page.evaluate(
+    async ({ frames, shim }) => {
+      const studio = document.createElement('div');
+      studio.style.cssText = 'position:fixed;inset:0;background:#eee;z-index:9999';
+      document.body.append(studio);
+      const d = pageDrawer((s) => new URL('project/' + s, document.baseURI).href, shim);
+      const took: number[] = [];
+      try {
+        for (let frame = 0; frame < frames; frame++) {
+          const from = performance.now();
+          const wanted = ['a', 'b'].map((key) => ({
+            key,
+            src: 'page.html',
+            t: frame / 30,
+            frame,
+            fps: 30,
+            css: [160, 90] as [number, number],
+            scale: 1,
+            width: 160,
+            height: 90,
+            owed: true,
+            state: { mode: 'export' },
+          }));
+          const r = await d.draw(wanted, 15_000);
+          if (r.drawn.length !== 2) throw new Error(r.errors[0]?.error ?? 'not drawn');
+          for (const p of r.drawn) p.bitmap.close();
+          took.push(performance.now() - from);
+        }
+        const pressed = document.elementFromPoint(0, 0) !== studio;
+        const pages = [...document.querySelectorAll('iframe')];
+        for (const f of pages) f.style.pointerEvents = 'auto';
+        const onTop = pages.filter((f) => {
+          const box = f.getBoundingClientRect();
+          return document.elementFromPoint(box.x, box.y) === f;
+        }).length;
+        return { took, onTop, pressed };
+      } finally {
+        d.dispose();
+      }
+    },
+    { frames, shim },
+  );
+const PAGE = {
+  'page.html':
+    '<!doctype html><style>body{margin:0;background:red}</style><p></p><script>window.seek = (t) => { document.querySelector("p").textContent = t }</script>',
+};
+
+test('a page drawn under the studio keeps a pixel nothing covers, and is never pressed', async (t) => {
+  const { page, can } = await open(t, PAGE);
+  if (!can) return t.skip('this browser draws no page');
+  const { onTop, pressed } = await underStudio(page, 1);
+  assert.equal(onTop, 2);
+  assert.equal(pressed, false);
+});
+
+// Playwright's headless shell never slows a frame, so only the whole browser can show this.
+test('pages under an idle studio are painted at full rate for as long as an export asks', async (t) => {
+  if (!fs.existsSync(chromium.executablePath())) return t.skip('only the headless shell is installed');
+  const { page, can } = await open(t, PAGE, { channel: 'chromium' });
+  if (!can) return t.skip('this browser draws no page');
+  const { took } = await underStudio(page, 30);
+  const last = took.slice(-10).sort((a, b) => a - b);
+  assert.ok(last[5]! < 500, `a slowed frame is painted once a second; the last ten took ${last.map(Math.round).join(', ')} ms`);
+});
+
+test('a hidden tab is not painted, so no page is late in it: the time it has starts again when the tab is back', async (t) => {
+  const { page, can } = await open(t, {
+    'slow.html': '<!doctype html><body><script src="slow.js"></script>',
+    'slow.js': '',
+  });
+  if (!can) return t.skip('this browser draws no page');
+  await page.route('**/slow.js', (r) => void setTimeout(() => void r.continue(), 1500));
+  const shot = async (hidden: boolean) => {
+    await page.evaluate((hidden) => {
+      const show = (hidden: boolean) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      show(hidden);
+      if (hidden) setTimeout(show, 1200, false);
+    }, hidden);
+    return (await draw(page, 'slow.html', [1], [[5, 5]], 1000))[0]!.error;
+  };
+  assert.equal(await shot(false), 'the page has not shown this frame yet');
+  assert.equal(await shot(true), undefined);
 });
