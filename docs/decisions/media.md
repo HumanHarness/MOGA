@@ -107,6 +107,9 @@ the decoding pool decoded 15.9 times a second throttled, all of it on the 4 effi
 and 74.5 with the throttling off. Decoders are what the player and an export wait on, so each keeps its lower priority
 and opts out: Windows' execution speed throttling off for each decoding thread and the ffmpeg process, user-initiated
 quality of service on Apple (under the drawing thread's user-interactive, above utility).
+The Studio itself opts out as it starts (#2770): Windows takes a process whose window other windows cover for background
+work too, at whatever priority its threads run. On BEAR-PC with the efficiency cores kept busy, a project opened under
+another window took 59 s to over a minute, and 11 to 13 s with the throttling off.
 
 **Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
 (`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen
@@ -415,6 +418,14 @@ were skipped by the clock (real time). It waits 0.6 s of rest (`REST`), draws on
 the view (`FrameCache::fill`), and so to disk, and stops when anything is asked of the preview, when the cache has no
 room, or after 30 fills that kept nothing; it fills only once the frame shown is kept, so filling never moves the
 clips away from a frame still to be drawn.
+
+A film of more frames than memory holds is filled to its end as well (#2385). With memory full, a frame filled takes
+the place of one outside the window around the playhead, and only once the last write put off has gone, so no frame
+leaves memory before the disk has it. A frame the disk has already is not drawn again: it is read when it is played.
+The filling ends where the disk is full of this film too, which is when a write fails or the store lets go of a frame
+used since the film has stood as it does (`Disk::crowded`; the server says when the last frame it let go of had been
+used, `x-moga-let-go`). Filling on would trade the frames nearest the playhead for ones further away, at every rest
+again (`formal/frame-disk/FillAhead.tla`).
 
 <a id="clocks"></a>
 **Which clock a play runs on (#2225, #2226, #2227).** The native stage runs on the display's clock while it plays

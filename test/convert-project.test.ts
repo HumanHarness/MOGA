@@ -1,5 +1,6 @@
 // convert_project (ops/registry/convert-project.ts, issue #1327): a JSON project written as TSX once, the library's
 // components as packages, the JSON kept aside, undone as one change; one that would not compile changes nothing.
+import { FORMAT } from '../core/format-version.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,6 +9,7 @@ import os from 'node:os';
 import { seedComponent, legacyComponent, jsonProject, REPO, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
+import { MG } from '../ops/project.ts';
 import { folderFiles } from '../ops/packages.ts';
 import { exampleHash, exampleHashes, nodeHost } from '../engine/convert-host.ts';
 import { convertComposition } from '../engine/convert-core.ts';
@@ -269,6 +271,70 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
   assert.deepEqual(((await registry.run('convert_project', {}, ctx)) as Converted).packages, ['@moga/launch']);
 });
 
+test("a project's own colours, sizes and eases keep their names, the ones in TASTE.md now in its tokens file, and going back to before it puts both back", async () => {
+  const dir = tmpProject();
+  fs.rmSync(path.join(dir, 'compositions'), { recursive: true, force: true });
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  const put = (rel: string, v: unknown) => fs.writeFileSync(path.join(dir, rel), typeof v === 'string' ? v : JSON.stringify(v));
+  const read = (rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
+  const taste = `---\nextends: moga\nmaxHold: 4\ntokens:\n  brand:\n    ink: { $type: color, $value: "#101010", $extensions: { dark: "#f0f0f0" } }\n    red: { $type: color, $value: "#c00000" }\n---\n\nInk on paper.\n`;
+  put('TASTE.md', taste);
+  put('moga.json', { name: 'brand', tokens: 'design/tokens.json' });
+  fs.mkdirSync(path.join(dir, 'design'));
+  const tokens = {
+    brand: { red: { $type: 'color', $value: '#ff0000' }, blue: { $type: 'color', $value: '#0000ff' } },
+    size: { title: { $type: 'dimension', $value: 96 }, card: { $type: 'dimension', $value: 24 } },
+    move: { in: { $type: 'spring', $value: { stiffness: 300, dampingRatio: 0.9 } } },
+    md: { sys: { color: { primary: { $type: 'color', $value: '#123456' } } } },
+  };
+  put('design/tokens.json', tokens);
+  put('compositions/film.json', {
+    version: 2,
+    meta: { width: 640, height: 360, fps: 30, duration: 2, background: '{brand.ink}' },
+    elements: [
+      { id: 'title', type: 'text', props: { text: 'Hi', x: 320, y: 100, fontSize: '{size.title}', color: '{brand.red}' } },
+      { id: 'note', type: 'text', props: { text: 'Small', x: 320, y: 180, fontSize: '{video.type.body}', color: '{md.sys.color.on-surface}' } },
+      {
+        id: 'card',
+        type: 'shape',
+        props: { kind: 'rect', x: 100, y: 260, w: 120, h: 80, radius: '{size.card}', fill: '{md.sys.color.primary}' },
+        anim: [{ prop: 'x', at: 0, from: 100, to: 400, ease: '{move.in}' }],
+      },
+      {
+        id: 'turns',
+        type: 'shape',
+        props: { kind: 'rect', x: 500, y: 260, w: 80, h: 80, fill: '{brand.red}' },
+        anim: [{ prop: 'fill', at: 0.5, to: '{brand.blue}', dur: 0.5 }],
+      },
+    ],
+  });
+  const was = read('compositions/film.json');
+  const ctx = createContext(dir);
+  await registry.run('convert_project', {}, ctx);
+  const text = read('compositions/film.tsx');
+  assert.match(text, /<Composition[^>]* background="\{brand\.ink\}"/);
+  assert.match(text, /<Text id="title"[^>]* size=\{token\("size\.title"\)\}[^>]* color="\{brand\.red\}"/);
+  assert.match(text, /<Text id="note"[^>]* size=\{token\("video\.type\.body"\)\}[^>]* color="\{md\.sys\.color\.on-surface\}"/);
+  assert.match(text, /<Rect id="card"[^>]* radius=\{token\("size\.card"\)\}[^>]* fill="\{md\.sys\.color\.primary\}"/);
+  assert.match(text, /spring: "\{move\.in\}"/);
+  // a colour that moves is written as what it is on the way
+  assert.doesNotMatch(text, /brand\.blue/);
+  // the token TASTE.md had over the file's is the one the film was drawn with
+  const now = JSON.parse(read('design/tokens.json'));
+  assert.equal(now.brand.red.$value, '#c00000');
+  assert.equal(now.brand.ink.$extensions.dark, '#f0f0f0');
+  assert.deepEqual({ ...now, brand: 0 }, { ...tokens, brand: 0 });
+  assert.equal(read('TASTE.md'), `---\nextends: moga\nmaxHold: 4\n---\n\nInk on paper.\n`);
+  assert.deepEqual((await compileTsx(dir, 'compositions/film.tsx')).diagnostics, []);
+  // changing it changes the film
+  await registry.run('put_token', { ref: '{brand.red}', type: 'color', value: '#00ff00' }, ctx);
+  assert.equal(ctx.project.tokens().brand && MG.flattenTokens(ctx.project.tokens())['brand.red']!.value, '#00ff00');
+
+  await registry.run('undo', {}, ctx);
+  await revertConversion(ctx);
+  assert.deepEqual([read('compositions/film.json'), read('TASTE.md'), JSON.parse(read('design/tokens.json'))], [was, taste, tokens]);
+});
+
 test('the JSON assets go aside with the compositions, and going back to before it from history puts them back', async () => {
   const dir = tmpProject('tobs');
   const ctx = createContext(dir);
@@ -342,11 +408,11 @@ test('a TSX project of format 1.0 is written in the format of today once: its cl
   const ctx = createContext(dir);
   await registry.run('add_note', { composition: 'film', t: 1.5, element: 'dot@time/dot', text: 'too small' }, ctx);
   const r = (await registry.run('convert_project', {}, ctx)) as Converted;
-  assert.deepEqual(r.migrated, { from: '1.0', to: '3.0', files: ['compositions/film.tsx'] });
+  assert.deepEqual(r.migrated, { from: '1.0', to: FORMAT, files: ['compositions/film.tsx'] });
   const dot = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children[0]!;
   // its keys counted from the clock group's start, which is its own now
   assert.deepEqual([dot.id, dot.attrs.start, dot.attrs.duration, dot.attrs.w], ['dot', '{1}', '{2}', '{[{at: 1, value: 10}, {at: 2, value: 40}]}']);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, '3.0');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
   const [note] = (await registry.run('list_notes', { composition: 'film' }, ctx)) as { targets: { element?: string }[] }[];
   assert.equal(note!.targets[0]!.element, 'film/dot');
   // once

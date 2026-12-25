@@ -34,6 +34,10 @@ pub struct PreviewBox {
     /// whether it is drawn at all (not fully transparent), on the frame or off it: the Studio's canvas outlines and
     /// picks what lies outside the frame (studio/features/preview-view.ts)
     pub drawn: bool,
+    /// whether it may paint outside `quad`: a shadow, a glow, a blur or a stroke on it or on what holds it, its other
+    /// copies in a `<Repeat>`, or words, whose ink only the renderer knows
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub spills: bool,
     /// the elements holding it (its groups, the components placing it), innermost first
     pub within: Vec<String>,
     /// a split text's units as drawn (moved and scaled by their looks), each one's corners in frame pixels as `quad`
@@ -340,6 +344,54 @@ fn effect_items(frame: &Frame, marks: &[Mark]) -> Vec<bool> {
     extra
 }
 
+/// Whether what `m` drew may paint outside the box measured for it ([`PreviewBox::spills`]).
+fn spills(frame: &Frame, marks: &[Mark], m: &Mark) -> bool {
+    // a space that keeps what is drawn in it to where it is
+    let keeps = |item: &Item| match item {
+        Item::Push {
+            streak,
+            blur,
+            filter,
+            displace,
+            ..
+        } => streak.is_none() && *blur == 0.0 && filter.is_none() && displace.is_none(),
+        _ => true,
+    };
+    let within = |item: &Item| match item {
+        Item::Box {
+            shadows, stroke, ..
+        } => shadows.is_none() && stroke.is_none(),
+        Item::Shape {
+            rotation, stroke, ..
+        } => *rotation == 0.0 && stroke.is_none(),
+        Item::Geometry { stroke, .. }
+        | Item::Path { stroke, .. }
+        | Item::Image { stroke, .. }
+        | Item::Video { stroke, .. } => stroke.is_none(),
+        Item::Shader { .. } | Item::Outside { .. } | Item::MaskEnd | Item::Pop => true,
+        Item::Push { .. } => keeps(item),
+        Item::Text { .. } | Item::Steady { .. } | Item::Backdrop | Item::Ground => false,
+    };
+    let mut around: Vec<&Item> = vec![];
+    for item in &frame.items[..m.start] {
+        match item {
+            Item::Push { .. } => around.push(item),
+            Item::Pop => {
+                around.pop();
+            }
+            _ => {}
+        }
+    }
+    let run = m.start..m.end;
+    !around.into_iter().all(keeps)
+        || !frame.items[run.clone()].iter().all(within)
+        || marks.iter().any(|o| {
+            // drawn again elsewhere, or an effect's own drawing on the way
+            (o.id == m.id && o.start != m.start)
+                || (o.effect_pass && run.contains(&o.start) && o.start < o.end)
+        })
+}
+
 /// Where the elements named are drawn in `frame`, from the marks sampling it left; one not drawn is left out. An
 /// element drawn more than once (inside a `<Repeat>`) is given where its first copy is. `units` gives a split text's
 /// units at rest, each one's [x, y, w, h] in the text's own box.
@@ -419,6 +471,7 @@ pub fn boxes(
                         flat: !flat,
                         visible: opacity > 0.0 && seen(&q, screen),
                         drawn: opacity > 0.0,
+                        spills: false,
                         within: vec![],
                         units: vec![],
                         depth: None,
@@ -450,6 +503,7 @@ pub fn boxes(
                     flat: !warped,
                     visible: opacity * place.opacity > 0.0 && seen(&q, screen),
                     drawn: opacity * place.opacity > 0.0,
+                    spills: false,
                     within: vec![],
                     depth: None,
                 })
@@ -475,7 +529,12 @@ pub fn boxes(
                     turn: s.turn.clone(),
                 })
             });
-        out.push(PreviewBox { within, depth, ..b });
+        out.push(PreviewBox {
+            within,
+            depth,
+            spills: spills(frame, every, m),
+            ..b
+        });
     }
     out
 }
@@ -808,7 +867,7 @@ fn kept(frame: &Frame, marks: &[Mark], solo: &[&str], hidden: &[&str]) -> Vec<bo
                 Item::Pop => {
                     masking.pop();
                 }
-                Item::Backdrop => {}
+                Item::Backdrop | Item::Ground => {}
                 _ => {
                     if !soloed[k] && !masking.iter().any(|&m| m) {
                         keep[k] = false;
@@ -865,6 +924,65 @@ mod tests {
         assert_eq!(hit.len(), 1);
         assert_eq!(hit[0].ids.first().unwrap(), "face");
         assert_eq!(hit[0].ids.last().unwrap(), "card");
+    }
+
+    #[test]
+    fn a_box_says_when_the_element_paints_outside_it() {
+        let spills = |inside: &str, id: &str| {
+            let comp = compile(&format!(
+                r##"export default <Composition id="c" width={{640}} height={{480}} duration={{2}} fps={{30}}>{inside}</Composition>"##
+            ));
+            let comp = comp
+                .comp
+                .unwrap_or_else(|| panic!("{inside}: {:#?}", comp.diagnostics));
+            let boxes = comp.boxes(0.0, &[id], None);
+            assert_eq!(boxes.len(), 1, "{inside}");
+            boxes[0].spills
+        };
+        let face = r##"<Rect id="r" x={100} y={100} w={40} h={40} fill="#fff" />"##;
+        assert!(!spills(face, "r"));
+        assert!(!spills(
+            &format!(r#"<Group id="g" x={{20}} rotate={{20}}>{face}</Group>"#),
+            "g"
+        ));
+        assert!(!spills(
+            r##"<Path id="p" d="M0 0 L20 20 L0 20 Z" fill="#000" />"##,
+            "p"
+        ));
+        let layer = |node: &str| {
+            format!(
+                r#"<Layer id="card">{face}<Draw id="draw" in={{[ref("r")]}} />{node}<Output id="out" in={{ref("fx")}} /></Layer>"#
+            )
+        };
+        for (inside, id) in [
+            (
+                layer(r#"<Shadow id="fx" in={ref("draw")} x={70} y={40} blur={6} />"#),
+                "card",
+            ),
+            (
+                layer(r#"<Shadow id="fx" in={ref("draw")} x={70} y={40} blur={6} />"#),
+                "r",
+            ),
+            (
+                layer(r#"<Glow id="fx" in={ref("draw")} radius={8} />"#),
+                "card",
+            ),
+            (
+                layer(r#"<Blur id="fx" in={ref("draw")} radius={8} />"#),
+                "card",
+            ),
+            (
+                format!(r#"<Repeat id="many" count={{3}} x={{80}}>{face}</Repeat>"#),
+                "r",
+            ),
+            (
+                r##"<Path id="p" d="M0 0 L20 20" stroke="#000" strokeWidth={8} />"##.into(),
+                "p",
+            ),
+            (r#"<Text id="t" text="Hi" size={40} />"#.into(), "t"),
+        ] {
+            assert!(spills(&inside, id), "{inside}");
+        }
     }
 
     #[test]

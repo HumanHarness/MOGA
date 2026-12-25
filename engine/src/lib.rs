@@ -637,17 +637,17 @@ impl Painter {
     /// points in `ranges` when there are any (its unicode-range: a family made of subsets, as a browser composes it).
     /// Answers the families it registered.
     pub fn add_font(&mut self, bytes: &[u8], face: FaceInfo<'_>) -> Result<Vec<String>, String> {
+        Ok(self.add_unpacked(Arc::new(fonts::unpacked(bytes.to_vec())?), face))
+    }
+
+    /// [`Painter::add_font`] with the font already unpacked, shared with whoever else draws with it.
+    pub(crate) fn add_unpacked(&mut self, data: Arc<Vec<u8>>, face: FaceInfo<'_>) -> Vec<String> {
         let FaceInfo {
             family,
             ranges,
             weight,
             italic,
         } = face;
-        let data = if bytes.starts_with(b"wOF2") {
-            wuff::decompress_woff2(bytes).map_err(|e| format!("woff2: {e:?}"))?
-        } else {
-            bytes.to_vec()
-        };
         let range =
             (!ranges.is_empty()).then(|| UnicodeRangeSet::new(ranges.iter().map(|&(a, b)| a..=b)));
         let over = FontInfoOverride {
@@ -665,17 +665,17 @@ impl Painter {
         let families = self
             .fonts
             .collection
-            .register_fonts(Blob::new(Arc::new(data)), Some(over));
+            .register_fonts(Blob::new(data), Some(over));
         if colour {
             self.fonts.collection.append_generic_families(
                 parley::GenericFamily::Emoji,
                 families.iter().map(|(id, _)| *id),
             );
         }
-        Ok(families
+        families
             .iter()
             .filter_map(|(id, _)| self.fonts.collection.family_name(*id).map(str::to_owned))
-            .collect())
+            .collect()
     }
 
     /// The primitives of one frame.
@@ -1183,6 +1183,29 @@ impl Painter {
                 }
                 Item::MaskEnd => out.ops.push(Op::MaskEnd),
                 Item::Backdrop => out.ops.push(Op::Backdrop),
+                // where no adjustment opened a layer, the ground the frame is cleared to is right as it is
+                Item::Ground => {
+                    if out.ground[3] > 0.0 && stack.iter().any(|(_, opened)| *opened) {
+                        let ground = out.ground;
+                        // laid down once, by the layer, when what is under it shows through
+                        if ground[3] < 1.0 {
+                            out.ground = [0.0; 4];
+                        }
+                        out.ops.push(Op::Box(BoxPrim {
+                            shadows: None,
+                            paint: Default::default(),
+                            stroke_paint: Default::default(),
+                            transform: Affine::IDENTITY,
+                            size: [width as f32, height as f32],
+                            radius: 0.0,
+                            corners: None,
+                            border: 0.0,
+                            fill: ground,
+                            stroke: [0.0; 4],
+                            opacity: 1.0,
+                        }));
+                    }
+                }
                 Item::Pop => {
                     if stack.len() > 1 && stack.pop().unwrap().1 {
                         out.ops.push(Op::Pop);

@@ -153,7 +153,7 @@ fn formats(layout: Layout) -> Option<([DXGI_FORMAT; 2], DXGI_FORMAT)> {
             [DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16_UNORM],
             DXGI_FORMAT_P010,
         )),
-        Layout::P210 => None,
+        Layout::P210 | Layout::Rgba16 => None,
     }
 }
 
@@ -397,7 +397,7 @@ impl GpuPlanes {
         let [y, uv] = &self.slots[i].wgpu;
         Ok(Planes {
             y: y.create_view(&Default::default()),
-            uv: uv.create_view(&Default::default()),
+            uv: Some(uv.create_view(&Default::default())),
         })
     }
 

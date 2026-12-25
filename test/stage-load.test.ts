@@ -16,7 +16,7 @@ import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { createHandler } from '../server/http.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject, tmpProject } from './helpers.ts';
 
 const ctx = createContext(tmpProject());
 const server = await listen(createStageHandler(ctx.project), 0);
@@ -158,7 +158,7 @@ test('a load that fails is answered with an error naming it', async () => {
 // an about:srcdoc frame) is at about:srcdoc but reads the server's files by its base. A code layer that imports a
 // library from the project's media (examples/code's three.js knot) found nothing there and stayed blank.
 test('a code layer of a stage loaded as HTML reads its media by the page’s base', async () => {
-  const code = createContext(tmpProject('code'));
+  const code = createContext(jsonProject('code'));
   const s = await listen(createStageHandler(code.project), 0);
   const at = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
   const page = await browser.newPage({ viewport: { width: 640, height: 400 } });

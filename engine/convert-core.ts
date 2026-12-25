@@ -24,7 +24,7 @@ import { drawsPath, pathOf } from '../core/shapes.ts';
 import { isTrackComposition } from '../core/tracks.ts';
 import { allOn } from '../core/layer-switches.ts';
 import { LABELS } from '../core/labels.ts';
-import type { Compiled, CompiledGroup, CompiledLayer, Doc, PropSchema, TokenTree } from '../core/types.ts';
+import type { Compiled, CompiledGroup, CompiledLayer, Doc, PropSchema, Token, Tokens, TokenTree } from '../core/types.ts';
 import { motionCtx, seeded, typedProps } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
 import {
@@ -76,6 +76,9 @@ export type ConvertOptions = {
   from: string;
   host: ConvertHost;
   theme?: string;
+  /** the project's own tokens, when its tokens file holds them once it is converted: a colour, a size or an ease that
+   * names one stays that name. Without them it is written as what it is. */
+  own?: TokenTree;
   /** values the Studio tuned and has not written, drawn in place of the element's own at every time */
   tune?: Record<string, Record<string, unknown>>;
   /** The stylesheets a page links itself: the web build's bundled ones. */
@@ -135,23 +138,32 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
   };
   if (o.tune) tuneIn(top, o.tune);
   const theme = o.theme ?? top.meta.theme ?? 'light';
-  // the colour tokens the engine knows (M3 Expressive's, engine/format/src/eval/tokens.rs), in this film's scheme
-  const m3e = flattenTokens(JSON.parse(fs.readFileSync(path.join(o.repo, 'tokens/m3e.json'), 'utf8')), {
-    seed: top.meta.seed,
-    variant: top.meta.variant,
-  });
-  /** A colour token written as it is, so the engine reads it in light and dark: one the project leaves as M3 Expressive has it. */
-  const engineToken = (v: unknown, c: Compiled): string | null => {
+  // the tokens the engine knows: M3 Expressive's in this film's scheme (engine/format/src/eval/tokens.rs), MOGA's for
+  // video, and the project's own, which win (own_tokens.rs)
+  const kit = (file: string) =>
+    flattenTokens(JSON.parse(fs.readFileSync(path.join(o.repo, 'tokens', file), 'utf8')), { seed: top.meta.seed, variant: top.meta.variant });
+  // of a token written for many schemes it reads the value alone, so that is what is compared: no scheme is named ""
+  const named: Tokens = { ...kit('m3e.json'), ...kit('tokens.json'), ...flattenTokens(o.own ?? {}, { seed: ' ' }) };
+  /** A token the engine reads as the film was drawn with it, so it is written as its name. */
+  const engineToken = (v: unknown, c: Compiled): Token | null => {
     if (typeof v !== 'string' || !isRef(v)) return null;
-    const name = v.slice(1, -1),
-      ours = c.tokens[name],
-      theirs = m3e[name];
-    return theirs?.type === 'color' && ours && ours.value === theirs.value && ours.dark === theirs.dark ? v : null;
+    const ours = c.tokens[v.slice(1, -1)],
+      theirs = named[v.slice(1, -1)];
+    return ours && theirs?.type === ours.type && JSON.stringify([ours.value, ours.dark]) === JSON.stringify([theirs.value, theirs.dark]) ? ours : null;
   };
   /** A layer's colour as a token, when it is one the engine knows and nothing animates it. */
   const layerToken = (l: CompiledLayer, k: string, c: Compiled): { ref: string; value: string } | null => {
-    const ref = l.anim.some((s) => s.prop === k) ? null : engineToken(l.props[k], c);
-    return ref ? { ref, value: String(resolve(ref, c.tokens, theme)) } : null;
+    const ref = String(l.anim.some((s) => s.prop === k) ? '' : l.props[k]);
+    return engineToken(ref, c)?.type === 'color' ? { ref, value: String(resolve(ref, c.tokens, theme)) } : null;
+  };
+  /** A property's keys as its author wrote them, an ease the engine knows by its name. */
+  const keysOf = (l: CompiledLayer, prop: string, c: Compiled, t0: number) => authoredKeys(l, prop, c, theme, t0, (ref) => !!engineToken(ref, c));
+  /** The same for a size: `size={token("size.title")}` where `written` says the number it is. */
+  const sizeToken = (written: string | null, l: CompiledLayer, k: string, c: Compiled): string | null => {
+    const m = /^(size|radius)=\{([\d.]+)\}$/.exec(written ?? '');
+    const ref = String(l.anim.some((s) => s.prop === k) ? '' : l.props[k]);
+    const value = m && engineToken(ref, c)?.value;
+    return m && typeof value === 'number' && num(value) === m[2] ? `${m[1]}={token(${str(ref.slice(1, -1))})}` : written;
   };
   /** The Composition's scheme and theme, when they are not the defaults. */
   const look = [
@@ -433,7 +445,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     // the film itself paints the surface when it names no ground, as it always did (core/ground.ts); one inside it paints
     // only what it names
     const ground = name === composition ? groundOf(c.meta.background) : c.meta.background;
-    const bg = engineToken(ground, c) ?? resolve(ground, c.tokens, theme);
+    const bg = engineToken(ground, c)?.type === 'color' ? ground : resolve(ground, c.tokens, theme);
     const fps = c.meta.fps;
     const tracked = isTrackComposition(c.doc);
     w.line(
@@ -762,7 +774,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
           }
         : cam;
       // its keys as the author wrote them, when they draw every frame as core does
-      const C = (k: string, d: number, f: Track) => attr(k, f, n0, n1, fps, g.start, d, authoredKeys(keyed, k, c, theme, g.start));
+      const C = (k: string, d: number, f: Track) => attr(k, f, n0, n1, fps, g.start, d, keysOf(keyed, k, c, g.start));
       // the engine's camera stands at its eye, `lens` in front of core's z (life size at z 0), and focuses a distance
       // ahead of that eye (docs/decisions/camera.md, points 2 and 4); the authored keys carry over when the lens holds
       const lens = (n: number) => Number(p(n).lens) || 0;
@@ -774,7 +786,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       const zKeys =
         held === null
           ? null
-          : (authoredKeys(keyed, 'z', c, theme, g.start)?.map((k) => ({
+          : (keysOf(keyed, 'z', c, g.start)?.map((k) => ({
               ...k,
               value: k.value + held!,
             })) ?? null);
@@ -856,7 +868,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
           : s,
       ),
     };
-    const keys = authoredKeys(keyed, 'focus', c, theme, g.start);
+    const keys = keysOf(keyed, 'focus', c, g.start);
     if (!keys) return null;
     const fps = c.meta.fps;
     for (let n = n0; n <= n1; n++) {
@@ -1035,12 +1047,12 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     }
     for (const t of own) {
       const id = String(t.id);
-      if (typeof t.name === 'string' && t.name) w.missing.push({ id, why: `its name "${t.name}": a track is named by its place ("track 1")` });
       write(id, [...switchAttrs(w, id, t), ...(t.sync === false ? ['sync={false}'] : [])], on.get(id) ?? []);
     }
   }
 
-  /** The timeline's switches the document gives an element or a track, as their attributes (tsx-format.md#switches). */
+  /** The timeline's switches the document gives an element or a track, as their attributes (tsx-format.md#switches),
+   * and the name people gave it, as its displayName beside its id (tsx-format.md#ids). */
   function switchAttrs(w: Writer, id: string, raw: Record<string, any> | undefined): string[] {
     if (!raw) return [];
     const a = (['off', 'solo', 'muted', 'locked'] as const).filter((k) => raw[k] === true).map((k) => `${k}={true}`);
@@ -1048,6 +1060,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       if ((LABELS as readonly unknown[]).includes(raw.label)) a.push(`label=${attr_(String(raw.label))}`);
       else w.missing.push({ id, why: `its label ${JSON.stringify(raw.label)}, which is not one of the label colours` });
     }
+    const name = typeof raw.name === 'string' ? raw.name.replace(/\s+/g, ' ').trim() : '';
+    if (name && name !== id) a.push(`displayName=${attr_(name)}`);
     return a;
   }
 
@@ -1300,7 +1314,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
         const v = P(n)[k];
         return v === undefined || v === null || v === '' ? d : Number(v);
       };
-    const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => attr(name, f, n0, n1, fps, t0, d, authoredKeys(l, k, c, theme, t0));
+    const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => sizeToken(attr(name, f, n0, n1, fps, t0, d, keysOf(l, k, c, t0)), l, k, c);
     if (windowed) {
       const start = n0 / fps - g.start,
         offset = n0 / fps - l.start;
@@ -1368,7 +1382,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     else if (tilted) {
       const turn = some([
         attr('rotateX', (n) => -N('tiltX')(n), n0, n1, fps, t0, 0),
-        attr('rotateY', N('tiltY'), n0, n1, fps, t0, 0, authoredKeys(l, 'tiltY', c, theme, t0)),
+        attr('rotateY', N('tiltY'), n0, n1, fps, t0, 0, keysOf(l, 'tiltY', c, t0)),
       ]);
       w.line(depth, `<Group id=${attr_(l.id + '@tilt')} ${[...xy, ...turn, `perspective={${FLAT_EYE}}`].join(' ')}>`);
       depth++;

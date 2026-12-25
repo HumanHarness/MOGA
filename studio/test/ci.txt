@@ -7,6 +7,8 @@ studio/test/captions.test.tsx
 studio/test/card-range-shift.test.tsx
 studio/test/chat-opening.test.tsx
 studio/test/chat-steps.test.tsx
+studio/test/clip-label.test.tsx
+studio/test/cloud-told.test.tsx
 studio/test/composer-draft.test.tsx
 studio/test/composer-drop.test.tsx
 studio/test/composer-gone.test.tsx
@@ -20,6 +22,7 @@ studio/test/drag-speed.test.tsx
 studio/test/element-icons.test.tsx
 studio/test/engine-preview-switch.test.tsx
 studio/test/error-notice.test.tsx
+studio/test/export-alone.test.tsx
 studio/test/export-destination.test.tsx
 studio/test/file-import-window.test.tsx
 studio/test/font-picker.test.tsx
@@ -28,6 +31,7 @@ studio/test/guide-visible.test.tsx
 studio/test/hand-feedback.test.tsx
 studio/test/held-values.test.tsx
 studio/test/home.test.tsx
+studio/test/idle-still.test.tsx
 studio/test/import.test.tsx
 studio/test/launcher-lang.test.tsx
 studio/test/launcher-search.test.tsx
@@ -93,6 +97,7 @@ studio/test/timeline-clip-wave.test.tsx
 studio/test/timeline-drag-again.test.tsx
 studio/test/timeline-drop.test.tsx
 studio/test/timeline-halves-choice.test.tsx
+studio/test/timeline-move-row.test.tsx
 studio/test/timeline-move-track.test.tsx
 studio/test/timeline-nest-clips.test.tsx
 studio/test/timeline-new-track.test.tsx
