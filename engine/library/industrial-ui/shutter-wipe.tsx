@@ -11,14 +11,17 @@
 // 1 → 2 uncovering, or below 0 the element's own time, covered at its middle for `hold` seconds. The colours are the
 // pack's palette (kit.ts palette(theme, accent, paper)), which engine/convert.ts works out per instance: `ink` is what
 // the bars are (the ink, the accent or the paper, by `palette`), `labelColor` what the label is on it.
+import ShutterWipeIris from './shutter-wipe/iris.tsx';
+
 // prettier-ignore
 export const meta = {"preview":{"duration":1.2}};
+
 export const params = {
   style: { type: 'string', default: 'bars', group: 'Look' },
   bars: { type: 'number', default: 9, min: 2, max: 24, group: 'Look' },
   palette: { type: 'string', default: 'ink', group: 'Look' },
   direction: { type: 'string', default: 'left', group: 'Look' },
-  label: { type: 'string', default: '', group: 'Text' },
+  label: { type: 'string', default: '', group: 'Text', translate: true },
   seed: { type: 'number', default: 11, group: 'Look' },
   rate: { type: 'number', default: 60, min: 1, group: 'Clock' },
   hold: { type: 'number', default: 0.12, min: 0, group: 'Timing' },
@@ -36,9 +39,69 @@ export const params = {
 
 export default () => (
   <Group id="wipe">
-    <Repeat id="bars" when={style === 'bars'} count={clamp(floor(bars + 0.5), 2, 24)} columns={1} gap={0}>
+    <Repeat id="bars" columns={1} count={clamp(floor(bars + 0.5), 2, 24)} gap={0} when={style === 'bars'}>
       <Rect
         id="bar"
+        fill={slab}
+        h={(t, i) => {
+          const sum =
+            (clamp(floor(bars + 0.5), 2, 24) > 0 ? 0.4 + seeded(floor(seed + 0.5) + 1, 0) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 1 ? 0.4 + seeded(floor(seed + 0.5) + 1, 1) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 2 ? 0.4 + seeded(floor(seed + 0.5) + 1, 2) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 3 ? 0.4 + seeded(floor(seed + 0.5) + 1, 3) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 4 ? 0.4 + seeded(floor(seed + 0.5) + 1, 4) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 5 ? 0.4 + seeded(floor(seed + 0.5) + 1, 5) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 6 ? 0.4 + seeded(floor(seed + 0.5) + 1, 6) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 7 ? 0.4 + seeded(floor(seed + 0.5) + 1, 7) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 8 ? 0.4 + seeded(floor(seed + 0.5) + 1, 8) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 9 ? 0.4 + seeded(floor(seed + 0.5) + 1, 9) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 10 ? 0.4 + seeded(floor(seed + 0.5) + 1, 10) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 11 ? 0.4 + seeded(floor(seed + 0.5) + 1, 11) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 12 ? 0.4 + seeded(floor(seed + 0.5) + 1, 12) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 13 ? 0.4 + seeded(floor(seed + 0.5) + 1, 13) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 14 ? 0.4 + seeded(floor(seed + 0.5) + 1, 14) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 15 ? 0.4 + seeded(floor(seed + 0.5) + 1, 15) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 16 ? 0.4 + seeded(floor(seed + 0.5) + 1, 16) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 17 ? 0.4 + seeded(floor(seed + 0.5) + 1, 17) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 18 ? 0.4 + seeded(floor(seed + 0.5) + 1, 18) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 19 ? 0.4 + seeded(floor(seed + 0.5) + 1, 19) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 20 ? 0.4 + seeded(floor(seed + 0.5) + 1, 20) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 21 ? 0.4 + seeded(floor(seed + 0.5) + 1, 21) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 22 ? 0.4 + seeded(floor(seed + 0.5) + 1, 22) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 23 ? 0.4 + seeded(floor(seed + 0.5) + 1, 23) : 0);
+          return (
+            -floor(
+              -(
+                (0.4 +
+                  (i === 0 ? seeded(floor(seed + 0.5) + 1, 0) : 0) +
+                  (i === 1 ? seeded(floor(seed + 0.5) + 1, 1) : 0) +
+                  (i === 2 ? seeded(floor(seed + 0.5) + 1, 2) : 0) +
+                  (i === 3 ? seeded(floor(seed + 0.5) + 1, 3) : 0) +
+                  (i === 4 ? seeded(floor(seed + 0.5) + 1, 4) : 0) +
+                  (i === 5 ? seeded(floor(seed + 0.5) + 1, 5) : 0) +
+                  (i === 6 ? seeded(floor(seed + 0.5) + 1, 6) : 0) +
+                  (i === 7 ? seeded(floor(seed + 0.5) + 1, 7) : 0) +
+                  (i === 8 ? seeded(floor(seed + 0.5) + 1, 8) : 0) +
+                  (i === 9 ? seeded(floor(seed + 0.5) + 1, 9) : 0) +
+                  (i === 10 ? seeded(floor(seed + 0.5) + 1, 10) : 0) +
+                  (i === 11 ? seeded(floor(seed + 0.5) + 1, 11) : 0) +
+                  (i === 12 ? seeded(floor(seed + 0.5) + 1, 12) : 0) +
+                  (i === 13 ? seeded(floor(seed + 0.5) + 1, 13) : 0) +
+                  (i === 14 ? seeded(floor(seed + 0.5) + 1, 14) : 0) +
+                  (i === 15 ? seeded(floor(seed + 0.5) + 1, 15) : 0) +
+                  (i === 16 ? seeded(floor(seed + 0.5) + 1, 16) : 0) +
+                  (i === 17 ? seeded(floor(seed + 0.5) + 1, 17) : 0) +
+                  (i === 18 ? seeded(floor(seed + 0.5) + 1, 18) : 0) +
+                  (i === 19 ? seeded(floor(seed + 0.5) + 1, 19) : 0) +
+                  (i === 20 ? seeded(floor(seed + 0.5) + 1, 20) : 0) +
+                  (i === 21 ? seeded(floor(seed + 0.5) + 1, 21) : 0) +
+                  (i === 22 ? seeded(floor(seed + 0.5) + 1, 22) : 0) +
+                  (i === 23 ? seeded(floor(seed + 0.5) + 1, 23) : 0)) /
+                sum
+              ) * boxH,
+            ) + 1
+          );
+        }}
         opacity={(t, i) =>
           !(
             palette === 'mix' &&
@@ -48,22 +111,6 @@ export default () => (
             ? 1
             : 0
         }
-        fill={slab}
-        x={(t, i) => {
-          const D = duration > 0 ? duration : 0.9;
-          const hd = clamp(hold, 0, D / 2);
-          const half = (D - hd) / 2;
-          const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-          const n = clamp(floor(bars + 0.5), 2, 24);
-          const sp = clamp(spread, 0, 0.8);
-          const din = seeded(floor(seed + 0.5) + 1, n + i) * sp;
-          const dout = seeded(floor(seed + 0.5) + 1, 2 * n + i) * sp;
-          const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - din) / (1 - din), 0, 1));
-          const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
-          const a = direction === 'left' ? (1 - cin) * boxW : cout * boxW;
-          const b = direction === 'left' ? boxW - cout * boxW : boxW - (1 - cin) * boxW;
-          return (a + b + 1) / 2 - boxW / 2;
-        }}
         w={(t, i) => {
           const D = duration > 0 ? duration : 0.9;
           const hd = clamp(hold, 0, D / 2);
@@ -78,6 +125,21 @@ export default () => (
           const a = direction === 'left' ? (1 - cin) * boxW : cout * boxW;
           const b = direction === 'left' ? boxW - cout * boxW : boxW - (1 - cin) * boxW;
           return max(0, b - a + 1);
+        }}
+        x={(t, i) => {
+          const D = duration > 0 ? duration : 0.9;
+          const hd = clamp(hold, 0, D / 2);
+          const half = (D - hd) / 2;
+          const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
+          const n = clamp(floor(bars + 0.5), 2, 24);
+          const sp = clamp(spread, 0, 0.8);
+          const din = seeded(floor(seed + 0.5) + 1, n + i) * sp;
+          const dout = seeded(floor(seed + 0.5) + 1, 2 * n + i) * sp;
+          const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - din) / (1 - din), 0, 1));
+          const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
+          const a = direction === 'left' ? (1 - cin) * boxW : cout * boxW;
+          const b = direction === 'left' ? boxW - cout * boxW : boxW - (1 - cin) * boxW;
+          return (a + b + 1) / 2 - boxW / 2;
         }}
         y={(t, i) => {
           const sum =
@@ -166,6 +228,12 @@ export default () => (
             ) + 1;
           return y + h / 2 - boxH / 2;
         }}
+      />
+    </Repeat>
+    <Repeat id="bars-accent" columns={1} count={clamp(floor(bars + 0.5), 2, 24)} gap={0} when={style === 'bars'}>
+      <Rect
+        id="bar-accent"
+        fill={signal}
         h={(t, i) => {
           const sum =
             (clamp(floor(bars + 0.5), 2, 24) > 0 ? 0.4 + seeded(floor(seed + 0.5) + 1, 0) : 0) +
@@ -225,11 +293,6 @@ export default () => (
             ) + 1
           );
         }}
-      />
-    </Repeat>
-    <Repeat id="bars-accent" when={style === 'bars'} count={clamp(floor(bars + 0.5), 2, 24)} columns={1} gap={0}>
-      <Rect
-        id="bar-accent"
         opacity={(t, i) =>
           palette === 'mix' &&
           (floor(seeded(floor(seed + 0.5) + 1, 3 * clamp(floor(bars + 0.5), 2, 24)) * clamp(floor(bars + 0.5), 2, 24)) === i ||
@@ -237,22 +300,6 @@ export default () => (
             ? 1
             : 0
         }
-        fill={signal}
-        x={(t, i) => {
-          const D = duration > 0 ? duration : 0.9;
-          const hd = clamp(hold, 0, D / 2);
-          const half = (D - hd) / 2;
-          const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-          const n = clamp(floor(bars + 0.5), 2, 24);
-          const sp = clamp(spread, 0, 0.8);
-          const din = seeded(floor(seed + 0.5) + 1, n + i) * sp;
-          const dout = seeded(floor(seed + 0.5) + 1, 2 * n + i) * sp;
-          const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - din) / (1 - din), 0, 1));
-          const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
-          const a = direction === 'left' ? (1 - cin) * boxW : cout * boxW;
-          const b = direction === 'left' ? boxW - cout * boxW : boxW - (1 - cin) * boxW;
-          return (a + b + 1) / 2 - boxW / 2;
-        }}
         w={(t, i) => {
           const D = duration > 0 ? duration : 0.9;
           const hd = clamp(hold, 0, D / 2);
@@ -267,6 +314,21 @@ export default () => (
           const a = direction === 'left' ? (1 - cin) * boxW : cout * boxW;
           const b = direction === 'left' ? boxW - cout * boxW : boxW - (1 - cin) * boxW;
           return max(0, b - a + 1);
+        }}
+        x={(t, i) => {
+          const D = duration > 0 ? duration : 0.9;
+          const hd = clamp(hold, 0, D / 2);
+          const half = (D - hd) / 2;
+          const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
+          const n = clamp(floor(bars + 0.5), 2, 24);
+          const sp = clamp(spread, 0, 0.8);
+          const din = seeded(floor(seed + 0.5) + 1, n + i) * sp;
+          const dout = seeded(floor(seed + 0.5) + 1, 2 * n + i) * sp;
+          const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - din) / (1 - din), 0, 1));
+          const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
+          const a = direction === 'left' ? (1 - cin) * boxW : cout * boxW;
+          const b = direction === 'left' ? boxW - cout * boxW : boxW - (1 - cin) * boxW;
+          return (a + b + 1) / 2 - boxW / 2;
         }}
         y={(t, i) => {
           const sum =
@@ -355,73 +417,14 @@ export default () => (
             ) + 1;
           return y + h / 2 - boxH / 2;
         }}
-        h={(t, i) => {
-          const sum =
-            (clamp(floor(bars + 0.5), 2, 24) > 0 ? 0.4 + seeded(floor(seed + 0.5) + 1, 0) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 1 ? 0.4 + seeded(floor(seed + 0.5) + 1, 1) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 2 ? 0.4 + seeded(floor(seed + 0.5) + 1, 2) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 3 ? 0.4 + seeded(floor(seed + 0.5) + 1, 3) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 4 ? 0.4 + seeded(floor(seed + 0.5) + 1, 4) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 5 ? 0.4 + seeded(floor(seed + 0.5) + 1, 5) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 6 ? 0.4 + seeded(floor(seed + 0.5) + 1, 6) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 7 ? 0.4 + seeded(floor(seed + 0.5) + 1, 7) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 8 ? 0.4 + seeded(floor(seed + 0.5) + 1, 8) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 9 ? 0.4 + seeded(floor(seed + 0.5) + 1, 9) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 10 ? 0.4 + seeded(floor(seed + 0.5) + 1, 10) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 11 ? 0.4 + seeded(floor(seed + 0.5) + 1, 11) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 12 ? 0.4 + seeded(floor(seed + 0.5) + 1, 12) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 13 ? 0.4 + seeded(floor(seed + 0.5) + 1, 13) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 14 ? 0.4 + seeded(floor(seed + 0.5) + 1, 14) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 15 ? 0.4 + seeded(floor(seed + 0.5) + 1, 15) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 16 ? 0.4 + seeded(floor(seed + 0.5) + 1, 16) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 17 ? 0.4 + seeded(floor(seed + 0.5) + 1, 17) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 18 ? 0.4 + seeded(floor(seed + 0.5) + 1, 18) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 19 ? 0.4 + seeded(floor(seed + 0.5) + 1, 19) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 20 ? 0.4 + seeded(floor(seed + 0.5) + 1, 20) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 21 ? 0.4 + seeded(floor(seed + 0.5) + 1, 21) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 22 ? 0.4 + seeded(floor(seed + 0.5) + 1, 22) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 23 ? 0.4 + seeded(floor(seed + 0.5) + 1, 23) : 0);
-          return (
-            -floor(
-              -(
-                (0.4 +
-                  (i === 0 ? seeded(floor(seed + 0.5) + 1, 0) : 0) +
-                  (i === 1 ? seeded(floor(seed + 0.5) + 1, 1) : 0) +
-                  (i === 2 ? seeded(floor(seed + 0.5) + 1, 2) : 0) +
-                  (i === 3 ? seeded(floor(seed + 0.5) + 1, 3) : 0) +
-                  (i === 4 ? seeded(floor(seed + 0.5) + 1, 4) : 0) +
-                  (i === 5 ? seeded(floor(seed + 0.5) + 1, 5) : 0) +
-                  (i === 6 ? seeded(floor(seed + 0.5) + 1, 6) : 0) +
-                  (i === 7 ? seeded(floor(seed + 0.5) + 1, 7) : 0) +
-                  (i === 8 ? seeded(floor(seed + 0.5) + 1, 8) : 0) +
-                  (i === 9 ? seeded(floor(seed + 0.5) + 1, 9) : 0) +
-                  (i === 10 ? seeded(floor(seed + 0.5) + 1, 10) : 0) +
-                  (i === 11 ? seeded(floor(seed + 0.5) + 1, 11) : 0) +
-                  (i === 12 ? seeded(floor(seed + 0.5) + 1, 12) : 0) +
-                  (i === 13 ? seeded(floor(seed + 0.5) + 1, 13) : 0) +
-                  (i === 14 ? seeded(floor(seed + 0.5) + 1, 14) : 0) +
-                  (i === 15 ? seeded(floor(seed + 0.5) + 1, 15) : 0) +
-                  (i === 16 ? seeded(floor(seed + 0.5) + 1, 16) : 0) +
-                  (i === 17 ? seeded(floor(seed + 0.5) + 1, 17) : 0) +
-                  (i === 18 ? seeded(floor(seed + 0.5) + 1, 18) : 0) +
-                  (i === 19 ? seeded(floor(seed + 0.5) + 1, 19) : 0) +
-                  (i === 20 ? seeded(floor(seed + 0.5) + 1, 20) : 0) +
-                  (i === 21 ? seeded(floor(seed + 0.5) + 1, 21) : 0) +
-                  (i === 22 ? seeded(floor(seed + 0.5) + 1, 22) : 0) +
-                  (i === 23 ? seeded(floor(seed + 0.5) + 1, 23) : 0)) /
-                sum
-              ) * boxH,
-            ) + 1
-          );
-        }}
       />
     </Repeat>
     <Rect
       id="slat-top-0"
-      when={style === 'blinds'}
       fill={slab}
-      w={(t) => boxW}
       h={(t) => -floor(-(boxH / 6)) + 1}
+      w={(t) => boxW}
+      when={style === 'blinds'}
       y={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -438,10 +441,10 @@ export default () => (
     />
     <Rect
       id="slat-top-1"
-      when={style === 'blinds'}
       fill={slab}
-      w={(t) => boxW}
       h={(t) => -floor(-(boxH / 6)) + 1}
+      w={(t) => boxW}
+      when={style === 'blinds'}
       y={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -458,10 +461,10 @@ export default () => (
     />
     <Rect
       id="slat-top-2"
-      when={style === 'blinds'}
       fill={slab}
-      w={(t) => boxW}
       h={(t) => -floor(-(boxH / 6)) + 1}
+      w={(t) => boxW}
+      when={style === 'blinds'}
       y={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -478,10 +481,10 @@ export default () => (
     />
     <Rect
       id="slat-bottom-0"
-      when={style === 'blinds'}
       fill={slab}
-      w={(t) => boxW}
       h={(t) => -floor(-(boxH / 6)) + 1}
+      w={(t) => boxW}
+      when={style === 'blinds'}
       y={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -498,10 +501,10 @@ export default () => (
     />
     <Rect
       id="slat-bottom-1"
-      when={style === 'blinds'}
       fill={slab}
-      w={(t) => boxW}
       h={(t) => -floor(-(boxH / 6)) + 1}
+      w={(t) => boxW}
+      when={style === 'blinds'}
       y={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -518,10 +521,10 @@ export default () => (
     />
     <Rect
       id="slat-bottom-2"
-      when={style === 'blinds'}
       fill={slab}
-      w={(t) => boxW}
       h={(t) => -floor(-(boxH / 6)) + 1}
+      w={(t) => boxW}
+      when={style === 'blinds'}
       y={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -538,18 +541,8 @@ export default () => (
     />
     <Rect
       id="panel"
-      when={style === 'panel'}
       fill={slab}
       h={(t) => boxH}
-      x={(t) => {
-        const D = duration > 0 ? duration : 0.9;
-        const hd = clamp(hold, 0, D / 2);
-        const half = (D - hd) / 2;
-        const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const a = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1)) * boxW;
-        const b = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1)) * boxW;
-        return (a + b) / 2 - boxW / 2;
-      }}
       w={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -559,9 +552,24 @@ export default () => (
         const b = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1)) * boxW;
         return max(0, b - a);
       }}
+      when={style === 'panel'}
+      x={(t) => {
+        const D = duration > 0 ? duration : 0.9;
+        const hd = clamp(hold, 0, D / 2);
+        const half = (D - hd) / 2;
+        const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
+        const a = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1)) * boxW;
+        const b = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1)) * boxW;
+        return (a + b) / 2 - boxW / 2;
+      }}
     />
-    <Group
+    <ShutterWipeIris
       id="iris"
+      boxH={boxH}
+      boxW={boxW}
+      hold={hold}
+      paperColor={paperColor}
+      progress={progress}
       when={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -569,41 +577,10 @@ export default () => (
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
         return style === 'iris' && pr > 0 && pr < 2;
       }}
-      mask="inverse"
-    >
-      <Path
-        id="iris-window"
-        d="M-57.08,-32H75V14.08L57.08,32H-75V-14.08Z"
-        fill="#fff"
-        scale={(t) => {
-          const D = duration > 0 ? duration : 0.9;
-          const hd = clamp(hold, 0, D / 2);
-          const half = (D - hd) / 2;
-          const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-          const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1));
-          const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1));
-          const big = sqrt(boxW * boxW + boxH * boxH) * 1.15;
-          const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
-          return ww / 150;
-        }}
-      />
-      <Rect id="iris-paper" w={(t) => boxW - 96} h={(t) => boxH - 96} fill={paperColor} />
-    </Group>
+    />
     <Path
       id="iris-rim"
-      when={(t) => {
-        const D = duration > 0 ? duration : 0.9;
-        const hd = clamp(hold, 0, D / 2);
-        const half = (D - hd) / 2;
-        const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1));
-        const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1));
-        const big = sqrt(boxW * boxW + boxH * boxH) * 1.15;
-        const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
-        return style === 'iris' && ww < sqrt(boxW * boxW + boxH * boxH);
-      }}
       d="M-57.08,-32H75V14.08L57.08,32H-75V-14.08Z"
-      stroke={signal}
       scale={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -615,6 +592,7 @@ export default () => (
         const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
         return ww / 150;
       }}
+      stroke={signal}
       strokeWidth={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -626,9 +604,6 @@ export default () => (
         const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
         return 8 / (ww / 150);
       }}
-    />
-    <Path
-      id="iris-edge"
       when={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -640,8 +615,10 @@ export default () => (
         const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
         return style === 'iris' && ww < sqrt(boxW * boxW + boxH * boxH);
       }}
+    />
+    <Path
+      id="iris-edge"
       d="M-57.08,-32H75V14.08L57.08,32H-75V-14.08Z"
-      stroke={bar}
       scale={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -653,6 +630,7 @@ export default () => (
         const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
         return ww / 150;
       }}
+      stroke={bar}
       strokeWidth={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -664,14 +642,23 @@ export default () => (
         const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
         return 2 / (ww / 150);
       }}
+      when={(t) => {
+        const D = duration > 0 ? duration : 0.9;
+        const hd = clamp(hold, 0, D / 2);
+        const half = (D - hd) / 2;
+        const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
+        const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1));
+        const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1));
+        const big = sqrt(boxW * boxW + boxH * boxH) * 1.15;
+        const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
+        return style === 'iris' && ww < sqrt(boxW * boxW + boxH * boxH);
+      }}
     />
-    <Group
+    <Layer
       id="sweep-wiped"
-      x={(t) => 48 - boxW / 2}
-      y={(t) => 48 - boxH / 2}
-      w={(t) => boxW - 96}
+      clip={true}
       h={(t) => boxH - 96}
-      clip
+      w={(t) => boxW - 96}
       when={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -679,6 +666,8 @@ export default () => (
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
         return style === 'sweep' && pr > 0 && pr < 1;
       }}
+      x={(t) => 48 - boxW / 2}
+      y={(t) => 48 - boxH / 2}
     >
       <Path
         id="sweep-paper"
@@ -693,9 +682,13 @@ export default () => (
           return x - 48;
         }}
       />
-    </Group>
+      <Draw id="draw" in={[ref('sweep-paper')]} />
+      <Output id="out" in={ref('draw')} />
+    </Layer>
     <Path
       id="sweep-band-0"
+      d={`M${boxH * 0.16},0H${boxH * 0.16 + boxW * 0.075 * 0.18 + 1}L${boxW * 0.075 * 0.18 + 1},${boxH}H0Z`}
+      fill="#FF00F0"
       when={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -703,8 +696,6 @@ export default () => (
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
         return style === 'sweep' && pr > 0 && pr < 2;
       }}
-      d={`M${boxH * 0.16},0H${boxH * 0.16 + boxW * 0.075 * 0.18 + 1}L${boxW * 0.075 * 0.18 + 1},${boxH}H0Z`}
-      fill="#FF00F0"
       x={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -717,6 +708,8 @@ export default () => (
     />
     <Path
       id="sweep-band-1"
+      d={`M${boxH * 0.16},0H${boxH * 0.16 + boxW * 0.075 * 0.64 + 1}L${boxW * 0.075 * 0.64 + 1},${boxH}H0Z`}
+      fill={signal}
       when={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -724,8 +717,6 @@ export default () => (
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
         return style === 'sweep' && pr > 0 && pr < 2;
       }}
-      d={`M${boxH * 0.16},0H${boxH * 0.16 + boxW * 0.075 * 0.64 + 1}L${boxW * 0.075 * 0.64 + 1},${boxH}H0Z`}
-      fill={signal}
       x={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -738,6 +729,8 @@ export default () => (
     />
     <Path
       id="sweep-band-2"
+      d={`M${boxH * 0.16},0H${boxH * 0.16 + boxW * 0.075 * 0.18 + 1}L${boxW * 0.075 * 0.18 + 1},${boxH}H0Z`}
+      fill="#00FFA2"
       when={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -745,8 +738,6 @@ export default () => (
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
         return style === 'sweep' && pr > 0 && pr < 2;
       }}
-      d={`M${boxH * 0.16},0H${boxH * 0.16 + boxW * 0.075 * 0.18 + 1}L${boxW * 0.075 * 0.18 + 1},${boxH}H0Z`}
-      fill="#00FFA2"
       x={(t) => {
         const D = duration > 0 ? duration : 0.9;
         const hd = clamp(hold, 0, D / 2);
@@ -872,16 +863,14 @@ export default () => (
     >
       <Text
         id="label-centre-text"
-        text={label}
-        font="IU Saira"
-        size={24}
-        weight={700}
-        letterSpacing={0.14}
         color={labelColor}
-        stretch={125}
-        upper
-        split="chars"
+        font="IU Saira"
         glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+        letterSpacing={0.14}
+        size={24}
+        split="chars"
+        stretch={125}
+        text={label}
         unitGlyph={(t, u, units) => {
           const D = duration > 0 ? duration : 0.9;
           const hd = clamp(hold, 0, D / 2);
@@ -893,6 +882,8 @@ export default () => (
           const f = floor(floor(t * rate + 0.000001) / 2);
           return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(7 * 7919 + f, u - settled) * 40);
         }}
+        upper={true}
+        weight={700}
       />
     </Row>
     <Row
@@ -1011,16 +1002,14 @@ export default () => (
     >
       <Text
         id="label-panel-text"
-        text={label}
-        font="IU Saira"
-        size={44}
-        weight={700}
-        letterSpacing={0.14}
         color={panelLabel}
-        stretch={125}
-        upper
-        split="chars"
+        font="IU Saira"
         glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+        letterSpacing={0.14}
+        size={44}
+        split="chars"
+        stretch={125}
+        text={label}
         unitGlyph={(t, u, units) => {
           const D = duration > 0 ? duration : 0.9;
           const hd = clamp(hold, 0, D / 2);
@@ -1032,6 +1021,8 @@ export default () => (
           const f = floor(floor(t * rate + 0.000001) / 2);
           return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(7 * 7919 + f, u - settled) * 40);
         }}
+        upper={true}
+        weight={700}
       />
     </Row>
   </Group>

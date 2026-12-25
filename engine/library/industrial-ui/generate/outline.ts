@@ -9,7 +9,7 @@ ind(
 // bottom left of its box (\`align\` right: the bottom right; \`boxW\` × \`boxH\`, which the converter passes). Put it under
 // the shot's other layers. \`line\` is the ink at \`strength\`, which the converter works out from the palette.
 export const params = {
-  word: { type: 'string', default: 'BOOT', group: 'Text' },
+  word: { type: 'string', default: 'BOOT', group: 'Text', translate: true },
   size: { type: 'number', default: 360, min: 40, max: 1200, group: 'Look' },
   strength: { type: 'number', default: 0.16, min: 0.02, max: 1, group: 'Look' },
   stroke: { type: 'number', default: 2.5, min: 0.5, max: 12, group: 'Look' },
@@ -41,4 +41,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(3, `/>`);
 });
 ind(0, `);`);
-write('outline-word.tsx', L);
+write('outline-word.tsx', L, 2);

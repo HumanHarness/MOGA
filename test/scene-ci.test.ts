@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { parallelChecks, testGroups, runChecks, type CheckLane } from '../scripts/check-plan.ts';
 import { testFiles } from '../scripts/tests.ts';
 import { PROJECTS, reached } from '../scripts/scene-ci.ts';
-import { reachesFormal, reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
+import { formalGroups, reachesFormal, reaches, reachesCef, reachesCi, reachesEngine, reachesLinuxFfmpeg, reachesUi, SKIP } from '../scripts/changes.ts';
 
 test('scene CI renders the example projects a change can reach: its own, none, or all of them', () => {
   assert.deepEqual(reached(['examples/tobs/compositions/teaser.json', 'examples/depth/moga.json']), ['tobs', 'depth']);
@@ -83,6 +83,13 @@ test('the CEF job runs for the engine, its outside fixtures and the job itself, 
   for (const f of ['engine/format/src/lib.rs', 'engine/fixture/source/film.tsx', 'engine/README.md', 'studio/app.tsx', 'docs/decisions/gpu-engine.md'])
     assert.equal(reachesCef([f]), false, f);
   assert.equal(reachesCef(null), true);
+});
+
+test("the Linux app's FFmpeg is built and tested for its script and the code that calls its encoders", () => {
+  for (const f of ['scripts/linux-ffmpeg.sh', 'engine/src/media/libav.rs', 'engine/src/encode/ffmpeg.rs', 'ops/encode.ts', 'ops/proxy-variants.ts'])
+    assert.equal(reachesLinuxFfmpeg([f]), true, f);
+  for (const f of ['engine/src/gpu.rs', 'ops/registry.ts', 'studio/app.tsx']) assert.equal(reachesLinuxFfmpeg([f]), false, f);
+  assert.equal(reachesLinuxFfmpeg(null), true);
 });
 
 const plan: { name: string; lane?: CheckLane }[] = [
@@ -171,6 +178,25 @@ test('pre-push runs every fast and render file once with either worker plan', ()
 test('the full CI matrix queues the longest models first without adding them to unrelated changes', () => {
   assert.deepEqual(reachesFormal(null).slice(0, 2), ['sync', 'timeline-tracks']);
   assert.deepEqual(reachesFormal(['docs/guide.md']), []);
+});
+
+test('CI compares a pull request with the base its merge was made on, whatever landed since it was pushed', () => {
+  const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as { jobs: { changes: { steps: { id?: string; env?: { BASE: string } }[] } } };
+  const base = ci.jobs.changes.steps.find((s) => s.id === 'paths')!.env!.BASE;
+  assert.match(base, /pull_request' && 'HEAD\^1'/);
+  assert.doesNotMatch(base, /base\.sha/, 'the base when the PR was pushed can be outside the clone, and then every check runs');
+});
+
+test('the models a change reaches share a few runners, each model on exactly one', () => {
+  const every = reachesFormal(null).filter((m) => m !== 'sync');
+  for (const models of [every, every.slice(0, 7), ['media-ids'], ['bake-cache'], ['camera', 'bake-cache'], []]) {
+    const groups = formalGroups(models);
+    assert.deepEqual(groups.flatMap((g) => g.models.split(' ')).sort(), [...models].sort());
+    assert.equal(new Set(groups.map((g) => g.name)).size, groups.length);
+    // the only one whose runner gets a browser
+    assert.ok(groups.every((g) => (g.name === 'bake-cache') === g.models.split(' ').includes('bake-cache')));
+  }
+  assert.ok(formalGroups(every).length * 5 < every.length);
 });
 
 test('CI checks the cache strip when its samples, storage or display change', () => {

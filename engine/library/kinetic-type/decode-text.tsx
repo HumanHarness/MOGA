@@ -11,8 +11,9 @@
 // space between words), as `units` reads 0 here today.
 // prettier-ignore
 export const meta = {"preview":{"duration":3.6}};
+
 export const params = {
-  text: { type: 'string', default: 'ACCESS GRANTED', group: 'Text' },
+  text: { type: 'string', default: 'ACCESS GRANTED', group: 'Text', translate: true },
   glyphs: { type: 'string', default: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', group: 'Look' },
   order: { type: 'string', default: 'left', group: 'Look' },
   font: { type: 'string', default: 'mono', group: 'Look' },
@@ -26,9 +27,9 @@ export const params = {
 };
 
 export default () => (
-  <Group
+  <Layer
     id="block"
-    scale={(t) => 0.94 + 0.06 * clamp(focus, 0, 1)}
+    blur={(t) => (1 - clamp(focus, 0, 1)) * 10}
     opacity={(t) => {
       const N = len(text);
       const D = max(0.3, dur);
@@ -38,12 +39,16 @@ export default () => (
       const leaving = exit > 0 ? t - out : -1;
       return (0.3 + 0.7 * clamp(focus, 0, 1)) * (1 - (leaving > 0 ? clamp(ease('in(3)', leaving - 0.3, 0.38), 0, 1) : 0));
     }}
-    blur={(t) => (1 - clamp(focus, 0, 1)) * 10}
+    scale={(t) => 0.94 + 0.06 * clamp(focus, 0, 1)}
   >
     <Text
       id="real"
-      text={text}
+      align="center"
+      color="{md.sys.color.on-surface}"
       font={font}
+      hug={true}
+      letterSpacing={font === 'mono' ? 0.04 : 0.02}
+      lineHeight={1.15}
       size={
         (size > 0
           ? size
@@ -57,16 +62,8 @@ export default () => (
                   ? 80
                   : 60) * (font === 'mono' ? 0.8 : 1)
       }
-      unitWeight={(t, u, units) => (font === 'mono' ? 600 : 700)}
-      letterSpacing={font === 'mono' ? 0.04 : 0.02}
-      lineHeight={1.15}
-      w={1536}
-      wrap
-      hug
-      align="center"
-      x={(t) => (align === 'left' ? -768 + size('real').w / 2 : 0)}
-      color="{md.sys.color.on-surface}"
       split="chars"
+      text={text}
       unitGlyph={(t, u, units) => {
         const N = len(text);
         const D = max(0.3, dur);
@@ -85,11 +82,19 @@ export default () => (
         const locked = t >= lockAt && !(leaving > 0 && t >= unlockAt);
         return locked ? -1 : -2;
       }}
+      unitWeight={(t, u, units) => (font === 'mono' ? 600 : 700)}
+      w={1536}
+      wrap={true}
+      x={(t) => (align === 'left' ? -768 + size('real').w / 2 : 0)}
     />
     <Text
       id="flash"
-      text={text}
+      align="center"
+      color="{md.sys.color.primary}"
       font={font}
+      hug={true}
+      letterSpacing={font === 'mono' ? 0.04 : 0.02}
+      lineHeight={1.15}
       size={
         (size > 0
           ? size
@@ -103,16 +108,8 @@ export default () => (
                   ? 80
                   : 60) * (font === 'mono' ? 0.8 : 1)
       }
-      unitWeight={(t, u, units) => (font === 'mono' ? 600 : 700)}
-      letterSpacing={font === 'mono' ? 0.04 : 0.02}
-      lineHeight={1.15}
-      w={1536}
-      wrap
-      hug
-      align="center"
-      x={(t) => (align === 'left' ? -768 + size('real').w / 2 : 0)}
-      color="{md.sys.color.primary}"
       split="chars"
+      text={text}
       unitGlyph={(t, u, units) => {
         const N = len(text);
         const D = max(0.3, dur);
@@ -149,11 +146,20 @@ export default () => (
         const locked = t >= lockAt && !(leaving > 0 && t >= unlockAt);
         return locked ? clamp(1 - (t - lockAt) / 0.3, 0, 1) : 0;
       }}
+      unitWeight={(t, u, units) => (font === 'mono' ? 600 : 700)}
+      w={1536}
+      wrap={true}
+      x={(t) => (align === 'left' ? -768 + size('real').w / 2 : 0)}
     />
     <Text
       id="scramble"
-      text={text}
+      align="center"
+      color="{md.sys.color.primary}"
       font={font}
+      glyphs={glyphs}
+      hug={true}
+      letterSpacing={font === 'mono' ? 0.04 : 0.02}
+      lineHeight={1.15}
       size={
         (size > 0
           ? size
@@ -167,17 +173,8 @@ export default () => (
                   ? 80
                   : 60) * (font === 'mono' ? 0.8 : 1)
       }
-      unitWeight={(t, u, units) => (font === 'mono' ? 600 : 700)}
-      letterSpacing={font === 'mono' ? 0.04 : 0.02}
-      lineHeight={1.15}
-      w={1536}
-      wrap
-      hug
-      align="center"
-      x={(t) => (align === 'left' ? -768 + size('real').w / 2 : 0)}
-      color="{md.sys.color.primary}"
-      glyphs={glyphs}
       split="chars"
+      text={text}
       unitGlyph={(t, u, units) => {
         const N = len(text);
         const D = max(0.3, dur);
@@ -214,6 +211,12 @@ export default () => (
         const locked = t >= lockAt && !(leaving > 0 && t >= unlockAt);
         return scrambling ? clamp(ease('out(2)', t - appear, 0.2) * 0.75, 0, 1) : 0;
       }}
+      unitWeight={(t, u, units) => (font === 'mono' ? 600 : 700)}
+      w={1536}
+      wrap={true}
+      x={(t) => (align === 'left' ? -768 + size('real').w / 2 : 0)}
     />
-  </Group>
+    <Draw id="draw" in={[ref('real'), ref('flash'), ref('scramble')]} />
+    <Output id="out" in={ref('draw')} />
+  </Layer>
 );

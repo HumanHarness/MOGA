@@ -3,7 +3,7 @@
 //   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>, or
 //                                                 &version=<id> for one still in JSON at an older version)
 //   GET  /api/engine-source?package=<name>&item=<kind:name> → a Hub item as the engine's source (ops/market-preview.ts)
-//   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON> or &version=<id> with optional &branch=<name>)
+//   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&lang=<language>, &tune=<JSON> or &version=<id> with optional &branch=<name>)
 //   GET  /api/engine-source?reference=<path>      → a reference video as a composition that draws it (ops/engine-preview.ts)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
@@ -33,11 +33,14 @@ import { colourTable, placeholdersLater } from '../ops/media-ids.ts';
 import { readOwn } from '../ops/tokens.ts';
 import { flattenTokens } from '../core/core.ts';
 import { projectColourBundle, projectWorking } from '../ops/project-working.ts';
+import { previewView } from '../ops/colour-views.ts';
 import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
+import { onItsOwn } from '../ops/registry/part-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionProject, versionSource } from '../ops/engine-history.ts';
 import { marketSource } from '../ops/market-source.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { drawnLang } from '../ops/tsx-target.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
@@ -48,6 +51,7 @@ import { onClosed, projectById } from '../ops/projects.ts';
 import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { watchProject } from '../ops/project-watch.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
+import { keepAlive } from './stream.ts';
 import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { followExtensions } from '../ops/extensions.ts';
@@ -55,7 +59,7 @@ import { closePanels, onPanelChanged, panelsHear } from '../ops/panel/host.ts';
 import { Unconfirmed } from '../core/unconfirmed.ts';
 import type { OutsideTrouble } from '../core/history.ts';
 import { errorCode } from '../core/error-code.ts';
-import { halfCopy } from '../ops/rel.ts';
+import { tellsStudio } from '../ops/told-files.ts';
 
 export { listen };
 
@@ -256,6 +260,7 @@ export function createHandler(
               colours: colourTable(project.dir),
               working: projectWorking(project.dir),
               colourConfig: await projectColourBundle(project.dir),
+              monitorView: await previewView(project),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
@@ -296,14 +301,21 @@ export function createHandler(
           try {
             const read = version === null ? undefined : branch === null ? versionSource(project, version) : branchSource(project, branch, version, tsx);
             return json(res, 200, {
-              ...tsxPreview(
+              ...onItsOwn(
                 project.dir,
                 tsx,
-                parseTsx,
-                read ? null : JSON.parse(u.searchParams.get('tune') || 'null'),
-                read,
-                read ? {} : flattenTokens(readOwn(project)),
+                tsxPreview(
+                  project.dir,
+                  tsx,
+                  parseTsx,
+                  read ? null : JSON.parse(u.searchParams.get('tune') || 'null'),
+                  read,
+                  read ? {} : flattenTokens(readOwn(project)),
+                  u.searchParams.get('theme') ?? 'light',
+                  drawnLang(project, u.searchParams.get('lang') ?? undefined),
+                ),
                 u.searchParams.get('theme') ?? 'light',
+                read,
               ),
               ...(read ? { version } : {}),
               ...(branch !== null ? { branch } : {}),
@@ -312,6 +324,7 @@ export function createHandler(
               colours: colourTable(project.dir),
               working: projectWorking(project.dir),
               colourConfig: await projectColourBundle(project.dir),
+              monitorView: await previewView(project),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
@@ -319,13 +332,14 @@ export function createHandler(
         }
         const composition = u.searchParams.get('composition') || '';
         const theme = u.searchParams.get('theme') || undefined;
+        const lang = u.searchParams.get('lang') || undefined;
         let compiled, tune;
         // a composition still in JSON at an older version (the compare, studio/features/compare.tsx): converted from
         // that version's files, written out as a project of their own
         let dir = project.dir;
         try {
           if (version !== null) dir = versionProject(project, version);
-          compiled = dir === project.dir ? project.compiled({ composition }) : new Project(dir).compiled({ composition });
+          compiled = dir === project.dir ? project.compiled({ composition, lang }) : new Project(dir).compiled({ composition, lang });
           // values the Studio tuned and has not written (&tune=<JSON>), converted in place of the elements' own
           tune = JSON.parse(u.searchParams.get('tune') || 'null');
         } catch (e) {
@@ -388,6 +402,7 @@ export function createHandler(
           connection: 'keep-alive',
         });
         res.write('retry: 1000\n\n');
+        keepAlive(res);
         // a project deleted while the server still serves it (the one it started with) has nothing to watch: the
         // stream stays open and quiet, so a Studio on it does not ask again every second
         if (!fs.existsSync(project.dir)) return;
@@ -405,13 +420,6 @@ export function createHandler(
             pending.clear();
           }, 60);
         };
-        // a clip or picture replaced under the same name from outside MOGA is told too: the Studio draws again what
-        // uses it (media-state.ts mediaHeard), with the stamp of the files it names, so frames kept of the old one
-        // go. A copy still being made (halfCopy, `.partial`) or a hidden file is not.
-        const mediaFile = (f: string) =>
-          f.startsWith('media/') && !f.endsWith('.partial') && f.split('/').every((part) => !part.startsWith('.') && !halfCopy(part));
-        // a project component's code is drawn too (components/<tag>/component.js)
-        const relevant = (f: string) => f.endsWith('.json') || f.startsWith('components/') || (f.startsWith('compositions/') && isTsxPath(f)) || mediaFile(f);
         // what was written, by an operation here or in another process or without MOGA, once it has settled and the
         // history has it (ops/project-watch.ts); a composition that does not parse is told too: its tab says why, and
         // the preview keeps the frame it has
@@ -421,7 +429,7 @@ export function createHandler(
         trouble(watch.trouble());
         const unfollow = watch.on({
           taken: ({ files, broken }) => {
-            for (const f of [...files, ...broken.filter(isTsxPath)]) if (relevant(f)) changed(f);
+            for (const f of [...files, ...broken.filter(isTsxPath)]) if (tellsStudio(f)) changed(f);
           },
           trouble,
           notice: (f) => {
@@ -444,7 +452,7 @@ export function createHandler(
         // The room knows every file it wrote, even if the system drops the entire watch batch.
         // Queue documents alongside native events so a burst still delivers each path once.
         const onRemote = (dir: string, files: string[]) => {
-          if (path.resolve(dir) === mine) for (const file of files) if (relevant(file)) changed(path.normalize(file));
+          if (path.resolve(dir) === mine) for (const file of files) if (tellsStudio(file)) changed(path.normalize(file));
         };
         remoteWrites.add(onRemote);
         const onDownload = (download: Download) => {

@@ -89,6 +89,11 @@ gives them.
 
 ### F5. The device's memory account is not one account
 
+- **Closed** (PR #2358, then #2102): `moga-gpu` draws under `--memory-budget`, both readers count alike, an engine's
+  claims go as it ends, the Rust reader removes a dead process's report and claims as Node does, and `moga-play` says what
+  it holds. The page server draws under `--memory-budget` as well and counts the pictures it holds. Not counted: what
+  Chromium's own processes take. A number the system uses again stays counted until that process ends: with the
+  [broker](frame-supply.md#broker) a holder is gone when its connection is, so the files get no start time of their own.
 - Evidence: `engine/src/memory/device.rs:76-113,183-224` (direct) subtracts every other process's whole `mib`,
   while `ops/memory-ledger.ts` `countedMiB` (direct) takes `mib − later` and counts a window only past `UI_GIB`;
   `moga-gpu` (export, `--pages`, `--serve`) and `moga-play` never call `device::account` and run on a default of
@@ -122,6 +127,9 @@ gives them.
 
 ### F7. An ask for a page can wait for ever, and one failure stops asking
 
+- **Closed**: a page process that does not answer within a minute is ended and the next ask starts another
+  (`server/pages.ts`); the native preview asks a failed server again after a wait that doubles, a minute at most, and
+  is woken for it at rest; a load asks at once; a download is not one of a still frame's tries.
 - Evidence (direct): `pages.rs:206-208`, no time limit and `limit(u64::MAX)`; (survey) one transport error sets
   `failed` until the next compiled load, and an unchanged reload does not reset it.
 - Impact: `busy` stays set; the frame is never whole; with F1 fixed, the fill stops there.
@@ -140,6 +148,8 @@ gives them.
 
 ### F9. Large holdings in no account
 
+- **Closed in part**: the page frames an engine was handed (`Handed.held`) are charged as `now`; the frames on their way to
+  disk are since PR #2386. Open: the renderer's own textures and spare, the decoder's pool, the page process.
 - Evidence (survey): a page's held picture (`Handed.held`), the queue of frames read back for writing (a channel
   with no bound), three write buffers on their way, the decoder's pool of 16 buffers (`Pool::KEEP`), the staging
   ring, the renderer's own textures and spare, and the whole page process. In the engine `Now`, `Asked` and
@@ -154,10 +164,15 @@ gives them.
 - Evidence (survey): only the Windows hardware decoder asks the adapter (`windows.rs:841`); libav and NVDEC never
   call `fits`; macOS has no places logic; the native stage, an export and the page process each open a device and
   none knows of the others. #2104 is undecided.
+- **Closed in part** (#2104): what the preview keeps on the GPU for later stays under the system's figure for the
+  process, and a texture the device refuses is heeded (`engine/src/memory/video.rs`). Open: libav's and NVDEC's
+  admission, places on macOS.
 - Recommendation: [decision D2](frame-supply.md#decisions).
 
 ### F11. The disk has no total and two pruners
 
+- **Closed in part** (#2380): every project's caches on a volume keep to one total and leave its floor free
+  ([resources](resources.md#disk-device)). Open: one folder for all of them, and the engine's own pruning of a folder.
 - Evidence: `ops/disk-budget.ts` (direct) keeps `noteHeld` in a map per process; nothing spans projects (#2380);
   (survey) pruning exists in Rust and in Node; `*.part` files are unseen by the engine's; `pruneBakedFrames` stats
   the whole folder on every write and protects nothing in use; reads on the web never touch a file's time, so the
@@ -174,6 +189,10 @@ gives them.
 
 ### F13. The classes are not what orders the work
 
+- **Closed in part**: a decoder waiting for its turn now waits with what its clip needs at the moment, is said to be
+  waited on before the frame is asked for, and stops waiting when the clip is closed (`engine/src/media/ahead.rs`
+  `Turns::take`, `formal/frame-supply/DecodeTurns.tla`). Nothing rises by waiting ([D7](frame-supply.md#decisions)).
+  Open: the proxy jobs' own classes, the web bakers.
 - Evidence: `engine/src/memory.rs:30-45` (direct) has six classes where `resources.md` has five;
   `engine/src/media/ahead.rs:196-218` (direct) `Turns::take` is strict with nothing that lets an old waiter through;
   (survey) `Reader::frame` and `enter` ask before they urge, so a turn can be taken as not urgent, and a `Due` is
@@ -186,6 +205,8 @@ gives them.
 
 ### F14. A page frame's name leaves out the page renderer
 
+- **Closed**: the version of CEF is in the name (`RENDERER`, held to engine/Cargo.toml by a test), and a page seen
+  reading a file from outside its folder keeps no frame, as one that loads from the web (F24).
 - Evidence (direct): `engine/src/outside/mod.rs:103-128` hashes a frame version, the shim's text, the folder's
   hash, the src, the CSS size, the scale, the rate, the frame, the length, the parameters and export or preview.
   It has no version of the page renderer (CEF), and (survey) the folder hash covers the page's own folder only.
@@ -195,6 +216,9 @@ gives them.
 
 ### F24. A local page that is not exact is kept
 
+- **Closed**: the shim seeds `crypto.getRandomValues` and `crypto.randomUUID` too, and a page seen loading from the
+  web or starting real-time work is not kept (`OutsideRenderer::live`, `__moga.live()`). Open, as the standing check:
+  drawing one kept frame in many again and comparing.
 - Evidence (direct): `outside::kept` (`engine/src/outside/mod.rs:94-96`) refuses only an `http(s)` src. A page in
   the project that loads from the network, starts a worker or opens a socket when it runs is kept like any other.
   The lint sees it in the page's text (`html/network`, a warning; `html/clock`, for review;
@@ -214,6 +238,8 @@ gives them.
 
 ### F15. Quality is in one cache's names and not the other's
 
+- **Closed** by #2407: a whole frame's name says it is a preview's. Motion blur turned off is in what the frame
+  draws, which names it (#2533).
 - Evidence (direct): a page frame's name has the CSS size, the scale and export or preview
   (`engine/src/outside/mod.rs:114,126`); a preview looks for an export's frame first and then its own
   (`engine/src/outside/handed.rs:258-262`), and an export for its own only. A whole frame's name on disk has width,
@@ -231,6 +257,7 @@ gives them.
 
 ### F23. The picked preview resolution does not reach the engine
 
+- **Closed** by #2407: the native and web stages draw, keep and bake at the picked share of the composition's pixels.
 - Evidence (direct): `studio/features/preview-quality.ts` and `core/bake-scale.ts` give five steps from full to a
   sixteenth; `studio/features/preview-stage.ts:639,670` sends `previewScale` to the older runtime
   (`runtime/code.ts`, `runtime/host.ts`, `runtime/runtime.ts`); a search of `runtime/engine-*`, `engine/src` and
@@ -263,6 +290,9 @@ gives them.
 
 ### F19. Root-relative addresses break a project opened by id (web)
 
+- **Closed**: the web stage reads its project's media, pages, folders and baked frames under the project's own address
+  (`root`, `runtime/engine-serve.ts`). Before, a project served at `/p/<id>/` asked the server's first project for them,
+  which could answer with a page or a clip of the same name.
 - Evidence (survey): bake addresses start at `/`, wrong under `/p/<id>`.
 - Recommendation: resolve against the project's base.
 
@@ -270,6 +300,7 @@ gives them.
 
 ### F20. `formal/*/check.mjs` does not run on Windows
 
+- **Closed**: every one takes its folder from `import.meta.dirname`.
 - Evidence (**ran**): `new URL(import.meta.url).pathname` gives `/E:/…`; with it `formal/frame-supply/check.mjs`
   printed "TLC did not finish"; with `fileURLToPath` it runs. The other `check.mjs` files use the first form and
   were not run here.

@@ -4,34 +4,33 @@
 // it is already open, added when not).
 // Folded, only the heading shows. Pictures land in out/studio-nsh/tab-elements-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/tab-elements.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 import { openWords } from './words';
-const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
 const tabCount = (app: App) =>
-  ['composition-list-demo', 'composition-teaser-slash', 'doc-layer:list-demo##demo-inner'].filter((id) => app.shows(`id:tab-${id}`)).length;
+  ['tsx-compositions/list-demo.tsx', 'tsx-compositions/teaser-slash.tsx', 'doc-layer:list-demo##demo-inner'].filter((id) => app.shows(`id:tab-${id}`)).length;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`the element list (${colorScheme})`, async () => {
     const app = await open('./elements-entry.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 240 }) },
+      storage: { 'moga.settings': ZH, 'moga.tabs': JSON.stringify({ width: 240 }) },
     });
-    await app.waitFor('id:stage-ready', { timeout: 60000 });
+    await app.staged({ timeout: 60000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
     // the project is shared with the other tests: the demo composition goes again whatever happens
     try {
-      await app.waitFor('id:tab-composition-list-demo', { timeout: 15000 });
+      await app.waitFor('id:tab-tsx-compositions/list-demo.tsx', { timeout: 15000 });
       await app.waitFor('id:element-row-demo-card', { timeout: 10000 });
-      await app.waitFor('id:stage-ready', { timeout: 60000 });
+      await app.staged({ timeout: 60000 });
       await app.clear('id:clock');
       await app.type('id:clock', '0.6');
       await app.submit('id:clock');
@@ -65,7 +64,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.waitUntil(() => app.value('id:clock') === '0:00.50', { timeout: 3000 });
       expect(app.accessibility('id:element-row-demo-card')?.selected).toBe(true);
       expect(app.shows('id:element-values-demo-card')).toBe(true);
-      expect(app.shows('id:tab-composition-teaser-slash')).toBe(false);
+      expect(app.shows('id:tab-tsx-compositions/teaser-slash.tsx')).toBe(false);
       await app.press('id:element-seek-start-demo-inner');
       await app.waitUntil(() => app.value('id:clock') === '0:01.00', { timeout: 3000 });
       await app.press('id:element-adjust-demo-card');
@@ -76,17 +75,17 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:element-row-demo-shot');
       await openWords(app, 3000);
       await app.waitFor('id:selection-toolbar', { timeout: 3000 });
-      expect(app.shows('id:tab-composition-teaser-slash')).toBe(false);
+      expect(app.shows('id:tab-tsx-compositions/teaser-slash.tsx')).toBe(false);
       await app.keyboard.press('escape');
       await app.wait(300);
       // its open button, not open yet: added to the tabs and in front
       await app.press('id:element-open-demo-shot');
-      await app.waitFor('id:tab-composition-teaser-slash', { timeout: 5000 });
+      await app.waitFor('id:tab-tsx-compositions/teaser-slash.tsx', { timeout: 5000 });
       await app.wait(500);
       expect(app.shows('id:element-row-demo-card')).toBe(false);
       const n = tabCount(app);
       // already open: switched to, not added again
-      await app.press('id:tab-handle-composition-list-demo');
+      await app.press('id:tab-handle-tsx-compositions/list-demo.tsx');
       await app.waitFor('id:element-row-demo-shot', { timeout: 5000 });
       await app.press('id:element-open-demo-shot');
       await app.wait(800);
@@ -94,7 +93,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:element-row-demo-card')).toBe(false);
 
       // an inline nested composition: a press picks it, a double click opens it in a tab of its own, once
-      await app.press('id:tab-handle-composition-list-demo');
+      await app.press('id:tab-handle-tsx-compositions/list-demo.tsx');
       await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
       await app.press('id:element-row-demo-inner');
       await openWords(app, 3000);
@@ -159,14 +158,14 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.waitUntil(() => app.value('id:clock') === '0:01.50', { timeout: 3000 });
       expect(app.shows('id:element-values-demo-inner-card')).toBe(true);
 
-      await app.press('id:tab-handle-composition-list-demo');
+      await app.press('id:tab-handle-tsx-compositions/list-demo.tsx');
       await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
       await app.press('id:element-open-demo-inner');
       await app.wait(800);
       expect(tabCount(app)).toBe(3);
 
       // folded: only the heading
-      await app.press('id:tab-handle-composition-list-demo');
+      await app.press('id:tab-handle-tsx-compositions/list-demo.tsx');
       await app.waitFor('id:element-list-toggle', { timeout: 5000 });
       await app.press('id:element-list-toggle');
       await app.wait(300);

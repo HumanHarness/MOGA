@@ -27,7 +27,7 @@ import { may, spaceOf, whoIs } from './who.ts';
 import { actorOf, audit } from './audit.ts';
 import { itemOut } from './items.ts';
 import { card } from './listing.ts';
-import { mb, quotaOf } from './plans.ts';
+import { closedSpace, mb, quotaOf } from './plans.ts';
 import { link, spaceUsed, syncPackages } from './space.ts';
 import { chunkSizes } from './ledger.ts';
 import { refreshLatest } from './versions.ts';
@@ -118,15 +118,18 @@ export async function planPublish(
       const items = [{ hash: `pkg:${pkg.hash}`, size: pkg.size }, ...pkg.pieces.map((h) => ({ hash: h, size: sizes.get(h) ?? 0 }))];
       const { used, adds: more, ok } = await link(env, owner, `v:${pkg.hash}`, items, quota, true);
       if (!ok)
-        return json(
-          {
-            error: `your private space (${mb(quota)}) has ${mb(Math.max(0, quota - used))} left and this needs ${mb(more)}; delete a private package or cloud project, or ask for one to be public (hub_request_public)`,
-            used,
-            quota,
-            needs: more,
-          },
-          413,
-          'no-store',
+        return (
+          (await closedSpace(env, owner)) ??
+          json(
+            {
+              error: `your private space (${mb(quota)}) has ${mb(Math.max(0, quota - used))} left and this needs ${mb(more)}; delete a private package or cloud project, or ask for one to be public (hub_request_public)`,
+              used,
+              quota,
+              needs: more,
+            },
+            413,
+            'no-store',
+          )
         );
     }
   }

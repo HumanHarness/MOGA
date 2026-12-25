@@ -5,7 +5,8 @@
 // drawn straight in the composition (I4), no two clips of a track overlap and each track's clips are written in time
 // order (I5), ids are unique in the composition (I2), a ripple or an insert kept the order of what it moved and left the
 // other `sync={false}` tracks alone (I6), a splice on a clip's own track (its lower half) kept the rest of the track in
-// order and holding as much, and nothing on a track that was locked changed (I7); undo puts back the file
+// order and holding as much, and nothing on a track that was locked changed (I7), nor the place of a clip locked itself
+// (#1844); undo puts back the file
 // before the step and redo the one after. Keyframes too (issue 2163): set at the playhead, dragged, copied, pasted,
 // eased and deleted on a picked clip's keyframe rows, before its start or past its end as well (as in After Effects:
 // they still shape the value it shows). A keyframe edit changes no clip's place, and keyframes travel with the clip a
@@ -116,6 +117,7 @@ function pickStep(r: () => number, tree: TsxTree): Step {
     () => ({ op: 'close_gaps', input: { track, ...(r() < 0.5 ? { at: +(r() * 12).toFixed(2) } : {}) } }),
     () => ({ op: 'insert_gap', input: { at: +(r() * 12).toFixed(2), length: pick([1, '1f', 0.5]), ...(r() < 0.5 ? { track } : {}) } }),
     () => ({ op: 'set_track', input: { tracks: [track], [pick(['off', 'solo', 'muted', 'locked', 'sync'])]: r() < 0.5 } }),
+    () => ({ op: 'set_layers', input: { elements: [clip], locked: r() < 0.5 } }),
     () => ({ op: 'separate_audio', input: { elements: [videos.length ? pick(videos) : clip] } }),
     () => ({ op: 'slip_elements', input: { elements: [clip], by: Math.round(r() * 20 - 10) } }),
     () => ({ op: 'set_param', input: { element: clip, name: 'opacity', value: +r().toFixed(2) } }),
@@ -252,6 +254,15 @@ function across(before: TsxTree, after: TsxTree, step: Step, what: string) {
   // I7: nothing on a locked track changes (set_track may unlock it, which changes nothing on it)
   for (const l of ls.filter((x) => x.locked))
     assert.equal(written(now.get(l.id)), written(was.get(l.id)), `${what}: ${l.id} was locked, yet what is on it changed (I7)`);
+  // #1844: a clip locked itself keeps its place: its track, start, end and where its source plays from
+  const placeOf = (t: TsxTree, id: string) => {
+    const l = lanes(t).find((x) => x.clips.some((c) => c.id === id));
+    const c = l?.clips.find((x) => x.id === id);
+    const el = t.root[0]!.children.flatMap((x) => x.children).find((x) => x.id === id);
+    return c && [l!.id, c.from, c.to, el?.attrs.offset ?? null];
+  };
+  for (const c of ls.flatMap((l) => l.clips).filter((x) => x.locked))
+    assert.deepEqual(placeOf(after, c.id), placeOf(before, c.id), `${what}: ${c.id} was locked, yet its place changed`);
   if (!RIPPLES(step)) return;
   // the tracks the step names: the clips' own and the one it goes to
   const named = new Set<string>();
@@ -284,11 +295,31 @@ function across(before: TsxTree, after: TsxTree, step: Step, what: string) {
   }
 }
 
+/** A step's input with the clip called `id` named by its path on its track. */
+function byPath(input: Step['input'], id: string, tree: TsxTree): Step['input'] {
+  const track = lanes(tree).find((l) => l.clips.some((c) => c.id === id))?.id;
+  const named = (v: unknown): unknown =>
+    v === id && track
+      ? `${track}/${id}`
+      : Array.isArray(v)
+        ? v.map(named)
+        : v && typeof v === 'object'
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'track' || k === 'tracks' ? x : named(x)]))
+          : v;
+  return named(input) as Step['input'];
+}
+
 async function walk(seed: number) {
   const dir = tmpProject();
+  // the files the film names, and those a step of the walk gives it
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  for (const f of ['a.mp4', 'm.mp3', 'vo.wav', `other-${seed}.mp4`]) fs.writeFileSync(path.join(dir, 'media', f), f);
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
   const file = path.join(dir, 'compositions', 'film.tsx');
-  fs.writeFileSync(file, printTsx(parseTsx(SOURCE)));
+  // half the walks have a clip named as the composition is, whose bare id names both: it is called by its path, as the
+  // Studio calls every clip, and what goes into the composition itself still finds it
+  const root = seed % 2 ? 'film' : 'b';
+  fs.writeFileSync(file, printTsx(parseTsx(SOURCE.replace('id="film"', `id="${root}"`))));
   const ctx = createContext(dir);
   const r = random(seed);
   // View gestures have their own stream so adding one keeps old edit seeds replayable.
@@ -308,7 +339,7 @@ async function walk(seed: number) {
     fs.writeFileSync(file, printTsx(changed));
     const fresh = checkpoint(ctx.project);
     const current = read();
-    const input = { composition: 'film', elements: ['b'], by: -1 - Math.floor(random(seed * 2354)() * 120), overwrite: true };
+    const input = { composition: 'film', elements: ['main/b'], by: -1 - Math.floor(random(seed * 2354)() * 120), overwrite: true };
     await assert.rejects(registry.run('move_elements', { ...input, base: old }, ctx), { code: 'timeline/changed' });
     assert.equal(head(ctx.project)?.id, fresh);
     assert.equal(read(), current);
@@ -326,8 +357,9 @@ async function walk(seed: number) {
       const base = step.op === 'move_elements' ? checkpoint(ctx.project) : undefined;
       let taken = true;
       try {
-        await registry.run(step.op, { composition: 'film', ...step.input }, ctx);
-      } catch {
+        await registry.run(step.op, { composition: 'film', ...byPath(step.input, root, parseTsx(before)) }, ctx);
+      } catch (e) {
+        assert.doesNotMatch(String(e), /is the id of \d+ elements/, `${what}: refused for a name that was given in full`);
         taken = false;
       }
       const after = read();

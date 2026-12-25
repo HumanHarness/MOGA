@@ -15,7 +15,7 @@
 // Every /v1/me/renders route takes ?space=<org> for an organization's (its members), else the person's own.
 import { renderAsk } from './space.ts';
 import { chunkSizes } from './ledger.ts';
-import { mb, quotaOf } from './plans.ts';
+import { closedSpace, mb, quotaOf } from './plans.ts';
 import { cors, fail, json, type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import type { CloudRender } from './space-renders.ts';
@@ -90,6 +90,8 @@ async function add(env: Env, req: Request, u: URL, who: Who, space: string): Pro
   });
   if (r.missing) return fail(503, 'the Hub is cleaning up a chunk of this file; send it again in a minute');
   if (!r.ok) {
+    const closed = await closedSpace(env, space);
+    if (closed) return closed;
     const need = r.used + (r.adds ?? 0) - (quota ?? 0);
     return json(
       {

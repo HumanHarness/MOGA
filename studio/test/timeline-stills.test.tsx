@@ -3,20 +3,20 @@
 // are shown again before any new one comes. Pictures land in out/studio-nsh/timeline-stills-*.png.
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks), whose `street` it opens: nsh test --target web test/timeline-stills.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`a video clip shows its stills, and zooming in keeps them (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1600,
       height: 1000,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
     // the timeline needs no stage: its preview may still be loading
     await app.waitFor('id:rail-chat', { timeout: 60000 });

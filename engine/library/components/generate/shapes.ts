@@ -2,9 +2,8 @@
 // their M3 Expressive outlines come from the stage's own shapes.ts, 120 points each, so two shapes blend point for
 // point as the stage blends them. Change the shapes or the sequences here and run this again
 // (node engine/library/components/generate/shapes.ts).
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
 import path from 'node:path';
+import { writeComponents } from '../../write.ts';
 import { shapePoints } from '../../../../examples/components/components/shape-beat/shapes.ts';
 
 /** A shape's outline filling a box `size` wide centred on 0, 0. */
@@ -48,7 +47,7 @@ const shapeBeat = `// <shape-beat> (examples/components/components/shape-beat), 
 // prettier-ignore
 export const meta = {"preview":{"duration":4}};
 export const params = {
-  caption: { type: 'string', default: 'Any shape your agent can write', group: 'Text' },
+  caption: { type: 'string', default: 'Any shape your agent can write', group: 'Text', translate: true },
   beat: { type: 'number', default: 0.55, min: 0.1, group: 'Timing' },
   delay: { type: 'number', default: 0.3, min: 0, group: 'Timing' },
 };
@@ -112,12 +111,7 @@ ${STEPS.map((n) => `      <Path id="shape-${n}" d="${outline(n, 100)}" />`).join
 );
 `;
 
-for (const [name, src] of [
-  ['shape-beat', shapeBeat],
-  ['expressive-shape', expressive],
-] as const) {
-  const file = path.join(import.meta.dirname, `../${name}.tsx`);
-  fs.writeFileSync(file, src);
-  // laid out as every file of the repository is
-  execFileSync('npx', ['oxfmt', file], { stdio: 'inherit' });
-}
+writeComponents([
+  { file: path.join(import.meta.dirname, '../shape-beat.tsx'), src: shapeBeat },
+  { file: path.join(import.meta.dirname, '../expressive-shape.tsx'), src: expressive },
+]);

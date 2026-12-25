@@ -1,4 +1,4 @@
-// Resolution choices for a live code layer's drawing buffers, independent of the displayed size and export.
+// The preview's resolution choices, as shares of the composition's own size (studio/features/preview-quality.ts).
 export const PREVIEW_SCALES = { full: 1, half: 0.5, quarter: 0.25, eighth: 0.125, sixteenth: 0.0625 } as const;
 export const previewScaleOf = (s: unknown): number => (Object.values(PREVIEW_SCALES).some((scale) => scale === s) ? (s as number) : 1);
 

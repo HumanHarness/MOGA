@@ -30,7 +30,7 @@ WEAK_SCALE=20,50 node --import ./test/home.ts --test test/live-sync-weak-scale.t
 | `TwinSilent.cfg` | the room before #2042: a change at or below the fence answered nothing | `NoWait` broken: the copy waits `ANSWER_MS` (a minute; 68 s on UAT) |
 | `DeafSend.cfg`, `DeafLate.cfg` | stamps looked at only before a send (`Rescan = "send"`, #1058 at first) | `Kept` broken as above; with `Kept` left out, `Converge` broken: an edit whose every event was dropped is never sent |
 
-**A copy away for long** (`formal/sync/LongAway.tla`, run by the same command, alone with `node formal/sync/check.mjs LongAway`; `test/live-sync-long-offline.test.ts`): its link paused after ten minutes offline and started again, or its process ended, while the room's log and its record of the copy (30 days) let go. **`NoSilentLoss`**: once quiet, the copy's last edit landed or is kept aside (`.moga/dropped/<rev>/`); **`NoReplay`**: a landed edit is never applied again over a later value.
+**A copy away for long** (`formal/sync/LongAway.tla`, run by the same command, alone with `node formal/sync/check.mjs LongAway`; `test/live-sync-long-offline.test.ts`; random, over days to months: `test/long-away-monkey.test.ts`, more with `AWAY_SEEDS`, `AWAY_STEPS`, `AWAY_FROM`): its link paused after ten minutes offline and started again, or its process ended, while the room's log and its record of the copy (30 days) let go. **`NoSilentLoss`**: once quiet, the copy's last edit landed or is kept aside (`.moga/dropped/<rev>/`); **`NoReplay`**: a landed edit is never applied again over a later value.
 
 | Config | Models | Expected |
 | --- | --- | --- |
@@ -39,6 +39,7 @@ WEAK_SCALE=20,50 node --import ./test/home.ts --test test/live-sync-weak-scale.t
 | `LongAwayForgot.cfg` | the room answered 0 applied for a copy it forgot | `NoReplay` broken |
 | `LongAwayLost.cfg` | the answer to a forgotten copy's hello lost (`LostAnswer`), and the room kept 0 applied after it (`KeepAnswer = FALSE`) | `NoReplay` broken: the second hello heard nothing landed |
 | `LongAwayGuess.cfg` | the change sent again when the room's value is still the one the copy agreed | `NoReplay` broken: another write set it back |
+| `LongAwayGone.cfg` | the change on its way was made to an element deleted meanwhile, and neither the room nor a forgotten copy said it had no place (`SaysGone = FALSE`) | `NoSilentLoss` broken |
 | `LongAwayWitness.cfg` | the code | `NoAside` broken: the kept-aside path is reached |
 
 **What a copy says of its changes** (`formal/sync/Status.tla`, alone with `node formal/sync/check.mjs Status`; `test/live-sync-order.test.ts`, the unconfirmed test): the word the rail and `sync_state` give from the copy's `pending` and `unconfirmed` (`ops/live-report.ts`). **`Honest`**: it says synced only when the room has the copy's value and the copy heard so, across drops that lose answers and the change on the wire, a restart (memory lost, files measured again; `test/live-sync-restart.test.ts`), and an edit between a change's read and its send (`test/live-edit-again.test.ts`).
@@ -58,6 +59,15 @@ WEAK_SCALE=20,50 node --import ./test/home.ts --test test/live-sync-weak-scale.t
 | `RejoinBefore.cfg` | nothing moved the link out of error (only a restart reconnected) | `Rejoins` broken |
 | `RejoinForget.cfg` | the refusal forgot the change on its way and marked its files changed here | `NoReplay` broken: sent again over the other member's later edit |
 | `RejoinWitness.cfg` | the code | `NoUnsureRefused` broken: B is turned away holding a change the room had applied |
+
+**Copies in two formats** (`formal/sync/Formats.tla`, alone with `node formal/sync/check.mjs Formats`; `test/sync-formats.test.ts`, more with `SCHEDULE_SEEDS`, `SCHEDULE_STEPS`): one copy converts the project to today's format while others edit the old files. **`Lands`**: once quiet, every edit is in the project; **`Up`**: its format never goes back; **`Settles`** (liveness): a refused change is taken in the end.
+
+| Config | Models | Expected |
+| --- | --- | --- |
+| `Formats.cfg` | the code: the room takes a change only in its format and a conversion only of its newest revision (`core/format-version.ts` `inDate`); a copy merges with every side in one format (`ops/live-format.ts`) | every rule holds |
+| `FormatsTake.cfg` | the room before: any change taken | `Lands` broken |
+| `FormatsRev.cfg` | a conversion of an older revision taken | `Lands` broken: it goes over an edit made meanwhile |
+| `FormatsLevel.cfg` | the copy before: files compared as they are | `Lands` broken |
 
 `Room.cfg` also checks **`Noticed`**: with every write heard, a copy with nothing on its way knows of every file that differs from what the room last agreed. It found two bugs the model could not see while a copy sent whatever differed (below, 5 and 6).
 

@@ -19,7 +19,7 @@ ind(
 // with \`tiles\`' rows as \`numbers\` and \`labels\`).
 export const params = {
   numbers: { type: 'list', default: ['No.021', 'No.022', 'No.023', 'No.024', 'No.025', 'No.026'], group: 'Text' },
-  labels: { type: 'list', default: ['仓储', '布线', '巡检', '清单', '夜班', '替换'], group: 'Text' },
+  labels: { type: 'list', default: ['仓储', '布线', '巡检', '清单', '夜班', '替换'], group: 'Text', translate: true },
   columns: { type: 'number', default: 3, min: 1, max: 8, group: 'Look' },
   active: { type: 'number', default: 5, group: 'Look' },
   activeAt: { type: 'number', default: 0.6, min: 0, group: 'Timing' },
@@ -71,4 +71,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(3, `))}`);
 });
 ind(0, `);`);
-write('chip-grid.tsx', L);
+write('chip-grid.tsx', L, 2.5);

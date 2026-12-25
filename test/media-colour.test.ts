@@ -356,5 +356,14 @@ test('MXF reads transfer and primaries from a picture descriptor and keeps ordin
     assert.equal(r.colour, id);
     assert.equal(colourAt(dir, r.path), id);
   }
+  // Sony's: S-Log3 has a label of its own for S-Gamut3.Cine, and one that contradicts its gamut sets nothing.
+  for (const [gamma, gamut, id] of [
+    ['0604', '0104', 'slog3-sgamut3'],
+    ['0605', '0105', 'slog3-sgamut3cine'],
+    ['0605', '0104', undefined],
+  ] as const) {
+    const b = labelled('0e0604010101' + gamma, '0e0604010103' + gamut);
+    assert.equal((await upload('sony-' + gamma + gamut + '.mxf', b)).colour, id);
+  }
   assert.equal((await upload('truncated.mxf', arri.subarray(0, arri.indexOf(Buffer.from('32100010', 'hex')) + 12))).colour, undefined);
 });

@@ -16,8 +16,8 @@ import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
-import { saidHits } from './search-said.ts';
-import { takeIn, idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
+import { saidSources } from './search-said.ts';
+import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, tsxSrc, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,7 +37,7 @@ import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { FONT_OPERATIONS } from './registry/fonts.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
-import { FILE_OPERATIONS, takeUpload, tsxRows } from './registry/files.ts';
+import { FILE_OPERATIONS, takeSent, tsxRows } from './registry/files.ts';
 import { MISSING_OPERATIONS } from './registry/missing.ts';
 import { missingMedia, missingRow } from './media-missing.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
@@ -59,7 +59,8 @@ import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
-import { check as lint, ci, keyFrames, proveGuard } from './verify.ts';
+import { check as lint, keyFrames, proveGuard } from './verify.ts';
+import { CI } from './registry/ci.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, type Example } from './library.ts';
 import { codebases, checkCodebaseName, findCode, inside, nameFor, splitCodeId, summarize, type Codebase } from './codebases.ts';
@@ -93,21 +94,23 @@ import { mayWrite } from './live-sync.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { convertOnOpen } from './registry/convert-project.ts';
-import { sameBytes, sizeOf } from './registry/file-bytes.ts';
+import { followFile } from './file-moved.ts';
+import { isThere, sizeOf } from './registry/file-bytes.ts';
 import { tsxHit, tsxNames } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
-import { collectText, type Where } from '../core/i18n.ts';
 import { joinPhrases } from './search-words.ts';
 import { libraryHits, rank, refOf, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
-import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
+import { encodeArgs } from './encode.ts';
+import { ffmpegSync, ffmpeg, softwareH264 } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
 import { tsxRouted } from './registry/tsx-ops.ts';
+import { listStrings } from './registry/list-strings.ts';
 import { PICTURES } from './registry/still.ts';
 import { previewHint } from './component-build.ts';
 import { PROFILE } from './registry/profile.ts';
@@ -279,7 +282,6 @@ async function searchRows(ctx: Context, i: In) {
         words: [...ds.words, ...logWords(ctx.project.dir, m.path)],
       };
     }),
-    ...(want('said') && terms.length ? saidHits(ctx.project.dir, tsxNames(ctx.project)) : []),
     // every piece of feedback: comments and findings as well as marks
     ...lib.examples({ all: true }).map((e) => ({
       kind: 'example',
@@ -321,16 +323,21 @@ async function searchRows(ctx: Context, i: In) {
   const fieldsOf = (h: Hit) => (h.kind === 'said' ? [h.title] : [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)]);
   const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
   const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
-  const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);
+  // what is said: through the index, which passes over each file that did not change; only the lines found come back
+  const said = want('said') && terms.length ? saidSources(ctx.project.dir, tsxNames(ctx.project)) : undefined;
+  const { found, score, share, more } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf, said);
   const inComposition = (h: Hit) =>
     !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
   return [
     ...out,
-    ...all
+    ...[...all, ...more]
       .filter((h) => found(h) && inComposition(h))
       .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict))
-      // in brief: a title and one line, so a page of hits stays small; lookup has the rest
-      .map((full) => {
+      .map((full) => ({ full, score: score(full), share: share(full) }))
+      .sort((a, b) => b.share - a.share || b.score - a.score)
+      .slice(0, i.limit ?? 20)
+      // in brief, only the page shown (a common word is said in thousands of lines): a title and a line; lookup has the rest
+      .map(({ full, score }) => {
         const { words: _, ...h } = full;
         return {
           ...h,
@@ -338,13 +345,9 @@ async function searchRows(ctx: Context, i: In) {
           ref: refOf(h),
           title: refs.brief(h.title, 80),
           ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}),
-          score: score(full),
-          share: share(full),
+          score,
         };
-      })
-      .sort((a, b) => b.share - a.share || b.score - a.score)
-      .map(({ share: _share, ...h }) => h)
-      .slice(0, i.limit ?? 20),
+      }),
   ];
 }
 
@@ -499,10 +502,7 @@ function keepClip(ctx: Context, e: Example) {
         referenceFile(ctx.project.dir, e.reference!),
         '-vf',
         `scale=-2:${clipHeight(ctx)}`,
-        '-c:v',
-        'libx264',
-        '-preset',
-        'veryfast',
+        ...encodeArgs(30, false, { crf: 23 }, false, softwareH264()),
         '-pix_fmt',
         'yuv420p',
         '-an',
@@ -1177,7 +1177,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'link_reference',
     fr: 'FR1',
     description:
-      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). On first link, explicit camera metadata sets the colour interpretation. Returns it as search kind reference does, with its id and src ("media:<id>", what a video layer names it by).',
+      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). On first link, explicit camera metadata sets the colour interpretation. Returns it as search kind reference does, with its id and src (its path in the project, what a TSX composition writes).',
     mutates: true,
     input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'Absolute path of the video' } } },
     positional: ['path'],
@@ -1191,7 +1191,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       ctx.project.config.references = cfg.references;
       const identified = (await takeIn(ctx.project.dir, r.path, { original: i.path }))!;
       prepareProxy(ctx.project.dir, r.path);
-      return { ...withColour(ctx.project.dir, r), ...identified, src: `media:${identified.id}` };
+      return { ...withColour(ctx.project.dir, r), ...identified, src: tsxSrc(ctx.project.dir, r.path) };
     },
   },
   {
@@ -1222,24 +1222,15 @@ export const OPERATIONS: Operation[] = tsxRouted([
         .split(path.sep)
         .join('/');
       if (!to.startsWith('media/') || to.includes('..')) throw new Error(`to is a path under media/ (${i.to})`);
-      if (to === from) return { id, src: `media:${id}`, from, to };
+      if (to === from) return { id, src: to, from, to };
       if (path.extname(to).toLowerCase() !== path.extname(from).toLowerCase()) throw new Error(`keep the extension: ${path.extname(from)}`);
       const f = path.join(dir, to);
       if (fs.existsSync(f)) throw new Error(`${to} exists already`);
       // a document that still names it by its path names it by its id first (reading it writes that)
       for (const kind of ['compositions', 'assets'] as const) for (const n of ctx.project.list(kind)) ctx.project.get(kind as 'assets', n);
-      fs.mkdirSync(path.dirname(f), { recursive: true });
-      fs.renameSync(path.join(dir, from), f);
-      moved(dir, id, to);
-      // it stays in its library folder, and the marks on a reference video stay on it
-      for (const kind of ['media', 'reference'] as const) renamed(ctx.project, { kind, name: from }, { kind, name: to });
-      const lib = new Library(ctx.project);
-      for (const e of lib.examples({ all: true }))
-        if (e.reference === from) {
-          const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
-          lib.save({ ...own, reference: to });
-        }
-      return { id, src: `media:${id}`, from, to };
+      moveMedia(dir, id, from, to);
+      followFile(dir, from, to);
+      return { id, src: to, from, to };
     },
   },
   {
@@ -1266,12 +1257,12 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('import_file', {
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk). folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): a composition names it by src, its path in the project, written as it is (<Video src="media/clip.mp4" />); a message, a note and the other operations take media:<id> too, which still holds after the file is renamed or moved. folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
     mutates: true,
-    run: filingImports(async (ctx, i) => {
-      if (!i.data && !i.upload && !i.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
-      const sent = i.upload ? takeUpload(i.upload, i.name) : undefined;
-      if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
+    run: filingImports(async (ctx, given) => {
+      if (!given.data && !given.upload && !given.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
+      if (given.path && !path.isAbsolute(given.path)) throw new Error('path must be absolute');
+      const { i, sent } = await takeSent(ctx.project.dir, given);
       // a folder of code is a codebase, linked where it is; any other (a model and its textures) is copied whole under media/
       if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory())
         return isCodebase(i.path) ? codebaseOf(await registry.run('link_codebase', { path: i.path }, ctx)) : importFolder(ctx.project.dir, i.path, i.replace);
@@ -1290,13 +1281,13 @@ export const OPERATIONS: Operation[] = tsxRouted([
           name: base,
           path: p,
           id: identified.id,
-          src: `media:${identified.id}`,
+          src: tsxSrc(ctx.project.dir, p),
           ...(identified.autoColour ? { autoColour: true as const } : {}),
         });
-        const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
+        const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, `media:${r.id}`);
         return (
           aboutImported(ctx.project, r, i) ??
-          (fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe ${r.src}` } : r)
+          (fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe media:${r.id}` } : r)
         );
       };
       // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
@@ -1311,10 +1302,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       if (media && i.path && !i.data) {
         const f = path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base);
         const rel = relPath(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) {
-          if (sameBytes(f, i.path)) return named(media, rel);
-          throw new Error(`${rel} exists already (replace=true to replace it)`);
-        }
+        if (!i.replace && isThere(ctx.project.dir, rel, i.path)) return named(media, rel);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         const tmp = `${f}.part-${process.pid}`;
         // beside the server, which keeps answering while a disk without clones copies gigabytes
@@ -1325,8 +1313,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       const bytes = sent ?? (i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!));
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
-        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) throw new Error(`${relPath(ctx.project.dir, f)} exists already (replace=true to replace it)`);
+        if (!i.replace && isThere(ctx.project.dir, relPath(ctx.project.dir, f), bytes)) return relPath(ctx.project.dir, f);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, bytes);
         return relPath(ctx.project.dir, f);
@@ -2031,28 +2018,14 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'list_strings',
     fr: 'FR1',
     description:
-      'Every readable string (text elements, component labels and titles) with where it appears and its translation in lang. missing=true lists only untranslated ones: translate those and save them with put_strings.',
+      "Every readable string (text elements, component labels and titles; in TSX a Text's words and the inputs a component marks translate: true) with where it appears and its translation in lang. missing=true lists only untranslated ones: translate those and save them with put_strings.",
     input: {
       type: 'object',
       required: ['lang'],
       properties: { lang: S.lang, composition: S.composition, missing: { type: 'boolean', default: false } },
     },
     positional: ['lang'],
-    run: (ctx, i) => {
-      const docs = i.composition
-        ? [ctx.project.stageDoc(i.composition)]
-        : [...ctx.project.list('compositions').map((n) => ctx.project.stageDoc(n)), { assets: ctx.project.assets(), elements: [] }];
-      const found = new Map<string, Where[]>();
-      for (const d of docs)
-        for (const [s, w] of collectText(d, ctx.project.components())) {
-          const all = [...(found.get(s) || []), ...w];
-          found.set(s, [...new Map(all.map((x) => [JSON.stringify(x), x])).values()]);
-        }
-      const m = i.lang === ctx.project.sourceLang ? null : ctx.project.messages(i.lang);
-      return [...found]
-        .map(([source, where]) => ({ source, translation: m ? (m[source] ?? null) : source, where }))
-        .filter((x) => !i.missing || x.translation === null);
-    },
+    run: (ctx, i) => listStrings(ctx, i as Parameters<typeof listStrings>[1]),
   },
   {
     name: 'put_strings',
@@ -2158,7 +2131,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         theme: i.theme,
         outDir: path.join(ctx.outDir, 'tmp', i.composition + langSuffix(i)),
       });
-      const out = await contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`));
+      const out = await contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`), 4, ctx.signal);
       return { file: rel(ctx, out) };
     },
   },
@@ -2230,21 +2203,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     },
   },
   ...JOB_OPERATIONS,
-  {
-    name: 'ci',
-    writes: true,
-    fr: 'FR5',
-    description:
-      'Project CI: lint every composition and asset (render rules, light + dark), render key frames and compare them with the golden frames, and write contact sheets and out/ci/report.json. It renders, so it is slow: while working use lint on one composition, and run ci before you finish. update=true rewrites the goldens with what renders now; do that only once the person agreed to the new look.',
-    input: {
-      type: 'object',
-      properties: {
-        update: { type: 'boolean', default: false, description: 'Replace the golden frames with the ones rendered now' },
-        composition: S.composition,
-      },
-    },
-    run: (ctx, i) => ci(ctx, i),
-  },
+  CI,
   {
     name: 'compare',
     fr: 'FR5',

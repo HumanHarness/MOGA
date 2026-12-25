@@ -2,20 +2,20 @@
 // OpenColorIO config with its working space, as the project has it. Against `moga serve --project <a copy of
 // examples/tobs>`, before and after `moga set_project_colour engine/fixture/ocio/mini-v1 --working ACEScg` there:
 // nsh test --target web test/project-colour-shots.test.tsx
-import { open, test } from 'nsh/test';
+import { test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`project colour ${colorScheme}`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'grid' },
+      storage: { 'moga.settings': ZH, 'moga.library-view': 'grid' },
     });
     await app.waitFor('id:stage-frame', { timeout: 20000 });
     if (!app.shows('id:project-menu')) await app.press('id:rail-library');

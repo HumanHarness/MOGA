@@ -7,7 +7,7 @@ import type { IconName } from '../ui/icons';
 import type { Tone } from '../ui/icon';
 import type { Ref } from '../api';
 import type { LayerType } from '../../core/types.ts';
-import type { ElementHit } from '../../core/element-search.ts';
+import { hitNamed, type ElementHit } from '../../core/element-search.ts';
 import { ask, elementsIn } from './element-types';
 import { untracked } from 'nsh';
 import { here } from '../scope';
@@ -91,7 +91,7 @@ export function elementLook(id: string, composition?: string | null): ElementLoo
   const c = composition;
   if (elementsIn(c) === null) queueMicrotask(() => s.run(() => untracked(() => ask(c))));
   const els = elementsIn(composition);
-  return lookOfHit(els?.find((e) => e.id === id) ?? els?.find((e) => e.name === id));
+  return lookOfHit(els ? hitNamed(els, id) : undefined);
 }
 /** An element's colour and icon, by its id in the composition shown (elementLook). */
 export const elementLabel = (layer: string): Label => elementLook(layer).label;

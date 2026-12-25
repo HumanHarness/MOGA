@@ -103,6 +103,8 @@ const COLLECTIONS = {
   Collections: 'pass',
   WholeThread: 'Kept violated', // First replies overwrite each other on a note with no thread.
   WholeTags: 'Kept violated', // A tag change writes back an older set of tags.
+  WholeNames: 'Kept violated', // Two devices each make a library folder: the later list replaces the other's.
+  WholeTable: 'Kept violated', // Two devices each bring in the project's first file: one loses its id.
   WholeLocale: 'Kept violated', // Both copies created the same locale file with different keys.
   StaleCollection: 'Agree violated', // The room publishes the sender's original value after merging.
 };
@@ -135,6 +137,7 @@ const LONG_AWAY = {
   LongAwayForgot: 'NoReplay violated', // Before: a forgotten copy heard 0 applied and sent a landed change again.
   LongAwayGuess: 'NoReplay violated', // Sending it again when the room's value is the agreed one: a write set it back.
   LongAwayLost: 'NoReplay violated', // Before: after a lost forgot answer the room kept 0 applied, and said so again.
+  LongAwayGone: 'NoSilentLoss violated', // Before: a change on its way to what was deleted meanwhile was gone unsaid.
   LongAwayWitness: 'NoAside violated', // Reachability: the room forgot the copy and it kept its change aside.
 };
 
@@ -176,6 +179,7 @@ const models = [
       UpgradeSockets: 'Safe violated',
       UpgradeLog: 'Safe violated',
       UpgradeLegacy: 'Safe violated',
+      UpgradeStranded: 'Served violated', // Before (#2642): a 0.3.0 copy behind the room was refused, with no version to update to.
       UpgradeSeat: 'Free violated',
       UpgradeOverwrite: 'Safe violated',
     },
@@ -213,7 +217,18 @@ const models = [
   },
   { module: 'Fence', expect: { Fence: 'pass', FenceClock: 'Safe violated', FenceMemory: 'Review violated' } },
   { module: 'Wake', expect: { Wake: 'pass', WakeBefore: 'Own violated', WakeReplay: 'Own violated', WakeDrop: 'Kept violated' } },
-  { module: 'Busy', expect: { Busy: 'pass', BusyEnglish: 'Actionable violated', BusyStorm: 'Manual violated' } },
+  // copies of one project in two formats (sync.md#formats): 2.0 where nobody converted it yet, 3.0 where one did
+  { module: 'Formats', expect: { Formats: 'pass', FormatsTake: 'Lands violated', FormatsRev: 'Lands violated', FormatsLevel: 'Lands violated' } },
+  {
+    module: 'Busy',
+    expect: {
+      Busy: 'pass',
+      BusyEnglish: 'Actionable violated',
+      BusyStorm: 'Calm violated',
+      BusyManual: 'temporal violated', // Before (#2642): only the person's press asked the room again.
+      BusyUnnamed: 'Itself violated', // Before (#2642): 0.3.0's own dead socket turned it away.
+    },
+  },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },
   { module: 'Collections', expect: COLLECTIONS },

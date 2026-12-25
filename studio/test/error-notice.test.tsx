@@ -1,21 +1,22 @@
 // An error stays at the bottom of the window until it is closed, with the error to copy and the log to download. Serve any
 // project on the default port from a MOGA home with no project folder in Settings: copying the project to one fails.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`an error stays until it is closed, with copy and download (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
       locale: 'zh-CN',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+      storage: { 'moga.settings': ZH, 'moga.library-view': 'list' },
+      clock: {},
     });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.staged({ timeout: 20000 });
     await app.press('id:rail-library');
     await app.press('id:project-menu');
     await app.press('label:把整个工程复制一份到工程文件夹');
@@ -24,6 +25,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(4000);
     expect(app.shows('id:error-notice')).toBe(true);
     await app.screenshot(out(`error-notice-${colorScheme}`));
+    // a button says it is done for 2 s, and a press may take that long to settle while the preview loads: held still here
+    await app.clock!.pause();
     // the error to paste into a report: what was said, the error's own words and its reference
     await app.press('id:error-notice-copy');
     await app.waitFor('id:error-notice-copy >> text:已复制', { timeout: 3000 });
@@ -35,6 +38,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the log of that error, saved as a download
     await app.press('id:error-notice-download');
     await app.waitFor('id:error-notice-download >> text:已保存', { timeout: 10000 });
+    await app.clock!.resume();
     await app.press('id:error-notice-close');
     await app.wait(600);
     expect(app.shows('id:error-notice')).toBe(false);

@@ -7,10 +7,12 @@
 //! Like a preview, it never waits: a page whose frame has not come shows the last one handed in (stale), and one
 //! never handed in shows nothing.
 
-use super::{Got, OutsideRenderer, Request};
+use super::{Got, OutsideRenderer, Request, Target};
+use crate::memory::{Charge, Class, Ledger};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// A page's pixels as handed in.
 enum Pixels {
@@ -38,6 +40,7 @@ struct Held {
     width: u32,
     height: u32,
     pixels: Pixels,
+    _charge: Charge,
     /// the texture it was last written into, and whether a newer frame came since
     written: Option<wgpu::Texture>,
 }
@@ -78,8 +81,60 @@ pub struct Wanted {
     pub owed: bool,
 }
 
+impl Wanted {
+    /// The HTTP relay reads and writes JSON. Preserve the exact decimal spellings
+    /// of native preview inputs without changing how other documents are parsed.
+    pub fn decimals(&self) -> Vec<String> {
+        [self.t, self.fps, self.duration]
+            .into_iter()
+            .chain(self.params.iter().filter_map(|(_, p)| match p {
+                super::ParamValue::Number(n) => Some(*n),
+                _ => None,
+            }))
+            .map(|value| value.to_string())
+            .collect()
+    }
+
+    pub fn restore_decimals(&mut self, numbers: &[String]) -> Result<(), String> {
+        let mut values = numbers.iter();
+        let mut next = || {
+            values
+                .next()
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| "invalid page number".to_string())
+        };
+        self.t = next()?;
+        self.fps = next()?;
+        self.duration = next()?;
+        for (_, p) in &mut self.params {
+            if let super::ParamValue::Number(n) = p {
+                *n = next()?;
+            }
+        }
+        if values.next().is_some() || self.fps <= 0.0 || frame_of(self.t, self.fps) != self.frame {
+            return Err("page clock disagrees with its frame".into());
+        }
+        Ok(())
+    }
+
+    pub fn preview_request(&self) -> Request<'_> {
+        Request {
+            src: &self.src,
+            t: self.t,
+            fps: self.fps,
+            css: self.css,
+            scale: self.scale,
+            params: &self.params,
+            duration: self.duration,
+            mode: super::Mode::Preview {
+                budget: std::time::Duration::ZERO,
+            },
+        }
+    }
+}
+
 /// The frames handed in, and the pages wanted by the frame drawn last.
-#[derive(Default)]
 pub struct Handed {
     /// Web preview has its own page state and cache, including readbacks for the preview bake.
     pub preview_pages: bool,
@@ -89,9 +144,32 @@ pub struct Handed {
     seen: HashMap<String, usize>,
     /// each page's folder as the host hashed it ([`super::folder_hash`]), by src
     folders: HashMap<String, u128>,
+    /// the frames held are what is on screen now: they are held whatever the budget, and what is kept for later gives
+    /// way to them
+    ledger: Arc<Ledger>,
+}
+
+impl Default for Handed {
+    fn default() -> Self {
+        Self {
+            preview_pages: false,
+            held: HashMap::new(),
+            wanted: Vec::new(),
+            seen: HashMap::new(),
+            folders: HashMap::new(),
+            ledger: Ledger::shared(),
+        }
+    }
 }
 
 impl Handed {
+    /// Counts a frame of this size, once the one it takes the place of is let go.
+    fn charge(&mut self, key: &str, width: u32, height: u32) -> Charge {
+        self.held.remove(key);
+        let bytes = u64::from(width) * u64::from(height) * 4;
+        self.ledger.charge(Class::Now, bytes)
+    }
+
     /// A page's frame, handed in for `key` (as [`Wanted::key`]): RGBA, `width × height`, straight alpha. It is kept
     /// premultiplied, as every picture texture is (pictures.wgsl).
     pub fn hand(
@@ -109,6 +187,7 @@ impl Handed {
             ));
         }
         premultiply(&mut rgba);
+        let charge = self.charge(key, width, height);
         self.held.insert(
             key.to_owned(),
             Held {
@@ -116,6 +195,7 @@ impl Handed {
                 width,
                 height,
                 pixels: Pixels::Rgba(rgba),
+                _charge: charge,
                 written: None,
             },
         );
@@ -125,6 +205,7 @@ impl Handed {
     /// A page's frame read from where it was kept (a MOG2 file of [`Wanted::names`]): RGBA as the texture holds it,
     /// premultiplied, so written as it is.
     pub fn hand_kept(&mut self, key: &str, frame: i64, width: u32, height: u32, rgba: Vec<u8>) {
+        let charge = self.charge(key, width, height);
         self.held.insert(
             key.to_owned(),
             Held {
@@ -132,6 +213,7 @@ impl Handed {
                 width,
                 height,
                 pixels: Pixels::Rgba(rgba),
+                _charge: charge,
                 written: None,
             },
         );
@@ -151,6 +233,19 @@ impl Handed {
         }
     }
 
+    /// Whether a picture of the page `key` is held, of whatever frame.
+    pub fn has(&self, key: &str) -> bool {
+        self.held.contains_key(key)
+    }
+
+    /// Every page is owed again, and shows what it has until then: the host learned more of the pages' files than it
+    /// knew when these pictures were asked for, and nothing says they are of those.
+    pub fn owe_all(&mut self) {
+        for held in self.held.values_mut() {
+            held.frame = -1;
+        }
+    }
+
     /// The folder hash of the page `src`, for a page whose frames may be kept.
     pub fn folder_of(&self, src: &str) -> Option<u128> {
         super::kept(src)
@@ -166,6 +261,7 @@ impl Handed {
     /// A page's frame handed in as a browser picture, copied to the texture on the GPU.
     #[cfg(target_arch = "wasm32")]
     pub fn hand_bitmap(&mut self, key: &str, frame: i64, bitmap: web_sys::ImageBitmap) {
+        let charge = self.charge(key, bitmap.width(), bitmap.height());
         self.held.insert(
             key.to_owned(),
             Held {
@@ -173,6 +269,7 @@ impl Handed {
                 width: bitmap.width(),
                 height: bitmap.height(),
                 pixels: Pixels::Bitmap(bitmap),
+                _charge: charge,
                 written: None,
             },
         );
@@ -181,6 +278,70 @@ impl Handed {
     /// The pages the frame drawn last wanted, once.
     pub fn take_wanted(&mut self) -> Vec<Wanted> {
         std::mem::take(&mut self.wanted)
+    }
+
+    /// The pages a frame not drawn yet will want, from its `jobs`: what [`Handed::take_wanted`] says once a renderer
+    /// draws it, for a host whose renderer is still being made.
+    pub fn wants(&self, jobs: &[crate::OutsideJob], mode: super::Mode) -> Vec<Wanted> {
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        jobs.iter()
+            .map(|job| {
+                let n = seen.entry(job.src.as_str()).or_insert(0);
+                let key = format!("{}#{}", job.src, n);
+                *n += 1;
+                let request = Request {
+                    src: &job.src,
+                    t: job.t,
+                    fps: job.fps,
+                    css: job.css,
+                    scale: job.scale,
+                    params: &job.params,
+                    duration: job.duration,
+                    mode,
+                };
+                let come = self.held.get(&key).is_some_and(|h| {
+                    [h.width, h.height] == job.size && h.frame == frame_of(job.t, job.fps)
+                });
+                self.wanting(key, &request, job.size, !come)
+            })
+            .collect()
+    }
+
+    /// The page `key` as it is wanted for `request`.
+    fn wanting(
+        &self,
+        key: String,
+        request: &Request,
+        [width, height]: [u32; 2],
+        owed: bool,
+    ) -> Wanted {
+        let folder = self.folder_of(request.src);
+        let names = folder.map_or_else(Vec::new, |folder| {
+            let export = request.mode == super::Mode::Export;
+            let own = super::frame_name(request, folder, export);
+            if export || self.preview_pages {
+                vec![own]
+            } else {
+                vec![super::frame_name(request, folder, true), own]
+            }
+        });
+        Wanted {
+            key,
+            src: request.src.to_owned(),
+            t: request.t,
+            frame: frame_of(request.t, request.fps),
+            fps: request.fps,
+            css: request.css,
+            scale: request.scale,
+            width,
+            height,
+            params: request.params.to_vec(),
+            duration: request.duration,
+            state: super::page_state(request),
+            names,
+            folder: folder.map(|f| format!("{f:032x}")),
+            owed,
+        }
     }
 
     /// The page frames `jobs` (one drawn frame's pages) would want, each in the requested mode and named
@@ -235,6 +396,12 @@ impl Handed {
         }
         out
     }
+    /// Native preview plans the actual local times, including trims and repeated placements.
+    /// The page server resolves the folder version before it can certify a reply.
+    pub fn preview(jobs: &[crate::OutsideJob]) -> Vec<Wanted> {
+        let budget = std::time::Duration::ZERO;
+        Self::default().wants(jobs, super::Mode::Preview { budget })
+    }
 }
 
 /// Straight RGBA to premultiplied, in place, as a picture texture holds it (pictures.wgsl).
@@ -270,13 +437,15 @@ pub fn frame_of(t: f64, fps: f64) -> i64 {
 }
 
 impl OutsideRenderer for HandedRenderer {
-    fn frame(
-        &mut self,
-        _device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        request: &Request,
-        target: &wgpu::Texture,
-    ) -> Result<Got, String> {
+    fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
+        let Target::Texture {
+            queue,
+            texture: target,
+            ..
+        } = target
+        else {
+            return Err("a page handed in is drawn into a texture only".into());
+        };
         let mut h = self.0.borrow_mut();
         let preview;
         let request = if h.preview_pages {
@@ -289,19 +458,6 @@ impl OutsideRenderer for HandedRenderer {
             &preview
         } else {
             request
-        };
-        let folder = h.folder_of(request.src);
-        let names = match folder {
-            Some(folder) => {
-                let export = request.mode == super::Mode::Export;
-                let own = super::frame_name(request, folder, export);
-                if export || h.preview_pages {
-                    vec![own]
-                } else {
-                    vec![super::frame_name(request, folder, true), own]
-                }
-            }
-            _ => vec![],
         };
         // the first page of a frame: what the frame before wanted is gone (a host that did not take it missed it)
         if h.seen.is_empty() {
@@ -360,23 +516,8 @@ impl OutsideRenderer for HandedRenderer {
             // none yet, or one of another size (the element was resized): the texture keeps what it has
             _ => Got::Stale,
         };
-        h.wanted.push(Wanted {
-            key,
-            src: request.src.to_owned(),
-            t: request.t,
-            frame,
-            fps: request.fps,
-            css: request.css,
-            scale: request.scale,
-            width,
-            height,
-            params: request.params.to_vec(),
-            duration: request.duration,
-            state: super::page_state(request),
-            names,
-            folder: folder.map(|f| format!("{f:032x}")),
-            owed: got != Got::Fresh,
-        });
+        let wanted = h.wanting(key, request, [width, height], got != Got::Fresh);
+        h.wanted.push(wanted);
         Ok(got)
     }
 
@@ -391,8 +532,107 @@ impl OutsideRenderer for HandedRenderer {
 }
 
 #[cfg(test)]
+#[test]
+fn native_preview_clock_survives_json_at_every_page_version() {
+    // These eight samples from a 30 fps page used to move by one ulp in --pages.
+    // (local frame, time received before the decimal sidecar). Keep both
+    // neighbours too, including the sample just beyond the end of the page.
+    let drift: [(i64, f64); 8] = [
+        (7, 0.23333333333333336),
+        (28, 0.9333333333333332),
+        (29, 0.9666666666666668),
+        (32, 1.0666666666666669),
+        (43, 1.4333333333333331),
+        (47, 1.5666666666666669),
+        (58, 1.9333333333333331),
+        (59, 1.9666666666666663),
+    ];
+    let mut changed = vec![];
+    for frame in 0..=60 {
+        let t = frame as f64 / 30.0;
+        let w = Wanted {
+            key: "media/pulse.html#0".into(),
+            src: "media/pulse.html".into(),
+            t,
+            frame,
+            fps: 30.0,
+            css: [120, 80],
+            scale: 1.0,
+            width: 120,
+            height: 80,
+            params: vec![],
+            duration: 2.0,
+            state: serde_json::Value::Null,
+            names: vec![],
+            folder: None,
+            owed: true,
+        };
+        let relay = |original: &Wanted| {
+            let (mut got, decimals): (Wanted, Vec<String>) = serde_json::from_slice(
+                &serde_json::to_vec(&(original, original.decimals())).unwrap(),
+            )
+            .unwrap();
+            got.restore_decimals(&decimals).unwrap();
+            got
+        };
+        let got = relay(&w);
+        let key = |w: &Wanted| {
+            super::preview_name(&w.preview_request(), 0x3d40e7e7fbc9a035e57ba342f4d5e956)
+        };
+        if let Some((_, old)) = drift.iter().find(|(n, _)| *n == frame) {
+            let mut shifted = w.clone();
+            shifted.t = *old;
+            assert_ne!(key(&got), key(&shifted), "local frame {frame}");
+        }
+        let folder = 0x3d40e7e7fbc9a035e57ba342f4d5e956;
+        assert_ne!(
+            key(&w),
+            super::frame_name(&w.preview_request(), folder, false)
+        );
+        assert_ne!(
+            key(&w),
+            super::frame_name(&w.preview_request(), folder, true)
+        );
+        let mut parameterized = w.clone();
+        parameterized
+            .params
+            .push(("ratio".into(), super::ParamValue::Number(t)));
+        parameterized.duration = t + 3.0;
+        parameterized.scale = 1.25;
+        assert_eq!(key(&parameterized), key(&relay(&parameterized)));
+        assert!(parameterized.restore_decimals(&["NaN".into()]).is_err());
+        if got.t.to_bits() != t.to_bits() || key(&got) != key(&w) {
+            changed.push((frame, t, got.t, key(&w), key(&got)));
+        }
+    }
+    assert!(changed.is_empty(), "{changed:?}");
+}
+
+#[cfg(test)]
 mod tests {
-    use super::{premultiply, unpremultiply};
+    use super::{Handed, premultiply, unpremultiply};
+    use crate::memory::{Class, Ledger};
+    use std::sync::Arc;
+
+    #[test]
+    fn the_frames_held_are_counted_until_their_page_goes() {
+        let ledger = Arc::new(Ledger::new(0));
+        let mut pages = Handed {
+            ledger: ledger.clone(),
+            ..Handed::default()
+        };
+        pages.hand("a.html#0", 0, 2, 2, vec![0; 16]).unwrap();
+        pages.hand_kept("b.html#0", 0, 4, 1, vec![0; 16]);
+        let held = ledger.held(Class::Now);
+        assert!(held > 0);
+        // a newer frame takes the older one's place, and one refused takes nothing
+        pages.hand("a.html#0", 1, 2, 2, vec![0; 16]).unwrap();
+        assert!(pages.hand("a.html#0", 2, 2, 2, vec![0; 3]).is_err());
+        assert_eq!(ledger.held(Class::Now), held);
+        // its files changed: its frame is let go, the other page's is not
+        pages.folder("a.html", None);
+        assert_eq!(ledger.held(Class::Now), held / 2);
+    }
 
     #[test]
     fn unpremultiplying_undoes_premultiplying() {

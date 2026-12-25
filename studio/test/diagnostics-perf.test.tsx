@@ -1,20 +1,21 @@
 // Settings › Diagnostics › Performance: after a film played, the last minute's frames and the stage's still share
 // show; 录制 brings the recording bar over the project, 开始录制 plays and records ten seconds, and 查看结果 shows the ten seconds. Serve any project on the default port (`pnpm serve`), then run this.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`diagnostics: performance of the last minute, and ten seconds recorded (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.staged({ timeout: 20000 });
+    await app.waitFor('id:play', { timeout: 20000 });
     await app.press('id:play');
     await app.wait(4000);
     await app.press('id:rail-settings');

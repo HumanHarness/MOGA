@@ -30,6 +30,7 @@ export const ACCOUNT_ANYWHERE = [
   'hub_plan',
   'hub_org_ending',
   'hub_org_give',
+  'hub_payments',
   ...RENDER_ANYWHERE,
 ];
 
@@ -155,7 +156,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'After sync/copy_busy, close the other process syncing this copy and reconnect manually. Start live sync asking the room again after it stopped: a project offline for 10 minutes stops reconnecting on its own (live_sync_status says paused), so a Hub that cannot be reached costs nothing; and a copy the room turned away (state error, code sync/access_ended: the person was let go of the organization) asks again at once, for when the person was added back (it also asks again by itself, at most every 10 minutes). Edits made meanwhile stay here and sync once it is let in. Answers the status.',
+      'After sync/copy_busy, close the other process syncing this copy: it asks again by itself, and this asks at once. Start live sync asking the room again after it stopped: a project offline for 10 minutes stops reconnecting on its own (live_sync_status says paused), so a Hub that cannot be reached costs nothing; and a copy the room turned away (state error, code sync/access_ended: the person was let go of the organization) asks again at once, for when the person was added back (it also asks again by itself, at most every 10 minutes). Edits made meanwhile stay here and sync once it is let in. Answers the status.',
     run: (ctx) => live.reconnectLiveSync(ctx.project.dir),
   }),
   {

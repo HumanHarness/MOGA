@@ -18,6 +18,7 @@
 // if still on disk). A room from before (no `last`) leaves it as before: measured from the room's files alone.
 import type { Refactor } from '../core/tsx-refactor.ts';
 import type { Change, Lease } from '../core/sync-patch.ts';
+import type { Made } from '../core/format-version.ts';
 import { machine } from '../core/machine.ts';
 
 /** What the Studio shows of the link. */
@@ -25,7 +26,8 @@ export type SyncState = 'connecting' | 'live' | 'offline' | 'error';
 
 /** A change this copy sent, or is about to: its number and what it carries. */
 /** lease: made while this copy ran a chat ask under it (live-asks.ts). */
-export type Flight = { seq: number; changes: Change[]; refactor?: Refactor; lease?: Lease };
+/** made: the project it was measured from (sync.md#formats). */
+export type Flight = { seq: number; changes: Change[]; refactor?: Refactor; lease?: Lease; made?: Made };
 /** Where this copy's link to the room is (see the drawing at the top); a state object is replaced, never changed, so
  * work that awaited checks it is still in the state it started in. */
 export type Link =
@@ -73,3 +75,13 @@ export function move(from: Link, to: Link): Link {
 
 /** What the Studio shows of the link. */
 export const stateOf = (l: Link): SyncState => (l.s === 'idle' || l.s === 'uploading' || l.s === 'sending' ? 'live' : l.s === 'catching' ? 'connecting' : l.s);
+
+/** What the room's whole project (state) says of the change on its way: in it (inState; the room `forgot` this copy: taken
+ * as landed, never sent over later ones), still to be answered (onWay), or neither: measured again from disk (retry). */
+export function fateOf(l: Link, m: { refused?: unknown; forgot?: boolean; last?: number }) {
+  const flight = l.s === 'connecting' ? l.unsure : flightOf(l);
+  const forgot = !!flight && !m.refused && m.forgot === true;
+  const inState = forgot || (!!flight && !m.refused && typeof m.last === 'number' && m.last >= flight.seq);
+  const onWay = !!flight && !inState && !m.refused && typeof m.last === 'number' && (l.s === 'sending' || l.s === 'uploading');
+  return { flight, forgot, inState, onWay, retry: !inState && !onWay ? flight : undefined };
+}

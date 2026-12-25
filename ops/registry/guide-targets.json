@@ -172,6 +172,20 @@
       "keywords": ["对比", "diff", "撤回"]
     },
     {
+      "id": "chat-parts",
+      "panel": "chat",
+      "en": {
+        "title": "What goes with a message",
+        "what": "See what the agent reads for each part of a quoted moment, and take out an element, the circled region or keyframes before sending."
+      },
+      "zh": {
+        "title": "看清并删减引用",
+        "what": "引用一刻后，看 Agent 会读到的每一部分原文；发出前可以去掉某个元素、框选区域或关键帧。"
+      },
+      "controls": ["quote-also", "quote-keys-*"],
+      "keywords": ["引用", "chip", "原文"]
+    },
+    {
       "id": "chat-external-agent",
       "panel": "chat",
       "en": {
@@ -468,7 +482,38 @@
         "title": "元素列表",
         "what": "合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。"
       },
-      "controls": ["element-list", "element-list-toggle", "element-open-*", "element-seek-start-*", "element-diff-only", "effect-add-*", "layer-effect-add-*"]
+      "controls": [
+        "element-list",
+        "element-list-toggle",
+        "element-open-*",
+        "element-seek-start-*",
+        "element-diff-only",
+        "alone-source",
+        "effect-add-*",
+        "layer-effect-add-*"
+      ]
+    },
+    {
+      "id": "preview-several",
+      "panel": "preview",
+      "en": {
+        "title": "Several picked at once",
+        "what": "With several layers or captions picked, see every value they share, Mixed where they differ, and set a size, a colour, a switch or a word on all of them in one step."
+      },
+      "zh": {
+        "title": "同时选中多个",
+        "what": "选中多个图层或字幕时，看到它们共同的每个值，不同的显示“混合”；改一次尺寸、颜色、开关或文字，就套用到全部。"
+      },
+      "controls": [
+        "tsx-layers-clear",
+        "tsx-layers-chip-*",
+        "tsx-layers-*-field",
+        "tsx-layers-*-color",
+        "tsx-layers-*-switch",
+        "tsx-layers-*-choice",
+        "tsx-layers-*-text"
+      ],
+      "keywords": ["多选", "混合", "mixed", "批量"]
     },
     {
       "id": "preview-quality",
@@ -800,7 +845,7 @@
         "title": "设置",
         "what": "语言、默认 Agent、系统通知、界面缩放，重新看新手引导。"
       },
-      "controls": ["settings-lang", "settings-engine", "settings-notify", "settings-zoom", "settings-guide"]
+      "controls": ["settings-lang", "settings-engine", "settings-notify", "settings-zoom", "settings-guide", "settings-caches-all", "settings-caches-project"]
     },
     {
       "id": "shortcuts",
@@ -1059,7 +1104,8 @@
       "panel": null,
       "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
       "kind": "NumberField",
-      "file": "studio/features/param-rows.tsx"
+      "file": "studio/features/param-rows.tsx",
+      "features": ["preview-several"]
     },
     {
       "id": "*-font",
@@ -1605,6 +1651,25 @@
         "zh": "对齐改动段"
       },
       "file": "studio/features/compare.tsx"
+    },
+    {
+      "id": "alone-header",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/alone-header.tsx"
+    },
+    {
+      "id": "alone-source",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Open its source composition",
+        "zh": "打开源合成"
+      },
+      "file": "studio/features/alone-header.tsx",
+      "features": ["preview-elements"]
     },
     {
       "id": "app-icon-*",
@@ -10377,6 +10442,13 @@
       "features": ["chat-sessions"]
     },
     {
+      "id": "sessions-loading",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "RowSkeleton",
+      "file": "studio/features/chat-sessions.tsx"
+    },
+    {
       "id": "settings",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -10414,6 +10486,37 @@
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/orchestration.tsx"
+    },
+    {
+      "id": "settings-caches-all",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Empty all",
+        "zh": "清空全部"
+      },
+      "file": "studio/features/settings-caches.tsx",
+      "features": ["settings"]
+    },
+    {
+      "id": "settings-caches-held",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/settings-caches.tsx"
+    },
+    {
+      "id": "settings-caches-project",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Empty this project (%{bytes})",
+        "zh": "清空这个工程（%{bytes}）"
+      },
+      "file": "studio/features/settings-caches.tsx",
+      "features": ["settings"]
     },
     {
       "id": "settings-camera",
@@ -10583,6 +10686,13 @@
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
+      "file": "studio/features/settings.tsx"
+    },
+    {
+      "id": "settings-memory-use",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Text",
       "file": "studio/features/settings.tsx"
     },
     {
@@ -11127,6 +11237,13 @@
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
       "kind": "Text",
+      "file": "studio/features/splash.tsx"
+    },
+    {
+      "id": "splash-zoom",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
+      "kind": "Canvas",
       "file": "studio/features/splash.tsx"
     },
     {
@@ -11698,6 +11815,13 @@
       "file": "studio/features/timeline-tools.tsx"
     },
     {
+      "id": "timeline-wave-**",
+      "panel": null,
+      "panels": ["preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/timeline-wave.tsx"
+    },
+    {
       "id": "token-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -12120,11 +12244,59 @@
       "file": "studio/features/tsx-layers-header.tsx"
     },
     {
+      "id": "tsx-layers-*-choice",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Picker",
+      "label": {
+        "en": "Mixed",
+        "zh": "混合"
+      },
+      "file": "studio/features/tsx-layers-fixed.tsx",
+      "features": ["preview-several"]
+    },
+    {
+      "id": "tsx-layers-*-color",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "ColorValue",
+      "file": "studio/features/tsx-layers-fixed.tsx",
+      "features": ["preview-several"]
+    },
+    {
+      "id": "tsx-layers-*-mixed",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/tsx-layers-fixed.tsx"
+    },
+    {
+      "id": "tsx-layers-*-switch",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Switch",
+      "file": "studio/features/tsx-layers-fixed.tsx",
+      "features": ["preview-several"]
+    },
+    {
+      "id": "tsx-layers-*-text",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "TextField",
+      "label": {
+        "en": "Mixed",
+        "zh": "混合"
+      },
+      "file": "studio/features/tsx-layers-fixed.tsx",
+      "features": ["preview-several"]
+    },
+    {
       "id": "tsx-layers-chip-*",
       "panel": null,
       "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Chip",
-      "file": "studio/features/tsx-layers-header.tsx"
+      "file": "studio/features/tsx-layers-header.tsx",
+      "features": ["preview-several"]
     },
     {
       "id": "tsx-layers-clear",
@@ -12135,7 +12307,8 @@
         "en": "Pick none",
         "zh": "取消选择"
       },
-      "file": "studio/features/tsx-layers-header.tsx"
+      "file": "studio/features/tsx-layers-header.tsx",
+      "features": ["preview-several"]
     },
     {
       "id": "tsx-layers-n",
@@ -12154,8 +12327,8 @@
       "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
-        "en": "They share no transform written as a number.",
-        "zh": "它们没有共同的、写成数字的变换值。"
+        "en": "They share no value written plainly (a number, a colour, a switch or a word).",
+        "zh": "它们没有共同的、直接写出的值（数字、颜色、开关或文字）。"
       },
       "file": "studio/features/tsx-layers-header.tsx"
     },
@@ -12699,6 +12872,12 @@
       "file": "studio/features/preview-zoom.tsx"
     },
     {
+      "id": "*-cover",
+      "panel": "chat",
+      "kind": "View",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
       "id": "chat-drop-cover",
       "panel": "chat",
       "kind": "View",
@@ -13128,6 +13307,82 @@
       "panel": "chat",
       "kind": "Press",
       "file": "studio/features/chat.tsx"
+    },
+    {
+      "id": "part-all",
+      "panel": "chat",
+      "kind": "Press",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "part-say",
+      "panel": "chat",
+      "kind": "Text",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "part-words",
+      "panel": "chat",
+      "kind": "Scroll",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "pick-parts",
+      "panel": "chat",
+      "kind": "View",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "quote-also",
+      "panel": "chat",
+      "kind": "PartChip",
+      "label": {
+        "en": "Also read by the agent",
+        "zh": "Agent 还会看到"
+      },
+      "file": "studio/features/quote-group.tsx",
+      "features": ["chat-parts"]
+    },
+    {
+      "id": "quote-element-*",
+      "panel": "chat",
+      "kind": "PartChip",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "quote-group",
+      "panel": "chat",
+      "kind": "View",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "quote-keys-*",
+      "panel": "chat",
+      "kind": "PartChip",
+      "label": {
+        "en": "%{value} · %{count} keyframes",
+        "zh": "%{value} · %{count} 个关键帧"
+      },
+      "file": "studio/features/quote-group.tsx",
+      "features": ["chat-parts"]
+    },
+    {
+      "id": "quote-more",
+      "panel": "chat",
+      "kind": "PartChip",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "quote-region",
+      "panel": "chat",
+      "kind": "PartChip",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
+      "id": "quote-time",
+      "panel": "chat",
+      "kind": "PartChip",
+      "file": "studio/features/quote-group.tsx"
     },
     {
       "id": "starter-market-list",
@@ -14848,6 +15103,24 @@
       "file": "studio/features/history-popover.tsx"
     },
     {
+      "id": "alone-sound",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/alone-sound.tsx"
+    },
+    {
+      "id": "alone-sound-playhead",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/alone-sound.tsx"
+    },
+    {
+      "id": "alone-wave",
+      "panel": "preview",
+      "kind": "WholeWave",
+      "file": "studio/features/alone-sound.tsx"
+    },
+    {
       "id": "branch-pick",
       "panel": "preview",
       "kind": "Button",
@@ -16309,7 +16582,7 @@
       "id": "timeline-clip-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-clip-*-*",
@@ -16321,13 +16594,13 @@
       "id": "timeline-clip-body-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-clip-head-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-clip-keys-*",
@@ -16339,7 +16612,7 @@
       "id": "timeline-clip-muted-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-col-*",
@@ -16726,7 +16999,7 @@
       "id": "timeline-row-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-ruler",
@@ -16784,7 +17057,7 @@
         "en": "Slip %{by} s",
         "zh": "滑动 %{by} 秒"
       },
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-lane.tsx"
     },
     {
       "id": "timeline-snap",
@@ -16898,12 +17171,6 @@
       "panel": "timeline",
       "kind": "Press",
       "file": "studio/features/timeline-track-volume.tsx"
-    },
-    {
-      "id": "timeline-wave-**",
-      "panel": "timeline",
-      "kind": "View",
-      "file": "studio/features/timeline-wave.tsx"
     },
     {
       "id": "timeline-words-*",

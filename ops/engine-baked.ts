@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createXXHash128 } from 'hash-wasm';
 import crypto from 'node:crypto';
-import { frameReadBudget, GIB, MIB, bakeBudget, noteHeld, PAGE_FRAME_BUDGET, TAB_BUDGET, within } from './disk-budget.ts';
+import { frameReadBudget, GIB, MIB, bakeBudget, leavesRoom, noteHeld, PAGE_FRAME_BUDGET, TAB_BUDGET, within } from './disk-budget.ts';
 
 export const BAKED_ENGINE = path.join('out', 'baked', 'engine');
 /** Which baked frames: the engine preview's whole frames, or `<Html>` pages' own. */
@@ -92,9 +92,9 @@ export function frameScanner(budget = frameReadBudget()) {
       if (!count) return false;
       if (!release) {
         // The web store uses bakedFramePath too, without the desktop's memory ledger.
-        const { holdMemory } = await import('./memory-lease.ts');
+        const { holdMemorySoon } = await import('./memory-lease.ts');
         if (stopped()) return false;
-        release = holdMemory(MIB / GIB, { class: 'upkeep' });
+        release = await holdMemorySoon(MIB / GIB, { class: 'upkeep' });
         if (!release) return false;
       }
       buffer ??= Buffer.allocUnsafe(chunk);
@@ -166,12 +166,14 @@ export function keptFrames(projectDir: string, names: string[], kind: BakedKind 
 }
 
 /** Keeps a baked frame: written beside its name and renamed onto it, so a reader never finds half a file; then the
- * folder is kept within `budget` (the preview's bake budget; at most a tab's in a browser). Returns true only if the frame survived pruning. */
+ * folder is kept within `budget` (the preview's bake budget; at most a tab's in a browser). Returns true only if the frame survived pruning, false when
+ * the volume has no room to spare for it. */
 export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Array, inTab = false, kind: BakedKind = 'engine'): boolean {
   const file = bakedFramePath(projectDir, name, kind);
   if (!file) throw new Error(`not a baked frame's name: ${name}`);
   if (!bytes.length || bytes.length > MOST) throw new Error(`a baked frame of ${bytes.length} bytes`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (!inTab && !leavesRoom(path.dirname(file), bytes.length)) return false;
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.part`;
   let renamed = false;
   try {

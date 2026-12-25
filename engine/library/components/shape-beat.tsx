@@ -9,15 +9,16 @@
 // calls the start `start`: here it is `delay` (`renamed` in engine/convert-core.ts).
 // prettier-ignore
 export const meta = {"preview":{"duration":4}};
+
 export const params = {
-  caption: { type: 'string', default: 'Any shape your agent can write', group: 'Text' },
+  caption: { type: 'string', default: 'Any shape your agent can write', group: 'Text', translate: true },
   beat: { type: 'number', default: 0.55, min: 0.1, group: 'Timing' },
   delay: { type: 'number', default: 0.3, min: 0, group: 'Timing' },
 };
 
 export default () => (
   <Group id="shape-beat">
-    <Group id="shape" y={-61.5} scale={(t) => max(0, ease('{md.sys.motion.spring.expressive.spatial.default}', t - delay + 0.25))}>
+    <Layer id="shape" scale={(t) => max(0, ease('{md.sys.motion.spring.expressive.spatial.default}', t - delay + 0.25))} y={-61.5}>
       <Morph
         id="primary"
         fill="{md.sys.color.primary}"
@@ -62,6 +63,15 @@ export default () => (
       <Morph
         id="tertiary"
         fill="{md.sys.color.tertiary}"
+        opacity={(t) => {
+          const s = t - delay;
+          const k = clamp(floor(s / beat), 0, 4);
+          const m = max(0, ease('{md.sys.motion.spring.expressive.spatial.default}', s - k * beat));
+          return (
+            (k - floor(k / 2) * 2 === 0 ? 1 : -1) * clamp(ease('{md.sys.motion.spring.expressive.effects.slow}', s - k * beat), 0, 1) +
+            (k - floor(k / 2) * 2 === 0 ? 0 : 1)
+          );
+        }}
         progress={(t) => {
           const s = t - delay;
           const k = clamp(floor(s / beat), 0, 4);
@@ -73,15 +83,6 @@ export default () => (
           const k = clamp(floor(s / beat), 0, 4);
           const m = max(0, ease('{md.sys.motion.spring.expressive.spatial.default}', s - k * beat));
           return 90 * (k + m);
-        }}
-        opacity={(t) => {
-          const s = t - delay;
-          const k = clamp(floor(s / beat), 0, 4);
-          const m = max(0, ease('{md.sys.motion.spring.expressive.spatial.default}', s - k * beat));
-          return (
-            (k - floor(k / 2) * 2 === 0 ? 1 : -1) * clamp(ease('{md.sys.motion.spring.expressive.effects.slow}', s - k * beat), 0, 1) +
-            (k - floor(k / 2) * 2 === 0 ? 0 : 1)
-          );
         }}
       >
         <Path
@@ -109,16 +110,18 @@ export default () => (
           d="M0.1 -180.0L9.4 -178.4L18.3 -173.1L26.4 -166.3L34.0 -159.6L41.2 -153.4L48.0 -147.4L54.6 -142.2L62.0 -139.2L70.4 -138.2L79.4 -137.6L88.9 -136.9L99.0 -136.2L109.6 -135.3L119.5 -132.8L127.3 -127.3L132.8 -119.6L135.3 -109.6L136.2 -99.0L136.9 -89.0L137.5 -79.5L138.2 -70.5L139.2 -62.1L142.2 -54.7L147.4 -48.0L153.3 -41.2L159.6 -34.0L166.2 -26.4L173.1 -18.3L178.4 -9.5L180.0 -0.1L178.5 9.2L173.3 18.1L166.4 26.2L159.8 33.8L153.5 41.0L147.6 47.8L142.4 54.5L139.3 61.8L138.2 70.2L137.6 79.2L136.9 88.7L136.2 98.8L135.4 109.4L132.8 119.4L127.4 127.2L119.7 132.7L109.8 135.3L99.2 136.2L89.1 136.9L79.6 137.5L70.6 138.2L62.1 139.2L54.7 142.2L48.0 147.4L41.2 153.3L34.0 159.6L26.4 166.2L18.3 173.1L9.4 178.4L0.1 180.0L-9.3 178.4L-18.1 173.3L-26.3 166.4L-33.9 159.7L-41.1 153.5L-47.9 147.5L-54.6 142.3L-62.0 139.2L-70.4 138.2L-79.4 137.6L-88.9 136.9L-99.0 136.2L-109.6 135.3L-119.6 132.8L-127.3 127.3L-132.8 119.5L-135.3 109.5L-136.2 98.9L-136.9 88.8L-137.6 79.3L-138.2 70.3L-139.2 61.9L-142.3 54.5L-147.5 47.8L-153.5 41.0L-159.8 33.8L-166.4 26.2L-173.3 18.1L-178.5 9.2L-180.0 -0.1L-178.4 -9.5L-173.1 -18.3L-166.2 -26.5L-159.6 -34.1L-153.3 -41.2L-147.4 -48.0L-142.2 -54.8L-139.2 -62.1L-138.2 -70.6L-137.5 -79.6L-136.9 -89.1L-136.2 -99.2L-135.3 -109.8L-132.7 -119.7L-127.2 -127.4L-119.4 -132.8L-109.4 -135.4L-98.8 -136.2L-88.7 -136.9L-79.3 -137.6L-70.2 -138.2L-61.8 -139.3L-54.5 -142.3L-47.8 -147.6L-41.0 -153.5L-33.8 -159.8L-26.2 -166.4L-18.1 -173.3L-9.3 -178.4Z"
         />
       </Morph>
-    </Group>
+      <Draw id="draw" in={[ref('primary'), ref('tertiary')]} />
+      <Output id="out" in={ref('draw')} />
+    </Layer>
     <Text
       id="caption"
-      y={208}
-      text={caption}
-      size={56}
-      weight={500}
-      lineHeight={1.2}
       color="{md.sys.color.on-surface}"
+      lineHeight={1.2}
+      size={56}
+      text={caption}
       typed={(t) => max(0, floor((t - delay - 0.3) * 18))}
+      weight={500}
+      y={208}
     />
   </Group>
 );

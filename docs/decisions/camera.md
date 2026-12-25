@@ -40,9 +40,9 @@ linear light; nothing here adds a Chromium path.
 - **The moga-promo fixes are in:** `front` (drawn over every depth, still placed and blurred by it), lines in depth
   (`<Path points>`) ordered piece by piece by depth, depth of field (`Cam::lens_blur`, the same formula), and motion
   blur from the camera's shutter and an element's own `motionBlur` (`cam_prev` is the camera a shutter ago).
-- **Turning in depth** exists only on `<Group>`: `rotateX`, `rotateY`, `originZ` and its own `perspective`, drawn flat
+- **Turning in depth** exists on `<Layer>` and an instance: `rotateX`, `rotateY`, `originZ` and its own `perspective`, drawn flat
   then laid down turned (a warp). It does not go through the camera.
-- **Time** of a `<Group>` (start, duration, speed, offset, time remap, fps) is evaluated, and keyframes go through
+- **Time** of an instance (start, duration, speed, offset, time remap, fps) is evaluated, and keyframes go through
   `eval::keys` (PR 1103): hold, linear, smooth, bezier, three handle modes, named curves, springs, and positions with
   a spatial path (`position={[{ at, value: [x, y], path: { in, out } }]}`, `eval::path`).
 - **The converter** (`engine/convert.ts`) writes a composition's camera as one `<Camera id="camera">`, baked to a key
@@ -78,7 +78,7 @@ linear light; nothing here adds a Chromium path.
 
 As in After Effects and as render-graph.md proposed:
 
-- **A `<Camera>` has a time range** like a `<Group>`: `start` and `duration` (default: its container's whole time).
+- **A `<Camera>` has a time range** like any layer: `start` and `duration` (default: its container's whole time).
   It is not drawn.
 - **Several cameras, the topmost live one wins.** At time t the active camera of a container is the last `<Camera>`
   in it (the last in the source is the topmost layer, as for drawing) whose range holds t. With one camera at 0–10 s
@@ -340,7 +340,7 @@ parameter `scaleZ` ([html-pages](html-pages.md)). The value panel shows scale as
     `prop("rig", "rotate")`, a control of section 6a), changes as it is dragged: one handle drives a whole set of
     changes. The usual rig is a camera parented to a null at the centre of a scene, the null turned on `rotateY` to
     orbit.
-- **How they differ from what exists:** a `<Group>` holds its children (their time, opacity, mask, blend); a parent
+- **How they differ from what exists:** an instance holds what its file draws (its time, opacity, matte, blend); a parent
   only moves them. A card is a parent whose children are also drawn in its plane as one surface. The glossary's
   Card entry ("Avoid: parent, rig") changes to say how a card differs from a parent.
 
@@ -420,7 +420,7 @@ three handle modes, named curves and springs as presets, and the source writes t
 
 - Every attribute above is a Spec in `format.rs` (`CAMERA`, a new `NULL`, `parent` and `orient` in `PLACE`), checked
   with did-you-mean and ranges like every other element.
-- `start`/`duration` on `<Camera>` take the same forms as on `<Group>` (`"80f"`, seconds, beats).
+- `start`/`duration` on `<Camera>` take the same forms as on any layer (`"80f"`, seconds, beats).
 - A camera keeps an `id`; edits from the timeline are written back by id through the source map.
 
 ### 9. The timeline

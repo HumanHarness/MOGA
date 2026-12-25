@@ -18,7 +18,7 @@ import { canTestCheckout, testAllowedFor, testBillingEnabled } from './billing.t
 import { liveCheckoutOpen } from './billing-live.ts';
 import { dodoCheckoutOpen } from './billing-dodo.ts';
 import { orgAsk, planAsk, type OrgProfile, type BillingInterval, type PlanRecord, type PrepaidRecord, type SubscriptionRecord } from './space.ts';
-import { currentSeats, renews } from './org-pay.ts';
+import { currentSeats, lapsed, renews } from './org-pay.ts';
 import { whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { GRACE_DAYS, ORG_ALLOWS, orgStateOf, moveOrg, personStateOf } from './org-life.ts';
@@ -169,6 +169,23 @@ export async function quotaOf(env: Env, who: Who): Promise<number | null> {
   return (await ownQuota(env, who.id)) ?? (Number(env.HUB_QUOTA) || (await planOf(env, who.id)).quota);
 }
 
+/** Why an organization keeps nothing new, whatever room it has: it is suspended (its gift or paid period ended, a charge
+ * failed for good, or staff took its plan back) or not paid for yet. */
+const CLOSED = {
+  suspended:
+    'this organization is suspended: nothing new is saved to it, and what it holds can still be opened; its owner can pay for it to resume (hub_org_checkout)',
+  pending: 'this organization is not paid for yet: it keeps projects once its owner pays for its seats (hub_org_checkout)',
+};
+
+/** The refusal of something new in a space of an organization that may not be written to; null for any other space. Its
+ * quota is 0 then (quotaOf), which said as a full space would send people to delete projects for nothing. A 413 marked
+ * full, as a full space's is, so a MOGA from before `closed` still stops as it did; a newer one words it by `closed`. */
+export async function closedSpace(env: Env, space: string): Promise<Response | null> {
+  if (!ORG_ID.test(space)) return null;
+  const state = orgStateOf((await orgAsk(env, space, { op: 'org' })).org);
+  return state === 'suspended' || state === 'pending' ? json({ error: CLOSED[state], full: true, closed: state, quota: 0 }, 413, 'no-store') : null;
+}
+
 /** How many cloud projects a space may keep (docs/decisions/hub.md#project-limit); null: no limit (MOGA itself, an
  * organization, whose plan is paid by the seat, and every paid person). Only a new project counts against it: one kept
  * from before (a trial that ended, a plan let go) stays, saved, synced and opened as before. */
@@ -280,9 +297,11 @@ export async function planRoute(req: Request, env: Env, u: URL): Promise<Respons
     const bad = orgPlanFault({ plan: plan === undefined ? had.plan : plan, seats: b.seats, until: b.until });
     if (bad) return fail(400, bad);
     // what its owner pays for has its own end: MOGA may add to it, not end it
-    const pays = !!had.sub && !had.gift && (from === 'active' || from === 'canceling' || from === 'past_due');
+    const pays = !!had.sub && !had.gift && !lapsed(had) && (from === 'active' || from === 'canceling' || from === 'past_due');
     if (b.until && pays) return fail(409, 'its owner pays for it, so it ends with what they paid for; until is for one MOGA gives');
     if (b.until !== undefined && !plan && from !== 'active' && !had.gift) return fail(400, 'until goes with a plan: give plan too');
+    // more may be added to the seats paid for, never fewer (theirs to change: hub_org_checkout)
+    if (pays && b.seats !== undefined && b.seats < had.sub!.seats) return fail(409, `its owner pays for ${had.sub!.seats} seats: it cannot have fewer`);
     // it stopped because a charge failed, and Waffo may still take it: nobody would then get what they paid for
     if (from === 'suspended' && (plan || b.until) && renews(had.sub))
       return fail(

@@ -5,10 +5,10 @@
 // this computer. The tab's own session storage keeps whether it was in a project; the effect below keeps that and the
 // address up to date as the window moves.
 import { effect, Storage } from 'nsh';
-import { projectId, WEB } from './api';
+import { WEB } from './api';
 import { here } from './scope';
 import { launching, showLauncher } from './store';
-import { incoming, placeNow, writeAddress } from './features/place';
+import { incoming, localProject, placeNow, writeAddress } from './features/place';
 import { homePage, homeView, restoreHome } from './features/home-nav';
 import { parsePlace } from '../core/place-link.ts';
 import { readHome } from '../core/home-link.ts';
@@ -39,7 +39,7 @@ page?.addEventListener('popstate', () => {
       if (!launching()) showLauncher();
     } else {
       const local = parsePlace(page.location.href).local;
-      if (local && local === projectId()) launching.set(false);
+      if (local && local === localProject()) launching.set(false);
       else if (local) page.location.reload();
     }
   });

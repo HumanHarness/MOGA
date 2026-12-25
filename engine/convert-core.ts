@@ -28,7 +28,7 @@ import { drawsPath, pathOf } from '../core/shapes.ts';
 import { isTrackComposition } from '../core/tracks.ts';
 import { allOn } from '../core/layer-switches.ts';
 import { LABELS } from '../core/labels.ts';
-import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
+import type { Compiled, CompiledGroup, CompiledLayer, Doc, PropSchema, TokenTree } from '../core/types.ts';
 import { motionCtx, seeded, typedProps } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
 import {
@@ -88,8 +88,8 @@ export type ConvertOptions = {
   tune?: Record<string, Record<string, unknown>>;
   /** a project's own components drawn live by the outside renderer, rather than baked */
   live?: boolean;
-  /** Temporary standalone pages load the stage sheets over HTTP, or the web build's bundled stylesheets. */
-  pageStyles?: 'stage' | string[];
+  /** The stylesheets a page links instead of the checkout's own: the web build's bundled ones. */
+  pageStyles?: string[];
   /** groups of shapes written as they were before explicit layers (test/explicit-frames.test.ts) */
   groups?: boolean;
   /** where the clips and pictures it names are, when not in `dir`: an older version written out apart from its
@@ -218,11 +218,19 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
   const some = (xs: (string | null | undefined | false)[]): string[] => xs.filter((x): x is string => !!x);
   type Missing = { id: string; why: string };
 
-  /** The fewest linear keys (time, value) within `tol` of every sample: Douglas–Peucker on the samples. */
+  /** The fewest linear keys (time, value) within `tol` of every sample: Douglas–Peucker on the samples. A rest (a value
+   * held over frames) keeps both its ends, so what stands still does not creep towards its next move within `tol`: a
+   * flat scene stays exactly flat, and a still picture is the same picture on every frame. */
   function simplify(ts: number[], vs: number[], tol: number): [number, number][] {
     const keep = new Uint8Array(vs.length);
     keep[0] = keep[vs.length - 1] = 1;
-    const stack: [number, number][] = [[0, vs.length - 1]];
+    for (let i = 1; i < vs.length - 1; i++) {
+      const before = Math.abs(vs[i]! - vs[i - 1]!) < 1e-9,
+        after = Math.abs(vs[i + 1]! - vs[i]!) < 1e-9;
+      if (before !== after) keep[i] = 1;
+    }
+    const kept = [...keep.keys()].filter((i) => keep[i]);
+    const stack = kept.slice(1).map((b, i): [number, number] => [kept[i]!, b]);
     while (stack.length) {
       const [a, b] = stack.pop()!;
       let worst = -1,
@@ -751,11 +759,11 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       fs.writeFileSync(path.join(into, 'host.js'), host.hostJs());
     }
     const schemaFile = path.join(dir, 'components', tag, 'schema.json');
-    const props: Record<string, { type?: string; default?: unknown }> =
-      (fs.existsSync(schemaFile) ? JSON.parse(fs.readFileSync(schemaFile, 'utf8')).properties : null) ?? {};
+    const props: Record<string, PropSchema> = (fs.existsSync(schemaFile) ? JSON.parse(fs.readFileSync(schemaFile, 'utf8')).properties : null) ?? {};
     // the parameters it declares (docs/decisions/html-pages.md): every prop of its schema and every one an element
     // passes; a number or a boolean (0/1) as a number, anything else as text (a colour passed to text arrives as hex)
-    const declared: Record<string, { type: string; default: unknown }> = {};
+    // one its schema marks as words a person reads is translated through locales/, as in JSON (core/i18n.ts)
+    const declared: Record<string, { type: string; default: unknown; translate?: true }> = {};
     for (const k of [...new Set([...Object.keys(props), ...names])].sort()) {
       if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k)) continue;
       const p = props[k],
@@ -763,10 +771,14 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       declared[k] =
         p?.type === 'number' || p?.type === 'boolean' || k === '__seed'
           ? { type: 'number', default: typeof d === 'number' ? d : d === true ? 1 : 0 }
-          : { type: 'string', default: typeof d === 'string' ? d : d === undefined ? '' : JSON.stringify(d) };
+          : {
+              type: 'string',
+              default: typeof d === 'string' ? d : d === undefined ? '' : JSON.stringify(d),
+              ...(p?.['x-m3e-text'] || p?.items?.['x-m3e-text'] ? { translate: true as const } : {}),
+            };
     }
     const repo = path.join(here, '..');
-    const rel = (f: string) => (o.pageStyles === 'stage' ? '/' + f : path.relative(into, path.join(repo, f)));
+    const rel = (f: string) => path.relative(into, path.join(repo, f));
     const faces = [
       'roboto/400',
       'roboto/500',
@@ -783,7 +795,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       'jetbrains-mono/400',
       'jetbrains-mono/500',
     ];
-    const styles = Array.isArray(o.pageStyles) ? o.pageStyles : [...faces.map((f) => rel(`node_modules/@fontsource/${f}.css`)), rel('runtime/m3e.css')];
+    const styles = o.pageStyles ?? [...faces.map((f) => rel(`node_modules/@fontsource/${f}.css`)), rel('runtime/m3e.css')];
     const config = { tag, props, theme, tokens: c.tokens, project: path.relative(into, path.resolve(dir)) + '/' };
     const page = `<!doctype html>
 <!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts --live-components -->
@@ -1187,8 +1199,11 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     const turn = Number(/rotateY\(([-\d.]+)deg\)/.exec(tr)?.[1] ?? 0);
     const p = Number(/perspective\(([\d.]+)px\)/.exec(tr)?.[1] ?? 0);
     const originZ = Number(/translateZ\(([-\d.]+)px\)/.exec(tr)?.[1] ?? 0);
-    // a card turned past edge-on shows its back, which is hidden (backface-visibility: hidden)
-    const hidden = Math.cos((turn * Math.PI) / 180) < 0;
+    // a card that shows its back to the viewer is hidden (backface-visibility: hidden). The viewer is p in front of the
+    // frame's middle, and the card turns about a pivot a behind it, so a face of a box hides before it is edge-on in
+    // angle: at 90° the viewer still looks at it from inside the box
+    const cos = Math.cos((turn * Math.PI) / 180);
+    const hidden = p * cos + originZ * (1 - cos) < 0;
     return { tx, scale, turn, perspective: p, originZ, hidden };
   }
 
@@ -1272,6 +1287,16 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       return v;
     };
     const A = (name: string, f: (n: number) => number, fallback?: number) => attr(name, f, n0, n1, fps, sub.start, fallback);
+    // The eye and pivot of each frame. A frame of no turn has none, and any would draw it the same, so it takes the one
+    // before it (or the first there is): keys from 0 (no perspective) to an eye would pass through an eye right at
+    // the glass, and a key's time, written to a microsecond, is not exactly its frame's.
+    const eyes = new Map<number, { perspective: number; originZ: number }>();
+    const none = { perspective: 0, originZ: 0 };
+    let eye = [...Array(n1 - n0 + 1).keys()].map((j) => at(n0 + j)).find((v) => v.perspective > 0) ?? none;
+    for (let n = n0; n <= n1; n++) {
+      if (at(n).perspective > 0) eye = at(n);
+      eyes.set(n, eye);
+    }
     let d = depth + 1;
     const masked = inType === 'iris' || inType === 'split' || inType === 'clock' || inType === 'wipe';
     if (masked) {
@@ -1302,8 +1327,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       `y={${num(H / 2)}}`,
       A('scale', (n) => at(n).scale, 1),
       A('rotateY', (n) => at(n).turn, 0),
-      A('perspective', (n) => at(n).perspective, 0),
-      A('originZ', (n) => at(n).originZ, 0),
+      A('perspective', (n) => eyes.get(n)!.perspective, 0),
+      A('originZ', (n) => eyes.get(n)!.originZ, 0),
       A('opacity', (n) => at(n).op, 1),
       A('blur', (n) => at(n).blur, 0),
     ].filter(Boolean);

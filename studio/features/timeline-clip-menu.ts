@@ -12,18 +12,19 @@ import { t as tr } from 'nsh/i18n';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { openTab, playhead, refresh, tell, timelineComposition } from '../store';
+import { playhead, refresh, tell, timelineComposition } from '../store';
 import type { MenuEntries } from '../ui/menu';
 import { askName } from '../ui/ask';
 import { LABELS } from '../ui/labels';
 import { keysFor } from '../shortcuts';
-import { rows, type RowEdit } from './timeline-rows';
+import { clipPlays, rows, type RowEdit } from './timeline-rows';
 import { errorWords } from './error-words';
 import { libraryRows } from './assets-library';
 import { transcribeEntries } from './transcribe';
 import { clipCaptions } from './captions';
 import { lookEntries } from './apply-look-menu';
 import { pickLayer } from './feedback';
+import { openComposition } from './open-composition';
 import { splitPicked, trimToPlayhead } from './timeline-split';
 import { copyPicked, duplicatePicked } from './timeline-paste';
 import { deletePicked } from './delete-elements';
@@ -150,7 +151,7 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
     c.composition && {
       label: tr('timeline.clip_open'),
       icon: 'layers',
-      onSelect: () => openTab({ kind: 'composition', name: c.composition! }),
+      onSelect: () => openComposition(c.composition!),
       testID: `menu-clip-open-${c.element}`,
     },
     { type: 'separator' },
@@ -193,7 +194,9 @@ function fileOf(c: RowClip) {
   const name = (c.wave?.src ?? c.src)?.replace(/^\//, '');
   if (!name) return [];
   const row = untracked(libraryRows).find((r) => r.name === name);
-  return [{ name, title: name.split('/').pop()!, media: c.type === 'audio' ? 'audio' : 'video', ...(row?.transcript ? { transcript: true as const } : {}) }];
+  return [
+    { name, title: name.split('/').pop()!, media: clipPlays(c) === 'audio' ? 'audio' : 'video', ...(row?.transcript ? { transcript: true as const } : {}) },
+  ];
 }
 
 function soundEntries(c: RowClip, w = here()): MenuEntries {
@@ -211,7 +214,7 @@ function soundEntries(c: RowClip, w = here()): MenuEntries {
           onSelect: () => write('set_layers', { elements: [c.element], muted: true }, w),
           testID: `menu-clip-mute-${c.element}`,
         },
-    c.type === 'video' &&
+    clipPlays(c) === 'video' &&
       !c.muted && {
         label: tr('timeline.clip_separate_audio'),
         icon: 'audio-lines',

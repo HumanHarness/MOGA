@@ -1,4 +1,5 @@
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
+import { besideOf } from './tsx-attr.ts';
 import { valueOf } from './tsx-values.ts';
 import type { CameraPlan } from './parent-space.ts';
 import type { ElementParams } from './params.ts';
@@ -11,20 +12,19 @@ function flag(el: TsxEl, attr: string) {
   return v.kind === 'switch' ? v.on : undefined;
 }
 
-function siblingsOf(els: TsxEl[], el: TsxEl): TsxEl[] | null {
-  if (els.includes(el)) return els;
-  for (const e of els) {
-    const found = siblingsOf(e.children, el);
-    if (found) return found;
-  }
-  return null;
+/** Whether a list of siblings holds a camera, worked out once a list: every element of it asks. */
+const filmed = new WeakMap<TsxEl[], boolean>();
+function hasCamera(els: TsxEl[]) {
+  let v = filmed.get(els);
+  if (v === undefined) filmed.set(els, (v = els.some((x) => x.tag === 'Camera')));
+  return v;
 }
 
 /** The explicit switch owns the mode. Legacy siblings keep the old camera and fixed rule. */
-export function inDepth(tree: TsxTree | null | undefined, el: TsxEl, beside = tree ? siblingsOf(tree.root, el) : null): boolean {
+export function inDepth(tree: TsxTree | null | undefined, el: TsxEl, beside = tree ? besideOf(tree, el) : null): boolean {
   const explicit = canSwitchDepth(el) ? flag(el, 'threeD') : undefined;
   if (explicit !== undefined) return explicit;
-  return !!beside?.some((x) => x.tag === 'Camera') && !flag(el, 'fixed');
+  return !!beside && hasCamera(beside) && !flag(el, 'fixed');
 }
 
 export function visibleTransform(tree: TsxTree | null | undefined, el: TsxEl, attr: string) {

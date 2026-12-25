@@ -10,7 +10,6 @@ import { batch, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { rpc, type Ref, type Region, type Timeline } from '../api';
-import type { Keys } from '../../core/feedback-targets.ts';
 import {
   active,
   asset,
@@ -26,7 +25,6 @@ import {
   refresh,
   type Rating,
   mention,
-  openTab,
   playhead,
   playing,
   quote,
@@ -43,6 +41,7 @@ export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 import { layerName } from './labels';
+import { aloneLook } from './alone';
 import { carryNodePick, pickedNode } from './node-pick';
 import { pickedNodes } from './graph-select';
 
@@ -105,29 +104,6 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
     label: tr('pick.layer', { name: layer }),
   });
   loadPicked(untracked(selection));
-}
-/**
- * The timeline, canvas and 打开 menu enter a nested composition. The tab column can also
- * isolate a single element on its parent's clock ([decision](docs/decisions/studio.md#only-compositions-open)).
- */
-export function opensLayer(_scene: string, layer: string) {
-  const tl = timeline();
-  if (tl?.compositions?.some((s) => s.id === layer)) return true;
-  return !!tl?.tracks.find((x) => x.parts.some((p) => p.layer === layer))?.composition;
-}
-export function openLayer(scene: string, layer: string) {
-  if (!opensLayer(scene, layer)) return;
-  const track = timeline()?.tracks.find((x) => x.parts.some((p) => p.layer === layer));
-  if (track?.composition) return openTab({ kind: 'composition', name: track.composition });
-  const c = composition();
-  if (c) {
-    const t = playhead(),
-      g = timeline()?.compositions?.find((g) => g.id === layer);
-    batch(() => {
-      openTab({ kind: 'doc', name: `layer:${c}#${g?.parent ?? scene}#${layer}` });
-      if (g) seek(t >= g.start && t < g.end ? t : g.start);
-    });
-  }
 }
 // element ids are unique in a composition, so an element is the same pick whichever scene the press named it in
 const samePick = (a: ElementPick, b: ElementPick) => a.layer === b.layer;
@@ -675,34 +651,6 @@ scopeEffect(() => {
   pickedBefore = now;
 });
 
-/** Puts what is selected into the composer, as a moment of the video with the component and the stretch named, and
- * the keyframes picked by element path and value (as feedback targets name them, docs/decisions/feedback.md §11). */
-export function quoteSelection(s: Selection | null) {
-  const ks = keyStretch();
-  const t = s?.t ?? s?.from ?? ks?.from ?? playhead();
-  const to = s?.to !== undefined && s.to > t ? s.to : ks && !s && ks.to > t ? ks.to : undefined;
-  const keys = new Map<string, Keys>();
-  for (const k of pickedKeyInput()) {
-    const g = keys.get(`${k.element}\u0000${k.value}`) ?? { keys: `${noteComposition()}/${k.element}`, value: k.value, at: [] };
-    g.at = [...new Set([...g.at!, +k.t.toFixed(3)])].sort((a, b) => a - b);
-    keys.set(`${k.element}\u0000${k.value}`, g);
-  }
-  // a nested composition picked whole is the element it is about, as a note on it records
-  const layers = s?.layer ? [s.layer] : s?.scope === 'scene' && s.scene ? [s.scene] : (s?.layers ?? [...new Set(pickedKeyInput().map((k) => k.element))]);
-  quote({
-    kind: 'moment',
-    composition: noteComposition(),
-    t: +t.toFixed(3),
-    ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
-    ...(s?.region ? { region: s.region } : {}),
-    ...(layers.length ? { layers } : {}),
-    // nodes picked in the graph view: the quote is about them, in their layer
-    ...(s?.layer && pickedNodes().length ? { nodes: pickedNodes().map((n) => `${s.layer}/${n}`) } : {}),
-    ...(s?.scope === 'track' && s.track ? { track: s.track } : {}),
-    ...(keys.size ? { keys: [...keys.values()] } : {}),
-  });
-}
-
 // ---- looking at one component alone: the preview shows only it (each tab its own, visibility.tsx)
 /** Whether only what is picked shows on the preview: the one component, or the tracks of several. */
 export function isFocused() {
@@ -760,6 +708,8 @@ export function toggleHide() {
 }
 /** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks' (visibility.tsx). */
 export const looking = scopedComputed(() => {
+  const own = aloneLook();
+  if (own) return own;
   const tl = timeline();
   // a layer's tab draws its element alone, whatever else is soloed; a nested composition's tab draws what is in it
   const f = layerFocus();
@@ -784,12 +734,12 @@ scopeEffect(() => {
 });
 
 /** The keyframes the words were opened on (sayAboutIt), and where they are on the composition's clock. */
-const wordKeys = scoped<ReturnType<typeof pickedKeyInput>>([]);
+export const wordKeys = scoped<ReturnType<typeof pickedKeyInput>>([]);
 const wordKeyStretch = scoped<{ from: number; to: number } | null>(null);
 /** The keyframes picked on the timeline, as add_note and move_keyframes name them. */
 export const pickedKeyInput = () => keysInput(keyPicked(), rows()?.fps ?? 30);
 /** Where the picked keyframes are on the composition's clock: the first and the last. */
-function keyStretch(): { from: number; to: number } | null {
+export function keyStretch(): { from: number; to: number } | null {
   const fps = rows()?.fps ?? 30;
   const ts = [...keyPicked()].map(keyOf).flatMap((k) => {
     const p = keyParams()[k.element];

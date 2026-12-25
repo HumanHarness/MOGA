@@ -103,6 +103,16 @@ engine's own CPU per frame on the 1,331-shape poster is about 5 ms in Chromium (
 Wasm threads are a candidate with an A/B (frame time on the poster and moga-promo against the single thread), with
 isolation's cost written next to it.
 
+A transcription is such work (_added 2026-12-23_; `web/src/speech-job.ts`). It ran in the engine worker on one thread; now
+up to four workers read its segments, each with the model loaded (about 1 GiB), within a heavy job's share of the cores
+and a quarter of the memory. On 4 cores, 507 s of speech took 103 s with one and 55 s with three, with as many words.
+
+**When the browser takes the graphics device away** (_added 2026-12-23_, #2205): its GPU process ended or the driver was
+reset. The engine says so once and draws nothing more. A stage page that had drawn starts again, and the Studio loads what
+it shows; one that never drew fails its load with the reason, so a composition that takes the device down does not start
+the page over for good. Chromium gives a page no device after a second loss within minutes: the preview then says so.
+`formal/stage-lost` checks this.
+
 ## 3. TSX in the browser: one Rust format crate, Wasm everywhere TypeScript runs
 
 <a id="tsx"></a>
@@ -253,12 +263,21 @@ localStorage (`moga.kept`, which Chromium's eviction of a site's storage leaves)
 first visit, never on a folder without `moga.json`. Checked in `formal/opfs/StorageLoss.tla` (`StorageLoss.cfg`; the
 code before in `StorageSilent`, `StorageNoStart`, `StorageEvict`, `StorageQuiet`), by `test/web-local-copy.test.ts`
 against a fake OPFS with a quota, and in Chromium with a real quota by `test/web-storage-full.test.ts`. Not covered:
-Safari (by hand), which of two tabs' edits of one value wins when one tab's write was refused and lands later, a tab
+Safari (by hand), a tab
 started afresh on storage emptied under another open tab (its empty start project and project list lose to the other
 tab's files, which it writes over them), a tab with no generation on storage emptied and then started afresh by
 another tab (it cannot tell that start from a first generation written once storage had room, takes it, and never
 writes back the projects only it holds: `StorageTabsFullFresh`), and a dropped media file of a live-synced project whose bytes the cloud does
 not have (changed here and not uploaded yet): its removal reaches the room as any removal does.
+
+**Two tabs that change one value** (_decided 2026-12-24 by Vain_, #2046). The newer edit stays, whichever tab stores its
+own last: a write storage refused lands long after it was made, and used to win over what another tab had changed since.
+Each tab keeps when it made the changes storage does not have yet, value by value once they are more than a second apart,
+and says so with the files it stored (`web/src/edit-times.ts`); one that heard no time takes the stored file's. Replies,
+tags and first translations are put together as before. The older edit is not shown but is not lost: its tab's commit is
+in the version history, where it can be restored. A media file replaced under one name in two tabs is still the one
+stored last. Checked in `formal/opfs/TabEdits.tla` (the code before in `TabEditsLast`, one time per file in
+`TabEditsFile`), by `test/web-edit-times.test.ts`, and in two Chromium tabs by `test/web-tabs.test.ts`.
 
 The engine worker reads what it draws straight from OPFS through its own synchronous handles, opened read-only
 (`createSyncAccessHandle({ mode: 'read-only' })`, so several workers and the kernel's mirror can hold one file), a range
@@ -313,6 +332,11 @@ Chrome and Safari on the Mac mini, and the whole path to the screen.
 Space: a 4K frame is 1.3–2.7 MB here, so a minute of 4K at 60 fps is 5–10 GB. The web bakes at the size the preview
 draws (the canvas's device pixels), which is exact for what is shown; export never reads baked frames. The bake
 budget is a share of `storage.estimate()`'s quota, and the oldest baked stretches go first.
+
+The frames of every project of the site are one cache (_changed 2026-12-23_, #2422; `web/src/site-frames.ts`): 15 % of the
+quota, at most 8 GiB, beside each project's own limit. Past it, past the site's budget, or when storage refuses a write,
+the project opened longest ago gives its frames first, and they all go before any media file. A frame used in the last five
+minutes stays, unless a document needs its room. `formal/site-frames` checks the order.
 
 ## 7a. Html elements on the web: HTML-in-Canvas, or a clear refusal
 
@@ -458,8 +482,9 @@ them with Mediabunny into an MP4 tagged as the desktop tags its films. `engine/w
 `moga-gpu --encode`: the planes match the desktop's at 74–79 dB (`layers.tsx`, SwiftShader); the two films at CRF 18
 are 50.5–54 dB apart, each about as far from the true frames (web 56.7, x264 55.0 median), since only the encoders
 differ. Chromium on Linux encodes with OpenH264, which has no quantizer mode and spends well under the bitrate asked;
-a GPU's encoder (Chrome on Windows and macOS) is still to be measured. Not yet: the film's sound (row 9), HEVC,
-ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
+a GPU's encoder (Chrome on Windows and macOS) is still to be measured. H.265 is written the same way where the browser
+has an encoder for the film's size; where it has none, the export says so before it draws a frame. Not yet: the film's
+sound (row 9), ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
 
 Row 9, first part: `engine/src/mix.rs` is the one mixer (trim, fades, volume or keyframed gain, placement, summed
 without normalising, 48 kHz stereo floats, evaluated at every sample); the host decodes each sound and hands its

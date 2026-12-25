@@ -4,6 +4,7 @@ import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, s
 import { here, perScope, scoped, scopedComputed } from './scope';
 import { readTimeline, reviseProject } from './timeline-read';
 import { heardVersions } from './landed';
+import { UNREAD } from './keep-same';
 import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
 import themes from './themes.json';
@@ -273,12 +274,12 @@ export function clearProject(id: string) {
   closeCache(here());
   tsxEvent({ type: 'abandon' });
   batch(() => {
-    for (const s of [tabs, chats, versions, examples, itemNotes] as const) s.set([]);
+    for (const s of [tabs, versions, examples, itemNotes] as const) s.set([]);
+    chats.set(UNREAD);
     for (const s of [composition, asset, reference] as const) s.set('');
-    for (const s of [info, timeline, lint, selection, chat] as const) s.set(null);
-    active.set(0);
+    for (const s of [info, timeline, lint, selection, chat, opening] as const) s.set(null);
+    for (const s of [active, playhead] as const) s.set(0);
     playing.set(false);
-    playhead.set(0);
     projectId.set(id);
   });
   views().clear();
@@ -474,7 +475,7 @@ export async function sendSaid(text: string) {
 // ---- conversations
 export const engines = signal<Engine[]>([]);
 export const skills = scoped<Skill[]>([]);
-export const chats = scoped<ChatSummary[]>([]);
+export const chats = scoped<ChatSummary[]>(UNREAD);
 export const chat = scoped<Chat | null>(null);
 export const draftQuotes = scoped<Quote[]>([]);
 export const draftRefs = scoped<Ref[]>([]);
@@ -492,8 +493,12 @@ export const withTab = scoped(true);
 export const focusRef = (): Ref | null => {
   const t = tabs()[active()];
   if (!t) return null;
-  // a composition in TSX is not yet a reference the agent takes (it reads one with read_tsx)
-  if (t.kind === 'market' || t.kind === 'tsx') return null;
+  if (t.kind === 'market') return null;
+  // a TSX file is the composition it holds; a component's file is none
+  if (t.kind === 'tsx') {
+    const name = tabComposition(t);
+    return name ? { kind: 'composition', id: name, focus: true } : null;
+  }
   // a doc tab is about the rule or code file it shows (a skill is asked for with /name, not pointed at)
   if (t.kind === 'doc') {
     const [kind, ...rest] = t.name.split(':');
@@ -515,50 +520,82 @@ export function loadAgentModels(force = false): Promise<void> {
   );
 }
 
+/** The conversation asked for that is still on its way (`id`; a new one has none yet). The last one asked for is the
+ * one shown, in whatever order the answers come, and the composer is its already (typed-drafts.ts). */
+export const opening = scoped<{ id?: string; read: Promise<Chat> } | null>(null);
+/** Resolves once the conversation asked for is shown; rejects when it could not be. */
+export async function opened() {
+  const w = here();
+  for (let o = opening.of(w)(); o; o = opening.of(w)())
+    try {
+      await o.read;
+    } catch (e) {
+      if (!opening.of(w)()) throw e;
+    }
+}
+/** Shows the conversation `read` answers, unless another is asked for (or the project is left) meanwhile. */
+async function showChatOf(read: Promise<Chat>, id?: string) {
+  const w = here();
+  const mine = { id, read };
+  opening.set(mine);
+  try {
+    const c = await read;
+    if (opening.of(w)() === mine)
+      w.run(() => {
+        batch(() => {
+          opening.set(null);
+          chat.set(c);
+          sessionsOpen.set(false);
+        });
+        if (id && (working(c) || c.orchestrator)) follow(id);
+      });
+    return c;
+  } finally {
+    if (opening.of(w)() === mine) w.run(() => opening.set(null));
+  }
+}
 export async function loadChats() {
   const w = here();
-  const [e, sk, c] = await Promise.all([rpc('list_engines', {}, w), rpc('list_skills', {}, w), rpc('list_chats', {}, w)]);
-  await w.run(() => {
-    batch(() => {
-      engines.set(e);
-      skills.set(sk);
-      chats.set(c);
-    });
-    void loadAgentModels();
-    if (!chat() && c[0]) return openChat(c[0].id);
-  });
-}
-export async function openChat(id: string) {
-  const w = here();
-  const c = await rpc('get_chat', { id }, w);
-  w.run(() => {
-    batch(() => {
-      chat.set(c);
-      sessionsOpen.set(false);
-    });
-    if (working(c) || c.orchestrator) follow(id);
-  });
-}
-export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate = false) {
-  const w = here();
-  const c = await rpc(
-    'new_chat',
-    {
-      engine,
-      ...(orchestrate ? { mode: 'orchestrate' as const } : {}),
-      ...(pick.model ? { model: pick.model } : {}),
-      ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
-      ...(composition() ? { composition: composition() } : {}),
-    },
-    w,
-  );
-  w.run(() =>
-    batch(() => {
-      chat.set(c);
-      sessionsOpen.set(false);
+  const current = stillInProject(w);
+  // the agents take seconds to say whether they are ready: the last conversation does not wait for them
+  const ready = Promise.all([rpc('list_engines', {}, w), rpc('list_skills', {}, w)]).then(([e, sk]) =>
+    w.run(() => {
+      batch(() => {
+        engines.set(e);
+        skills.set(sk);
+      });
+      void loadAgentModels();
     }),
   );
+  const last = rpc('list_chats', {}, w).then((c) => {
+    if (!current()) return;
+    return w.run(() => {
+      chats.set(c);
+      if (!chat() && !opening() && c[0]) return openChat(c[0].id);
+    });
+  });
+  await Promise.all([ready, last]);
+}
+export async function openChat(id: string) {
+  await showChatOf(rpc('get_chat', { id }, here()), id);
+}
+export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate = false): Promise<Chat> {
+  const w = here();
+  const c = await showChatOf(
+    rpc(
+      'new_chat',
+      {
+        engine,
+        ...(orchestrate ? { mode: 'orchestrate' as const } : {}),
+        ...(pick.model ? { model: pick.model } : {}),
+        ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
+        ...(shownComposition() ? { composition: shownComposition() } : {}),
+      },
+      w,
+    ),
+  );
   await reloadChats(w);
+  return c;
 }
 export async function renameChat(id: string, title: string) {
   const w = here();
@@ -639,8 +676,7 @@ export async function send(text: string, skill?: string) {
   if (!c) {
     const ready = engines().find((e) => e.ok && (!to || e.id === to)) ?? engines().find((e) => e.ok);
     if (!ready) throw new Error(tr('chat.no_agent'));
-    await newChat(ready.id, ready.id === to ? pick : {});
-    c = chat.of(w)()!;
+    c = await newChat(ready.id, ready.id === to ? pick : {});
   }
   return w.run(() => sendIn(c!, text, to, pick, skill));
 }

@@ -1,5 +1,6 @@
 // Headless against moga serve with a composition open. Only the native Windows picker is replaced.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 
 test('cancelling or failing to open the export picker leaves the video unqueued', async () => {
   let cancelled = true;
@@ -7,15 +8,10 @@ test('cancelling or failing to open the export picker leaves the video unqueued'
   const app = await open('../App.tsx', {
     width: 1280,
     height: 800,
-    network: 'live',
     platform: 'windows',
     locale: 'en-US',
     storage: {
-      'moga.setup': 'done',
       'moga.tour': 'done',
-      'moga.launcher': 'off',
-      'moga.ask-analytics': 'off',
-      'moga.onboarded': '1',
       'moga.seen-version': '99.0.0',
       'moga.settings': JSON.stringify({ ui: 'en' }),
     },

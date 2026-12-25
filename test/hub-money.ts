@@ -4,6 +4,7 @@
 // formal/billing/Money.tla checks the same rules on a model.
 import { orgStateOf } from '../hub/org-life.ts';
 import type { OrgProfile } from '../hub/org-pay.ts';
+import { paymentsWaiting } from '../hub/billing-review.ts';
 import { recoverOrgs } from '../hub/org-recovery.ts';
 import { orgAsk } from '../hub/space.ts';
 import { asked, deliver, env, orgs, person, refusing, standing, unreadable, url } from './hub-pay.ts';
@@ -215,7 +216,14 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
       const p = await profile();
       // whatever was or may be charged, only its owner makes it go
       if (!gone && !orgs.has(id)) throw new Broken('deleted', `gone at WorkOS, and nobody deleted it: ${JSON.stringify(p)}`);
-      if (orgStateOf(p, iso(time)) === 'deleted') return p;
+      const state = orgStateOf(p, iso(time));
+      if (state === 'deleted') return p;
+      // something new goes in while it works; else the refusal says why, never that its space is full
+      const made = await client('/v1/projects', { body: { name: 'New', space: id } });
+      const want = usable(p) ? [201, undefined] : [413, state];
+      count(`new project (${state}): ${made.status}`);
+      if (made.status !== want[0] || made.body.closed !== want[1])
+        throw new Broken('closed', `${state}, and a new project got ${made.status} ${JSON.stringify(made.body)}`);
       const works = usable(p);
       const mine = pays.filter((q) => q.order.id === p.sub?.orderId && q.given);
       if (works && !p.gift) {
@@ -330,7 +338,9 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
       };
       if (op < 0.08) {
         // opens a checkout, as its owner may now
-        const fresh = state === 'pending' || state === 'suspended';
+        const over = state === 'past_due' && p.sub?.status === 'canceled';
+        if (over) count('bought again in the days after a failed charge');
+        const fresh = state === 'pending' || state === 'suspended' || over;
         const now = p.sub?.seats ?? 1;
         const seats = fresh ? 1 + Math.floor(b * 4) : b < 0.75 ? now + 1 + Math.floor(b * 4) : Math.max(1, now - 1);
         const once = fresh ? c < 0.35 : p.sub?.pay === 'prepaid';
@@ -458,7 +468,6 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
         }
       } else if (op < 0.46) {
         // MOGA gives it a plan, or takes one back
-        if (usable(p) && !p.gift && !known.has('staff')) continue;
         const body = c < 0.2 && p.gift ? { plan: null } : { plan: 'team', seats: 5, until: b < 0.6 ? iso(time + 5 * DAY) : null };
         const r = await fetch(`${url}/v1/admin/plans/${id}`, {
           method: 'PUT',
@@ -508,7 +517,9 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
           at((time += 8 * DAY));
           await look();
         }
-        if (known.has('outage')) throw new Broken('outage', 'paid, and nothing shows it');
+        // what nobody was given is on the list of those who run the Hub, with why
+        if (!(await paymentsWaiting(env)).some((w) => w.id === e.pay!.checkout.ext && w.news.length))
+          throw new Broken('outage', `paid, and nothing shows it: ${e.pay!.checkout.ext}`);
       } else {
         const late = news.filter((e) => !e.lost);
         const e = waiting.length && b < 0.75 ? pick(waiting) : pick(late);

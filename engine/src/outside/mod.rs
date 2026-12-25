@@ -1,8 +1,8 @@
 //! Outside renderers: what draws an `<Html>` page the engine cannot translate (docs/decisions/gpu-engine.md#browser-content).
 //!
 //! An outside renderer runs a browser off screen and drives the page's clock from the engine's time: each frame the
-//! engine asks it for the page at time `t`, and it draws that picture into a texture the engine owns
-//! ([`OutsideRenderer::frame`]). The browser's own surface never leaves the renderer: on macOS it is only valid
+//! engine asks it for the page at time `t`, and it draws that picture into a texture the engine owns, or into memory for
+//! a process that only passes it on ([`OutsideRenderer::frame`], [`Target`]). The browser's own surface never leaves the renderer: on macOS it is only valid
 //! while the browser's paint callback runs, and the browser reuses it for its next frames.
 //!
 //! A preview may take an older frame when the page is late ([`Mode::Preview`]); an export waits for the exact one,
@@ -19,6 +19,10 @@ pub mod handed;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "cef")))]
 mod leftovers;
 
+use crate::memory::{Charge, Class, Ledger};
+use std::cell::{Ref, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long the engine waits for a page's frame.
@@ -89,26 +93,86 @@ pub fn page_state(request: &Request) -> serde_json::Value {
 }
 
 /// Bumped when what a kept page frame holds changes meaning, so older frames are never read as newer ones.
-const FRAME_VERSION: &str = "moga-page-frame-1";
+/// 2: Windows draws WebGL on the GPU, which rounds differently than SwiftShader did (#2527).
+pub(crate) const FRAME_VERSION: &str = "moga-page-frame-2";
+/// The `cef` this engine draws pages with, as engine/Cargo.toml pins it: another Chromium may draw the same page
+/// otherwise. Said by every build, as the engine that names a frame may be one without CEF.
+const RENDERER: &str = "158.1.1";
 
 /// Whether a page's frames may be kept: not a page on the web (an http(s) src), whose content can change without
-/// MOGA knowing.
+/// MOGA knowing, nor one in the project's own out/ (a component's page made for one picture), whose files the folder
+/// hash leaves out. In any letter case, as Windows and macOS find the folder. The web's host says the same
+/// (ops/page-frames.ts `pageKept`).
 pub fn kept(src: &str) -> bool {
-    !(src.starts_with("http://") || src.starts_with("https://"))
+    let src = src.to_ascii_lowercase();
+    !["http:", "https:", "out/"]
+        .iter()
+        .any(|p| src.trim_start_matches("./").starts_with(p))
+}
+
+/// Whether what is at this address never changes: a published version of a package, at a host that never changes one.
+/// It is written in the page's own files, so their hash says what it is. The same rule as `fixedAddress` in
+/// runtime/page-files.ts (fixture/outside/addresses.json holds both to it).
+pub fn fixed_address(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let version = |v: &str| {
+        let v = v.split(['-', '+']).next().unwrap_or("");
+        let parts: Vec<_> = v.split('.').collect();
+        parts.len() == 3
+            && (parts.iter()).all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    // name@version or @scope/name@version, then its file
+    let package = |path: &str| {
+        let path = path.split(['?', '#']).next().unwrap_or("");
+        let path = match path.strip_prefix('@') {
+            Some(scoped) => scoped.split_once('/').map_or("", |(_, name)| name),
+            None => path,
+        };
+        let name = path.split('/').next().unwrap_or("");
+        name.split_once('@')
+            .is_some_and(|(name, v)| !name.is_empty() && version(v))
+    };
+    if let Some(path) = rest.strip_prefix("cdn.jsdelivr.net/npm/") {
+        return package(path);
+    }
+    if let Some(path) = rest.strip_prefix("unpkg.com/") {
+        return package(path);
+    }
+    if let Some(path) = rest.strip_prefix("cdnjs.cloudflare.com/ajax/libs/") {
+        return path.split('/').nth(1).is_some_and(version);
+    }
+    false
 }
 
 /// The name a page's frame is kept under (out/baked/pages/<name>.rgba.z; docs/decisions/gpu-engine.md, "Html frames
 /// kept"): an XXH3-128 over what decides its pixels. `folder` is the hash of every file in the page's own folder
 /// ([`folder_hash`] over them); then its src, CSS size, scale, frame rate, frame, length, its parameters at that
-/// frame, the clock shim, and whether it is an export's frame or a preview's. The same on every host: the desktop's
+/// frame, the browser that draws them, the clock shim, and whether it is an export's frame or a preview's. The same on every host: the desktop's
 /// kept frames (cache.rs) and those an engine with pages handed in keeps through its host (handed.rs) are one store.
 pub fn frame_name(request: &Request, folder: u128, export: bool) -> String {
+    name(request, folder, export, false)
+}
+
+/// Native sequence previews include exact local seconds as read by the page.
+/// Web and export names retain their original encoding.
+pub fn preview_name(request: &Request, folder: u128) -> String {
+    name(request, folder, false, true)
+}
+
+fn name(request: &Request, folder: u128, export: bool, exact: bool) -> String {
     use xxhash_rust::xxh3::Xxh3Default;
     let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
     // the frame as the renderer takes it (cef.rs): the shim's clock steps by whole frames
     let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
     let mut h = Xxh3Default::new();
     h.update(FRAME_VERSION.as_bytes());
+    if exact {
+        // The page reads local seconds as well as the integer frame.
+        h.update(&request.t.to_bits().to_le_bytes());
+    }
+    h.update(RENDERER.as_bytes());
     h.update(SHIM.as_bytes());
     h.update(&folder.to_le_bytes());
     h.update(request.src.as_bytes());
@@ -144,26 +208,141 @@ pub fn folder_hash<'a>(files: impl IntoIterator<Item = (&'a str, u128)>) -> u128
     h.digest128()
 }
 
+/// Where a page's picture goes: RGBA, sRGB-encoded, premultiplied, as a picture is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Target {
+    /// a texture (Rgba8Unorm, usable as a render attachment) on the device that draws the frame
+    Texture {
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        texture: wgpu::Texture,
+    },
+    /// memory: the page server's, which draws nothing itself and so opens no GPU device
+    Pixels(Pixels),
+}
+
+impl Target {
+    /// Its width and height.
+    pub fn size(&self) -> (u32, u32) {
+        match self {
+            Target::Texture { texture, .. } => (texture.width(), texture.height()),
+            Target::Pixels(pixels) => pixels.size(),
+        }
+    }
+}
+
+/// A picture in memory, rows packed. A clone is the same picture, as a texture's is, and equal only to it.
+#[derive(Debug, Clone)]
+pub struct Pixels(Rc<Picture>);
+
+#[derive(Debug)]
+struct Picture {
+    size: (u32, u32),
+    rgba: RefCell<Vec<u8>>,
+    /// it is what is shown or being drawn: held whatever the budget, and frames kept for later give way to it
+    _charge: Charge,
+}
+
+impl Pixels {
+    /// A transparent picture, counted in the process's memory for as long as a clone of it lives.
+    pub fn new(width: u32, height: u32) -> Self {
+        Self::counted(&Ledger::shared(), width, height)
+    }
+
+    fn counted(ledger: &Arc<Ledger>, width: u32, height: u32) -> Self {
+        let bytes = u64::from(width) * u64::from(height) * 4;
+        Self(Rc::new(Picture {
+            size: (width, height),
+            rgba: RefCell::new(vec![0; width as usize * height as usize * 4]),
+            _charge: ledger.charge(Class::Now, bytes),
+        }))
+    }
+
+    /// Its width and height.
+    pub fn size(&self) -> (u32, u32) {
+        self.0.size
+    }
+
+    /// Its bytes, as last drawn.
+    pub fn rgba(&self) -> Ref<'_, [u8]> {
+        Ref::map(self.0.rgba.borrow(), |v| v.as_slice())
+    }
+
+    /// Takes `rgba`, a whole picture of its size.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn set(&self, rgba: Vec<u8>) {
+        debug_assert_eq!(rgba.len(), self.0.rgba.borrow().len());
+        *self.0.rgba.borrow_mut() = rgba;
+    }
+
+    /// Takes a browser's picture: BGRA, `row` bytes a row, this picture's top left at `origin` in it. What lies
+    /// outside of it is transparent.
+    #[cfg(any(test, feature = "cef"))]
+    fn take_bgra(&self, bgra: &[u8], row: usize, origin: [usize; 2]) {
+        let width = self.0.size.0 as usize * 4;
+        if width == 0 {
+            return;
+        }
+        let mut rgba = self.0.rgba.borrow_mut();
+        rgba.fill(0);
+        let from = (bgra.chunks(row.max(1)).skip(origin[1])).filter_map(|r| r.get(origin[0] * 4..));
+        for (to, from) in rgba.chunks_exact_mut(width).zip(from) {
+            for (to, from) in to.chunks_exact_mut(4).zip(from.chunks_exact(4)) {
+                to.copy_from_slice(&[from[2], from[1], from[0], from[3]]);
+            }
+        }
+    }
+}
+
+impl PartialEq for Pixels {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Pixels {}
+
+impl std::hash::Hash for Pixels {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Rc::as_ptr(&self.0).hash(state);
+    }
+}
+
 /// Draws pages for the engine. Called on the thread that draws frames (the main thread where the browser needs it).
 pub trait OutsideRenderer {
-    /// Draws `request`'s page at its time into `target` (Rgba8Unorm, sRGB-encoded, premultiplied, as a picture is;
-    /// usable as a render attachment), on `device`.
-    fn frame(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        request: &Request,
-        target: &wgpu::Texture,
-    ) -> Result<Got, String>;
+    /// Draws `request`'s page at its time into `target`.
+    fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String>;
 
     /// Lets the pages a preview asked for draw, together, for up to `budget`: until each has given its frame or the
     /// time is spent. A preview asks each page with no budget of its own, pumps, then asks again for what it got.
-    fn pump(&mut self, budget: Duration) {
-        let _ = budget;
+    /// `due`, for a host that asks each page for a frame of its own: only until these have given theirs and one page
+    /// has, whichever, so that it is sent on to its next at once and a page that is ahead holds up none.
+    fn pump(&mut self, budget: Duration, due: Option<&[Request]>) {
+        let _ = (budget, due);
     }
 
     /// A frame's pages have all been asked for: a renderer may let go of pages not asked for in a while.
     fn end_frame(&mut self) {}
+
+    /// A native preview uses only its own mode, and transient edits bypass the persistent store.
+    fn preview_cache(&mut self, _persistent: bool) {}
+
+    /// The content name actually held by a texture, when backed by a versioned local page.
+    fn page_name(&self, _target: &Target) -> Option<&str> {
+        None
+    }
+
+    /// The files of the page `src` are others now: one kept open is loaded again before it draws its next frame.
+    fn edited(&mut self, src: &str) {
+        let _ = src;
+    }
+
+    /// What the page `src`, as it is open now, was seen doing that its clock does not reach (it loads from the network,
+    /// it starts a worker): its frames may be others the next time they are drawn.
+    fn live(&self, src: &str) -> Option<String> {
+        let _ = src;
+        None
+    }
 
     /// Whether every frame kept since this was last asked is on disk now, waiting for its writing. False when none are
     /// kept there.
@@ -174,6 +353,14 @@ pub trait OutsideRenderer {
     /// Finish any queued writes before the page server exits without dropping CEF on Windows.
     fn finish_writes(&mut self) {}
 
+    /// `target` was written by someone else: what the renderer drew there is gone.
+    fn overwritten(&mut self, _target: &Target) {}
+
+    /// How many browsers were opened.
+    fn opened(&self) -> usize {
+        0
+    }
+
     /// How many times a page was loaded again to go back in time (a page with `window.seek` is seeked instead).
     fn reloads(&self) -> usize {
         0
@@ -183,6 +370,83 @@ pub trait OutsideRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_counts_as_shown_until_its_last_clone_goes() {
+        let ledger = Arc::new(Ledger::default());
+        let held = |n: u64| assert_eq!(ledger.held(Class::Now), n * 40 * 20 * 4);
+        let first = Pixels::counted(&ledger, 40, 20);
+        let same = first.clone();
+        let other = Pixels::counted(&ledger, 40, 20);
+        held(2);
+        drop(first);
+        held(2);
+        drop(same);
+        held(1);
+        drop(other);
+        held(0);
+    }
+
+    #[test]
+    fn page_frames_are_named_by_the_browser_the_engine_is_built_with() {
+        let pinned = format!("cef = {{ version = \"={RENDERER}\"");
+        assert!(
+            include_str!("../../Cargo.toml").contains(&pinned),
+            "engine/Cargo.toml pins another cef: change RENDERER with it, or old pictures are shown for the new one's"
+        );
+    }
+
+    #[test]
+    fn an_address_that_never_changes_is_told_from_one_that_may() {
+        let cases: std::collections::BTreeMap<String, bool> =
+            serde_json::from_str(include_str!("../../fixture/outside/addresses.json")).unwrap();
+        for (url, fixed) in cases {
+            assert_eq!(fixed_address(&url), fixed, "{url}");
+        }
+    }
+
+    #[test]
+    fn a_browsers_picture_is_taken_from_where_the_page_lies_in_it() {
+        // 3 × 3, a row padded by 4 bytes: each pixel says its place in blue and green
+        let mut bgra = vec![];
+        for y in 0..3u8 {
+            for x in 0..3u8 {
+                bgra.extend([x, y, 200, 255]);
+            }
+            bgra.extend([9; 4]);
+        }
+        let pixels = Pixels::new(2, 2);
+        pixels.take_bgra(&bgra, 16, [1, 1]);
+        let rgba = [
+            [200, 1, 1, 255],
+            [200, 1, 2, 255],
+            [200, 2, 1, 255],
+            [200, 2, 2, 255],
+        ];
+        assert_eq!(*pixels.rgba(), *rgba.as_flattened());
+        // a picture smaller than the page leaves the rest transparent, whatever was there
+        pixels.take_bgra(&bgra[..16], 16, [0, 0]);
+        let rgba = [[200, 0, 0, 255], [200, 0, 1, 255], [0; 4], [0; 4]];
+        assert_eq!(*pixels.rgba(), *rgba.as_flattened());
+    }
+
+    #[test]
+    fn a_page_on_the_web_or_in_out_is_not_kept() {
+        // the same pages as test/page-frames.test.ts asks the web's host about
+        for (src, want) in [
+            ("sites/card/index.html", true),
+            ("./sites/card/index.html", true),
+            ("sites/out/index.html", true),
+            ("output/index.html", true),
+            ("out/card/index.html", false),
+            ("Out/card/index.html", false),
+            ("./out/card/index.html", false),
+            ("https://example.com/", false),
+            ("HTTP://example.com/", false),
+        ] {
+            assert_eq!(kept(src), want, "{src}");
+        }
+    }
 
     #[test]
     fn an_imported_page_uses_the_remaining_instance_time() {

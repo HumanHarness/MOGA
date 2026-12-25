@@ -7,25 +7,13 @@ import { actionsIn, normal, slot, type Action, type Scope } from './key-presets'
 import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction, shown } from './key-store';
 
 export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
-import { composition, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline } from './store';
+import { noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline } from './store';
 import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
 import { newWindow } from './windows';
 import { step } from './features/undo-step';
-import {
-  focusSay,
-  commentOnPreviewed,
-  quotePreviewed,
-  sayAboutIt,
-  subject,
-  quoteSelection,
-  rewind,
-  seek,
-  setEnd,
-  toggleFocus,
-  toggleHide,
-  writing,
-} from './features/feedback';
+import { focusSay, commentOnPreviewed, quotePreviewed, sayAboutIt, subject, rewind, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
+import { quoteLayers, quoteSelection } from './features/said-moment';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
 import { heardKeyboard } from './ui/keyboard';
@@ -542,7 +530,7 @@ export const ACTIONS: Action[] = [
     run: () => {
       if (!noteComposition() || !free()) return;
       if ((selection() || keyPicked().size) && !subject()) quoteSelection(selection());
-      else quotePreviewed();
+      else if (subject() || !quoteLayers()) quotePreviewed();
     },
   },
   {
@@ -551,7 +539,7 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.up_level');
     },
-    run: () => composition() && upOneLevel(),
+    run: () => upOneLevel(),
   },
   {
     id: 'clear',

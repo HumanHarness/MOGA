@@ -3,6 +3,7 @@ import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import { base, inAppStage, rpc, WEB, type Region } from '../api';
+import { timelineName } from './history-list';
 import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
 import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
 import type { LoadStep, LoadTrace } from './stage-trace';
@@ -17,6 +18,7 @@ import {
   fetchStageHtml,
   loadRevision,
   loadWhat,
+  namedTsx,
   nativeStageShown,
   refusedByEngine,
   remountStage,
@@ -98,6 +100,11 @@ const HEAD_MS = 1000 / 15;
 export const post = (m: object) => {
   if (!untracked(comparing)) st().web?.postMessage(JSON.stringify(m));
 };
+/** A menu of a layer's `attr` opened. One of blend modes: the preview makes the shader of those that read what is under
+ * them now, which it does not have for a film with none of them, so the one picked is drawn sooner (#2712). */
+export const choicesOpened = (attr: string) => {
+  if (attr === 'blend') post({ type: 'blend-modes' });
+};
 /** Between Studio redraws the stage can already be several frames ahead. A moved playhead takes precedence. */
 function heldTime() {
   const own = st();
@@ -141,7 +148,6 @@ const fromHere = (m: SoundMsg): SoundMsg =>
 const tuning = perScope((w) =>
   stageTune({
     post: (over) => w.run(() => post({ type: 'tune', tune: over })),
-    frame: (f) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16)),
     shows: () => w.run(() => JSON.stringify(untracked(loadWhat))),
     revision: () => w.run(() => untracked(loadRevision)),
     sent: () => w.run(() => st().sentSeq === st().loadSeq),
@@ -603,6 +609,7 @@ scopeEffect(() => {
     ? null
     : JSON.stringify([
         composition(),
+        namedTsx(),
         asset(),
         reference(),
         reference() && mediaColour(reference())?.id,
@@ -633,7 +640,7 @@ scopeEffect(() => {
   if (ready()) post({ type: 'volume', volume: heardVolume() });
 });
 scopeEffect(() => {
-  if (!ready() || (composition() && timeline()?.composition !== composition())) return;
+  if (!ready() || (composition() && timelineName(timeline()) !== composition())) return;
   post({
     type: 'solo',
     ...looking(),

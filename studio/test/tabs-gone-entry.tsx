@@ -3,25 +3,27 @@
 // tabs-gone.test.tsx sees both ways a deleted composition's tab closes.
 import { keymap } from 'nsh';
 import { rpc } from '../api';
-import { loadProject, openTab } from '../store';
+import { loadProject } from '../store';
+import { compositionTab, openComposition } from '../features/open-composition';
 import { pin } from '../features/pins';
 import '../App';
 
-const meta = { title: '删除演示', width: 1920, height: 1080, fps: 30, duration: 3, background: '{md.sys.color.surface}' };
-const doc = (text: string) => ({
-  version: 2,
-  meta,
-  elements: [{ id: 'gone-title', use: 'title', start: 0, end: 3, props: { text, y: 480 } }],
-});
+const film = (id: string, text: string) => `export const meta = {"title":"删除演示"};
+export default (
+  <Composition id="${id}" background="{md.sys.color.surface}" duration={3} fps={30} height={1080} width={1920}>
+    <Text id="gone-title" color="{md.sys.color.on-surface}" size={96} text="${text}" x={960} y={480} />
+  </Composition>
+);
+`;
 
 async function seed() {
-  await rpc('put_composition', { name: 'gone-a', composition: doc('甲') });
-  await rpc('put_composition', { name: 'gone-b', composition: doc('乙') });
+  await rpc('put_composition', { name: 'gone-a', tsx: film('gone-a', '甲') });
+  await rpc('put_composition', { name: 'gone-b', tsx: film('gone-b', '乙') });
   await loadProject();
-  openTab({ kind: 'composition', name: 'teaser' });
-  openTab({ kind: 'composition', name: 'gone-a' });
-  pin({ kind: 'composition', name: 'gone-a' });
-  openTab({ kind: 'composition', name: 'gone-b' });
+  openComposition('teaser');
+  openComposition('gone-a');
+  pin(compositionTab('gone-a'));
+  openComposition('gone-b');
 }
 
 keymap.bind({ f6: () => void seed(), f7: () => void rpc('delete_composition', { name: 'gone-b' }) }, { when: 'always' });

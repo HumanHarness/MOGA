@@ -27,7 +27,7 @@ function fromFile<T>(file: string, use: (read: Read, size: number) => T): T | un
 }
 
 // MXF Picture Essence Descriptor, 3210 TransferCharacteristic and 3219 ColorPrimaries.
-// ARRI MXF ProRes metadata specification, table 2. FUJIFILM GFX ETERNA white paper, p.22.
+// ARRI MXF ProRes metadata specification, table 2. FUJIFILM GFX ETERNA white paper, p.22. Sony's by its recordings.
 function mxf(b: Buffer): string | undefined {
   const partition = '060e2b34020501010d0102010102';
   if (b.toString('hex', 0, 14) !== partition) return;
@@ -85,6 +85,13 @@ function mxf(b: Buffer): string | undefined {
 function descriptor(gamma: string, gamut?: string) {
   const arri = '0e1704010301';
   const fuji = '0e240101';
+  // Sony's own labels, as its cinema cameras write them (MediaInfo File_Mxf.cpp, Mxf_TransferCharacteristic_Sony_6 and
+  // Mxf_ColorPrimaries): S-Log3 has one label for each gamut.
+  const sonyGamma = '0e0604010101',
+    sonyGamut = '0e0604010103';
+  if (gamma === sonyGamma + '0604' && gamut === sonyGamut + '0104') return 'slog3-sgamut3';
+  if (gamma === sonyGamma + '0604' && gamut === sonyGamut + '0105') return 'slog3-sgamut3cine';
+  if (gamma === sonyGamma + '0605' && (!gamut || gamut === sonyGamut + '0105')) return 'slog3-sgamut3cine';
   if (gamma === arri + '0201' && (!gamut || gamut === arri + '0301')) return 'logc3-awg3';
   // ARRI's newer transfer and primaries labels (MediaInfo File_Mxf.cpp, Arri::ClipLabels).
   if (gamma === '0e17010204010000' && (!gamut || gamut === '0e17010203010000')) return 'logc3-awg3';

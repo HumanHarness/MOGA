@@ -1,6 +1,6 @@
 //! A page's frames kept on disk, so a frame drawn once is not drawn again (docs/decisions/gpu-engine.md, "Html frames
 //! kept"). [`Cached`] wraps an outside renderer: a frame asked for whose picture is kept is read back from disk into
-//! the texture, and the renderer is not asked; a frame the renderer draws exactly (`Got::Fresh`) is kept.
+//! its target, and the renderer is not asked; a frame the renderer draws exactly (`Got::Fresh`) is kept.
 //!
 //! A frame is named by what decides its pixels: the page's own folder (every file in it, by content), its src, size,
 //! scale, frame rate, frame, length and parameters, the clock shim, and the mode. A page's files edited name new
@@ -14,7 +14,7 @@
 //! Drawing never waits for that thread: a frame is not kept when [`QUEUE`] others wait to be written or the memory
 //! account ([`crate::memory`]) has no room for its copies. It is drawn again the next time it is asked for.
 
-use super::{Got, Mode, OutsideRenderer, Request};
+use super::{Got, Mode, OutsideRenderer, Request, Target};
 use crate::memory::{Charge, Class, Ledger};
 use std::cell::LazyCell;
 use std::collections::HashMap;
@@ -28,6 +28,8 @@ type Keep = (String, Vec<u8>, u32, Charge);
 /// What the writer is handed.
 enum Write {
     Frame(Keep),
+    /// take these frames away again
+    Forget(Vec<String>),
     /// say whether every frame handed over since this was last asked is on disk
     Saved(mpsc::Sender<bool>),
 }
@@ -35,6 +37,10 @@ enum Write {
 /// How long [`OutsideRenderer::saved`] waits for the writer: past it the frames are not said to be on disk, so a disk
 /// that hangs does not hold up the pages a preview asks for next.
 const SAVED: Duration = Duration::from_secs(2);
+
+/// How many of a page's frames kept since it was opened are known by name, to be taken away should it turn out to do
+/// what its clock does not reach. It nearly always shows that as it loads, before any is kept.
+const RECENT: usize = 10_000;
 
 /// Frames waiting for the writer, at most: enough for the pages of one frame, handed over together. The end of a run
 /// waits for no more than these and the one being written.
@@ -53,11 +59,13 @@ pub struct Counts {
     pub drawn: usize,
     /// drawn and handed to the writer
     pub written: usize,
-    /// drawn and not kept: the writer was behind, or memory had no room for the copies
+    /// drawn and not kept: the writer was behind, memory had no room for the copies, or the page was edited meanwhile
     pub skipped: usize,
+    /// drawn and not kept, as the page may draw it otherwise the next time ([`OutsideRenderer::live`])
+    pub live: usize,
 }
 
-/// A frame drawn exactly, being copied back to be kept.
+/// A frame drawn exactly into a texture, being copied back to be kept.
 struct Copy {
     name: String,
     width: u32,
@@ -85,13 +93,18 @@ pub struct Cached {
     /// each file of the pages' folders, hashed, and each folder's hash as this frame found it
     files: HashMap<PathBuf, Seen>,
     folders: HashMap<PathBuf, u128>,
+    /// the hash of the files each page the renderer was asked for was opened from, by src
+    opened: HashMap<String, u128>,
+    /// the frames of each page kept since this began, by src
+    recent: HashMap<String, Vec<String>>,
     /// The page server asks twice in one frame, before and after pumping the browser.
-    holds: HashMap<wgpu::Texture, String>,
+    holds: HashMap<Target, String>,
+    preview_cache: Option<bool>,
     copies: Vec<Copy>,
     /// whether a frame since the last pump was asked of the renderer: a frame whose pages were all kept waits for none
     asked: bool,
     writer: Option<(mpsc::SyncSender<Write>, std::thread::JoinHandle<()>)>,
-    /// the device frames are drawn on: the copies back are waited for on it once a frame is done
+    /// the device of the copies back, waited for on it once a frame is done
     device: Option<wgpu::Device>,
     counts: std::rc::Rc<std::cell::Cell<Counts>>,
     ledger: Arc<Ledger>,
@@ -120,7 +133,10 @@ impl Cached {
             dir,
             files: HashMap::new(),
             folders: HashMap::new(),
+            opened: HashMap::new(),
+            recent: HashMap::new(),
             holds: HashMap::new(),
+            preview_cache: None,
             copies: vec![],
             asked: false,
             writer: Some((send, writer)),
@@ -203,49 +219,70 @@ impl Cached {
         Ok(hash)
     }
 
-    /// The name the frame `request` is kept under ([`super::frame_name`]), with its page's folder hashed here. None
-    /// for a page not kept (on the web, or not found).
-    fn names(&mut self, request: &Request, export: bool) -> Option<String> {
-        if !super::kept(request.src) {
+    /// The folder of the page `src`. None for a page not kept (on the web, or not found).
+    fn folder_of(&self, src: &str) -> Option<PathBuf> {
+        if !super::kept(src) {
             return None;
         }
         let base = self.base.canonicalize().ok()?;
-        let file = base.join(request.src).canonicalize().ok()?;
+        let file = base.join(src).canonicalize().ok()?;
         if !file.starts_with(&base) {
             return None;
         }
-        let folder = file.parent()?.to_path_buf();
-        let files = self.folder_hash(&folder).ok()?;
-        Some(super::frame_name(request, files, export))
+        Some(file.parent()?.to_path_buf())
+    }
+
+    /// The hash of the page's files as this frame found them. None for a page not kept.
+    fn files_of(&mut self, src: &str) -> Option<u128> {
+        let folder = self.folder_of(src)?;
+        self.folder_hash(&folder).ok()
+    }
+
+    /// Whether the page's files are still those of `files`, looked at again now.
+    fn unchanged(&mut self, src: &str, files: u128) -> bool {
+        if let Some(folder) = self.folder_of(src) {
+            self.folders.remove(&folder);
+        }
+        self.files_of(src) == Some(files)
     }
 
     /// The kept frame `name` into `target`; false when there is none (or it no longer reads, and is removed).
-    fn read(&mut self, queue: &wgpu::Queue, name: &str, target: &wgpu::Texture) -> bool {
-        let (w, h) = (target.width(), target.height());
+    fn read(&mut self, name: &str, target: &Target) -> bool {
+        let (w, h) = target.size();
         let file = format!("{name}{SUFFIX}");
         let path = self.dir.join(&file);
+        let size = (w * h * 4) as usize;
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return false;
+        };
+        if meta.len() > (size + size / 100 + 1024) as u64 {
+            let _ = std::fs::remove_file(&path);
+            return false;
+        }
         let Ok(bytes) = std::fs::read(&path) else {
             return false;
         };
-        let size = (w * h * 4) as usize;
         let Ok(px) = crate::baked::decode_bands(&file, &bytes, size) else {
             let _ = std::fs::remove_file(&path);
             return false;
         };
-        queue.write_texture(
-            target.as_image_copy(),
-            &px,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(w * 4),
-                rows_per_image: None,
-            },
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-        );
+        match target {
+            Target::Texture { queue, texture, .. } => queue.write_texture(
+                texture.as_image_copy(),
+                &px,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: None,
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+            ),
+            Target::Pixels(pixels) => pixels.set(px),
+        }
         // used now: the last to go past the budget
         if let Ok(f) = std::fs::File::options().write(true).open(&path) {
             let _ = f.set_modified(SystemTime::now());
@@ -253,24 +290,61 @@ impl Cached {
         true
     }
 
-    /// Starts copying `target` back, to be kept as `name` once the frame is done ([`OutsideRenderer::end_frame`]),
-    /// if memory has room for it.
-    fn keep(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        name: String,
-        target: &wgpu::Texture,
-    ) {
-        let (width, height) = (target.width(), target.height());
-        let padded = (width * 4).div_ceil(256) * 256;
-        // the mapped copy, its pixels and at worst as much encoded, until it is written
-        let bytes = u64::from(padded) * u64::from(height) * 3;
+    /// Keeps the frame drawn into `target` as `name`, if memory has room for its copies. A texture's is copied back,
+    /// and handed to the writer once the frame is done ([`OutsideRenderer::end_frame`]).
+    fn keep(&mut self, name: String, target: &Target) {
+        let (width, height) = target.size();
+        // the mapped copy of a texture, its pixels and at worst as much encoded, until it is written
+        let (row, copies) = match target {
+            Target::Texture { .. } => ((width * 4).div_ceil(256) * 256, 3),
+            Target::Pixels(_) => (width * 4, 2),
+        };
+        let bytes = u64::from(row) * u64::from(height) * copies;
         if !self.ledger.room_for(Class::Later, bytes) {
             self.count(|c| c.skipped += 1);
             return;
         }
         let charge = self.ledger.charge(Class::Later, bytes);
+        match target {
+            Target::Texture {
+                device,
+                queue,
+                texture,
+            } => {
+                self.device = Some(device.clone());
+                self.copy_back(device, queue, texture, name, charge);
+            }
+            Target::Pixels(pixels) => {
+                let rgba = pixels.rgba().to_vec();
+                self.hand((name, rgba, width, charge));
+            }
+        }
+    }
+
+    /// Hands a frame to the writer, unless it is behind.
+    fn hand(&self, keep: Keep) {
+        let sent = (self.writer.as_ref())
+            .is_some_and(|(send, _)| send.try_send(Write::Frame(keep)).is_ok());
+        self.count(|c| {
+            if sent {
+                c.written += 1;
+            } else {
+                c.skipped += 1;
+            }
+        });
+    }
+
+    /// Starts copying `texture` back, to be kept as `name`.
+    fn copy_back(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture: &wgpu::Texture,
+        name: String,
+        charge: Charge,
+    ) {
+        let (width, height) = (texture.width(), texture.height());
+        let padded = (width * 4).div_ceil(256) * 256;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("moga-gpu page frame kept"),
             size: (padded * height) as u64,
@@ -279,7 +353,7 @@ impl Cached {
         });
         let mut enc = device.create_command_encoder(&Default::default());
         enc.copy_texture_to_buffer(
-            target.as_image_copy(),
+            texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout {
@@ -326,43 +400,32 @@ impl Cached {
                 px.extend_from_slice(&data[y * padded..y * padded + row]);
             }
             drop(data);
-            let keep = Write::Frame((c.name, px, c.width, c.charge));
-            let sent = (self.writer.as_ref()).is_some_and(|(send, _)| send.try_send(keep).is_ok());
-            self.count(|c| {
-                if sent {
-                    c.written += 1;
-                } else {
-                    c.skipped += 1;
-                }
-            });
+            self.hand((c.name, px, c.width, c.charge));
         }
     }
 }
 
 impl OutsideRenderer for Cached {
-    fn frame(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        request: &Request,
-        target: &wgpu::Texture,
-    ) -> Result<Got, String> {
+    fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
         let export = request.mode == Mode::Export;
-        if self.device.is_none() {
-            self.device = Some(device.clone());
-        }
-        let own = self.names(request, export);
-        if let Some(own) = &own {
-            let export_name = if export {
-                None
-            } else {
-                self.names(request, true)
-            };
+        let native = !export && self.preview_cache.is_some();
+        let files = self.files_of(request.src);
+        let own = files
+            .filter(|_| !native || self.preview_cache == Some(true))
+            .map(|f| match native {
+                true => super::preview_name(request, f),
+                false => super::frame_name(request, f, export),
+            });
+        if let Some((own, files)) = own.as_ref().zip(files) {
+            let export_name = (!export && !native).then(|| super::frame_name(request, files, true));
             for name in export_name.iter().chain([own]) {
                 if self.holds.get(target) == Some(name) {
                     return Ok(Got::Fresh);
                 }
-                if self.read(queue, name, target) {
+                if self.read(name, target) {
+                    if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
+                        inner.overwritten(target);
+                    }
                     self.holds.insert(target.clone(), name.clone());
                     self.count(|c| c.kept += 1);
                     return Ok(Got::Fresh);
@@ -372,33 +435,79 @@ impl OutsideRenderer for Cached {
         self.holds.remove(target);
         self.asked = true;
         let inner = self.inner.as_mut().map_err(|error| error.clone())?;
-        let got = inner.frame(device, queue, request, target)?;
+        // a page kept open since before an edit still shows what it was opened from
+        if let Some(files) = files
+            && (self.opened.insert(request.src.to_owned(), files)).is_some_and(|was| was != files)
+        {
+            inner.edited(request.src);
+        }
+        let got = inner.frame(request, target)?;
+        let live = inner.live(request.src).is_some();
         if got == Got::Fresh {
             self.count(|c| c.drawn += 1);
-            if let Some(own) = own {
-                self.holds.insert(target.clone(), own.clone());
-                self.keep(device, queue, own, target);
+            if live {
+                self.count(|c| c.live += 1);
+            } else if let Some((own, files)) = own.zip(files) {
+                if self.unchanged(request.src, files) {
+                    let recent = self.recent.entry(request.src.to_owned()).or_default();
+                    if recent.len() < RECENT {
+                        recent.push(own.clone());
+                    }
+                    self.holds.insert(target.clone(), own.clone());
+                    self.keep(own, target);
+                } else {
+                    // edited while it drew: the picture, and the page open, may be of either, so the one has no name
+                    // to be kept under and the other is opened again
+                    self.count(|c| c.skipped += 1);
+                    if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
+                        inner.edited(request.src);
+                    }
+                }
             }
         }
         Ok(got)
     }
 
-    fn pump(&mut self, budget: Duration) {
+    fn pump(&mut self, budget: Duration, due: Option<&[Request]>) {
         if std::mem::take(&mut self.asked)
             && let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner)
         {
-            inner.pump(budget);
+            inner.pump(budget, due);
         }
     }
 
+    fn preview_cache(&mut self, persistent: bool) {
+        self.preview_cache = Some(persistent);
+    }
+
+    fn page_name(&self, target: &Target) -> Option<&str> {
+        self.holds.get(target).map(String::as_str)
+    }
+
     fn end_frame(&mut self) {
-        if let Some(device) = self.device.clone() {
+        if let Some(device) = self.device.take() {
             self.hand_copies(&device);
         }
         if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
+            // a page seen only now doing what its clock does not reach: what it drew before is no surer
+            self.recent.retain(|src, names| {
+                if inner.live(src).is_none() {
+                    return true;
+                }
+                // the writer is behind: asked again after the next frame
+                let forget = Write::Forget(std::mem::take(names));
+                match (self.writer.as_ref()).map(|(send, _)| send.try_send(forget)) {
+                    Some(Err(mpsc::TrySendError::Full(Write::Forget(back)))) => {
+                        *names = back;
+                        true
+                    }
+                    _ => false,
+                }
+            });
             inner.end_frame();
         }
-        // A bake draws into a fresh texture. Keeping its key would keep the whole texture alive.
+        // A bake draws into a fresh target. Keeping its key would keep the whole picture alive.
+        self.preview_cache = None;
         self.holds.clear();
         // a page's files may change before the next frame (the Studio edits them): found again then
         self.folders.clear();
@@ -418,10 +527,26 @@ impl OutsideRenderer for Cached {
         }
     }
 
+    fn live(&self, src: &str) -> Option<String> {
+        LazyCell::get(&self.inner)?.as_ref().ok()?.live(src)
+    }
+
+    fn edited(&mut self, src: &str) {
+        if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
+            inner.edited(src);
+        }
+    }
+
     fn reloads(&self) -> usize {
         LazyCell::get(&self.inner)
             .and_then(|r| r.as_ref().ok())
             .map_or(0, |inner| inner.reloads())
+    }
+
+    fn opened(&self) -> usize {
+        LazyCell::get(&self.inner)
+            .and_then(|r| r.as_ref().ok())
+            .map_or(0, |inner| inner.opened())
     }
 }
 
@@ -439,6 +564,13 @@ fn write_frames(dir: &Path, budget: u64, take: mpsc::Receiver<Write>) {
     while let Ok(write) = take.recv() {
         let (name, px, width, _charge) = match write {
             Write::Frame(keep) => keep,
+            Write::Forget(names) => {
+                for name in names {
+                    let _ = std::fs::remove_file(dir.join(format!("{name}{SUFFIX}")));
+                }
+                bytes = folder_bytes(dir);
+                continue;
+            }
             Write::Saved(say) => {
                 let _ = say.send(std::mem::replace(&mut saved, true));
                 continue;
@@ -450,6 +582,10 @@ fn write_frames(dir: &Path, budget: u64, take: mpsc::Receiver<Write>) {
             continue;
         }
         let data = crate::baked::encode(&file, &px, width as usize);
+        if !crate::disk_room::leaves_room(dir, data.len() as u64) {
+            saved = false;
+            continue;
+        }
         let part = dir.join(format!("{file}.{}.part", std::process::id()));
         if std::fs::write(&part, &data).is_err() || std::fs::rename(&part, &path).is_err() {
             let _ = std::fs::remove_file(&part);
@@ -503,6 +639,7 @@ pub(crate) fn prune(dir: &Path, to: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Pixels;
     use super::*;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -511,33 +648,30 @@ mod tests {
     struct Flat(Rc<RefCell<Vec<i64>>>);
 
     impl OutsideRenderer for Flat {
-        fn frame(
-            &mut self,
-            _: &wgpu::Device,
-            queue: &wgpu::Queue,
-            request: &Request,
-            target: &wgpu::Texture,
-        ) -> Result<Got, String> {
+        fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
             let n = (request.t * request.fps + 1e-6).floor() as i64;
             self.0.borrow_mut().push(n);
-            let (w, h) = (target.width(), target.height());
+            let (w, h) = target.size();
             let px: Vec<u8> = (0..w * h)
                 .flat_map(|i| [n as u8, (i % 251) as u8, 7, 255])
                 .collect();
-            queue.write_texture(
-                target.as_image_copy(),
-                &px,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(w * 4),
-                    rows_per_image: None,
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-            );
+            match target {
+                Target::Texture { queue, texture, .. } => queue.write_texture(
+                    texture.as_image_copy(),
+                    &px,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(w * 4),
+                        rows_per_image: None,
+                    },
+                    wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                ),
+                Target::Pixels(pixels) => pixels.set(px),
+            }
             Ok(Got::Fresh)
         }
     }
@@ -551,13 +685,20 @@ mod tests {
         d
     }
 
-    fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture) -> Vec<u8> {
+    fn read_back(t: &Target) -> Vec<u8> {
+        let device = match t {
+            Target::Texture { device, .. } => device,
+            Target::Pixels(pixels) => return pixels.rgba().to_vec(),
+        };
         let mut c = Cached {
+            preview_cache: None,
             inner: LazyCell::new(Box::new(|| unreachable!())),
             base: PathBuf::new(),
             dir: PathBuf::new(),
             files: HashMap::new(),
             folders: HashMap::new(),
+            opened: HashMap::new(),
+            recent: HashMap::new(),
             holds: HashMap::new(),
             copies: vec![],
             asked: false,
@@ -566,7 +707,7 @@ mod tests {
             counts: Default::default(),
             ledger: Arc::default(),
         };
-        c.keep(device, queue, String::new(), t);
+        c.keep(String::new(), t);
         let copy = c.copies.pop().unwrap();
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let row = (copy.width * 4) as usize;
@@ -577,8 +718,9 @@ mod tests {
             .collect()
     }
 
-    fn texture(device: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
-        device.create_texture(&wgpu::TextureDescriptor {
+    fn texture(gpu: &(wgpu::Device, wgpu::Queue), w: u32, h: u32) -> Target {
+        let (device, queue) = gpu.clone();
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d {
                 width: w,
@@ -594,7 +736,12 @@ mod tests {
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
             texture_binding_view_dimension: None,
-        })
+        });
+        Target::Texture {
+            device,
+            queue,
+            texture,
+        }
     }
 
     /// Until every frame handed over is on disk: its memory is given back only then.
@@ -611,6 +758,7 @@ mod tests {
             eprintln!("no GPU adapter: skipped");
             return;
         };
+        let gpu = (device, queue);
         let project = tempdir("textures");
         let mut cache = Cached::new(
             || Ok(Box::new(Flat(Default::default()))),
@@ -633,7 +781,12 @@ mod tests {
                 // Keep the modes disjoint so a newly written export cannot supersede a preview between asks.
                 let frame = random() % 8 + if preview { 8 } else { 0 };
                 let w = 16 + random() % 3 * 16;
-                let target = texture(&device, w, 16);
+                // into a texture, as an export draws, or into memory, as the page server does
+                let target = if random() % 2 == 0 {
+                    texture(&gpu, w, 16)
+                } else {
+                    Target::Pixels(Pixels::new(w, 16))
+                };
                 let request = Request {
                     src: "pages/box/index.html",
                     t: f64::from(frame) / 30.0,
@@ -650,29 +803,24 @@ mod tests {
                         Mode::Export
                     },
                 };
-                assert_eq!(
-                    cache.frame(&device, &queue, &request, &target),
-                    Ok(Got::Fresh)
-                );
-                expected.insert(cache.names(&request, !preview).unwrap());
+                assert_eq!(cache.frame(&request, &target), Ok(Got::Fresh));
+                let files = cache.files_of(request.src).unwrap();
+                expected.insert(super::super::frame_name(&request, files, !preview));
                 batch.push((target, request, frame));
             }
             if preview {
                 let before = cache.counts().get();
-                cache.pump(Duration::ZERO);
+                cache.pump(Duration::ZERO, None);
                 for (target, request, _) in &batch {
-                    assert_eq!(
-                        cache.frame(&device, &queue, request, target),
-                        Ok(Got::Fresh)
-                    );
+                    assert_eq!(cache.frame(request, target), Ok(Got::Fresh));
                 }
                 assert_eq!(cache.counts().get(), before, "second ask at step {step}");
             }
             cache.end_frame();
             written(&cache);
-            assert!(cache.holds.is_empty(), "retained textures at step {step}");
+            assert!(cache.holds.is_empty(), "retained targets at step {step}");
             for (target, _, frame) in batch {
-                assert_eq!(read_back(&device, &queue, &target)[0], frame as u8);
+                assert_eq!(read_back(&target)[0], frame as u8);
             }
         }
         cache.finish_writes();
@@ -691,7 +839,199 @@ mod tests {
             eprintln!("no GPU adapter: skipped");
             return;
         };
-        let project = tempdir("kept");
+        let gpu = (device, queue);
+        kept_and_edited("kept-texture", || texture(&gpu, 40, 20));
+    }
+
+    /// As the page server keeps them: with no GPU device at all.
+    #[test]
+    fn a_frame_drawn_into_memory_is_kept_the_same_way() {
+        kept_and_edited("kept-memory", || Target::Pixels(Pixels::new(40, 20)));
+    }
+
+    /// A browser: a page keeps the document it was opened from until it is told that its files are others. Now and
+    /// then the files are edited while it draws.
+    struct Browser {
+        page: PathBuf,
+        shows: Option<u8>,
+        /// what the next frame drawn is to find the page edited to, before it or after it
+        meanwhile: Rc<std::cell::Cell<Option<(bool, u8)>>>,
+    }
+
+    impl Browser {
+        fn write(page: &Path, version: u8) {
+            // another length each time: a file's time may not move between two writes
+            std::fs::write(page, "x".repeat(usize::from(version))).unwrap();
+        }
+    }
+
+    impl OutsideRenderer for Browser {
+        fn frame(&mut self, _: &Request, target: &Target) -> Result<Got, String> {
+            let edit = self.meanwhile.take();
+            if let Some((true, to)) = edit {
+                Self::write(&self.page, to);
+            }
+            let page = &self.page;
+            let version =
+                *(self.shows).get_or_insert_with(|| std::fs::metadata(page).unwrap().len() as u8);
+            if let Some((false, to)) = edit {
+                Self::write(&self.page, to);
+            }
+            let Target::Pixels(pixels) = target else {
+                unreachable!("drawn into memory here")
+            };
+            let (w, h) = pixels.size();
+            pixels.set(vec![version; (w * h * 4) as usize]);
+            Ok(Got::Fresh)
+        }
+
+        fn edited(&mut self, _: &str) {
+            self.shows = None;
+        }
+    }
+
+    /// Edits, undone and made again, between frames and in the middle of them: a frame shows the files as they are,
+    /// from disk or drawn, unless they changed while it was drawn.
+    #[test]
+    fn page_edit_monkey_never_shows_or_keeps_the_page_as_it_was() {
+        let project = tempdir("edits");
+        let page = project.join("pages/box/index.html");
+        for seed in [0x0ed1u32, 0x2416, 0x0f24, 7] {
+            let dir = project.join(format!("out/baked/pages-{seed}"));
+            let mut random = {
+                let mut state = seed;
+                move |n: u32| {
+                    state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (state >> 16) % n
+                }
+            };
+            let meanwhile = Rc::new(std::cell::Cell::new(None));
+            let start = |meanwhile: &Rc<std::cell::Cell<Option<(bool, u8)>>>| {
+                let (page, meanwhile) = (page.clone(), meanwhile.clone());
+                let browser = move || {
+                    Ok(Box::new(Browser {
+                        page,
+                        shows: None,
+                        meanwhile,
+                    }) as Box<dyn OutsideRenderer>)
+                };
+                let mut cache = Cached::new(browser, &project, &dir, 1 << 30).unwrap();
+                cache.ledger = Arc::default();
+                cache
+            };
+            let mut now = 1u8;
+            Browser::write(&page, now);
+            let mut cache = start(&meanwhile);
+            let mut kept = 0;
+            for step in 0..400 {
+                match random(8) {
+                    0 => {
+                        now = 1 + random(2) as u8;
+                        Browser::write(&page, now);
+                    }
+                    1 => {
+                        written(&cache);
+                        kept += cache.counts().get().kept;
+                        drop(cache);
+                        cache = start(&meanwhile);
+                    }
+                    _ => {
+                        let edit = (random(6) == 0).then(|| (random(2) == 0, 1 + random(2) as u8));
+                        meanwhile.set(edit);
+                        let request = Request {
+                            src: "pages/box/index.html",
+                            t: f64::from(random(40)) / 30.0,
+                            fps: 30.0,
+                            css: [4, 4],
+                            scale: 1.0,
+                            params: &[],
+                            duration: 2.0,
+                            mode: Mode::Export,
+                        };
+                        let target = Target::Pixels(Pixels::new(4, 4));
+                        assert_eq!(cache.frame(&request, &target), Ok(Got::Fresh));
+                        cache.end_frame();
+                        written(&cache);
+                        let shown = read_back(&target)[0];
+                        // taken only when the browser was asked
+                        let edited = edit.filter(|_| meanwhile.take().is_none());
+                        assert!(
+                            shown == now || edited.is_some(),
+                            "seed {seed}, step {step}: shows {shown} of {now}"
+                        );
+                        now = edited.map_or(now, |(_, to)| to);
+                    }
+                }
+            }
+            assert!(kept > 0, "nothing came from disk");
+        }
+        let _ = std::fs::remove_dir_all(project);
+    }
+
+    /// A page is seen reaching past its clock at some frame, as one that opens a socket when it is clicked through.
+    #[test]
+    fn page_live_monkey_keeps_no_frame_of_a_page_once_it_is_seen_live() {
+        struct Turns {
+            at: i64,
+            live: bool,
+        }
+        impl OutsideRenderer for Turns {
+            fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
+                self.live |= (request.t * request.fps).round() as i64 >= self.at;
+                Flat(Default::default()).frame(request, target)
+            }
+            fn live(&self, _: &str) -> Option<String> {
+                self.live.then(|| "opens a live connection".into())
+            }
+        }
+        let project = tempdir("live");
+        let mut state = 0x0f24u32;
+        let mut random = |n: u32| {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 16) % n
+        };
+        for round in 0..24 {
+            let dir = project.join(format!("out/baked/pages-{round}"));
+            let at = i64::from(random(30));
+            let mut cache = Cached::new(
+                move || Ok(Box::new(Turns { at, live: false })),
+                &project,
+                &dir,
+                1 << 30,
+            )
+            .unwrap();
+            cache.ledger = Arc::default();
+            let mut seen = false;
+            for _ in 0..40 {
+                let frame = random(20);
+                let request = Request {
+                    src: "pages/box/index.html",
+                    t: f64::from(frame) / 30.0,
+                    fps: 30.0,
+                    css: [8, 8],
+                    scale: 1.0,
+                    params: &[],
+                    duration: 2.0,
+                    mode: Mode::Export,
+                };
+                let target = Target::Pixels(Pixels::new(8, 8));
+                cache.frame(&request, &target).unwrap();
+                cache.end_frame();
+                seen |= i64::from(frame) >= at;
+                assert!(cache.saved());
+                assert_eq!(cache.live("pages/box/index.html").is_some(), seen);
+                assert_eq!(
+                    frames(&dir).is_empty(),
+                    seen,
+                    "round {round}: live from {at}"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(project);
+    }
+
+    fn kept_and_edited(tag: &str, new_target: impl Fn() -> Target) {
+        let project = tempdir(tag);
         let request = |t: f64, mode| Request {
             src: "pages/box/index.html",
             t,
@@ -722,15 +1062,12 @@ mod tests {
             .unwrap();
             let mut seen = vec![];
             for (t, mode) in frames {
-                let target = texture(&device, 40, 20);
-                assert_eq!(
-                    c.frame(&device, &queue, &request(*t, *mode), &target),
-                    Ok(Got::Fresh)
-                );
+                let target = new_target();
+                assert_eq!(c.frame(&request(*t, *mode), &target), Ok(Got::Fresh));
                 c.end_frame();
-                seen.push(read_back(&device, &queue, &target));
+                seen.push(read_back(&target));
             }
-            c.pump(Duration::ZERO);
+            c.pump(Duration::ZERO, None);
             assert_eq!(c.reloads(), 0);
             let counts = c.counts().get();
             assert_eq!(starts.get(), usize::from(counts.drawn > 0));
@@ -746,7 +1083,8 @@ mod tests {
                 kept: 0,
                 drawn: 2,
                 written: 2,
-                skipped: 0
+                skipped: 0,
+                live: 0,
             }
         );
         // the same export again draws none, and shows the same pixels; a preview takes the export's frames too
@@ -768,25 +1106,20 @@ mod tests {
         )
         .unwrap();
         let mut seed = 0xbac0u32;
-        let target = texture(&device, 40, 20);
+        let target = new_target();
         let mut missed = false;
         for step in 0..64 {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             let frame = if step == 0 { 0 } else { seed >> 30 };
             let mode = if seed & 1 == 0 { preview } else { Mode::Export };
-            let result = failed.frame(
-                &device,
-                &queue,
-                &request(f64::from(frame) / 30.0, mode),
-                &target,
-            );
+            let result = failed.frame(&request(f64::from(frame) / 30.0, mode), &target);
             if frame < 2 {
                 assert_eq!(result, Ok(Got::Fresh));
             } else {
                 missed = true;
                 assert_eq!(result, Err("no browser".into()));
             }
-            failed.pump(Duration::ZERO);
+            failed.pump(Duration::ZERO, None);
             failed.end_frame();
             assert_eq!(attempts.get(), usize::from(missed));
         }
@@ -797,9 +1130,46 @@ mod tests {
         assert_eq!(asked, vec![2]);
         assert_eq!(run(&[(2.0 / 30.0, preview)]).0, Vec::<i64>::new());
         assert_eq!(run(&[(2.0 / 30.0, Mode::Export)]).0, vec![2]);
+        // Even with both legacy keys present, an exact preview needs its own
+        // clock identity. A transient draw must neither read nor replace it.
+        let native = |persistent| {
+            let calls = Rc::new(RefCell::new(Vec::new()));
+            let mut cache = Cached::new(
+                move || Ok(Box::new(Flat(calls))),
+                &project,
+                project.join("out/baked/pages"),
+                1 << 30,
+            )
+            .unwrap();
+            cache.preview_cache(persistent);
+            let target = new_target();
+            assert_eq!(
+                cache.frame(&request(2.0 / 30.0, preview), &target),
+                Ok(Got::Fresh)
+            );
+            let name = cache.page_name(&target).map(str::to_owned);
+            cache.end_frame();
+            cache.finish_writes();
+            (cache.counts().get(), name)
+        };
+        let (first, exact) = native(true);
+        assert_eq!((first.drawn, first.written, first.kept), (1, 1, 0));
+        let exact = exact.unwrap();
+        assert_eq!(native(true).0.kept, 1);
+        let (live, name) = native(false);
+        assert_eq!((live.drawn, live.written, live.kept, name), (1, 0, 0, None));
+        let path = project
+            .join("out/baked/pages")
+            .join(format!("{exact}{SUFFIX}"));
+        std::fs::write(&path, b"truncated").unwrap();
+        assert_eq!(native(true).0.drawn, 1);
+        assert_eq!(native(true).0.kept, 1);
         // the page's css edited: its frames are drawn again
         std::fs::write(project.join("pages/box/box.css"), "p{color:blue}").unwrap();
         assert_eq!(run(&[(0.0, Mode::Export)]).0, vec![0]);
+        assert_ne!(native(true).1.as_deref(), Some(exact.as_str()));
+        std::fs::write(project.join("pages/box/box.css"), "p{color:red}").unwrap();
+        assert_eq!(native(true).0.kept, 1);
         let _ = std::fs::remove_dir_all(&project);
     }
 
@@ -812,6 +1182,7 @@ mod tests {
             eprintln!("no GPU adapter: skipped");
             return;
         };
+        let gpu = (device, queue);
         let project = tempdir("blocked");
         let dir = project.join("out/baked/pages");
         // one 40x20 frame: rows padded to 256 bytes, three copies
@@ -846,16 +1217,13 @@ mod tests {
                 mode: Mode::Export,
             };
             for frame in 0..30 {
-                let target = texture(&device, 40, 20);
-                assert_eq!(
-                    cache.frame(&device, &queue, &request(frame), &target),
-                    Ok(Got::Fresh)
-                );
+                let target = texture(&gpu, 40, 20);
+                assert_eq!(cache.frame(&request(frame), &target), Ok(Got::Fresh));
                 cache.end_frame();
                 let want: Vec<u8> = (0..40 * 20)
                     .flat_map(|i| [frame as u8, (i % 251) as u8, 7, 255])
                     .collect();
-                assert_eq!(read_back(&device, &queue, &target), want, "frame {frame}");
+                assert_eq!(read_back(&target), want, "frame {frame}");
             }
             assert_eq!(
                 cache.counts().get(),
@@ -863,7 +1231,8 @@ mod tests {
                     kept: 0,
                     drawn: 30,
                     written: kept,
-                    skipped: 30 - kept
+                    skipped: 30 - kept,
+                    live: 0
                 }
             );
             // the writer has not said they are on disk
@@ -886,6 +1255,7 @@ mod tests {
             eprintln!("no GPU adapter: skipped");
             return;
         };
+        let gpu = (device, queue);
         let project = tempdir("refused");
         let dir = project.join("out/baked/pages");
         let mut cache = Cached::new(
@@ -896,7 +1266,7 @@ mod tests {
         )
         .unwrap();
         let mut draw = |frame: u32| {
-            let target = texture(&device, 40, 20);
+            let target = texture(&gpu, 40, 20);
             let request = Request {
                 src: "pages/box/index.html",
                 t: f64::from(frame) / 30.0,
@@ -907,10 +1277,7 @@ mod tests {
                 duration: 2.0,
                 mode: Mode::Export,
             };
-            assert_eq!(
-                cache.frame(&device, &queue, &request, &target),
-                Ok(Got::Fresh)
-            );
+            assert_eq!(cache.frame(&request, &target), Ok(Got::Fresh));
             cache.end_frame();
             cache.saved()
         };

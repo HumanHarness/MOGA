@@ -73,8 +73,9 @@ const otherExample = {
 export const SKIP = {
   /** the fast tests (`pnpm test`) */
   test: PROSE,
-  /** the render tests (`pnpm test:render`): the Studio and the Hub are not loaded by them (web/ is: test/web-ime.test.ts) */
-  render: [...PROSE, /^studio\//, /^hub\//, /^bench\//, fastTest, otherExample],
+  /** the render tests (`pnpm test:render`): the Studio and the Hub are not loaded by them (web/ is: test/web-ime.test.ts),
+   * and no app code or test loads a model of formal/, which CI checks on its own (`reachesFormal`) */
+  render: [...PROSE, /^studio\//, /^hub\//, /^bench\//, /^formal\//, fastTest, otherExample],
 };
 
 // The example projects the UI checks reach: the ones the web version builds in (web/vite.config.ts prebuiltComponents)
@@ -104,14 +105,27 @@ const ENGINE = [
 ];
 export const reachesEngine = (files: string[] | null) => files === null || files.some((f) => ENGINE.some((r) => r.test(f)));
 // The engine with its outside renderer (moga-gpu --features cef, CEF on Linux): what it compiles, its tests and fixtures,
-// and the job itself. A full release build of the engine, so it runs only when one of these changed.
+// what makes a component's page and has it drawn (test/component-pages.test.ts), and the job itself. A full release build of the engine, so it runs only when one of these changed.
 const CEF = [
   /^engine\/(?:src|tests|fixture\/outside)\//,
-  /^engine\/(?:Cargo\.toml|Cargo\.lock|build\.rs)$/,
+  /^engine\/(?:Cargo\.toml|Cargo\.lock|build\.rs|convert-(?:core|host)\.ts)$/,
+  /^ops\/(?:cef|engine-draw|engine-render|item-covers|registry\/component-(?:frames|source))\.ts$/,
+  /^test\/(?:component-pages\.test|ring-component)\.ts$/,
   /^\.github\/workflows\/ci\.yml$/,
   /^scripts\/changes\.ts$/,
 ];
 export const reachesCef = (files: string[] | null) => files === null || files.some((f) => CEF.some((r) => r.test(f)));
+// The FFmpeg the Linux app carries (scripts/linux-ffmpeg.sh): its build, and what must work with the encoders it has.
+const LINUX_FFMPEG = [
+  /^scripts\/linux-ffmpeg\.sh$/,
+  /^engine\/src\/(?:encode\/ffmpeg|media\/(?:libav|proxy))\.rs$/,
+  /^engine\/(?:Cargo\.toml|Cargo\.lock)$/,
+  /^ops\/(?:encode|ffmpeg|openh264|proxy|proxy-variants)\.ts$/,
+  /^test\/proxy-formats\.test\.ts$/,
+  /^\.github\/workflows\/ci\.yml$/,
+  /^scripts\/changes\.ts$/,
+];
+export const reachesLinuxFfmpeg = (files: string[] | null) => files === null || files.some((f) => LINUX_FFMPEG.some((r) => r.test(f)));
 // The formal models (formal/<name>, `pnpm verify:<name>`) a change reaches: its own folder, TLC's runner, a file of the
 // code it names (formal/<name>'s files mention the code they stand for, as ops/live-copy.ts), or a changed file that
 // names the model (formal/<name>). A model tied to no code either way runs when the Studio may have changed
@@ -160,6 +174,44 @@ export function reachesFormal(files: string[] | null, read: (f: string) => strin
     return files.some((f) => f.startsWith(`formal/${n}/`) || code.has(f)) || named.has(n) || (code.size === 0 && ui);
   });
 }
+
+/** Seconds a model's check took on a GitHub runner, for the ones that take more than FORMAL_SECONDS. A guess that is off only
+ * leaves the groups less even. */
+const SLOW_FORMAL: Record<string, number> = {
+  'frame-gesture': 240,
+  'timeline-tracks': 200,
+  billing: 185,
+  access: 150,
+  'frame-supply': 95,
+  tsx: 80,
+  'frame-disk': 50,
+  agent: 45,
+  stage: 40,
+  opfs: 35,
+  presence: 20,
+  'gpu-slots': 20,
+  'page-cache': 20,
+};
+const FORMAL_SECONDS = 10;
+/** How much checking one runner takes on: about what the longest model takes alone. */
+const GROUP_SECONDS = 240;
+/** The models CI checks on one runner, one after another. */
+export type FormalGroup = { name: string; models: string };
+/** The models a change reaches, dealt to as few runners as finish about when the longest model does. Most take seconds, less
+ * than their runner takes to start and install, and a runner each (85 for a change to ci.yml) held up every other
+ * pull request's jobs. bake-cache alone needs a browser, so it keeps a runner of its own. */
+export function formalGroups(models: string[]): FormalGroup[] {
+  const cost = (m: string) => SLOW_FORMAL[m] ?? FORMAL_SECONDS;
+  const rest = models.filter((m) => m !== 'bake-cache').sort((a, b) => cost(b) - cost(a));
+  const groups = Array.from({ length: Math.ceil(rest.reduce((n, m) => n + cost(m), 0) / GROUP_SECONDS) }, () => ({ models: [] as string[], seconds: 0 }));
+  for (const m of rest) {
+    const next = groups.reduce((a, b) => (b.seconds < a.seconds ? b : a));
+    next.models.push(m);
+    next.seconds += cost(m);
+  }
+  const named = groups.map((g, i) => ({ name: g.models.length === 1 ? g.models[0]! : `group ${i + 1}`, models: g.models.join(' ') }));
+  return models.includes('bake-cache') ? [{ name: 'bake-cache', models: 'bake-cache' }, ...named] : named;
+}
 const CODE_FILE = /\.(?:ts|tsx|mjs|js|rs|swift)$/;
 const readHere = (f: string) => {
   try {
@@ -177,6 +229,6 @@ if (import.meta.main) {
   if (files === null) console.error('Cannot compare revisions; running all CI checks.');
   const models = reachesFormal(files);
   console.log(
-    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(models.filter((model) => model !== 'sync'))}`,
+    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nlinux-ffmpeg=${reachesLinuxFfmpeg(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(formalGroups(models.filter((model) => model !== 'sync')))}`,
   );
 }

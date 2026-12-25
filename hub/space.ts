@@ -120,6 +120,8 @@ export type Answer = Partial<ListAnswer> &
     billingGiven?: boolean;
     /** the order was heard to have ended, whatever came since */
     billingEnded?: boolean;
+    /** a repeat of a payment that waits, or waited, for review */
+    billingHeld?: boolean;
     /** a link's chunks the Hub lacks (or is deleting): nothing was kept */
     missing?: string[];
   };
@@ -269,10 +271,10 @@ export class SpaceCore {
         (this.sql.all('SELECT at FROM billing_events WHERE k = ?', upto)[0]?.at as string | undefined) ??
         (had?.sub?.orderId === ev.orderId && had.sub.eventAt ? had.sub.periodEnd : null);
       // looked at before the event's own id: a delivery cut off before D1 heard of it says the same again
-      if (payment && seen('review:' + payment)) return { ...this.org(), billingOutcome: 'review' as const };
+      if (payment && seen('review:' + payment)) return { ...this.org(), billingOutcome: 'review' as const, billingHeld: true };
       if (ev.settled || (receipt ? seen(receipt) : seen(ev.dedupKey)))
         return { ...this.org(), billingOutcome: 'duplicate' as const, billingGiven: !!until, billingEnded: seen(ended) };
-      if (receipt && seen('review:' + receipt)) return { ...this.org(), billingOutcome: 'review' as const };
+      if (receipt && seen('review:' + receipt)) return { ...this.org(), billingOutcome: 'review' as const, billingHeld: true };
       if (receipt && ev.occupancy && (this.records.revision() !== ev.occupancy.revision || this.records.inviting()))
         return { ...this.org(), billingOutcome: 'retry' as const };
       if (ev.eventType === 'subscription.canceled') record(ended);

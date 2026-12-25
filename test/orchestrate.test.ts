@@ -96,9 +96,9 @@ before(async () => {
       // an assignment: its first step edits what it was asked to; the url one also tries the cta, which is not its own
       const mine = user.includes('move cta') ? 'cta' : 'url';
       const tried = b.messages.filter((m: any) => m.role === 'tool').length;
-      // it edits the composition's file: a label on the element marks whose change landed
+      // it edits the file of the scene it is in: a label on the element marks whose change landed
       const mark = (id: string, by: string) => ({
-        path: 'compositions/teaser.tsx',
+        path: `compositions/teaser/${id === 'cta' ? 'action' : 'endcard'}-frame.tsx`,
         edits: [{ oldText: `id="${id}"\n`, newText: `id="${id}" label="${by}"\n` }],
       });
       if (last.role === 'user') message = call('edit', mark(mine, mine === 'cta' ? 'owner' : 'url'));
@@ -203,7 +203,7 @@ test('an orchestrator hands out, its assignments run at once and report back, an
     .messages.at(-1)
     .tools.find((t: any) => t.id === 'steal' || (t.name === 'edit' && JSON.stringify(t.input).includes('steal')));
   assert.equal(steal.ok, false);
-  const doc = fs.readFileSync(path.join(dir, 'compositions/teaser.tsx'), 'utf8');
+  const doc = fs.readFileSync(path.join(dir, 'compositions/teaser/action-frame.tsx'), 'utf8');
   const owner = list.find((a: any) => a.title === '按钮上移');
   assert.equal(
     doc.includes('id="cta" label="owner"') && !doc.includes('steal'),

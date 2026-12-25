@@ -194,7 +194,10 @@ export async function revertChange(c: Commit, s: Scope) {
  * project. Going back in one goes back in that only, the rest of the project as it is now. */
 export type Scope = { composition: string; element?: string } | null;
 /** Whether a waiting element of an agent's change is in the scope. */
-const inScope = (u: Unit, s: Scope) => !s || (u.composition === s.composition && (!s.element || u.layer === s.element || u.scene === s.element));
+const inScope = (u: Unit, s: Scope) =>
+  !s ||
+  // a composition's parts (`teaser/intro`) are of it (ops/tsx-files.ts)
+  ((u.composition === s.composition || !!u.composition?.startsWith(`${s.composition}/`)) && (!s.element || u.layer === s.element || u.scene === s.element));
 /** Restores a version (before: to just before it) in a scope: one element, one composition, or the whole project. */
 export async function restoreIn(s: Scope, commit: string, before = false) {
   if (!s) return restoreTo(commit, before);

@@ -37,7 +37,7 @@ export const params = {
   bars: { type: 'number', default: 9, min: 2, max: 24, group: 'Look' },
   palette: { type: 'string', default: 'ink', group: 'Look' },
   direction: { type: 'string', default: 'left', group: 'Look' },
-  label: { type: 'string', default: '', group: 'Text' },
+  label: { type: 'string', default: '', group: 'Text', translate: true },
   seed: { type: 'number', default: 11, group: 'Look' },
   ${RATE}
   hold: { type: 'number', default: 0.12, min: 0, group: 'Timing' },
@@ -195,4 +195,4 @@ for (const panelLabel of [false, true]) {
 }
 ind(1, `</Group>`);
 ind(0, `);`);
-write('shutter-wipe.tsx', L);
+write('shutter-wipe.tsx', L, 1.2);

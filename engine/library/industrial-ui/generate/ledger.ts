@@ -32,10 +32,10 @@ ind(
 // top left: the first row names the columns (\`heads\`), the first column the rows; figures in the wide face (\`figs\`),
 // words in bold Chinese (\`words\`; each "" where the other draws). Anchored at the top left of its box (\`boxW\` wide).
 export const params = {
-  fig: { type: 'string', default: 'FIG. 01-5 · 示意', group: 'Text' },
-  title: { type: 'string', default: '// LEDGER', group: 'Text' },
-  heads: { type: 'list', default: ['项目', '读数', '状态'], group: 'Text' },
-  words: { type: 'list', default: ['数据库', '', '正常', '磁盘', '', ''], group: 'Text' },
+  fig: { type: 'string', default: 'FIG. 01-5 · 示意', group: 'Text', translate: true },
+  title: { type: 'string', default: '// LEDGER', group: 'Text', translate: true },
+  heads: { type: 'list', default: ['项目', '读数', '状态'], group: 'Text', translate: true },
+  words: { type: 'list', default: ['数据库', '', '正常', '磁盘', '', ''], group: 'Text', translate: true },
   figs: { type: 'list', default: ['', '2.6 MB', '', '', '15.7 GB', '1.5 GB'], group: 'Text' },
   ncols: { type: 'number', default: 3, min: 1, group: 'Text' },
   rowHeight: { type: 'number', default: 120, min: 24, group: 'Look' },
@@ -97,4 +97,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   cell('figure', 'figs', r, j, rowTop, 'rowHeight * zoom', `font="IU Saira" weight={700} stretch={112} tabular color={ink}`, '44 * zoom', `(i + ${nc})`);
 });
 ind(0, `);`);
-write('ledger-table.tsx', L);
+write('ledger-table.tsx', L, 3);

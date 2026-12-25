@@ -67,7 +67,7 @@ clock, element paths and attributes, with a count in place of each list of keys.
 ```
 moga.json                 settings, the format version, packages (JSON: data, not code)
 compositions/<name>.tsx   one composition per file
-components/<name>.tsx     one component per file (or components/<name>/index.tsx with parts beside it)
+components/<name>.tsx     one component per file, its parts in components/<name>/ (as compositions/<name>/)
 packages/<scope>/<name>/  imported packages, the project's own copy, pinned in moga.json
 media/                    pictures, video, sound, fonts (bytes, by hash)
 locales/<lang>.json       translations, as today
@@ -128,6 +128,12 @@ export default () => (
 
 A composition placed in another is used as a component (`<Intro id="intro" start={0} />`); a component is placed the
 same way. An instance takes placement, time, blend, mask and the parameters declared by its file.
+
+**The parts of a file** are components written for it alone, in the folder of its name: `compositions/teaser/intro.tsx`
+for `compositions/teaser.tsx`, `callouts/chapter-card/stage.tsx` for a package's `callouts/chapter-card.tsx`. A part is
+what a group that placed, faded, clipped or timed its layers was before 3.0. It is synced, reviewed and kept in the
+history as the composition is, and goes with it when that is renamed, copied or deleted; the lists of compositions and
+components leave it out (`ops/tsx-files.ts`).
 
 **Assets are components.** Today an asset is "a reusable element template". In 1.0 that is exactly a component file
 whose parameters are what an instance may change, so the format has no third kind. (The glossary's _Asset_ follows if
@@ -198,7 +204,7 @@ None of them is ever drawn, and none is a node: no wire, no place in Draw's list
 - `<Section id title of />` is a [node section](graph-view.md#node-sections). Its `title` is a string. Its `of`
   names nodes within a layer or layers within a composition and stays `{[]}` when the last member is removed.
   Members keep their place in the source tree. A [layer group](timeline.md#group-layer) uses `<Group>` in the
-  timeline. The [TSX contract](tsx-expressions.md#layers-and-nodes) tracks legacy visual uses of that tag.
+  timeline ([TSX contract](tsx-expressions.md#layers-and-nodes)).
 - `<Marker id at text />`: straight in the composition only; `at` is a moment in seconds, a number from 0 (the unit of
   a keyframe's `at`), `text` optional. The play bar and the timeline read markers; a marker past the composition's end
   is warned about.
@@ -329,18 +335,23 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   (`moga add @moga/motion`); a named one whose copy is missing is `missing-file`. Files inside a package import each
   other relatively (`engine/format/src/format.rs` `imports`). A package is still a copy, pinned by its hash
   ([package](../../GLOSSARY.md)): renders never fetch it.
-- **Media** is a project path in a string (`src="media/clip.mp4"`), checked to exist (`missing-file`, built); its
+- **Media** is a project path in a string (`src="media/clip.mp4"`), as `import_file` answers it. The compiler lists the
+  files a composition names (`engine/format/src/summary.rs` `Named`), and `lint` and the answer to an edit check each is
+  there (`ops/tsx-media.ts`): `media/missing`, or `media/unknown` for an id (`media:<id>`), with the path to write. Its
   hash and its record stay in `library/media.json` as today.
 - **Tokens** are strings in braces, checked against the project's tokens (`unknown-token`, with did-you-mean). Text a
-  person reads is translated through `locales/` when its parameter says `translate: true` (proposed; today's
-  `x-m3e-text`).
+  person reads is drawn in the language asked: a `<Text>`'s words, and a `string` or `list` parameter that says
+  `translate: true` (`x-m3e-text` in 0.x). The compiler looks each up in `locales/<lang>.json` as the source writes it
+  (`moga-gpu --lang en`, `lang` on an operation), before anything is measured, so layout follows the translation; words
+  with none are drawn as written. An id, a name, a token or a path is never looked up. `translate` on another type is
+  `bad-params`.
 - **Fonts** are named by family (`font="Google Sans Flex"`) and found among the project's media and the shipped faces.
 
 <a id="versions"></a>
 
 ## Versions
 
-- **`moga.json` says which version of the format the project is written in**: `"format": "2.0"` (a project that says
+- **`moga.json` says which version of the format the project is written in**: `"format": "3.0"` (a project that says
   none is in 1.0, written before the version was recorded). A package's manifest says the same for what it carries
   (`engine`). A project, a bundle or a source package of an earlier major is written in today's as it comes in:
   opened (`convert_project`, once, one change of the history), copied from (`import_item`) or imported.
@@ -353,7 +364,9 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
 - **Migrations are a chain, each step checked over its format's space, not over samples** (#1345). A project
   written in any earlier format reaches today's through every step after it, in order, as a project file of Adobe's
   2024 opens in 2026: JSON version 1 (scenes) → JSON version 2 (`core/migrate.ts`) → TSX 1.0 (`engine/convert.ts`) →
-  TSX 2.0 (`core/tsx-migrate.ts`: every layer has a time of its own, #1815) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
+  TSX 2.0 (`core/tsx-migrate.ts`: every layer has a time of its own, #1815) → TSX 3.0
+  (`core/tsx-folders.ts`: a `<Group>` is a timeline folder only, and what one placed, faded, clipped, masked or timed
+  is in a file of its own, #1847) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
   - **its space**: the dimensions of what its input format can hold, generated from that format's own table of
     props and kinds (for JSON, `core/props.ts`, `engine/space.ts`), so a prop the format gains is a dimension the
     check covers (a test fails until it has a value that shows);
@@ -528,6 +541,8 @@ merges: children are an id-keyed array (`#<id>`, order a change of its own), att
   element's declared order), because the order of an object's keys is not something sync carries (the A/B found this:
   without it two copies kept the same tree in different bytes). The A/B used Prettier as a stand-in; Prettier itself
   is not used, since its layout changes between its versions and copies on different versions would disagree.
+  Imports print first and the other statements after them, except strings that led the file (`'use client';`): they
+  stay above the imports, where a tool still reads them as directives (#2472).
 - **Comments are in the tree**: the comment lines above an element are its `lead`, those inside `params` are a
   parameter's; they sync and print like any value. A comment anywhere else (inside an expression, at the end of a
   line) is moved by the printer to the nearest place the tree keeps, and lint says so once.
@@ -604,7 +619,9 @@ of layout or of anything that compiles the same keeps every cached frame.
   the engine declares an order per element). Pure: the room and every copy can load it.
 - `ops/tsx-parse.ts`: reads a file into its tree with the engine's own reader, the `moga-format` crate
   (`engine/format`) as Wasm in `engine/format/dist/`, built by `pnpm install` (`scripts/format-wasm.ts`) and not committed.
-  Node, the CLI bundle and the web version run the same module; `printTsx` is the engine's printer, byte for byte
+  Node, the CLI bundle and the web version run the same module (Node reads the `.wasm` file at the first use, the web
+  version its base64 copy: V8 keeps a script's source and strings, so bytes in JavaScript cost a long-lived process
+  twice their size, #2526); `printTsx` is the engine's printer, byte for byte
   `printTree`. `test/format-wasm.test.ts` checks it gives the tree and the errors oxc's ESTree read gave in TypeScript
   (`test/oxc-tsx-oracle.ts`) on every TSX file in the repo and on 600 broken ones. The web version loads it (926 KB,
   340 KB gzipped) when a project's sync starts, and the sync waits for it (`web/src/node/format-load.ts`,

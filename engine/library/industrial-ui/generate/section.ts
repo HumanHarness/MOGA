@@ -17,11 +17,11 @@ ind(
 // the words. Generated: both layouts write the words out once each.
 export const params = {
   number: { type: 'string', default: '01', group: 'Text' },
-  eyebrow: { type: 'string', default: '// RULE 01', group: 'Text' },
-  title: { type: 'string', default: 'ONE ACCENT', group: 'Text' },
-  cn: { type: 'string', default: '使用唯一强调色', group: 'Text' },
-  body: { type: 'string', default: '', group: 'Text' },
-  mark: { type: 'string', default: '', group: 'Text' },
+  eyebrow: { type: 'string', default: '// RULE 01', group: 'Text', translate: true },
+  title: { type: 'string', default: 'ONE ACCENT', group: 'Text', translate: true },
+  cn: { type: 'string', default: '使用唯一强调色', group: 'Text', translate: true },
+  body: { type: 'string', default: '', group: 'Text', translate: true },
+  mark: { type: 'string', default: '', group: 'Text', translate: true },
   markOn: { type: 'string', default: 'body', group: 'Text' },
   layout: { type: 'string', default: 'stack', group: 'Look' },
   bodyStyle: { type: 'string', default: 'plain', group: 'Look' },
@@ -162,4 +162,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(3, `</Group>`);
 });
 ind(0, `);`);
-write('section-head.tsx', L);
+write('section-head.tsx', L, 2.5);

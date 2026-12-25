@@ -7,13 +7,15 @@ import { Command, Popover, type CommandItem } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { CompositionUse } from '../../core/timeline-rpc.ts';
 import { rpc } from '../api';
-import { composition, info, openTab, playhead, revision, selection, stamp, timeline } from '../store';
-import { here, scoped, scopeEffect } from '../scope';
+import { activeTab, info, playhead, revision, selection, shownComposition, stamp, timeline, tsxOpen } from '../store';
+import { here, scoped, scopeEffect, type Win } from '../scope';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
+import { compositionOf, timelineName } from './history-list';
 import { layerFocus, layerSpan } from './layer-focus';
+import { openComposition } from './open-composition';
 import { seek, subject } from './feedback';
 
 /** The uses of the composition in the preview, asked again when it or the project changes. */
@@ -24,12 +26,18 @@ export const usesOpen = scoped(false);
 const pending = scoped<{ composition: string; at: number } | null>(null);
 
 const titleOf = (name: string) => info()?.compositions.find((c) => c.name === name)?.title || name;
+/** The uses of composition `name`, each composition by its name (one in TSX is answered by its file). */
+const usesOf = (name: string, w: Win, t?: number) =>
+  rpc('used_in', { composition: name, ...(t === undefined ? {} : { t }) }, w).then(
+    (all) => all.map((u) => ({ ...u, composition: compositionOf(u.composition) ?? u.composition })),
+    () => [],
+  );
 const keyOf = (u: CompositionUse) => `${u.composition}#${u.element}`;
 
 /** The composition the uses were last asked for: another one's uses go at once, never shown while its own load. */
 const askedFor = scoped('');
 scopeEffect(() => {
-  const c = composition();
+  const c = shownComposition();
   revision();
   // a layer's tab (a code layer, a nested composition, any element played alone) is inside the composition that holds
   // it: up is that composition, at the same time (the tab plays on its clock)
@@ -46,9 +54,7 @@ scopeEffect(() => {
   }
   if (!c) return;
   const w = here();
-  void rpc('used_in', { composition: c }, w)
-    .catch(() => [])
-    .then((all) => w.run(() => untracked(askedFor) === c && uses.set(all)));
+  void usesOf(c, w).then((all) => w.run(() => untracked(askedFor) === c && uses.set(all)));
 });
 
 // once the composition gone up to is in the preview: the playhead where this one's time plays, and nothing picked or
@@ -56,7 +62,8 @@ scopeEffect(() => {
 scopeEffect(() => {
   const p = pending();
   const tl = timeline();
-  if (!p || !tl || composition() !== p.composition || tl.composition !== p.composition) return;
+  // a composition in TSX is in once its file is read (its tab holds no timeline)
+  if (!p || shownComposition() !== p.composition || (timelineName(tl) !== p.composition && tsxOpen()?.path !== activeTab()?.name)) return;
   untracked(() => {
     pending.set(null);
     seek(p.at);
@@ -68,15 +75,15 @@ scopeEffect(() => {
 /** Goes up to a use: where the playhead's time plays there (used_in with t), then its composition in a tab, nothing picked. */
 export async function goUp(u: CompositionUse) {
   const w = here();
-  const from = composition();
+  const from = shownComposition();
   const t = playhead();
   usesOpen.set(false);
   const f = layerFocus();
-  const now = f ? [] : await rpc('used_in', { composition: from, t }, w).catch(() => []);
+  const now = f ? [] : await usesOf(from, w, t);
   w.run(() => {
     const at = f ? t : (now.find((x) => keyOf(x) === keyOf(u))?.at ?? u.start);
     // the tab first: a layer's tab is on the same composition, so its timeline must not count as the one gone up to
-    openTab({ kind: 'composition', name: u.composition });
+    openComposition(u.composition);
     pending.set({ composition: u.composition, at });
   });
 }

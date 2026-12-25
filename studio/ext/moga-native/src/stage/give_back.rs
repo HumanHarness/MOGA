@@ -6,16 +6,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-struct Rig {
-    device: wgpu::Device,
+pub(super) struct Rig {
+    pub(super) device: wgpu::Device,
     queue: wgpu::Queue,
-    stage: Stage,
+    pub(super) stage: Stage,
     size: u32,
     woken: Arc<AtomicBool>,
 }
 
 impl Rig {
-    fn new(size: u32, seconds: i64) -> Self {
+    pub(super) fn new(size: u32, seconds: i64) -> Self {
+        Self::showing(
+            size,
+            seconds,
+            r#"<Rect id="r" w={(t) => 8 + 8 * t} h={24} fill="red"/>"#,
+        )
+    }
+
+    pub(super) fn showing(size: u32, seconds: i64, layers: &str) -> Self {
         let instance = wgpu::Instance::default();
         let (_, device, queue) =
             pollster::block_on(moga_gpu::gpu::device(&instance, None)).unwrap();
@@ -29,7 +37,7 @@ impl Rig {
         );
         let mut session = Session::new(false);
         session.comp = format::compile(&format!(
-            r##"export default <Composition id="film" width={{{size}}} height={{{size}}} fps={{30}} duration={{{seconds}}}><Rect id="r" w={{(t) => 8 + 8 * t}} h={{24}} fill="red"/></Composition>;"##
+            r##"export default <Composition id="film" width={{{size}}} height={{{size}}} fps={{30}} duration={{{seconds}}}>{layers}</Composition>;"##
         ))
         .comp;
         stage.shown = Some(Loaded {
@@ -52,11 +60,13 @@ impl Rig {
         }
     }
 
-    /// Draws once if the view was woken, as the host does.
-    fn draw_if_woken(&mut self) {
-        if self.woken.swap(false, Ordering::SeqCst) {
+    /// Draws once if the view was woken, as the host does; whether it was.
+    fn draw_if_woken(&mut self) -> bool {
+        let woken = self.woken.swap(false, Ordering::SeqCst);
+        if woken {
             self.draw();
         }
+        woken
     }
 
     /// Lets the host draw what it is woken for until `done`.
@@ -69,7 +79,7 @@ impl Rig {
         }
     }
 
-    fn draw(&mut self) {
+    pub(super) fn draw(&mut self) {
         let size = wgpu::Extent3d {
             width: self.size,
             height: self.size,
@@ -169,16 +179,21 @@ fn a_preview_that_gave_back_the_frame_it_rests_on_fills_again_by_itself() {
     rig.host("it never filled", |s| frames(s) >= 20);
     assert!(!rig.stage.filled_up);
     let rests_on = |s: &Stage| {
-        let place = place_of(0, (64, 64), s.placed, s.seen_n);
+        let place = place_of(0, Sizes::whole((64, 64)), s.placed, s.seen_n);
         open(&s.shelf).frames.as_ref().unwrap().holds_place(place)
     };
     assert!(rests_on(&rig.stage));
     // another process asks: what is past the budget goes, and the view is woken
     ledger.set_budget(8 * FRAME);
-    rig.stage.shed.as_ref().unwrap()();
+    let word = Arc::new(());
+    let done = Arc::downgrade(&word);
+    let shed = rig.stage.shed.clone().unwrap();
+    shed(Some(word));
     let quiet = Instant::now() + Duration::from_millis(1500);
     rig.host("", |_| Instant::now() > quiet);
     assert!(!rests_on(&rig.stage) && frames(&rig.stage) <= 7);
+    shed(None);
+    assert_eq!(done.strong_count(), 0, "it never said the GPU was done");
     ledger.set_budget(80 * FRAME);
     rig.host("it stopped filling for good", |s| frames(s) == 60);
     assert!(rests_on(&rig.stage));
@@ -234,7 +249,7 @@ fn a_preview_nobody_draws_gives_back_what_another_process_waits_for() {
 }
 
 /// A 4K preview beside real processes: they ask for memory and are timed. Drawn when it
-/// is woken, and not at all while `hidden` is there; until `stop` is.
+/// is woken, and not at all while `hidden` is there; until `stop` is. Says every ten seconds how often it was.
 /// `MOGA_HOME=<empty> POOL_GIB=4 cargo test --release --lib a_full_4k_preview -- --ignored --nocapture`
 #[test]
 #[ignore = "needs gigabytes of video memory and another process"]
@@ -244,9 +259,14 @@ fn a_full_4k_preview_beside_other_processes() {
     // as many pixels as 3840x2160: a film of 32 MiB frames that no 8 GB machine holds whole
     let mut rig = Rig::new(2880, 6);
     let account = Device::start(Ledger::shared(), &home, pool, "window");
+    let (mut draws, mut said) = (0, Instant::now());
     while !home.join("stop").exists() {
         if !home.join("hidden").exists() {
-            rig.draw_if_woken();
+            draws += u32::from(rig.draw_if_woken());
+        }
+        if said.elapsed() > Duration::from_secs(10) {
+            println!("{draws} draws, {} frames kept", frames(&rig.stage));
+            (draws, said) = (0, Instant::now());
         }
         std::thread::sleep(Duration::from_millis(2));
     }

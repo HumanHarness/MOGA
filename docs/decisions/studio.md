@@ -81,7 +81,7 @@ _Accepted 2026-12-05._
 
 There is one pick (what is selected), and every place that shows elements shows it and changes it the same way:
 
-- **Pick within the open composition.** The preview, element list and selection toolbar offer the direct elements of this composition. An inline or named composition is one target. Its row's open button and a double click enter it. A click selects one element, Shift selects the range from the last click in list order and Ctrl or Command toggles one. The preview retains its optional additive mode and the nearby cards toggle membership.
+- **Pick within the open composition.** The preview, element list and selection toolbar offer the direct elements of this composition. An inline or named composition is one target. Its row's open button and a double click enter it (in TSX, [as it is placed](#only-compositions-open)). A click selects one element, Shift selects the range from the last click in list order and Ctrl or Command toggles one. The preview retains its optional additive mode and the nearby cards toggle membership.
 - **A press on nothing clears.** A press on empty space in the frame lets everything go, as Esc and the toolbar's ✕ do. A tap on the empty space around the frame is play/pause and leaves the pick alone ([moving time](#no-timeline), #462). Where elements overlap or sit in groups, a click, a double click, Ctrl/⌘ and the right-click menu's 选择图层 pick as After Effects and Figma do ([feedback](feedback.md#picking-on-the-frame)); a double click on an element holding nothing under the pointer opens it. A double click is two presses within 500 ms of each other, counted from press to press as the systems count one, and near each other (8 pt with a mouse, 32 pt with a finger, whose tap may also drift 12 pt before it is a marquee); a touch screen reports every tap as one click, so the library and the element list count their presses the same way, and a double tap on a library item opens it in its tab as the open button does (`studio/features/double-press.ts`).
 - **In sync both ways.** The element list lights every picked element, however it was picked (a click, a box, a card), and the frame outlines every element picked from the list or a card.
 - **One row of element cards, picked first.** Under the path the toolbar shows one row of cards that scrolls sideways: every picked element first, then the elements drawn nearest the pick and not in it. Each card is the same height and as wide as its element's shape (a small element is fitted, a very wide or tall one is cut to fit), with a still of the element at the note's start (its icon when it is drawn only later in the stretch), its name and what it holds (its words, a video's length, an image's size). A picked card has the selected tone behind it and a card that could join has the surface tone; nothing else marks the difference. A press adds or takes out the element and the card stays where it is, so the next press lands where the finger already is; a pick changed anywhere else, or the note's start or end moved, asks for the row again, keeping the picked cards first. The last picked element's card does not take it out, since that would close the toolbar with its words. The path no longer names the picked elements: the cards do, so it shows only where they are (the group, the composition) or a frame or a stretch. Cards carry no tooltip, so Esc still closes the toolbar after a hover. _Changed 2026-12-07, replacing "已选 over 附近: a chip moves between them" (two rows of text chips): a name alone did not say which element on the frame it was, and a chip jumping between rows moved under the finger._
@@ -245,7 +245,7 @@ Enforced by: [params sync](../../test/params-sync.test.ts), `studio/test/params-
 <a id="held-values"></a>
 _Accepted 2026-12-07._
 
-While a value is held (a slider or a number field dragged, a colour dragged on the picker's area or sliders, a keyframe moved along the play bar, a number or a name typed), it lives in memory only: its row shows the draft at once and the stage draws it through `tune` (`studio/features/preview-stage.ts`, the stage's `MOGA.tune`), once a display frame at most, so the picture follows the hand. Nothing reaches the project. One write follows as the hold ends (`onEnd` of `studio/ui/scrub.tsx`'s controls, `onChangeEnd` of the colour picker, a field left or submitted, the drag released): one commit in the history, one change sent to the room for [live sync](sync.md#room), one refreshed stage document; the stage keeps drawing what was tuned until that refresh has it (`untune(written)`), so the old value never shows in between. A press that sets a value at once (a preset colour, a switch, a choice) is its own end.
+While a value is held (a slider or a number field dragged, a colour dragged on the picker's area or sliders, a keyframe moved along the play bar, a number or a name typed), it lives in memory only: its row shows the draft at once and the stage draws it through `tune` (`studio/features/preview-stage.ts`, the stage's `MOGA.tune`), so the picture follows the hand. Nothing reaches the project. One write follows as the hold ends (`onEnd` of `studio/ui/scrub.tsx`'s controls, `onChangeEnd` of the colour picker, a field left or submitted, the drag released): one commit in the history, one change sent to the room for [live sync](sync.md#room), one refreshed stage document; the stage keeps drawing what was tuned until that refresh has it (`untune(written)`), so the old value never shows in between. A press that sets a value at once (a preset colour, a switch, a choice) is its own end.
 
 The same holds for the project's design tokens (`studio/features/tokens.tsx`): a dragged number or colour is held and written once as it is let go, and a token's name once as its field is left. Before, they were sent 400 or 600 ms after the last move, so a slow drag or a pause in typing wrote several times.
 
@@ -256,6 +256,23 @@ The Studio imports [held-stage.ts](../../studio/features/held-stage.ts). Its sta
 How the native stage draws a tune (`studio/ext/moga-native/src/stage.rs`, #1833): it sets the values in the composition it already has compiled (`Comp::tune` in `engine/format`), with nothing compiled again, and draws them on the next frame; the tune before is taken off first (`Comp::untune` gives each element its own params back). A value set this way is a number in its param's range, true or false, a plain colour or a point, for a param the engine reads again every frame (one that can be keyed, or a colour); it is set as a still value, as the source would read with it written there. The transform box's move, turn and scale, a panel's slider and colour, a keyframe's value and a camera move all take this path, so each move costs microseconds whatever the composition's size (2 µs for one element of the 500 KB `moga-promo.tsx`, where compiling it again took 37 ms). A tune may also change keyframes of a keyed param, `{ key: { at, value?, to? } }` or a list of them, each named by its moment as written: a keyframe's value open over the play bar, a keyframe dragged along its row, the keyframes picked on the timeline dragged together, and a square of the motion path dragged on the frame all draw the whole animation changed, not one still value. The TSX preview applies the key edits to a disposable tree. A converted or DOM preview can use the sampled value at the playhead (`still`). Only a tune that cannot be set so (a gradient, a colour token, a keyed mapping, a name the element does not take) is compiled by the loader, and a tune is never set in place over a composition compiled with values tuned in its source, so taking one off always gives the written source back. Why: the stage used to write each tune into the source text and compile it whole, and when a tuned prop was not written on the element, fetch it from the server to convert first: tens to hundreds of milliseconds a move, so the picture lagged the hand or, when the compile failed, did not move at all until the write.
 
 The web preview uses the same in-memory update as the native stage (#2314). The engine session replaces its previous tune with the newest one, restoring the original params on cancellation and discarding the temporary values when a document loads. While a draw is pending the stage keeps only the latest change. A transform's handles, name tab and hit testing share its draft geometry until the stage reports the boxes of the saved revision. An edit that cannot be applied to the compiled composition still goes through the source editor or converter.
+
+A value held reaches the stage in the turn the pointer moved (`turnGate` in `studio/features/value-tune.ts`, #1834, _changed 2026-12-23_). It used to go out once a display frame: two moves within one frame made the second wait for the next frame's callback, and so every move after it, while the native stage then waited for the frame after that to draw. On a Dell G15 at 60 Hz, dragging in a film of 214 elements, p90 from the pointer to the drawn frame was 35 ms, 11 of them that wait; setting the values took 0.05 ms and drawing 5. Nothing needs the limit: NSH delivers a move at most every 8 ms, and both stages draw only the newest value they were told.
+
+As the hand lets go, the Studio reads the written tree again and each row looks its element up in it. The lookup (`findElement` in `core/tsx-attr.ts`) keeps one index a tree, since walking the tree for every row cost the square of the film's size: 110 ms of a 200 to 250 ms stall after each write of 214 elements, measured in Chromium. One write is read twice, by its own refresh and by the change of the file; an answer that says what is held keeps the tree held (`took` in `studio/features/tsx-phase.ts`), so the second read works nothing out again.
+
+Measured on the same Dell after the first two changes: 21 to 24 ms at p90 from the pointer to the drawn frame (37 to 38 before, in the same session), and the longest stall after a drag is let go 88 to 96 ms at the median (342 to 357 before). At 60 Hz the aim is the first refresh after the move, which 93 to 100% of moves now make.
+
+### Walked at random by a hand
+
+`node scripts/ui-fuzz.ts --hands` presses, drags, scrolls and types on two TSX compositions with any button and
+modifier, and has something else happen while a press is held: Escape, an undo, another tab, another tool, the wheel, the
+pointer gone (`scripts/ui-perf/hands-model.ts`, #1804). After each step nothing may still be held (the `held` and
+`gesture` probes of `studio/perf.ts`), the page may not have loaded again, and no more changes may be saved than the step
+has reasons for. At the end every change is undone, which must give the project it started from, then redone, which must
+give what the hands left (`scripts/ui-perf/hands-check.ts`). A failure keeps its seed and steps for `--replay`. The
+nightly job `hands` in `.github/workflows/ui-fuzz.yml` runs 400 steps. The order of events in one gesture is
+model-checked apart, in `formal/frame-gesture`, `formal/camera-gesture`, `formal/preview-canvas` and `formal/text-edit`.
 
 ### Adding a picture edit
 
@@ -273,7 +290,7 @@ The [design lint](../../scripts/held-writes.ts) runs in `pnpm lint`. The [regres
 - `held/stage` reserves holder creation and stage tuning for the entry module and checks direct tune messages. The preview transport sends the messages. A file name starting with `held-` grants no access.
 - `held/write` follows handler calls across Studio modules and forwarded props. Move handlers and continuous changes must not commit or reach a mutating operation. An adapter may defer its operation to `write`.
 - `held/preview` checks that numeric and colour controls reach the shared holder and that picture adapters and fields return a stage change. It rejects direct writes on drag release and on blur or submit for held text edits. Navigation and controls with specialised input routing are counted separately. Adding a control in the same file does not extend that allowance.
-- `held/late` rejects a gesture that waits for a timer or an animation frame before holding its value, and an adapter whose `draw` does so. The overlay would follow the hand while the picture came a frame later. `frameGate` already limits the stage to one update a frame.
+- `held/late` rejects a gesture that waits for a timer or an animation frame before holding its value, and an adapter whose `draw` does so. The overlay would follow the hand while the picture came a frame later. `turnGate` posts the latest value as the turn ends.
 - `held/handoff` requires a file that makes an `overlay` to draw its `released()` values. Without them a finished shape or path vanishes until the stage loads the write.
 
 The lint reads the Studio's source. It cannot time the engine's own drawing, which the pixel tests in [studio-preview-transform.test.ts](../../test/studio-preview-transform.test.ts) cover.
@@ -408,17 +425,36 @@ measured on the Mac's GPU; other components that draw many of themselves (texts,
 ## 20. Previewing a source and editing an element
 
 <a id="only-compositions-open"></a>
-_Revised 2026-12-16._
+_Revised 2026-12-24._
 
 A media tab previews the source. Its list of direct uses (`source_uses`) leads to a particular element or node in
 its composition. Two uses of the same file can have different keyframes. This list follows literal sources in TSX,
 not expressions, and skips files that cannot be read.
 
-The default is to adjust values in the composition ([21](#adjust-in-composition)). Double pressing a nested
-composition still opens it. Double pressing another element in the list isolates it, as does **单独查看** on its expanded row. Its tab plays the
+The default is to adjust values in the composition ([21](#adjust-in-composition)). In a JSON composition, double
+pressing a nested composition opens it. Double pressing any other element in the list isolates it, as does **单独查看** on its expanded row. Its tab plays the
 same element on its parent's clock, with a flat list of values and just one set of property chips above the
 play bar. The count filters the list to animated values. This view owns no document or keyframes. The TSX node
 tree edits values in place. To reuse an animation, nest the composition that owns it.
+
+In a composition written in TSX (2026-12-24) the element's tab is the same file's, naming the element it shows
+(`studio/features/alone.ts`), so its tree, edits, history, clock and comments are the composition's. The stage draws
+only that element, over its own stretch, and plays only what it holds; the tab column lists it and what it holds. What
+only acts on a picture (a grade, an adjustment, an effect, a camera, a null) keeps the whole picture. A line over the
+tab's values says which of the two it is and over what stretch (仅此元素 · 0–3 s, 整个合成 · 1–4 s:
+`alone-header.tsx`). A sound has no picture, so its waveform is drawn in the frame's place with the playhead over it
+(`alone-sound.tsx`). Which rows are open is kept per tab, so what an element's tab opens leaves the composition's
+rows as they were.
+
+A nested composition opens the same way: a double press shows it **as it is placed here**, and its values are this
+placement's. The composition it places is another thing, edited for every use, so it opens by its own name:
+**打开源合成**, in the element's tab and in its menu (`open-layer.ts`). An edit of a placement never writes the file it
+places, nor the sound, video, page or component file an element shows (`test/placed-edits-monkey.test.ts`).
+
+An element deleted while its
+tab is open leaves the composition in that tab, and undoing the delete brings it back alone. What the stage shows is
+asked of its session, and an edit starts a new one, so the new session takes over what the last was asked
+(`formal/look-alone`).
 
 ## 21. An element's values and keyframes are tuned in its composition (调整)
 
@@ -471,7 +507,7 @@ either way. Its panel id comes off `RETIRED`, so a layout saved before #382 that
   top; a row opens to its keyframed values with their keyframes. Rows are not packed together; a composition with too
   many rows is split with 预合成 (`nest_elements`).
 - **Nesting goes both ways.** A composition element in a track composition is a shot of its own; a track composition
-  nested in a shot is one element, one row. A double press opens it ([20](#only-compositions-open)).
+  nested in a shot is one element, one row. A double press shows it as it is placed, 打开源合成 opens it ([20](#only-compositions-open)).
 
 **Times are always absolute.** Every element keeps its own `start` and `end` (and `track` in a track composition);
 nothing in the document says "after the one before". An agent reads and writes one kind of time whatever the

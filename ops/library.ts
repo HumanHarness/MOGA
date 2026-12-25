@@ -19,6 +19,7 @@ import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
 import { relPath, toSlashes } from './rel.ts';
 import { onExists } from './note-on.ts';
+import { onFile, withFile } from './note-file.ts';
 import { coded } from '../core/error-code.ts';
 import { framesOf } from './note-frame-files.ts';
 
@@ -194,7 +195,7 @@ export class Library {
     return fs
       .readdirSync(d)
       .filter((n) => n.endsWith('.json'))
-      .map((n) => noteAddress(asExample(readJSON(path.join(d, n))), addresses))
+      .map((n) => onFile(this.project.dir, noteAddress(asExample(readJSON(path.join(d, n))), addresses)))
       .filter(
         (e) =>
           (f.all || isMark(e)) &&
@@ -211,10 +212,10 @@ export class Library {
   example(id: string): Example {
     const f = this.exampleFile(id);
     if (!fs.existsSync(f)) throw new Error(`example ${id} not found`);
-    return noteAddress(asExample(readJSON(f)), noteAddresses(this.project.dir));
+    return onFile(this.project.dir, noteAddress(asExample(readJSON(f)), noteAddresses(this.project.dir)));
   }
   save(e: Example): Example {
-    writeJSON(this.exampleFile(e.id), noteAddress(e, noteAddresses(this.project.dir), true));
+    writeJSON(this.exampleFile(e.id), withFile(this.project.dir, noteAddress(e, noteAddresses(this.project.dir), true)));
     return e;
   }
   /** The thing an example was judged on no longer exists (deleted, or a linked video moved): its clip and snapshot remain. */

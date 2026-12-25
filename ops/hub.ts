@@ -103,12 +103,23 @@ class Refused extends Data.TaggedError('Refused')<{ error: Error }> {}
  * (the network, a timeout) has none, so what the Hub said is read from `status`, never from the message, which may
  * name the Hub's address (unreachable). */
 export type HubAnswer = Error & { status: number };
-export const hubAnswer = (status: number, message: string): HubAnswer => Object.assign(new Error(message), { status });
+export const hubAnswer = (status: number, message: string, res?: Response): HubAnswer => {
+  const s = Number(res?.headers.get('retry-after'));
+  return Object.assign(new Error(message), { status, ...(s > 0 ? { afterMs: s * 1000 } : {}) });
+};
+/** How long the Hub said to wait before asking again (ms), of a request it turned away. */
+export const hubAfter = (e: unknown): number | undefined => (e as { afterMs?: number } | null)?.afterMs;
 /** The HTTP status the Hub answered a failed request with; undefined when it never answered. */
 export const hubStatus = (e: unknown): number | undefined => {
   const s = (e as { status?: unknown } | null)?.status;
   return typeof s === 'number' ? s : undefined;
 };
+/** What the Hub refused for: an organization that keeps nothing new until its owner pays (hub/plans.ts closedSpace), coded
+ * so the Studio words it; undefined for any other answer. */
+export const orgClosed = (message: string, body: { closed?: unknown } | undefined): HubAnswer | undefined =>
+  body?.closed === 'suspended' || body?.closed === 'pending'
+    ? Object.assign(coded(body.closed === 'suspended' ? 'cloud/org_suspended' : 'cloud/org_unpaid', {}, message), { status: 413 })
+    : undefined;
 const unreachable = (e: unknown) => {
   // a browser says only "Load failed" or "Failed to fetch": its name and cause, where it gives one, say a little more
   const err = e as Error & { cause?: unknown };
@@ -149,7 +160,8 @@ export async function call<T>(p: string, init?: RequestInit): Promise<T> {
         body = undefined;
       }
       if (res.ok) return Effect.succeed(body as T);
-      const error = hubAnswer(res.status, (body as { error?: string })?.error ?? `the online library answered ${res.status}`);
+      const said = (body as { error?: string })?.error ?? `the online library answered ${res.status}`;
+      const error = orgClosed(said, body as { closed?: unknown } | undefined) ?? hubAnswer(res.status, said, res);
       if (res.status !== 408 && res.status !== 429 && res.status < 500) return Effect.fail(new Refused({ error }));
       const after = Number(res.headers.get('retry-after'));
       return Effect.fail(new Again({ error, ...(Number.isFinite(after) && after > 0 ? { after: Math.min(30_000, after * 1000) } : {}) }));

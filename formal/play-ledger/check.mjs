@@ -2,10 +2,9 @@
 // config is expected to give (EXPECT below); formal/tlc.mjs runs it. The model stands for engine/src/memory.rs,
 // engine/src/media/ahead.rs (reserve) and engine/src/frame_cache.rs (draw, give_way); docs/decisions/media.md#frame-cache
 // is the design.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the design: room set aside for each reader's frame waited on, the one shown and those the draws hold, frames past it asked for

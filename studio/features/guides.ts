@@ -4,23 +4,9 @@
 // so every change on screen is what the click really does; then it is the person's turn, and the guide watches for the
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
-import {
-  active,
-  chat,
-  composition,
-  draftQuotes,
-  draftRefs,
-  engines,
-  examples,
-  info,
-  openTab,
-  playhead,
-  selection,
-  tabs,
-  timeline,
-  type Selection,
-} from '../store';
+import { active, chat, draftQuotes, draftRefs, engines, examples, info, playhead, selection, shownComposition, tabs, timeline, type Selection } from '../store';
 import { isShown, onRail, open, panels, restoreLayout, snapshotLayout, type LayoutSnapshot } from '../panels';
+import { compositionTab, openComposition } from './open-composition';
 import { settingsOpen } from './settings-open';
 import { showChat } from './hub-view';
 import { spots } from '../ui/spot';
@@ -124,12 +110,12 @@ export const hasGuide = (name: string) => GUIDES.has(name);
 const kept = perScope(() => ({ film: '', said: 0, layout: null as LayoutSnapshot | null }));
 /** The film that was open when the guide began: the tasks that need one with something in it go back to it. */
 export const remember = () => {
-  kept().film = composition() || (info()?.compositions ?? [])[0]?.name || '';
+  kept().film = shownComposition() || (info()?.compositions ?? [])[0]?.name || '';
 };
 /** Puts the film the guide began on in the preview, in its tab, for a beat or a turn that needs it (`film`). */
 export const showFilm = () => {
   const f = kept().film;
-  if (f && composition() !== f) openTab({ kind: 'composition', name: f });
+  if (f && shownComposition() !== f) openComposition(f);
 };
 /** Puts on screen what a beat or a turn needs (`Needs`), before each one, so it holds however the person came to it
  * (back, skip, the stepper, Settings opened by hand in their turn). */
@@ -141,6 +127,11 @@ export const prepare = (n: Needs) =>
     else if (n.open) open(n.open);
     if (n.film) showFilm();
   });
+/** The kind and name of the film's tab, as the list of tabs writes them (tabs.tsx). */
+const filmTab = () => {
+  const t = compositionTab(kept().film);
+  return [t.kind, t.name];
+};
 const title = () => info()?.compositions.find((c) => c.name === kept().film)?.title ?? kept().film;
 /** What is picked, as one value that changes when the pick does. */
 const picked = (s: Selection | null) => (s ? JSON.stringify([s.layer, s.layers, s.region, s.from, s.to, s.t]) : null);
@@ -240,13 +231,13 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
           {
             do: 'choose',
             target: 'open-tab',
-            value: () => `composition:${kept().film}`,
+            value: () => filmTab().join(':'),
             item: () => `${tr('preview.kind.composition')} · ${title()}`,
             say: () => tr('guide.tabs.say1'),
             open: 'preview',
             skip: () => !kept().film,
           },
-          { do: 'point', target: () => (kept().film ? `tab-composition-${kept().film}` : null), say: () => tr('guide.tabs.say2'), open: 'preview' },
+          { do: 'point', target: () => (kept().film ? `tab-${filmTab().join('-')}` : null), say: () => tr('guide.tabs.say2'), open: 'preview' },
         ],
         yours: { say: () => tr('guide.tabs.say3'), target: 'open-tab', open: 'preview', done: () => `${tabs().length}:${active()}` },
       },

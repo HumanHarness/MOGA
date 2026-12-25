@@ -14,6 +14,8 @@ pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
 pub mod colr;
+#[cfg(not(target_arch = "wasm32"))]
+mod disk_room;
 pub mod effects;
 pub mod encode;
 pub mod loudness;
@@ -87,6 +89,8 @@ pub struct Prims {
     pub blend_space: scene::BlendSpace,
     /// the working space it is drawn in (the painter's, [`Painter::working`])
     pub working: colour::Working,
+    /// the display view it leaves through (the painter's, [`Painter::view`])
+    pub view: Option<Arc<ocio::Program>>,
     pub ops: Vec<Op>,
     /// Every path's and glyph's line segments, in frame pixels: x0, y0, x1, y1.
     pub segments: Vec<[f32; 4]>,
@@ -161,6 +165,8 @@ pub struct ShaderJob {
     pub shader: Arc<shader::Prepared>,
     pub size: [u32; 2],
     pub block: Vec<u8>,
+    /// drawn in half floats (`Item::Shader::fine`), not 8 bits
+    pub fine: bool,
 }
 
 /// A layer drawn through a `<Shader in={ref(..)}>`: its shader, read once, and what its block is made from (the
@@ -556,15 +562,19 @@ pub struct Painter {
     faces: u64,
     /// the host's stamp for the project's files ([`Painter::set_stamp`]), in each cached layer's name
     stamp: u128,
+    /// The display view every frame it paints leaves through (docs/decisions/colour.md#views): the working space to
+    /// a display's code values, run once on the finished frame in place of the output transform. None: the output
+    /// transform (`view` in the protocol, `--view` of moga-gpu).
+    pub view: Option<Arc<ocio::Program>>,
 }
 
 impl format::Lay for Painter {
-    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4] {
-        Painter::laid(self, item, run, None)
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>, lang: Option<&str>) -> [f64; 4] {
+        Painter::laid(self, item, run, lang)
     }
 
-    fn outline(&mut self, item: &Item) -> BezPath {
-        self.text_outline(item, None)
+    fn outline(&mut self, item: &Item, lang: Option<&str>) -> BezPath {
+        self.text_outline(item, lang)
     }
 
     fn measured(&self) -> u64 {
@@ -598,6 +608,7 @@ impl Painter {
             kept_layers: None,
             faces: 0,
             stamp: 0,
+            view: None,
         }
     }
 
@@ -927,6 +938,7 @@ impl Painter {
             blend_space: frame.blend_space,
             ground: frame.ground.as_deref().and_then(color).unwrap_or([0.0; 4]),
             working: self.working,
+            view: if frame.codes { None } else { self.view.clone() },
             ops: Vec::with_capacity(self.room.0.max(frame.items.len())),
             segments: Vec::with_capacity(self.room.1),
             ..Default::default()
@@ -1422,6 +1434,7 @@ impl Painter {
                     resolution,
                     time,
                     uniforms,
+                    fine,
                 } => {
                     tally.items += 1;
                     if place.opacity <= 0.0 || *w <= 0.0 || *h <= 0.0 {
@@ -1462,6 +1475,7 @@ impl Painter {
                         ),
                         shader,
                         size,
+                        fine: *fine,
                     });
                     out.ops.push(Op::Picture(PicturePrim {
                         log: None,
