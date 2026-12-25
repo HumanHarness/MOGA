@@ -1118,6 +1118,8 @@ pub struct Stage {
     play_corrections: Option<u64>,
     /// how evenly this play's film frames reached the screen, logged when it stops
     stats: crate::play_stats::PlayStats,
+    /// what the caches had done when this play started: its draws' sources, logged when it stops
+    play_sources: Option<crate::play_stats::Sources>,
     /// the tunes taken (`tune`), numbered: a tune the loader answers after a newer one was set here is not drawn
     tunes: u64,
     /// the values tuned set in the composition drawn, in place (`Comp::tune`), with what each replaced
@@ -2243,6 +2245,19 @@ impl GpuRenderer for Stage {
             }
             return;
         };
+        if self.playback.playing() != self.play_sources.is_some() {
+            let now = crate::play_stats::Sources {
+                frames: (shelf.frames.as_ref()).map_or_else(Default::default, FrameCache::stats),
+                layers: gpu.layer_stats(),
+            };
+            match self.play_sources.take() {
+                Some(start) => {
+                    let held = moga_gpu::memory::Ledger::shared().used();
+                    log::info!("{}", now.since(&start, held));
+                }
+                None => self.play_sources = Some(now),
+            }
+        }
         let Some(shown) = &mut self.shown else {
             // nothing loaded yet: the view's background shows through
             clear(frame);
