@@ -416,6 +416,14 @@ the view (`FrameCache::fill`), and so to disk, and stops when anything is asked 
 room, or after 30 fills that kept nothing; it fills only once the frame shown is kept, so filling never moves the
 clips away from a frame still to be drawn.
 
+A film of more frames than memory holds is filled to its end as well (#2385). With memory full, a frame filled takes
+the place of one outside the window around the playhead, and only once the last write put off has gone, so no frame
+leaves memory before the disk has it. A frame the disk has already is not drawn again: it is read when it is played.
+The filling ends where the disk is full of this film too, which is when a write fails or the store lets go of a frame
+used since the film has stood as it does (`Disk::crowded`; the server says when the last frame it let go of had been
+used, `x-moga-let-go`). Filling on would trade the frames nearest the playhead for ones further away, at every rest
+again (`formal/frame-disk/FillAhead.tla`).
+
 <a id="clocks"></a>
 **Which clock a play runs on (#2225, #2226, #2227).** The native stage runs on the display's clock while it plays
 (`GpuRenderer::animating`): each display frame shows the film frame due when that display frame reaches the screen
