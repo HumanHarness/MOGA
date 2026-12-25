@@ -15,7 +15,7 @@ const rate = { num: 10, den: 1 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** An engine and a server in memory: frames are keyed by their number, read back as one byte, "encoded" as is. */
-function world(files = new Map<string, Uint8Array>(), owed = false, quality?: () => Quality) {
+function world(files = new Map<string, Uint8Array>(), owed = false, quality?: () => Quality, looked: () => Promise<void> = async () => {}) {
   const asked: string[] = [];
   const read: Ask[] = [];
   const sizes: unknown[] = [];
@@ -51,7 +51,12 @@ function world(files = new Map<string, Uint8Array>(), owed = false, quality?: ()
     const f = files.get(name);
     return f ? new Response(f as BufferSource) : new Response('not baked', { status: 404 });
   }) as typeof fetch;
-  return { files, asked, shown, read, sizes, b: baker(ask, exactly, 'http://stage/', '', null, quality) };
+  const keptOf = async (names: string[]) => {
+    const kept = names.filter((n) => files.has(`${n}.rgba.z`));
+    await looked();
+    return kept;
+  };
+  return { files, asked, shown, read, sizes, b: baker(ask, exactly, 'http://stage/', '', null, quality, keptOf) };
 }
 
 test('a preview bakes at its picked quality, and never shows a frame baked at another', async () => {
@@ -138,6 +143,20 @@ test('a new composition forgets what was heavy and baked', async () => {
   b.rest(0, rate);
   await sleep(900);
   assert.equal(files.size, 0);
+});
+
+test('what an earlier session baked is shown from the first play on, nothing played slowly before (#2899)', async () => {
+  const { files, b: first } = world();
+  for (let f = 10; f < 20; f += 3) first.played(f, rate, 2, false);
+  first.rest(12, rate);
+  await sleep(900);
+  const { b, read, shown } = world(files);
+  b.rest(0, rate);
+  await sleep(900);
+  assert.equal(await b.show({ frame: 12, rate }), true);
+  assert.deepEqual(shown, [12]);
+  assert.equal(await b.show({ frame: 3, rate }), false);
+  assert.equal(read.length, 0, 'nothing is drawn for it');
 });
 
 test('baked frames are kept under their key only, within the budget, the one used longest ago going first', () => {
@@ -274,7 +293,7 @@ test('a stopped or replaced preview cannot show a late file, and the next playba
     };
     const b = baker(
       async (q) => {
-        if (q.op === 'meta') return { answer: { width: 1, height: 1 } };
+        if (q.op === 'meta') return { answer: { width: 1, height: 1, frames: 1 } };
         if (q.op === 'key') return { answer: { key: 'a'.repeat(32) } };
         if (q.op === 'show') shows++;
         return { answer: {} };
@@ -326,22 +345,24 @@ test('a GET-like 200 carrying previous bytes cannot acknowledge a write', async 
   b.forget();
 });
 
-/** A preview whose bake is stopped inside `hold` (a keep, or the read of a frame kept before) while the document
+/** A preview whose bake is stopped inside `hold` (a keep, or the lookup of a frame kept before) while the document
  * changes, and then goes on. What the engine draws is the picture's first byte. */
-async function changedDuring(hold: 'PUT' | 'GET', kept = new Map<string, Uint8Array>()) {
-  const w = world(kept);
-  const real = globalThis.fetch;
+async function changedDuring(hold: 'PUT' | 'lookup', kept = new Map<string, Uint8Array>()) {
   let go!: () => void, reached!: () => void;
   const gate = new Promise<void>((r) => (go = r));
   const there = new Promise<void>((r) => (reached = r));
   let first = true;
+  const stopHere = async () => {
+    if (!first) return;
+    first = false;
+    reached();
+    await gate;
+  };
+  const w = world(kept, false, undefined, hold === 'lookup' ? stopHere : undefined);
+  const real = globalThis.fetch;
   globalThis.fetch = async (u, init) => {
     const res = await real(u, init);
-    if (first && String(u).includes('/baked/engine/') && (init?.method ?? 'GET') === hold && res.ok) {
-      first = false;
-      reached();
-      await gate;
-    }
+    if (init?.method === hold) await stopHere();
     return res;
   };
   w.b.played(0, rate, 9, true);
@@ -371,7 +392,7 @@ test('a frame found kept as the document changed is never shown for the new one 
   t.after(() => {
     globalThis.fetch = prior;
   });
-  const { b, shown } = await changedDuring('GET', new Map([[`${'0'.repeat(32)}.rgba.z`, new Uint8Array([7, 0])]]));
+  const { b, shown } = await changedDuring('lookup', new Map([[`${'0'.repeat(32)}.rgba.z`, new Uint8Array([7, 0])]]));
   assert.equal(await b.show({ frame: 0, rate }), false);
   assert.deepEqual(shown, []);
   b.forget();
@@ -397,7 +418,7 @@ test('a frame read back or packed as the document changed is not kept (F6)', asy
     };
     const b = baker(
       async (q, bytes) => {
-        if (q.op === 'meta') return { answer: { width: 2, height: 1 } };
+        if (q.op === 'meta') return { answer: { width: 2, height: 1, frames: 1 } };
         if (q.op === 'key') return { answer: { key: 'a'.repeat(32) } };
         if (q.op === 'encode' && during === 'encode') change();
         return { answer: {}, bytes };

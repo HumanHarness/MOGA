@@ -176,29 +176,20 @@ const PAGE_BAKE_MOST: u32 = 120;
 
 /// What a baked frame's key covers beyond the frame: raise it when the same frame would draw differently (a change
 /// to the renderer's output), so frames baked before are not shown for it.
-const KEY_VERSION: &str = "moga-baked-frame-2";
+const KEY_VERSION: &str = "moga-baked-frame-3";
 
 /// The key a baked copy of `frame` is kept under (`key`): everything it draws, the engine that draws it and the host's
-/// stamp for the project's files, which a frame names but does not hold (a clip, a picture, a page, a face).
-/// `pages`: each `<Html>` page it shows with its folder's hash, as a page can be anywhere in the project, out of the
-/// stamp's sight.
+/// stamp for the project's files, which a frame names but does not hold (a clip, a picture, a page), and the faces its
+/// words can be drawn with. `pages`: each `<Html>` page it shows with its folder's hash, as a page can be anywhere in
+/// the project, out of the stamp's sight. None for a frame part of which does not serialize: it is not kept.
 pub fn frame_key(
     frame: &Frame,
     stamp: &str,
-    working: &crate::colour::Working,
+    painter: &mut crate::Painter,
     pages: &std::collections::BTreeMap<String, u128>,
-    view: Option<&crate::ocio::Program>,
-) -> String {
+) -> Option<String> {
     let mut h = xxhash_rust::xxh3::Xxh3Default::new();
-    for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
-        h.update(part.as_bytes());
-        h.update(&[0]);
-    }
-    // a project's own working space draws every frame differently; BT.709's adds nothing, so keys kept before stay
-    if !working.is_bt709() {
-        h.update(format!("{:?}", working.from_bt709).as_bytes());
-        h.update(&[0]);
-    }
+    crate::frame_cache::describe(&mut h, KEY_VERSION, frame, stamp, painter)?;
     for (src, folder) in pages {
         h.update(crate::outside::FRAME_VERSION.as_bytes());
         h.update(&[0]);
@@ -206,13 +197,12 @@ pub fn frame_key(
         h.update(&[0]);
         h.update(&folder.to_le_bytes());
     }
-    // a display view leaves every frame as other codes; none adds nothing, so keys kept before stay
-    if let Some(v) = view {
+    // a display view leaves every frame as other codes
+    if let Some(v) = &painter.view {
         h.update(format!("view {:016x}", v.key()).as_bytes());
         h.update(&[0]);
     }
-    h.update(format!("{frame:?}").as_bytes());
-    format!("{:032x}", h.digest128())
+    Some(format!("{:032x}", h.digest128()))
 }
 
 /// Frame `frame` of a film at `rate`.
@@ -1066,13 +1056,7 @@ impl Session {
                 if !unhashed.is_empty() {
                     return Ok(Step::Done(json!({ "unhashed": unhashed })));
                 }
-                let key = frame_key(
-                    &frame,
-                    &stamp,
-                    &self.painter.working,
-                    &pages,
-                    self.painter.view.as_deref(),
-                );
+                let key = frame_key(&frame, &stamp, &mut self.painter, &pages);
                 let pages: std::collections::BTreeMap<_, _> = pages
                     .into_iter()
                     .map(|(src, f)| (src, format!("{f:032x}")))

@@ -753,14 +753,14 @@ mod keyed {
     use serde::ser::SerializeStruct;
     use std::sync::Arc;
 
-    /// A steady element: its key and what it draws, so a frame's content key covers what it shows.
+    /// A steady element: what it draws. Its key is this session's alone (it counts the faces added so far), so it would
+    /// name the same frame anew in the next.
     pub(super) fn steady<S: Serializer>(
-        key: &u128,
+        _key: &u128,
         items: &Arc<[super::Item]>,
         s: S,
     ) -> Result<S::Ok, S::Error> {
-        let mut st = s.serialize_struct("Steady", 2)?;
-        st.serialize_field("key", key)?;
+        let mut st = s.serialize_struct("Steady", 1)?;
         st.serialize_field("items", &**items)?;
         st.end()
     }

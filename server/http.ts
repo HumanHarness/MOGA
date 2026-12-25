@@ -10,7 +10,7 @@
 //   POST /api/baked-stamp { files }               → { stamp }: the same, of media only the files named
 //   PUT  /baked/engine/<key>.rgba.z  body = MOG2  → kept in out/baked/engine/ (ops/engine-baked.ts); GET reads it back
 //   PUT  /baked/pages/<name>.rgba.z   body = MOG2  → an <Html> page's frame, kept in out/baked/pages/; GET reads it back
-//   GET  /api/pages-kept?names=<name>,…           → { kept: [name] }: which page frames are kept (runtime/engine-page-bake.ts)
+//   GET  /api/baked-kept?kind=engine|pages&names=<name>,… → { kept: [name] }: which of the frames baked for the preview, or of pages' frames, are kept (runtime/engine-bake.ts, engine-page-bake.ts)
 //   GET  /api/page-folder?src=<page>              → { hash }: the page's folder as its frames' names take it (ops/page-frames.ts)
 //   GET  /api/events                              → server-sent events: project files changed, render job and download progress
 //   GET  /api/ops                                 → every operation with its JSON schema
@@ -386,9 +386,13 @@ export function createHandler(
         return json(res, 200, { stamp: bakedStamp(project.dir, files) });
       }
       if (u.pathname === '/api/baked-stamp') return json(res, 200, { stamp: bakedStamp(project.dir) });
-      if (u.pathname === '/api/pages-kept')
+      if (u.pathname === '/api/baked-kept')
         return json(res, 200, {
-          kept: keptFrames(project.dir, (u.searchParams.get('names') ?? '').split(',').filter(Boolean), 'pages'),
+          kept: keptFrames(
+            project.dir,
+            (u.searchParams.get('names') ?? '').split(',').filter(Boolean),
+            u.searchParams.get('kind') === 'engine' ? 'engine' : 'pages',
+          ),
         });
       if (u.pathname === '/api/page-folder')
         return json(res, 200, {

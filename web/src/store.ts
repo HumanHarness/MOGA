@@ -116,12 +116,17 @@ const coldReader =
   (h: FileSystemFileHandle): ColdSource =>
   async (lo, hi) =>
     new Uint8Array(await (await h.getFile()).slice(lo, hi + 1).arrayBuffer());
-/** Leaves a baked second's bytes in storage: in memory, an empty stand-in with its size and time. */
-function keepCold(abs: string, size: number, lastModified: number, h: FileSystemFileHandle) {
+/** Puts a stored file in memory with its stored time: what is named by it (the preview's frames) is found again after a
+ * reload. */
+function hold(abs: string, data: string | Uint8Array, lastModified: number) {
   vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')) || '/', { recursive: true });
-  vol.writeFileSync(abs, '');
+  vol.writeFileSync(abs, data);
   const t = new Date(lastModified);
   vol.utimesSync(abs, t, t);
+}
+/** Leaves a baked second's bytes in storage: in memory, an empty stand-in with its size and time. */
+function keepCold(abs: string, size: number, lastModified: number, h: FileSystemFileHandle) {
+  hold(abs, '', lastModified);
   backCold(vol, abs, size, coldReader(h));
 }
 
@@ -138,10 +143,7 @@ async function keepInStorage(abs: string, file: { size: number; lastModified: nu
     src.close();
     return false;
   }
-  vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')) || '/', { recursive: true });
-  vol.writeFileSync(abs, '');
-  const t = new Date(file.lastModified);
-  vol.utimesSync(abs, t, t);
+  hold(abs, '', file.lastModified);
   backWith(vol, abs, src);
   return true;
 }
@@ -314,8 +316,7 @@ async function take(root: FileSystemDirectoryHandle, rel: string, file: File, ha
   const data = new Uint8Array(await file.arrayBuffer());
   if (changed()) return true;
   // Hydration is already durable. Like handle-backed files it must never queue a mirror.
-  vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')), { recursive: true });
-  vol.writeFileSync(abs, data);
+  hold(abs, data, file.lastModified);
   remember(abs, data);
   return true;
 }
