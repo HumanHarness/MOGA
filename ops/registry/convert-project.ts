@@ -27,7 +27,6 @@ import { movedLayers, movedTarget, upgradeProject } from '../../core/project-for
 import { formatFile, type Files } from '../../core/sync-patch.ts';
 import { upgrade } from '../../core/tsx-upgrade.ts';
 import { formatFiles } from '../format-files.ts';
-import { forgetMemos } from '../memo.ts';
 import { readOnlyWhy, remoteWrites } from '../live-sync.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
