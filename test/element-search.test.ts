@@ -78,7 +78,7 @@ test("a composition written in TSX is searched too: its layers by their attribut
   fs.copyFileSync(new URL('../engine/fixture/source/layers.tsx', import.meta.url), path.join(dir, 'compositions', 'layers.tsx'));
   fs.writeFileSync(
     path.join(dir, 'compositions', 'reel.tsx'),
-    'export default (\n  <Composition id="reel" duration={4} fps={30} width={640} height={360} timeline="tracks">\n    <Track id="v1">\n      <Text id="slate" duration={2} text="Clapboard" />\n    </Track>\n  </Composition>\n);\n',
+    'export default (\n  <Composition id="reel" duration={4} fps={30} width={640} height={360} timeline="tracks">\n    <Track id="v1">\n      <Text id="slate" duration={2} text="Clapboard" displayName="Opening card" label="violet" />\n    </Track>\n  </Composition>\n);\n',
   );
   const [title] = await run({ q: 'Layers and nodes', composition: 'layers' });
   // the words are a node's (words, a Text inside the title layer): the layer is not named for them, nor the node
@@ -87,6 +87,9 @@ test("a composition written in TSX is searched too: its layers by their attribut
   assert.deepEqual([badge.id, badge.type, badge.path, badge.clip], ['badge', 'layer', '/layers/badge', undefined]);
   const [slate] = await run({ q: 'Clapboard' });
   assert.deepEqual([slate.composition, slate.id, slate.text, slate.clip], ['reel', 'slate', 'Clapboard', true]);
+  // found by what people call it, and named so; its label is a colour, not a name
+  const [called] = await run({ q: 'opening card' });
+  assert.deepEqual([called.id, called.name], ['slate', 'Opening card']);
 });
 
 test('an element of a TSX composition that places another names it; one that places a component does not', async () => {
