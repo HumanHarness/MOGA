@@ -67,14 +67,7 @@ export function PageDomainsSection() {
         {domains().length ? (
           <View class="flex-row flex-wrap gap-(--space-2)">
             {domains().map((d) => (
-              <Chip
-                key={d}
-                label={d}
-                icon="globe"
-                tone="raised"
-                onRemove={fixed() ? undefined : () => void change({ remove: [d] })}
-                testID={`page-domain-${d}`}
-              />
+              <Chip label={d} icon="globe" tone="raised" onRemove={fixed() ? undefined : () => void change({ remove: [d] })} testID={`page-domain-${d}`} />
             ))}
           </View>
         ) : (
