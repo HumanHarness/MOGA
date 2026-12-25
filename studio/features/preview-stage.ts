@@ -8,7 +8,8 @@ import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks
 import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
 import type { LoadStep, LoadTrace } from './stage-trace';
 export type { LoadStep, LoadTrace } from './stage-trace';
-import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
+import { activeTab, asset, composition, duration, lang, mode, playhead, playing, reference, tell, tellError, timeline } from '../store';
+import { frameRate } from './frame-rate';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
 import { noteStageFormat } from './preview-format';
@@ -99,6 +100,11 @@ const HEAD_MS = 1000 / 15;
 // compare mode has stages of its own (features/compare.tsx); this one is not on screen then
 export const post = (m: object) => {
   if (!untracked(comparing)) st().web?.postMessage(JSON.stringify(m));
+};
+/** A menu of a layer's `attr` opened. One of blend modes: the preview makes the shader of those that read what is under
+ * them now, which it does not have for a film with none of them, so the one picked is drawn sooner (#2712). */
+export const choicesOpened = (attr: string) => {
+  if (attr === 'blend') post({ type: 'blend-modes' });
 };
 /** Between Studio redraws the stage can already be several frames ahead. A moved playhead takes precedence. */
 function heldTime() {
@@ -659,7 +665,7 @@ scopeEffect(() => {
 });
 
 /** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */
-const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : (timeline()?.fps ?? 30))));
+const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : frameRate())));
 
 // play in real time from the playhead: a composition on the stage's own clock, frame-exact; a reference video in its own
 // <video> (the stage reports each frame); a sound in the app (sound-frame.tsx); compare mode stepped from here

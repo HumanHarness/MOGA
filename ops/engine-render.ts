@@ -39,6 +39,11 @@ export const engineBinary = () => process.env.MOGA_GPU ?? path.join(ENGINE, 'tar
 export const pagesBinary = () =>
   process.env.MOGA_GPU_PAGES ?? process.env.MOGA_GPU ?? path.join(ENGINE, 'target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu');
 
+/** The environment moga-gpu draws in: where MOGA's runtime folder is, whose `stage.html` names the faces a text draws
+ * with and beside which the packs' are. The program may be far from it (the desktop app's is in bin/, MOGA_GPU names one
+ * anywhere), so it is told rather than left to look (#2724). */
+export const engineEnv = (): NodeJS.ProcessEnv => ({ ...process.env, MOGA_RUNTIME: path.resolve(import.meta.dirname, '../runtime') });
+
 type SummaryElement = { kind?: string; children?: SummaryElement[] };
 /** Whether a composition, as `moga-gpu --summary` tells it, has `<Html>` layers. */
 export const hasPages = (elements: SummaryElement[] | undefined): boolean => (elements ?? []).some((e) => e.kind === 'Html' || hasPages(e.children));
@@ -50,12 +55,12 @@ export const hasPages = (elements: SummaryElement[] | undefined): boolean => (el
  * the CEF beside it. With `project`, the frames
  * the pages give are kept in its out/baked/pages/ and read back next time (pageCacheArgs). */
 export function engineCommand(pages: boolean, project?: string): { bin: string; outside: string[]; env: NodeJS.ProcessEnv } {
-  if (!pages || !fs.existsSync(pagesBinary())) return { bin: engineBinary(), outside: [], env: process.env };
+  if (!pages || !fs.existsSync(pagesBinary())) return { bin: engineBinary(), outside: [], env: engineEnv() };
   const cef = cefFound();
   return {
     bin: pagesBinary(),
     outside: ['--outside', 'cef', ...(project ? pageCacheArgs(project) : [])],
-    env: cef ? { ...process.env, ...cefEnv(cef) } : process.env,
+    env: { ...engineEnv(), ...(cef && cefEnv(cef)) },
   };
 }
 
@@ -124,7 +129,7 @@ export function engineSource(a: {
   // a tuned preview's source: the Wasm engine reads its diagnostics as it loads it
   if (!fs.existsSync(engineBinary()) || a.tune) return { file };
   // the source is in out/engine: --media is where the project's own fonts are, as its render finds them
-  const check = spawnSync(engineBinary(), ['--source', file, '--media', a.dir, '--check'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const check = spawnSync(engineBinary(), ['--source', file, '--media', a.dir, '--check'], { encoding: 'utf8', maxBuffer: 1 << 28, env: engineEnv() });
   if (check.status) return { skipped: `moga-gpu --check failed (${check.status})` };
   const said = (JSON.parse(check.stdout) as { diagnostics: { message?: string }[] }).diagnostics;
   if (said.length) return { skipped: `moga-gpu --check: ${said[0]?.message ?? 'a diagnostic'}` };

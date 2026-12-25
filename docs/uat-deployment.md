@@ -58,10 +58,11 @@ Do **not** grant GitHub Actions access to WorkOS API keys, webhook secrets, or P
   - `HUB_ADMIN_TOKEN` _(optional break-glass only)_: Separate UAT-only admin token if ever needed.
 - **Waffo Pancake Test Mode (optional; test-only, never Pancake Live):**
   - Worker Secrets: `WAFFO_TEST_PRIVATE_KEY`, `WAFFO_TEST_WEBHOOK_PUBLIC_KEY`.
-  - Worker Variables (preserved across deploys by `"keep_vars": true` in `hub/wrangler.uat.jsonc`): `WAFFO_TEST_MODE=true`, `WAFFO_TEST_MERCHANT_ID`, `WAFFO_TEST_STORE_ID`, `WAFFO_TEST_PRODUCTS` (or the six `WAFFO_TEST_PRODUCT_<PLAN>_<INTERVAL>` vars), and optional `WAFFO_TEST_ALLOW_USERS`.
+  - Worker Variables (preserved across deploys by `"keep_vars": true` in `hub/wrangler.uat.jsonc`): `WAFFO_TEST_MODE=true`, `WAFFO_TEST_MERCHANT_ID`, `WAFFO_TEST_STORE_ID`, `WAFFO_TEST_PRODUCTS` (or the six `WAFFO_TEST_PRODUCT_<PLAN>_<INTERVAL>` vars), and optional `WAFFO_TEST_ALLOW_USERS`. `WAFFO_ORG_CHECKOUT=on` (organizations may buy) is set in `hub/wrangler.uat.jsonc`.
   - Until `WAFFO_TEST_MODE` and all required Test Mode credentials/products are set, `/v1/billing/test/checkout` and `/v1/webhooks/waffo/test` safely return `503`.
 - **Live billing rehearsed against Waffo Test Mode (optional; [billing-live](decisions/hub.md#billing-live)):** UAT runs production's live billing code with Test Mode keys, never Pancake Live ones.
   - Worker Variables: `WAFFO_LIVE_ENV=test`, `WAFFO_LIVE_CHECKOUT=on`, optional `WAFFO_LIVE_ALLOW_USERS`. With `WAFFO_LIVE_ENV=test` the Hub uses the Test Mode credentials and products above for any `WAFFO_LIVE_*` left unset, so no key is copied.
+  - Optional Worker Secret `STAFF_EMAIL`: who is emailed when a payment's amount is off ([runbook](billing-runbook.md)); the endpoint must be subscribed to `subscription.payment_succeeded`.
   - Until the Test Mode set is complete, `/v1/billing/checkout`, `/v1/billing/cancel`, `/v1/billing/portal` and `/v1/webhooks/waffo` return `503`.
 
 ### 3. External Staging Callback & Webhook Endpoints

@@ -5,7 +5,8 @@
 //     -H 'content-type: application/json' -d '{"composition":"cut","elements":["v2/title"],"label":"red"}'
 // Against a running `moga serve` on its default port with the seeded demo and its track composition
 // (node scripts/studio-seed.ts --tracks): nsh test --target web test/timeline-type-keep.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 import { openTimeline } from './open-timeline';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -16,8 +17,7 @@ test('a value being typed keeps its field while its row is read again, and Enter
     width: 1600,
     height: 1000,
     colorScheme: 'light',
-    network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.settings': ZH },
   });
   await openTimeline(app, 'cut');
   // picked, its track opens its values

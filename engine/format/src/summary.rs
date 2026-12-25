@@ -51,6 +51,33 @@ pub struct Summary<'a> {
     /// the words a person reads, as written (`crate::format::Words`)
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     pub words: &'a [crate::format::Words],
+    /// the files its elements name, as they name them: whether they are there is the host's to say
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Named>,
+}
+
+/// A file an element draws or plays, as its attribute names it.
+#[derive(Debug, Serialize)]
+pub struct Named {
+    pub element: String,
+    pub attr: &'static str,
+    pub name: String,
+}
+
+/// Every file `nodes` and what they hold name.
+fn named(nodes: &[Node], out: &mut Vec<Named>) {
+    for n in nodes {
+        for attr in ["src", "lut"] {
+            if let Some(Param::Fixed(Value::Str(name))) = n.props.get(attr) {
+                out.push(Named {
+                    element: n.id.clone(),
+                    attr,
+                    name: name.clone(),
+                });
+            }
+        }
+        named(&n.children, out);
+    }
 }
 
 fn number(n: &Node, k: &str) -> Option<f64> {
@@ -200,10 +227,15 @@ pub fn at(c: &Comp, t: f64) -> Vec<crate::boxes::PreviewBox> {
 
 /// What a compile gives the read operations.
 pub fn summary(out: &Output) -> Summary<'_> {
+    let mut files = vec![];
+    if let Some(c) = &out.comp {
+        named(&c.nodes, &mut files);
+    }
     Summary {
         composition: out.comp.as_ref().map(composition),
         diagnostics: &out.diagnostics,
         words: &out.words,
+        files,
     }
 }
 

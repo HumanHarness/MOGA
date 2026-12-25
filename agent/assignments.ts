@@ -221,7 +221,7 @@ export class Assignments {
     if (owns.length) {
       const on = a.composition || o.composition;
       // a composition in TSX by its elements' ids, one still in JSON by its elements'
-      const ids = (on && tsxIds(this.host.project.dir, on)) || new Set<string>();
+      const ids = (on && tsxIds(this.host.project, on)) || new Set<string>();
       const walk = (els: Layer[] = []) => els.forEach((e) => (ids.add(e.id), walk((e as { elements?: Layer[] }).elements)));
       try {
         if (on && !ids.size) walk(migrate(this.host.project.get('compositions', on)).elements as Layer[]);

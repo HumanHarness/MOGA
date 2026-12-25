@@ -1,6 +1,7 @@
 // A grant precedes a local budget increase. Only the account thread and CLI startup touch disk.
 // Immutable names also cover the interval before the first usage report and after a writer stalls.
-use super::{DEFAULT_BUDGET, Holding, Ledger, MIB, alive, available, now_ms};
+use super::broker::{AHEAD, ASKED, Broker, LATER, NOW, Role, split};
+use super::{Class, DEFAULT_BUDGET, Holding, Ledger, MIB, alive, available, now_ms};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io;
@@ -145,10 +146,11 @@ fn wanted(dir: &Path, own: u32) -> bool {
     };
     names.flatten().any(|e| {
         let name = e.file_name();
-        let Some(pid) = name.to_str().and_then(|n| n.strip_suffix(".want")) else {
+        let Some(name) = name.to_str().and_then(|n| n.strip_suffix(".want")) else {
             return false;
         };
-        match pid.parse::<u32>() {
+        // a thread of it that waits by itself says so after the number
+        match name.split('.').next().unwrap_or(name).parse::<u32>() {
             Ok(pid) if pid == own => false,
             Ok(pid) if alive(pid) => true,
             Ok(_) => {
@@ -174,6 +176,38 @@ struct Claim {
     file: PathBuf,
     bytes: u64,
     left: Left,
+}
+
+impl Claim {
+    fn publish(dir: &Path, engine: bool, left: &Left, bytes: u64) -> io::Result<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        // Prefixes outside the UUID layout distinguish engine and window from Node claims.
+        let tag = if engine { "e" } else { "a" };
+        let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+        let file = dir.join(format!(
+            "{}.{}.{tag}-{:x}-{serial:x}.claim",
+            std::process::id(),
+            bytes / MIB,
+            now_ms()
+        ));
+        fs::File::create_new(&file).map(|_| Claim {
+            file,
+            bytes,
+            left: left.clone(),
+        })
+    }
+
+    /// `bytes` in claims of at most [`GRANT`].
+    fn publish_all(dir: &Path, engine: bool, left: &Left, bytes: u64) -> io::Result<Vec<Self>> {
+        let mut all = Vec::new();
+        let mut rest = bytes;
+        while rest > 0 {
+            let claim = Self::publish(dir, engine, left, rest.min(GRANT))?;
+            rest -= claim.bytes;
+            all.push(claim);
+        }
+        Ok(all)
+    }
 }
 
 impl Drop for Claim {
@@ -221,6 +255,10 @@ pub(super) struct Grants {
     short: bool,
     /// the least it asks for, where that is not its role's
     floor: Option<u64>,
+    /// asked for more, and told what is held, while there is one; else the files decide
+    pub(super) broker: Option<Broker>,
+    /// bytes it lent and that are in no claim yet
+    lent: u64,
 }
 
 impl Grants {
@@ -229,6 +267,17 @@ impl Grants {
             floor: Some(bytes),
             ..Self::default()
         }
+    }
+
+    /// The first of the grant, which goes on whatever others want, and its class: the frame a window shows, a job's
+    /// engine.
+    fn floor(&self, engine: bool) -> (u64, usize) {
+        let (least, firm) = if engine {
+            (2 * BLOCK, ASKED)
+        } else {
+            (DEFAULT_BUDGET, NOW)
+        };
+        (self.floor.unwrap_or(least), firm)
     }
 
     #[cfg(test)]
@@ -270,6 +319,17 @@ impl Grants {
 
     pub(super) fn refresh(&mut self, ledger: &Ledger, dir: &Path, pool: u64, window: Option<u64>) {
         lock(&self.left).retain(|file| !gone(file));
+        let engine = window.is_some();
+        let (floor, firm) = self.floor(engine);
+        if let Some(broker) = &mut self.broker {
+            let role = Role {
+                what: if engine { "engine" } else { "window" },
+                least: floor / MIB,
+                most: pool / MIB,
+            };
+            self.lent += broker.hear(&role, split(ledger, self.total, floor, firm)) * MIB;
+            self.asked = self.asked.max(broker.asked());
+        }
         if window.is_none() && wanted(dir, std::process::id()) {
             self.asked = Some(Instant::now());
         }
@@ -294,7 +354,12 @@ impl Grants {
             Err(_) => ledger.set_budget(ledger.budget().min(pool).min(BLOCK).min(self.total)),
         }
         self.before = ledger.used();
-        self.short = window.is_some() && ledger.budget() < 2 * BLOCK;
+        // the broker knows what waits for it
+        self.short =
+            engine && ledger.budget() < floor && !self.broker.as_ref().is_some_and(Broker::on);
+        if let Some(broker) = &mut self.broker {
+            broker.holds(split(ledger, self.total, floor, firm));
+        }
     }
 
     fn resize(
@@ -313,6 +378,11 @@ impl Grants {
                 self.total = self.claims.iter().map(|c| c.bytes).sum();
             }
         }
+        let engine = window.is_some();
+        // taken off first: what cannot be written goes back
+        let lent = std::mem::take(&mut self.lent);
+        self.claims
+            .extend(Claim::publish_all(dir, engine, &self.left, lent)?);
         self.total = self.claims.iter().map(|c| c.bytes).sum();
         let landing = if pool <= SMALL || self.asked.is_some_and(|at| at.elapsed() < LINGER) {
             LANDING.min(pool / 4)
@@ -330,20 +400,21 @@ impl Grants {
         };
         // Keep headroom for the next poll without claiming the whole device for an idle session.
         let used = ledger.used();
-        let floor = self.floor.unwrap_or(if window.is_some() {
-            2 * BLOCK
-        } else {
-            DEFAULT_BUDGET
-        });
+        let (floor, firm) = self.floor(engine);
         let extra = ledger.uncovered().div_ceil(MIB) * MIB;
         // Twice what is held, not a fixed step past it. The frame cache stops an eighth short of the budget, so a step
         // smaller than that eighth never came, and a steady 64 MiB a second loses most of a 4K film on its first pass.
-        let target = used
+        let mut target = used
             .saturating_add(used.max(BLOCK))
             .div_ceil(MIB)
             .saturating_mul(MIB)
             .max(floor)
             .min(left(&[])?.saturating_sub(extra));
+        let broker = self.broker.as_mut().filter(|b| b.on());
+        let owed = broker.map_or(0, |b| b.owed()) * MIB;
+        if owed > 0 {
+            target = target.min(self.total.saturating_sub(owed).max(floor));
+        }
         ledger.set_budget(target.min(self.total));
         // A texture let go still takes its memory until the GPU has finished with it, those let go while this looks
         // too. Anything else that went (a decoder's picture) stays covered until the next refresh.
@@ -367,44 +438,46 @@ impl Grants {
             self.total = remaining;
             self.claims.pop();
         }
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        // Prefixes outside the UUID layout distinguish engine and window from Node claims.
-        let tag = if window.is_some() { "e" } else { "a" };
-        let left_over = self.left.clone();
-        let publish = |bytes: u64| {
-            let serial = NEXT.fetch_add(1, Ordering::Relaxed);
-            let file = dir.join(format!(
-                "{pid}.{}.{tag}-{:x}-{serial:x}.claim",
-                bytes / MIB,
-                now_ms()
-            ));
-            fs::File::create_new(&file).map(|_| Claim {
-                file,
-                bytes,
-                left: left_over.clone(),
-            })
-        };
         // The last grant covers bytes still held, and more than it may: a smaller one stands in for it. That one is
         // there first, so the others count both for a moment and never neither.
         let last = self.claims.last().map_or(0, |c| c.bytes);
         if let Some(part) = part_of_last(self.total, last, target, used(ledger)) {
-            let smaller = publish(part)?;
+            let smaller = Claim::publish(dir, engine, &self.left, part)?;
             *self.claims.last_mut().unwrap() = smaller;
             self.total = target;
             ledger.set_budget(target);
         }
         self.owes = self.total > target;
+        let broker = self.broker.as_mut().filter(|b| b.on());
         if target <= self.total {
+            if let Some(broker) = broker {
+                broker.drop_ask();
+            }
             return Ok(());
         }
         let bytes = (target - self.total).div_ceil(MIB) * MIB;
-        let mut pending = Vec::new();
-        let mut rest = bytes;
-        while rest > 0 {
-            let claim = publish(rest.min(GRANT))?;
-            rest -= claim.bytes;
-            pending.push(claim);
+        if let Some(broker) = broker {
+            let pressing: u64 = [Class::Now, Class::Ahead, Class::Asked]
+                .map(|c| ledger.held(c))
+                .iter()
+                .sum();
+            let class = if self.total < floor {
+                firm
+            } else if pressing + BLOCK > self.total {
+                firm.max(AHEAD)
+            } else {
+                LATER
+            };
+            // what was just asked back is not asked for again at once
+            if class < LATER || self.asked.is_none_or(|at| at.elapsed() >= LINGER) {
+                broker.ask(class, bytes / MIB, BLOCK / MIB);
+            }
+            return Ok(());
         }
+        if self.broker.as_ref().is_some_and(Broker::greeting) {
+            return Ok(());
+        }
+        let mut pending = Claim::publish_all(dir, engine, &self.left, bytes)?;
         // The last publisher sees all earlier outstanding claims. Both may lose, never both win.
         if self.total + bytes
             <= left(&pending)?.saturating_sub(ledger.uncovered().div_ceil(MIB) * MIB)

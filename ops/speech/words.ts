@@ -31,7 +31,8 @@ export function wordsOf(pieces: Heard[], seg: SpeechSegment): TranscriptWord[] {
     if (PUNCT.test(text) && !CJK.test(text)) {
       const last = out.at(-1);
       if (last) last.text += text;
-      open = false;
+      // a mark inside a word leaves it open: It's is `▁It`, `'`, `s`, and 3.5 is `▁3`, `.`, `5` (#2725)
+      open &&= !begins;
       continue;
     }
     const parts = runs(text);

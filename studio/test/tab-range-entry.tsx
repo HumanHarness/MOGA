@@ -1,7 +1,8 @@
 import { keymap } from 'nsh';
 import { setTabs } from '../features/tab-layout';
 import { rpc } from '../api';
-import { loadProject, openTab } from '../store';
+import { loadProject } from '../store';
+import { openComposition } from '../features/open-composition';
 import '../App';
 import colors from './fixtures/orbit-colors.json';
 
@@ -37,7 +38,7 @@ keymap.bind(
     f6: () =>
       void rpc('put_composition', { name: 'tab-range-demo', composition: demo })
         .then(() => loadProject())
-        .then(() => openTab({ kind: 'composition', name: 'tab-range-demo' })),
+        .then(() => openComposition('tab-range-demo')),
     f7: () => void rpc('delete_composition', { name: 'tab-range-demo' }).then(() => loadProject()),
   },
   { when: 'always' },

@@ -12146,6 +12146,13 @@ impl Comp {
         self.nodes.iter().any(Node::has_video)
     }
 
+    /// Whether an element may be drawn with a blend mode whose shader reads what is under it (moga-gpu's `blend_fs`):
+    /// any but `screen` and `add`, which the GPU's own blending does. `multiply` counts, as over a ground that is not
+    /// opaque it reads it. So does a mode worked out while the film plays.
+    pub fn may_read_backdrop(&self) -> bool {
+        self.nodes.iter().any(Node::may_read_backdrop)
+    }
+
     /// Frame for decoder preroll only. Keep the original scope for references and sample
     /// whole video subtrees so trimming, masks, layout and nested clocks use the draw path.
     pub fn clip_frame_lay(&self, t: f64, lay: &mut dyn Lay) -> Frame {
@@ -13746,6 +13753,17 @@ impl Node {
 
     fn has_video(&self) -> bool {
         self.kind == Kind::Video || self.children.iter().any(Node::has_video)
+    }
+
+    fn may_read_backdrop(&self) -> bool {
+        let reads = |v: &Value| !matches!(v, Value::Str(s) if ["normal", "screen", "add"].contains(&s.as_str()));
+        let own = match self.prop("blend") {
+            None => false,
+            Some(Param::Fixed(v)) => reads(v),
+            Some(Param::Steps(steps)) => steps.iter().any(|(_, v)| reads(v)),
+            Some(_) => true,
+        };
+        own || self.children.iter().any(Node::may_read_backdrop)
     }
 
     /// whether it is drawn and laid out now: `when` true (not 0), or no `when`
@@ -17095,6 +17113,43 @@ pub use crate::eval::keys::sample;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_film_may_read_its_backdrop_only_through_a_blend_mode_that_does() {
+        let reads = |layers: &str| {
+            let src = format!(
+                r#"export default (<Composition id="c" width={{64}} height={{64}} fps={{30}} duration={{2}} blend="linear">{layers}</Composition>);"#
+            );
+            let out = compile(&src);
+            let comp = out
+                .comp
+                .unwrap_or_else(|| panic!("{layers}: {:?}", out.diagnostics));
+            comp.may_read_backdrop()
+        };
+        let rect = |blend: &str| {
+            format!(r#"<Rect id="r" x={{9}} y={{9}} w={{9}} h={{9}} fill="red" {blend} />"#)
+        };
+        for plain in [
+            "",
+            r#"blend="normal""#,
+            r#"blend="screen""#,
+            r#"blend="add""#,
+        ] {
+            assert!(!reads(&rect(plain)), "{plain}");
+        }
+        for blend in [
+            r#"blend="multiply""#,
+            r#"blend="overlay""#,
+            r#"blend="luminosity""#,
+        ] {
+            assert!(reads(&rect(blend)), "{blend}");
+            let within = format!(
+                r#"<Group id="l"><Group id="g">{}</Group></Group>"#,
+                rect(blend)
+            );
+            assert!(reads(&within), "{within}");
+        }
+    }
 
     #[test]
     fn a_font_stack_is_read_as_one_without_apple_system() {
@@ -22966,17 +23021,21 @@ export default (<Composition id="f" width={{100}} height={{100}} fps={{30}} dura
             ("industrial-ui/shutter-wipe.tsx", "ShutterWipe"),
             ("industrial-ui/terminal-card.tsx", "TerminalCard"),
         ] {
-            let src = std::fs::read_to_string(format!(
-                "{}/../library/{file}",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap();
+            let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library");
+            let component = library.join(file);
+            let src = std::fs::read_to_string(&component).unwrap();
             let main = format!(
                 "import {tag} from \"./c.tsx\";\nexport default (\n  <Composition id=\"m\" width={{640}} height={{360}} fps={{30}} duration={{2}}>\n    <{tag} id=\"a\" label=\"Revenue\" />\n  </Composition>\n);\n"
             );
             let files: HashMap<&str, &str> =
                 HashMap::from([("c.tsx", src.as_str()), ("main.tsx", main.as_str())]);
-            let out = compile_files("main.tsx", &|p: &str| files.get(p).map(|s| s.to_string()));
+            // the files it is made of are in the folder beside it
+            let out = compile_files("main.tsx", &|p: &str| {
+                files
+                    .get(p)
+                    .map(|s| s.to_string())
+                    .or_else(|| std::fs::read_to_string(component.with_file_name(p)).ok())
+            });
             let errors: Vec<_> = out
                 .diagnostics
                 .iter()

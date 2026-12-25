@@ -87,4 +87,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   }
 });
 ind(0, `);`);
-write('curve-plot.tsx', L);
+write('curve-plot.tsx', L, 3);

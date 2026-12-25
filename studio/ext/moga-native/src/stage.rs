@@ -10,7 +10,9 @@
 //! seconds; `plays`, how many plays the Studio asked, each starting the clock again from `t` (the same `t` too, so a
 //! play from where the last one started plays from there again); `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
 //! boxes each frame drawn while playing answers; `realTime`, the Studio's choice of how it plays, or null for the
-//! composition's own (real time for a track composition, exact for a layer composition: #1534); `asks`, requests of the engine protocol (engine/src/protocol.rs:
+//! composition's own (real time for a track composition, exact for a layer composition: #1534); `blendModes`, true once
+//! the Studio opened a menu of blend modes, so the shader of those that read what is under them is made ahead (as it
+//! is for a film that has one) where that holds up no frame; `asks`, requests of the engine protocol (engine/src/protocol.rs:
 //! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once; `tune` `{ over, url, asWritten }`, values
 //! tuned and not yet written, drawn in place of the source's own: set in the compiled composition when they can be
 //! (`Comp::tune`, the next frame draws them), else compiled (`url`: the load's source fetched with them); `view`
@@ -53,7 +55,7 @@ use moga_gpu::frame_cache::disk::{DiskSlot, Store};
 use moga_gpu::frame_cache::{FrameCache, Place, Target, content_key, painted_whole};
 use moga_gpu::gpu::{Making, Renderer};
 use moga_gpu::outside::handed::{Handed, HandedRenderer};
-use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
+use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_on};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step, tune_in_place};
 use moga_gpu::time::Rate;
 
@@ -1040,6 +1042,8 @@ pub struct Stage {
     /// afresh each draw makes even equal predictions disagree.
     view_epoch: Option<Instant>,
     last_target: Option<Instant>,
+    /// how long the display shows each picture, as NSH last told it (`GpuFrame::refresh_period`); zero where it does not
+    refresh: Duration,
     plays: u64,
     // Props can stay unchanged across a restart even though now() stopped at the end.
     requested_playing: bool,
@@ -1062,6 +1066,12 @@ pub struct Stage {
     follow: Vec<String>,
     /// the Studio's choice of real time (`realTime`), or None for the composition's own
     real_time: Option<bool>,
+    /// a film shown here may be drawn with a blend mode that reads what is under it: the renderer has their shader made
+    /// (`Renderer::expect_blend_modes`)
+    blend_modes: bool,
+    /// the Studio said one may be picked (`blendModes`): made too where nothing drawn waits for it
+    /// (`Renderer::offer_blend_modes`)
+    blend_menu: bool,
     /// exact playing fell behind the clock at the last frame drawn (`waiting`)
     behind: bool,
     /// exact playing runs slower than the composition's rate, paced by what its frames cost (`waiting`: its sound
@@ -1253,6 +1263,7 @@ impl Stage {
     fn edited(&mut self) {
         self.cancel_pages();
         if let Some(shown) = &self.shown {
+            self.blend_modes |= (shown.session.comp.as_ref()).is_some_and(Comp::may_read_backdrop);
             self.page_plan = shown
                 .session
                 .comp
@@ -1704,9 +1715,16 @@ impl Stage {
     }
 
     /// Opening clips, making the renderer and drawing the first image are startup
-    /// work. Start sound and picture together when that image can first be shown.
+    /// work. Start sound and picture together when that image can first be shown: at a refresh, as every later picture
+    /// is. Started at the instant the image was ready, a film's frames began anywhere within a refresh for the whole
+    /// play, and where they began near its middle, predictions a little off showed some a refresh early or late.
     fn start_ready(&mut self, shown_at: Instant, clock: Duration, ready: Instant) -> Instant {
-        let at = shown_at.max(ready);
+        let late = ready.saturating_duration_since(shown_at);
+        let at = shown_at
+            + match late.as_nanos().div_ceil(self.refresh.as_nanos().max(1)) {
+                _ if self.refresh.is_zero() => late,
+                refreshes => self.refresh * refreshes as u32,
+            };
         self.last_target = Some(at);
         self.playback.follow(clock + (at - shown_at), self.heard);
         self.tell_speaker(self.heard, at);
@@ -1761,6 +1779,7 @@ impl Stage {
             _ => None,
         };
         let playing = self.playback.playing();
+        let exact_from = exact;
         let now = self.playback.now(clock, duration, exact);
         if !playing {
             return now.t;
@@ -1772,9 +1791,15 @@ impl Stage {
             events.push(("ended", json!({ "plays": self.plays })));
             return duration;
         }
-        // the frame that holds t, drawn at its start as an export draws it
+        // the frame that holds the middle of the refresh, drawn at its start as an export draws it
         let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
-        let frame = frame_start(now.t, fps);
+        let frame = frame_on(now.t, fps, self.refresh);
+        // exact playing shows every frame: never past the one after the last
+        if let Some((last, _)) = exact_from
+            && !now.wrapped
+        {
+            return frame.clamp(last as f64 / fps, (last + 1) as f64 / fps);
+        }
         // The card can correct across a frame edge between two close predictions.
         // Keep the last picture until the corrected clock catches up. Sound follows
         // the unrounded time above. A seek, restart or replacement clears last.
@@ -1984,8 +2009,8 @@ impl GpuRenderer for Stage {
             "plays" => {
                 self.cancel_pages();
                 self.plays = value.and_then(JsonValue::as_f64).unwrap_or(0.0) as u64;
+                self.playback.seek(self.requested_t);
                 if !self.playback.playing() {
-                    self.playback.seek(self.requested_t);
                     self.starting = self.playback.set_playing(self.requested_playing);
                 }
                 self.playback.restart();
@@ -2078,6 +2103,9 @@ impl GpuRenderer for Stage {
                     media.set_real_time(self.real_time.unwrap_or(shown.tracks));
                 }
             }
+            "blendModes" => {
+                self.blend_menu = value.and_then(JsonValue::as_bool).unwrap_or(false);
+            }
             "playing" => {
                 let playing = value.and_then(JsonValue::as_bool).unwrap_or(false);
                 self.requested_playing = playing;
@@ -2117,6 +2145,11 @@ impl GpuRenderer for Stage {
                 let making = Making::start(device.clone(), queue.clone(), format, done);
                 self.making = Some((format, making));
             }
+            if self.blend_modes
+                && let Some((_, making)) = &self.making
+            {
+                making.expect_blend_modes();
+            }
             let made = self.making.as_mut().and_then(|(_, making)| making.take());
             let Some(made) = made else {
                 self.get_ready((width, height), &mut events);
@@ -2147,10 +2180,18 @@ impl GpuRenderer for Stage {
         {
             gpu.expect_colour_config();
         }
+        if let Some((_, gpu)) = &self.gpu {
+            if self.blend_modes {
+                gpu.expect_blend_modes();
+            } else if self.blend_menu {
+                gpu.offer_blend_modes();
+            }
+        }
         // when this frame reaches the screen (#2225): the film shown is the one due then, and the sound is told where
         // the film is then. Where NSH cannot tell, it is shown once drawn.
         let (shown_at, clock) =
             self.display_time(begun, frame.time(), frame.shown_at(), Instant::now());
+        self.refresh = frame.refresh_period().unwrap_or(self.refresh);
         let exact = !self.real_time_now();
         // playing in real time with sound, the sound card is the clock (#2227): the picture shows where the card is
         // when it is shown, and the sound is never moved. Only once the play has drawn a frame (a play or seek
@@ -2842,6 +2883,45 @@ mod tests {
         ] {
             assert!(got.contains(want), "{want} in {got}");
         }
+    }
+
+    /// The shader of the blend modes that read what is under them is made before the next frame only for a film that has
+    /// one: a menu of them opened may not hold a frame up (#2712).
+    #[test]
+    fn only_a_film_that_blends_so_has_that_shader_made_ahead() {
+        let film = |blend: &str| {
+            let mut session = Session::new(false);
+            session.comp = format::compile(&format!(
+                r#"export default (<Composition id="film" width={{64}} height={{32}} fps={{30}} duration={{2}}>
+                  <Rect id="r" x={{9}} y={{9}} w={{9}} h={{9}} fill="red" blend="{blend}" />
+                </Composition>);"#
+            ))
+            .comp;
+            assert!(session.comp.is_some());
+            Some(Loaded {
+                config: false,
+                session,
+                rate: RateIn { num: 30, den: 1 },
+                tracks: false,
+            })
+        };
+        let mut stage = Stage {
+            shown: film("screen"),
+            ..Stage::default()
+        };
+        stage.edited();
+        assert!(!stage.blend_modes);
+        stage.shown = film("overlay");
+        stage.edited();
+        assert!(stage.blend_modes);
+
+        let mut stage = Stage {
+            shown: film("screen"),
+            ..Stage::default()
+        };
+        stage.set_prop("blendModes", Some(&json!(true)));
+        stage.edited();
+        assert!(stage.blend_menu && !stage.blend_modes);
     }
 
     /// A project let go of while its renderer is being made still has the Studio's asks answered, and nothing else.
@@ -3624,6 +3704,112 @@ mod tests {
             stage.set_prop("t", Some(&json!(1.)));
             assert!(!stage.starting);
             assert_eq!(stage.now(start + ms(180), &mut events), 1.);
+        }
+    }
+
+    /// The film frames shown at `refreshes` predicted refreshes `period` apart, each off by up to `off` either way,
+    /// from the one the film starts at: the first picture takes up to four of them to draw. With `wakes`, the stage is
+    /// also drawn now and then between two of them, with no prediction.
+    fn frames_shown(
+        (fps, period, off): (u32, Duration, Duration),
+        (tracks, wakes): (bool, bool),
+        refreshes: u32,
+        random: &mut impl FnMut(u64) -> u64,
+    ) -> Vec<i64> {
+        let mut stage = Stage::default();
+        let mut session = Session::new(false);
+        session.comp = format::compile(&format!(
+            r#"export default (<Composition id="c" width={{40}} height={{40}} fps={{{fps}}} duration={{80}}></Composition>);"#
+        ))
+        .comp;
+        stage.shown = Some(Loaded {
+            config: false,
+            session,
+            rate: RateIn { num: fps, den: 1 },
+            tracks,
+        });
+        stage.refresh = period;
+        stage.set_prop("playing", Some(&json!(true)));
+        let origin = Instant::now();
+        let mut start = origin + Duration::from_millis(50);
+        let mut events = vec![];
+        let took = period.mul_f64(random(4001) as f64 / 1000.0);
+        (0..refreshes)
+            .map(|n| {
+                if wakes && n > 0 && random(4) == 0 {
+                    let after = (period - 2 * off).mul_f64(random(1000) as f64 / 1000.0);
+                    let woken = start + period * (n - 1) + off + after;
+                    let (_, clock) = stage.display_time(origin, Duration::ZERO, None, woken);
+                    let film = image_frame(stage.now(clock, &mut events), fps as f64, None);
+                    stage.last = Some((film, Sizes::whole((40, 40)), None, None));
+                }
+                let early = Duration::from_micros(random(2 * off.as_micros() as u64 + 1));
+                let shown = start + period * n + early - off;
+                let (_, clock) = stage.display_time(origin, Duration::ZERO, Some(shown), origin);
+                let film = image_frame(stage.now(clock, &mut events), fps as f64, None);
+                stage.last = Some((film, Sizes::whole((40, 40)), None, None));
+                if n == 0 {
+                    // the display goes on meanwhile: the refreshes counted start where the film does
+                    let at = stage.start_ready(shown, clock, shown + took);
+                    start +=
+                        period * ((at - shown).as_secs_f64() / period.as_secs_f64()).round() as u32;
+                }
+                film
+            })
+            .collect()
+    }
+
+    fn random_from(mut state: u64) -> impl FnMut(u64) -> u64 {
+        move |below| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 33) % below
+        }
+    }
+
+    /// A film whose rate divides the display's, its frames starting exactly as refreshes do: predictions off by a
+    /// fifth of a refresh show none of them early or late, and nor does a draw between two refreshes.
+    #[test]
+    fn a_prediction_a_little_off_shows_no_frame_early_or_late() {
+        for seed in 0..200 {
+            let mut random = random_from(seed);
+            let (fps, each) = [(30, 2), (60, 1), (24, 5), (30, 4), (60, 2)][random(5) as usize];
+            let period = Duration::from_secs(1) / (fps * each);
+            let off = period / 5;
+            let (tracks, wakes) = (random(2) == 0, random(2) == 0);
+            let shown = frames_shown((fps, period, off), (tracks, wakes), 600, &mut random);
+            // the first prediction is where the film starts, off as it may be
+            for (n, film) in shown.iter().enumerate().skip(1) {
+                assert_eq!(
+                    *film,
+                    n as i64 / each as i64,
+                    "seed {seed}: {fps} fps, {each} refreshes each, real time {tracks}, wakes {wakes}, refresh {n}"
+                );
+            }
+        }
+    }
+
+    /// Any film on any display: no frame goes back, and none is passed over on a display as fast as the film.
+    #[test]
+    fn random_displays_show_every_frame_in_order() {
+        for seed in 0..200 {
+            let mut random = random_from(seed);
+            let fps = [12, 24, 25, 30, 50, 60][random(6) as usize];
+            let hz = [30.0, 50.0, 59.94, 60.0, 75.0, 119.88, 144.0, 240.0][random(8) as usize];
+            let period = Duration::from_secs_f64(1.0 / hz);
+            // two predictions are never further apart than a film frame lasts, where the display is the faster
+            let room = (1.0 / fps as f64 - 1.0 / hz).max(0.0) / 2.0;
+            let off = Duration::from_secs_f64(room.min(0.25 / hz) * 0.9);
+            let playing = (random(2) == 0, random(2) == 0);
+            let shown = frames_shown((fps, period, off), playing, 400, &mut random);
+            assert_eq!(shown[0], 0, "seed {seed}");
+            for two in shown.windows(2) {
+                let on = two[1] - two[0];
+                assert!(on >= 0, "seed {seed}: back from {two:?}");
+                assert!(
+                    on <= 1 || hz < fps as f64,
+                    "seed {seed}: {fps} at {hz}: {two:?}"
+                );
+            }
         }
     }
 

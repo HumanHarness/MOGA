@@ -19,6 +19,7 @@ import { viewFrom, shownLength } from './timeline-view';
 import { cacheStrip } from './cache-state';
 import { watchCache, type CacheBatch } from './cache-strip';
 import { stageNames } from './media-state';
+import { AT_START, moved, type StageMove } from './stage-clock.ts';
 
 /** A server on this computer, which keeps the device's memory account the preview shares. */
 const LOCAL_SERVER = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/;
@@ -65,6 +66,7 @@ const makeStage = () =>
       follow: string[];
       asks: Ask[];
       realTime: boolean | null;
+      blendModes: boolean;
       tune: Tune | null;
       volume: number | null;
       memory: number | null;
@@ -97,6 +99,7 @@ const makeStage = () =>
       'follow',
       'asks',
       'realTime',
+      'blendModes',
       'tune',
       'volume',
       'memory',
@@ -206,16 +209,16 @@ export function EngineView(props: {
   const w = here();
   let strip: ReturnType<typeof watchCache> | undefined;
   const load = signal<string | null>(null);
-  const t = signal(0);
-  /** how many plays were asked: each starts the renderer's clock again from `t`, the same time too (Home while playing
-   * from 0:00, a layer's stretch played over) */
-  const plays = signal(0);
-  const playing = signal(false);
+  const t = signal(AT_START.t);
+  const plays = signal(AT_START.plays);
+  const playing = signal(AT_START.playing);
   const request = signal(0);
   const followIds = signal<string[]>([]);
   const asks = signal<Ask[]>([]);
   /** how it plays, as the person chose (preview-stage.ts `realTimeChoice`), or null for the composition's own */
   const realTime = signal<boolean | null>(null);
+  /** a menu of blend modes opened (preview-stage.ts `choicesOpened`): the stage makes their shader before one is picked */
+  const blendModes = signal(false);
   const tuned = signal<Tune | null>(null);
   /** the listening volume (volume.tsx), as preview-stage.ts tells it to each stage */
   const volume = signal<number | null>(null);
@@ -240,9 +243,14 @@ export function EngineView(props: {
   /** the version and branch the last load named, said again when it has loaded (as the engine page says what the
    * server answered: compare.tsx checks a version's side shows that version) */
   let pinned: { version?: string; branch?: string } = {};
-  /** the time shown: the paused time, or the film frame last drawn while playing (not the `t` prop, which would
-   * start the renderer's clock again) */
-  let now = 0;
+  let clock = AT_START;
+  /** Moves the film (stage-clock.ts), and tells the renderer. */
+  const move = (m: StageMove) => {
+    clock = moved(clock, m);
+    t.set(clock.t);
+    plays.set(clock.plays);
+    playing.set(clock.playing);
+  };
   let meta: Loaded | null = null;
   let follow: Pick[] = [];
   let solo: string[] = [];
@@ -290,14 +298,14 @@ export function EngineView(props: {
   /** The followed elements' boxes now, said with the viewpoint they were measured from. */
   const sayFollowed = async () => {
     const ids = follow.map((p) => p.layer);
-    if (!meta || !ids.length) return say({ type: 'boxes', t: now, boxes: [] });
-    const got = await askSeen<EngineBox[]>({ op: 'boxes', at: at(now), ids });
-    say({ type: 'boxes', t: now, boxes: followedBoxes(drawnBoxes(got.answer), follow), viewpoint: got.viewpoint });
+    if (!meta || !ids.length) return say({ type: 'boxes', t: clock.now, boxes: [] });
+    const got = await askSeen<EngineBox[]>({ op: 'boxes', at: at(clock.now), ids });
+    say({ type: 'boxes', t: clock.now, boxes: followedBoxes(drawnBoxes(got.answer), follow), viewpoint: got.viewpoint });
   };
   /** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
   const drawnAt = async (seconds: number) =>
     (await boxesAt(seconds, Object.keys(owners()).filter(shownHere))).map(({ id, box }) => ({ element: id, scene: owners()[id]!, box }));
-  const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [now] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
+  const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [clock.now] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
   /** The messages the renderer answers through the protocol session, each in the engine page's words. */
   async function handle(m: Msg) {
@@ -326,11 +334,11 @@ export function EngineView(props: {
     }
     if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
       // what is drawn under the point, each with the elements holding it, as far as the Studio can pick them
-      const hit = await ask<Under[]>({ op: 'hit', at: at(now), x: m.x, y: m.y });
+      const hit = await ask<Under[]>({ op: 'hit', at: at(clock.now), x: m.x, y: m.y });
       const picked = await pickAnswer(
         hit,
         (id) => id in owners() && shownHere(id),
-        (ids) => boxesAt(now, ids),
+        (ids) => boxesAt(clock.now, ids),
         owners(),
         m.picked ?? [],
         meta.locked,
@@ -339,7 +347,7 @@ export function EngineView(props: {
     }
     if (m.type === 'point' && typeof m.x === 'number' && typeof m.y === 'number') {
       // where the scene under the point stands in the filming camera's space, by the hit a click picks by
-      const hit = await ask<Under[]>({ op: 'hit', at: at(typeof m.t === 'number' ? m.t : now), x: m.x, y: m.y });
+      const hit = await ask<Under[]>({ op: 'hit', at: at(typeof m.t === 'number' ? m.t : clock.now), x: m.x, y: m.y });
       return say({ type: 'point', seq: m.seq, point: pointUnder(hit) });
     }
     if (m.type === 'hit' && m.region) {
@@ -364,7 +372,7 @@ export function EngineView(props: {
           boxes: {},
         });
       }
-      const got = await inRegion(typeof m.t === 'number' ? m.t : now);
+      const got = await inRegion(typeof m.t === 'number' ? m.t : clock.now);
       return say({
         type: 'hit',
         seq: m.seq,
@@ -377,7 +385,7 @@ export function EngineView(props: {
       const wants = m.wants ?? [];
       const got = await ask<unknown[]>({
         op: 'values',
-        at: at(typeof m.t === 'number' ? m.t : now),
+        at: at(typeof m.t === 'number' ? m.t : clock.now),
         wants,
       });
       return say({
@@ -393,7 +401,7 @@ export function EngineView(props: {
       return say({
         type: 'drawn',
         seq: m.seq,
-        drawn: await drawnAt(typeof m.t === 'number' ? m.t : now),
+        drawn: await drawnAt(typeof m.t === 'number' ? m.t : clock.now),
       });
     if (m.type === 'near') {
       const times = timesOf(m);
@@ -423,12 +431,14 @@ export function EngineView(props: {
       if (closed) return;
       if (m.type === 'load') {
         seq = m.seq;
+        // the film shown, changed, or another one
+        const film = (of: Msg | null) => of && JSON.stringify([of.composition, of.reference, of.package, of.version, of.branch]);
+        move({ type: 'load', same: film(m) === film(loaded) });
         loaded = m;
         pinned = {
           ...(m.version !== undefined ? { version: m.version } : {}),
           ...(m.branch !== undefined ? { branch: m.branch } : {}),
         };
-        playing.set(false);
         resolution.set(m.previewScale ?? 1);
         still.set(m.motion === 'off');
         // its number first: each load is answered, the same source again too
@@ -451,15 +461,10 @@ export function EngineView(props: {
         }
         load.set(`${strip ? `strip-${generation}:${m.seq ?? 0}` : (m.seq ?? 0)} ${sourceUrl(m)}`);
       } else if (m.type === 'frame') {
-        playing.set(false);
-        now = m.t ?? 0;
-        t.set(now);
+        move({ type: 'frame', t: m.t });
         if (m.request !== undefined) request.set(m.request);
       } else if (m.type === 'play') {
-        now = m.t ?? 0;
-        t.set(now);
-        plays.set(untracked(plays) + 1);
-        playing.set(true);
+        move({ type: 'play', t: m.t });
       } else if (m.type === 'tune') {
         // a version is drawn as it was written, never tuned (as the engine page draws it)
         if (!loaded || loaded.version !== undefined) return;
@@ -474,11 +479,11 @@ export function EngineView(props: {
         view.set(width > 0 && height > 0 && vw > 0 && vh > 0 ? { x: x / vw, y: y / vh, width: width / vw, height: height / vh } : null);
       } else if (m.type === 'pace') {
         realTime.set(typeof m.realTime === 'boolean' ? m.realTime : null);
+      } else if (m.type === 'blend-modes') {
+        blendModes.set(true);
       } else if (m.type === 'pause') {
-        // held where playing got to
-        t.set(now);
-        playing.set(false);
-        say({ type: 'time', t: now });
+        move({ type: 'pause' });
+        say({ type: 'time', t: clock.now });
       } else {
         handle(m).catch((err: unknown) =>
           say({
@@ -511,6 +516,7 @@ export function EngineView(props: {
       follow={followIds()}
       asks={asks()}
       realTime={realTime()}
+      blendModes={blendModes()}
       tune={tuned()}
       volume={volume()}
       memory={memory()}
@@ -542,15 +548,17 @@ export function EngineView(props: {
         if (follow.length) await sayFollowed();
       })}
       onError={bind((d: { message: string; seq?: number }) => {
-        if (d.seq === undefined || d.seq === (seq ?? 0)) say({ type: 'error', seq, message: d.message });
+        if (d.seq !== undefined && d.seq !== (seq ?? 0)) return;
+        move({ type: 'pause' });
+        say({ type: 'error', seq, message: d.message });
       })}
       onShown={bind(async (d: { request: number; t: number }) => {
         if (follow.length) await sayFollowed();
         say({ type: 'shown', ...d });
       })}
       onTime={bind((d: { t: number; plays?: number; boxes?: EngineBox[]; viewpoint?: number }) => {
-        if (stale(d.plays)) return;
-        now = d.t;
+        if (stale(d.plays) || !clock.playing) return;
+        move({ type: 'time', t: d.t });
         say(
           d.boxes && follow.length
             ? { type: 'time', t: d.t, boxes: followedBoxes(drawnBoxes(d.boxes), follow), viewpoint: d.viewpoint ?? 0 }
@@ -572,9 +580,7 @@ export function EngineView(props: {
       onUnplayable={bind((d: { src: string; message: string; html: true; failed: true }) => say({ type: 'unplayable', ...d }))}
       onEnded={bind((d: { plays?: number }) => {
         if (stale(d?.plays)) return;
-        playing.set(false);
-        now = meta?.duration ?? now;
-        t.set(now);
+        move({ type: 'ended', duration: meta?.duration });
         say({ type: 'ended' });
       })}
       class="absolute inset-0"

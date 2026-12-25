@@ -114,4 +114,4 @@ exitGroup(ind, 1, '-boxW / 2', '-boxH / 2', 'boxW', 'boxH', () => {
   ind(D, `</Group>`);
 });
 ind(0, `);`);
-write('screen-card.tsx', L);
+write('screen-card.tsx', L, 2.5);

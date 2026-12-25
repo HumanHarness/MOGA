@@ -11,6 +11,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { bundlePrograms } from './bundle.ts';
@@ -186,6 +187,7 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   // at most 8 MiB, joins them and unpacks the whole)
   const whole = path.join(out, 'engine.tar.gz');
   run(TAR, ['-czf', whole, '-C', out, 'node', 'moga', 'bin', 'cef', 'licenses']);
+  checkText(whole, plat, a);
   const bytes = fs.readFileSync(whole);
   fs.rmSync(whole);
   const n = Math.ceil(bytes.length / PART_SIZE);
@@ -195,6 +197,53 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   fs.writeFileSync(sizePath, String(bytes.length));
   console.log(`engine ${os}-${a}: ${(bytes.length / 1e6).toFixed(1)} MB in ${n} parts → studio/engine/`);
   return bytes.length;
+}
+
+const TEXT_FILM = `export default (
+  <Composition id="film" width={640} height={180} fps={30} duration={0.2} background="#000000">
+    <Text id="latin" x={160} y={90} size={60} color="#ffffff" text="MOGA" />
+    <Text id="chinese" x={480} y={90} size={60} color="#ffffff" text="字幕" />
+  </Composition>
+);
+`;
+
+/** Exports a video of text with the MOGA in `archive`, unpacked away from this checkout as the app unpacks it, and
+ * reads its picture back. Here everything the engine looks for is also above it, so what a package lacks shows only
+ * outside: 0.3.0 on Windows exported every film without its text (#2724). Runs on the kind of computer it is for. */
+export function checkText(archive: string, plat: string, arch: string) {
+  if (plat !== process.platform || arch !== process.arch) {
+    console.warn(`not checked: that ${plat}-${arch} exports text. Export one with it on such a computer before publishing`);
+    return;
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-engine-'));
+  try {
+    run(TAR, ['-xzf', archive, '-C', dir]);
+    const project = path.join(dir, 'project');
+    fs.mkdirSync(path.join(project, 'compositions'), { recursive: true });
+    fs.writeFileSync(path.join(project, 'moga.json'), JSON.stringify({ name: 'text', lang: 'en' }));
+    fs.writeFileSync(path.join(project, 'compositions', 'film.tsx'), TEXT_FILM);
+    // nothing of this computer's own MOGA
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('MOGA_')));
+    const exe = plat === 'win32' ? '.exe' : '';
+    const node = path.join(dir, 'node', plat === 'win32' ? 'node.exe' : 'bin/node');
+    const video = path.join(project, 'text.mp4');
+    const args = [path.join(dir, 'moga', 'dist', 'moga.js'), 'render', 'film', '--desktop', '--project', project, '--out', video];
+    execFileSync(node, args, { cwd: project, stdio: 'inherit', env: { ...env, MOGA_HOME: path.join(dir, 'home') } });
+    const read = ['-v', 'error', '-i', video, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'];
+    const missing = blankHalves(execFileSync(path.join(dir, 'bin', `ffmpeg${exe}`), read), 640);
+    if (missing.length) throw new Error(`the packed MOGA exported a video without its ${missing.join(' and ')} text`);
+    console.log('checked: the packed MOGA exports text');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/** Which of the two texts, side by side in a grey picture `width` wide, are not there. */
+export function blankHalves(grey: Uint8Array, width: number): string[] {
+  if (!grey.length) throw new Error('the video has no picture');
+  const lit = [false, false];
+  grey.forEach((v, i) => (lit[i % width < width / 2 ? 0 : 1] ||= v > 200));
+  return ['Latin', 'Chinese'].filter((_, k) => !lit[k]);
 }
 
 /** Rust's name for the target, when it is not this machine's. */

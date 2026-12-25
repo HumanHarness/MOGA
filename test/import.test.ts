@@ -26,7 +26,7 @@ test('a file comes in as what it is, and shows in the library', async () => {
     name: 'logo.png',
     path: 'media/logo.png',
     id: 'logo',
-    src: 'media:logo',
+    src: 'media/logo.png',
     describe: 'not described yet: when you first look at it, say what it shows with describe media:logo',
   });
   const srt = await run('import_file', { name: '字幕.srt', data: b64('1\n00:00:00,000 --> 00:00:01,000\n你好\n') });
@@ -52,7 +52,7 @@ test('a file comes in as what it is, and shows in the library', async () => {
     name: 'notes.pages',
     path: 'media/notes.pages',
     id: 'notes',
-    src: 'media:notes',
+    src: 'media/notes.pages',
   });
   // a name is only a name: folders in it are dropped
   assert.equal((await run('import_file', { name: '../evil.png', data: b64('x') })).path, 'media/evil.png');
@@ -65,7 +65,7 @@ test('a file comes in as what it is, and shows in the library', async () => {
     name: path.basename(dropped),
     path: `media/${path.basename(dropped)}`,
     id: `drop-${process.pid}`,
-    src: `media:drop-${process.pid}`,
+    src: `media/drop-${process.pid}.wav`,
   });
 
   const lib = await run('browse', { deep: true });
@@ -80,7 +80,7 @@ test('a sound on disk is copied in as it is, not read into memory (a Buffer hold
   const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-drop-')), 'talk.wav');
   fs.writeFileSync(src, Buffer.alloc(3 << 20, 7));
   const v = await run('import_file', { path: src });
-  assert.deepEqual(v, { kind: 'audio', name: 'talk.wav', path: 'media/talk.wav', id: 'talk', src: 'media:talk' });
+  assert.deepEqual(v, { kind: 'audio', name: 'talk.wav', path: 'media/talk.wav', id: 'talk', src: 'media/talk.wav' });
   assert.ok(fs.readFileSync(path.join(ctx.project.dir, v.path)).equals(fs.readFileSync(src)));
   // dropped again, the same file; another of that name is refused unless it replaces it
   assert.deepEqual(await run('import_file', { path: src }), v);
@@ -109,7 +109,7 @@ test('a 3D model comes in as a file, and a folder of one is copied whole, its te
   assert.equal(model.path, 'media/miku/miku.pmx');
   assert.equal(model.folder, 'media/miku');
   assert.equal(model.files, 3);
-  assert.equal(model.src, `media:${model.id}`);
+  assert.equal(model.src, model.path);
   assert.ok(fs.existsSync(path.join(ctx.project.dir, 'media/miku/tex/face.bmp')));
   assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'media/miku/.DS_Store')));
   // the same folder again is the one there; a changed one is refused unless it replaces it
@@ -159,8 +159,8 @@ test('find_media lists media on this computer by kind and words, newest first, r
 });
 
 test('a file is named by its id: moved or renamed, by MOGA or by hand, every element still finds it', async () => {
-  const { id, src } = await run('import_file', { name: 'Coffee Cup.webp', data: b64('cup') });
-  assert.equal(src, `media:${id}`);
+  const { id } = await run('import_file', { name: 'Coffee Cup.webp', data: b64('cup') });
+  const src = `media:${id}`;
   assert.equal(id, 'coffee-cup');
   await run('put_composition', {
     name: 'cup',
@@ -174,7 +174,7 @@ test('a file is named by its id: moved or renamed, by MOGA or by hand, every ele
 
   // filed in a folder by MOGA: the layer follows, the doc does not change
   const m = await run('move_media', { media: src, to: 'media/drinks/' });
-  assert.deepEqual(m, { id, src, from: 'media/Coffee Cup.webp', to: 'media/drinks/Coffee Cup.webp' });
+  assert.deepEqual(m, { id, src: 'media/drinks/Coffee Cup.webp', from: 'media/Coffee Cup.webp', to: 'media/drinks/Coffee Cup.webp' });
   assert.equal(stageSrc(), '/media/drinks/Coffee Cup.webp');
   await assert.rejects(run('move_media', { media: src, to: 'media/drinks/cup.png' }), /extension/);
   await assert.rejects(run('move_media', { media: src, to: '../out.webp' }), /under media/);
@@ -201,7 +201,7 @@ test('a file is named by its id: moved or renamed, by MOGA or by hand, every ele
 });
 
 test('a compiled composition follows its file: moved by MOGA, moved by hand, or relinked', async () => {
-  const { src } = await run('import_file', { name: 'mug.webp', data: b64('mug') });
+  const src = `media:${(await run('import_file', { name: 'mug.webp', data: b64('mug') })).id}`;
   await run('put_composition', { name: 'mug', composition: { meta: { duration: 1 }, elements: [{ id: 'pic', type: 'image', props: { src, w: 10, h: 10 } }] } });
   // compiled() is kept until a file it is made from changes: the media table and the files it names are such files
   const compiledSrc = () => ctx.project.compiled({ composition: 'mug' }).groups[0]!.layers[0]!.props.src;
@@ -217,7 +217,7 @@ test('a compiled composition follows its file: moved by MOGA, moved by hand, or 
 });
 
 test('a compiled composition finds its missing file once it is back anywhere under media/, put there whole or written over another', async () => {
-  const { src } = await run('import_file', { name: 'jug.webp', data: b64('jug') });
+  const src = `media:${(await run('import_file', { name: 'jug.webp', data: b64('jug') })).id}`;
   await run('put_composition', { name: 'jug', composition: { meta: { duration: 1 }, elements: [{ id: 'pic', type: 'image', props: { src, w: 10, h: 10 } }] } });
   const compiledSrc = () => ctx.project.compiled({ composition: 'jug' }).groups[0]!.layers[0]!.props.src;
   const at = (rel: string) => path.join(ctx.project.dir, rel);
@@ -315,7 +315,7 @@ test('a picture or video in the library carries a blurred placeholder, worked ou
   assert.ok(Math.abs(got.w / got.h - 16 / 9) < 0.2 && got.rgba[1] > got.rgba[0], `${got.w}x${got.h} ${got.rgba.slice(0, 3)}`);
   // kept under out/ by file: the next browse reads no picture
   const kept = JSON.parse(fs.readFileSync(path.join(ctx.outDir, 'placeholders.json'), 'utf8'));
-  assert.equal(kept[path.join(ctx.project.dir, 'media/field.png')].placeholder, row.placeholder);
+  assert.equal(kept[path.relative(ctx.outDir, path.join(ctx.project.dir, 'media/field.png'))].placeholder, row.placeholder);
   // a file that is not a picture has none, and the library still lists it
   const broken = (await run('browse', { deep: true })).items.find((r: { name: string }) => r.name === 'media/logo.png');
   assert.equal(broken.placeholder, undefined);
@@ -354,7 +354,7 @@ test('project-scoped HTTP parts assemble in order and only the completed import 
   assert.equal(head(target.project)?.id, before);
   const input = { name: 'sound.wav', upload, message: 'Import the sound' };
   const reply = await (await requestOperation(base, 'import_file', input)).json();
-  assert.deepEqual(reply, { ok: true, result: { kind: 'audio', name: input.name, path: 'media/sound.wav', id: 'sound', src: 'media:sound' } });
+  assert.deepEqual(reply, { ok: true, result: { kind: 'audio', name: input.name, path: 'media/sound.wav', id: 'sound', src: 'media/sound.wav' } });
   assert.equal(fs.readFileSync(path.join(target.project.dir, 'media/sound.wav'), 'utf8'), 'first last');
   assert.equal(fs.existsSync(path.join(ctx.project.dir, 'media/sound.wav')), false);
   const commit = head(target.project)!;
@@ -417,12 +417,12 @@ test('a file a message or a note names by its id is found where it is now, after
     name: 'mood.png',
     data: b64('mood'),
   });
-  await run('move_media', { media: pic.src, to: 'media/refs/' });
+  await run('move_media', { media: `media:${pic.id}`, to: 'media/refs/' });
   const n = await run('add_note', {
     composition: 'teaser',
     t: 1,
     text: '照这张图',
-    mentions: [pic.src],
+    mentions: [`media:${pic.id}`],
   });
   const words = ctx.chats.compose(c, {
     id: 'm',
@@ -433,7 +433,7 @@ test('a file a message or a note names by its id is found where it is now, after
     refs: [{ kind: 'media', id: pic.id }],
   });
   // the note's picture is still a picture to look at, by the id look takes
-  assert.match(words, new RegExp(`Reference pictures the person attached to the notes \\(${pic.src}\\)`));
+  assert.match(words, new RegExp(`Reference pictures the person attached to the notes \\(media:${pic.id}\\)`));
   // the message's mention says where the file is now
   assert.match(words, /kind="media" path="media\/refs\/mood\.png" type="image"/);
 });

@@ -67,7 +67,7 @@ clock, element paths and attributes, with a count in place of each list of keys.
 ```
 moga.json                 settings, the format version, packages (JSON: data, not code)
 compositions/<name>.tsx   one composition per file
-components/<name>.tsx     one component per file (or components/<name>/index.tsx with parts beside it)
+components/<name>.tsx     one component per file, its parts in components/<name>/ (as compositions/<name>/)
 packages/<scope>/<name>/  imported packages, the project's own copy, pinned in moga.json
 media/                    pictures, video, sound, fonts (bytes, by hash)
 locales/<lang>.json       translations, as today
@@ -128,6 +128,12 @@ export default () => (
 
 A composition placed in another is used as a component (`<Intro id="intro" start={0} />`); a component is placed the
 same way. An instance takes placement, time, blend, mask and the parameters declared by its file.
+
+**The parts of a file** are components written for it alone, in the folder of its name: `compositions/teaser/intro.tsx`
+for `compositions/teaser.tsx`, `callouts/chapter-card/stage.tsx` for a package's `callouts/chapter-card.tsx`. A part is
+what a group that placed, faded, clipped or timed its layers was before 3.0. It is synced, reviewed and kept in the
+history as the composition is, and goes with it when that is renamed, copied or deleted; the lists of compositions and
+components leave it out (`ops/tsx-files.ts`).
 
 **Assets are components.** Today an asset is "a reusable element template". In 1.0 that is exactly a component file
 whose parameters are what an instance may change, so the format has no third kind. (The glossary's _Asset_ follows if
@@ -198,7 +204,7 @@ None of them is ever drawn, and none is a node: no wire, no place in Draw's list
 - `<Section id title of />` is a [node section](graph-view.md#node-sections). Its `title` is a string. Its `of`
   names nodes within a layer or layers within a composition and stays `{[]}` when the last member is removed.
   Members keep their place in the source tree. A [layer group](timeline.md#group-layer) uses `<Group>` in the
-  timeline. The [TSX contract](tsx-expressions.md#layers-and-nodes) tracks legacy visual uses of that tag.
+  timeline ([TSX contract](tsx-expressions.md#layers-and-nodes)).
 - `<Marker id at text />`: straight in the composition only; `at` is a moment in seconds, a number from 0 (the unit of
   a keyframe's `at`), `text` optional. The play bar and the timeline read markers; a marker past the composition's end
   is warned about.
@@ -329,7 +335,9 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   (`moga add @moga/motion`); a named one whose copy is missing is `missing-file`. Files inside a package import each
   other relatively (`engine/format/src/format.rs` `imports`). A package is still a copy, pinned by its hash
   ([package](../../GLOSSARY.md)): renders never fetch it.
-- **Media** is a project path in a string (`src="media/clip.mp4"`), checked to exist (`missing-file`, built); its
+- **Media** is a project path in a string (`src="media/clip.mp4"`), as `import_file` answers it. The compiler lists the
+  files a composition names (`engine/format/src/summary.rs` `Named`), and `lint` and the answer to an edit check each is
+  there (`ops/tsx-media.ts`): `media/missing`, or `media/unknown` for an id (`media:<id>`), with the path to write. Its
   hash and its record stay in `library/media.json` as today.
 - **Tokens** are strings in braces, checked against the project's tokens (`unknown-token`, with did-you-mean). Text a
   person reads is drawn in the language asked: a `<Text>`'s words, and a `string` or `list` parameter that says
@@ -343,7 +351,7 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
 
 ## Versions
 
-- **`moga.json` says which version of the format the project is written in**: `"format": "2.0"` (a project that says
+- **`moga.json` says which version of the format the project is written in**: `"format": "3.0"` (a project that says
   none is in 1.0, written before the version was recorded). A package's manifest says the same for what it carries
   (`engine`). A project, a bundle or a source package of an earlier major is written in today's as it comes in:
   opened (`convert_project`, once, one change of the history), copied from (`import_item`) or imported.
@@ -356,7 +364,9 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
 - **Migrations are a chain, each step checked over its format's space, not over samples** (#1345). A project
   written in any earlier format reaches today's through every step after it, in order, as a project file of Adobe's
   2024 opens in 2026: JSON version 1 (scenes) → JSON version 2 (`core/migrate.ts`) → TSX 1.0 (`engine/convert.ts`) →
-  TSX 2.0 (`core/tsx-migrate.ts`: every layer has a time of its own, #1815) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
+  TSX 2.0 (`core/tsx-migrate.ts`: every layer has a time of its own, #1815) → TSX 3.0
+  (`core/tsx-folders.ts`: a `<Group>` is a timeline folder only, and what one placed, faded, clipped, masked or timed
+  is in a file of its own, #1847) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
   - **its space**: the dimensions of what its input format can hold, generated from that format's own table of
     props and kinds (for JSON, `core/props.ts`, `engine/space.ts`), so a prop the format gains is a dimension the
     check covers (a test fails until it has a value that shows);

@@ -18,7 +18,7 @@ const CARD = 'assets/card.json';
 const comp = (id: string, text: string) =>
   `export default (\n  <Composition id="${id}" width={100} height={100} fps={30} duration={1}>\n    <Text id="title" text="${text}" />\n  </Composition>\n);\n`;
 const cut = (text: string) => text.slice(0, Math.floor(text.length / 2));
-const CONFIG = JSON.stringify({ name: 'Whole', format: '2.0' }, null, 2) + '\n';
+const CONFIG = JSON.stringify({ name: 'Whole', format: '3.0' }, null, 2) + '\n';
 const ASSET = JSON.stringify({ type: 'text', props: { text: 'card' } }, null, 2) + '\n';
 
 /** A project with a commit behind it, a watch stepped by hand, and the operation as the Studio calls it. */

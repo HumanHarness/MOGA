@@ -1,23 +1,23 @@
 // The @ list: each piece of feedback on two lines, where it sits (the file and its time, then project › scene ›
 // element) and what was said. nsh test --target web test/mention.test.tsx, against the seeded demo.
-import { open, test } from 'nsh/test';
+import { test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`@ shows where feedback sits (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
-    await app.waitFor('id:composer', { timeout: 15000 });
+    await app.waitFor('id:messages', { timeout: 15000 });
     await app.wait(1500);
     await app.type('id:composer', '@反');
     await app.waitFor('id:suggestions', { timeout: 5000 });

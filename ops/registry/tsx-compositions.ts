@@ -1,5 +1,5 @@
 // Composition-level operations on a TSX composition (compositions/<name>.tsx), step 4 batch 3: get_composition reads
-// it (the file as written and its tree, or one element), set_format changes its size and frame rate, delete_composition
+// it (the file as written and its tree, or one element), set_format changes its size, frame rate and background, delete_composition
 // removes it with what was made from it, refused while another composition draws it; rename gives it a new name,
 // and what imports it follows. Part of the operation registry
 // (DP6).
@@ -14,8 +14,9 @@ import { dropMade, dropMarks } from './made.ts';
 import { evenSides, formatSize } from './editing.ts';
 import { durationSeconds } from '../../core/rate.ts';
 import { attrSource, ok } from './tsx-elements.ts';
-import { IMPORT, tsxOf, tsxUsedIn } from './tsx-read.ts';
-import { tsxFiles } from '../tsx-files.ts';
+import { tsxOf } from './tsx-read.ts';
+import { IMPORT, tsxUsedIn } from './tsx-used-in.ts';
+import { hasParts, partsFolder, tsxFiles } from '../tsx-files.ts';
 import { printTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import { refused, coded } from '../../core/error-code.ts';
@@ -33,7 +34,7 @@ export function tsxGetComposition(ctx: Context, rel: string, i: { name: string; 
 export function tsxSetFormat(
   ctx: Context,
   rel: string,
-  i: { format?: string; orientation?: string; width?: number; height?: number; fps?: number; duration?: number | string },
+  i: { format?: string; orientation?: string; width?: number; height?: number; fps?: number; duration?: number | string; background?: string },
 ) {
   let tree = readTsx(ctx.project.dir, rel).tree;
   const root = tree.root[0]!;
@@ -46,7 +47,8 @@ export function tsxSetFormat(
   const fps = i.fps ?? num('fps', 30);
   // a duration in frames counts them at the new rate
   const meta = { width: size.width, height: size.height, fps, ...(i.duration !== undefined ? { duration: durationSeconds(i.duration, fps) } : {}) };
-  for (const [attr, v] of Object.entries(meta)) tree = ok(editTree(tree, { edit: 'attr', element: root.id, attr, value: attrSource(v) }));
+  for (const [attr, v] of Object.entries({ ...meta, ...(i.background ? { background: i.background } : {}) }))
+    tree = ok(editTree(tree, { edit: 'attr', element: root.id, attr, value: attrSource(v) }));
   writeTsxTree(ctx.project.dir, rel, tree);
   return { composition: nameOf(rel), meta: { duration: num('duration', 0), ...meta } };
 }
@@ -57,6 +59,7 @@ export async function tsxDeleteComposition(ctx: Context, rel: string, i: { name:
   const dir = ctx.project.dir;
   fs.rmSync(path.join(dir, rel));
   fs.rmSync(path.join(dir, graphPath(rel)), { force: true });
+  fs.rmSync(path.join(dir, partsFolder(rel)), { recursive: true, force: true });
   const name = nameOf(rel);
   forget(ctx.project, { kind: 'composition', name });
   return { deleted: name, ...dropMade(ctx, name), ...dropMarks(ctx, (e) => e.composition === name, i.examples) };
@@ -65,35 +68,47 @@ export async function tsxDeleteComposition(ctx: Context, rel: string, i: { name:
 /** The TSX composition `name` names (get_composition and delete_composition call it name, not composition). */
 export const byName = (ctx: Context, i: { name?: string }) => tsxOf(ctx, { composition: i.name });
 
-/** rename of a TSX composition: its file (and its graph view's places) under the new name, its root's id, and every
- * TSX composition that imports it importing the new file, by the same tag. */
+/** rename of a TSX composition: its file (with its graph view's places and the folder of its parts) under the new name,
+ * its root's id, and every file of a film that imports it importing the new file, by the same tag. */
 export function tsxRenameComposition(ctx: Context, rel: string, i: { kind: string; from: string; to: string }) {
   const dir = ctx.project.dir;
   if (!/^[A-Za-z0-9][\w-]*$/.test(i.to)) throw new Error(`"${i.to}" is not a composition's name: letters, digits, - and _`);
   const to = `compositions/${i.to}.tsx`;
   if (fs.existsSync(path.join(dir, to)) || ctx.project.list('compositions').includes(i.to))
     throw coded('composition/taken', { name: i.to }, `there is already a composition "${i.to}"`);
-  const updated: string[] = [];
-  for (const f of tsxFiles(dir)) {
-    if (f === rel) continue;
-    const r = readTsx(dir, f);
+  if (hasParts(dir, to)) throw new Error(`${partsFolder(to)}/ is there already: "${i.to}" would take its files as its parts`);
+  const now = (f: string) => (f === rel ? to : f.startsWith(`${partsFolder(rel)}/`) ? partsFolder(to) + f.slice(partsFolder(rel).length) : f);
+  /** a file's tree with its imports of the composition and its parts from where both are now */
+  const following = (f: string) => {
+    const { tree } = readTsx(dir, f);
     let hit = false;
-    const tops = r.tree.tops.map((t) => {
+    const tops = tree.tops.map((t) => {
       const m = IMPORT.exec(t.src);
-      if (!m || path.posix.join(path.posix.dirname(f), m[2]!) !== rel) return t;
+      if (!m || !/^\.\.?\//.test(m[2]!)) return t;
+      const next = path.posix.relative(path.posix.dirname(now(f)), now(path.posix.join(path.posix.dirname(f), m[2]!))).replace(/^(?!\.\.\/)/, './');
+      if (next === m[2]) return t;
       hit = true;
-      const next = `./${path.posix.relative(path.posix.dirname(f), to)}`.replace(/^\.\/\.\.\//, '../');
       return { ...t, id: `import:${next}`, src: t.src.replace(m[2]!, next) };
     });
-    if (!hit) continue;
-    writeTsxTree(dir, f, { ...r.tree, tops });
-    updated.push(f);
+    return hit ? { ...tree, tops } : null;
+  };
+  const updated: string[] = [];
+  for (const f of tsxFiles(dir)) {
+    const tree = f === rel ? null : following(f);
+    if (!tree) continue;
+    writeTsxTree(dir, f, tree);
+    if (now(f) === f) updated.push(f);
   }
-  const r = readTsx(dir, rel);
+  const r = { tree: following(rel) ?? readTsx(dir, rel).tree };
   const root = r.tree.root[0]!;
   fs.writeFileSync(path.join(dir, to), printTree({ ...r.tree, root: [{ ...root, id: root.id === nameOf(rel) ? i.to : root.id }] }));
   fs.rmSync(path.join(dir, rel));
   if (fs.existsSync(path.join(dir, graphPath(rel)))) fs.renameSync(path.join(dir, graphPath(rel)), path.join(dir, graphPath(to)));
+  if (hasParts(dir, rel)) {
+    // Windows renames no folder over another, not even an empty one
+    fs.rmSync(path.join(dir, partsFolder(to)), { recursive: true, force: true });
+    fs.renameSync(path.join(dir, partsFolder(rel)), path.join(dir, partsFolder(to)));
+  }
   // its library folder and tags
   renamed(ctx.project, { kind: 'composition', name: nameOf(rel) }, { kind: 'composition', name: i.to });
   return { kind: 'composition' as const, from: i.from, to: i.to, updated };

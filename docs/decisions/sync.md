@@ -66,6 +66,40 @@ project, including development builds that predate this capability. Keep a compl
 cloud save and verify the project opens and compiles on another device. An older Hub
 can still accept a deletion from an old client.
 
+<a id="formats"></a>
+
+### Copies in two formats
+
+Opening an older project writes its TSX files in today's format
+([versions](tsx-format.md#versions)). Other copies may still hold the old files, with edits not sent
+yet. A conversion moves elements to other places and files, so an edit measured in the old files has
+no place in the new ones, and a converted file written whole goes over an edit made in the old one.
+
+- **The room takes a change only in the format its project is in.** Each change says what it was
+  measured from: `made`, the format and the revision (`core/format-version.ts` `inDate`). A change
+  that raises the format is taken only when it was measured from the newest revision, so no edit
+  falls between. The format never goes down. What does not fit is refused whole, with the project
+  as it is; its number is fenced, and the copy measures it again.
+- **A copy merges with every side in one format.** When its files, what they are measured from and
+  the room's project are not in one format, all three are brought to the newest
+  (`core/project-format.ts` `upgradeProject`, the function that converts a project when it is opened),
+  then compared and merged (`ops/live-format.ts`). An edit, a removal or keyframes made in the old
+  files go to where the conversion put the element.
+- **JSON does not become TSX this way**: that conversion draws and compiles, so it is not done again for
+  each merge. An edit of the JSON that crosses it is not in the TSX; the room keeps it, or its copy
+  keeps the file aside, and says so ([offline](#offline)).
+- **A conversion is sent whole.** While a file of it is held (a chat run, a file that cannot be
+  read), none of it goes.
+- **A version restored from before the conversion** comes back in today's format.
+- **A copy that says no format** (MOGA 0.3, the first 1.0 builds) goes on syncing with a project in
+  JSON or in 2.0. Once the project is in a newer format than the copy reads (`reads` in its hello),
+  the room says to update MOGA, and applies nothing more from it.
+
+`formal/sync/Formats.tla` checks every order for three copies: no edit is lost, the format never goes
+back, and refused changes are taken in the end. `test/sync-formats.test.ts` runs the code: each order
+by hand, and random edits, removals, conversions, lost answers and restarts of three copies
+(`SCHEDULE_SEEDS=200 SCHEDULE_STEPS=50`).
+
 <a id="project-branches"></a>
 
 ### Project branches and chat replay
@@ -298,6 +332,8 @@ Checked for every order in a small model (`pnpm verify:keys`, `formal/keys/Keyfr
 
 An explicit TSX rename or move of a single subtree can carry an independent attribute edit across the change. A copy remembers the relocation while its batch awaits acknowledgement. A reused identity, a deletion or ambiguous structure cannot establish a relocation. Matching the contents of two elements alone would attach edits to unrelated work. See `formal/tsx/Refactor.tla`.
 
+A removal follows the same way (_changed 2026-12-25_, #2647): one copy removes an element another has just moved or renamed, and it is removed at its new place, as is what was inside it. Before, the removal did nothing where the element had been, and nothing said so. A change that is no single relocation (the element put in a new group, or a long absence after which the copy hears only the project as it is) is not guessed at: the element stays, and the copy that removed it counts the removal as not applied (`dropped`) and keeps its file aside. It knows the element by its id, or renamed by all else it has; one that was renamed and then edited as well, during such an absence, is not recognised. Two copies that both remove an element are told nothing. See `formal/tsx/Removal.tla` and the random moves in `test/tsx-refactor-sync.test.ts`.
+
 ## Undo is per copy
 
 On the desktop a multi-file reversal can be interrupted between file replacements. The recovery record belongs to this device in the MOGA home, outside project history and outside the files carried by the room. Under the project lock, the complete history entry determines whether to finish cleaning up or roll back the partial replacement. A file changed independently on disk must survive recovery. This mechanism covers a process exit with the same local project, history objects and home. Browser storage has its own mirror and failure handling.
@@ -344,7 +380,7 @@ In the browser an open copy pauses writes when the account changes. The original
 
 ## Media: the index syncs at once, the bytes follow
 
-A media file is two things: its entry in the media index (`library/media.json`: id, path, bytes, hash, what a person said about it) and its bytes. Elements name a file by its id (`media:<id>`), never its path. The entry syncs through the room like any document, per property, at once; the bytes go through the cloud save's 32 MB chunks in R2 (`hub/projects.ts`, `ops/cloud.ts`), addressed by their hash, never through the socket.
+A media file is two things: its entry in the media index (`library/media.json`: id, path, bytes, hash, what a person said about it) and its bytes. A TSX composition names a file by its path; messages, notes and JSON compositions name it by its id (`media:<id>`). The entry syncs through the room like any document, per property, at once; the bytes go through the cloud save's 32 MB chunks in R2 (`hub/projects.ts`, `ops/cloud.ts`), addressed by their hash, never through the socket.
 
 - Adding a file sends its entry at once, with what was measured from it (type, duration, size, frame rate) and `upload: { device, state }`, so every copy lays out the timeline and shows a placeholder while the bytes are on their way. Edits that use the file (an agent's, a trim, a rename) sync at once too; they never wait for the upload.
 - Progress (`上传中 45%`, `下载中`) goes through the room as a passing message, not stored, at most every 2 seconds.
@@ -431,6 +467,7 @@ What was wrong before: the documents went ahead and the bytes stayed behind, ref
 
 - **Reserve, then send.** Before its first chunk a copy reserves the version's size (less the chunks the Hub has) in the space; reservations count in the quota with linked bytes. One that does not fit is refused at once with `{ used, quota, need }`, no chunk sent. A chunk is taken only under its uploader's reservation. A reservation lapses after a day without a chunk; the copy reserves again when back and sends only what the Hub lacks.
 - **A refusal is written on the entry.** `upload: { device, state: "over-quota", need }` goes into the file's index entry and syncs like any property, so every copy shows `只在 A 上 · 空间不足`. The copy reserves again when the quota changes and every 30 seconds; once it fits the entry says uploading again. A person may also keep a file off the cloud (`state: "kept"`): the same state, another reason, no retries.
+- **A try that failed waits, and the next goes on from there** (#2739, `ops/live-upload.ts` `Uploads`). The copy asks again after 30 s, or after the Hub's `Retry-After` when that is longer; other edits go meanwhile, and writing one of those files, or the link coming back, asks at once unless the Hub is busy (429). Files a failed try put up are not asked for again: the change that names them goes only once all of them are up, so one with more files than the Hub answers in a minute would never go. Before, the copy took the project's lock to read what changed, heard the end of its own lock as a write (`ops/write-signal.ts`), and so asked about 30 times a second. A lock taken only to read (`exclusiveDir` `reads`) now says nothing. Checked by `test/live-upload-wait.test.ts`, by hand and with random answers.
 - **No link to bytes the cloud lacks.** A reservation holds its chunks in the space before they arrive, so the daily sweep (which deletes only chunks no space holds) leaves an upload in progress alone however long it takes.
 - **Proxies.** The desktop makes a 720p H.264 proxy (about 2.5 Mbps) of a video over 100 MB and uploads it apart from the original, in its own allowance (a tenth of the plan's space; 100 MB on Free), so the proxy goes up even when the original cannot. A device without the original previews from the proxy; renders, exports and an agent's final look read only the original, and say where it is when it is not here. Proxies are not project files and are not in the history.
 - **A copy is dropped only when the cloud has it whole.** The browser's cache (least recently used, within half of `navigator.storage.estimate()`, after asking `persist()`) and a desktop's "free up space" drop a copy only while every chunk of the version the room names is in the cloud and linked. A file only here is never dropped; on the web it is listed as `只在这个浏览器里` until it is up.
@@ -519,6 +556,8 @@ Chats are part of the document and sync from the first phase of chats. Each chat
 - A turn's text and tool calls stream through the room to every copy as they come, and are not stored as they stream. When the turn ends, its messages are written to `chats/<id>.json` as one change. A copy that reconnects mid-turn picks up the stream where it is.
 
 **Built so far** (#556, #557, #558): `chats/<id>.json` syncs as a document, its messages merged by id, and is held back while a turn runs in it on this computer (`agent/working.ts` tells live sync), so a turn reaches the other copies as one change when it ends; meanwhile its reply goes out as it grows, at most once a second, passed on by the room and not kept. Each new chat records its home device (`home`). A message to a Claude Code or Codex chat whose home is another device (`chat_send`) becomes an _ask_: the room keeps it until that device, joined, has run it (in the room's order, one at a time; `moga serve` runs it with `chat_send`), and every copy shows it waiting (`get_chat`), with "电脑离线，上线后执行" while the home device is not there. The home device says it is done only once the turn is in the room, so the conversation is there when the wait ends. A message sent here with an API engine runs here, with this device's key (keys stay in the MOGA home, never in a project); what this copy had asked the home device and still waits is taken back and carried into it. An API conversation's context (`chats/<id>.context`) stays where its turns ran. The open chat in the Studio follows another copy's turn as it grows (the event stream says the chat changed; the Studio reads it again with the turn so far), and stopping a turn from any copy stops it on its home device (the room passes `stop` on).
+
+**A running turn is shown while its copy is heard** (_changed 2026-12-25_, #2715). The room keeps nothing of a turn that streams, so nothing told the others when the copy running it closed, lost its network or was let go of the project: they showed it as replying until they joined again themselves. Now the copy running a turn says it again every 15 seconds while it writes nothing (a long tool) and as it joins (`ops/live-turn.ts`), which is also how a copy that joins mid-turn sees it. The others stop showing it once it was not heard for 45 seconds, or 20 seconds after the room said its copy left, so a short drop changes nothing on the screen (`ops/live-asks.ts`). Checked in `formal/agent/Stream.tla` and, with random drops of either copy, `test/live-turn-left.test.ts`.
 
 <a id="kinds"></a>
 

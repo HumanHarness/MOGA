@@ -25,6 +25,9 @@ const prorate = (perMonth: number, until: string | null) => Math.max(0.5, (perMo
 
 const muted = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
 
+/** A charge failed and its subscription ended: it works until `suspends`, and is paid for again as a stopped one is. */
+export const lapsed = (o: OrgPay) => o.state === 'past_due' && o.billing?.status === 'canceled';
+
 /** The organization's state in words, for everyone in it; nothing while it simply works. `mine`: said to its owner, who
  * can do something about the subscription that stopped it. */
 export function OrgStateNote(props: { o: OrgPay; mine?: boolean }) {
@@ -37,7 +40,7 @@ export function OrgStateNote(props: { o: OrgPay; mine?: boolean }) {
         : o().state === 'canceling'
           ? tr('orgs.state_canceling', { date: dateOf(o().billing?.period_end) })
           : o().state === 'past_due'
-            ? tr('orgs.state_past_due', { date: dateOf(o().suspends) })
+            ? tr(lapsed(o()) ? 'orgs.state_lapsed' : 'orgs.state_past_due', { date: dateOf(o().suspends) })
             : o().state === 'suspended'
               ? tr(props.mine && o().billing?.earlier ? `orgs.earlier_${o().billing!.earlier!}` : 'orgs.state_suspended')
               : '';
@@ -59,7 +62,7 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
   const o = () => props.o;
   const b = () => o().billing;
   const currentEnd = () => b()?.scheduled?.[0]?.since ?? b()?.period_end ?? null;
-  const fresh = () => o().state === 'pending' || o().state === 'suspended';
+  const fresh = () => o().state === 'pending' || o().state === 'suspended' || lapsed(o());
   const least = () => Math.max(1, o().taken);
   const seatsText = () => (seatInput().org === o().id ? seatInput().value : '');
   const setSeats = (value: string) => seatInput.set({ org: o().id, value });
@@ -97,7 +100,9 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
             'cancel',
             (w) => rpc('hub_org_cancel', { id: o().id }, w),
             (r) =>
-              o().state !== 'suspended' ? tr('orgs.canceled_renewal', { date: dateOf(r.until) }) : tr(r.canceling ? 'orgs.earlier_asked' : 'orgs.earlier_over'),
+              o().state !== 'suspended' && o().state !== 'past_due'
+                ? tr('orgs.canceled_renewal', { date: dateOf(r.until) })
+                : tr(r.canceling ? 'orgs.earlier_asked' : 'orgs.earlier_over'),
           )
           .then(props.done)
       }

@@ -4,7 +4,7 @@
 // The person signed in owns one organization, stopped because its charge failed. POST <control>/<step> does what Waffo
 // would: over (the old subscription ends, and MOGA is told), lost (it ends, and MOGA is not told), recover (the new card
 // is charged), paid (the checkout opened last is paid), down and up (Waffo answers nothing, then again), again (the
-// organization stops once more), held (as if never opened, its first payment here and not applied) and opened (it is).
+// organization stops once more), lapsed (its charge failed yesterday, and the subscription ended today), held (as if never opened, its first payment here and not applied) and opened (it is).
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -48,6 +48,12 @@ const does: Record<string, (() => unknown) | undefined> = {
   down: () => void (standing.down = true),
   up: () => void (standing.down = false),
   again: stop,
+  lapsed: async () => {
+    await news('subscription.past_due');
+    await o.sub({ periodEnd: new Date(Date.now() - 86_400_000).toISOString() });
+    standing.orders.set(`${NAME}_${order}`, 'canceled');
+    return news('subscription.canceled');
+  },
   held: async () => {
     was = await o.org();
     await checkoutIs('pending');

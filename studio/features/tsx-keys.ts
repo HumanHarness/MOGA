@@ -4,7 +4,7 @@
 // the row does to one (set_param's input: a keyframe set, moved, eased, taken away, added where the value already is)
 // is worked out here on its keyframe list, into the source write_tsx_nodes writes, or refused with why: nothing is
 // silently left out. Pure.
-import { visibleTransform } from '../../core/layer-depth.ts';
+import { inDepth, visibleTransform } from '../../core/layer-depth.ts';
 import { attributes } from '../../core/tsx-properties.ts';
 export { attributes };
 import { windowOf } from '../../core/tsx-time.ts';
@@ -67,6 +67,11 @@ export function propertyControl(
   return { field, declared, slider, speed: false };
 }
 
+/** Each element's values as last worked out, with what they were worked out from besides the element itself (`from`). An
+ * edit leaves every element it does not change the same object (core/tree-share.ts), so its values stand until one of
+ * these changes, and an edit costs the elements it changed, not the film (#1834). For one `named` and one language. */
+export type KeptParams = WeakMap<TsxEl, { from: unknown[]; params: Param[] }>;
+
 /** The file's node values with keyframes, as the row's values: a number's, a colour's or a text's, in the file's order.
  * Include resting numbers in the inspector for first-key focus. Expressions and springs remain read-only on the row.
  * `named` says what a person calls an attribute of a tag (attr-labels.ts attrLabel); unset, it is named as written. */
@@ -76,6 +81,7 @@ export function tsxParams(
   includeResting = false,
   named: (tag: string, attr: string) => string = (_, attr) => attr,
   effects: SoundEffectKind[] | null = null,
+  kept: KeptParams = new WeakMap(),
 ): Params {
   const fps = rootNumber(tree, 'fps', 30);
   const params: Param[] = [];
@@ -126,33 +132,11 @@ export function tsxParams(
   }
   for (const [n, layer] of rows) {
     const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id);
-    for (const [attr, src] of Object.entries(includeResting ? attributes(n, tree) : n.attrs)) {
-      if (!visibleTransform(tree, n, attr)) continue;
-      const v = valueOf(src);
-      const type = trackKind(tree, n, attr, src);
-      if (!type || (!includeResting && v.kind !== 'keys')) continue;
-      const stopOffset = keyClockOffset(n.tag, attr, offset);
-      const domainTag = keyDomain(n.tag, attr).kind !== 'clock' ? { tag: n.tag } : {};
-      const node: NodeAt = layer
-        ? { layer, node: n.id, attr, ...domainTag, ...(stopOffset ? { offset: stopOffset } : {}) }
-        : { element: n.id, node: n.id, attr, ...domainTag, offset: stopOffset };
-      const stops = v.kind === 'keys' ? v.stops : [];
-      if (bound.get(n)?.has(attr)) continue;
-      params.push({
-        name: nameOf(node),
-        prop: attr,
-        label: [layer, n.id, named(n.tag, attr)].filter(Boolean).join(' · '),
-        type,
-        value: n.tag === 'Camera' && attr === 'lens' && v.kind === 'text' ? lensPx(src, rootNumber(tree, 'width', 1920)) : resting(v)!,
-        keyable: keyable(n.tag, attr),
-        stops: stops.map((s, i) => ({
-          t: s.at + stopOffset,
-          v: s.value,
-          ...(isDiscrete(type) && !(n.tag === 'Path' && attr === 'd') ? { ease: 'hold' } : s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}),
-        })),
-        node,
-      });
-    }
+    const from = [layer, offset, includeResting, inDepth(tree, n), tree.tops, tree.definitions?.[n.tag], tree.root[0]?.attrs.width];
+    let had = kept.get(n);
+    if (!had || !had.from.every((v, i) => v === from[i])) kept.set(n, (had = { from, params: elementParams(tree, n, layer, offset, includeResting, named) }));
+    const own = bound.get(n);
+    for (const x of had.params) if (!own?.has(x.prop)) params.push(x);
   }
   if (effects) params.push(...effectParams(tree, rows.keys(), effects, includeResting, named));
   return {
@@ -162,9 +146,41 @@ export function tsxParams(
     end: rootNumber(tree, 'duration', 1),
     fps,
     params,
-    keys: keysOf(Object.fromEntries(params.map((x) => [x.name, x.stops!])), fps),
+    keys: keysOf(Object.fromEntries(params.filter((x) => x.stops!.length).map((x) => [x.name, x.stops!])), fps),
     tsx: path,
   };
+}
+
+/** One element's own values. What it reads besides the element is what `tsxParams` keeps them by. */
+function elementParams(tree: TsxTree, n: TsxEl, layer: string, offset: number, includeResting: boolean, named: (tag: string, attr: string) => string): Param[] {
+  const params: Param[] = [];
+  for (const [attr, src] of Object.entries(includeResting ? attributes(n, tree) : n.attrs)) {
+    if (!visibleTransform(tree, n, attr)) continue;
+    const v = valueOf(src);
+    const type = trackKind(tree, n, attr, src);
+    if (!type || (!includeResting && v.kind !== 'keys')) continue;
+    const stopOffset = keyClockOffset(n.tag, attr, offset);
+    const domainTag = keyDomain(n.tag, attr).kind !== 'clock' ? { tag: n.tag } : {};
+    const node: NodeAt = layer
+      ? { layer, node: n.id, attr, ...domainTag, ...(stopOffset ? { offset: stopOffset } : {}) }
+      : { element: n.id, node: n.id, attr, ...domainTag, offset: stopOffset };
+    const stops = v.kind === 'keys' ? v.stops : [];
+    params.push({
+      name: nameOf(node),
+      prop: attr,
+      label: [layer, n.id, named(n.tag, attr)].filter(Boolean).join(' · '),
+      type,
+      value: n.tag === 'Camera' && attr === 'lens' && v.kind === 'text' ? lensPx(src, rootNumber(tree, 'width', 1920)) : resting(v)!,
+      keyable: keyable(n.tag, attr),
+      stops: stops.map((s, i) => ({
+        t: s.at + stopOffset,
+        v: s.value,
+        ...(isDiscrete(type) && !(n.tag === 'Path' && attr === 'd') ? { ease: 'hold' } : s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}),
+      })),
+      node,
+    });
+  }
+  return params;
 }
 
 /** The values of the elements in `ids` alone, and only their keyframes. */

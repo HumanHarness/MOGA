@@ -15,24 +15,25 @@ import {
   asset,
   composition,
   duration,
+  extras,
   mediaFile,
+  mention,
   noteComposition,
   noteOn,
-  reference,
-  sendSaid,
-  extras,
-  refer,
-  refresh,
-  type Rating,
-  mention,
   playhead,
   playing,
   quote,
+  refer,
+  reference,
+  refresh,
   selection,
+  sendSaid,
   timeline,
   type ElementPick,
+  type Rating,
   type Selection,
 } from '../store';
+import { frameRate } from './frame-rate';
 import { addNote } from '../notes';
 import { directElements, layerFocus, layerSpan, openGroup } from './layer-focus';
 import { isSound } from './tab-look';
@@ -449,7 +450,7 @@ export function setSpan(from: number, to: number, at = from) {
   seek(at0(at));
 }
 /** A frame of the film, the least a stretch may last. */
-export const frameLen = () => 1 / (timeline()?.fps || 30);
+export const frameLen = () => 1 / frameRate();
 /** Whether the feedback has an end: a stretch, not a moment. */
 export const hasEnd = () => span().to > span().from;
 /** Moves the start: a moment moves whole; a stretch keeps its end, and the start stays a frame before it at least. */

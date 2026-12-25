@@ -16,7 +16,7 @@ import { apiTurn, type Tool, type Tools } from './api-chat.ts';
 import { askTools, questionsOf } from './ask.ts';
 import { LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 import { fileTools, joinTools } from './files.ts';
-import { active, listModels, readProviders } from './providers.ts';
+import { active, listModels, OPENCODE_GO, readProviders } from './providers.ts';
 import { fromClaudeCode, fromCodex } from '../ops/usage.ts';
 import { CLI } from '../ops/project.ts';
 import { heldBefore, landed, type PatchChange } from './codex-patch.ts';
@@ -583,7 +583,7 @@ class McpClient {
 }
 
 export const DEEPSEEK = {
-  url: process.env.MOGA_AGENT_URL || 'https://opencode.ai/inference/go/v1',
+  url: OPENCODE_GO,
   model: process.env.MOGA_AGENT_MODEL || 'deepseek-v4.1-flash',
 };
 /** MOGA's operations as functions, from the MCP server a person's own agent would use, the file tools, and asking the

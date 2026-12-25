@@ -15,6 +15,8 @@ const PARAGRAPH = '这一步先看看工程里有哪些合成，再决定下一�
 
 http
   .createServer(async (req, res) => {
+    // the models it has, as the Studio lists them
+    if (req.method === 'GET') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'deepseek-v4.1-flash' }] }));
     let body = '';
     for await (const c of req) body += c;
     const { messages = [] } = JSON.parse(body || '{}') as { messages?: { role: string }[] };

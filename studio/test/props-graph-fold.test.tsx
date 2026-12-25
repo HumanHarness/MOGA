@@ -1,5 +1,6 @@
 // Preserve independent graph panels in saved layouts.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const LAYOUT = JSON.stringify({
@@ -27,8 +28,8 @@ const LAYOUT = JSON.stringify({
 });
 
 test('a saved graph stays independent of Properties', async () => {
-  const storage = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': LAYOUT };
-  const app = await open('../App.tsx', { locale: 'zh-CN', width: 1180, height: 820, network: 'live', storage });
+  const storage = { 'moga.settings': ZH, 'moga.layout.v2': LAYOUT };
+  const app = await open('../App.tsx', { locale: 'zh-CN', width: 1180, height: 820, storage });
   await app.waitFor('id:panel-graph', { timeout: 20000 });
   await app.waitFor('id:graph-pane');
   expect(app.shows('id:panel-properties')).toBe(false);

@@ -1,11 +1,16 @@
 // Which rows of the layers panel are open (tsx-nodes.tsx), by file: a layer's nodes, a row's values, the composition's own
-// controls. An element opened from the graph, the palette or a tab of its own is opened here too.
+// controls. An element opened from the graph or the palette is opened here too. An element's own tab keeps its own, so
+// what it opens leaves the composition's rows as they were.
 import { scoped, scopedComputed } from '../scope';
+import { activeTab } from '../store';
 import { tsxOpen } from './tsx-open';
 
 const files = scoped<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
 const empty = new Set<string>();
-const path = () => tsxOpen()?.path ?? '';
+const path = () => {
+  const only = activeTab()?.only;
+  return (tsxOpen()?.path ?? '') + (only ? '#' + only : '');
+};
 export const opened = scopedComputed(() => files().get(path()) ?? empty);
 export const remember = (next: Set<string>) => files.set(new Map(files()).set(path(), next));
 export const groupKey = (layer: string) => 'properties:' + layer;

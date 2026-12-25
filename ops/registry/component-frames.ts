@@ -13,7 +13,7 @@ import { trimRect, trimStills } from '../ink.ts';
 import { convertProject } from './convert-project.ts';
 import { initProject } from '../projects.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
+import { printTree, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { MG, Project } from '../project.ts';
 import type { Still, Theme } from '../render.ts';
 import { tsxDefinition } from '../tsx-components.ts';
@@ -133,21 +133,28 @@ async function renderPlacement(ctx: Context, file: string, frames: number[], the
     };
     relocate(root);
   }
-  const draw = async (folder: string, scale?: number) => {
-    fs.writeFileSync(file, printTree(tree));
-    return ctx.renderer.stills({ composition: relative(file) }, unique, { theme, outDir: folder, scale });
-  };
-  const files = await draw(outDir);
+  fs.writeFileSync(file, printTree(tree));
+  const draw = (film: string, folder: string, scale?: number) => ctx.renderer.stills({ composition: relative(film) }, unique, { theme, outDir: folder, scale });
+  const files = await draw(file, outDir);
   if (cover)
     await cutSharp(
       files,
       async ({ outDir, scale, clip }) => {
-        const x = -clip.x * scale,
-          y = -clip.y * scale;
-        root.attrs.width = '{' + Math.round(clip.w * scale) + '}';
-        root.attrs.height = '{' + Math.round(clip.h * scale) + '}';
-        root.children = [{ id: 'cover', tag: 'Group', attrs: { x: '{' + x + '}', y: '{' + y + '}', scale: '{' + scale + '}' }, children: root.children }];
-        return draw(outDir, scale);
+        const size = { width: '{' + Math.round(clip.w * scale) + '}', height: '{' + Math.round(clip.h * scale) + '}' };
+        const place = { x: '{' + -clip.x * scale + '}', y: '{' + -clip.y * scale + '}', scale: '{' + scale + '}' };
+        const cover: TsxTree = {
+          $tsx: 1,
+          form: 'value',
+          tops: [{ id: 'import:./' + path.basename(file), src: 'import Whole from ' + JSON.stringify('./' + path.basename(file)) + ';' }],
+          root: [{ ...root, id: 'cover', attrs: { ...root.attrs, ...size }, children: [{ id: 'whole', tag: 'Whole', attrs: place, children: [] }] }],
+        };
+        const at = file.replace(/\.tsx$/, '-cover.tsx');
+        fs.writeFileSync(at, printTree(cover));
+        try {
+          return await draw(at, outDir, scale);
+        } finally {
+          fs.unlinkSync(at);
+        }
       },
       outDir + '-sharp-' + crypto.randomUUID(),
     );

@@ -137,8 +137,9 @@ function changed(file: string) {
   // with its source: a change to it (here, from an agent or another device) is drawn again, over the frame on screen
   if (f === 'moga.json') previewRevision.update((n) => n + 1);
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
-  const made = /^compositions\/([^/]+)\.json$/.exec(f);
-  if (made && info()?.compositions.length === 0 && !tabs().length) openTab({ kind: 'composition', name: made[1]! });
+  const made = /^compositions\/([^/]+)\.(json|tsx)$/.exec(f);
+  if (made && info()?.compositions.length === 0 && !tabs().length)
+    openTab(made[2] === 'tsx' ? { kind: 'tsx', name: f } : { kind: 'composition', name: made[1]! });
   // the open conversation, a message or reply from another device in it
   const talk = /^chats\/([^/]+)\.json$/.exec(f);
   if (talk) return void chatChanged(talk[1]!);

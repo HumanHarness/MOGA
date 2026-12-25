@@ -5,7 +5,7 @@
 - `lint <composition>`: data rules (tokens, timeline, beat grid, springs settling, dead holds, reading time) and, unless `--render false`, render rules in light and dark (safe area, overflow, overlap, contrast). Each issue has a fix hint.
 - Taste rules from `TASTE.md` and code rules in `lint/<id>.ts` (`check-lint-rule`).
 - Component rules (`core/component-lint.ts`): a component with more than 6 params, some without `x-moga-group`, is `component/param-groups` (review, once per component; not for one that came as a package), and a component element keyframing a position attr (`x`, `y`, `left`, `top`, `offsetX`, `posX`, `translate…`) is `component/moving-part` (review). A shape's own `width`, `height`, `rotation` are not.
-- `ci`: lint every composition and asset, render key frames, compare them with `golden/`, write `out/ci/report.json`; `--update` rewrites the goldens.
+- `ci`: lint every composition and asset, render key frames, compare them with `golden/`, write `out/ci/report.json`; `--update` rewrites the goldens. A TSX composition is drawn by the engine in its own theme: one golden a frame, `golden/<name>/f00042.webp`, 4 to 24 frames spread over its length. A project with nothing to check is an error, not a pass.
 - `check-examples`: every bad example still caught by its rule.
 
 ## How to get to it (user POV)

@@ -20,7 +20,7 @@ virtualClock();
 const sheet = 'fonts/fonts.css';
 const face = 'fonts/Field-Regular.ttf';
 const css = '@font-face { font-family: "Field"; src: url("Field-Regular.ttf"); }\r\n';
-const config = { 'moga.json': { name: 'Test', format: '2.0' }, 'components/card.tsx': 'export default 1' };
+const config = { 'moga.json': { name: 'Test', format: '3.0' }, 'components/card.tsx': 'export default 1' };
 const files = { ...config, [sheet]: css, [face]: 'font data' };
 const read = (dir: string, file: string) => fs.readFileSync(path.join(dir, file));
 
@@ -208,7 +208,7 @@ test('a newer tool panel does not prevent an older bound snapshot from supplying
 
 test('an already-connected old client is stopped before it hears a font addition', async (t) => {
   const { room, join } = setup(t);
-  const a = await join(project(config));
+  const a = await join(project({ ...config, 'moga.json': { name: 'Test', format: '2.0' } }));
   const old = room.connect('good');
   t.after(() => old.close());
   const received: unknown[] = [];
