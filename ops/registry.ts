@@ -1616,7 +1616,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         });
         if (c.nested) rows.push(...inlineLibraryRows(ctx.project, c.name, folderOf('composition', c.name)));
       }
-      rows.push(...tsxRows(ctx.project.dir, (name) => folderOf('composition', name)));
+      rows.push(...tsxRows(ctx.project, (name) => folderOf('composition', name)));
       for (const a of (await registry.run('list_assets', {}, ctx)) as { name: string; type: string; description: string; good: string[]; bad: string[] }[])
         rows.push({
           kind: 'asset',

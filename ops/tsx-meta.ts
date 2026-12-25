@@ -1,3 +1,4 @@
+import { COMPOSITION_ICONS, isCompositionIcon, isLabel, LABELS } from '../core/labels.ts';
 import type { TsxTree } from '../core/tsx-tree.ts';
 import { ID, metaOf, type TsxMeta } from '../core/tsx-meta.ts';
 export { metaOf, type TsxMeta };
@@ -23,4 +24,19 @@ export function withMeta(t: TsxTree, patch: Partial<TsxMeta>): TsxTree {
       },
     ],
   };
+}
+
+/** What lint says of a file's meta: a label or an icon that is not on its list (core/labels.ts), drawn as the default. */
+export function labelFindings(t: TsxTree): { rule: string; severity: 'error'; message: string; fix: string }[] {
+  const { label, icon } = metaOf(t);
+  const say = (message: string, list: readonly string[]) => ({
+    rule: 'composition/label',
+    severity: 'error' as const,
+    message,
+    fix: `Use one of ${list.join(', ')}.`,
+  });
+  return [
+    ...(label !== undefined && !isLabel(label) ? [say(`label ${JSON.stringify(label)} is not a colour label`, LABELS)] : []),
+    ...(icon !== undefined && !isCompositionIcon(icon) ? [say(`icon ${JSON.stringify(icon)} is not a composition icon`, COMPOSITION_ICONS)] : []),
+  ];
 }

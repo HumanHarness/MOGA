@@ -19,9 +19,9 @@ export function editFilm(dir: string, change: (text: string) => string): string 
   return text;
 }
 
-const TITLE = /title: '([^']*)'/;
+const TITLE = /"title":"([^"]*)"/;
 export const titleIn = (text: string) => TITLE.exec(text)?.[1];
-export const retitled = (title: string) => (text: string) => text.replace(TITLE, `title: '${title}'`);
+export const retitled = (title: string) => (text: string) => text.replace(TITLE, `"title":"${title}"`);
 
 /** An element's attribute as it is written now; undefined when the element or the attribute is not there. */
 export function attrIn(dir: string, id: string, attr: string): unknown {

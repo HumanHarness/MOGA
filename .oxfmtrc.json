@@ -21,6 +21,7 @@
     "vendor/**",
     "examples/sample/compositions/**",
     "engine/fixture/projects/**",
+    "test/fixtures/film/**",
     "examples/sample-en/compositions/**",
     ".agents/**",
     ".claude/**",

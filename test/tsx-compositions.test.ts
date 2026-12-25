@@ -44,6 +44,28 @@ test('set_format changes the size and frame rate', async () => {
   assert.deepEqual([root.attrs.width, root.attrs.height, root.attrs.fps], ['{1080}', '{1920}', '{60}']);
 });
 
+test('set_label gives a TSX composition its label and icon, shown in info and the library; null takes one away', async () => {
+  const { dir, ctx } = project();
+  const run = (name: string, i: Record<string, unknown>): Promise<any> => registry.run(name, i, ctx);
+  const shown = async () => {
+    const info = (await run('info', {})).compositions.find((c: any) => c.name === 'film');
+    const row = (await run('browse', {})).items.find((r: any) => r.kind === 'composition' && r.name === 'film');
+    assert.deepEqual([row.label, row.icon], [info.label, info.icon]);
+    return [info.label, info.icon];
+  };
+  assert.deepEqual(await shown(), ['blue', 'layers']);
+  assert.deepEqual(await run('set_label', { composition: 'film', label: 'red', icon: 'rocket' }), { composition: 'film', label: 'red', icon: 'rocket' });
+  assert.deepEqual(await shown(), ['red', 'rocket']);
+  assert.deepEqual(await run('set_label', { composition: 'film', label: null }), { composition: 'film', label: null, icon: 'rocket' });
+  assert.deepEqual(await shown(), ['blue', 'rocket']);
+  const file = path.join(dir, 'compositions', 'film.tsx');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"rocket"', '"cat"'));
+  const found = (await run('lint', { composition: 'film' })).issues.filter((x: any) => x.rule === 'composition/label');
+  assert.match(found[0].message, /cat/);
+  await run('new_composition', { name: 'cut', timeline: 'tracks' });
+  assert.equal((await run('info', {})).compositions.find((c: any) => c.name === 'cut').icon, 'track-composition');
+});
+
 test('delete_composition removes a TSX composition, refused while another draws it', async () => {
   const { dir, ctx } = project();
   await assert.rejects(registry.run('delete_composition', { name: 'end-card' }, ctx), /drawn in compositions\/film\.tsx/);

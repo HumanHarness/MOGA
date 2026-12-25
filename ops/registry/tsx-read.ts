@@ -3,6 +3,7 @@ import { notesFor, unreadOn, withUnread } from '../inbox.ts';
 import { Library } from '../library.ts';
 import { repeatsIn } from './tsx-judge.ts';
 import { mediaFindings } from '../tsx-media.ts';
+import { labelFindings } from '../tsx-meta.ts';
 import { projectFindings } from '../tsx-rules.ts';
 import { attributes } from '../../core/tsx-properties.ts';
 import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
@@ -280,6 +281,7 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
       element,
       example: e.id,
     });
+  if (s.composition) issues.push(...labelFindings(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8'))));
   if (s.composition) issues.push(...(await projectFindings(ctx.project.dir, rel, !!input.render)));
   const reviews = issues.filter((i) => i.severity === 'review').length;
   return {

@@ -19,6 +19,8 @@ import type { CompositionUse } from '../../core/timeline-rpc.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
 import { TAGS_INPUT, tagMade } from './library-filing.ts';
+import { tsxSetLabel } from './tsx-compositions.ts';
+import { tsxOf } from './tsx-read.ts';
 import { NEST_ELEMENTS } from './nest-elements.ts';
 import { upgradeCompositions } from '../separate-compositions.ts';
 import { coded } from '../../core/error-code.ts';
@@ -164,6 +166,8 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     positional: ['composition', 'label', 'icon'],
     run: (ctx, i) => {
       if (i.label === undefined && i.icon === undefined) throw new Error('give a label, an icon or both');
+      const tsx = tsxOf(ctx, i);
+      if (tsx) return tsxSetLabel(ctx, tsx, i);
       const set = (o: { label?: unknown; icon?: unknown }) => {
         for (const k of ['label', 'icon'] as const) {
           if (i[k] === null) delete o[k];

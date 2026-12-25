@@ -18,6 +18,8 @@ import { TRACK_CUT_OPERATIONS } from './tsx-cut.ts';
 import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
 import { editTsx, placeTsxNodes, prepareTsxAttr, prepareTsxAttrs, readTsx, writeTsxNodes, writeTsxTree } from '../tsx-nodes.ts';
 import { tsxCompositions } from '../tsx-files.ts';
+import { tsxLabels } from '../tsx-list.ts';
+import type { Project } from '../project.ts';
 import { compileTsx, type TsxSummary } from '../tsx-compile.ts';
 import { textToOutline, textToUnits, type TextConversion } from '../../core/text-convert.ts';
 import { convertPath } from '../../core/path-convert.ts';
@@ -366,9 +368,9 @@ export const TSX_OPERATIONS: Operation[] = [
 
 /** The library's rows for compositions written in TSX, by their file: opened in a TSX tab, read and edited by their
  * layers' nodes. */
-export function tsxRows(dir: string, folderOf: (name: string) => string): LibraryRow[] {
-  return tsxCompositions(dir).map((path) => {
+export function tsxRows(project: Project, folderOf: (name: string) => string): LibraryRow[] {
+  return tsxCompositions(project.dir).map((path) => {
     const name = path.slice('compositions/'.length, -'.tsx'.length);
-    return { kind: 'composition', name, title: name, detail: '合成 · TSX', tsx: path, folder: folderOf(name), tags: [] };
+    return { kind: 'composition', name, title: name, detail: '合成 · TSX', ...tsxLabels(project, name), tsx: path, folder: folderOf(name), tags: [] };
   });
 }
