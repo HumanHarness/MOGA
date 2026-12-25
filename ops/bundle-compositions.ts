@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { tsxReader } from '../core/tsx-reader.ts';
+import { pageMedia } from '../core/media-names.ts';
 import { mediaNamed } from '../core/tsx-values.ts';
 import { tsxExchange } from './exchange.ts';
 import { COMPOSITION_NAME, itemOfPath, type BundleKind } from './package-format.ts';
@@ -59,7 +60,7 @@ function named(files: Files): { nested: Set<string>; media: Set<string> } {
   const nested = new Set<string>();
   const media = new Set<string>();
   for (const [rel, b] of Object.entries(files)) {
-    if (rel.endsWith('.html')) for (const [m] of text(b).matchAll(/\bmedia\/[^"'`()<>?#\\\n]+/g)) media.add(m);
+    if (rel.endsWith('.html')) for (const m of pageMedia(text(b))) media.add(m);
     if (!rel.endsWith('.tsx')) continue;
     const tree = tsxReader().tree(text(b));
     for (const m of mediaNamed(tree.root)) media.add(m);

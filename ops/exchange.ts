@@ -26,6 +26,7 @@ import { mergeTaste, readTaste, type TasteMerge } from './taste.ts';
 import { componentsDir } from './components.ts';
 import { folderHash, records, setRecord } from './packages.ts';
 import { collectText } from '../core/i18n.ts';
+import { mediaPath } from '../core/media-names.ts';
 import { resolveMedia } from './media-ids.ts';
 import type { Asset, Doc, Layer, MotionPreset, Origin } from '../core/types.ts';
 
@@ -112,8 +113,8 @@ function copyComponent(src: Project, dst: Project, tag: string): 'copied' | 'sam
 /** Paths under media/ that any string in a document points at (`/media/x.webp` as layers write it, or `media/x.webp`). */
 export function mediaIn(v: unknown, out = new Set<string>()): Set<string> {
   if (typeof v === 'string') {
-    const m = v.replace(/^\//, '');
-    if (m.startsWith('media/') && !m.includes('..')) out.add(m);
+    const m = mediaPath(v);
+    if (m) out.add(m);
   } else if (Array.isArray(v)) v.forEach((x) => mediaIn(x, out));
   else if (v && typeof v === 'object') Object.values(v).forEach((x) => mediaIn(x, out));
   return out;

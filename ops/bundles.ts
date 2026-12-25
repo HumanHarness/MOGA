@@ -553,7 +553,10 @@ export async function importBundle(
   // a few items at a time add to what came from this bundle before; the whole bundle is all of it
   const kept = only && rec ? rec.items : {};
   const asKept = Object.fromEntries(Object.entries(as).filter(([from]) => (only && rec?.as?.[from]) || items.some((i) => keyOf(i) === from)));
-  const now = { ...kept, ...Object.fromEntries(plan.map((x) => [keyOf(x.item), x.hash])) };
+  // a composition shares the components, pages and translations already here, so what came in is not always what the
+  // package holds: the record says what it is here, and only a later change counts as one
+  const came = (x: (typeof plan)[number]) => (x.item.kind === 'composition' ? hashOf(itemFiles(p.dir, x.item))! : x.hash);
+  const now = { ...kept, ...Object.fromEntries(plan.map((x) => [keyOf(x.item), came(x)])) };
   setBundleRecord(p, {
     name: m.name,
     version: m.version,

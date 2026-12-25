@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import { registry } from '../ops/registry.ts';
@@ -162,6 +163,76 @@ test('a TSX composition travels as a bundle item with what it needs, and imports
   const c = createContext(filmProject());
   const one = await run(c, 'import_package', { path: r.file, items: ['composition:end-card'] });
   assert.deepEqual(one.added.sort(), ['composition:end-card', 'media:logo.png']);
+});
+
+test('a package whose page names a file above the project writes nothing outside it', async () => {
+  const a = createContext(filmProject());
+  // the project a folder down, so that the folder above it is the test's own
+  const above = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-above-'));
+  fs.renameSync(filmProject(), path.join(above, 'project'));
+  const b = createContext(path.join(above, 'project'));
+  // where an import unpacks a composition: `media/../../<name>` from there is this file
+  const secret = `moga-secret-${process.pid}.txt`;
+  fs.writeFileSync(path.join(os.tmpdir(), secret), 'mine');
+  try {
+    put(a.project.dir, {
+      'media/logo.png': PNG,
+      'pages/card/index.html': PAGE,
+      'pages/card/page.css': 'body { margin: 0 }',
+      'compositions/trap.tsx': film('trap', '<Html id="card" src="pages/card/index.html" w={400} h={200} x={960} y={540} />'),
+    });
+    const r = await run(a, 'pack_folder', { items: [{ kind: 'composition', name: 'trap' }], version: '1.0.0', name: 'trap', preview: false });
+    // the page changed in the package afterwards, as no export would write it
+    const { manifest, files } = readAny(fs.readFileSync(r.file));
+    const page = 'compositions/trap/pages/card/index.html';
+    files[page] = new TextEncoder().encode(`${PAGE}<img src="../../media/../../${secret}">`);
+    const hashes = hashesOf(files);
+    fs.writeFileSync(r.file, zipPackage({ ...manifest, files: hashes, hash: contentHash(hashes) } as Parameters<typeof zipPackage>[0], files));
+    const got = await run(b, 'import_package', { path: r.file });
+    assert.deepEqual(got.added.sort(), ['composition:trap', 'media:logo.png']);
+    assert.deepEqual(fs.readdirSync(above), ['project']);
+    // copied on to another project and exported, as well
+    const out = path.join(above, 'project', 'out', 'bundle');
+    await run(b, 'export_item', { kind: 'compositions', name: 'trap', out, media: 'copy' });
+    assert.deepEqual(fs.readdirSync(above), ['project']);
+    assert.ok(!fs.existsSync(path.join(above, 'project', secret)) && !fs.existsSync(path.join(above, 'project', 'out', secret)));
+  } finally {
+    fs.rmSync(path.join(os.tmpdir(), secret), { force: true });
+    fs.rmSync(above, { recursive: true, force: true });
+  }
+});
+
+test('a composition that came in beside a component and a translation of the project’s own is not changed since', async () => {
+  const a = createContext(filmProject());
+  const b = createContext(filmProject());
+  const plate = (fill: string) => `export default () => <Rect id="plate" w={400} h={200} x={960} y={540} fill="${fill}" />;\n`;
+  put(a.project.dir, {
+    'components/plate.tsx': plate('#6b4f8a'),
+    'locales/ja.json': JSON.stringify({ Hello: 'こんにちは' }),
+    'compositions/hello.tsx': film(
+      'hello',
+      '<Plate id="back" />\n    <Text id="hi" text="Hello" x={960} y={540} size={80} />',
+      'import Plate from "../components/plate.tsx";\n\n',
+    ),
+  });
+  put(b.project.dir, { 'components/plate.tsx': plate('#204060'), 'locales/ja.json': JSON.stringify({ Hello: 'やあ' }) });
+  const pack = (version: string) => run(a, 'pack_folder', { items: [{ kind: 'composition', name: 'hello' }], version, name: 'hello', preview: false });
+  const first = await pack('1.0.0');
+  const got = await run(b, 'import_package', { path: first.file });
+  assert.equal(got.warnings.length, 2, 'both kept as they are here, and said so');
+  const modified = () => bundleStatus(b.project).find((x) => x.name === 'hello')?.modified;
+  assert.equal(modified(), false);
+  await run(b, 'import_package', { path: first.file });
+  // a later version updates it, without asking to replace
+  const at = path.join(a.project.dir, 'compositions/hello.tsx');
+  fs.writeFileSync(at, fs.readFileSync(at, 'utf8').replace('size={80}', 'size={90}'));
+  assert.deepEqual((await run(b, 'import_package', { path: (await pack('1.1.0')).file })).updated, ['composition:hello']);
+  assert.equal(modified(), false);
+  // a change made here is one
+  const mine = path.join(b.project.dir, 'compositions/hello.tsx');
+  fs.writeFileSync(mine, fs.readFileSync(mine, 'utf8').replace('size={90}', 'size={70}'));
+  assert.equal(modified(), true);
+  await assert.rejects(run(b, 'import_package', { path: first.file }), /changed since it was imported/);
 });
 
 test('a composition in JSON, from a package published before compositions were TSX, comes in as TSX', async () => {

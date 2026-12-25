@@ -9,6 +9,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { tsxImports as imports } from './tsx-imports.ts';
+import { pageMedia } from '../core/media-names.ts';
 import { mediaNamed, valueOf } from '../core/tsx-values.ts';
 import type { Origin } from '../core/types.ts';
 import { head } from './history.ts';
@@ -61,8 +62,7 @@ function pagesNamed(dir: string, tree: TsxTree) {
         ? (fs.readdirSync(path.join(dir, folder), { recursive: true }) as string[]).map((f) => `${folder}/${posix(f)}`)
         : [rel];
       for (const f of beside) if (fs.statSync(path.join(dir, f)).isFile()) files.add(f);
-      for (const [m] of fs.readFileSync(page, 'utf8').matchAll(/\bmedia\/[^"'`()<>?#\\\n]+/g))
-        if (fs.statSync(path.join(dir, m), { throwIfNoEntry: false })?.isFile()) media.add(m);
+      for (const m of pageMedia(fs.readFileSync(page, 'utf8'))) if (fs.statSync(path.join(dir, m), { throwIfNoEntry: false })?.isFile()) media.add(m);
     }
   };
   walk(tree.root);
