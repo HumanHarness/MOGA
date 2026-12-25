@@ -100,6 +100,7 @@
     "verify:stage-asks": "node formal/stage-asks/check.mjs",
     "verify:stage-lost": "node formal/stage-lost/check.mjs",
     "verify:site-frames": "node formal/site-frames/check.mjs",
+    "verify:preview-bake": "node formal/preview-bake/check.mjs",
     "verify:speech-crew": "node formal/speech-crew/check.mjs",
     "verify:open-element": "node formal/open-element/check.mjs",
     "verify:ledger": "node formal/ledger/check.mjs",

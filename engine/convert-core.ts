@@ -83,8 +83,6 @@ export type ConvertOptions = {
   tune?: Record<string, Record<string, unknown>>;
   /** The stylesheets a page links itself: the web build's bundled ones. */
   pageStyles?: string[];
-  /** groups of shapes written as they were before explicit layers (test/explicit-frames.test.ts) */
-  groups?: boolean;
   /** where the clips and pictures it names are, when not in `dir`: an older version written out apart from its
    * project (ops/engine-history.ts versionProject) names the project's own files, by their absolute paths */
   files?: string;
@@ -376,8 +374,9 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     const looked = stageLook(tree, colourOf);
     // written in today's format (core/tsx-migrate.ts): every layer with its own time
     const timed = migrateTree(looked).tree;
-    // the form before this one, which test/explicit-frames.test.ts draws to compare
-    const after = o.groups ? timed : explicitLayers(timed);
+    // a nested composition that shares the depth space it is in keeps its shapes there, each at its own depth
+    const spatial = new Set(c.groups.filter((g) => g.shared).map((g) => g.id));
+    const after = explicitLayers(timed, spatial);
     return JSON.stringify(after) === JSON.stringify(tree) ? text : printTree(after);
   }
 

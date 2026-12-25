@@ -1574,7 +1574,7 @@ fn passes_of_a_4k_film() {
             let mut hits = 0;
             for (n, frame) in film.iter().enumerate() {
                 cache.give_way();
-                let key = content_key(frame, "", &painter.working).unwrap();
+                let key = content_key(frame, "", &mut painter).unwrap();
                 if cache.show(&mut gpu, key, None, &view) {
                     hits += 1;
                 } else {
