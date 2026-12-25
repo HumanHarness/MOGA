@@ -493,7 +493,7 @@ export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, 
         const r = (await run(
           'convert_project',
           {},
-          { ...ctx, opened: false, converting: true, surface: undefined, by: undefined, client: undefined, session: undefined },
+          { ...ctx, opened: false, converting: true, surface: undefined, by: undefined, client: undefined, session: undefined, call: undefined },
         )) as Converted;
         if (r.converted.length) said(`converted to TSX: ${r.converted.map((c) => c.composition).join(', ')}; the JSON is kept in ${r.kept}`);
         if (r.migrated?.files.length) said(`moved to format ${r.migrated.to} from ${r.migrated.from}: ${r.migrated.files.join(', ')}`);

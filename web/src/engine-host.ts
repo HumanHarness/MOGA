@@ -52,6 +52,8 @@ export async function startEngineWorker({ app = false, starting }: { app?: boole
   worker.postMessage({ moga: 'start', search: location.search, settings: settingsText(), app, kept: guard.kept() });
   // the Studio's language, picked in Settings (its frame writes localStorage; this page hears it)
   addEventListener('storage', () => worker.postMessage({ moga: 'settings', settings: settingsText() }));
+  // a page left may be kept for the back button with its worker stopped: what the next page needs is let go first
+  addEventListener('pagehide', () => worker.postMessage({ moga: 'leave' }));
   await started;
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) worker.postMessage({ moga: 'resume' });

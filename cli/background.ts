@@ -11,9 +11,9 @@ export function sayWaiting(): (jobs: number) => void {
   };
 }
 
-export async function serveInBackground(desktop: boolean): Promise<void> {
+export async function serveInBackground(): Promise<void> {
   try {
-    const up = await wantServe(MOGA_VERSION, desktop ? ['--desktop'] : [], sayWaiting());
+    const up = await wantServe(MOGA_VERSION, sayWaiting());
     console.log(`MOGA ${up.ours ? 'started' : 'found'} → ${up.url}/`);
   } catch (e) {
     // the app shows it as it is

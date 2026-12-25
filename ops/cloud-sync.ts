@@ -136,6 +136,7 @@ export const localCopy: { of?: (dir: string) => LocalCopy } = {};
 /** core/cloud-rpc.ts LocalCopy, as this level may not import it. */
 type LocalCopy = {
   state: 'stored' | 'pending' | 'unsaved' | 'memory';
+  since?: number;
   why?: string;
   files?: string[];
   elsewhere?: number;

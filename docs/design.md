@@ -128,6 +128,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/history.ts`
   - `ops/history-steps.ts`
   - `ops/history-recovery.ts`
+  - `ops/history-note.ts`
   - `ops/history-flush.ts`
   - `ops/history-files.ts`
   - `ops/history-lock.ts`

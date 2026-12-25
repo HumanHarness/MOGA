@@ -8,7 +8,8 @@
 // Settings › Notifications holds one switch for all of them (on by default) and one per kind (all on by default), kept
 // on this device as `moga.notify`. The system's permission is asked the first time it matters: when a person turns
 // notifications on, starts an export or sends a message, so the prompt comes right after something they did.
-import { lifecycle, Notifications, signal, Storage } from 'nsh';
+import { lifecycle, Notifications, signal, Storage, untracked } from 'nsh';
+import { scopes } from './scope';
 
 export type Permission = 'default' | 'granted' | 'denied' | 'unavailable';
 export const KINDS = ['exportDone', 'exportFailed', 'replyDone', 'replyFailed', 'agentAsks'] as const;
@@ -70,7 +71,7 @@ export async function askPermission() {
 /** Shows one notification of a kind, if that kind is on, the system allows it and MOGA is not in front. The same `id`
  * replaces the one shown before it. Resolves with whether one was shown. */
 export async function notify(kind: Kind, n: { id: string; title: string; body: string }): Promise<boolean> {
-  if (!kindOn(kind) || lifecycle() === 'active') return false;
+  if (!kindOn(kind) || (lifecycle() === 'active' && untracked(scopes).length)) return false;
   return show(n);
 }
 

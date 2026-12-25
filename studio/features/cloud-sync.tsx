@@ -89,20 +89,18 @@ const load = (w = here()) => {
  * version, 未保存到本机) waits a moment on every edit too, and is said the same way (#2856). */
 export const WAIT_SAY_MS = 1500;
 /** Times how long each window's status has said something waits: from the first status that says so until one says it
- * does not, or there is none. `said`: whether it has for WAIT_SAY_MS without a break. */
+ * does not, says it of a later wait (`since`: a window looks about once a second, and two looks in a row can each meet
+ * a short wait of its own), or there is none. `said`: whether it has for WAIT_SAY_MS without a break. */
 function lasting() {
   const said = scoped(false);
-  const timers = new WeakMap<Win, ReturnType<typeof setTimeout>>();
-  const hear = (w: Win, waits: boolean) => {
-    if (waits && timers.has(w)) return;
-    clearTimeout(timers.get(w));
+  const timers = new WeakMap<Win, { since?: number; timer: ReturnType<typeof setTimeout> }>();
+  const hear = (w: Win, waits: boolean, since?: number) => {
+    const now = timers.get(w);
+    if (waits && now && now.since === since) return;
+    clearTimeout(now?.timer);
     timers.delete(w);
     w.run(() => said.set(false));
-    if (waits)
-      timers.set(
-        w,
-        setTimeout(() => !w.closed && w.run(() => said.set(true)), WAIT_SAY_MS),
-      );
+    if (waits) timers.set(w, { since, timer: setTimeout(() => !w.closed && w.run(() => said.set(true)), WAIT_SAY_MS) });
   };
   return { said: () => said(), hear };
 }
@@ -114,8 +112,9 @@ export const waitSaid = roomWait.said;
 export const storeWaitSaid = storeWait.said;
 function heard(w: Win, s: Status | null) {
   const l = s?.liveSync;
-  roomWait.hear(w, !!l && l.state !== 'off' && !!(l.pending?.length || l.unconfirmed?.length));
-  storeWait.hear(w, s?.local?.state === 'pending');
+  const room = l && l.state !== 'off' ? l : undefined;
+  roomWait.hear(w, !!(room?.pending?.length || room?.unconfirmed?.length), room?.since);
+  storeWait.hear(w, s?.local?.state === 'pending', s?.local?.since);
 }
 
 /** The room's kept values (sync.md#offline) this device already told of, by cloud project and id, with when: the room keeps them 30 days

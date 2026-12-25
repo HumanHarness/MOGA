@@ -12,7 +12,6 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { dropRemote, heardRemote, reportHere } from '../ops/presence.ts';
-import { watchPresenceRequests } from '../ops/presence-view.ts';
 import { checkpoint, checkpointLocked, commitsAfter, head, show } from '../ops/history.ts';
 import { nameChanges } from '../ops/history-names.ts';
 import { apiTurn } from '../agent/api-chat.ts';
@@ -21,6 +20,7 @@ import { comparisonsOf } from '../studio/features/call-touches.ts';
 import { REPO } from './helpers.ts';
 import { edit, file, member, ready } from './collaboration-member.ts';
 import { schedules } from './collaboration-seeds.ts';
+import { serveHere } from './serve-here.ts';
 import { memoryRoom, project, virtualClock } from './live-room.ts';
 
 virtualClock();
@@ -48,10 +48,6 @@ test('desktop chat and external MCP see a peer working, its project changes and 
     state: 'looking' as const,
     where: { composition: '/private-files', elements: ['../private-key'] },
   };
-  const channel = path.join(b.dir, 'out', 'presence');
-  fs.mkdirSync(channel, { recursive: true });
-  watchPresenceRequests(b.dir, true);
-  t.after(() => watchPresenceRequests(b.dir, false));
   await b.run('presence_set', { id: 'private-window', name: 'private-person', state: 'looking', where: { composition: 'main', t: 0 } });
   heardRemote(
     b.dir,
@@ -71,6 +67,8 @@ test('desktop chat and external MCP see a peer working, its project changes and 
   );
   const conversation = b.ctx.chats.create('api', 'main').id;
   const input = { repo: REPO, projectDir: b.dir, conversation, system: '', prompt: '' };
+  // who is on the project is known to the one serve, which both agents' tools run in
+  t.after(await serveHere(() => b.ctx));
   const chat = mcpTools({ ...input, turn: 'm1' });
   const external = mcpTools(input);
   t.after(() => {
@@ -119,17 +117,6 @@ test('desktop chat and external MCP see a peer working, its project changes and 
     assert.equal((await read('trail', { composition: 'main' })).notes[0].author, 'human');
   }
   assert.equal(head(b.ctx.project)?.id, base);
-  assert.deepEqual(
-    fs.readdirSync(channel).filter((x) => x.includes('.ask')),
-    [],
-  );
-  watchPresenceRequests(b.dir, false);
-  const local = JSON.parse((await chat.call('search', { kind: 'participant' })).text);
-  assert.equal(local.scope, 'local-agents');
-  assert.deepEqual(
-    local.participants.map((p: { kind: string }) => p.kind),
-    ['agent'],
-  );
 });
 
 schedules('Agent reads never revive a departed participant or disclose another project (formal/presence Remote)', async (_, random, t) => {

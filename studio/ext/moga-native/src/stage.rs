@@ -2367,7 +2367,9 @@ impl GpuRenderer for Stage {
         let (placed, seen) = (self.placed, self.seen_n);
         if let Some(pages) = &mut self.pages {
             let more = pages.follow(film, self.playback.playing());
-            if pages.arrived(film) {
+            // a frame shown from the cache is whole: nothing takes a late picture there, and it would be drawn again
+            // at every refresh
+            if pages.arrived(film) && matches!(self.last, Some((.., Some(_)))) {
                 self.last = None;
             }
             // at once, not at the next film frame: how pages catch up after a jump or a slow answer
@@ -2871,6 +2873,13 @@ impl GpuRenderer for Stage {
         }
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
+            // answered, the view rests from here, and nothing else may wake it
+            if !self.playback.playing() {
+                self.rested = Some(begun);
+                if let Some(ticker) = &self.ticker {
+                    ticker.by(begun + Duration::from_secs_f64(REST));
+                }
+            }
         }
         if self.seen_told != self.seen_n {
             self.seen_told = self.seen_n;
@@ -3487,13 +3496,128 @@ mod tests {
         peer.join().unwrap().unwrap();
     }
 
-    /// Rests a paused `size` view for `time` with room for its frame but not for the copy that writes it, drawing
-    /// only when the view is woken, by its own ticker too. Answers the draws, and the writes once the room is back.
+    /// A stage showing a film of 30 frames, drawn only when it is woken, by its own ticker too.
+    struct Woken {
+        stage: Stage,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        view: wgpu::TextureView,
+        size: (u32, u32),
+        wakes: Receiver<()>,
+    }
+
+    impl Woken {
+        const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+        fn new(size: (u32, u32), ledger: Arc<moga_gpu::memory::Ledger>) -> Self {
+            let (_, device, queue) = pollster::block_on(moga_gpu::gpu::device(None)).unwrap();
+            let gpu = Renderer::with_output(device.clone(), queue.clone(), Self::FORMAT);
+            let (tx, wakes) = channel();
+            let mut stage = Stage::new();
+            stage.mute = true;
+            stage.prepare(
+                &GpuContext::new(&device, &queue).with_waker(GpuWaker::new(move || {
+                    let _ = tx.send(());
+                })),
+            );
+            let mut session = Session::new(false);
+            session.comp = format::compile(&format!(
+                r##"export default <Composition id="film" width={{{}}} height={{{}}} fps={{30}} duration={{1}}><Rect id="a" w={{8}} h={{4}} fill="#ffffff"/></Composition>;"##,
+                size.0, size.1
+            ))
+            .comp;
+            assert!(session.comp.is_some());
+            stage.shown = Some(Loaded {
+                config: false,
+                session,
+                rate: RateIn { num: 30, den: 1 },
+                tracks: true,
+            });
+            open(&stage.shelf).frames = Some(FrameCache::new(ledger));
+            stage.edited();
+            let view = gpu.target(size.0, size.1).create_view(&Default::default());
+            stage.gpu = Some((Self::FORMAT, gpu));
+            Self {
+                stage,
+                device,
+                queue,
+                view,
+                size,
+                wakes,
+            }
+        }
+
+        /// One draw, at `clock` on the display's; the events it sent.
+        fn draw(&mut self, clock: Duration) -> Vec<String> {
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            let mut events = vec![];
+            self.stage
+                .render(&mut GpuFrame::new(nsh_gpu::GpuFrameParts::new(
+                    &self.device,
+                    &self.queue,
+                    &self.view,
+                    Self::FORMAT,
+                    self.size,
+                    1.,
+                    clock,
+                    &mut encoder,
+                    &mut events,
+                )));
+            self.queue.submit([encoder.finish()]);
+            let names: Vec<_> = events.iter().map(|e| e.name.to_string()).collect();
+            assert!(!names.iter().any(|n| n == "error"));
+            names
+        }
+
+        /// Draws now and whenever woken, until `end`; how many times.
+        fn until(&mut self, end: Instant) -> usize {
+            let mut draws = 0;
+            loop {
+                self.draw(Duration::ZERO);
+                draws += 1;
+                // the display draws a woken view once a frame
+                std::thread::sleep(Duration::from_millis(16));
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() || self.wakes.recv_timeout(left).is_err() {
+                    return draws;
+                }
+                while self.wakes.try_recv().is_ok() {}
+            }
+        }
+
+        /// Draws now and whenever woken, until every frame of the film is kept or nothing wakes the view for two seconds:
+        /// how many are.
+        fn fills(&mut self) -> usize {
+            loop {
+                self.draw(Duration::ZERO);
+                if self.kept() == 30 || self.wakes.recv_timeout(Duration::from_secs(2)).is_err() {
+                    return self.kept();
+                }
+                while self.wakes.try_recv().is_ok() {}
+            }
+        }
+
+        /// How many of the film's frames are kept. One that looks the same as another shares its picture.
+        fn kept(&self) -> usize {
+            let film = (f64::from(self.size.0), f64::from(self.size.1));
+            let sizes = Sizes::of(film, self.size, self.stage.placed, self.stage.scale);
+            let shelf = open(&self.stage.shelf);
+            let cache = shelf.frames.as_ref().unwrap();
+            let place = |f| place_of(f, sizes, self.stage.placed, self.stage.seen_n);
+            (0..30).filter(|&f| cache.holds_place(place(f))).count()
+        }
+
+        fn stats(&self) -> moga_gpu::frame_cache::CacheStats {
+            open(&self.stage.shelf).frames.as_ref().unwrap().stats()
+        }
+    }
+
+    /// Rests a paused `size` view for `time` with room for its frame but not for the copy that writes it. Answers the
+    /// draws, and the writes once the room is back.
     fn rest_short_of_memory(size: (u32, u32), time: Duration) -> (usize, u64) {
         // a stage holds the process's disk account, which another test sees let go
         let _account = give_back::account();
         use moga_gpu::memory::{Class, Ledger};
-        #[derive(Default)]
         struct Empty;
         impl Store for Empty {
             fn get(&self, _: &str) -> Option<Vec<u8>> {
@@ -3503,82 +3627,107 @@ mod tests {
                 true
             }
         }
-        let (_, device, queue) = pollster::block_on(moga_gpu::gpu::device(None)).unwrap();
-        let format = wgpu::TextureFormat::Rgba8Unorm;
-        let gpu = Renderer::with_output(device.clone(), queue.clone(), format);
         let raw = u64::from(size.0) * u64::from(size.1) * 4;
         // a read takes three frames' room, a write five and more
         let ledger = Arc::new(Ledger::new(raw * 16));
-        let (tx, rx) = channel();
-        let mut stage = Stage::new();
-        stage.mute = true;
-        stage.prepare(
-            &GpuContext::new(&device, &queue).with_waker(GpuWaker::new(move || {
-                let _ = tx.send(());
-            })),
-        );
-        let mut session = Session::new(false);
-        session.comp = format::compile(&format!(
-            r##"export default <Composition id="film" width={{{}}} height={{{}}} fps={{30}} duration={{1}}><Rect id="a" w={{8}} h={{4}} fill="#ffffff"/></Composition>;"##,
-            size.0, size.1
-        ))
-        .comp;
-        assert!(session.comp.is_some());
-        stage.shown = Some(Loaded {
-            config: false,
-            session,
-            rate: RateIn { num: 30, den: 1 },
-            tracks: true,
-        });
-        open(&stage.shelf).frames = Some(FrameCache::new(ledger.clone()));
-        stage.edited();
-        open(&stage.shelf)
+        let mut view = Woken::new(size, ledger.clone());
+        open(&view.stage.shelf)
             .frames
             .as_mut()
             .unwrap()
             .keep_on_disk(Arc::new(Empty), "short");
-        let view = gpu.target(size.0, size.1).create_view(&Default::default());
-        stage.gpu = Some((format, gpu));
-        let until = |stage: &mut Stage, end: Instant| {
-            let mut draws = 0;
-            loop {
-                let mut encoder = device.create_command_encoder(&Default::default());
-                let mut events = vec![];
-                stage.render(&mut GpuFrame::new(nsh_gpu::GpuFrameParts::new(
-                    &device,
-                    &queue,
-                    &view,
-                    format,
-                    size,
-                    1.,
-                    Duration::ZERO,
-                    &mut encoder,
-                    &mut events,
-                )));
-                queue.submit([encoder.finish()]);
-                assert!(!events.iter().any(|e| e.name.as_ref() == "error"));
-                draws += 1;
-                // the display draws a woken view once a frame
-                std::thread::sleep(Duration::from_millis(16));
-                let left = end.saturating_duration_since(Instant::now());
-                if left.is_zero() || rx.recv_timeout(left).is_err() {
-                    return draws;
-                }
-                while rx.try_recv().is_ok() {}
-            }
-        };
         let block = ledger.charge(Class::Now, raw * 12);
-        let draws = until(&mut stage, Instant::now() + time);
-        let stats = open(&stage.shelf).frames.as_ref().unwrap().stats();
+        let draws = view.until(Instant::now() + time);
+        let stats = view.stats();
         assert_eq!((stats.frames, stats.disk.written), (1, 0), "{stats:?}");
         assert_eq!(stats.disk.deferred, 1, "{stats:?}");
         drop(block);
-        until(&mut stage, Instant::now() + Duration::from_secs(2));
-        let stats = open(&stage.shelf).frames.as_ref().unwrap().stats().disk;
+        view.until(Instant::now() + Duration::from_secs(2));
+        let stats = view.stats().disk;
         assert_eq!(stats.deferred, 0);
-        drop(stage);
+        drop(view);
         assert_eq!(ledger.used(), 0);
         (draws, stats.written)
+    }
+
+    /// #2378: the Studio asks for the frame a pause or a seek ends at, and that draw is no rest. Nothing else woke the
+    /// view, so after a play the preview kept 273 of a film's 1,800 frames and never filled the rest.
+    #[test]
+    fn a_view_fills_its_cache_once_the_frame_asked_for_is_shown() {
+        let _account = give_back::account();
+        let ledger = Arc::new(moga_gpu::memory::Ledger::new(64 << 20));
+        let mut view = Woken::new((64, 32), ledger);
+        view.stage.heavy.played(0, 30.0, true);
+        view.stage.set_prop("request", Some(&json!(1)));
+        assert_eq!(view.fills(), 30);
+    }
+
+    /// However a person got there, by plays, pauses, seeks and asks in any order, a preview left paused fills its cache
+    /// with nothing more asked of it.
+    #[test]
+    fn a_monkey_leaves_the_preview_filling() {
+        let _account = give_back::account();
+        for seed in 1..=6u64 {
+            let mut state = seed;
+            let mut roll = move |n: u64| {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                (state >> 33) % n
+            };
+            let ledger = Arc::new(moga_gpu::memory::Ledger::new(64 << 20));
+            let mut view = Woken::new((64, 32), ledger);
+            // slow enough to stay worth filling whatever is played below
+            for _ in 0..1000 {
+                view.stage.heavy.played(0, 30.0, true);
+            }
+            for step in 0..40 {
+                match roll(6) {
+                    0 => view.stage.set_prop("playing", Some(&json!(true))),
+                    1 => view.stage.set_prop("playing", Some(&json!(false))),
+                    2 => view
+                        .stage
+                        .set_prop("t", Some(&json!(roll(30) as f64 / 30.0))),
+                    3 => view.stage.set_prop("request", Some(&json!(step))),
+                    _ => {
+                        view.draw(Duration::ZERO);
+                        std::thread::sleep(Duration::from_millis(roll(12)));
+                    }
+                }
+            }
+            // the last play is longer than a rest, so that no wake from before it is left
+            view.stage.set_prop("t", Some(&json!(0.0)));
+            view.stage.set_prop("playing", Some(&json!(true)));
+            view.draw(Duration::ZERO);
+            std::thread::sleep(Duration::from_secs_f64(REST + 0.1));
+            view.draw(Duration::ZERO);
+            while view.wakes.try_recv().is_ok() {}
+            view.stage.set_prop("playing", Some(&json!(false)));
+            if roll(3) > 0 {
+                view.stage.set_prop("request", Some(&json!(99)));
+            }
+            assert_eq!(view.fills(), 30, "seed {seed}");
+        }
+    }
+
+    /// #2378: a page's late picture has nowhere to go while the frames come whole from the cache. It stood as just come
+    /// at every refresh, and each drew and presented the frame on screen again.
+    #[test]
+    fn a_late_page_does_not_draw_kept_frames_again() {
+        let _account = give_back::account();
+        let ledger = Arc::new(moga_gpu::memory::Ledger::new(64 << 20));
+        let mut view = Woken::new((64, 32), ledger);
+        view.stage.heavy.played(0, 30.0, true);
+        assert_eq!(view.fills(), 30);
+        view.stage.set_prop("playing", Some(&json!(true)));
+        view.stage.pages = Some(crate::pages::late());
+        // half a second at 240 Hz
+        let shown = (0..120)
+            .map(|i| {
+                std::thread::sleep(Duration::from_micros(4167));
+                view.draw(Duration::from_micros(i * 4167))
+            })
+            .filter(|events| events.iter().any(|e| e == "time"))
+            .count();
+        assert!((2..60).contains(&shown), "{shown} of 120 refreshes drawn");
     }
 
     #[test]
