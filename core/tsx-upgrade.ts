@@ -2,14 +2,16 @@
 // they say, in order. Pure.
 //
 // - 1.0 → 2.0 (tsx-migrate.ts, #1815): every layer has a time of its own;
-// - 2.0 → 3.0 (tsx-folders.ts, #1847): a `<Group>` is a folder of the timeline, what it did is on layers and in files.
+// - 2.0 → 3.0 (tsx-folders.ts, #1847): a `<Group>` is a folder of the timeline, what it did is on layers and in files;
+// - 3.0 → 4.0 (tsx-point-text.ts, #2063): a `<Text>` without a width stands by the edge its `align` names.
 
-import { formatOf, major } from './format-version.ts';
+import { FORMAT, formatOf, major } from './format-version.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
 import { beyondFolder, foldersOnly, type Where } from './tsx-folders.ts';
 import { joinGroups } from './tsx-join.ts';
 import { inlineShared } from './tsx-shared.ts';
 import { migrateTree } from './tsx-migrate.ts';
+import { pointText } from './tsx-point-text.ts';
 
 /** A file of a project or a package: its path in it, and its tree. */
 export type TsxFile = { path: string; tree: TsxTree };
@@ -63,9 +65,13 @@ function placedIn(tree: TsxTree, was: string, now: string, at: Map<string, strin
   return { ...tree, tops };
 }
 
-/** Files of the format `said`, in today's. beside: the other `.tsx` files where they are, whose names are taken. */
-export function upgrade(files: TsxFile[], said: unknown, beside: Iterable<string> = []): Upgraded {
+/** Files of the format `said`, in today's. beside: the other `.tsx` files where they are, whose names are taken. to: the
+ * format to stop at, for a tree only some of whose rules are of an earlier one. */
+export function upgrade(files: TsxFile[], said: unknown, beside: Iterable<string> = [], to: string = FORMAT): Upgraded {
   const from = major(formatOf(said));
+  /** whether the step to this major is one of those asked for */
+  const step = (k: number) => from < k && k <= major(to);
+  const last = (tree: TsxTree) => (step(4) ? pointText(tree) : tree);
   const taken = new Set([...files.map((f) => f.path), ...beside]);
   const out: TsxFile[] = [];
   const notes: string[] = [];
@@ -73,12 +79,12 @@ export function upgrade(files: TsxFile[], said: unknown, beside: Iterable<string
   for (const { path, tree } of files) {
     let now = tree;
     const note = (all: string[]) => notes.push(...all.map((n) => `${path}: ${n}`));
-    if (from < 2) {
+    if (step(2)) {
       const r = migrateTree(now);
       note(r.notes);
       now = r.tree;
     }
-    if (from < 3) {
+    if (step(3)) {
       const folder = folderOf(path);
       const parts = partsOf(path);
       const home = path.slice(folder.length, -'.tsx'.length);
@@ -91,11 +97,11 @@ export function upgrade(files: TsxFile[], said: unknown, beside: Iterable<string
       for (const m of r.made) {
         const made = placed(m.name);
         taken.add(made);
-        out.push({ path: made, tree: placedIn(m.tree, folder, parts, at) });
+        out.push({ path: made, tree: last(placedIn(m.tree, folder, parts, at)) });
       }
       now = r.made.length ? placedIn(r.tree, folder, folder, at) : r.tree;
     }
-    out.push({ path, tree: now });
+    out.push({ path, tree: last(now) });
   }
   return { files: out, notes, moved: (path, ids) => moved(followed.get(path), path, ids) };
 }

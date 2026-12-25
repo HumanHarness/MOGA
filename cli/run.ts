@@ -25,7 +25,7 @@ import type { CheckResult } from '../ops/verify.ts';
 import { setSource, type LoggedError } from '../core/log.ts';
 import { keepLogOnDisk } from '../ops/log-store.ts';
 import { nodeCheck } from '../ops/registry/setup.ts';
-import { convertOnOpen } from '../ops/registry/convert-project.ts';
+import { convertOnOpen, formatFirst } from '../ops/registry/convert-project.ts';
 import { installedEngine, useEngine } from '../ops/engine-package.ts';
 import { startAnalytics } from '../ops/analytics.ts';
 
@@ -249,6 +249,13 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     drawn = false;
   };
   try {
+    // drawn by today's rules: an older project is moved first, as opening it in the Studio does
+    if (!free && cmd !== 'convert_project' && cmd !== 'cloud_pull')
+      await formatFirst(
+        ctx,
+        (n, i, c) => registry.runOp(n, i, c),
+        (m) => console.error(`MOGA: ${ctx.project.name} ${m}`),
+      );
     const auto = !free && cmd !== 'cloud_pull' && (op.mutates || (op.writes && writesProject(ctx.project.dir, cmd, input))) && autoSync();
     const before = auto && !op.mutates ? projectStamp(ctx.project.dir) : undefined;
     const r = (await registry.run(cmd, input, ctx).finally(stop)) as CheckResult & { verdict?: string; ok?: boolean };

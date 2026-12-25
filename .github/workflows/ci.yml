@@ -203,6 +203,9 @@ jobs:
         run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
         env:
           CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+      # a text without a width stands by its align (#2063)
+      - if: matrix.target == 'native'
+        run: cargo test --release --test text_align_anchor --manifest-path engine/Cargo.toml
   engine-compare:
     needs: [engine-build, format-wasm]
     runs-on: ubuntu-latest

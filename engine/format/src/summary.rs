@@ -154,6 +154,7 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 Param::Fixed(Value::Taper(_)) => "taper",
                 Param::Fixed(Value::Marks(_)) => "marks",
                 Param::Fixed(Value::Pixels(_)) => "pixels",
+                Param::Fixed(Value::Share(_)) => "share",
                 Param::Fixed(Value::Transition { .. }) => "transition",
                 Param::Keys(_) => "keys",
                 Param::Path(_) => "motion path",

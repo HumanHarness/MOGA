@@ -29,13 +29,14 @@ import { withPages } from './page-values.ts';
 import { parseTsx, tsxLines } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { refused } from '../core/error-code.ts';
+import { movedView, readFormatFile } from './format-files.ts';
 
 /** A path the project's TSX compositions hold, or why not: no leaving the folder, only compositions/…/*.tsx. */
 function checked(dir: string, rel: string): string {
   const norm = path.posix.normalize(rel.replace(/\\/g, '/').replace(/^\/+/, ''));
   if (!/^compositions\/.+\.tsx$/.test(norm) || norm.split('/').includes('..')) throw new Error(`"${rel}" is not a composition in TSX: compositions/<name>.tsx`);
   const file = path.join(dir, norm);
-  if (!fs.existsSync(file)) throw new Error(`there is no ${norm}`);
+  if (!fs.existsSync(file) && movedView(dir)?.[norm] === undefined) throw new Error(`there is no ${norm}`);
   return norm;
 }
 
@@ -66,7 +67,7 @@ export function readTsx(
   rel: string,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const p = checked(dir, rel);
-  const text = fs.readFileSync(path.join(dir, p), 'utf8');
+  const text = readFormatFile(dir, p);
   return { path: p, tree: withPages(dir, definitions(dir, p, parseTsx(text))), text, lines: tsxLines(text), ...readPlaces(dir, p) };
 }
 

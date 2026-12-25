@@ -51,8 +51,9 @@ export type ProjectUpgrade = {
 };
 
 /** A project's files (their paths and what they hold: a tree or its text, a JSON value) in today's format. A file that
- * does not parse is left as it is, and said. Files that say today's format, or a newer one, are answered as given. */
-export function upgradeProject(files: Files): ProjectUpgrade {
+ * does not parse is left as it is, and said. Files that say today's format, or a newer one, are answered as given. beside:
+ * its other files, named by path. */
+export function upgradeProject(files: Files, beside: Iterable<string> = []): ProjectUpgrade {
   const from = projectFormat(files);
   if (!behind(from)) return { files, changed: [], notes: [] };
   const out: Files = { ...files };
@@ -71,7 +72,7 @@ export function upgradeProject(files: Files): ProjectUpgrade {
   const now = upgrade(
     [...read].map(([path, tree]) => ({ path, tree })),
     from,
-    all,
+    [...all, ...beside],
   );
   notes.push(...now.notes);
   for (const { path, tree } of now.files) {
