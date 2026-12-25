@@ -9,9 +9,10 @@ import path from 'node:path';
 import { engineMemoryArgs } from '../ops/engine-render.ts';
 import { home } from '../ops/projects.ts';
 import { countedMiB, forgetOthers, others, othersMiB, STALE_MS } from '../ops/memory-ledger.ts';
-import { holdPages, memoryInUse, poolState } from '../ops/memory-lease.ts';
+import { holdMemory, memoryInUse, poolState } from '../ops/memory-lease.ts';
+import { setMemoryCap } from '../ops/memory.ts';
 
-const BUDGET = 1.5 + 2; // a 2 GiB pool: 1.5 GiB stays with the Studio
+setMemoryCap(1.5 + 2); // a 2 GiB pool: 1.5 GiB stays with the Studio
 const dir = () => path.join(home(), 'memory');
 const write = (pid: number, mib: number, at = Date.now()) => {
   fs.mkdirSync(dir(), { recursive: true });
@@ -31,10 +32,10 @@ const another = () => {
 };
 
 test('what this process holds is written for the others, and removed once it gives it back', () => {
-  const a = holdPages('page', 2, BUDGET);
+  const a = holdMemory(1.25)!;
   const mine = JSON.parse(fs.readFileSync(path.join(dir(), `${process.pid}.json`), 'utf8'));
-  assert.equal(mine.mib, Math.round(0.95 * 1024) + Math.round(0.2 * 1024));
-  a.release();
+  assert.equal(mine.mib, 1280);
+  a();
   assert.equal(fs.existsSync(path.join(dir(), `${process.pid}.json`)), false);
 });
 
@@ -44,16 +45,15 @@ test("another process's holding shrinks this process's pool, and stale live owne
     write(b.pid, 1024);
     forgetOthers();
     assert.equal(othersMiB(), 1024);
-    // 2 GiB less the other's 1: room for the first page (0.95) and none after it
-    const a = holdPages('page', 5, BUDGET);
-    assert.equal(a.n, 1);
+    // 2 GiB less the other's 1
+    assert.equal(holdMemory(1.25), undefined);
+    const a = holdMemory(1)!;
+    assert.ok(a);
     assert.equal(poolState().others, 1);
-    a.release();
+    a();
     write(b.pid, 1024, Date.now() - STALE_MS - 1);
     assert.deepEqual(others(), []);
-    const stale = holdPages('page', 5, BUDGET);
-    assert.equal(stale.n, 1);
-    stale.release();
+    assert.equal(holdMemory(1.25), undefined);
   } finally {
     await b.stop();
   }
@@ -62,9 +62,9 @@ test("another process's holding shrinks this process's pool, and stale live owne
   assert.deepEqual(others(), []);
   assert.equal(fs.existsSync(path.join(dir(), `${2 ** 22 + 7}.json`)), false);
   forgetOthers();
-  const a = holdPages('page', 5, BUDGET);
-  assert.equal(a.n, 5);
-  a.release();
+  const a = holdMemory(1.25);
+  assert.ok(a);
+  a();
 });
 
 test('a request of a process that died goes, and a live one stays', async () => {

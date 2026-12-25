@@ -12,7 +12,7 @@ import { home } from '../ops/projects.ts';
 import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
 import { holdPlace } from '../ops/proxy-jobs.ts';
 import { reservedMiB } from '../ops/memory-ledger.ts';
-import { holdMemory, holdPages, poolState } from '../ops/memory-lease.ts';
+import { holdMemory, poolState } from '../ops/memory-lease.ts';
 import { startFfmpeg, ffmpegSync, withFfmpegBudget, FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg, checkSoftware, listEncoders } from '../ops/ffmpeg.ts';
 import { coresIn, fastCores } from '../ops/power-throttling.ts';
 
@@ -302,20 +302,22 @@ test('the Web alias preserves the job and refuses native media work', async () =
   assert.throws(() => web.startFfmpeg('ffmpeg', () => 'unused'), /browser tab/);
 });
 
-test('a running encoder reduces local page grants and close restores the same capacity', () => {
-  const pages = () => {
-    const lease = holdPages('page', 10, 3.5);
-    lease.release();
-    return lease.n;
+test('a running encoder takes its room from the rest, and close restores it', (t) => {
+  setMemoryCap(3.5);
+  t.after(() => setMemoryCap(0));
+  const fits = () => {
+    const release = holdMemory(1.75);
+    release?.();
+    return !!release;
   };
-  const before = pages();
+  assert.ok(fits());
   const encoder = startFfmpeg('ffmpeg', () => new ChildProcess());
   try {
-    assert.equal(pages(), 3);
+    assert.equal(fits(), false);
   } finally {
     encoder.emit('close', 0);
   }
-  assert.equal(pages(), before);
+  assert.ok(fits());
   assert.equal(poolState().held, 0);
 });
 
@@ -476,7 +478,7 @@ test('budget refusal at the final probe leaves the completed video available', a
   t.after(() => setMemoryCap(0));
   const leavePlaces = occupy();
   t.after(leavePlaces);
-  const result = await render.run(ctx, { composition: 'one', out, workers: 1 });
+  const result = await render.run(ctx, { composition: 'one', out });
   leavePlaces();
   assert.equal(fs.readFileSync(out, 'utf8'), 'done');
   const { check } = result as import('../core/render-rpc.ts').RenderedVideo;
@@ -485,30 +487,21 @@ test('budget refusal at the final probe leaves the completed video available', a
   assert.match(check.error, /Not enough memory/);
 });
 
-test('five encoders or eight simultaneous page requests share a single emergency grant', (t) => {
+test('encoders fill the pool, one more has the place past it, and the next is refused', (t) => {
   setMemoryCap(4);
   t.after(() => setMemoryCap(0));
-  const children = Array.from({ length: 5 }, () => startFfmpeg('ffmpeg', () => new ChildProcess()));
-  const first = holdPages('page', 3);
+  const start = () => startFfmpeg('ffmpeg', () => new ChildProcess());
+  const children = Array.from({ length: 5 }, start);
   try {
-    for (let n = 1; n < 5; n++) assert.throws(() => holdPages('page', 3), { code: 'media/memory' });
-    assert.equal(reservedMiB(), 973);
-    children.push(startFfmpeg('ffmpeg', () => new ChildProcess())); // the device's one past the pool
-    assert.equal(reservedMiB(), 973 + 512);
+    assert.equal(reservedMiB(), 0);
+    children.push(start());
+    assert.equal(reservedMiB(), 512);
     assert.throws(() => startFfmpeg('ffmpeg', () => assert.fail('unexpected launch')), { code: 'media/memory' });
-    for (const child of children.slice(0, 4)) child.emit('close', 1);
-    const retry = startFfmpeg('ffmpeg', () => new ChildProcess());
-    retry.emit('close', 0);
+    // the one past the pool is counted in it too: two end before another starts
+    for (const child of children.slice(0, 2)) child.emit('close', 1);
+    start().emit('close', 0);
   } finally {
     for (const child of children) child.emit('close', 1);
-    first.release();
-  }
-  const pages = Array.from({ length: 3 }, () => holdPages('page', 1));
-  try {
-    for (let i = 3; i < 8; i++) assert.throws(() => holdPages('page', 1), { code: 'media/memory' });
-    assert.equal(reservedMiB(), 973);
-  } finally {
-    for (const lease of pages) lease.release();
   }
   assert.equal(poolState().held, 0);
 });

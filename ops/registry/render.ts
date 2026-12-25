@@ -14,7 +14,6 @@ import type { FileCheck, NotedJob, RenderedVideo } from '../../core/render-rpc.t
 import { background, range, rel, target } from './inputs.ts';
 import { claimOutputs, writerOf } from '../render-outputs.ts';
 import { EXPORT_SOUND } from './export-sound.ts';
-import { pagesFor } from '../memory.ts';
 import { drawnLang, needComposition } from '../tsx-target.ts';
 import { alone, noGround } from '../tsx-alone.ts';
 import { deliveryFor, viewAnswer } from '../colour-views.ts';
@@ -26,7 +25,7 @@ export const RENDER_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR4',
     description:
-      'Render a composition, or one part of it (the time of an element, or from/to), to a video: MP4 (H.264, or H.265), WebM (VP9) or .mov (ProRes), frame-exact, parallel workers. Its sound is AAC in an MP4 or .mov and Opus in a WebM, at encode.audio kbps; encode.audioCodec "pcm" writes 24-bit PCM in a ProRes .mov, "none" leaves the sound out (export_sound writes the sound alone). alone=true with element renders that element by itself (a code layer, a component, a nested composition): nothing else of the composition, no sound, the frame cut to its box (its w × h where it rests); one with no size keeps the composition\'s frame. transparent=true leaves out the composition\'s ground and keeps the alpha channel, for motion graphics laid over other footage in an editor: it needs codec vp9 (WebM, the default then; browsers, OBS) or prores (ProRes 4444 .mov; After Effects, Premiere, Final Cut, DaVinci). A composition whose background is "transparent" keeps its alpha in vp9 or prores on its own, and shows black where it is transparent in an MP4. lang picks the language; lang="all" writes one video per language (<name>-<lang>.<ext>). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it. view picks the OpenColorIO display and view the film is written through once, after compositing (default: the project\'s delivery view, set_delivery_view; "monitor" matches this computer\'s preview; "none" MOGA\'s own output); the answer names it. For a quick look use preview. Over MCP a render that takes longer than 45 s answers with its job, still running: follow it with jobs { job, wait: true }, never render it again; a second render of a file being written gets that job (same settings) or is refused.',
+      'Render a composition, or one part of it (the time of an element, or from/to), to a video: MP4 (H.264, or H.265), WebM (VP9) or .mov (ProRes), frame-exact. Its sound is AAC in an MP4 or .mov and Opus in a WebM, at encode.audio kbps; encode.audioCodec "pcm" writes 24-bit PCM in a ProRes .mov, "none" leaves the sound out (export_sound writes the sound alone). alone=true with element renders that element by itself (a code layer, a component, a nested composition): nothing else of the composition, no sound, the frame cut to its box (its w × h where it rests); one with no size keeps the composition\'s frame. transparent=true leaves out the composition\'s ground and keeps the alpha channel, for motion graphics laid over other footage in an editor: it needs codec vp9 (WebM, the default then; browsers, OBS) or prores (ProRes 4444 .mov; After Effects, Premiere, Final Cut, DaVinci). A composition whose background is "transparent" keeps its alpha in vp9 or prores on its own, and shows black where it is transparent in an MP4. lang picks the language; lang="all" writes one video per language (<name>-<lang>.<ext>). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it. view picks the OpenColorIO display and view the film is written through once, after compositing (default: the project\'s delivery view, set_delivery_view; "monitor" matches this computer\'s preview; "none" MOGA\'s own output); the answer names it. For a quick look use preview. Over MCP a render that takes longer than 45 s answers with its job, still running: follow it with jobs { job, wait: true }, never render it again; a second render of a file being written gets that job (same settings) or is refused.',
     positional: ['composition'],
     run: async (ctx, i) => {
       if (i.alone && !i.element) throw new Error('alone renders one element: name it with element');
@@ -70,7 +69,6 @@ export const RENDER_OPERATIONS: Operation[] = [
           target: target(one),
           options: {
             out,
-            workers: i.workers || pagesFor(3),
             theme: i.theme,
             range: rg,
             scale: i.scale ?? 1,

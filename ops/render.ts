@@ -59,7 +59,6 @@ export type PreviewResult = {
 };
 export type VideoOptions = {
   out: string;
-  workers?: number;
   theme?: Theme;
   range: Range;
   scale?: number;
@@ -122,7 +121,6 @@ export class Renderer extends JobRunner {
       if (o.video) {
         const v = yield* this.videoE(target, {
           out: path.join(o.outDir, o.name + '.mp4'),
-          workers: 3,
           theme: o.theme,
           range: o.range,
           scale: o.scale,
