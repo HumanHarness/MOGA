@@ -88,5 +88,5 @@ naga = { version = "31", features = ["wgsl-in"] }
 # alone (`cargo check` here, the cloud, editors); the nsh CLI's workspace patches these to its own checkout instead.
 # scripts/setup-nsh.ts builds the CLI from this revision: the one place it is written.
 [patch.crates-io]
-nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "e7575fa41759bc45c690be4dc6fd1608c24d6c23" }
-nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "e7575fa41759bc45c690be4dc6fd1608c24d6c23" }
+nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "95ed021cbb0be8699465abc8db618258aac2d317" }
+nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "95ed021cbb0be8699465abc8db618258aac2d317" }
