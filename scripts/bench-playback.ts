@@ -1,11 +1,18 @@
-type Playback = { shown: Record<string, number>; lag: number[]; wall: number };
+import { overlaps, withoutStalls, type Span } from './bench-stalls.ts';
 
-export function playbackMetrics(key: string, tracks: number, { shown, lag, wall }: Playback) {
+/** `lagAt` is when each lag was seen, `from` when the clock started: milliseconds since 1970. */
+type Playback = { shown: Record<string, number>; lag: number[]; lagAt: number[]; from: number; wall: number };
+
+/** The numbers of one playback, without the moments in `stalls` when the whole machine stopped. */
+export function playbackMetrics(key: string, tracks: number, fps: number, { shown, lag: all, lagAt, from, wall }: Playback, stalls: Span[] = []) {
   if (!Number.isFinite(wall) || wall <= 0) throw new Error(`${key}: invalid duration`);
   const ids = Array.from({ length: tracks }, (_, k) => `t${k}`);
   const missing = ids.filter((id) => !Number.isSafeInteger(shown[id]) || shown[id] <= 0);
   if (missing.length) throw new Error(`${key}: no frames shown on ${missing.join(', ')}, refusing baseline`);
-  const per = ids.map((id) => shown[id] / wall);
+  const { seconds } = withoutStalls({ from, to: from + wall * 1000 }, stalls);
+  // a frame that was due before or during a stall and came after it was held back by the machine
+  const lag = all.filter((n, k) => !stalls.some((s) => overlaps(s, { from: lagAt[k] - (Math.abs(n) / fps) * 1000, to: lagAt[k] })));
+  const per = ids.map((id) => shown[id] / seconds);
   if (!lag.length || !lag.every(Number.isFinite)) throw new Error(`${key}: missing or invalid lag samples`);
   const sorted = lag.map(Math.abs).sort((a, b) => a - b);
   return {
@@ -20,13 +27,18 @@ export async function observePlayback({ secs, fps }: { secs: number; fps: number
   const w = window as any;
   const shown: Record<string, number> = {};
   const lag: number[] = [];
+  const lagAt: number[] = [];
+  const late = (frames: number) => {
+    lag.push(frames);
+    lagAt.push(performance.timeOrigin + performance.now());
+  };
   let t0 = 0;
   const clock = () => (performance.now() - t0) / 1000;
   const visible = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   const seen = (layer: string, frame: number) => {
     if (!t0) return;
     shown[layer] = (shown[layer] || 0) + 1;
-    lag.push(Math.floor(clock() * fps + 1e-6) - frame);
+    late(Math.floor(clock() * fps + 1e-6) - frame);
   };
   // previewClips decodes stills off the document. Their load event is over before
   // replaceChild shows them. Count only decoded, visible replacements in the layer.
@@ -62,7 +74,7 @@ export async function observePlayback({ secs, fps }: { secs: number; fps: number
     const layer = el.dataset.layer;
     if (!layer || !visible(el)) return;
     if (d.painted) shown[layer] = (shown[layer] || 0) + 1;
-    lag.push(d.target - d.n);
+    late(d.target - d.n);
   });
   // the stage plays on its own clock where it can; otherwise it is painted every display frame, as the Studio did
   let raf = 0;
@@ -77,10 +89,11 @@ export async function observePlayback({ secs, fps }: { secs: number; fps: number
   }
   await new Promise((r) => setTimeout(r, secs * 1000));
   const wall = clock();
+  const from = performance.timeOrigin + t0;
   if (w.MOGA.pause) w.MOGA.pause();
   cancelAnimationFrame(raf);
   clearInterval(timer);
   stills.disconnect();
   t0 = 0;
-  return { shown, lag, wall };
+  return { shown, lag, lagAt, from, wall };
 }
