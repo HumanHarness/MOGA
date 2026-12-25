@@ -12,9 +12,10 @@ import { runAsk } from '../agent/ask-turn.ts';
 import { keepNative } from '../ops/live-owner.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
 import { keepSwept, noteCaches } from '../ops/cache-sweep.ts';
+import { sayWaiting, serveInBackground } from './background.ts';
 import { shareServe, useServe } from './serve.ts';
 import { MOGA_VERSION } from '../core/extension-manifest.ts';
-import { keepLog, takeOrFind, wantServe, type Held } from '../ops/shared-serve.ts';
+import { keepLog, takeOrFind, type Held } from '../ops/shared-serve.ts';
 import { idOf, listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -147,23 +148,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
   // one `moga serve` for a MOGA home (ops/shared-serve.ts): one that runs already is used, and an older one makes way
   let held: Held | undefined;
   if (cmd === 'serve') {
-    let told = 0;
-    const waiting = (jobs: number) => {
-      if (jobs && jobs !== told) console.log(`MOGA waits for ${jobs} job${jobs === 1 ? '' : 's'} in an older MOGA`);
-      told = jobs;
-    };
-    if (flags.background) {
-      try {
-        const up = await wantServe(MOGA_VERSION, flags.desktop ? ['--desktop'] : [], waiting);
-        return console.log(`MOGA ${up.ours ? 'started' : 'found'} → ${up.url}/`);
-      } catch (e) {
-        // the app shows it as it is
-        console.error((e as Error).message);
-        process.exitCode = 1;
-        return;
-      }
-    }
-    const got = await takeOrFind(MOGA_VERSION, waiting);
+    if (flags.background) return serveInBackground(!!flags.desktop);
+    const got = await takeOrFind(MOGA_VERSION, sayWaiting());
     if ('there' in got) return useServe(got.there, project ?? findProject() ?? undefined);
     held = got.held;
     if (flags['leave-when-idle']) keepLog();
