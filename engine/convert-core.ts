@@ -1220,10 +1220,15 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
         w.line(d + 1, `<Ellipse id="iris" x={${num(W / 2)}} y={${num(H / 2)}} ${A('w', (n) => 2 * R * k(n))} ${A('h', (n) => 2 * R * k(n))} fill="#000" />`);
       if (inType === 'split') w.line(d + 1, `<Rect id="split" x={${num(W / 2)}} y={${num(H / 2)}} ${A('w', (n) => (W + 4) * k(n))} h={${H}} fill="#000" />`);
       if (inType === 'clock') {
-        // a ring as wide as its radius, swept from 12 o'clock: a wedge of the frame
+        // a ring as wide as its radius, swept from 12 o'clock: a wedge of the frame. The stage's hand turns evenly in
+        // a square stretched to the frame, so its angle on the frame is stretched with it
+        const hand = (n: number) => {
+          const a = 2 * Math.PI * k(n);
+          return k(n) >= 1 ? 1 : (Math.atan2(W * Math.sin(a), H * Math.cos(a)) / (2 * Math.PI) + 1) % 1;
+        };
         const r = R / 2;
         const ring = `M ${num(W / 2)} ${num(H / 2 - r)} A ${num(r)} ${num(r)} 0 1 1 ${num(W / 2)} ${num(H / 2 + r)} A ${num(r)} ${num(r)} 0 1 1 ${num(W / 2)} ${num(H / 2 - r)}`;
-        w.line(d + 1, `<Path id="hand" d=${attr_(ring)} stroke="#000" strokeWidth={${num(R)}} ${A('trimEnd', k, 1)} />`);
+        w.line(d + 1, `<Path id="hand" d=${attr_(ring)} stroke="#000" strokeWidth={${num(R)}} lineCap="butt" ${A('trimEnd', hand, 1)} />`);
       }
       if (inType === 'wipe') {
         // the edge at x (−10 % to 100 % of the width), solid to its left and fading over the next tenth

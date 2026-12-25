@@ -1,1 +1,12 @@
-{ "name": "Callouts", "lang": "en" }
+{
+  "name": "Callouts",
+  "lang": "en",
+  "format": "3.0",
+  "packages": {
+    "@moga/callouts": {
+      "name": "@moga/callouts",
+      "version": "1.0.0",
+      "hash": "sha256-c78f4700ef16890ef85705261b32488bc4cac5dbfe070214c93bae5147e5a7fc"
+    }
+  }
+}

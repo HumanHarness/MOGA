@@ -168,6 +168,14 @@ function assetsAside(dir: string, write: (rel: string, data: Buffer) => void, be
   }
 }
 
+/** A pack of the engine's own components (engine/library/<pack>), as a converted project imports it. */
+export const libraryPackage = (pack: string) =>
+  packSource(
+    path.join(LIBRARY, pack),
+    { name: `@moga/${pack}`, version: '1.0.0', title: pack, description: `MOGA's ${pack} components` },
+    { skip: ['generate'] },
+  );
+
 /** The project's JSON compositions as TSX (see the top of this file), or `only` one of them and what it nests. */
 export async function convertProject(
   ctx: Pick<Context, 'project'>,
@@ -302,12 +310,7 @@ export async function convertProject(
       write(`compositions/${f}`, text);
     }
     for (const pack of [...packs].sort()) {
-      const folder = path.join(LIBRARY, pack);
-      const { bytes } = packSource(
-        folder,
-        { name: `@moga/${pack}`, version: '1.0.0', title: pack, description: `MOGA's ${pack} components` },
-        { skip: ['generate'] },
-      );
+      const { bytes } = libraryPackage(pack);
       if (!fs.existsSync(path.join(dir, 'packages', `@moga/${pack}`))) newPackages.push(`@moga/${pack}`);
       const r = importSource(ctx.project, bytes);
       out.packages.push(r.name);
