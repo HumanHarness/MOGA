@@ -17,7 +17,8 @@ import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { LOOK } from '../ui/labels';
 import type { Tone } from '../ui/icon';
-import { fmt, noteComposition, noteOn, playhead, selection, timeline } from '../store';
+import { fmt, noteComposition, noteOn, playhead, selection } from '../store';
+import { frameRate } from './frame-rate';
 import { tellError } from '../error-notice';
 import { idOfPath } from '../../core/feedback-targets.ts';
 import { noteFocused, picksOf } from './feedback';
@@ -59,7 +60,7 @@ function pickNow(): Pick {
 /** What a row says under its words: when, what about, its state; in the thread's head also its tags and how many
  * replies (a row shows those in its foot, as chips and the people in it). */
 function supporting(it: Item, all = true): string {
-  const fps = timeline()?.fps ?? 30;
+  const fps = frameRate();
   const when = it.untimed ? '' : `${fmt(it.t, fps)}${it.to !== undefined && it.to > it.t ? ` – ${fmt(it.to, fps)}` : ''}`;
   const about = it.targets?.length
     ? it.targets
@@ -99,7 +100,7 @@ function badge(it: Item): { box: string; ink: Tone } {
 }
 
 function List() {
-  const fps = () => timeline()?.fps ?? 30;
+  const fps = () => frameRate();
   const count = (f: Filter) => all().filter((it) => inFilter(it, f)).length;
   const authors = computed(() => [...new Map(all().map((it) => [it.who ?? '', it.whoName ?? it.who ?? ''])).entries()].filter(([k]) => k));
   const shown = computed(() => listed(all(), { filter: filter(), who: who(), pick: aboutPicked() ? pickNow() : null, fps: fps() }));

@@ -4,7 +4,8 @@ import { signal, Text, View, type InputRef } from 'nsh';
 import { Button as Press, Input } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
-import { duration, playhead, playing, setTimeUnit, stamp, timeline, timeUnit } from '../store';
+import { duration, playhead, playing, setTimeUnit, stamp, timeUnit } from '../store';
+import { frameRate } from './frame-rate';
 import { seek } from './feedback';
 
 /** "6.2", "6.2s", "0:06.2" or "1:02" as seconds; null when it is not a time. */
@@ -21,7 +22,7 @@ export function parseTime(text: string): number | null {
  * half shows where the playhead is and takes a time or a frame number to go to, following as it is typed.
  */
 export function Clock(props: { jump: string; onJump: (v: string) => void }) {
-  const fps = () => timeline()?.fps ?? 30;
+  const fps = () => frameRate();
   const d = () => duration();
   const frames = () => timeUnit() === 'frame';
   const editing = signal(false);

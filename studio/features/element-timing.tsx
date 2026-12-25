@@ -4,6 +4,7 @@ import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
 import { here } from '../scope';
 import { composition, refresh, tellError, timeline } from '../store';
+import { frameRate } from './frame-rate';
 import { NumberField } from '../ui/scrub';
 import { openGroup } from './layer-focus';
 import { editJsonComposition } from './json-composition';
@@ -48,7 +49,7 @@ function TimeField(props: {
 
 export function ElementTiming(props: WindowProps) {
   const win = here();
-  const fps = () => timeline()?.fps ?? 30;
+  const fps = () => frameRate();
   const origin = () => timeline()?.compositions?.find((g) => g.id === openGroup())?.start ?? 0;
   const frame = (t: number) => Math.round(t * fps());
   const start = () => frame(props.start) - frame(origin());

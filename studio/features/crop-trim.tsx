@@ -9,6 +9,7 @@ import { Hint, IconButton } from '../ui/button';
 import { PRECISE, scrubCursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { composition, playhead, refresh, selection, timeline } from '../store';
+import { frameRate } from './frame-rate';
 import { here, perScope, scoped } from '../scope';
 import { heldField } from './held-stage';
 import { picksOf } from './feedback';
@@ -317,7 +318,7 @@ export function TrimBar(props: { from: number; to: number }) {
     onResponderMove: (e: GestureResponderEvent) => {
       const c = nestedPick();
       if (!c) return;
-      const fps = timeline()?.fps ?? 30;
+      const fps = frameRate();
       const on = (t: number) => Math.round(t * fps) / fps;
       const dt = ((inContent(e).pageX - x0) / Math.max(1, width())) * (props.to - props.from);
       const rate = c.props.rate === undefined ? 1 : Number(c.props.rate);
