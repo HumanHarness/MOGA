@@ -4,10 +4,13 @@
 //! as the stage preloads only the glyphs a document uses (runtime/fonts-load.ts). Native only: a browser page hands its
 //! faces over (web.rs).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use base64::Engine as _;
 
+use crate::files::{Written, written};
 use crate::{FaceInfo, Painter};
 
 /// Look up the shaped glyph, not just the tables on the face. A colour face can
@@ -42,6 +45,15 @@ pub struct Face {
     pub italic: bool,
     pub ranges: Vec<(u32, u32)>,
     source: Source,
+    /// its bytes as last read, for as long as a painter draws with them: shared by every copy of the face
+    read: Arc<Mutex<Read>>,
+}
+
+/// A face's bytes as last read, and what its file was then.
+#[derive(Debug, Default)]
+struct Read {
+    data: Weak<Vec<u8>>,
+    file: Option<Written>,
 }
 
 #[derive(Debug, Clone)]
@@ -50,84 +62,163 @@ enum Source {
     Data(String),
 }
 
-/// Every face the stage's stylesheets declare, in the order the stage links them. `runtime` is the runtime folder.
-pub fn stage_faces(runtime: &Path) -> Result<Vec<Face>, String> {
-    let html = crate::files::read_to_string(&runtime.join("stage.html"))?;
-    let mut faces = vec![];
-    for href in links(&html) {
-        let sheet = runtime.join(&href);
-        let Ok(css) = crate::files::read_to_string(&sheet) else {
-            continue;
+impl Face {
+    /// Its bytes, unpacked. Read again only when no painter holds them any more or the file was written since.
+    fn bytes(&self) -> Result<Arc<Vec<u8>>, String> {
+        let file = match &self.source {
+            Source::File(p) => written(p),
+            Source::Data(_) => None,
         };
-        let dir = sheet.parent().unwrap_or(runtime).to_path_buf();
-        faces.extend(parse(&css, &dir));
+        let same = |read: &Read| match &self.source {
+            Source::File(_) => file.is_some() && read.file == file,
+            Source::Data(_) => true,
+        };
+        let mut read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
+        if same(&read)
+            && let Some(data) = read.data.upgrade()
+        {
+            return Ok(data);
+        }
+        let packed = match &self.source {
+            Source::File(p) => crate::files::read(p)?,
+            Source::Data(b64) => base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .map_err(|e| format!("{}: {e}", self.family))?,
+        };
+        let data = Arc::new(unpacked(packed)?);
+        *read = Read {
+            data: Arc::downgrade(&data),
+            file,
+        };
+        Ok(data)
     }
-    Ok(faces)
 }
 
-/// The faces the engine's component packs ship (`engine/library/<pack>/fonts.css`, each `@font-face` a file beside it
-/// or base64), which a component names by family (`font="IU Saira"`). `runtime` is the runtime folder.
+/// A font file as the tables it holds: a WOFF2 is unpacked, any other is that already.
+pub(crate) fn unpacked(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    if bytes.starts_with(b"wOF2") {
+        wuff::decompress_woff2(&bytes).map_err(|e| format!("woff2: {e:?}"))
+    } else {
+        Ok(bytes)
+    }
+}
+
+/// The stylesheets read so far with the faces each declares. One is parsed again only when its file was written since,
+/// so a preview that loads its composition after every edit keeps this and finds its faces at once.
+#[derive(Default)]
+pub struct Sheets(HashMap<PathBuf, (Written, Vec<Face>)>);
+
+impl Sheets {
+    /// The faces `sheet` declares; None when it cannot be read.
+    fn faces(&mut self, sheet: &Path) -> Option<Vec<Face>> {
+        let file = written(sheet);
+        if let Some((then, faces)) = self.0.get(sheet)
+            && Some(*then) == file
+        {
+            return Some(faces.clone());
+        }
+        let css = crate::files::read_to_string(sheet).ok()?;
+        let faces = parse(&css, sheet.parent().unwrap_or(Path::new("")));
+        if let Some(file) = file {
+            self.0.insert(sheet.to_path_buf(), (file, faces.clone()));
+        }
+        Some(faces)
+    }
+
+    /// Every face the stage's stylesheets declare, in the order the stage links them. `runtime` is the runtime folder.
+    pub fn stage_faces(&mut self, runtime: &Path) -> Result<Vec<Face>, String> {
+        let html = crate::files::read_to_string(&runtime.join("stage.html"))?;
+        Ok(links(&html)
+            .iter()
+            .filter_map(|href| self.faces(&runtime.join(href)))
+            .flatten()
+            .collect())
+    }
+
+    /// The faces the engine's component packs ship (`engine/library/<pack>/fonts.css`, each `@font-face` a file beside
+    /// it or base64), which a component names by family (`font="IU Saira"`). `runtime` is the runtime folder.
+    pub fn library_faces(&mut self, runtime: &Path) -> Vec<Face> {
+        let root = runtime.join("../engine/library");
+        let Ok(packs) = crate::files::list(&root) else {
+            return vec![];
+        };
+        packs
+            .iter()
+            .filter_map(|dir| self.faces(&dir.join("fonts.css")))
+            .flatten()
+            .collect()
+    }
+
+    /// A project's own faces (`fonts/fonts.css` in its folder, each `@font-face` a file of its `fonts/`:
+    /// ops/project-fonts.ts writes them), which a text names by family. None when it has no such sheet.
+    pub fn project_faces(&mut self, project: &Path) -> Vec<Face> {
+        self.faces(&project.join("fonts").join("fonts.css"))
+            .unwrap_or_default()
+    }
+}
+
+/// [`Sheets::stage_faces`], read once.
+pub fn stage_faces(runtime: &Path) -> Result<Vec<Face>, String> {
+    Sheets::default().stage_faces(runtime)
+}
+
+/// [`Sheets::library_faces`], read once.
 pub fn library_faces(runtime: &Path) -> Vec<Face> {
-    let root = runtime.join("../engine/library");
-    let Ok(packs) = crate::files::list(&root) else {
-        return vec![];
-    };
-    packs
-        .iter()
-        .filter_map(|dir| {
-            Some(parse(
-                &crate::files::read_to_string(&dir.join("fonts.css")).ok()?,
-                dir,
-            ))
-        })
-        .flatten()
-        .collect()
+    Sheets::default().library_faces(runtime)
 }
 
-/// A project's own faces (`fonts/fonts.css` in its folder, each `@font-face` a file of its `fonts/`: ops/project-fonts.ts
-/// writes them), which a text names by family. None when it has no such sheet.
+/// [`Sheets::project_faces`], read once.
 pub fn project_faces(project: &Path) -> Vec<Face> {
-    let dir = project.join("fonts");
-    crate::files::read_to_string(&dir.join("fonts.css"))
-        .map(|css| parse(&css, &dir))
-        .unwrap_or_default()
+    Sheets::default().project_faces(project)
+}
+
+/// The faces a set of characters needs with their bytes read and unpacked, on whatever thread has the time for it: a
+/// painter then takes them at once ([`Used::register`]).
+pub struct Used(Vec<(Face, Arc<Vec<u8>>)>);
+
+impl Used {
+    /// Of `faces`, those that cover any of `chars` (a face with no unicode-range always).
+    pub fn read(faces: &[Face], chars: &str) -> Result<Self, String> {
+        let used: Vec<u32> = {
+            let mut v: Vec<u32> = chars.chars().map(u32::from).collect();
+            v.sort_unstable();
+            v.dedup();
+            v
+        };
+        faces
+            .iter()
+            .filter(|f| {
+                f.ranges.is_empty()
+                    || used
+                        .iter()
+                        .any(|c| f.ranges.iter().any(|(a, b)| a <= c && c <= b))
+            })
+            .map(|f| Ok((f.clone(), f.bytes()?)))
+            .collect::<Result<_, String>>()
+            .map(Self)
+    }
+
+    /// Gives them to `painter`. Answers how many.
+    pub fn register(self, painter: &mut Painter) -> usize {
+        let n = self.0.len();
+        for (f, data) in self.0 {
+            painter.add_unpacked(
+                data,
+                FaceInfo {
+                    family: Some(&f.family),
+                    ranges: &f.ranges,
+                    weight: f.weight,
+                    italic: f.italic,
+                },
+            );
+        }
+        n
+    }
 }
 
 /// Registers with `painter` the faces that cover any of `chars` (a face with no unicode-range always). Answers how many.
 pub fn add_used(painter: &mut Painter, faces: &[Face], chars: &str) -> Result<usize, String> {
-    let used: Vec<u32> = {
-        let mut v: Vec<u32> = chars.chars().map(u32::from).collect();
-        v.sort_unstable();
-        v.dedup();
-        v
-    };
-    let mut n = 0;
-    for f in faces {
-        if !f.ranges.is_empty()
-            && !used
-                .iter()
-                .any(|c| f.ranges.iter().any(|(a, b)| a <= c && c <= b))
-        {
-            continue;
-        }
-        let bytes = match &f.source {
-            Source::File(p) => crate::files::read(p)?,
-            Source::Data(b64) => base64::engine::general_purpose::STANDARD
-                .decode(b64)
-                .map_err(|e| format!("{}: {e}", f.family))?,
-        };
-        painter.add_font(
-            &bytes,
-            FaceInfo {
-                family: Some(&f.family),
-                ranges: &f.ranges,
-                weight: f.weight,
-                italic: f.italic,
-            },
-        )?;
-        n += 1;
-    }
-    Ok(n)
+    Ok(Used::read(faces, chars)?.register(painter))
 }
 
 fn links(html: &str) -> Vec<String> {
@@ -199,6 +290,7 @@ fn parse(css: &str, dir: &Path) -> Vec<Face> {
                 .map(|r| unicode_ranges(&r))
                 .unwrap_or_default(),
             source,
+            read: Arc::default(),
         });
     }
     faces
@@ -267,6 +359,108 @@ pub fn unicode_ranges(css: &str) -> Vec<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    /// Loads as a preview makes them, one after another with its files written in between: every load draws with what
+    /// is on disk then, a font nothing wrote to is not read again while the film before still draws with it, and
+    /// nothing is held once no film does.
+    #[test]
+    fn faces_kept_between_loads_monkey() {
+        use super::{Sheets, Used};
+        use std::sync::Arc;
+        for seed in 1..=60u64 {
+            let mut state = seed;
+            let mut next = |n: u64| {
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                (state >> 33) % n
+            };
+            let project =
+                std::env::temp_dir().join(format!("moga-faces-{}-{seed}", std::process::id()));
+            let fonts = project.join("fonts");
+            std::fs::create_dir_all(&fonts).unwrap();
+            // three faces for a, b and c, the third inlined: a sheet names them in an order of its own
+            let sheet = |turn: u64, inline: u64| {
+                let mut faces = [
+                    "@font-face { font-family: A; src: url(a.ttf); unicode-range: U+61; }"
+                        .to_owned(),
+                    "@font-face { font-family: B; src: url(b.ttf); unicode-range: U+62; }"
+                        .to_owned(),
+                    format!(
+                        "@font-face {{ font-family: C; src: url(data:font/ttf;base64,AAA{}); unicode-range: U+63; }}",
+                        ["A", "B", "C", "D"][inline as usize]
+                    ),
+                ];
+                faces.rotate_left(turn as usize);
+                faces.join("\n")
+            };
+            // a clock of its own: two writes in one tick of the disk's would look like none
+            let mut clock = std::time::SystemTime::UNIX_EPOCH;
+            let mut write = |name: &str, bytes: &[u8]| {
+                let path = fonts.join(name);
+                std::fs::write(&path, bytes).unwrap();
+                clock += std::time::Duration::from_secs(1);
+                let file = std::fs::File::options().write(true).open(path).unwrap();
+                file.set_modified(clock).unwrap();
+            };
+            write("a.ttf", &[1]);
+            write("b.ttf", &[2]);
+            write("fonts.css", sheet(0, 0).as_bytes());
+            let mut sheets = Sheets::default();
+            let mut drawn: Option<Used> = None;
+            let mut written = true;
+            for _ in 0..60 {
+                match next(6) {
+                    0 => (write("a.ttf", &[next(200) as u8]), written = true).1,
+                    1 => (write("b.ttf", &[next(200) as u8]), written = true).1,
+                    2 => {
+                        (
+                            write("fonts.css", sheet(next(3), next(4)).as_bytes()),
+                            written = true,
+                        )
+                            .1
+                    }
+                    // the film is closed
+                    3 => {
+                        let held: Vec<_> = (drawn.take().iter())
+                            .flat_map(|u| {
+                                u.0.iter()
+                                    .map(|(_, data)| Arc::downgrade(data))
+                                    .collect::<Vec<_>>()
+                            })
+                            .collect();
+                        assert!(
+                            held.iter().all(|w| w.upgrade().is_none()),
+                            "seed {seed}: held by no film"
+                        );
+                    }
+                    _ => {
+                        let chars = ["a", "ab", "bc", "abc", "z"][next(5) as usize];
+                        let got = Used::read(&sheets.project_faces(&project), chars).unwrap();
+                        let fresh = Used::read(&super::project_faces(&project), chars).unwrap();
+                        let told = |u: &Used| -> Vec<_> {
+                            u.0.iter()
+                                .map(|(f, data)| (f.family.clone(), data.to_vec()))
+                                .collect()
+                        };
+                        assert_eq!(told(&got), told(&fresh), "seed {seed}: what is on disk");
+                        if let Some(before) = drawn.as_ref().filter(|_| !written) {
+                            for (f, data) in &got.0 {
+                                let was = before.0.iter().find(|(b, _)| b.family == f.family);
+                                assert!(
+                                    was.is_none_or(|(_, d)| Arc::ptr_eq(d, data)),
+                                    "seed {seed}: read again"
+                                );
+                            }
+                        }
+                        drawn = Some(got);
+                        written = false;
+                    }
+                }
+            }
+            std::fs::remove_dir_all(project).unwrap();
+        }
+    }
+
     #[test]
     fn a_page_reads_a_stylesheets_faces_with_their_urls_as_written() {
         let css = r#"@font-face { font-family: 'Google Sans Flex'; src: url("files/gsf.woff2") format('woff2'); font-weight: 100 900; unicode-range: U+0-FF; }
