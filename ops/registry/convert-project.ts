@@ -27,6 +27,7 @@ import { movedLayers, movedTarget, upgradeProject } from '../../core/project-for
 import { formatFile, type Files } from '../../core/sync-patch.ts';
 import { upgrade } from '../../core/tsx-upgrade.ts';
 import { remoteWrites } from '../live-sync.ts';
+import { writeFileAtomic } from '../write-atomic.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
 /** Where the JSON files go, from the project. */
@@ -201,7 +202,8 @@ export async function convertProject(
     const file = path.join(dir, rel);
     if (!before.has(rel)) before.set(rel, fs.existsSync(file) ? fs.readFileSync(file) : null);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, data);
+    // recorded as this operation's own (ops/history.ts keep): the packages it adds later write moga.json again
+    writeFileAtomic(file, data);
   };
   const config = fs.readFileSync(path.join(dir, 'moga.json'));
   // what is in TSX already, in today's format: what this conversion writes is
