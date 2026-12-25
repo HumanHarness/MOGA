@@ -30,13 +30,19 @@ linear light; nothing here adds a Chromium path.
 - **Depth of field** is thin-lens: `aperture · lens · |1/d − 1/d_focus|`, capped at 120 px (`core/depth.ts`
   `lensBlur`). A flat camera blurs `aperture` px for each unit of z away from `focus`.
 - **Shared spaces** (`space: "shared"`) collapse a nested composition into the outer depth space, as After Effects'
-  collapsed 3D precomps do (`core/collapse.ts`).
+  collapsed 3D precomps do (`core/collapse.ts`). A project from before TSX that has one is
+  converted to a `<Group>`, which does the same.
 
 ### The engine (`engine/format/src/format.rs`)
 
 - **`<Camera>` is an element** of any container: `x`, `y`, `z`, `lens`, `zoom`, `roll`, `aperture`, `focus` (a number
   only), `shutter`. "The last camera in a container is the one used" (`fn camera`): it has no time range, so there is
   no switching between cameras yet.
+- **A `<Group>` is a folder, also in depth** (`Node::folds`, `unfolded`). Under a camera with perspective each element of
+  a group stands at its own depth among everything its container holds, so an element outside the group can pass between
+  two inside it. Folding rows in the timeline never changes the picture. The group is still picked, hidden and measured by
+  what it holds. A `<Layer>` or a `<Part>` is one picture at one depth, and so is a group that holds a camera or an
+  adjustment, which act only on what is beside them.
 - **The moga-promo fixes are in:** `front` (drawn over every depth, still placed and blurred by it), lines in depth
   (`<Path points>`) ordered piece by piece by depth, depth of field (`Cam::lens_blur`, the same formula), and motion
   blur from the camera's shutter and an element's own `motionBlur` (`cam_prev` is the camera a shutter ago).

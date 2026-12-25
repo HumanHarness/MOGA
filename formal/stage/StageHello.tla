@@ -68,7 +68,7 @@ Init ==
     /\ stalls = Stalls /\ mounts = Mounts /\ edits = Edits
     /\ covers = Covers /\ chore = "idle" /\ bad = FALSE
 
-(* preview-stage.ts: fetch(`${base}/runtime/stage.html`) then stageHtml.set(html); the hello effect arms its timer. *)
+(* preview-stage.ts: fetch(`${base}/runtime/engine-stage.html`) then stageHtml.set(html); the hello effect arms its timer. *)
 Fetch ==
     /\ ~html
     /\ html' = TRUE
@@ -94,7 +94,7 @@ Unmount ==
     /\ IF Release THEN mounted' = FALSE /\ hello' = FALSE /\ ready' = FALSE ELSE UNCHANGED <<mounted, hello, ready>>
     /\ UNCHANGED <<html, timer, restarts, pending, stalls, mounts, edits, covers, chore, bad>>
 
-(* The frame loads its scripts and the stage runs (runtime/host.ts reply hello, queued until the port comes). *)
+(* The frame loads its scripts and the stage runs (runtime/engine-stage.ts hello, queued until the port comes). *)
 PageStarts ==
     /\ page = "loading"
     /\ page' = "running"

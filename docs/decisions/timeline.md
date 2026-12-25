@@ -509,8 +509,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   square and undoes it. Curved paths with their own handles wait for the wgpu position model.
 - **Then.** Keyframe rows a little taller (34, from 28) so the number field has room above and below.
 - **Then.** Keyframe shapes ([§7.13](#keyframe-rows)): the timeline's rows and the preview panel's keyframe row draw
-  each keyframe by its ease; `studio/test/timeline-key-shape.test.tsx` keys `intro-glow`'s
-  scale beside its linear X.
+  each keyframe by its ease (`core/key-shape.ts`, `test/key-shape.test.ts`).
 - **Then.** Layer groups ([§7.15](#group-layer)), `ops/registry/timeline-group.ts`: `group_elements` makes the
   picked layers side by side where the topmost was (each keeps its place in time and on the frame), `ungroup_elements`
   leaves every layer where it is, `set_group` renames or colours the group. `I9` holds after any change
@@ -694,7 +693,10 @@ _Accepted (#2164)._
   filter, the demuxer seeks straight to it, and the frame is scaled to the lane's height (twice, for a Retina screen)
   in the decoder's process and handed back as pixels, nothing full size written. The Studio asks for the key frames on
   screen first, nearest the playhead, then the grid points that had none near (long-GOP camera files), decoded exactly;
-  meanwhile such a slot shows the nearest still made within its span.
+  meanwhile such a slot shows the nearest still made within its span. An ask holds key frames alone while any are owed,
+  since a batch answers once all its stills are made and one grid point costs several key frames; then the grid points
+  after one key frame, decoded together in one pass from it, each kept as its frame goes by: decoding to a grid point
+  costs every frame from its key frame, so one pass costs the farthest, not their sum (#2920).
 - **Kept.** Each still is a small WebP in `out/strips/` named by the file's fingerprint (size, first and last MiB), its
   colour interpretation, the height and the time (`ops/clip-stills.ts`): never stale, and one still serves every clip of
   the file at any in-point, every composition and every window. The folder keeps to its share of the cache disk (1 %,
@@ -1202,10 +1204,8 @@ pivot): still one change, one undo. A JSON composition has no `scaleX`, so stret
 What the box is drawn from is the preview renderer's, behind one interface (`core/preview-boxes.ts`): `boxes(t, ids)`
 answers each element's local box, anchor, `matrix` (local pixels to frame pixels; only the best fit under perspective,
 `flat` says which), `quad` (the corners, exact) and `parent` (the space its x and y are in, a camera's at its depth, to
-the frame), and `hit(t, x, y)` the elements under a point as drawn. The WebView stage answers it today
-(`runtime/box-frame.ts`, read from its layout and checked against the browser's own box); the wgpu engine answers the
-same (`Comp::boxes`, `Comp::hit`), so the gestures (`core/transform-gesture.ts`) and the box
-(`studio/features/transform-box.tsx`) do not change when the preview does.
+the frame), and `hit(t, x, y)` the elements under a point as drawn. The engine answers it (`Comp::boxes`,
+`Comp::hit`); the gestures (`core/transform-gesture.ts`) and the box (`studio/features/transform-box.tsx`) ask only it.
 
 ### 7.20 The motion path on the frame
 

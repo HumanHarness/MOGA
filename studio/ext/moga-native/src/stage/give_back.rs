@@ -8,7 +8,7 @@ pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub(super) struct Rig {
     pub(super) device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub(super) queue: wgpu::Queue,
     pub(super) stage: Stage,
     size: u32,
     woken: Arc<AtomicBool>,
@@ -78,6 +78,11 @@ impl Rig {
     }
 
     pub(super) fn draw(&mut self) {
+        self.drawn();
+    }
+
+    /// Draws once, answering what was drawn into.
+    pub(super) fn drawn(&mut self) -> wgpu::Texture {
         let size = wgpu::Extent3d {
             width: self.size,
             height: self.size,
@@ -107,6 +112,46 @@ impl Rig {
             &mut vec![],
         )));
         self.queue.submit([encoder.finish()]);
+        target
+    }
+
+    /// The colour of a pixel of `drawn`.
+    pub(super) fn pixel(&self, drawn: &wgpu::Texture, x: u32, y: u32) -> [u8; 3] {
+        assert_eq!(FORMAT.block_copy_size(None), Some(4));
+        let (device, queue) = (&self.device, &self.queue);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 4,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                ..drawn.as_image_copy()
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: Default::default(),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = buffer.slice(..).get_mapped_range().unwrap();
+        [bytes[0], bytes[1], bytes[2]]
+    }
+
+    /// How many frames were drawn, not found kept, since it was made.
+    pub(super) fn misses(&self) -> u64 {
+        let shelf = open(&self.stage.shelf);
+        shelf.frames.as_ref().map_or(0, |c| c.stats().misses)
     }
 
     /// Draws a resting preview until `done`, as its waker does.

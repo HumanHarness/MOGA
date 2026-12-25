@@ -1,4 +1,4 @@
-// What a circled region holds (runtime/host.ts `hit`), as Figma's marquee picks: an element counts when the part of it on
+// What a circled region holds, as Figma's marquee picks: an element counts when the part of it on
 // the frame touches what was drawn, a box (the marquee) or a freehand outline (the lasso). An element the drag began on
 // counts only when the region holds it whole, as Figma leaves a frame the drag starts inside alone: so a background
 // under the whole drag, or a large picture behind where it began, is not picked with what is on it.

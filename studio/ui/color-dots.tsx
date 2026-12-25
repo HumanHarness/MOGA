@@ -1,6 +1,6 @@
 // An element's main colours as dots after its name (its fill, its text's colour, a gradient's stops: up to three, each a
-// little over the one before), so a row or a chip says which element on the frame it is before it is pressed. The stage
-// reads them from the element's props in the theme shown (core/element-colors.ts). Each dot sits in a hairline of the
+// little over the one before), so a row or a chip says which element on the frame it is before it is pressed. They are
+// read from the element's props in the theme shown (features/element-colors.ts). Each dot sits in a hairline of the
 // foreground's tone, so a white fill shows on a light surface and a black one on a dark surface. An element with none
 // (a picture, a nested composition) shows nothing.
 import { View } from 'nsh';

@@ -1,11 +1,11 @@
 // The timeline's clip stills over an hour of footage (docs/decisions/timeline.md#stills, #2164): a track of clips back to
 // back, viewed as the Studio's lane views it, from the whole hour down to a frame a few pixels wide, each view asked for
-// as the Studio asks (key frames first, nearest the middle first, 12 a batch, one batch at a time). For each view:
-// how long until its first still and until every still it shows, how many stills it made and how many it found made
-// (a zoom step finds those of the step before), and the CPU it took (this process and the decoders under it, as the
-// machine's busy core-seconds). Then whether the stills hold up drawing: a probe thread wakes 60 times a second while
-// LOAD threads keep the cores busy as playback would, first without stills and then while successive cold views' stills are
-// made, and counts the wake-ups later than a frame (16.7 ms).
+// as the Studio asks (key frames first, nearest the middle first, one batch at a time as core/clip-stills.ts nextAsk
+// cuts them). For each view: how long until its first still and until every still it shows, how many stills it made
+// and how many it found made (a zoom step finds those of the step before), and the CPU it took (this process and the
+// decoders under it, as the machine's busy core-seconds). Then whether the stills hold up drawing: a probe thread wakes
+// 60 times a second while LOAD threads keep the cores busy as playback would, first without stills and then while
+// successive cold views' stills are made, and counts the wake-ups later than a frame (16.7 ms).
 //
 //   node scripts/bench-clip-stills.ts [--minutes 60] [--files 12] [--media <folder>] [--load <threads>]
 //        [--out <file.json>]
@@ -19,8 +19,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { slotsOf, type Asked } from '../core/clip-stills.ts';
-import { BATCH, clipStills, clipStrip, stripsDir, type ClipStrip } from '../ops/clip-stills.ts';
+import { nextAsk, slotsOf, type Asked } from '../core/clip-stills.ts';
+import { clipStills, clipStrip, stripsDir, type ClipStrip } from '../ops/clip-stills.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const arg = (name: string, d: string) => {
@@ -131,10 +131,13 @@ async function runView(dir: string, outDir: string, clips: Clip[], v: View): Pro
   // one batch at a time, as the Studio's queue sends them; a file's key frames before another's grid points
   const queue = [...asked].sort((a, b) => Number(b[1].some((x) => x.key)) - Number(a[1].some((x) => x.key)));
   for (const [src, list] of queue) {
-    for (let i = 0; i < list.length; i += BATCH) {
-      const got = await clipStills(dir, outDir, src, list.slice(i, i + BATCH), MADE);
+    const ladder = clips.find((c) => c.src === src)!.strip.ladder;
+    for (let owed = list; owed.length;) {
+      const ask = nextAsk(owed, ladder);
+      const got = await clipStills(dir, outDir, src, ask, MADE);
       if (got.length && first === null) first = performance.now() - t0;
       shown += got.length;
+      owed = owed.filter((a) => !ask.includes(a));
     }
   }
   const after = listed(stripsDir(outDir));
@@ -239,11 +242,14 @@ const withStills = await probe(PROBE_MS, async (signal) => {
     const asked = askedIn(clips, { ...fresh, scroll });
     if (!asked.size) throw new Error('probe view has no clips');
     for (const [src, list] of asked) {
-      for (let i = 0; i < list.length; i += BATCH) {
-        const got = await clipStills(dir, cold, src, list.slice(i, i + BATCH), MADE);
+      const ladder = clips.find((c) => c.src === src)!.strip.ladder;
+      for (let owed = list; owed.length;) {
+        const ask = nextAsk(owed, ladder);
+        const got = await clipStills(dir, cold, src, ask, MADE);
         // Drain the last batch, but count only batches delivered inside the window.
         if (signal.aborted) return;
         made += got.length;
+        owed = owed.filter((a) => !ask.includes(a));
       }
     }
   }

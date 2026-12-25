@@ -47,7 +47,10 @@ test('programs that want a serve at once share one, which outlives them and is r
   assert.ok(alive(first.pid));
   assert.equal(takeServe(), null);
   // those that found it left its log alone
-  assert.match(fs.readFileSync(path.join(HOME, 'serve', 'serve.log'), 'utf8'), /^MOGA → .*\n$/);
+  const log = fs.readFileSync(path.join(HOME, 'serve', 'serve.log'), 'utf8');
+  assert.match(log, /^MOGA → .*\n$/);
+  // which another user of this computer may read
+  assert.ok(!log.includes(/\/k\/([0-9a-f]{32})$/.exec(first.url)![1]!), log);
 
   // a second `moga serve` on a project opens it in the one that runs, and ends
   const { dir, id } = newProject('Second');

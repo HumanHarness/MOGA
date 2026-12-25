@@ -29,7 +29,7 @@ try {
   const stage = await stageElement.contentFrame();
   const documentRequests = [];
   page.on('request', (r) => {
-    if (new URL(r.url()).pathname === '/api/stage') documentRequests.push(r.url());
+    if (new URL(r.url()).pathname === '/api/engine-source') documentRequests.push(r.url());
   });
   await stage.evaluate(() => {
     window.stageLoadCount = 0;

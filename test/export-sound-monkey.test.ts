@@ -218,7 +218,7 @@ for (const seed of SEEDS)
         assert.ok(Number(probe(mix.file).format.duration) >= frames / fps - 1e-6, `mix shorter than the film: ${at}`);
         const video = path.join(dir, `v${i}.mp4`);
         spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=c=gray:s=64x36:r=${fps}`, '-frames:v', String(frames), '-c:v', 'libx264', video]);
-        muxFilmSound(video, mix.file, kbps, frames / fps);
+        await muxFilmSound(video, mix.file, kbps, frames / fps);
         const p = probe(video);
         const v = p.streams.find((s) => s.codec_type === 'video')!;
         const s = p.streams.find((s) => s.codec_type === 'audio')!;

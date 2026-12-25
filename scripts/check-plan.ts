@@ -1,7 +1,7 @@
 // Keep the old order on smaller machines. The two test suites use six and three workers,
 // and the UI drives another Chromium. Leave room for the browsers and their renderers.
 export const parallelChecks = (cpus: number, memory: number) => cpus >= 10 && memory >= 12 * 1024 ** 3;
-export type CheckLane = 'fast' | 'walk' | 'render' | 'pixels' | 'ui';
+export type CheckLane = 'fast' | 'walk' | 'render' | 'ui';
 
 /** Finish shared setup before starting any lane. Stop scheduling after a failure,
  * and drain running checks before their reports are removed. */
@@ -32,6 +32,5 @@ export async function runChecks<T extends { lane?: CheckLane }>(
 // the longest walks start immediately, even in a checkout with many tests.
 export function testGroups(fast: string[], render: string[], parallel: boolean) {
   const walk = (f: string) => parallel && f === 'test/monkey.test.ts';
-  const pixels = (f: string) => parallel && f === 'test/monkey-pixels.test.ts';
-  return { fast: fast.filter((f) => !walk(f)), walk: fast.filter(walk), render: render.filter((f) => !pixels(f)), pixels: render.filter(pixels) };
+  return { fast: fast.filter((f) => !walk(f)), walk: fast.filter(walk), render };
 }

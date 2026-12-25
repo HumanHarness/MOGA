@@ -12,6 +12,7 @@ import { base64 } from '../file-url';
 import { powershell } from './engine';
 import { pickInPage } from './picked-folder.ts';
 import { builtFolder, COPY_FILE_MAX, COPY_MAX, hiddenName, MAX_FILES, sourcePath } from '../../core/codebase-files.ts';
+import { onThisComputer } from '../../core/serve-info.ts';
 import { COLOUR_CONFIG_EXT } from '../../core/project-colour.ts';
 
 /** What picking gave: the project opened, nothing (the person cancelled), or no picker here (type the path). */
@@ -41,7 +42,7 @@ export async function exportDestination(): Promise<{ to?: string } | null> {
   return dir === null ? null : { to: dir };
 }
 
-const localEngine = () => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(server());
+const localEngine = () => onThisComputer(server());
 
 /** The folder picked as an absolute path; null when cancelled; unavailable where the system cannot be asked, or where
  * MOGA runs on another computer (a path picked here means nothing there). */

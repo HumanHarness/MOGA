@@ -34,12 +34,11 @@ test('a refused log export reaches the caller with its words', async () => {
 test("doctor's checks, asked in the focused window, are listed as they come", async () => {
   const checks = [
     { id: 'node', ok: true, detail: 'Node.js 26.1.0', need: 'Node.js 26.0 or newer runs MOGA' },
-    { id: 'chromium', ok: false, detail: 'missing', need: 'Chromium renders', fix: 'npx playwright install chromium', fixable: true },
-    { id: 'ffmpeg', ok: true, detail: 'ffmpeg 7', need: 'ffmpeg encodes' },
+    { id: 'ffmpeg', ok: false, detail: 'missing', need: 'ffmpeg encodes', fix: 'brew install ffmpeg' },
   ];
   const app = await open('./diagnostics-entry.tsx', {
-    network: { ['POST ' + base + 'doctor']: { body: { ok: true, result: { ok: false, summary: 'Missing: chromium.', checks } } } },
+    network: { ['POST ' + base + 'doctor']: { body: { ok: true, result: { ok: false, summary: 'Missing: ffmpeg.', checks } } } },
   });
   await app.keyboard.press('f6');
-  await app.waitFor('text:doctor/node:true,chromium:false,ffmpeg:true', { timeout: 10000 });
+  await app.waitFor('text:doctor/node:true,ffmpeg:false', { timeout: 10000 });
 });

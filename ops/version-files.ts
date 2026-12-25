@@ -5,6 +5,7 @@
 import { behind } from '../core/format-version.ts';
 import { inFormat, upgradeProject } from '../core/project-format.ts';
 import { formatFile } from '../core/sync-patch.ts';
+import { pageFilesIn } from './format-files.ts';
 import { get, show } from './history.ts';
 import type { Project } from './project.ts';
 
@@ -22,7 +23,15 @@ export function movedFiles(p: Project, id: string): Record<string, string> {
   const key = `${p.dir}\n${id}`;
   let out = converted.get(key);
   if (!out) {
-    const now = upgradeProject(Object.fromEntries(files.map((f) => [f, show(p, id, f)])));
+    // history keeps a page written beside its composition; one in a folder of its own is as it is in the project
+    const here = pageFilesIn(p.dir);
+    const now = upgradeProject(Object.fromEntries(files.map((f) => [f, show(p, id, f)])), [], {
+      paths: new Set([...Object.keys(tree), ...here.paths]),
+      read: (f) => {
+        const text = tree[f] ? show(p, id, f) : here.read(f);
+        return typeof text === 'string' ? text : undefined;
+      },
+    });
     out = Object.fromEntries([...now.changed, 'moga.json'].map((f) => [f, formatFile(f, now.files[f])]));
     if (converted.size >= KEPT) converted.delete(converted.keys().next().value!);
     converted.set(key, out);

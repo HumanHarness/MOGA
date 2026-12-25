@@ -16,14 +16,12 @@ async function diagnostics(base: string) {
   void requestOperation(base, 'export_logs', { level: 'loud' });
   // @ts-expect-error inline is a boolean
   void requestOperation(base, 'export_feedback', { inline: 'yes' });
-  // @ts-expect-error fix is a boolean
-  void requestOperation(base, 'doctor', { fix: 'yes' });
   const logs = await (await requestOperation(base, 'logs', { level: 'error' })).json();
   if (logs.ok) logs.result.entries.map((e) => e.ref?.trim());
   const packed = await (await requestOperation(base, 'export_logs', { inline: true })).json();
   if (packed.ok) void packed.result.counts.entries.toFixed();
   const doctor = await (await requestOperation(base, 'doctor', {})).json();
-  if (doctor.ok) doctor.result.checks.map((c) => c.id satisfies 'node' | 'chromium' | 'engine' | 'ffmpeg');
+  if (doctor.ok) doctor.result.checks.map((c) => c.id satisfies 'node' | 'engine' | 'ffmpeg');
   // @ts-expect-error doctor answers its checks, not a list of needs
   if (doctor.ok) void doctor.result.needs;
 }

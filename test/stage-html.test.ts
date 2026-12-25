@@ -48,8 +48,6 @@ function windowStage(native = false) {
     previewRevision,
     WEB: !native,
     supportsNativePreview: native,
-    handsDoc: noop,
-    enginePreview: noop,
     inAppStage: noop,
     stageTune,
     geometryQueries: () => ({ reset: noop }),

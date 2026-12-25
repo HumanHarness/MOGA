@@ -1,5 +1,5 @@
 // `pnpm check`, the pre-push check: format, lint and types always, then each heavier step only when the change since
-// main can reach it (scripts/changes.ts): the fast tests, Chromium and ffmpeg (doctor), the engine (moga-gpu), the render
+// main can reach it (scripts/changes.ts): the fast tests, Chromium and ffmpeg, the engine (moga-gpu), the render
 // tests, scene CI, and the Studio's UI budget, seeded fuzz and heavy poster (pnpm ui:check). Of the fast tests, a change
 // confined to tests nothing else uses runs only those (scripts/check-scope.ts).
 // It prints what it ran, what it skipped and why, and how long each step took.
@@ -26,8 +26,6 @@ import { testArgs, testFiles } from './tests.ts';
 process.env.MOGA_FILE_MANAGER = 'off';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-// the tests and scene CI still draw projects in JSON, which needs the Chromium that doctor downloads (ops/chromium.ts)
-process.env.MOGA_JSON_STAGE ??= '1';
 const all = process.argv.includes('--all');
 const files = all ? null : changedFiles();
 const scenes = files ? reached(files) : PROJECTS;
@@ -47,7 +45,7 @@ type Suite = keyof typeof groups;
 function testScript(script: Suite): { flags: string[]; files: string[] } {
   const list = script === 'fast' || script === 'walk' ? 'fast' : 'render';
   const files = groups[script];
-  const budget = { fast: groups.walk.length ? 5 : 6, walk: 1, pixels: 1, render: groups.pixels.length ? 2 : 3 };
+  const budget = { fast: groups.walk.length ? 5 : 6, walk: 1, render: 3 };
   const workers = Math.min(budget[script], Math.max(1, os.availableParallelism() - 1));
   return { flags: [...testArgs(list, []), `--test-concurrency=${workers}`], files };
 }
@@ -93,8 +91,14 @@ const steps: Step[] = [
   },
   ...suite('tests', 'fast', ...fastChecks),
   ...suite('key walk', 'walk', ...fastChecks),
-  // a first download of Chromium on a slow network takes a while
-  { name: 'doctor', cmd: ['node', 'cli/moga.ts', 'doctor', '--fix'], run: render || scenes.length > 0, why: 'nothing renders', limit: 15 * MIN },
+  // a first download of Chromium on a slow network takes a while (the tests of the web version open it)
+  {
+    name: 'Chromium',
+    cmd: ['pnpm', 'exec', 'playwright', 'install', '--only-shell', 'chromium'],
+    run: render || scenes.length > 0,
+    why: 'nothing renders',
+    limit: 15 * MIN,
+  },
   // and the program a <Denoise> runs (ops/denoise.ts), which the render tests' sound effects use
   {
     name: 'denoise',
@@ -114,7 +118,6 @@ const steps: Step[] = [
     limit: 20 * MIN,
   },
   ...suite('render tests', 'render', ...renderChecks),
-  ...suite('pixel tests', 'pixels', ...renderChecks),
   // Start scenes as the key walk frees a worker. Bound concurrent browsers
   // while render tests and UI checks may still be active.
   // scene-ci.ts limits each project and runs a failed one again itself

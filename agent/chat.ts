@@ -26,8 +26,8 @@ import { keptAttrs } from '../ops/kept-files.ts';
 import { filePath } from '../ops/media-ids.ts';
 import { mediaLines } from './media-lines.ts';
 import { describedLine, descriptionOf, shownIn } from '../ops/descriptions.ts';
-import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
-import { documentRef, GUIDE } from './ref-material.ts';
+import { codebases, inside, roleOf, splitCodeId, mentioned } from '../ops/codebases.ts';
+import { documentRef, GUIDE, withoutMentions } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
@@ -205,7 +205,7 @@ export class Chats {
             count: messages.length,
             last: m?.at ?? c.createdAt,
             status: m ? (m.status ?? 'done') : ('empty' as const),
-            preview: (m?.error || m?.text || '')
+            preview: withoutMentions(m?.error || m?.text || '')
               .replace(/[*`#>_~]+/g, '')
               .replace(/\s+/g, ' ')
               .trim()
@@ -443,7 +443,7 @@ export class Chats {
           .join('')}\n</${tag}>`;
       }
       if (r.kind === 'codebase') {
-        const c = summarize(splitCodeId(codebases(this.project), r.id).codebase);
+        const c = mentioned(splitCodeId(codebases(this.project), r.id).codebase);
         return `<${tag} kind="codebase" name="${c.name}" folder="${esc(c.path)}" files="${c.files}" components="${c.components}" styles="${c.styles}">${c.tokens
           .map((t) => `\n  <tokens path="${esc(path.join(c.path, t))}"/>`)
           .join('')}\n</${tag}>`;

@@ -108,8 +108,15 @@ model's depth by it, since the engine stretches only the picture's x and y.
   the page knows them by the end of the path and reads its own. So a project moved to another folder or computer draws
   the same, and so does a page written before this rule, which holds the path to the MOGA that converted it. Reading
   them does not keep a page's frames from being kept.
-- A network load is allowed in a preview and flagged (`html/network`, warning: the render depends on that server);
-  copy the file into the project instead.
+- A network load goes only to the domains the project names (moga.json `pageDomains`, `page_domains`; #2521): a page
+  runs its author's code, and whoever opens the project sees where it reads. `core/page-domains.ts` holds the web to
+  it and `engine/src/outside/domains.rs` the desktop, by the cases in `engine/fixture/outside/domains.json`. Anything
+  else is not asked for, and the page fails with the domain. The list is hashed with the page's folder, so a change of
+  it opens the page again and names new frames. `formal/page-domains` checks the list and what the person was shown.
+  A project of format 4.0 or earlier gets the domains its pages write out as it moves to 5.0
+  (`core/page-domains-named.ts`), so it draws what it drew, and the person is shown them as any others.
+  A load that is allowed is still flagged (`html/network`, warning: the render depends on that server); copy the file
+  into the project instead.
 
 ## 5. Being exact, said out loud
 

@@ -9,13 +9,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import type { Compiled } from '../core/types.ts';
 import { ENCODE_DEFAULTS, type Encode } from './encode.ts';
 import type { Target } from './project.ts';
 import { cefEnv, cefFound } from './cef.ts';
 import { PAGE_FRAME_BUDGET, within } from './disk-budget.ts';
 import { memoryBudget, UI_GIB } from './memory.ts';
+import { runBeside } from './run-beside.ts';
 
 /** The drawing pool and the window share already left out of it, in bytes. The child reads live holdings itself. */
 export function engineMemoryArgs(budget = memoryBudget()): string[] {
@@ -88,17 +88,23 @@ function fingerprint(compiled: unknown): string {
   });
 }
 
-/** The composition as the engine's source, converted once per compiled composition and theme: its main file, or why
- * the engine cannot draw it exactly. */
-export function engineSource(a: {
-  dir: string;
-  target: Target;
-  compiled: Compiled;
-  theme?: string;
-  tune?: Tune | null;
-  /** where the clips and pictures are, when not in `dir` (an older version written out apart: engine-history.ts) */
-  files?: string;
-}): { file: string } | { skipped: string } {
+/** A folder a conversion is written into and read from by one call at a time: the last to ask for it. */
+const inTurn = new Map<string, Promise<unknown>>();
+
+/** The composition as the engine's source, converted once per compiled composition and theme: what `read` makes of its
+ * main file, or why the engine cannot draw it exactly. `read` runs before the next conversion into the same folder. */
+export async function engineSource<T>(
+  a: {
+    dir: string;
+    target: Target;
+    compiled: Compiled;
+    theme?: string;
+    tune?: Tune | null;
+    /** where the clips and pictures are, when not in `dir` (an older version written out apart: engine-history.ts) */
+    files?: string;
+  },
+  read: (file: string) => T,
+): Promise<T | { skipped: string }> {
   // a render's pin (slideshow@1) lives in the renderer's process only: the converter reads the composition's file, which
   // is what the pin froze unless it was edited in the moment since
   const name = a.target.composition!.replace(/@.*$/, '');
@@ -115,12 +121,29 @@ export function engineSource(a: {
     .slice(0, 16);
   // tuned values change as a slider moves: they are converted every time, into one folder, never kept by their key
   const out = path.join(a.dir, 'out', 'engine', a.tune ? `${name}-tuned` : `${name}-${key}`);
+  const made = (inTurn.get(out) ?? Promise.resolve())
+    .catch(() => {})
+    .then(() => converted(a, { convert, name, out, theme }))
+    .then((r) => ('skipped' in r ? r : read(r.file)));
+  inTurn.set(out, made);
+  try {
+    return await made;
+  } finally {
+    if (inTurn.get(out) === made) inTurn.delete(out);
+  }
+}
+
+/** engineSource's conversion, into `out`. */
+async function converted(
+  a: { dir: string; tune?: Tune | null; files?: string },
+  { convert, name, out, theme }: { convert: string; name: string; out: string; theme: string },
+): Promise<{ file: string } | { skipped: string }> {
   const report = path.join(out, 'convert.json');
   if (a.tune || !fs.existsSync(report)) {
     const tune = a.tune ? ['--tune', JSON.stringify(a.tune)] : [];
     const files = a.files ? ['--files', a.files] : [];
-    const r = spawnSync(process.execPath, [convert, a.dir, name, '--out', out, '--theme', theme, ...tune, ...files], { encoding: 'utf8' });
-    if (r.status) return { skipped: `convert: ${r.stderr.split('\n').find((l) => l.startsWith('Error')) ?? r.status}` };
+    const r = await runBeside(process.execPath, [convert, a.dir, name, '--out', out, '--theme', theme, ...tune, ...files]);
+    if (r.status !== 0) return { skipped: `convert: ${r.stderr.split('\n').find((l) => l.startsWith('Error')) ?? r.error?.message ?? r.status ?? r.signal}` };
   }
   const missing = (JSON.parse(fs.readFileSync(report, 'utf8')) as { missing: { why: string }[] }).missing;
   if (missing.length) return { skipped: `the engine does not draw ${[...new Set(missing.map((m) => m.why))].slice(0, 3).join(', ')}` };
@@ -129,9 +152,9 @@ export function engineSource(a: {
   // a tuned preview's source: the Wasm engine reads its diagnostics as it loads it
   if (!fs.existsSync(engineBinary()) || a.tune) return { file };
   // the source is in out/engine: --media is where the project's own fonts are, as its render finds them
-  const check = spawnSync(engineBinary(), ['--source', file, '--media', a.dir, '--check'], { encoding: 'utf8', maxBuffer: 1 << 28, env: engineEnv() });
-  if (check.status) return { skipped: `moga-gpu --check failed (${check.status})` };
-  const said = (JSON.parse(check.stdout) as { diagnostics: { message?: string }[] }).diagnostics;
+  const check = await runBeside(engineBinary(), ['--source', file, '--media', a.dir, '--check'], { env: engineEnv() });
+  if (check.status !== 0) return { skipped: `moga-gpu --check failed (${check.status})` };
+  const said = (JSON.parse(check.stdout.toString()) as { diagnostics: { message?: string }[] }).diagnostics;
   if (said.length) return { skipped: `moga-gpu --check: ${said[0]?.message ?? 'a diagnostic'}` };
   return { file };
 }

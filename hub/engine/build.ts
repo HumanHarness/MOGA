@@ -46,7 +46,6 @@ const node = (f: string) => path.join(web, 'node', f);
 const swap: Record<string, string> = {
   [path.join(repo, 'ops/render.ts')]: path.join(web, 'render.ts'),
   [path.join(repo, 'agent/engines.ts')]: path.join(web, 'engines.ts'),
-  [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'chromium.ts'),
   [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'ffmpeg.ts'),
   [path.join(repo, 'ops/webp.ts')]: path.join(web, 'webp.ts'),
   [path.join(repo, 'ops/format-load.ts')]: path.join(repo, 'hub/engine/format-load.ts'),

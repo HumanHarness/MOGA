@@ -15,15 +15,13 @@ import { calledIn, drawnBoxes, followedBoxes, type PreviewBox } from '../../core
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
 import { picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base, rpc, server } from '../api';
+import { onThisComputer } from '../../core/serve-info.ts';
 import { viewFrom, shownLength } from './timeline-view';
 import { cacheStrip } from './cache-state';
 import { compositionOf } from './history-list';
 import { watchCache, type CacheBatch } from './cache-strip';
 import { stageNames } from './media-state';
 import { AT_START, moved, type StageMove } from './stage-clock.ts';
-
-/** A server on this computer, which keeps the device's memory account the preview shares. */
-const LOCAL_SERVER = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/;
 import { bind, here } from '../scope';
 
 type Rate = { num: number; den: number };
@@ -236,7 +234,7 @@ export function EngineView(props: {
   /** the device's memory account in GiB (ops/memory.ts), which the preview's ledger shares with MOGA's other processes
    * on this computer (#2102): only a server on this computer answers for it, so a remote one leaves it unset */
   const memory = signal<number | null>(null);
-  if (LOCAL_SERVER.test(server()))
+  if (onThisComputer(server()))
     void rpc('memory', {}).then(
       (m) => memory.set(m.budget),
       // a server too old to answer: the preview keeps the engine's own budget, as with no Studio around it
@@ -307,7 +305,7 @@ export function EngineView(props: {
     const got = await askSeen<EngineBox[]>({ op: 'boxes', at: at(clock.now), ids });
     say({ type: 'boxes', t: clock.now, boxes: followedBoxes(drawnBoxes(got.answer), follow), viewpoint: got.viewpoint });
   };
-  /** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
+  /** Every pickable element drawn at `seconds`, with its group and box. */
   const drawnAt = async (seconds: number) =>
     (await boxesAt(seconds, Object.keys(owners()))).filter(shownHere).map(({ id, box }) => ({ element: id, scene: owners()[id]!, box }));
   const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [clock.now] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);

@@ -1,13 +1,13 @@
 // What an `<Html>` page loads, read before it runs (runtime/page-document.ts): the page is in a frame with an origin of
 // its own, which reaches neither the project nor the network, so the files its HTML, its style sheets and its modules
 // name are read here and handed in with it. A project file comes from the project only (`read`); one at an https
-// address, from there, with no credentials and no referrer, within limits, and never from this machine or a private
-// network. A file that cannot be had is said by its address: a page is never drawn without a module, a style sheet or
+// address, from there, with no credentials and no referrer, within limits, where the project says its pages may read
+// from that domain (core/page-domains.ts), and never from this machine or a private network. A file that cannot be had is said by its address: a page is never drawn without a module, a style sheet or
 // anything at a web address it names. A project file it asks for while it runs is read by the same rules (`later`).
 import type { ImportSpecifier } from 'es-module-lexer/minimal';
 import { bodyScript, headScript, PROJECT, type PageParts } from './page-document.ts';
-import { THREE_VERSION } from './code.ts';
 import { mogaSheet, type MogaSheets } from './stage-fonts.ts';
+import { domainRefused, domainsIn, publicAddress, THREE, THREE_VERSION } from '../core/page-domains.ts';
 
 const MB = 1024 * 1024;
 const LIMITS = { files: 2000, asks: 5000, bytes: 1024 * MB, webFile: 64 * MB, webFiles: 300, webMs: 20_000 };
@@ -51,8 +51,6 @@ const NOTHING = /^(data|blob|about|javascript|mailto):|^#|^$/i;
 
 /** Where the web version keeps the three.js MOGA ships (web/vite.config.ts `threeFiles`), read only when a page asks. */
 export const threeFiles = (site: string) => new URL(`/assets/three-${THREE_VERSION}/`, site).href;
-/** The addresses MOGA's pages name three.js by (engine/convert-pages.ts): the same version only. */
-const THREE = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'].map((cdn) => `${cdn}three@${THREE_VERSION}/`);
 
 /** The project file an address of the page's names, by its path in the project; an error for one a page may not read. */
 export function projectPath(u: URL): string {
@@ -66,29 +64,8 @@ export function projectPath(u: URL): string {
   return parts.join('/');
 }
 
-/** Whether a page's files may come from this address: public and https, by what the address says. */
-export function webAddress(u: URL, own: string[]): boolean {
-  const host = u.hostname.toLowerCase().replace(/\.$/, '');
-  if (u.protocol !== 'https:' || u.username || u.password || own.includes(host)) return false;
-  // an address in numbers: v6 is refused whole, v4 where it is not public (the URL parser has made every form plain)
-  if (host.startsWith('[')) return false;
-  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
-  if (v4) {
-    const [a, b] = [+v4[1]!, +v4[2]!];
-    return !(
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      a >= 224 ||
-      (a === 100 && b >= 64 && b < 128) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b < 32) ||
-      (a === 192 && (b === 168 || b === 0)) ||
-      (a === 198 && (b === 18 || b === 19))
-    );
-  }
-  return host.includes('.') && !/\.(localhost|local|internal|intranet|lan|home|corp|home\.arpa|test|invalid)$/.test(host);
-}
+/** Whether a page's files may come from this address: public and https, by what the address says, and not MOGA's own. */
+export const webAddress = (u: URL, own: string[]): boolean => publicAddress(u) && !own.includes(u.hostname.toLowerCase().replace(/\.$/, ''));
 
 /** Whether what is at this address never changes: a published version of a package, at a host that never changes one.
  * The page's own files name it, so their hash says what it is. The same rule as `fixed_address` in
@@ -137,9 +114,15 @@ export function pageFiles(o: PageReader) {
     if ((bytes += n) > LIMITS.bytes) throw new Error(`the page's files are over ${LIMITS.bytes / MB} MB together`);
   };
 
+  /** The domains the project lets its pages read from, by its moga.json when the page is read. */
+  let domains: Promise<string[]> | undefined;
+  const declared = () => (domains ??= o.read('moga.json').then(async (r) => (r.ok ? domainsIn(await r.json()) : [])));
+
   const fromWeb = async (u: URL): Promise<Got> => {
     if (o.offline) throw new Error(`${u.href}: a preview reads nothing from the web; import it to see it whole`);
     if (!webAddress(u, o.own)) throw new Error(`${u.href}: a page's files come from its project or from a public https address`);
+    const refused = domainRefused(u, await declared());
+    if (refused) throw new Error(`${u.href}: ${refused}`);
     if (!fixedAddress(u.href)) live ??= `loads ${u.href.slice(0, 200)}`;
     if (++webFiles > LIMITS.webFiles) throw new Error(`the page names over ${LIMITS.webFiles} files on the web`);
     const over = AbortSignal.timeout(LIMITS.webMs);
@@ -158,6 +141,11 @@ export function pageFiles(o: PageReader) {
     if (!webAddress(end, o.own)) {
       void res.body?.cancel();
       throw new Error(`${u.href}: it was sent on to an address a page's files cannot come from`);
+    }
+    const elsewhere = domainRefused(end, await declared());
+    if (elsewhere) {
+      void res.body?.cancel();
+      throw new Error(`${u.href}: it was sent on to ${end.hostname}, and ${elsewhere}`);
     }
     if (!res.ok) throw new Error(`${u.href}: HTTP ${res.status}`);
     const parts: Uint8Array<ArrayBuffer>[] = [];

@@ -3,7 +3,7 @@
 (* One frame of a composition with an <Html> page in it, as it travels     *)
 (* from its parts to the screen, the caches and an export, across edits    *)
 (* (docs/decisions/frame-supply.md#frames). The parts each have a model of *)
-(* their own (formal/frame-disk, formal/bake-cache, formal/play-clock,     *)
+(* their own (formal/frame-disk, formal/play-clock,                       *)
 (* formal/page-cache); this one is what holds when they are put together.  *)
 (* It stands for:                                                          *)
 (*  - the page asked of the outside renderer and its answer, on the        *)

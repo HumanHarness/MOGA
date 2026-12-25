@@ -1054,6 +1054,12 @@ impl Pages {
         self.attempts = 0;
     }
 
+    /// The film's frames have other names now: those the fill was done with are owed under them.
+    pub(crate) fn walk_again(&mut self) {
+        self.cursor = None;
+        self.attempts = 0;
+    }
+
     /// Use precisely the versions that were included in the whole-frame key.
     pub(crate) fn bind(&mut self, folders: &HashMap<String, u128>) {
         self.cancel();
@@ -1082,8 +1088,7 @@ impl Pages {
         self.warming = None;
         self.playhead = i64::MAX;
         self.landed = true;
-        self.cursor = None;
-        self.attempts = 0;
+        self.walk_again();
         self.still = (i64::MIN, 0);
     }
 
@@ -1404,7 +1409,7 @@ fn read(from: &mut impl Read, limit: u64) -> Result<Message, String> {
 }
 
 #[cfg(test)]
-pub(crate) use tests::late;
+pub(crate) use tests::{late, serving};
 
 #[cfg(test)]
 mod tests {
@@ -2012,13 +2017,11 @@ mod tests {
         pages
     }
 
-    /// A page server that fails `failures` times, then draws: how each ask was answered.
-    fn failing(failures: usize) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    /// Where a page server answers each ask, its body, with what `answer` makes of it.
+    fn answering(mut answer: impl FnMut(serde_json::Value) -> Vec<u8> + Send + 'static) -> String {
         use std::io::{Read, Write};
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let origin = format!("http://{}", server.local_addr().unwrap());
-        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let count = asked.clone();
         std::thread::spawn(move || {
             for s in server.incoming() {
                 let mut s = s.unwrap();
@@ -2033,16 +2036,9 @@ mod tests {
                     .nth(1)
                     .and_then(|l| l.split("\r\n").next()?.parse().ok())
                     .unwrap_or(0);
-                let _ = s.read_exact(&mut vec![0; len]);
-                let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let answer = if n < failures {
-                    framed(json!({ "error": "it stopped" }), &[])
-                } else {
-                    framed(
-                        json!({ "pages": [{ "key": "a.html#0", "frame": 3, "width": 1, "height": 1, "offset": 0, "len": 4 }] }),
-                        &[9; 4],
-                    )
-                };
+                let mut body = vec![0; len];
+                let _ = s.read_exact(&mut body);
+                let answer = answer(serde_json::from_slice(&body).unwrap_or_default());
                 let _ = write!(
                     s,
                     "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n",
@@ -2051,7 +2047,46 @@ mod tests {
                 let _ = s.write_all(&answer);
             }
         });
+        origin
+    }
+
+    /// A page server that fails `failures` times, then draws: how each ask was answered.
+    fn failing(failures: usize) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        let origin = answering(move |_| {
+            if count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < failures {
+                return framed(json!({ "error": "it stopped" }), &[]);
+            }
+            framed(
+                json!({ "pages": [{ "key": "a.html#0", "frame": 3, "width": 1, "height": 1, "offset": 0, "len": 4 }] }),
+                &[9; 4],
+            )
+        });
         (origin, asked)
+    }
+
+    /// A page server that gives every page asked for at its own frame, once `giving` is told which that is. Of frames
+    /// kept on disk it has none.
+    pub(crate) fn serving(mut giving: impl FnMut(i64) + Send + 'static) -> String {
+        answering(move |asked| {
+            let (mut pages, mut px) = (vec![], vec![]);
+            let Some(asked) = asked["pages"].as_array() else {
+                return vec![];
+            };
+            for w in asked {
+                giving(w["frame"].as_i64().unwrap());
+                let len =
+                    (w["width"].as_u64().unwrap() * w["height"].as_u64().unwrap() * 4) as usize;
+                pages.push(json!({
+                    "key": w["key"], "frame": w["frame"], "version": w["names"][0],
+                    "width": w["width"], "height": w["height"], "offset": px.len(), "len": len,
+                }));
+                // each its own, so that no two film frames are one picture
+                px.resize(px.len() + len, w["frame"].as_i64().unwrap() as u8 + 1);
+            }
+            framed(json!({ "pages": pages }), &px)
+        })
     }
 
     /// A page process that stopped is started by the next ask, so one failure does not leave a page blank until

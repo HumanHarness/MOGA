@@ -1,6 +1,6 @@
 // A project's own component drawn by itself (still and look { component }, a package's cover): its page is an `<Html>`
-// layer like any other, so CEF draws it (moga-gpu --outside cef) and no other browser is started. Needs moga-gpu built
-// with CEF: MOGA_GPU_PAGES names it and MOGA_CEF_PATH its CEF, as CI's `cef` job sets them.
+// layer like any other, so CEF draws it (moga-gpu --outside cef). Needs moga-gpu built with CEF: MOGA_GPU_PAGES names it
+// and MOGA_CEF_PATH its CEF, as CI's `cef` job sets them.
 import { after } from 'node:test';
 import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
@@ -9,19 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { registry } from '../ops/registry.ts';
-import { createContext as open } from '../ops/context.ts';
+import { createContext } from '../ops/context.ts';
 import { cefFound } from '../ops/cef.ts';
 import { seedComponent, tmpProject } from './helpers.ts';
 import { differ, RING, RING_SCHEMA } from './ring-component.ts';
 
 const skip = !(process.env.MOGA_GPU_PAGES && cefFound()) && 'needs moga-gpu built with CEF (MOGA_GPU_PAGES, MOGA_CEF_PATH)';
 const drawn = (name: string, f: () => Promise<void>) => test(name, { skip }, f);
-/** A project whose renderer may not start the headless Chromium. */
-const createContext = (dir: string) => {
-  const c = open(dir);
-  c.renderer.browser = () => Promise.reject(new Error('a component started a browser of its own'));
-  return c;
-};
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 after(() => ctx.renderer.close());
@@ -161,7 +155,7 @@ drawn("a converted project moved to another folder still draws its own component
     path.join(dir, 'compositions/faces.json'),
     JSON.stringify({ version: 2, meta: { width: 320, height: 180, fps: 30, duration: 1 }, elements: [{ id: 'face', type: 'component', props }] }),
   );
-  await registry.run('convert_project', {}, open(dir));
+  await registry.run('convert_project', {}, createContext(dir));
   const moved = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-moved-')), 'a', 'deeper', 'folder');
   fs.mkdirSync(path.dirname(moved), { recursive: true });
   fs.renameSync(dir, moved);

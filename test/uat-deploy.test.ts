@@ -177,7 +177,7 @@ test('web/wrangler.uat.jsonc uses uat-app.trymoga.app with workers_dev/preview_u
   try {
     fs.mkdirSync(path.join(tmp, 'assets'), { recursive: true });
     fs.writeFileSync(path.join(tmp, 'index.html'), '<script type="module" src="/assets/boot-abc123.js"></script>');
-    fs.writeFileSync(path.join(tmp, 'stage.html'), '<!doctype html>');
+    fs.writeFileSync(path.join(tmp, 'engine-stage.html'), '<!doctype html>');
     fs.writeFileSync(path.join(tmp, 'engine.html'), '<!doctype html>');
     fs.writeFileSync(path.join(tmp, 'sw.js'), '// sw');
 
@@ -343,7 +343,8 @@ test('deploy-uat.yml workflow follows feature/wgpu only, serialized, pinned to t
   assert.match(buildIf, /github\.ref == 'refs\/heads\/main'/);
   assert.match(buildIf, /github\.ref == 'refs\/heads\/feature\/wgpu'/);
   // Two runners to wait for, not one: what builds the site never shares a runner with the Cloudflare token
-  assert.deepEqual(Object.keys(doc.jobs), ['build-web', 'deploy']);
+  assert.deepEqual(Object.keys(doc.jobs), ['build-web', 'deploy', 'nothing-deployed']);
+  assert.doesNotMatch(JSON.stringify(doc.jobs['nothing-deployed']), /secrets\.|environment/);
   assert.equal(doc.jobs['build-web']?.environment, undefined, 'build-web must not load uat environment credentials');
   assert.ok(!JSON.stringify(doc.jobs['build-web']).includes('secrets.'), 'build-web must not read a secret');
   assert.equal(doc.jobs.deploy?.needs, 'build-web');
@@ -402,12 +403,14 @@ test('UAT verifies push CI and the live branch after building, before either Wor
   fs.writeFileSync(
     stub,
     `
-    const { head, run, failure } = JSON.parse(process.env.FIXTURE);
+    const { head, run, newest, failure } = JSON.parse(process.env.FIXTURE);
     const base = 'https://api.github.com/repos/test/moga/';
     global.fetch = async url => {
       if (url === base + 'git/ref/heads/feature/wgpu') return Response.json({ object: { sha: head } });
       if (url === base + 'compare/' + process.env.TARGET_SHA + '...' + head + '?per_page=1')
         return Response.json({ status: failure === 'diverged' ? 'diverged' : 'ahead', merge_base_commit: { sha: process.env.TARGET_SHA } });
+      if (url === base + 'actions/workflows/ci.yml/runs?branch=feature%2Fwgpu&event=push&per_page=1')
+        return Response.json({ workflow_runs: [{ head_sha: newest }] });
       if (url !== base + 'actions/workflows/ci.yml/runs?branch=feature%2Fwgpu&event=push&head_sha=' + process.env.TARGET_SHA + '&per_page=1')
         throw Error('Unexpected URL: ' + url);
       if (failure === 'api') return new Response(null, { status: 403 });
@@ -415,7 +418,8 @@ test('UAT verifies push CI and the live branch after building, before either Wor
     };
   `,
   );
-  function check(head: string, run: object | null, env = {}, failure = '') {
+  /** `newest`: the newest commit a push CI ran on; the branch's head, unless later commits changed documents alone. */
+  function check(head: string, run: object | null, env = {}, failure = '', newest = head) {
     fs.writeFileSync(output, '');
     const result = spawnSync(process.execPath, ['--unhandled-rejections=strict', script], {
       cwd: tmp,
@@ -426,7 +430,7 @@ test('UAT verifies push CI and the live branch after building, before either Wor
         GITHUB_OUTPUT: output,
         TARGET_SHA: SHA_A,
         TRIGGER: 'workflow_run',
-        FIXTURE: JSON.stringify({ head, run, failure }),
+        FIXTURE: JSON.stringify({ head, run, newest, failure }),
         ...env,
       },
     });
@@ -441,6 +445,10 @@ test('UAT verifies push CI and the live branch after building, before either Wor
   assert.equal(check(SHA_A, green, { TRIGGER: 'workflow_dispatch' }), 'decision=deploy');
   assert.equal(check(SHA_A, green), 'decision=deploy');
   assert.equal(check(SHA_B, green), 'decision=stale');
+  // the commits after it started no CI, so nothing else will deploy it
+  assert.equal(check(SHA_B, green, {}, '', SHA_A), 'decision=deploy');
+  assert.equal(check(SHA_B, { ...green, conclusion: 'failure' }, {}, '', SHA_A), 'decision=unverified');
+  assert.equal(check(SHA_B, green, {}, 'diverged', SHA_A), 'decision=unverified');
   for (const change of [{ status: 'in_progress' }, { conclusion: 'failure' }, { head_sha: SHA_B }, { event: 'pull_request' }, { head_repository: null }]) {
     assert.equal(check(SHA_A, { ...green, ...change }), 'decision=unverified');
   }
@@ -517,16 +525,15 @@ test('the smoke check keeps what was wrong last, a check that throws included', 
 });
 
 test('a run that deploys nothing warns so, with why; one that deploys, or a dry run, does not', (t) => {
-  const steps: { id?: string; name?: string; if?: string; shell?: string; run?: string }[] = parseYaml(
-    fs.readFileSync(path.join(REPO, '.github/workflows/deploy-uat.yml'), 'utf8'),
-  ).jobs.deploy.steps;
-  const at = steps.findIndex((s) => s.name === 'Warn that nothing was deployed');
-  assert.ok(at > steps.findIndex((s) => s.id === 'gate'));
-  assert.equal(steps[at]!.if, "env.DRY_RUN != 'true' && steps.gate.outputs.decision != 'deploy' && steps.gate.outputs.decision != 'rollback'");
-  assert.equal(steps[at]!.shell, 'node --unhandled-rejections=strict {0}');
+  const { deploy, 'nothing-deployed': job } = parseYaml(fs.readFileSync(path.join(REPO, '.github/workflows/deploy-uat.yml'), 'utf8')).jobs;
+  // a job of its own, there only when nothing was deployed; skipped when the deploy failed, which is red already
+  assert.equal(job.if, "needs.build-web.outputs.dry_run != 'true' && needs.deploy.outputs.decision != 'deploy' && needs.deploy.outputs.decision != 'rollback'");
+  assert.equal(deploy.outputs.decision, '${{ steps.gate.outputs.decision || steps.stale.outputs.decision }}');
+  const [step] = job.steps as { shell: string; run: string }[];
+  assert.equal(step!.shell, 'node --unhandled-rejections=strict {0}');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uat-warn-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(tmp, 'warn'), steps[at]!.run!);
+  fs.writeFileSync(path.join(tmp, 'warn'), step!.run!);
   fs.writeFileSync(
     path.join(tmp, 'github.cjs'),
     `global.fetch = async () => process.env.HEAD ? Response.json({ object: { sha: process.env.HEAD } }) : new Response(null, { status: 503 });`,

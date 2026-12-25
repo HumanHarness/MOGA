@@ -229,10 +229,6 @@ test('a video on disk is used where it is: linked, not copied, played from there
 );
 `,
   });
-  await run('put_composition', {
-    name: 'film',
-    tsx: `export default (<Composition id="film" width={160} height={90} fps={30} duration={2}><Video id="v" src="${v.src}" w={160} h={90} /></Composition>);`,
-  });
   const server = await listen(createStageHandler(ctx.project), 0);
   const at = `http://127.0.0.1:${(server.address() as { port: number }).port}/footage?fps=30&src=`;
   try {
@@ -244,14 +240,13 @@ test('a video on disk is used where it is: linked, not copied, played from there
   // moved: the project says which video is gone and where it was used, and follows it to where it is now
   const moved = path.join(away, 'moved.mp4');
   fs.renameSync(src, moved);
-  assert.deepEqual(await run('missing_references', {}), [{ path: src, name: 'podcast.mp4', compositions: ['cut', 'film'] }]);
+  assert.deepEqual(await run('missing_references', {}), [{ path: src, name: 'podcast.mp4', compositions: ['cut'] }]);
   assert.equal((await run('relink_reference', { from: src, to: moved })).path, moved);
   assert.deepEqual(await run('missing_references', {}), []);
-  // a film in TSX names it by its path, written again
-  assert.match(
-    fs.readFileSync(path.join(ctx.project.dir, 'compositions/film.tsx'), 'utf8'),
-    new RegExp(`src="${path.relative(ctx.project.dir, moved).split(path.sep).join('/')}"`),
-  );
+  // the film names it where it is now
+  const { compileTsx } = await import('../ops/tsx-compile.ts');
+  const named = (await compileTsx(ctx.project.dir, 'compositions/cut.tsx')).files?.map((f) => f.name);
+  assert.deepEqual(named, [path.relative(ctx.project.dir, moved).split(path.sep).join('/')]);
   // copy=true still copies a video into the project
   assert.equal((await run('import_file', { path: moved, copy: true })).path, 'media/moved.mp4');
 });

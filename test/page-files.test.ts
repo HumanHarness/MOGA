@@ -73,12 +73,18 @@ test('files on the web are read plainly, checked where they end up, and refused 
   const asked: [string, RequestInit | undefined][] = [];
   const answer = (body: string, url: string, status = 200) => Object.defineProperty(new Response(body, { status }), 'url', { value: url });
   const files = pageFiles({
-    read: async (p) => (p === 'a.css' ? new Response('body{}') : new Response(null, { status: 404 })),
+    read: async (p) =>
+      p === 'a.css'
+        ? new Response('body{}')
+        : p === 'moga.json'
+          ? Response.json({ pageDomains: ['cdn.example.com', 'example.com', 'unpkg.com'] })
+          : new Response(null, { status: 404 }),
     three: 'https://app.moga.example/assets/three/',
     own: ['app.moga.example'],
     web: (async (u: string, init?: RequestInit) => {
       asked.push([u, init]);
       if (u.includes('moved')) return answer('x', 'https://cdn.example.com/moved-here.css');
+      if (u.includes('elsewhere')) return answer('x', 'https://other.example.net/a.css');
       if (u.includes('home')) return answer('x', 'https://192.168.0.1/a.css');
       if (u.includes('gone')) return answer('', u, 404);
       if (u.includes('down')) throw new TypeError('Failed to fetch');
@@ -95,11 +101,14 @@ test('files on the web are read plainly, checked where they end up, and refused 
     await assert.rejects(files.file(new URL(`https://example.com/${name}.css`)), new RegExp(`https://example.com/${name}.css: `));
   await assert.rejects(files.file(new URL('https://192.168.0.1/a.css')), /public https address/);
   assert.equal(asked.length, 4, 'an address refused is not asked');
+  await assert.rejects(files.file(new URL('https://fonts.example.org/a.css')), /https:\/\/fonts\.example\.org\/a\.css: .*read from fonts\.example\.org\./);
+  assert.equal(asked.length, 4, 'nor one at a domain the project does not name');
+  await assert.rejects(files.file(new URL('https://example.com/elsewhere.css')), /sent on to other\.example\.net, and .*read from other\.example\.net\./);
   // MOGA's own three.js stands for the same version of it, and for no other
   await files.file(new URL('https://unpkg.com/three@0.187.0/build/three.module.js'));
   await files.file(new URL('https://unpkg.com/three@0.150.0/build/three.module.js'));
   assert.deepEqual(
-    asked.slice(4).map(([u]) => u),
+    asked.slice(5).map(([u]) => u),
     ['https://app.moga.example/assets/three/build/three.module.js', 'https://unpkg.com/three@0.150.0/build/three.module.js'],
   );
   assert.equal(await (await files.later(PROJECT + 'a.css'))!.text(), 'body{}');
@@ -110,7 +119,7 @@ test('a page is told from one whose files on the web may be others the next time
   const cases = JSON.parse(fs.readFileSync(new URL('../engine/fixture/outside/addresses.json', import.meta.url), 'utf8')) as Record<string, boolean>;
   for (const [u, fixed] of Object.entries(cases)) assert.equal(fixedAddress(u), fixed, u);
   const files = pageFiles({
-    read: async () => new Response('body{}'),
+    read: async (p) => (p === 'moga.json' ? Response.json({ pageDomains: ['fonts.example.com', 'unpkg.com'] }) : new Response('body{}')),
     three: 'https://app.moga.example/assets/three/',
     own: [],
     web: (async () => new Response('ok')) as typeof fetch,
@@ -152,7 +161,7 @@ test("a project's page or SVG opened by its address has an origin of its own", a
     fs.writeFileSync(path.join(project.dir, dir!, name!), 'x');
     assert.deepEqual(await head(`/${dir}/${name}`), [200, name!.endsWith('png') ? null : 'sandbox allow-scripts'], `${dir}/${name}`);
   }
-  assert.deepEqual(await head('/runtime/stage.html'), [200, null], "MOGA's own pages keep theirs");
+  assert.deepEqual(await head('/runtime/engine-stage.html'), [200, null], "MOGA's own pages keep theirs");
 });
 
 test("the desktop's stage loads with no package named in a static import: its files are served as they are", async () => {

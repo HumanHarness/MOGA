@@ -469,7 +469,7 @@ Six small tasks: the pointer does each one in the real Studio first, then it is 
 
 ```bash
 pnpm install
-pnpm studio:web && pnpm serve     # the Studio in a browser at http://127.0.0.1:8790/ (needs NSH: scripts/dev-tools.sh, docs/dev-setup.md)
+pnpm studio:web && pnpm serve     # the Studio in a browser, at the address it prints (needs NSH: scripts/dev-tools.sh, docs/dev-setup.md)
 pnpm studio                       # the native desktop Studio (run pnpm serve first)
 ```
 
@@ -530,8 +530,8 @@ MOGA is built with [axiomatic design](https://github.com/HumanHarness/MOGA/blob/
 | Level | Design parameter     | Paths                                                                                                |
 | ----- | -------------------- | ---------------------------------------------------------------------------------------------------- |
 | 1     | Scene document model | `core/core.ts`, `ops/project.ts`, `ops/library.ts` (cases and templates), `tokens/`, `packages/m3e/` |
-| 2     | Deterministic stage  | `runtime/stage.html`, `runtime/runtime.ts`, `ops/stage-server.ts`                                    |
-| 3     | Rule sets            | `core/lint.ts` (data), `runtime/inspect.ts` (render, injected only when checking)                    |
+| 2     | Deterministic stage  | `engine/`, `runtime/engine-stage.ts`, `ops/stage-server.ts`                                          |
+| 3     | Rule sets            | `core/lint.ts` (data)                                                                                |
 | 4     | Headless render      | `ops/render.ts`                                                                                      |
 | 5     | Verification         | `ops/verify.ts` (lint summary, golden frames, reports)                                               |
 | 5     | Conversation         | `agent/` (Claude Code, Codex and DeepSeek engines), `skills/`                                        |

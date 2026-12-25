@@ -73,6 +73,37 @@ test('nest_elements moves elements into a new TSX composition drawn in their pla
   await assert.rejects(registry.run('nest_elements', { composition: 'film', elements: ['ground'], name: 'card-part' }, ctx), /exists already/);
 });
 
+test('nest_elements refuses what cannot move, and leaves nothing half done', async () => {
+  const dir = tmpProject();
+  const comps = path.join(dir, 'compositions');
+  fs.mkdirSync(comps, { recursive: true });
+  const film = `export default (
+  <Composition id="film" width={640} height={360} fps={30} duration={5}>
+    <Rect id="ground" x={320} y={180} w={640} h={360} fill="#203040" />
+    <Null id="card" x={320} y={180} />
+    <Rect id="dot" parent="card" x={0} y={0} w={80} h={80} fill="#ff5c8a" />
+    <Group id="pair">
+      <Rect id="bar" x={320} y={300} w={400} h={20} fill="#8fd3ff" />
+    </Group>
+  </Composition>
+);
+`;
+  fs.writeFileSync(path.join(comps, 'film.tsx'), film);
+  const before = fs.readdirSync(comps).sort();
+  const ctx = createContext(dir);
+  const refused = async (input: { elements: string[]; id?: string }, why: RegExp) => {
+    await assert.rejects(registry.run('nest_elements', { composition: 'film', name: 'part', ...input }, ctx), why);
+    assert.deepEqual(fs.readdirSync(comps).sort(), before);
+    assert.equal(fs.readFileSync(path.join(comps, 'film.tsx'), 'utf8'), film);
+  };
+  await refused({ elements: ['ground', 'nope'] }, /nope/);
+  await refused({ elements: ['bar'] }, /inside pair/);
+  await refused({ elements: ['ground'], id: 'card' }, /"card" is taken/);
+  // what one part leans on stays with it: its parent outside, or its child
+  await refused({ elements: ['dot'] }, /card/);
+  await refused({ elements: ['card'] }, /dot|card/);
+});
+
 const TRACKS = `export default (
   <Composition id="cut" timeline="tracks" width={1280} height={720} fps={30} duration={10}>
     <Track id="main">

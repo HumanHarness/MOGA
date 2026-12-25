@@ -1,8 +1,9 @@
-// ffmpeg, which encoding and reading footage need beyond MOGA's npm packages (Chromium: ops/chromium.ts). Installed
+// ffmpeg, which encoding and reading footage need beyond MOGA's npm packages. Installed
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { holdsPlace, reservePlace, tryFor, wantMemory, type Place } from './memory-ledger.ts';
 import { holdMemory, needOf, nextTry, unanswered, waiting } from './memory-pool.ts';
+import { runBeside, type Ran } from './run-beside.ts';
 import {
   spawn,
   spawnSync,
@@ -153,6 +154,17 @@ export function ffmpegSync(cmd: string, args: string[], options?: SpawnSyncOptio
   }
 }
 
+/** Runs ffmpeg or ffprobe to its end beside this thread, once there is memory for it (at most `waitMs`), and answers how
+ * it ended and all it said. runFfmpeg is for a run that can be stopped or can stall. */
+export async function ffmpegBeside(cmd: string, args: string[], o: { waitMs?: number } = {}): Promise<Ran> {
+  const release = tryReserve(cmd) ?? (await reserveSoon(cmd, o.waitMs ?? STALL_MS));
+  try {
+    return await runBeside(cmd, args);
+  } finally {
+    release();
+  }
+}
+
 /** The command that installs ffmpeg (with ffprobe) on each system. */
 export const FFMPEG_INSTALL: Record<'darwin' | 'linux' | 'win32', string> = {
   darwin: 'brew install ffmpeg',
@@ -170,13 +182,20 @@ export function ffmpeg(): string {
 }
 
 /** Whether ffmpeg and ffprobe are on the PATH, with ffmpeg's version, and the command that installs them here. */
-export function ffmpegStatus(): { ok: boolean; detail: string; install: string } {
+export async function ffmpegStatus(): Promise<{ ok: boolean; detail: string; install: string }> {
   const install = FFMPEG_INSTALL[process.platform as keyof typeof FFMPEG_INSTALL] ?? FFMPEG_INSTALL.linux;
-  const v = spawnSync('ffmpeg', ['-version'], { windowsHide: true, encoding: 'utf8' });
+  const v = await runBeside('ffmpeg', ['-version']);
   if (v.error) return { ok: false, detail: 'ffmpeg is not on the PATH', install };
-  if (spawnSync('ffprobe', ['-version'], { windowsHide: true, stdio: 'ignore' }).error) return { ok: false, detail: 'ffprobe is not on the PATH', install };
+  if ((await runBeside('ffprobe', ['-version'])).error) return { ok: false, detail: 'ffprobe is not on the PATH', install };
   found = true;
-  return { ok: true, detail: v.stdout.split('\n')[0].replace(/ Copyright.*/, ''), install };
+  return {
+    ok: true,
+    detail: v.stdout
+      .toString()
+      .split('\n')[0]
+      .replace(/ Copyright.*/, ''),
+    install,
+  };
 }
 
 const encoders = new Map<string, Set<string>>();
@@ -278,6 +297,8 @@ type RunOptions = {
   background?: boolean;
   /** what it reads from its stdin (pipe:0) */
   input?: Uint8Array;
+  /** hears each line of its log; a line it answers true for is its own, not part of a failure's message */
+  log?: (line: string) => boolean;
 };
 
 /** runFfmpeg, its stdout as the bytes it wrote (a picture, samples). */
@@ -369,7 +390,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
     } else if (time && Number(time[1]) > lastTime) {
       moved();
       lastTime = Number(time[1]);
-    } else if (s && !/^\w+=/.test(s)) err = (err + s + '\n').slice(-ERR_KEEP);
+    } else if (s && !/^\w+=/.test(s) && !o.log?.(s)) err = (err + s + '\n').slice(-ERR_KEEP);
   };
   p.stderr!.setEncoding('utf8').on('data', (d: string) => {
     const lines = (partial + d).split(/\r?\n/);

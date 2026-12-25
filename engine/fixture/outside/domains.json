@@ -1,0 +1,42 @@
+{
+  "config": {
+    "pageDomains": [
+      "fonts.example.com",
+      "cdn.example.com",
+      "cdn.example.com",
+      "8.8.8.8",
+      "Upper.example.com",
+      "https://whole.example.com/a",
+      "*.example.org",
+      "localhost",
+      "127.0.0.1",
+      "192.168.1.1",
+      "nas.local",
+      "printer",
+      "",
+      7
+    ]
+  },
+  "domains": ["8.8.8.8", "cdn.example.com", "fonts.example.com"],
+  "addresses": {
+    "https://cdn.example.com/lib/a.js": true,
+    "https://cdn.example.com./a.js": true,
+    "https://cdn.example.com:8443/a.js": true,
+    "https://fonts.example.com/css2?family=Inter": true,
+    "https://8.8.8.8/a.json": true,
+    "https://example.com/a.js": "example.com",
+    "https://a.cdn.example.com/a.js": "a.cdn.example.com",
+    "https://cdn.example.com.example.net/a.js": "cdn.example.com.example.net",
+    "https://a.example.org/a.js": "a.example.org",
+    "https://example.net/?from=https://cdn.example.com/": "example.net",
+    "https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.js": "cdn.jsdelivr.net",
+    "http://cdn.example.com/a.js": false,
+    "https://user@cdn.example.com/a.js": false,
+    "https://127.0.0.1/a.js": false,
+    "https://192.168.1.1/a.js": false,
+    "https://nas.local/a.js": false,
+    "https://localhost/a.js": false,
+    "https://[::1]/a.js": false,
+    "https://printer/a.js": false
+  }
+}

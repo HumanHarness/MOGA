@@ -1,5 +1,5 @@
 // The full HTTP surface (DP6): the stage server, the operation API and the Studio app.
-//   GET  /api/stage, /runtime, /core, fonts       → ops/stage-server.ts
+//   GET  /runtime, /core, fonts       → ops/stage-server.ts
 //   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>, or
 //                                                 &version=<id> for one still in JSON at an older version)
 //   GET  /api/engine-source?package=<name>&item=<kind:name> → a Hub item as the engine's source (ops/market-preview.ts)
@@ -7,10 +7,10 @@
 //   GET  /api/engine-source?reference=<path>      → a reference video as a composition that draws it (ops/engine-preview.ts)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
-//   POST /api/baked-stamp { files }               → { stamp }: the same, of media only the files named
+//   POST /api/baked-stamp { files }               → { stamp, files }: the same without media, and a version of each file named
 //   PUT  /baked/engine/<key>.rgba.z  body = MOG2  → kept in out/baked/engine/ (ops/engine-baked.ts); GET reads it back
 //   PUT  /baked/pages/<name>.rgba.z   body = MOG2  → an <Html> page's frame, kept in out/baked/pages/; GET reads it back
-//   GET  /api/pages-kept?names=<name>,…           → { kept: [name] }: which page frames are kept (runtime/engine-page-bake.ts)
+//   GET  /api/baked-kept?kind=engine|pages&names=<name>,… → { kept: [name] }: which of the frames baked for the preview, or of pages' frames, are kept (runtime/engine-bake.ts, engine-page-bake.ts)
 //   GET  /api/page-folder?src=<page>              → { hash }: the page's folder as its frames' names take it (ops/page-frames.ts)
 //   GET  /api/events                              → server-sent events: project files changed, render job and download progress
 //   GET  /api/ops                                 → every operation with its JSON schema
@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import stream from 'node:stream';
 import path from 'node:path';
 import type { RequestListener, ServerResponse } from 'node:http';
+import { urlOf } from '../ops/local-guard.ts';
 import { Project, REPO } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
@@ -50,7 +51,7 @@ import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { watchProject } from '../ops/project-watch.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { keepAlive } from './stream.ts';
-import { bakedFramePath, bakedLetGo, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedLetGo, bakedStamp, keptFrames, namedStamp, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { followExtensions } from '../ops/extensions.ts';
 import { closePanels, onPanelChanged, panelsHear } from '../ops/panel/host.ts';
@@ -168,7 +169,7 @@ export function withProjects(main: RequestListener, of: (id: string) => RequestL
   };
 }
 
-// The Studio's page, marked as served by this MOGA so the Studio calls the address it was opened at (studio/api.ts).
+// The Studio's page, marked as served by this MOGA so the Studio calls the address it was opened at, the key in it (studio/api.ts).
 // A checkout that has not built it says how to.
 function sendStudio(res: ServerResponse, dir: string) {
   const f = path.join(dir, 'index.html');
@@ -206,7 +207,7 @@ export function createHandler(
   if (!inTab) placeholdersLater.tell = (dir) => heard.forEach((f) => f(path.resolve(dir), 'out/placeholders.json'));
   const appDir = path.join(REPO, 'studio-web');
   return async (req, res) => {
-    const u = new URL(req.url || '/', 'http://x');
+    const u = urlOf(req);
     if (mcp && u.pathname === '/mcp') {
       // Local harnesses use a loopback URL. Browser origins never need this transport.
       if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '') || req.headers.origin) return json(res, 403, { error: 'Local MCP clients only' });
@@ -366,7 +367,7 @@ export function createHandler(
           return json(res, 404, { error: (e as Error).message });
         }
         return json(res, 200, {
-          ...enginePreview(dir, composition, compiled, theme, tune, dir === project.dir ? undefined : project.dir),
+          ...(await enginePreview(dir, composition, compiled, theme, tune, dir === project.dir ? undefined : project.dir)),
           ...(version !== null ? { version } : {}),
           sheets: packSheets(project.dir),
           ...nativeFolders(project.dir),
@@ -376,19 +377,23 @@ export function createHandler(
         });
       }
       if (u.pathname === '/api/baked-stamp' && req.method === 'POST') {
-        // the files a composition names: a file it does not name, added or changed, leaves its frames kept
+        // the files a composition names, each on its own: one changed leaves the frames kept that do not show it
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
         const asked = JSON.parse(Buffer.concat(chunks).toString() || '{}') as {
           files?: unknown;
         };
         const files = Array.isArray(asked.files) ? asked.files.filter((f): f is string => typeof f === 'string') : undefined;
-        return json(res, 200, { stamp: bakedStamp(project.dir, files) });
+        return json(res, 200, files ? namedStamp(project.dir, files) : { stamp: bakedStamp(project.dir) });
       }
       if (u.pathname === '/api/baked-stamp') return json(res, 200, { stamp: bakedStamp(project.dir) });
-      if (u.pathname === '/api/pages-kept')
+      if (u.pathname === '/api/baked-kept')
         return json(res, 200, {
-          kept: keptFrames(project.dir, (u.searchParams.get('names') ?? '').split(',').filter(Boolean), 'pages'),
+          kept: keptFrames(
+            project.dir,
+            (u.searchParams.get('names') ?? '').split(',').filter(Boolean),
+            u.searchParams.get('kind') === 'engine' ? 'engine' : 'pages',
+          ),
         });
       if (u.pathname === '/api/page-folder')
         return json(res, 200, {

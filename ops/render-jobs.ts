@@ -102,10 +102,10 @@ export class JobRunner extends EventEmitter<{ job: [Job] }> {
         emit();
       }),
     );
-    const finished = Effect.runPromise(Fiber.await(fiber)).then((exit) => {
+    const finished = Effect.runPromise(Fiber.await(fiber)).then(async (exit) => {
       if (Exit.isSuccess(exit)) {
         try {
-          Object.assign(job, { status: 'done', result: o.shape ? o.shape(exit.value) : exit.value });
+          Object.assign(job, { status: 'done', result: o.shape ? await o.shape(exit.value) : exit.value });
         } catch (error) {
           Object.assign(job, { status: 'failed', ...errorCode(error), error: error instanceof Error ? error.message : String(error) });
         }

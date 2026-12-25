@@ -14,7 +14,7 @@ the PR body's **Change outline**, next to the view they explain. Adapted from To
 2. Use the real UI, never a mockup:
    - NSH web target, headless, light and dark: write the steps as an `nsh/test` file that calls
      `app.screenshot(...)` (as `studio/test/shots.test.tsx` and `studio/test/update.test.tsx` do) and run it with
-     `nsh test --target web <file>` against `pnpm serve`. `pnpm studio:shots` takes the standard set.
+     `nsh test --target web <file>` against `node scripts/studio-bench.ts --project <dir>`. `pnpm studio:shots` takes the standard set.
    - Native macOS app: `pnpm studio:native` (on the Mac). Label these pictures **macOS** and the others **web target**:
      the web target does not show native controls, menus or the update prompt.
 3. Recordings, at most a few seconds around the change: on macOS `screencapture -v -V 8 out/pr/drag.mov` or

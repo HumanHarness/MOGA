@@ -2,11 +2,12 @@
 // with its <Draw> and <Output> written out, and every path operation, copy (<Repeat>) or layout (<Row>, <Column>) that
 // nests its inputs names them in `in`, each written above it. Nothing is left for the engine to work out: what is
 // drawn, in what order, and what each node takes are all in the file. The frames are the same;
-// test/explicit-frames.test.ts checks that against the engine.
+// test/depth-render.test.ts checks those that depend on depth.
 //
 // A <Group> stays a group when it is more than a picture of shapes: when it has its own time (`start`, `duration`,
 // `speed`, `offset`, `time`, `fps`), a mask, a clip box, or a turn in depth; when it holds anything that is not a node
-// (an image, a video, a component, another group, a list); when what it holds plays at different times (a layer's nodes
+// (an image, a video, a component, another group, a list); when its shapes stand in the depth space around it, each at
+// its own depth (a layer is one picture, at one depth); when what it holds plays at different times (a layer's nodes
 // have its time, and one the shapes all write goes on the layer); or when it is inside a layer or a path operation
 // already.
 // Pure: answers a new tree and never changes the one it was given.
@@ -123,15 +124,16 @@ export function toLayer(g: TsxEl): TsxEl {
   };
 }
 
-function walk(e: TsxEl): TsxEl {
-  if (becomesLayer(e)) return toLayer(e);
+function walk(e: TsxEl, spatial: ReadonlySet<string>): TsxEl {
+  if (!spatial.has(e.id) && becomesLayer(e)) return toLayer(e);
   // a layer or a path operation is left as it is: nothing in it becomes a layer (a copy or a layout outside a layer
   // may still hold groups that do)
   if (e.tag === 'Layer' || (takesIn(e.tag) && !takesAny(e.tag))) return e;
-  return e.children.length ? { ...e, children: e.children.map(walk) } : e;
+  return e.children.length ? { ...e, children: e.children.map((c) => walk(c, spatial)) } : e;
 }
 
-/** The file with every group of shapes a layer, written explicitly. */
-export function explicitLayers(t: TsxTree): TsxTree {
-  return { ...t, root: t.root.map(walk) };
+/** The file with every group of shapes a layer, written explicitly, but for the groups named in `spatial`, whose shapes
+ * stand in the depth space around them. */
+export function explicitLayers(t: TsxTree, spatial: ReadonlySet<string> = new Set()): TsxTree {
+  return { ...t, root: t.root.map((e) => walk(e, spatial)) };
 }

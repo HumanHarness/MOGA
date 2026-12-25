@@ -2,7 +2,7 @@
 // headline, then logo, then answers, each step a few seconds after the last, so the Studio can be watched following.
 // Run it, then serve the seeded project with it as the DeepSeek engine's model:
 //   node scripts/follow-model.ts &
-//   MOGA_AGENT_URL=http://127.0.0.1:8799/v1 OPENCODE_GO_API_KEY=test node cli/moga.ts serve --project <seeded> --port 8790
+//   MOGA_AGENT_URL=http://127.0.0.1:8799/v1 OPENCODE_GO_API_KEY=test node scripts/studio-bench.ts --project <seeded> --port 8790
 import http from 'node:http';
 
 const PORT = Number(process.env.PORT || 8799);

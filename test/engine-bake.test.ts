@@ -9,13 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { baker, type Quality } from '../runtime/engine-bake.ts';
 import type { Answered, Ask } from '../runtime/engine-serve.ts';
-import { bakedFramePath, bakedStamp, pruneBakedFrames, putBakedFrame, usedBakedFrame } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedStamp, namedStamp, pruneBakedFrames, putBakedFrame, usedBakedFrame } from '../ops/engine-baked.ts';
 
 const rate = { num: 10, den: 1 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** An engine and a server in memory: frames are keyed by their number, read back as one byte, "encoded" as is. */
-function world(files = new Map<string, Uint8Array>(), owed = false, quality?: () => Quality) {
+function world(files = new Map<string, Uint8Array>(), owed = false, quality?: () => Quality, looked: () => Promise<void> = async () => {}) {
   const asked: string[] = [];
   const read: Ask[] = [];
   const sizes: unknown[] = [];
@@ -51,7 +51,12 @@ function world(files = new Map<string, Uint8Array>(), owed = false, quality?: ()
     const f = files.get(name);
     return f ? new Response(f as BufferSource) : new Response('not baked', { status: 404 });
   }) as typeof fetch;
-  return { files, asked, shown, read, sizes, b: baker(ask, exactly, 'http://stage/', '', null, quality) };
+  const keptOf = async (names: string[]) => {
+    const kept = names.filter((n) => files.has(`${n}.rgba.z`));
+    await looked();
+    return kept;
+  };
+  return { files, asked, shown, read, sizes, b: baker(ask, exactly, 'http://stage/', '', null, quality, keptOf) };
 }
 
 test('a preview bakes at its picked quality, and never shows a frame baked at another', async () => {
@@ -140,6 +145,20 @@ test('a new composition forgets what was heavy and baked', async () => {
   assert.equal(files.size, 0);
 });
 
+test('what an earlier session baked is shown from the first play on, nothing played slowly before (#2899)', async () => {
+  const { files, b: first } = world();
+  for (let f = 10; f < 20; f += 3) first.played(f, rate, 2, false);
+  first.rest(12, rate);
+  await sleep(900);
+  const { b, read, shown } = world(files);
+  b.rest(0, rate);
+  await sleep(900);
+  assert.equal(await b.show({ frame: 12, rate }), true);
+  assert.deepEqual(shown, [12]);
+  assert.equal(await b.show({ frame: 3, rate }), false);
+  assert.equal(read.length, 0, 'nothing is drawn for it');
+});
+
 test('baked frames are kept under their key only, within the budget, the one used longest ago going first', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-baked-'));
   assert.equal(bakedFramePath(dir, '../x.rgba.z'), null);
@@ -188,26 +207,34 @@ test("the stamp follows the files a frame names, not the project's others", asyn
   assert.notEqual(bakedStamp(dir), a);
 });
 
-test('stamped for the files a composition names, a clip it does not use changes nothing, one it uses changes it', async () => {
+test('stamped for the files a composition names, one replaced changes its own version alone, a font the stamp', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-stamp-'));
   fs.mkdirSync(path.join(dir, 'media', 'seq'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'media', 'clip.mp4'), 'a');
   fs.writeFileSync(path.join(dir, 'media', 'seq', '0001.png'), 'a');
   const named = ['media/clip.mp4', 'media/seq/{n}.png'];
-  const a = bakedStamp(dir, named);
-  // another file in media, added or changed: the same stamp
+  const a = namedStamp(dir, named);
+  assert.deepEqual(Object.keys(a.files), named);
+  // another file in media, added or changed: all the same
   fs.writeFileSync(path.join(dir, 'media', 'other.mp4'), 'x');
-  assert.equal(bakedStamp(dir, named), a);
+  assert.deepEqual(namedStamp(dir, named), a);
   // a frame of the sequence it names, replaced
   fs.writeFileSync(path.join(dir, 'media', 'seq', '0001.png'), 'bb');
-  const b = bakedStamp(dir, named);
-  assert.notEqual(b, a);
-  // the clip it names, replaced at once (a copy still going on changes it again within the second): never a stamp from
-  // before
+  const b = namedStamp(dir, named);
+  assert.notEqual(b.files['media/seq/{n}.png'], a.files['media/seq/{n}.png']);
+  assert.equal(b.files['media/clip.mp4'], a.files['media/clip.mp4']);
+  // the clip it names, replaced at once (a copy still going on changes it again within the second): never a version
+  // from before
   fs.writeFileSync(path.join(dir, 'media', 'clip.mp4'), 'bb');
-  assert.notEqual(bakedStamp(dir, named), b);
+  const c = namedStamp(dir, named);
+  assert.notEqual(c.files['media/clip.mp4'], b.files['media/clip.mp4']);
+  assert.equal(c.stamp, a.stamp);
+  // any frame may be set in a font of the project's
+  fs.mkdirSync(path.join(dir, 'fonts'));
+  fs.writeFileSync(path.join(dir, 'fonts', 'own.ttf'), 'a');
+  assert.notEqual(namedStamp(dir, named).stamp, a.stamp);
   // a name outside the project is not read
-  assert.equal(bakedStamp(dir, [...named, '../outside.mp4']), bakedStamp(dir, named));
+  assert.deepEqual(namedStamp(dir, [...named, '../outside.mp4']), namedStamp(dir, named));
 });
 
 test('another process can grow a frame before its watch event reaches the next PUT', (t) => {
@@ -274,7 +301,7 @@ test('a stopped or replaced preview cannot show a late file, and the next playba
     };
     const b = baker(
       async (q) => {
-        if (q.op === 'meta') return { answer: { width: 1, height: 1 } };
+        if (q.op === 'meta') return { answer: { width: 1, height: 1, frames: 1 } };
         if (q.op === 'key') return { answer: { key: 'a'.repeat(32) } };
         if (q.op === 'show') shows++;
         return { answer: {} };
@@ -326,22 +353,24 @@ test('a GET-like 200 carrying previous bytes cannot acknowledge a write', async 
   b.forget();
 });
 
-/** A preview whose bake is stopped inside `hold` (a keep, or the read of a frame kept before) while the document
+/** A preview whose bake is stopped inside `hold` (a keep, or the lookup of a frame kept before) while the document
  * changes, and then goes on. What the engine draws is the picture's first byte. */
-async function changedDuring(hold: 'PUT' | 'GET', kept = new Map<string, Uint8Array>()) {
-  const w = world(kept);
-  const real = globalThis.fetch;
+async function changedDuring(hold: 'PUT' | 'lookup', kept = new Map<string, Uint8Array>()) {
   let go!: () => void, reached!: () => void;
   const gate = new Promise<void>((r) => (go = r));
   const there = new Promise<void>((r) => (reached = r));
   let first = true;
+  const stopHere = async () => {
+    if (!first) return;
+    first = false;
+    reached();
+    await gate;
+  };
+  const w = world(kept, false, undefined, hold === 'lookup' ? stopHere : undefined);
+  const real = globalThis.fetch;
   globalThis.fetch = async (u, init) => {
     const res = await real(u, init);
-    if (first && String(u).includes('/baked/engine/') && (init?.method ?? 'GET') === hold && res.ok) {
-      first = false;
-      reached();
-      await gate;
-    }
+    if (init?.method === hold) await stopHere();
     return res;
   };
   w.b.played(0, rate, 9, true);
@@ -371,7 +400,7 @@ test('a frame found kept as the document changed is never shown for the new one 
   t.after(() => {
     globalThis.fetch = prior;
   });
-  const { b, shown } = await changedDuring('GET', new Map([[`${'0'.repeat(32)}.rgba.z`, new Uint8Array([7, 0])]]));
+  const { b, shown } = await changedDuring('lookup', new Map([[`${'0'.repeat(32)}.rgba.z`, new Uint8Array([7, 0])]]));
   assert.equal(await b.show({ frame: 0, rate }), false);
   assert.deepEqual(shown, []);
   b.forget();
@@ -397,7 +426,7 @@ test('a frame read back or packed as the document changed is not kept (F6)', asy
     };
     const b = baker(
       async (q, bytes) => {
-        if (q.op === 'meta') return { answer: { width: 2, height: 1 } };
+        if (q.op === 'meta') return { answer: { width: 2, height: 1, frames: 1 } };
         if (q.op === 'key') return { answer: { key: 'a'.repeat(32) } };
         if (q.op === 'encode' && during === 'encode') change();
         return { answer: {}, bytes };

@@ -57,6 +57,7 @@ import { timelineTracks } from './registry/timeline-tracks.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
 import { type PreviewResult, type Progress } from './render.ts';
+import { notDrawn } from './tsx-target.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
 import { check as lint } from './verify.ts';
@@ -107,17 +108,14 @@ import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { encodeArgs } from './encode.ts';
-import { ffmpegSync, ffmpeg, softwareH264 } from './ffmpeg.ts';
+import { ffmpegBeside, ffmpeg, softwareH264 } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
-import { elementsAt } from './registry/elements-at.ts';
-import { placeFrame } from './registry/place.ts';
 import { checkGuards, proveExample, repeatedExamples } from './registry/example-guard.ts';
 import { judgeTsx } from './registry/tsx-judge.ts';
 import { tsxRouted } from './registry/tsx-ops.ts';
 import { listStrings } from './registry/list-strings.ts';
 import { PICTURES } from './registry/still.ts';
 import { previewHint } from './component-build.ts';
-import { PROFILE } from './registry/profile.ts';
 import { searchAlone } from './registry/search-alone.ts';
 
 export type { In, Operation } from './operation.ts';
@@ -495,7 +493,7 @@ function keepClip(ctx: Context, e: Example) {
     fs.mkdirSync(path.dirname(clip), { recursive: true });
     let strip: string | undefined;
     if (e.scope === 'reference') {
-      const p = ffmpegSync(ffmpeg(), [
+      const p = await ffmpegBeside(ffmpeg(), [
         '-v',
         'error',
         '-y',
@@ -513,7 +511,7 @@ function keepClip(ctx: Context, e: Example) {
         '-an',
         clip,
       ]);
-      if (p.status || !fs.existsSync(clip)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+      if (p.status !== 0 || !fs.existsSync(clip)) throw new Error('ffmpeg: ' + p.stderr.trim());
     } else {
       const tg: Target = e.composition ? { composition: e.composition } : { asset: e.asset! };
       const r = await renderClip(ctx, tg, at, e.id, 6);
@@ -534,6 +532,7 @@ function keepClip(ctx: Context, e: Example) {
   });
 }
 
+/** What only a drawn composition answers (its elements on screen), asked of one still in JSON. */
 function readElement(ctx: Context, name: string, id: string) {
   const doc = ctx.project.get('compositions', name);
   const f = MG.findElement(doc, id);
@@ -1066,30 +1065,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
       'Read a composition along its time, read-only. With t (seconds, "80f" or "4b"; or a list of times), or with element alone (then half-way through its time): what is on screen, each element with its box, center and four corners in composition pixels, where it sits in the frame (place: top-left … center … bottom-right) and its margin to each edge, the nested composition it is in and the asset it shows; element also gives that element in full (props, keyframes, motion) with its JSON Patch path. With t and to: every element seen in that stretch, when it is first and last on screen and where it went (boxTo). Without either: the nested compositions with their times and tracks (every element showing the same asset) with when each part is on screen, judged examples and review notes. region keeps elements overlapping a rectangle. One call usually answers where something is and how far to move it.',
     positional: ['composition', 't'],
     run: async (ctx, i: FromSchema<typeof timelineInput>) => {
-      const whole = i.element && i.composition ? readElement(ctx, i.composition, i.element) : undefined;
-      // an element alone: where it sits half-way through its time on screen, so one call answers "where is it"
-      if (i.t === undefined && i.element && i.composition && whole) {
-        const c = ctx.project.compiled(target(i));
-        const part = c.groups.flatMap((g) => g.layers).find((l) => l.id === i.element) ?? c.groups.find((g) => g.id === i.element);
-        if (part) i.t = +((part.start + part.end) / 2).toFixed(3);
-      }
-      if (i.t !== undefined) {
-        const seen = await elementsAt(ctx, {
-          ...(i.composition ? { composition: i.composition } : { asset: i.asset }),
-          t: i.t,
-          ...(i.to !== undefined ? { to: i.to } : {}),
-          ...(i.region ? { region: i.region } : {}),
-          ...(i.near ? { near: i.near, max: i.max } : {}),
-        });
-        const c = ctx.project.compiled(target(i));
-        const out = Array.isArray(seen) ? seen.map((frame) => placeFrame(frame, c.meta)) : placeFrame(seen, c.meta);
-        return whole
-          ? { size: { width: c.meta.width, height: c.meta.height }, at: out, element: whole }
-          : Array.isArray(out)
-            ? out
-            : { size: { width: c.meta.width, height: c.meta.height }, ...out };
-      }
       if (i.reference || i.media) return clipTimeline(ctx, i);
+      if (i.t !== undefined || i.element) return notDrawn();
       needTarget(i);
       const c = ctx.project.compiled(target(i));
       const raw: Doc | null = i.composition ? MG.migrate(ctx.project.get('compositions', i.composition)) : null;
@@ -1115,7 +1092,6 @@ export const OPERATIONS: Operation[] = tsxRouted([
           : notesOnFor(ctx, `asset:${i.asset}`),
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
-        ...(whole ? { element: whole } : {}),
       };
     },
   }),
@@ -1537,7 +1513,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     fr: 'FR1',
     description:
       'The product codebases linked to this project: name, folder, git branch, how many source files, the files that hold its design tokens, and how many components and styles it has. A codebase whose folder is gone says missing.',
-    run: (ctx) => codebases(ctx.project).map(summarize),
+    run: (ctx) => Promise.all(codebases(ctx.project).map(summarize)),
   }),
   {
     name: 'unlink_codebase',
@@ -1644,7 +1620,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       // files elements show that are not there: first, where they were, marked, to relink or download again
       rows.unshift(...missingMedia(ctx.project).map((m) => missingRow(m, folderOf)));
       // the product's own source, linked where it is: @ reaches its files, the agent builds from its components and tokens
-      for (const c of codebases(ctx.project).map(summarize))
+      for (const c of await Promise.all(codebases(ctx.project).map(summarize)))
         rows.push({
           kind: 'codebase',
           name: c.name,
@@ -1745,7 +1721,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       for (const t of tokenRows(tokens.readOwn(ctx.project))) rows.push({ ...t, folder: folderOf('token', t.name) });
       // files and folders of the codebases, only when asked for by kind and searched for: what @ lists as it narrows
       if (i.kind?.includes('code') && (i.q ?? '').trim())
-        for (const f of findCode(codebases(ctx.project), { q: i.q, limit: 12 }))
+        for (const f of await findCode(codebases(ctx.project), { q: i.q, limit: 12 }))
           rows.push({
             kind: 'code',
             name: `${f.codebase}/${f.path}`,
@@ -2057,11 +2033,10 @@ export const OPERATIONS: Operation[] = tsxRouted([
     description:
       'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id edit_elements takes) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. With near, the other elements drawn nearest to the named ones, each with its gap. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
     positional: ['composition', 't'],
-    run: elementsAt,
+    run: notDrawn,
   }),
   ...PICTURES,
   LOOK,
-  PROFILE,
   SHEET,
   rpcOperation('pin', {
     writes: true,

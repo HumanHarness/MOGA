@@ -268,6 +268,18 @@ test('canceled between the money and the news of a change, its seats are given u
   assert.deepEqual(await c.is(), ['canceling', 2, 'cancelchange_two', 'canceling']);
 });
 
+test('canceled while fewer seats wait, it ends with its period though Waffo says nothing, and no change waits', async () => {
+  const o = await owner('dropped');
+  await o.send('subscription.activated', 'one', await o.checkout({ pay: 'subscription', seats: 3 }), 0, 1);
+  const less = await o.checkout({ seats: 1 });
+  await news('subscription.plan_change_scheduled', 'dropped_two', less, 1, 'dropped:s', {});
+  await paid('dropped_two', less, 1, 'PAY_drop', money('0.00'));
+  standing.orders.set('dropped_one', 'canceling'); // Waffo ends it for the change
+  assert.equal((await o.client(`/v1/orgs/${o.id}/cancel`, { body: {} })).status, 200);
+  assert.deepEqual([canceled('dropped_two'), await o.status(less)], [true, 'canceled']);
+  assert.deepEqual([await state(o), (await o.org()).seats, (await o.org()).sub!.status], ['canceling', 3, 'canceling']);
+});
+
 test('fewer seats take effect at the switch, on the order they opened, though the order before ends first', async () => {
   const o = await owner('switch');
   await o.send('subscription.activated', 'one', await o.checkout({ pay: 'subscription', seats: 3 }), 0, 1);

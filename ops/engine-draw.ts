@@ -194,7 +194,7 @@ const heard = (dir: string, sounds: PlacedSound[], signal?: AbortSignal) =>
     const file = srcFile(dir, s.src);
     if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
     // a video's own sound: its file may have none
-    if (s.video && !hasSound(file)) return 0;
+    if (s.video && !(await hasSound(file))) return 0;
     return (await conformSound(dir, file, signal)).frames / RATE;
   });
 
@@ -288,7 +288,7 @@ async function videoFrom(file: string, dir: string, o: VideoOptions & { lang?: s
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
     if (r.code || !m) throw new Error(`moga-gpu could not encode: ${lastLine(r)}`);
     if (Number(m[1]) !== total) throw new Error(`moga-gpu wrote ${m[1]} frames, not ${total}`);
-    if (after) muxer!.run(() => muxFilmSound(partial, mix.file, kbps, total / f.fps, audio === 'pcm' ? 'pcm' : 'aac'));
+    if (after) await muxer!.run(() => muxFilmSound(partial, mix.file, kbps, total / f.fps, audio === 'pcm' ? 'pcm' : 'aac'));
     const sound = soundReport(mix?.mixed);
     fs.renameSync(partial, o.out);
     o.onFrame?.(total, total);

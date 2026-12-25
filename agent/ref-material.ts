@@ -38,3 +38,8 @@ export const GUIDE = {
 
 /** How the agent answers a question about MOGA itself: from the Studio's map, then shown on the person's own screen. */
 export const TOURS = `Questions about MOGA. When the person asks what MOGA can do or how to do something in it, load studio_map and show_in_studio (load_tools) and answer from studio_map { q } (each panel, what a person does there, the controls), briefly, by panel; then offer to show them. When they want it, show_in_studio { tour } plays a guided tour you write in their Studio, this window: a few steps in their language, each pointing at one control from studio_map (press or type only to open what the next step points at, never to delete or send).`;
+
+/** A reply as plain words, for a line that draws no chips: each mention (CITING) as the name it holds, and a version, whose
+ * id is not a word, left out. */
+export const withoutMentions = (text: string) =>
+  text.replace(/<mention\b([^>]*)>/g, (_, attrs: string) => (/\bkind="commit"/.test(attrs) ? '' : (/\bid="([^"]*)"/.exec(attrs)?.[1] ?? '')));

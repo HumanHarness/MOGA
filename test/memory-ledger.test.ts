@@ -84,6 +84,23 @@ test('a request of a process that died goes, and a live one stays', async () => 
   assert.equal(fs.existsSync(live), false);
 });
 
+test("a file an engine was still writing as it died goes, and a live one's stays and counts for nothing", async () => {
+  const b = another();
+  fs.mkdirSync(dir(), { recursive: true });
+  const part = path.join(dir(), `${b.pid}.json.part`);
+  try {
+    fs.writeFileSync(part, JSON.stringify({ pid: b.pid, mib: 512, what: 'engine', at: Date.now() }));
+    forgetOthers();
+    assert.deepEqual(others(), []);
+    assert.ok(fs.existsSync(part));
+  } finally {
+    await b.stop();
+  }
+  forgetOthers();
+  others();
+  assert.equal(fs.existsSync(part), false);
+});
+
 test("the Studio's window counts only past what every pool keeps for it, and nobody's later holding counts", () => {
   const at = Date.now();
   const h = (what: string, mib: number, later?: number) => ({ pid: 1, mib, what, at, ...(later === undefined ? {} : { later }) });

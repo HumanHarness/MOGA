@@ -258,7 +258,7 @@ export const reviewed = {
   document: {
     person: [
       'link_codebase put_token import_tokens put_tool_panel remove_tool_panel accept_rule rename mark_example',
-      'guard_example promote_example ci layer_dependencies pack_layer rename_project project_settings',
+      'guard_example promote_example ci layer_dependencies pack_layer rename_project project_settings page_domains page_domains_seen',
       'set_cover e2ee_project unlink_codebase delete_token add_code convert_project put_asset delete_asset',
       'delete_lint_rule folder make_folder move_to_folder rename_folder remove_folder tag remove remove_example',
       'delete_document',
@@ -347,9 +347,9 @@ export const reviewed = {
 // The access checks also cover this finite list. It cannot exempt a project writer.
 export const prior = {
   person: [
-    'pin export_html export_sound export_item downloads market_preview curve_presets list_branches lookup',
+    'pin export_html export_sound export_item downloads curve_presets list_branches lookup',
     'list_feedback_tags features cases distill check_lint_rule media_credits source_uses missing_media taste',
-    'tool_panel motion profile compare cut_still proxy_demand waveform export_project pack_project open_project',
+    'tool_panel motion compare cut_still proxy_demand waveform export_project pack_project open_project',
     'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',
     'timeline_rows list_skills logs working_projects prompt_preview open_pack hub_publish hub_yank',
     'hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel share_feedback',

@@ -183,91 +183,6 @@ test("an export's sound is written with the encoder's own memory", async (t) => 
   assert.deepEqual(claims(), []);
 });
 
-test('pages kept for the next still are given back to a job that needs the room', { timeout: 20000 }, async (t) => {
-  const { Renderer } = await import('../ops/render.ts');
-  const { Project } = await import('../ops/project.ts');
-  const { EventEmitter } = await import('node:events');
-  const { leasePages } = await import('../ops/memory-lease.ts');
-  fs.writeFileSync(path.join(dir, 'moga.json'), '{}');
-  const project = new Project(dir);
-  t.mock.method(project, 'compiled', () => compiled);
-  t.mock.method(project, 'isPinned', () => false);
-  const compiled = { meta: { width: 16, height: 16, fps: 24 }, groups: [] };
-  const renderer = new Renderer(project, { baseUrl: 'http://127.0.0.1:1' });
-  t.after(() => renderer.close());
-  const page = () => {
-    let closed = false;
-    return Object.assign(new EventEmitter(), {
-      errors: [],
-      goto: async () => {},
-      evaluate: async () => {},
-      isClosed: () => closed,
-      async close() {
-        if (closed) return;
-        closed = true;
-        (this as unknown as import('node:events').EventEmitter).emit('close');
-      },
-    });
-  };
-  const browser = { version: () => '999.0', newPage: async () => page(), close: async () => {} };
-  t.mock.method(renderer, 'browser', async () => browser);
-  (renderer as unknown as { launched: unknown }).launched = browser;
-  // a 4 GiB cap holds two kept pages and nothing beside them
-  cap(t, 4);
-  const keep = async () => {
-    const pages = await Promise.all(['one', 'two'].map((composition) => renderer.page({ composition })));
-    for (const p of pages) await renderer.release(p);
-    assert.equal(renderer.keptPages, 2);
-  };
-  await keep();
-  assert.equal(poolState().held, 1.9);
-  const emergency = holdPages('page', 1);
-  assert.ok(emergency.emergency);
-  emergency.release();
-  await new Promise((r) => setTimeout(r, 50));
-  // one page's room was asked for, so one page went
-  assert.equal(renderer.keptPages, 1);
-  assert.equal(poolState().held, 1);
-  await keep();
-  // an export: its encoder beside a page of its own, from the pool
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const other = yield* Effect.acquireRelease(
-          Effect.sync(() => holdPages('page', 1)),
-          (l) => Effect.sync(l.release),
-        );
-        assert.ok(other.emergency);
-        yield* leasePages('page', 1);
-      }),
-    ),
-  );
-  assert.ok(renderer.keptPages < 2);
-  // another process waiting is heard too
-  await keep();
-  const peer = spawn(
-    process.execPath,
-    ['--input-type=module', '-e', `import { wantMemory } from './ops/memory-ledger.ts'; wantMemory(); setInterval(() => {}, 1000)`],
-    {
-      stdio: 'ignore',
-      windowsHide: true,
-    },
-  );
-  const closed = once(peer, 'close');
-  try {
-    const end = Date.now() + 10000;
-    while (renderer.keptPages && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
-    assert.equal(renderer.keptPages, 0);
-    assert.ok(memoryWanted());
-  } finally {
-    peer.kill('SIGKILL');
-    await closed;
-  }
-  assert.equal(memoryWanted(), false);
-  await renderer.dropKept();
-  assert.deepEqual(fs.readdirSync(ledger()), []);
-});
-
 test('a job that waits says so while it waits, and only then', { timeout: 15000 }, async () => {
   const { leasePages } = await import('../ops/memory-lease.ts');
   const wants = () => fs.readdirSync(ledger()).filter((n) => n.endsWith('.want'));
@@ -330,6 +245,10 @@ test('a MOGA home that cannot be written still runs media work, counted in this 
   assert.equal(await runFfmpeg(probe, ['-e', 'process.stdout.write("ok")']), 'ok');
 });
 
+/** A program that says `out` and ends well, in ffprobe's place. */
+const says = (start: typeof import('node:child_process').spawn, out: string) =>
+  start(process.execPath, ['-e', `process.stdout.write(${JSON.stringify(out)})`], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+
 test('a refusal is not remembered as a file with no length, and finding media still lists the files', async (t) => {
   const { default: child } = await import('node:child_process');
   const { syncBuiltinESMExports } = await import('node:module');
@@ -342,18 +261,20 @@ test('a refusal is not remembered as a file with no length, and finding media st
   const video = path.join(dir, 'media', 'b.mp4');
   for (const f of [sound, video]) fs.writeFileSync(f, 'x');
   const out = '{"streams":[{"codec_type":"video","width":4,"height":2}],"format":{"duration":"2"}}';
+  const { spawn: start } = child;
   const sync = t.mock.method(child, 'spawnSync', () => ({ status: 0, stdout: out }));
+  const run = t.mock.method(child, 'spawn', () => says(start, out));
   syncBuiltinESMExports();
-  t.after(() => (sync.mock.restore(), syncBuiltinESMExports()));
+  t.after(() => (sync.mock.restore(), run.mock.restore(), syncBuiltinESMExports()));
   cap(t, UI_GIB);
   const busy = startFfmpeg('ffprobe', () => new ChildProcess());
   const rows = () => [{ kind: 'media', media: 'audio', name: 'media/a.wav', title: 'a' }] as unknown as Parameters<typeof sortRows>[0];
   assert.equal(fileLength(video), undefined);
-  const found = findMedia(path.join(dir, 'media'));
+  const found = await findMedia(path.join(dir, 'media'));
   assert.deepEqual(found.map((m) => m.name).sort(), ['a.wav', 'b.mp4']);
   assert.ok(found.every((m) => m.duration === undefined));
   busy.emit('close', 0);
-  assert.equal(findMedia(path.join(dir, 'media')).find((m) => m.name === 'b.mp4')?.duration, 2);
+  assert.equal((await findMedia(path.join(dir, 'media'))).find((m) => m.name === 'b.mp4')?.duration, 2);
   for (const f of [sound, video]) assert.equal(probeMedia(f).duration, 2);
   assert.equal(fileLength(video), 2);
   assert.equal((await sortRows(rows(), dir))[0]!.duration, 2);
@@ -476,9 +397,10 @@ test('a probe that was killed is not remembered as a file with no length or no s
   assert.equal(run.mock.callCount(), 1);
   assert.throws(() => probeMedia(file), /ended by SIGKILL/);
   assert.equal(fileLength(file), undefined);
-  assert.equal(hasSound(file), false);
+  assert.equal(await hasSound(file), false);
   answer = { status: 0, stdout: '{"format":{"duration":"2"}}' };
-  assert.equal(hasSound(file), true);
+  run.mock.mockImplementation(() => says(start, '0\n'));
+  assert.equal(await hasSound(file), true);
   assert.equal(probeMedia(file).duration, 2);
   assert.equal(fileLength(file), 2);
   assert.deepEqual(claims(), []);
