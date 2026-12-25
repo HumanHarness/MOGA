@@ -36,9 +36,7 @@ const CARDS: &str = r##"
 #[test]
 fn insertion_and_removal_keep_their_frames_and_seek_to_the_same_pixels() {
     let comp = film(CARDS);
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     let mut draw = |n| {

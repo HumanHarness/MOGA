@@ -24,9 +24,7 @@ fn graded(greys: [u8; 4], grade: &str) -> Vec<[u8; 4]> {
     );
     let out = compile(&src);
     assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     let frame = out.comp.unwrap().frame(0.);
@@ -149,9 +147,7 @@ fn tone_props_take_keys() {
     let out = compile(src);
     assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
     let comp = out.comp.unwrap();
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     let mut at = |t: f64| {
@@ -174,9 +170,7 @@ fn shown(ground: &str, inside: &str) -> [[u8; 4]; 2] {
     );
     let out = compile(&src);
     assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     let frame = out.comp.unwrap().frame(0.);

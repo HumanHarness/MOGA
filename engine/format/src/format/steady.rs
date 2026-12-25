@@ -74,8 +74,15 @@ impl Shown {
             let Some((solo, hidden)) = &*s else {
                 return true;
             };
+            // by a path of ids too, its last one the element's own: one that names another of the id costs only time
+            fn may_name(id: &str, n: &Node) -> bool {
+                n.track == id
+                    || id
+                        .strip_suffix(n.id.as_str())
+                        .is_some_and(|above| above.is_empty() || above.ends_with('/'))
+            }
             fn any(n: &Node, ids: &[String]) -> bool {
-                ids.contains(&n.id) || n.children.iter().any(|c| any(c, ids))
+                ids.iter().any(|id| may_name(id, n)) || n.children.iter().any(|c| any(c, ids))
             }
             !any(node, hidden)
                 && (solo.is_empty()

@@ -280,8 +280,17 @@ async function takeTestEvent(
     // The signed order.completed timestamp is the completion time when no separate paidAt is supplied.
     const paidAt = data.paidAt === undefined ? eventAt : normalizeTimestamp(data.paidAt);
     const agreed = periodStart && periodEnd ? { since: periodStart, until: periodEnd } : undefined;
+    // the change may wait for a person: its order pays all the same
+    const replaced =
+      lifecycle === 'subscription.canceled' &&
+      !!(await env.DB.prepare(
+        `SELECT 1 FROM billing_test_checkouts WHERE org_id = ?1 AND kind = 'change' AND origin_order_id = ?2 AND order_id != ?2 AND status IN ('pending', 'review')`,
+      )
+        .bind(binding.org_id, orderId)
+        .first());
     const ans = await orgEventAsk(env, binding.org_id, {
       occupancy,
+      replaced,
       paidAt: paidAt ?? undefined,
       agreed,
       quote: binding.seat_end && binding.seat_base ? { base: binding.seat_base, until: binding.seat_end } : undefined,

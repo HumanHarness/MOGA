@@ -14,9 +14,7 @@ const FILM: &str = r##"export default (
 
 #[test]
 fn a_frame_reads_back_as_bt709_limited_nv12() {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(false);
     let load = json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": FILM } });
@@ -64,9 +62,7 @@ fn a_frame_reads_back_as_bt709_limited_nv12() {
 /// fall at that size and its colours unchanged, in one draw.
 #[test]
 fn a_frame_asked_at_a_size_is_drawn_at_it() {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(false);
     let load = json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": FILM } });
@@ -114,9 +110,7 @@ fn a_video_no_decoder_reads_fails_a_frame_read_back_and_not_the_preview() {
     let dir = std::env::temp_dir().join(format!("moga-planes-undecoded-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("broken.mp4"), b"not a video").unwrap();
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(false);
     session.painter.media = Some(moga_gpu::media::Media::new(
@@ -161,9 +155,7 @@ fn delivered(
     deliver: serde_json::Value,
     background: &str,
 ) -> ([f64; 3], &'static str) {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (adapter, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let (device, queue) = if browser {
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             required_limits: adapter.limits(),

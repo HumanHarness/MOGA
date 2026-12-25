@@ -16,7 +16,7 @@ import { type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { changesHere, cloudOf } from '../ops/cloud.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject, jsonProject, tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const bucket = r2();
@@ -45,7 +45,7 @@ const write = (dir: string, rel: string, text: string) => {
 };
 const read = (dir: string, rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
 
-const laptop = jsonProject();
+const laptop = filmProject();
 let cloudId = '';
 
 test('cloud_save keeps a private snapshot and sends only what the cloud lacks', async () => {
@@ -180,7 +180,7 @@ test('the Hub refuses a manifest that writes outside its project or lies about i
 
 test('a file larger than a chunk goes up in pieces and comes back whole', async () => {
   as(bo);
-  const dir = jsonProject('components');
+  const dir = tmpProject('components');
   const big = crypto.randomBytes(33 * 1024 * 1024 + 123);
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'media/footage.bin'), big);
@@ -212,7 +212,7 @@ test('opening or saving a project reads and sends its chunks under a limit of th
 
 test('a project opens before its large media; fetch_media brings them, and a save in between keeps them', async () => {
   as(ana);
-  const dir = jsonProject();
+  const dir = filmProject();
   const clip = crypto.randomBytes(400 * 1024);
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'media/clip.mp4'), clip);
@@ -246,7 +246,7 @@ test('a project opens before its large media; fetch_media brings them, and a sav
 
 test('a pull while a file is still to come: the cloud’s newer version is written, and the old download is not', async () => {
   as(ana);
-  const dir = jsonProject();
+  const dir = filmProject();
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'media/clip.mp4'), crypto.randomBytes(300 * 1024));
   const saved = await run(dir, 'cloud_save');
@@ -269,7 +269,7 @@ test("a person signed in here saves as themselves even with MOGA's admin token i
   fs.writeFileSync(file, JSON.stringify({ hub: process.env.MOGA_HUB_URL, token: bo, user: { id: 'user_bo', name: 'Bo' } }));
   as('secret');
   try {
-    const dir = jsonProject();
+    const dir = filmProject();
     assert.equal((await run(dir, 'hub_me')).as, undefined, 'signed in: calls go as the person');
     const saved = await run(dir, 'cloud_save');
     const mine = (await run(dir, 'cloud_projects')).projects as { id: string; space: string }[];
@@ -278,12 +278,12 @@ test("a person signed in here saves as themselves even with MOGA's admin token i
   } finally {
     fs.rmSync(file, { force: true });
   }
-  assert.equal((await run(jsonProject(), 'hub_me')).as, 'moga', 'nobody signed in: the admin token acts as MOGA, and says so');
+  assert.equal((await run(filmProject(), 'hub_me')).as, 'moga', 'nobody signed in: the admin token acts as MOGA, and says so');
 });
 
 test('a project made here whose first save never came is let go by the Hub; the next save makes another', async () => {
   as(ana);
-  const dir = jsonProject();
+  const dir = filmProject();
   write(dir, 'media/big.bin', 'x'.repeat(5000));
   await ownQuota(env, 'user_ana', 10);
   await assert.rejects(run(dir, 'cloud_save'), /needs .* of cloud space/);

@@ -228,6 +228,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-values.ts`
   - `core/camera-focus.ts`
   - `core/camera-follow.ts`
+  - `core/page-values.ts`
   - `core/tsx-inputs.ts`
   - `core/keyframe-domain.ts`
   - `core/number-precision.ts`
@@ -680,6 +681,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-list.ts`
   - `ops/tsx-components.ts`
   - `ops/tsx-nodes.ts`
+  - `ops/page-values.ts`
   - `ops/tsx-definitions.ts`
   - `ops/tsx-presets.ts`
   - `ops/live-link.ts`

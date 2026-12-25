@@ -2,7 +2,7 @@
 // parts of what is on screen, templates, skills, and the product's codebases, documents and lint rules. Split from chat.tsx.
 import { type IconName } from '../ui/icon';
 import { fileUrl, type Codebase, type Example, type Ref } from '../api';
-import { composition, info, tabs, playhead, examples, references, media, timeline, listedAsNote } from '../store';
+import { composition, info, tabs, playhead, examples, references, media, timeline, listedAsNote, shownComposition, shownNotes } from '../store';
 import { clock, span } from './draft';
 import { iconOf, localDetail, refOf, type Row } from './assets-library';
 import { quoteSelection } from './said-moment';
@@ -81,18 +81,18 @@ export const tabTitle = (kind: string, name: string) => (kind === 'composition' 
 /** Feedback already given: the open notes on the composition in front, then good and bad examples, newest first. It
  * reads no playhead, so the palette's list built from it is not rebuilt on every frame while the preview plays. */
 export function feedbackOptions(): Option[] {
-  const tl = timeline();
+  const composition = shownComposition();
   const out: Option[] = [];
-  for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open' && listedAsNote(x)))
+  for (const n of shownNotes().filter((x) => x.status === 'open' && listedAsNote(x)))
     out.push({
       key: 'note:' + n.id,
       label: whereOf(n.scene, n.layers?.length ? n.layers.join(' ') : (n.layer ?? n.track)),
       detail: n.text,
-      file: { name: tl?.composition ?? '', icon: compositionIcon(tl?.composition), time: span(n.t, n.to) },
-      search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
+      file: { name: composition, icon: compositionIcon(composition), time: span(n.t, n.to) },
+      search: `${composition}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
       group: tr('chat.g.feedback'),
       icon: 'feedback-pin',
-      ref: { kind: 'note', id: n.id, composition: tl?.composition ?? undefined, label: n.text.slice(0, 18) },
+      ref: { kind: 'note', id: n.id, composition: composition || undefined, label: n.text.slice(0, 18) },
     });
   // feedback reads as where it sits (like a file path) then what was said, so a big library stays findable
   for (const e of examples().slice().reverse())

@@ -583,6 +583,8 @@ pub struct Node {
     pub(crate) effect_pass: bool,
     /// The group an effect puts the picture it takes in, written nowhere: what it holds is still selected and edited.
     pub(crate) effect_picture: bool,
+    /// the track it is a clip of (`unfold_tracks`); empty for any other element
+    pub(crate) track: String,
     /// The `param:<name>`s its page declares as strings: given as written, also when the words name a colour ("silver").
     pub(crate) page_words: Vec<&'static str>,
     /// a `<Layer>` or a component placed: one layer, where a `<Group>` only folds the rows of those it holds
@@ -1631,6 +1633,7 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         given: None,
         effect_pass: false,
         effect_picture: false,
+        track: String::new(),
         page_words: vec![],
         whole: false,
         memo: Memo::default(),
@@ -4326,6 +4329,7 @@ fn unfold_tracks(tracks: Vec<Node>) -> Vec<Node> {
         let hidden =
             matches!(track.props.get("when"), Some(Param::Fixed(Value::Num(v))) if *v == 0.0);
         for mut clip in track.children {
+            clip.track.clone_from(&track.id);
             if hidden {
                 clip.props.insert("when", Param::Fixed(Value::Num(0.0)));
                 clip.memo = Memo::default();
@@ -6861,6 +6865,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            track: String::new(),
             page_words: vec![],
             whole: false,
             memo: Memo::default(),
@@ -7032,6 +7037,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            track: String::new(),
             page_words: vec![],
             whole: false,
             memo: Memo::default(),
@@ -7514,6 +7520,7 @@ impl Compiler<'_, '_> {
             given: None,
             effect_pass: false,
             effect_picture: false,
+            track: String::new(),
             page_words,
             whole: tag == "Layer",
             memo: Memo::default(),
@@ -8099,6 +8106,7 @@ impl Compiler<'_, '_> {
             matte: None,
             effect_pass: false,
             effect_picture: false,
+            track: String::new(),
             page_words: vec![],
             whole: true,
             memo: Memo::default(),
@@ -13324,6 +13332,7 @@ impl Comp {
                 given: None,
                 effect_pass: false,
                 effect_picture: false,
+                track: String::new(),
                 page_words: vec![],
                 whole: false,
                 memo: Memo::default(),
@@ -13361,6 +13370,7 @@ impl Comp {
                 given: None,
                 effect_pass: false,
                 effect_picture: false,
+                track: String::new(),
                 page_words: vec![],
                 whole: false,
                 memo: Memo::default(),
@@ -13408,6 +13418,7 @@ impl Node {
             given,
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            track: self.track.clone(),
             page_words: self.page_words.clone(),
             whole: self.whole,
             memo: Memo::default(),
@@ -13583,6 +13594,7 @@ impl Node {
             }),
             effect_pass: self.effect_pass,
             effect_picture: self.effect_picture,
+            track: self.track.clone(),
             page_words: self.page_words.clone(),
             whole: self.whole,
             memo: Memo::default(),
@@ -15532,6 +15544,7 @@ impl Node {
                     m.push(crate::boxes::Mark {
                         effect_pass: self.effect_pass,
                         id: self.id.clone(),
+                        track: self.track.clone(),
                         start,
                         end: items.len(),
                         anchor,
@@ -16808,6 +16821,7 @@ fn contents(
                     m.push(crate::boxes::Mark {
                         effect_pass: ch.effect_pass,
                         id: ch.id.clone(),
+                        track: ch.track.clone(),
                         start: items.len() - 1,
                         end: items.len(),
                         container: false,

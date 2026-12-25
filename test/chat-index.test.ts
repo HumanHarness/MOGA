@@ -2,13 +2,13 @@
 // for a resumed Claude Code or Codex session as for an api transcript, in the form the first message asked for.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { filmProject, jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
 let run: (name: string, input: Record<string, unknown>) => Promise<any>;
 before(async () => {
   const { registry } = await import('../ops/registry.ts');
   const { createContext } = await import('../ops/context.ts');
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   run = (name, input) => registry.run(name, input, ctx);
 });
 
@@ -34,7 +34,7 @@ test('a session engine reads the composition once, then only what changed, and a
     assert.doesNotMatch(prompts[1], /<composition-now |<composition-changed /);
     await run('set_props', { composition: 'teaser', layer: 'cta', props: { y: 555 } });
     await run('chat_send', { chat: chat.id, text: '我挪了按钮' });
-    assert.match(prompts[2], /<composition-changed name="teaser" since="your last turn">[\s\S]*"y":555/);
+    assert.match(prompts[2], /<composition-changed name="teaser" since="your last turn">[\s\S]*555/);
     assert.doesNotMatch(prompts[2], /<composition-now /);
     // the engine could not resume and started over: that session has only the change, so the next turn brings it all
     session = 's2';

@@ -28,7 +28,7 @@
 // Add the version to studio/changelog.json, then raise "version" and "build" in studio/nsh.json, and MOGA_VERSION in
 // core/extension-manifest.ts, before packaging: the updater offers only a newer version.
 // Before publishing, go through docs/release-checklist.md on each OS.
-// Needs nsh on PATH; upload and publish need gh, publish also wrangler (logged in to the trymoga.app account).
+// Needs the pinned nsh (node scripts/setup-nsh.ts); upload and publish need gh, publish also wrangler (logged in to the trymoga.app account).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -36,6 +36,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildEngine, clearEngine, linuxFfmpeg } from './engine-build.ts';
+import { usePinnedNsh } from './setup-nsh.ts';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STUDIO = path.join(REPO, 'studio');
@@ -192,6 +193,7 @@ if (command === 'keys') {
   fs.writeFileSync(MANIFEST, `${JSON.stringify(a, null, 2)}\n`);
   console.log(`studio/nsh.json now updates from ${github ?? url}. Keep ${UPDATE_KEY}.secret safe and out of git: losing it means a new app to every user.`);
 } else if (command === 'package') {
+  usePinnedNsh();
   const target = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux';
   const a = app();
   if (!a.updater) fail('studio/nsh.json has no "updater": run `keys` first, or the app will never look for updates');

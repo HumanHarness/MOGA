@@ -36,6 +36,8 @@ export type PreviewBox = {
   /** The elements holding it (its groups, the components placing it), innermost first: the engine says them
    * (core/pick-under.ts `clicked`); the DOM stage does not. */
   within?: string[];
+  /** The track whose clip it is, or is in; the engine says it. */
+  track?: string;
   /** A split text's units as drawn at t (moved and scaled by their looks), in the text's unit order; the engine says
    * them, the DOM stage does not. */
   units?: Quad[];
@@ -111,6 +113,23 @@ export function drawnBoxes(boxes: PreviewBox[]) {
       const { x0, y0, x1, y1 } = boundsOf([frame.quad]);
       return { id: frame.id, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, frame, within: frame.within ?? [] };
     });
+}
+
+/** Whether the Studio's solo or hide names this element: by its id, by its track, or by the path of ids the timeline
+ * names it by (`v1/street` on a track, `intro/title` in a group), as the engine reads them
+ * (engine/format/src/boxes.rs `called`). */
+export function calledIn(names: readonly string[], b: Pick<PreviewBox, 'id' | 'within' | 'track'>): boolean {
+  const under = (path: string, id: string) => (path.endsWith('/' + id) ? path.slice(0, -id.length - 1) : null);
+  return names.some((name) => {
+    if (name === b.id || name === b.track) return true;
+    let left = under(name, b.id);
+    if (left === null) return false;
+    for (const id of b.within ?? []) {
+      if (left === id) return true;
+      left = under(left, id) ?? left;
+    }
+    return left === b.track;
+  });
 }
 
 /** Only followed elements send their full geometry to the Studio, in drawing order. */

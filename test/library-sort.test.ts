@@ -6,12 +6,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
-const ctx = createContext(jsonProject());
+const ctx = createContext(filmProject());
+// a second, shorter film
+fs.writeFileSync(
+  path.join(ctx.project.dir, 'compositions/teaser-slash.tsx'),
+  'export default <Composition id="teaser-slash" width={1920} height={1080} duration={4} fps={30} />;\n',
+);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const names = (l: { items: { name: string }[] }) => l.items.map((r) => r.name);
-const comp = (n: string) => path.join(ctx.project.dir, 'compositions', n + '.json');
+const comp = (n: string) => path.join(ctx.project.dir, 'compositions', n + '.tsx');
 // teaser changed an hour ago, teaser-slash a day ago
 const at = (f: string, ago: number) => fs.utimesSync(f, new Date(Date.now() - ago), new Date(Date.now() - ago));
 

@@ -1,1 +1,12 @@
-{ "name": "Product UI", "lang": "en" }
+{
+  "name": "Product UI",
+  "lang": "en",
+  "format": "4.0",
+  "packages": {
+    "@moga/product-ui": {
+      "name": "@moga/product-ui",
+      "version": "1.0.0",
+      "hash": "sha256-e22873a74c0011c761c446816e813e1d924d280113f373bb8df37d145bd0b218"
+    }
+  }
+}

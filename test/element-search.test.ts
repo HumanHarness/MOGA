@@ -6,9 +6,9 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { hitNamed, ownId, type ElementHit } from '../core/element-search.ts';
 import { matcher } from '../ops/element-search.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
-const ctx = createContext(jsonProject());
+const ctx = createContext(filmProject());
 const run = (input: Record<string, unknown>) => registry.run('search', { kind: 'element', ...input }, ctx) as Promise<any[]>;
 
 test('a token finds every element that takes it, with its path, the group it is in and when it shows', async () => {
@@ -18,31 +18,26 @@ test('a token finds every element that takes it, with its path, the group it is 
     kind: 'element',
     composition: 'teaser',
     id: 'kicker',
-    type: 'shape',
-    path: '/elements/0/elements/0',
+    type: 'rect',
+    path: '/teaser/intro/kicker',
     in: 'intro',
     time: '0–2.667s',
-    matched: ['props.fill: {md.sys.color.primary}'],
+    matched: ['fill: {md.sys.color.primary}'],
   });
-  // one it takes from its asset says so; the asset's library preview is not what is on screen
-  const label = hits.find((h) => h.id === 'label1');
-  assert.ok(label.matched.every((m: string) => m.startsWith('asset cardLabel: ') && !m.includes('preview')));
-  // a nested composition's own fields, and a composition's meta
-  assert.ok(hits.some((h) => h.id === 'endcard' && h.matched.includes('background: {md.sys.color.primary}')));
-  assert.ok((await run({ q: 'surface' })).some((h) => h.id === 'meta' && h.path === '/meta'));
+  // a composition's own settings
+  assert.ok((await run({ q: 'surface' })).some((h) => h.id === 'meta' && h.path === '/teaser'));
 });
 
 test('a pattern, one composition, and a limit', async () => {
-  const pop = await run({ q: '/^motion\\.\\d+\\.use: pop$/' });
+  const fast = await run({ q: '/^scale: .*spatial\\.fast/' });
   assert.deepEqual(
-    pop.map((h) => `${h.composition}/${h.id}`),
-    ['teaser/cta', 'teaser-slash/skill', 'teaser-slash/send'],
+    fast.map((h) => `${h.composition}/${h.id}`),
+    ['teaser/cta'],
   );
   assert.deepEqual(
-    (await run({ q: 'pop', composition: 'teaser-slash', limit: 1 })).map((h) => h.id),
-    ['skill'],
+    (await run({ q: 'primary', composition: 'teaser', limit: 1 })).map((h) => h.id),
+    ['kicker'],
   );
-  assert.equal((await run({ q: 'ctaButton' }))[0].matched[0], 'use: ctaButton');
   // its words come with it
   assert.ok((await run({ q: 'Team of Bots' })).some((h) => h.id === 'headline' && h.text === 'Team of Bots'));
 });
@@ -83,7 +78,7 @@ test("a composition written in TSX is searched too: its layers by their attribut
   fs.copyFileSync(new URL('../engine/fixture/source/layers.tsx', import.meta.url), path.join(dir, 'compositions', 'layers.tsx'));
   fs.writeFileSync(
     path.join(dir, 'compositions', 'reel.tsx'),
-    'export default (\n  <Composition id="reel" duration={4} fps={30} width={640} height={360} timeline="tracks">\n    <Track id="v1">\n      <Text id="slate" duration={2} text="Clapboard" />\n    </Track>\n  </Composition>\n);\n',
+    'export default (\n  <Composition id="reel" duration={4} fps={30} width={640} height={360} timeline="tracks">\n    <Track id="v1">\n      <Text id="slate" duration={2} text="Clapboard" displayName="Opening card" label="violet" />\n    </Track>\n  </Composition>\n);\n',
   );
   const [title] = await run({ q: 'Layers and nodes', composition: 'layers' });
   // the words are a node's (words, a Text inside the title layer): the layer is not named for them, nor the node
@@ -92,6 +87,9 @@ test("a composition written in TSX is searched too: its layers by their attribut
   assert.deepEqual([badge.id, badge.type, badge.path, badge.clip], ['badge', 'layer', '/layers/badge', undefined]);
   const [slate] = await run({ q: 'Clapboard' });
   assert.deepEqual([slate.composition, slate.id, slate.text, slate.clip], ['reel', 'slate', 'Clapboard', true]);
+  // found by what people call it, and named so; its label is a colour, not a name
+  const [called] = await run({ q: 'opening card' });
+  assert.deepEqual([called.id, called.name], ['slate', 'Opening card']);
 });
 
 test('an element of a TSX composition that places another names it; one that places a component does not', async () => {
@@ -109,7 +107,7 @@ test('an element of a TSX composition that places another names it; one that pla
 test('an element of a component the composition places is found by the id it had before it was moved there', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const dir = jsonProject();
+  const dir = filmProject();
   fs.mkdirSync(path.join(dir, 'compositions/film'), { recursive: true });
   fs.writeFileSync(
     path.join(dir, 'compositions/film.tsx'),

@@ -3537,10 +3537,8 @@ mod tests {
         let (tell, opened) = std::sync::mpsc::channel();
         let before = OPENING.lock().unwrap_or_else(|e| e.into_inner());
         // sched: exempt a test's one thread, waiting for a lock and then opening a device
-        let thread = std::thread::spawn(move || {
-            let instance = wgpu::Instance::default();
-            tell.send(pollster::block_on(device(&instance, None)).is_ok())
-        });
+        let thread =
+            std::thread::spawn(move || tell.send(pollster::block_on(device(None)).is_ok()));
         let early = opened.recv_timeout(std::time::Duration::from_secs(1));
         assert!(early.is_err(), "it opened beside the other");
         drop(before);
@@ -3583,8 +3581,7 @@ mod tests {
                     .all(|v| (*v as f32).is_finite())
             );
         }
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut gpu = Renderer::new(device, queue);
         let (_, _, rgba) =
             pollster::block_on(crate::protocol::read(&mut painter, &mut gpu, &frame, None))
@@ -3639,8 +3636,7 @@ mod tests {
 
     /// As [`drawn`], over `ground` (premultiplied sRGB).
     fn drawn_on(pic: crate::media::Picture, scale: f64, size: u32, ground: [f32; 4]) -> Vec<u8> {
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         drawn_by(&mut Renderer::new(device, queue), pic, scale, size, ground)
     }
 
@@ -3743,8 +3739,7 @@ mod tests {
             ),
         );
         painter.media = Some(media);
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut renderer = Renderer::new(device, queue);
         let rgb = [112., 96., 104.].map(|v| v / 255.);
         let raw = to_working_in(rgb, Source::SRGB, Output::Srgb);
@@ -3840,8 +3835,7 @@ mod tests {
             ),
         );
         painter.media = Some(media);
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut renderer = Renderer::new(device, queue);
         let rgb = [112., 96., 104.].map(|v| v / 255.);
         let decoded = to_working_in(rgb, sony, Output::Srgb);
@@ -3899,8 +3893,7 @@ mod tests {
         let out = crate::format::compile(&src);
         assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
         let comp = out.comp.unwrap();
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut renderer = Renderer::new(device, queue);
         for colour in [
             [20u8, 24, 30],
@@ -3988,8 +3981,7 @@ mod tests {
         let frame = out.comp.unwrap().frame_lay(0., &mut painter);
         let (prims, _) = painter.paint(&frame);
         assert!(prims.missing.is_empty(), "{:?}", prims.missing);
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let pixels = read_square(&mut Renderer::new(device, queue), &prims, 64);
         // each placement's red averaged over a 12 × 48 block: an 8-bit target is dithered, a level either way per pixel
         let [a, b, c, d] = [8, 24, 40, 56].map(|x0| {
@@ -4097,8 +4089,7 @@ mod tests {
         let frame = out.comp.unwrap().frame_lay(0., &mut painter);
         let (prims, _) = painter.paint(&frame);
         assert!(prims.missing.is_empty(), "{:?}", prims.missing);
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let pixels = read_square(&mut Renderer::new(device, queue), &prims, 64);
         let [a, b, c, d] = [8, 24, 40, 56].map(|x| pixels[(32 * 64 + x) * 4] as f64);
         assert!(
@@ -4114,8 +4105,7 @@ mod tests {
     /// What a device refuses while something is made reaches the caller, not the uncaptured-error handler.
     #[test]
     fn checked_returns_what_the_device_refused() {
-        let instance = wgpu::Instance::default();
-        let (_, device, _) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, _) = pollster::block_on(device(None)).unwrap();
         let refused = pollster::block_on(refused_while(&device, || {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("refused"),
@@ -4142,11 +4132,7 @@ mod tests {
             wgpu::Backends::DX12,
             wgpu::Backends::METAL,
         ] {
-            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-                backends,
-                ..wgpu::InstanceDescriptor::new_without_display_handle()
-            });
-            let Ok((adapter, device, queue)) = pollster::block_on(device(&instance, None)) else {
+            let Some((adapter, device, queue)) = device_on(backends) else {
                 eprintln!("skipped {backends:?}: no device");
                 continue;
             };
@@ -4240,8 +4226,7 @@ mod tests {
             p.colour = colour;
             p
         });
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut r = Renderer::new(device, queue);
         let [gpu, cpu] = pictures.map(|p| drawn_by(&mut r, p, 1.0, w as u32, [0.0, 0.0, 0.0, 1.0]));
         let rows = w * h * 4;
@@ -4279,8 +4264,7 @@ mod tests {
                 [v(0), v(1), v(2), 65535u16.to_le_bytes()].concat()
             })
             .collect();
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut r = Renderer::new(device, queue);
         for i in INTERPRETATIONS {
             let colour = Source::interpret(i.id).unwrap();
@@ -4372,8 +4356,7 @@ mod tests {
         let rgba = crate::yuv::rgba16(layout.yuv().unwrap(), (w, h), &packed);
         let pictures = [(layout, packed), (crate::media::Layout::Rgba16, rgba)]
             .map(|(l, px)| crate::media::Picture::new(w as u32, h as u32, l, px, 0));
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut r = Renderer::new(device, queue);
         let [gpu, cpu] = pictures.map(|p| drawn_by(&mut r, p, 1.0, w as u32, [0.0, 0.0, 0.0, 1.0]));
         let rows = w * h * 4;
@@ -4398,8 +4381,7 @@ mod tests {
     fn a_picture_packed_row_by_row_holds_its_rows() {
         use crate::media::{Layout, Pool, YuvMatrix, staging};
         use crate::yuv::{Chroma, Packed, Planes, Sampling};
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let _ring = staging::share(&device, &queue);
         let yuv16 = Layout::Yuv(Packed {
             planes: Planes {
@@ -4452,8 +4434,7 @@ mod tests {
         let rgba: Vec<u8> = (0..w * h * 4)
             .map(|i| if i % 4 == 3 { 255 } else { (i * 5 % 256) as u8 })
             .collect();
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut r = Renderer::new(device, queue);
         let ground = [0.0, 0.0, 0.0, 1.0];
         for (layout, px) in [
@@ -4533,8 +4514,7 @@ mod tests {
 
     #[test]
     fn observing_picture_minification_separates_new_mips_from_bindings() {
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut gpu = Renderer::new(device, queue);
         let picture = std::sync::Arc::new(stripes(64));
         assert!(gpu.observation().is_none());
@@ -4654,11 +4634,7 @@ mod tests {
             .expect("ffmpeg makes the test clip");
             assert!(made.success());
             for backends in [wgpu::Backends::VULKAN, wgpu::Backends::DX12] {
-                let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-                    backends,
-                    ..wgpu::InstanceDescriptor::new_without_display_handle()
-                });
-                let Ok((_, device, queue)) = pollster::block_on(device(&instance, None)) else {
+                let Some((_, device, queue)) = device_on(backends) else {
                     eprintln!("skipped {backends:?}: no device");
                     continue;
                 };
@@ -4715,11 +4691,7 @@ mod tests {
     #[test]
     fn an_nvdec_frame_draws_as_its_download() {
         use crate::media::Backend;
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let Ok((_, device, queue)) = pollster::block_on(device(&instance, None)) else {
+        let Some((_, device, queue)) = device_on(wgpu::Backends::VULKAN) else {
             eprintln!("skipped: no Vulkan device");
             return;
         };
@@ -4785,8 +4757,7 @@ mod tests {
     /// and none waits for a collector to be freed (on WebGPU a dropped one held its memory until then).
     #[test]
     fn four_clips_playing_copy_into_the_textures_they_let_go() {
-        let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         let mut r = Renderer::new(device, queue);
         let size = 64;
         let target = r.target(size, size);
@@ -5169,29 +5140,45 @@ pub(crate) async fn refused_while<T>(
     }
 }
 
-/// Held while a device is opened, so a process opens one at a time. The first look for GPUs on an instance has Vulkan's
-/// loader free the drivers that found none, and opening a device has it walk the drivers of every instance in the
-/// process, those included. Loaders before 1.4.345 guard the two with different locks, so side by side the walk could
-/// read a freed driver and the process died (#2580).
+/// The process's one GPU instance; every device [`device`] opens is on it. The first look for GPUs on an instance has
+/// Vulkan's loader free the drivers that found none, while opening a device, and naming anything on an open one, has it
+/// walk the drivers of every instance in the process, those included. Loaders before 1.4.345 guard the two with
+/// different locks, so a second instance's first look ended a process that was drawing on the first (#2580, #2842).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn instance() -> &'static wgpu::Instance {
+    static ONE: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+    ONE.get_or_init(|| {
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+    })
+}
+
+/// Held while a device is opened, so [`instance`]'s first look for GPUs is over before any device is.
 #[cfg(not(target_arch = "wasm32"))]
 static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// The first adapter wgpu offers (the high-performance one), and a device on it.
+/// The first adapter wgpu offers (the high-performance one), and a device on it. A `surface` is one [`instance`] made.
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn device(
-    instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
 ) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
     // natively wgpu answers at once, so the thread waits here, not with the lock held across an await
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let _one = OPENING.lock().unwrap_or_else(|e| e.into_inner());
-        pollster::block_on(open(instance, surface))
-    }
-    #[cfg(target_arch = "wasm32")]
-    open(instance, surface).await
+    let _one = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+    pollster::block_on(open(instance(), surface))
 }
 
-async fn open(
+/// A device on one of `backends`, a discrete GPU's before another's; `None` where this machine has none.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn device_on(
+    backends: wgpu::Backends,
+) -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
+    let _one = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut adapters = pollster::block_on(instance().enumerate_adapters(backends));
+    adapters.sort_by_key(|a| a.get_info().device_type != wgpu::DeviceType::DiscreteGpu);
+    let adapter = adapters.into_iter().next()?;
+    pollster::block_on(on(adapter)).ok()
+}
+
+pub(crate) async fn open(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
 ) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
@@ -5209,6 +5196,10 @@ async fn open(
             let message = format!("{message}. For CPU rendering install the lavapipe Vulkan driver (Debian/Ubuntu: sudo apt install mesa-vulkan-drivers).");
             message
         })?;
+    on(adapter).await
+}
+
+async fn on(adapter: wgpu::Adapter) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("moga-gpu"),

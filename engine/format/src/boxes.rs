@@ -40,6 +40,9 @@ pub struct PreviewBox {
     pub spills: bool,
     /// the elements holding it (its groups, the components placing it), innermost first
     pub within: Vec<String>,
+    /// The track whose clip it is, or is in; none in a film with no tracks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track: Option<String>,
     /// a split text's units as drawn (moved and scaled by their looks), each one's corners in frame pixels as `quad`
     /// orders them, in the text's unit order; empty for anything else
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -121,6 +124,8 @@ fn mul34(a: &[f64; 9], b: &[f64; 12]) -> [f64; 12] {
 #[derive(Debug, Clone)]
 pub struct Mark {
     pub id: String,
+    /// the track it is a clip of, which draws nothing itself; empty for any other element
+    pub(crate) track: String,
     pub(crate) effect_pass: bool,
     pub start: usize,
     pub end: usize,
@@ -474,6 +479,7 @@ pub fn boxes(
                         drawn: opacity > 0.0,
                         spills: false,
                         within: vec![],
+                        track: None,
                         units: vec![],
                         depth: None,
                     }
@@ -506,6 +512,7 @@ pub fn boxes(
                     drawn: opacity * place.opacity > 0.0,
                     spills: false,
                     within: vec![],
+                    track: None,
                     depth: None,
                 })
             }),
@@ -532,6 +539,7 @@ pub fn boxes(
             });
         out.push(PreviewBox {
             within,
+            track: track_of(every, m),
             depth,
             spills: spills(frame, every, m),
             ..b
@@ -586,6 +594,44 @@ fn holding(marks: &[Mark], m: &Mark) -> Vec<String> {
         }
     }
     out
+}
+
+/// The track whose clip `m` is, or is in.
+fn track_of(marks: &[Mark], m: &Mark) -> Option<String> {
+    let mut held = marks
+        .iter()
+        .filter(|o| o.start <= m.start && m.end <= o.end && !o.track.is_empty());
+    held.next().map(|o| o.track.clone())
+}
+
+/// Whether `name` is the element that drew `m`: its own id, or the path of ids the timeline names it by from the
+/// composition (`v1/street` on a track, `intro/look/title` in groups), each id before its own one of what holds it;
+/// or the track whose clip it is.
+fn called(marks: &[Mark], m: &Mark, name: &str) -> bool {
+    if m.id == name || m.track == name {
+        return true;
+    }
+    fn under<'a>(path: &'a str, id: &str) -> Option<&'a str> {
+        path.strip_suffix(id)?.strip_suffix('/')
+    }
+    let Some(mut left) = under(name, &m.id) else {
+        return false;
+    };
+    let mut up: Vec<&Mark> = marks
+        .iter()
+        .filter(|o| o.id != m.id && o.start <= m.start && m.end <= o.end)
+        .collect();
+    up.sort_by_key(|o| o.end - o.start);
+    if m.track == left {
+        return true;
+    }
+    up.into_iter().any(|o| {
+        if o.id == left {
+            return true;
+        }
+        left = under(left, &o.id).unwrap_or(left);
+        o.track == left
+    })
 }
 
 /// Whether a quad reaches the frame at all.
@@ -842,7 +888,10 @@ fn kept(frame: &Frame, marks: &[Mark], solo: &[&str], hidden: &[&str]) -> Vec<bo
         return keep;
     }
     let mut soloed = vec![solo.is_empty(); n];
-    for m in marks.iter().filter(|m| solo.contains(&m.id.as_str())) {
+    for m in marks
+        .iter()
+        .filter(|m| solo.iter().any(|name| called(marks, m, name)))
+    {
         soloed[m.start..m.end].iter_mut().for_each(|s| *s = true);
     }
     for m in marks {
@@ -850,7 +899,7 @@ fn kept(frame: &Frame, marks: &[Mark], solo: &[&str], hidden: &[&str]) -> Vec<bo
             frame.items.get(m.start),
             Some(Item::Push { grade: Some(_), .. })
         );
-        if hidden.contains(&m.id.as_str()) || (graded && !soloed[m.start]) {
+        if hidden.iter().any(|name| called(marks, m, name)) || (graded && !soloed[m.start]) {
             keep[m.start..m.end].iter_mut().for_each(|k| *k = false);
         }
     }
@@ -1372,6 +1421,33 @@ export default (
         assert_eq!(face.nested, 3);
         let back = got.iter().find(|u| u.ids[0] == "back").unwrap();
         assert_eq!(back.nested, 0);
+    }
+
+    #[test]
+    fn solo_and_hide_take_an_element_by_its_path_where_its_id_repeats() {
+        let comp = compile(
+            r##"export default (
+  <Composition id="box" width={400} height={200} fps={30} duration={2} timeline="tracks">
+    <Track id="v1"><Rect id="box" x={50} y={100} w={40} h={40} fill="#f00" /></Track>
+    <Track id="v2"><Rect id="box" x={150} y={100} w={40} h={40} fill="#0f0" /></Track>
+    <Track id="v3"><Group id="g"><Rect id="box" x={250} y={100} w={40} h={40} fill="#00f" /></Group></Track>
+  </Composition>
+);"##,
+        )
+        .comp
+        .unwrap();
+
+        let drawn = |solo: &[&str], hidden: &[&str]| {
+            [50.0, 150.0, 250.0].map(|x| !comp.hit(0.5, x, 100.0, solo, hidden, None).is_empty())
+        };
+        assert_eq!(drawn(&[], &["v1/box"]), [false, true, true]);
+        assert_eq!(drawn(&[], &["v2/box"]), [true, false, true]);
+        assert_eq!(drawn(&[], &["v3/g/box"]), [true, true, false]);
+        assert_eq!(drawn(&["v3/g/box"], &[]), [false, false, true]);
+        assert_eq!(drawn(&[], &["v3/g"]), [true, true, false]);
+        assert_eq!(drawn(&[], &["v2"]), [true, false, true]);
+        let held = comp.boxes(0.5, &["g"], None).remove(0);
+        assert_eq!(held.track.as_deref(), Some("v3"));
     }
 
     #[test]

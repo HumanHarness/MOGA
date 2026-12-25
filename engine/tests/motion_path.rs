@@ -164,9 +164,7 @@ fn quadratic_pixels_match_a_half_length_point_independent_of_seek_order() {
     let out = compile(include_str!("../fixture/source/motion-path.tsx"));
     assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
     let comp = out.comp.unwrap();
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut renderer = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     let mut draw = |n| {

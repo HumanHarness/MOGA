@@ -156,13 +156,16 @@ test('pre-push retries the entry file of a wrapped failure and falls back to the
   assert.equal(run(mixed).status, 1);
   const batches = retryBatches(retryPlan(report, mixed, 1), flags);
   assert.deepEqual(batches, [
-    { files: entries, flags },
+    { files: ['entry.mjs'], flags },
     { files: ['sync.mjs'], flags: flags.slice(1) },
   ]);
   // A real failure in the forced batch must still fail the retry.
   const persistent = run(batches[0]!.files, batches[0]!.flags);
   assert.equal(persistent.status, 1, persistent.stderr);
-  assert.deepEqual(retryFiles(report, entries, 1), ['entry.mjs']);
+  assert.deepEqual(retryFiles(report, batches[0]!.files, 1), ['entry.mjs']);
+  // A failed process that no file's failure explains: any of them may have failed it.
+  fs.writeFileSync(report, '["entry.mjs",true]\n["other.mjs",true]\nnull\n');
+  assert.deepEqual(retryPlan(report, mixed, 1), { pending: mixed, drain: ['sync.mjs'] });
   burst(40);
   // A file with a live handle must still finish in the forced batch.
   fs.writeFileSync(

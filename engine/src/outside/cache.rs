@@ -756,8 +756,7 @@ mod tests {
 
     #[test]
     fn page_texture_monkey_releases_each_batch_and_reuses_a_second_ask() {
-        let instance = wgpu::Instance::default();
-        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(&instance, None)) else {
+        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(None)) else {
             eprintln!("no GPU adapter: skipped");
             return;
         };
@@ -837,8 +836,7 @@ mod tests {
 
     #[test]
     fn a_frame_drawn_once_is_read_back_after_and_an_edit_draws_it_again() {
-        let instance = wgpu::Instance::default();
-        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(&instance, None)) else {
+        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(None)) else {
             eprintln!("no GPU adapter: skipped");
             return;
         };
@@ -1180,8 +1178,7 @@ mod tests {
     /// the queue and by the memory account.
     #[test]
     fn a_blocked_writer_neither_holds_up_an_export_nor_changes_its_picture() {
-        let instance = wgpu::Instance::default();
-        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(&instance, None)) else {
+        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(None)) else {
             eprintln!("no GPU adapter: skipped");
             return;
         };
@@ -1253,8 +1250,7 @@ mod tests {
 
     #[test]
     fn a_frame_the_disk_refuses_is_not_said_to_be_saved() {
-        let instance = wgpu::Instance::default();
-        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(&instance, None)) else {
+        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(None)) else {
             eprintln!("no GPU adapter: skipped");
             return;
         };

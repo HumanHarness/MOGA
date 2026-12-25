@@ -39,9 +39,7 @@ fn taper_requires_literal_fields_in_range() {
 
 #[test]
 fn tapered_strokes_follow_trim_and_keep_separate_outlines_for_shared_paths() {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     let mut draw = |body: &str| {
@@ -118,9 +116,7 @@ fn shared_paths_keep_their_taper_caps_and_dash_phase() {
     ));
     assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
     let comp = out.comp.unwrap();
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut painter = Painter::new(false);
     for (t, moved) in [(0., false), (0.5, true)] {

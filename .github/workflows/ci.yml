@@ -455,6 +455,8 @@ jobs:
       # a component's own page, asked for as an agent or the library does: Node starts this moga-gpu
       - uses: ./.github/actions/pnpm
       - run: MOGA_GPU_PAGES=$PWD/engine/target/release/moga-gpu node --test test/component-pages.test.ts
+      # the example whose 3D device is a page (scripts/scene-ci.ts PAGES)
+      - run: MOGA_GPU=$PWD/engine/target/release/moga-gpu MOGA_GPU_PAGES=$PWD/engine/target/release/moga-gpu node scripts/scene-ci.ts product-ui
       - if: github.event_name == 'push' && steps.cef.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:

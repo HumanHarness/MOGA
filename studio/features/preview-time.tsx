@@ -152,7 +152,7 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           <ZoomRow view={view()} full={full()} note={props.badge ? noteSpan() : null} onView={(v) => setView(v, props.d)} />
         </If>
       </View>
-      {/* the preview's play bar: what this tab hides or shows alone, floating over its right end, above any row */}
+      {/* the preview's play bar: what this tab hides or shows alone, floating over its middle, above any row */}
       <If when={props.badge}>
         <VisibilityBadge height={height()} />
       </If>
