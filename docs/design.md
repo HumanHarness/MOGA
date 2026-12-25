@@ -101,6 +101,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sound-decode.ts`
   - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
+  - `ops/run-beside.ts`
   - `ops/openh264.ts`
   - `ops/power-throttling.ts`
   - `ops/codebases.ts`
@@ -308,6 +309,16 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP1.9 Change review: a change grouped by the element it touched (layer, scene, composition settings, asset, file), each kept, or put back to its value before in the files as they are now, with the person's decision kept; any version can be painted on the stage.
   - **FR1.10** Find a picture, clip, sound or part by what it shows, without looking at it again.
     DP1.10 Descriptions: words and timed marks an agent writes once it has seen a media file, component, motion preset, asset or composition, kept by ref with a fingerprint of what they describe (stale when it changes) and searched with the rest.
+  - **FR1.11** Know every change to a project, whoever made it and by what.
+    DP1.11 The watch: one look per open project, which the preview's events, the history and live sync are all given (docs/decisions/shared-serve.md#watch).
+    - **FR1.11.1** Take a change only when it is complete.
+      DP1.11.1 Settled: a file is taken once its stamp stands still, and shown only if it parses.
+    - **FR1.11.2** Show, keep, record and send the same content.
+      DP1.11.2 One reading: read once, recorded first, then handed on.
+    - **FR1.11.3** Name who changed it only when that is known.
+      DP1.11.3 Named or outside: an author is one MOGA saw write.
+    - **FR1.11.4** Never replace a change unseen.
+      DP1.11.4 Compare before replace: an operation writes only over what it read.
 - **FR2** Show any moment of a video, the same way every time.
   DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it.
   - `runtime/stage.html`
@@ -343,6 +354,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/engine-stage.ts`
   - `runtime/engine-sound.ts`
   - `runtime/engine-client.ts`
+  - `runtime/stage-root.ts`
   - `runtime/engine-serve.ts`
   - `runtime/engine-bake.ts`
   - `runtime/engine-page-bake.ts`
@@ -586,6 +598,18 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review.
   - **FR6.2** Let several people or agents change the same project independently from one recorded starting point and revisit any earlier result.
     DP6.2 Project branches: operations read a recorded tree with local changes by content hash. An edit advances one named head only if its expected version still holds.
+  - **FR6.6** Do every local actor's work on a device from one running state of each project.
+    DP6.6 The shared serve: one moga serve for a MOGA home, and moga mcp only forwards to it (docs/decisions/shared-serve.md).
+    - **FR6.6.1** Be there for whoever needs it, once, without anyone starting it.
+      DP6.6.1 Finding: a lock and an address in the MOGA home.
+    - **FR6.6.2** Keep each actor's place and name its own.
+      DP6.6.2 Sessions: a connection has its own project and author.
+    - **FR6.6.3** Lose no change that was answered, and make none twice, when the shared process is lost.
+      DP6.6.3 Calls by id: committed before answered, known to the history, and what a half made one wrote is put back.
+    - **FR6.6.4** Let only this person's programs in, and work with a program of another version.
+      DP6.6.4 The door: a channel only the user can open with a hello, and a key in the HTTP address.
+    - **FR6.6.5** Keep one actor's long work from delaying another's, or a person's hand.
+      DP6.6.5 Work beside: no program is waited for on the serving thread.
 - **FR7** Let a person watch, scrub, judge and talk about a video.
   DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations.
   - `studio/`
@@ -716,6 +740,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/project-link.ts`
   - `ops/cloud-sync.ts`
   - `ops/sync-state.ts`
+  - **FR17.1** Keep a project in its room while anything on the device is working on it.
+    DP17.1 The serve is the copy, whoever started it: a project with a session on it is open, and an open project with live sync on is in its room (docs/decisions/shared-serve.md#sync).
 - **FR9** Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.
   DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach; and the same registry in the Hub's Worker, on an in-memory copy of a cloud project's files, for the signed-in MCP server.
   - `web/`

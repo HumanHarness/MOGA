@@ -483,6 +483,7 @@ test/secrets.test.ts
 test/send-keys.test.ts
 test/separate-compositions.test.ts
 test/sequence.test.ts
+test/serve-key.test.ts
 test/serve-leave-monkey.test.ts
 test/server-unblocked.test.ts
 test/settings-rpc.test.ts

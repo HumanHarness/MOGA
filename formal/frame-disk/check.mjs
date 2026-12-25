@@ -68,6 +68,18 @@ check(here, 'FrameDisk', EXPECT, [
     },
   },
   { module: 'FrameWindow', expect: { FrameWindow: 'pass', FrozenWindow: 'Current violated', StaleUpload: 'Current violated', LostGrant: 'Bounded violated' } },
+  {
+    module: 'FileVersions',
+    expect: {
+      FileVersions: 'pass',
+      // one stamp for every file: a file replaced lets go of the frames that do not show it
+      OneStamp: 'KeepsOthers violated',
+      // the new versions taken before the session that opens the new files: the old picture is kept under them
+      StampFirst: 'KeptIsNamed violated',
+      // a late answer takes a file's new version with nothing opened again: the old picture stays, and is kept as new
+      LateTakes: 'KeptIsNamed violated',
+    },
+  },
   { module: 'FrameWrite', expect: { FrameWrite: 'pass', EarlyPoll: 'CallbackObserved violated', FalseAck: 'Retryable violated' } },
   {
     module: 'ViewRemoval',

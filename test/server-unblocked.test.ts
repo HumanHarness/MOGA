@@ -3,22 +3,27 @@
 // read once. `beside` counts the turns the event loop took before an answer came: work done on this thread takes none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import child, { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { PNG } from 'pngjs';
-import { runFfmpegBytes } from '../ops/ffmpeg.ts';
+import { createContext } from '../ops/context.ts';
+import { engineBinary } from '../ops/engine-render.ts';
+import { enginePreview } from '../ops/engine-preview.ts';
+import { ffmpeg, runFfmpegBytes } from '../ops/ffmpeg.ts';
 import { probeMedia, readAhead, stillOf } from '../ops/media-read.ts';
 import { partReader } from '../ops/parts.ts';
 import { placeholders } from '../ops/placeholder.ts';
 import { placeholdersLater, withPlaceholders } from '../ops/media-ids.ts';
 import { pngWidth, readPng, shrink, writePng } from '../ops/png-work.ts';
+import { readReferences, referenceFrame } from '../ops/references.ts';
+import { registry } from '../ops/registry.ts';
 import { decodeWebp } from '../ops/webp.ts';
 import { losslessWebp } from '../ops/webp-work.ts';
-import { readReferences } from '../ops/references.ts';
-import { REPO } from './helpers.ts';
+import { REPO, tmpProject } from './helpers.ts';
 
 async function beside<T>(work: Promise<T>): Promise<{ answer: T; turns: number }> {
   let turns = 0;
@@ -248,4 +253,59 @@ test('a listing for the Studio does not wait for placeholders, and says once whe
   // with nobody listening a listing waits for them
   fs.rmSync(out, { recursive: true });
   assert.ok(((await withPlaceholders(rows(), dir, out)) as { placeholder?: string }[])[0]!.placeholder);
+});
+
+// Every kind of operation that runs a program (docs/decisions/shared-serve.md#beside): with a call that waits for one on
+// this thread, every agent and the Studio would wait too.
+test('no operation waits on this thread for a program it runs', { timeout: 180_000 }, async (t) => {
+  const dir = tmpProject();
+  const ctx = createContext(dir);
+  const run = (name: string, input: Record<string, unknown>) => registry.run(name, input, ctx);
+  const video = clip(dir, 'media/a.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=duration=2', path.join(dir, 'media', 'tone.wav')]);
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'film.tsx'),
+    `export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={1}>
+    <Rect id="ground" w={320} h={180} x={160} y={90} fill="#202020" />
+    <Audio id="tone" src="media/tone.wav" />
+  </Composition>
+);
+`,
+  );
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'old.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 100, height: 100, fps: 30, background: '#000000' },
+      elements: [{ id: 'dot', type: 'shape', start: 0, end: 1, props: { shape: 'rect', w: 10, h: 10, x: 50, y: 50, fill: '#fff' } }],
+    }),
+  );
+  const code = tmp();
+  fs.writeFileSync(path.join(code, 'Button.tsx'), 'export const Button = 1;');
+  execFileSync('git', ['init', '-q', code]);
+  ffmpeg(); // looked for on the PATH once in a process, on this thread
+
+  const waited: string[] = [];
+  let during = '';
+  const mocks = (['spawnSync', 'execFileSync', 'execSync'] as const).map((name) => {
+    const real = child[name] as (...a: unknown[]) => unknown;
+    return t.mock.method(child, name, ((...a: unknown[]) => (waited.push(`${during}: ${String(a[0])} ${String(a[1]).slice(0, 80)}`), real(...a))) as never);
+  });
+  syncBuiltinESMExports();
+  t.after(() => (mocks.forEach((m) => m.mock.restore()), syncBuiltinESMExports()));
+  const step = async (name: string, work: () => unknown) => ((during = name), await work());
+
+  await step('find_media', () => run('find_media', { dir: path.join(dir, 'media') }));
+  await step('a frame of a reference', () => referenceFrame(dir, 'media/a.mp4', 1, path.join(dir, 'out', 'one.png')));
+  await step('link_codebase', () => run('link_codebase', { path: code }));
+  await step('browse code', () => run('browse', { kind: ['code'], q: 'button' }));
+  await step('the preview of a JSON composition', () => enginePreview(dir, 'old', ctx.project.compiled({ composition: 'old' })));
+  if (fs.existsSync(engineBinary())) {
+    await step('export_sound', () => run('export_sound', { composition: 'film', format: 'mp3' }));
+    await step('render', () => run('render', { composition: 'film', quality: 'draft' }));
+  }
+  assert.ok(fs.existsSync(video));
+  assert.deepEqual(waited, []);
 });

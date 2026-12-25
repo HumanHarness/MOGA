@@ -10,7 +10,7 @@ import { addedToClip, onClipGone, usedClip } from './footage-cache.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { halfCopy, relPath } from './rel.ts';
-import { FfmpegMemoryError, ffmpegSync, ffmpeg, runFfmpeg } from './ffmpeg.ts';
+import { FfmpegMemoryError, ffmpeg, ffmpegBeside, ffmpegSync, runFfmpeg } from './ffmpeg.ts';
 import { logLook, probeMedia, readAhead } from './media-read.ts';
 import { colourAt } from './media-ids.ts';
 import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
@@ -139,8 +139,8 @@ export async function referenceFrame(dir: string, ref: string, t: number, out: s
   const look = await lookOf(dir, colourAt(dir, ref));
   const vf = [look ? logLook(f, look, crop) : crop, ...(box ? [box] : [])].join(',');
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  const p = ffmpegSync(ffmpeg(), ['-v', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', f, '-frames:v', '1', '-vf', vf, out]);
-  if (p.status || !fs.existsSync(out)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+  const p = await ffmpegBeside(ffmpeg(), ['-v', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', f, '-frames:v', '1', '-vf', vf, out]);
+  if (p.status !== 0 || !fs.existsSync(out)) throw new Error('ffmpeg: ' + (p.stderr.trim() || p.error?.message || `ended by ${p.signal}`));
   return out;
 }
 
@@ -582,7 +582,10 @@ const SKIP = new Set(['node_modules', '.git', 'Library', '.Trash', 'out', '.cach
  * (every word must appear, any case). Videos and sounds carry their length, videos and images their size, read
  * with ffprobe for the first `probe` results only.
  */
-export function findMedia(root: string, o: { kind?: MediaKind; query?: string; limit?: number; depth?: number; probe?: number } = {}): FoundMedia[] {
+export async function findMedia(
+  root: string,
+  o: { kind?: MediaKind; query?: string; limit?: number; depth?: number; probe?: number } = {},
+): Promise<FoundMedia[]> {
   if (!path.isAbsolute(root)) throw new Error('give the folder as an absolute path');
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`${root} is not a folder`);
   const words = (o.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -615,16 +618,16 @@ export function findMedia(root: string, o: { kind?: MediaKind; query?: string; l
   const out = found.slice(0, o.limit ?? 50);
   for (const m of out.slice(0, o.probe ?? 20)) {
     if (m.kind === 'subtitle') continue;
-    let p: ReturnType<typeof ffmpegSync>;
+    let p: Awaited<ReturnType<typeof ffmpegBeside>>;
     try {
-      p = ffmpegSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', m.path]);
+      p = await ffmpegBeside('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', m.path], { waitMs: 2000 });
     } catch (e) {
       // no memory to read them now: the files are still listed, the rest without length and size
       if (e instanceof FfmpegMemoryError) break;
       throw e;
     }
     // no ffprobe on this machine (spawn error), or a file it cannot read: list it without duration and size
-    if (p.status !== 0 || !p.stdout) continue;
+    if (p.status !== 0) continue;
     const j = JSON.parse(p.stdout.toString()) as { streams?: { width?: number; height?: number }[]; format?: { duration?: string } };
     const s = j.streams?.find((x) => x.width);
     if (m.kind !== 'image' && j.format?.duration && j.format.duration !== 'N/A') m.duration = +Number(j.format.duration).toFixed(2);

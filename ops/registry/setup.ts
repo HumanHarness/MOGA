@@ -44,7 +44,7 @@ export async function checks(): Promise<Check[]> {
   const node = nodeCheck();
   // only what is still in JSON is drawn by it, where that is turned on
   const chrome = jsonDrawn() ? await chromiumStatus() : undefined;
-  const ff = ffmpegStatus();
+  const ff = await ffmpegStatus();
   return [
     node,
     ...(chrome

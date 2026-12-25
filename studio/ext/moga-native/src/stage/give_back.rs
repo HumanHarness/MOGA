@@ -8,7 +8,7 @@ pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub(super) struct Rig {
     pub(super) device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub(super) queue: wgpu::Queue,
     pub(super) stage: Stage,
     size: u32,
     woken: Arc<AtomicBool>,
@@ -78,6 +78,11 @@ impl Rig {
     }
 
     pub(super) fn draw(&mut self) {
+        self.drawn();
+    }
+
+    /// Draws once, answering what was drawn into.
+    pub(super) fn drawn(&mut self) -> wgpu::Texture {
         let size = wgpu::Extent3d {
             width: self.size,
             height: self.size,
@@ -107,6 +112,7 @@ impl Rig {
             &mut vec![],
         )));
         self.queue.submit([encoder.finish()]);
+        target
     }
 
     /// Draws a resting preview until `done`, as its waker does.

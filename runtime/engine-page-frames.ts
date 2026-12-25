@@ -8,6 +8,7 @@
 // ahead of the playhead (runtime/engine-page-bake.ts) is kept the same way (`bake`).
 import type { Answered, Ask } from './engine-media.ts';
 import type { PageWanted } from './engine-pages.ts';
+import { atRoot } from './stage-root.ts';
 
 /** Drawn pages' pixels waiting for their names, at most this many. */
 const HELD = 8;
@@ -23,7 +24,7 @@ const DRAWN = 2n;
 /** The hash of a page's folder now, as the host works it out; null for a page it has none for. `drawn`: for frames
  * this browser draws, which are its own and not the desktop's (`DRAWN`). */
 export async function pageFolder(src: string, base: string, drawn = false): Promise<string | null> {
-  const r = await fetch(new URL(`api/page-folder?src=${encodeURIComponent(src)}`, base).href);
+  const r = await fetch(atRoot(`/api/page-folder?src=${encodeURIComponent(src)}`, base));
   if (!r.ok) throw new Error(`${src}: ${r.status}`);
   const hash = ((await r.json()) as { hash?: string | null }).hash ?? null;
   return hash && drawn ? (BigInt(`0x${hash}`) ^ DRAWN).toString(16).padStart(32, '0') : hash;
@@ -38,7 +39,7 @@ export function pageFrames(
   changed: () => void = () => {},
   fixed = false,
 ) {
-  const url = (p: string) => new URL(p, base).href;
+  const url = (p: string) => atRoot(p, base);
   /** Each page's folder told to the engine, by src. */
   const told = new Map<string, Promise<void>>();
   /** Each page's folder hash, as the engine was told it. */
