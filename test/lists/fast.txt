@@ -385,6 +385,7 @@ test/org-rpc.test.ts
 test/own-writes-monkey.test.ts
 test/packages.test.ts
 test/page-bake.test.ts
+test/page-domains.test.ts
 test/page-edit.test.ts
 test/page-files.test.ts
 test/page-frames.test.ts

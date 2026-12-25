@@ -1,5 +1,5 @@
 // The open project's settings (project_settings): the control bar's 工程 menu opens them as a dialog, where its name
-// and about are changed, and its colour management chosen (project-colour.tsx, saved as soon as it is chosen). The library no longer names the project: the window and the start screen do, and this is
+// and about are changed, and its colour management chosen (project-colour.tsx, saved as soon as it is chosen), and the web domains its HTML layers may read from (page-domains.tsx, the same). The library no longer names the project: the window and the start screen do, and this is
 // where it is set.
 import { Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
@@ -11,6 +11,8 @@ import { TextField } from '../ui/field';
 import { info } from '../store';
 import { here, scoped } from '../scope';
 import { Labeled } from './account';
+import { openPageDomains, PageDomainsSection } from './page-domains';
+import { settingsOpenedBy } from './stage-page';
 import { ProjectColourSection, readProjectColour } from './project-colour';
 
 type Draft = { current: () => boolean; edited: Set<'name' | 'about'> };
@@ -39,6 +41,7 @@ export async function openProjectSettings() {
   phase.set('reading');
   dialog.set(d);
   readProjectColour();
+  openPageDomains();
   try {
     const s = await rpc('project_settings', {}, w);
     if (active()) {
@@ -54,6 +57,8 @@ export async function openProjectSettings() {
     if (active()) phase.of(w).set('ready');
   }
 }
+
+settingsOpenedBy(() => void openProjectSettings());
 
 function edit(field: 'name' | 'about', value: string) {
   dialog()?.edited.add(field);
@@ -118,6 +123,7 @@ export function ProjectSettingsDialog() {
           </View>
         </Labeled>
         <ProjectColourSection />
+        <PageDomainsSection />
         {/* a tab keeps its project in the browser's storage: there is no folder to show */}
         {!WEB && dir() ? (
           <Labeled label={tr('projects.settings_folder')}>

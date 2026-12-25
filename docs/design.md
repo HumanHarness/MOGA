@@ -154,6 +154,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-reader.ts`
   - `ops/inbox.ts`
   - `ops/projects.ts`
+  - `core/page-domains.ts`
   - `core/project-info.ts`
   - `ops/home.ts`
   - `ops/process-lock.ts`
@@ -431,6 +432,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/frame-grab.ts`
   - `ops/engine-baked.ts`
   - `ops/page-frames.ts`
+  - `ops/page-domains.ts`
   - `ops/cache-store.ts`
   - `ops/covers.ts`
   - `ops/clip-stills.ts`

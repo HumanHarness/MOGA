@@ -399,7 +399,7 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **One element's frames, on their own**, as a clip's frames are, not baked into the film's seconds: an edit to
     anything else in the composition keeps them.
   - **Named by what decides the pixels**: every file in the page's folder (by content; hidden files, `node_modules`
-    and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
+    and `out/` left out) and the web domains the project lets its pages read from, its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
     clock shim, the version of CEF, MOGA's own style sheets (`runtime/m3e.css` and the versions of the faces it
     ships, which a page may read without holding them), and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
     A page that reads a file from outside its own folder is drawn and not kept: that file could change without a new

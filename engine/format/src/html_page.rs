@@ -414,7 +414,7 @@ pub fn page_issues(html: &str) -> Vec<PageIssue> {
                         url.chars().take(80).collect::<String>()
                     ),
                     fix:
-                        "Copy the file into the project and load it by a path relative to the page."
+                        "Copy the file into the project and load it by a path relative to the page. A page reads from the web only at the domains its project names (page_domains)."
                             .into(),
                     span: (start, end),
                 });
