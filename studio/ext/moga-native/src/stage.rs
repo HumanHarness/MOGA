@@ -2589,7 +2589,7 @@ impl GpuRenderer for Stage {
             let key = if self.playback.playing() {
                 Some(cache.place_key(place))
             } else {
-                content_key(&drawn, &self.content, &session.painter.working)
+                content_key(&drawn, &self.content, &mut session.painter)
             };
             if key.is_some_and(|key| cache.show(gpu, key, Some(place), target)) {
                 None

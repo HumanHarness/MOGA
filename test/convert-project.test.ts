@@ -163,6 +163,23 @@ for (const kind of ['bundle', 'package']) {
   });
 }
 
+test('a nested composition that shares the depth around it becomes a folder, and one with its own space a layer', async () => {
+  const dir = jsonProject('components');
+  const shape = (id: string, z: number) => ({ id, type: 'shape', props: { x: 100, y: 100, w: 50, h: 50, z, fill: '#ffffff' } });
+  const nested = (id: string, more: object) => ({ id, type: 'composition', elements: [shape(`${id}-far`, -900), shape(`${id}-near`, -100)], ...more });
+  const doc = {
+    version: 2,
+    meta: { width: 640, height: 360, fps: 30, duration: 2 },
+    camera: { props: { lens: 900 } },
+    elements: [nested('shot', { space: 'shared' }), nested('card', {})],
+  };
+  fs.writeFileSync(path.join(dir, 'compositions/deep.json'), JSON.stringify(doc));
+  await registry.run('convert_project', {}, createContext(dir));
+  const text = fs.readFileSync(path.join(dir, 'compositions/deep.tsx'), 'utf8');
+  assert.match(text, /<Group id="shot"/);
+  assert.match(text, /<Layer id="card"/);
+});
+
 test('a directly translated tag also uses the edited project definition', async () => {
   const dir = jsonProject('tobs');
   const ctx = createContext(dir);

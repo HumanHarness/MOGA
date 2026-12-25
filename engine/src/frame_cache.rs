@@ -44,30 +44,43 @@ use crate::memory::{Charge, Class, Ledger};
 pub use crate::memory::HEADROOM;
 
 /// What a kept frame's content key covers beyond the frame: raise it when the same frame would draw differently.
-const KEY_VERSION: &str = "moga-frame-cache-2";
+const KEY_VERSION: &str = "moga-frame-cache-3";
 
 /// Compositions shown before whose places are kept ([`FrameCache::set_edit`]): a run of undos, or solo and hide
 /// turned on and off, finds them. Each holds one key per place found (a few dozen bytes a frame).
 const PAST_EDITS: usize = 32;
 
 /// A frame's content key: what it draws (`frame`, the composition's frame laid out in the view), the engine that draws
-/// it, the host's `stamp` for the project's files and the working space. None when part of the frame does not
+/// it, the host's `stamp` for the project's files, and what `painter` draws it with: the faces its words can be drawn
+/// with and the working space. None when part of the frame does not
 /// serialize: such a frame is drawn and never kept, since a key that stopped short would name other frames too.
 pub fn content_key(
     frame: &crate::scene::Frame,
     stamp: &str,
-    working: &crate::colour::Working,
+    painter: &mut crate::Painter,
 ) -> Option<u128> {
-    use serde::Serialize;
     let mut h = xxhash_rust::xxh3::Xxh3Default::new();
-    for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
+    describe(&mut h, KEY_VERSION, frame, stamp, painter)?;
+    Some(h.digest128())
+}
+
+/// Feeds `h` what a frame's key covers ([`content_key`]), under the `version` of what keeps it.
+pub(crate) fn describe(
+    h: &mut xxhash_rust::xxh3::Xxh3Default,
+    version: &str,
+    frame: &crate::scene::Frame,
+    stamp: &str,
+    painter: &mut crate::Painter,
+) -> Option<()> {
+    use serde::Serialize;
+    for part in [version, env!("CARGO_PKG_VERSION"), stamp] {
         h.update(part.as_bytes());
         h.update(&[0]);
     }
-    let mut hasher = hash::Hasher(&mut h);
-    working.from_bt709.serialize(&mut hasher).ok()?;
-    frame.serialize(&mut hasher).ok()?;
-    Some(h.digest128())
+    h.update(&painter.faces_of(frame).to_le_bytes());
+    let mut hasher = hash::Hasher(h);
+    painter.working.from_bt709.serialize(&mut hasher).ok()?;
+    frame.serialize(&mut hasher).ok()
 }
 
 /// Where a frame is shown: `at` names its film frame, the view's size and where the frame is in it (a host's hash
@@ -1424,7 +1437,7 @@ mod tests {
         painter: &mut crate::Painter,
         frame: &Frame,
     ) -> (bool, Vec<u8>) {
-        let key = content_key(frame, "", &painter.working).unwrap();
+        let key = content_key(frame, "", painter).unwrap();
         let target = gpu.target(16, 8);
         let view = target.create_view(&Default::default());
         let hit = cache.show(gpu, key, None, &view);
@@ -1550,7 +1563,7 @@ mod tests {
         let mut painter = crate::Painter::new(false);
         let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
         let red = frame("#ff0000", None);
-        let key = content_key(&red, "", &painter.working).unwrap();
+        let key = content_key(&red, "", &mut painter).unwrap();
         let target = gpu.target(16, 8);
         let view = target.create_view(&Default::default());
         assert!(!cache.show_place(&mut gpu, SEVEN, &view));
@@ -2121,7 +2134,6 @@ mod tests {
 #[cfg(test)]
 mod key_tests {
     use super::content_key;
-    use crate::colour::Working;
 
     #[test]
     fn frames_share_a_key_exactly_when_they_draw_the_same() {
@@ -2135,6 +2147,7 @@ mod key_tests {
             include_str!("../fixture/source/motion-path.tsx"),
             include_str!("../fixture/source/particles.tsx"),
         ];
+        let mut painter = crate::Painter::new(false);
         let mut by_key = std::collections::HashMap::new();
         let mut geometry = 0;
         for source in sources {
@@ -2143,7 +2156,7 @@ mod key_tests {
                 let frame = comp.frame(k as f64 * 0.37);
                 let text = format!("{frame:?}");
                 geometry += text.matches("Geometry {").count();
-                let key = content_key(&frame, "", &Working::BT709).expect("every item keys");
+                let key = content_key(&frame, "", &mut painter).expect("every item keys");
                 let same = by_key.entry(key).or_insert_with(|| text.clone());
                 assert!(*same == text, "two different frames share a key");
             }

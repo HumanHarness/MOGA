@@ -1,5 +1,5 @@
 //! A frame's description fed straight into XXH3-128 as it is serialized: numbers as their bits, names as their
-//! index, nothing formatted as text. Hashing a frame through its `Debug` text (the web bake's `protocol::frame_key`)
+//! index, nothing formatted as text. Hashing a frame through its `Debug` text
 //! cost 155 ms a frame on 56,320 stars against 30 ms to sample it (BEAR-PC), more than painting it.
 
 use serde::ser::{self, Serialize};
