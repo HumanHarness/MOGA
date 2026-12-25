@@ -63,6 +63,8 @@ MCP):
 - **On the element**, a parameter is an attribute `param:<name>`, keyed like any attribute: a literal, a token, a list
   of keyframes or an expression of `t`. The prefix keeps a page's names apart from the element's own attributes (`x`,
   `opacity`, `src`, `start` …), so a page never has to know them.
+  The type the page declares decides how text arrives: a `string` as written, even when the words name a colour
+  (`silver`), a `color` as a colour. Text for a parameter of a page that cannot be read is a colour when it reads as one.
 
   ```tsx
   <Html id="knot" src="pages/knot.html" w={800} h={800} param:color="{md.sys.color.primary}" param:speed={(t) => 1 + t * 0.5} />
