@@ -45,14 +45,14 @@ test('canvas-v1 checks the whole surface, frame identity, opaque origin and pixe
   const result = await p.evaluate(
     async ({ original, device, third, shim }) => {
       const path = 'packages/@moga/product-ui/pages/device-3d.html';
-      const run = async (html: string, host: 'market' | 'project' | 'export' | 'legacy', src: string, frames: number[], bound = src) => {
+      const run = async (html: string, host: 'market' | 'project' | 'export', src: string, frames: number[], bound = src) => {
         const previous = window.fetch;
         const local = host === 'project' || host === 'export';
         window.fetch = async () => {
           if (!local) throw new Error('unauthorized fetch');
           return new Response(html);
         };
-        const drawer = pageDrawer(() => 'https://fixture.invalid/card', shim, local ? undefined : host === 'legacy' ? html : { src: bound, html });
+        const drawer = pageDrawer(() => 'https://fixture.invalid/card', shim, local ? undefined : { src: bound, html });
         const rows = [];
         try {
           for (const frame of frames) {
@@ -91,7 +91,6 @@ test('canvas-v1 checks the whole surface, frame identity, opaque origin and pixe
         return rows;
       };
       const times = [3, 30, 120, 30];
-      const old = await run(original, 'legacy', path, times);
       const copies = [];
       for (const host of ['project', 'market', 'export'] as const) copies.push(await run(device, host, 'elsewhere.html', times));
       const a = await run(third, 'market', path, [0, 30, 120, 30]);
@@ -111,13 +110,13 @@ test('canvas-v1 checks the whole surface, frame identity, opaque origin and pixe
       const denied = await run(third, 'market', 'wrong.html', [3], path);
       Object.defineProperty(window, 'MessageChannel', { value: undefined });
       const unavailable = await run(third, 'market', path, [30]);
-      return { old, copies, a, b, blue, failures, denied, unavailable, clean: !document.querySelector('iframe,canvas') };
+      return { copies, a, b, blue, failures, denied, unavailable, clean: !document.querySelector('iframe,canvas') };
     },
     { original, device, third, shim: read('engine/src/outside/shim.js') },
   );
   assert.equal(result.clean, true);
-  assert.ok(result.old.every((row) => Array.isArray(row) && row[1]! > 0));
-  for (const rows of result.copies) assert.deepEqual(rows, result.old);
+  assert.ok(result.copies[0]!.every((row) => Array.isArray(row) && row[1]! > 0));
+  for (const rows of result.copies) assert.deepEqual(rows, result.copies[0]);
   assert.deepEqual(result.a, result.b);
   assert.deepEqual(result.a[0], [0, 0, 0, 0]);
   assert.deepEqual(result.a[1], result.a[3]);

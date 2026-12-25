@@ -264,7 +264,7 @@ const draw = async (e: EngineClient) => {
   try {
     return await e.ask({ op: 'draw', at: at(t), ...(shown?.package ? { market: true } : {}) });
   } catch (error) {
-    if (shown?.package && gen === loadGen) e.marketPage?.('');
+    if (shown?.package && gen === loadGen) e.marketPages?.({});
     throw error;
   }
 };
@@ -320,7 +320,8 @@ async function source(
     lang?: string;
     files?: Record<string, string>;
     sheets?: string[];
-    deviceHtml?: string;
+    /** a Hub item's page files, by path in base64 */
+    pages?: Record<string, string>;
     fonts?: PackageFonts;
     skipped?: string;
     error?: string;
@@ -335,7 +336,7 @@ async function source(
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
   // An older server can ignore the requested version and hand back the working file.
   if (s.version !== undefined && (got.version !== s.version || got.branch !== s.branch)) throw new Error('version not found: ' + s.version);
-  if (s.package) e.marketPage?.(got.deviceHtml ?? '');
+  if (s.package) e.marketPages?.(got.pages ?? {});
   progress?.('fonts');
   await addFonts(e, got.sheets ?? [], got.files);
   if (got.fonts) await addSheet(e, got.entry, got.fonts);
@@ -441,7 +442,7 @@ async function load(m: Msg) {
   if (gen !== loadGen) return;
   await stop(e, ++transport);
   if (gen !== loadGen) return;
-  if (m.package) e.marketPage?.('');
+  if (m.package) e.marketPages?.({});
   await e.ask({ op: 'quality', scale: m.previewScale ?? 1, still: m.motion === 'off' });
   if (gen !== loadGen) return;
   const loading = shown;
@@ -717,6 +718,6 @@ addEventListener('message', (e) => {
 // error said, by that load (boot).
 void boot();
 addEventListener('pagehide', () => {
-  if (shown?.package) ready?.marketPage?.('');
+  if (shown?.package) ready?.marketPages?.({});
 });
 reply({ type: 'hello', engine: true });

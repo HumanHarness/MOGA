@@ -272,7 +272,7 @@ export function createHandler(
         if (pkg !== null) {
           try {
             await ctx?.convertReady?.();
-            const { source, dir, fonts, deviceHtml, publicHash } = await marketSource(
+            const { source, dir, fonts, pages, publicHash } = await marketSource(
               pkg,
               u.searchParams.get('item') ?? '',
               u.searchParams.get('theme') || undefined,
@@ -280,7 +280,7 @@ export function createHandler(
             if (inTab && publicHash) res.setHeader('x-moga-preview-hash', publicHash);
             return json(res, 200, {
               ...source,
-              ...(inTab && deviceHtml ? { deviceHtml } : {}),
+              ...(inTab && pages ? { pages } : {}),
               ...(inTab && fonts ? { fonts } : {}),
               sheets: packSheets(dir),
               ...nativeFolders(dir),
