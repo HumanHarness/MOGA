@@ -94,6 +94,8 @@ const BROKER = {
   // what a client held when it said hello is returned and never said back (client.ts as first written): the book
   // stays too high for as long as the process lives
   KeptOnBook: 'BookExact violated',
+  // a grant on its way when its broker died, held without a look at the files: another took that room by them
+  LoanUnchecked: 'WithinBudget violated',
 };
 
 const WINDOWS = {

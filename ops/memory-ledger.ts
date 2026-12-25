@@ -60,18 +60,6 @@ function withdraw(file: string) {
   }
 }
 
-/** Says in the files that `mib` is held, for the processes that know no broker; answers how to take it back. Unlike
- * claimMiB it asks nobody: the broker has lent it. */
-export function claimLent(mib: number): () => void {
-  let file: string;
-  try {
-    file = publish(mib);
-  } catch {
-    return () => {};
-  }
-  return () => withdraw(file);
-}
-
 /** How often one admission reads the account again because it moved while it was read. Another process borrowing or
  * giving back is ordinary traffic, not a full account. */
 const RESCANS = 8;

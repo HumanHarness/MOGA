@@ -26,8 +26,10 @@ export type Hooks = {
   holds(): Held;
   /** asked to give back `mib` of a class */
   give(cls: MemoryClass, mib: number): void;
-  /** says in the files that `mib` is held, for those that know only the files; answers how to take it back */
-  claim(mib: number): () => void;
+  /** Says in the files that `mib` is held besides what was lent and is not taken yet (`kept`), and answers how to take it
+   * back; undefined when they leave no room for it. Those that know only the files may have taken some since the
+   * broker read them, or since it died with this loan on its way. */
+  claim(mib: number, kept: number): (() => void) | undefined;
 };
 
 export class Client {
@@ -67,7 +69,8 @@ export class Client {
     const over = this.booked.over(this.holds());
     if (over >= least) {
       const got = Math.min(over, mib);
-      return { mib: got, unclaim: this.hooks.claim(got) };
+      const unclaim = this.hooks.claim(got, this.kept());
+      if (unclaim) return { mib: got, unclaim };
     }
     const own = this.credit.find((c) => c.class === cls && c.mib >= least && c.mib <= mib);
     if (own) {
@@ -118,6 +121,11 @@ export class Client {
   onAnswer(heard: () => void): () => void {
     this.listeners.add(heard);
     return () => void this.listeners.delete(heard);
+  }
+
+  /** MiB lent and not taken yet. */
+  kept(): number {
+    return this.credit.reduce((n, c) => n + c.mib, 0);
   }
 
   close(): void {
@@ -194,7 +202,9 @@ export class Client {
         // given up meanwhile: nobody holds it
         if (!key || !ask) return;
         this.asks.delete(key);
-        this.credit.push({ class: ask.class, mib: m.mib, until: performance.now() + KEPT_MS, unclaim: this.hooks.claim(m.mib) });
+        // refused by the files, it goes back with the word that it is not held, and the next try asks again
+        const unclaim = this.hooks.claim(m.mib, this.kept());
+        if (unclaim) this.credit.push({ class: ask.class, mib: m.mib, until: performance.now() + KEPT_MS, unclaim });
         this.sweeps();
         break;
       }
