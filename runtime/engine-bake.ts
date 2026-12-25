@@ -11,6 +11,7 @@
 import type { Answered, Ask } from './engine-media.ts';
 import { stretches } from './engine-page-bake.ts';
 import type { pageFrames } from './engine-page-frames.ts';
+import { atRoot } from './stage-root.ts';
 
 // engine-serve.ts's Rate and At, said again here as engine-serve.ts imports this module
 type Rate = { num: number; den: number };
@@ -61,7 +62,7 @@ export function baker(
   /** Which of these names are in storage. */
   keptOf: (names: string[]) => Promise<string[]> = async () => [],
 ): Baker {
-  const url = (p: string) => new URL(p, base).href;
+  const url = (p: string) => atRoot(p, base);
   /** Frames counted and frames skipped or late, by second. */
   const seconds = new Map<number, { frames: number; slow: number }>();
   const heavy = new Set<number>();

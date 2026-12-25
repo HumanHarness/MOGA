@@ -132,7 +132,7 @@ const server = http.createServer((req, res) => {
 });
 server.listen(HUB_PORT, '127.0.0.1');
 
-const moga = spawn(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'serve', '--project', dir, '--port', String(PORT)], {
+const moga = spawn(process.execPath, [path.join(REPO, 'scripts/studio-bench.ts'), '--project', dir, '--port', String(PORT)], {
   env: { ...process.env, MOGA_HUB_URL: hub, MOGA_HOME: home, MOGA_FILE_MANAGER: 'off' },
   stdio: 'inherit',
 });

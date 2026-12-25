@@ -43,7 +43,7 @@ const base = new Promise((resolve, reject) => {
     reject(new Error('Studio exited ' + code));
   });
   child.stdout.on('data', (chunk) => {
-    const found = String(chunk).match(/http:\/\/127\.0\.0\.1:\d+/);
+    const found = String(chunk).match(/http:\/\/127\.0\.0\.1:\d+\/k\/[0-9a-f]+/);
     if (found) {
       clearTimeout(timer);
       resolve(found[0]);

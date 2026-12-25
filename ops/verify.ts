@@ -271,12 +271,12 @@ export async function againstGoldens(ctx: VerifyContext, key: string, files: Sti
     const g = goldenPath(path.join(ctx.project.dir, 'golden', key), f.file);
     if (o.update || !fs.existsSync(g)) {
       if (o.update && g.endsWith('.png')) fs.rmSync(g);
-      writeGolden(f.file, o.update ? g.replace(/\.png$/, '.webp') : g);
+      await writeGolden(f.file, o.update ? g.replace(/\.png$/, '.webp') : g);
       written++;
       continue;
     }
     const B = PNG.sync.read(fs.readFileSync(f.file));
-    const A = readGolden(g, B.width, B.height, PNG.sync);
+    const A = await readGolden(g, B.width, B.height, PNG.sync);
     const D = new PNG({ width: B.width, height: B.height });
     const ratio = A ? frameDiff(A, B.data, B.width, B.height, D.data) : 1;
     // a pixel counts only when neither frame has the other's colour within 2 px (ops/frame-diff.ts): text laid out

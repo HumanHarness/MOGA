@@ -4,7 +4,7 @@
 // that left stays, as made outside MOGA (#2046). An operation is done when its commit is in the history, or, when all it
 // wrote is what the history does not keep (feedback), when its call is in the list of those made. Both files are beside
 // undo's (history-recovery.ts), on this device and outside the project. They are not flushed: a power cut ends the caller
-// as well.
+// as well (toPutBack).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,22 +48,45 @@ export function noteMade(dir: string, call: string) {
 export const wasMade = (dir: string, call: string) => linesOf(madeOf(dir)).includes(call);
 
 /** Puts back what a lost operation wrote, under the project's lock. A file that holds anything but what it wrote there was
- * changed since by someone else and stays, and so does everything once the operation is done. */
+ * changed since by someone else and stays, and so does everything once the operation is done, or when the power was cut. */
 export function recoverWrites(dir: string, head: string | null) {
   if (!noted(dir)) return;
+  for (const { abs, was } of toPutBack(dir, head) ?? []) {
+    if (was === null) fs.rmSync(abs);
+    else writeFileAtomic(abs, was);
+  }
+  dropNote(dir);
+}
+
+/** Each file that still holds what the lost operation wrote, and what it held before. All of it is read before any is put
+ * back. Null when the note, or a content it names, did not reach the disk whole: a process that ends leaves both whole, so
+ * the power was cut, and the caller with it. Then nobody makes the call again, and what is there stays, as a person's does. */
+function toPutBack(dir: string, head: string | null): { abs: string; was: Buffer | null }[] | null {
   const wrote = new Map<string, { first: Line; bodies: Set<string> }>();
   for (const text of linesOf(noteOf(dir))) {
-    const l = JSON.parse(text) as Line;
+    const l = lineIn(text);
+    if (!l) return null;
     if (l.base !== head || wasMade(dir, l.call)) continue;
     const w = wrote.get(l.file) ?? { first: l, bodies: new Set() };
     wrote.set(l.file, w);
     w.bodies.add(l.body);
   }
+  const back: { abs: string; was: Buffer | null }[] = [];
   for (const [file, { first, bodies }] of wrote) {
     const abs = path.join(dir, file);
     if (!fs.existsSync(abs) || !bodies.has(digest(fs.readFileSync(abs)))) continue;
-    if (first.before === null) fs.rmSync(abs);
-    else writeFileAtomic(abs, first.was !== undefined ? Buffer.from(first.was, 'base64') : fs.readFileSync(path.join(dir, 'history', 'objects', first.before)));
+    const kept = path.join(dir, 'history', 'objects', first.before ?? '');
+    const was = first.before === null ? null : first.was !== undefined ? Buffer.from(first.was, 'base64') : fs.existsSync(kept) && fs.readFileSync(kept);
+    if (was === false || (was && digest(was) !== first.before)) return null;
+    back.push({ abs, was });
   }
-  dropNote(dir);
+  return back;
+}
+/** A line of the note, or null when a power cut left other bytes in its place. */
+function lineIn(text: string): Line | null {
+  try {
+    return JSON.parse(text) as Line;
+  } catch {
+    return null;
+  }
 }

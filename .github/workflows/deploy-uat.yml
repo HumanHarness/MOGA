@@ -176,6 +176,9 @@ jobs:
     environment:
       name: uat
       url: https://uat-app.trymoga.app
+    outputs:
+      decision: ${{ steps.gate.outputs.decision || steps.stale.outputs.decision }}
+      live_sha: ${{ steps.stale.outputs.live_sha }}
     env:
       TARGET_SHA: ${{ needs.build-web.outputs.target_sha }}
       TRIGGER: ${{ needs.build-web.outputs.trigger }}
@@ -265,9 +268,18 @@ jobs:
               const comparison = await api('compare/' + TARGET_SHA + '...' + head + '?per_page=1');
               return comparison.status === 'ahead' && comparison.merge_base_commit?.sha === TARGET_SHA ? 'rollback' : 'unverified';
             }
-            if (head !== TARGET_SHA) return 'stale';
+            if (head !== TARGET_SHA) {
+              // Later commits that start no push CI (documents only: ci.yml's `paths`) never get a deploy of their own,
+              // so the newest commit with a CI run is still the one to deploy. Read from what GitHub ran, not from a
+              // copy of `paths`. A later push whose run is not listed yet deploys after this one, which holds the
+              // `deploy-uat` group until it ends.
+              const newest = (await api('actions/workflows/ci.yml/runs?branch=feature%2Fwgpu&event=push&per_page=1')).workflow_runs[0];
+              if (newest?.head_sha !== TARGET_SHA) return 'stale';
+              const comparison = await api('compare/' + TARGET_SHA + '...' + head + '?per_page=1');
+              if (comparison.status !== 'ahead' || comparison.merge_base_commit?.sha !== TARGET_SHA) return 'unverified';
+            }
             const run = runs?.workflow_runs[0];
-            if (run?.head_sha !== head || run.event !== 'push' || run.head_branch !== 'feature/wgpu' ||
+            if (run?.head_sha !== TARGET_SHA || run.event !== 'push' || run.head_branch !== 'feature/wgpu' ||
                 run.head_repository?.full_name !== GITHUB_REPOSITORY || run.status !== 'completed' || run.conclusion !== 'success') return 'unverified';
             return 'deploy';
           }
@@ -307,13 +319,40 @@ jobs:
           ARGS=(smoke --hub-url "$MOGA_UAT_HUB_URL" --web-url "$MOGA_UAT_WEB_URL" --sha "$TARGET_SHA")
           node scripts/uat-deploy.ts "${ARGS[@]}"
 
-      # A run that deploys nothing ends green: say so where the run is read, on its page and in its summary.
-      - name: Warn that nothing was deployed
-        if: env.DRY_RUN != 'true' && steps.gate.outputs.decision != 'deploy' && steps.gate.outputs.decision != 'rollback'
+      - name: Write deployment summary
+        if: always()
         env:
-          GH_TOKEN: ${{ github.token }}
           DECISION: ${{ steps.gate.outputs.decision || steps.stale.outputs.decision }}
           LIVE_SHA: ${{ steps.stale.outputs.live_sha }}
+        run: |
+          {
+            echo "## MOGA UAT Deploy"
+            echo ""
+            echo "- **Trigger:** \`$TRIGGER\`"
+            echo "- **Target SHA:** \`$TARGET_SHA\`"
+            echo "- **Previous live UAT SHA:** \`${LIVE_SHA:-none}\`"
+            echo "- **Decision:** \`${DECISION:-unknown}\`"
+            echo "- **Dry run:** \`$DRY_RUN\`"
+            echo "- **UAT Hub:** $MOGA_UAT_HUB_URL"
+            echo "- **UAT Studio Web:** $MOGA_UAT_WEB_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # A run that deploys nothing ends green: this job, made for such a run alone, says so beside the others.
+  nothing-deployed:
+    name: Nothing deployed
+    needs: [build-web, deploy]
+    if: needs.build-web.outputs.dry_run != 'true' && needs.deploy.outputs.decision != 'deploy' && needs.deploy.outputs.decision != 'rollback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Warn that nothing was deployed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DECISION: ${{ needs.deploy.outputs.decision }}
+          TARGET_SHA: ${{ needs.build-web.outputs.target_sha }}
+          LIVE_SHA: ${{ needs.deploy.outputs.live_sha }}
         shell: node --unhandled-rejections=strict {0}
         run: |
           const { TARGET_SHA, DECISION, LIVE_SHA, GH_TOKEN, GITHUB_REPOSITORY, GITHUB_STEP_SUMMARY } = process.env;
@@ -337,21 +376,3 @@ jobs:
             console.log('::warning title=Nothing deployed to UAT::' + said);
             process.getBuiltinModule('fs').appendFileSync(GITHUB_STEP_SUMMARY, '> [!WARNING]\n> ' + said + '\n\n');
           });
-
-      - name: Write deployment summary
-        if: always()
-        env:
-          DECISION: ${{ steps.gate.outputs.decision || steps.stale.outputs.decision }}
-          LIVE_SHA: ${{ steps.stale.outputs.live_sha }}
-        run: |
-          {
-            echo "## MOGA UAT Deploy"
-            echo ""
-            echo "- **Trigger:** \`$TRIGGER\`"
-            echo "- **Target SHA:** \`$TARGET_SHA\`"
-            echo "- **Previous live UAT SHA:** \`${LIVE_SHA:-none}\`"
-            echo "- **Decision:** \`${DECISION:-unknown}\`"
-            echo "- **Dry run:** \`$DRY_RUN\`"
-            echo "- **UAT Hub:** $MOGA_UAT_HUB_URL"
-            echo "- **UAT Studio Web:** $MOGA_UAT_WEB_URL"
-          } >> "$GITHUB_STEP_SUMMARY"

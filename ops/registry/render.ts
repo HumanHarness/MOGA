@@ -4,7 +4,7 @@ import { PROXY_OPERATIONS } from './proxy.ts';
 import { WAVEFORM_OPERATIONS } from './waveform.ts';
 import { CUT_STILL_OPERATIONS } from './cut-still.ts';
 import { errorCode } from '../../core/error-code.ts';
-import { FfmpegMemoryError, ffmpegSync } from '../ffmpeg.ts';
+import { FfmpegMemoryError, ffmpegBeside } from '../ffmpeg.ts';
 import path from 'node:path';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
@@ -147,16 +147,18 @@ export const RENDER_OPERATIONS: Operation[] = [
             : `${file} is being written by another render: wait for it, or render to another out`,
         );
       }
-      const shape = (rs: VideoResult[]) => {
-        const out = rs.map((r, k) => ({
-          ...r,
-          ...(all ? { lang: langs[k] } : {}),
-          out: i.absolute_out ? r.out : rel(ctx, r.out),
-          from: +items[k].rg.from.toFixed(3),
-          to: +items[k].rg.to.toFixed(3),
-          check: fileCheck(r.out, rel(ctx, r.out)),
-          ...(view ? { view: viewAnswer(view) } : {}),
-        }));
+      const shape = async (rs: VideoResult[]) => {
+        const out = await Promise.all(
+          rs.map(async (r, k) => ({
+            ...r,
+            ...(all ? { lang: langs[k] } : {}),
+            out: i.absolute_out ? r.out : rel(ctx, r.out),
+            from: +items[k].rg.from.toFixed(3),
+            to: +items[k].rg.to.toFixed(3),
+            check: await fileCheck(r.out, rel(ctx, r.out)),
+            ...(view ? { view: viewAnswer(view) } : {}),
+          })),
+        );
         return all ? out : out[0];
       };
       const program = (onFrame?: Progress) => ctx.renderer.videosE(items, onFrame);
@@ -176,7 +178,7 @@ export const RENDER_OPERATIONS: Operation[] = [
       }
       const unclaim = claimOutputs(outs, key);
       try {
-        return shape(await ctx.renderer.run(program()));
+        return await shape(await ctx.renderer.run(program()));
       } finally {
         unclaim();
         release();
@@ -188,27 +190,21 @@ export const RENDER_OPERATIONS: Operation[] = [
 ];
 
 /** What the written file holds, as ffprobe reads it back, so no one probes it again; and how to see its frames. */
-function fileCheck(file: string, shown: string): FileCheck {
+async function fileCheck(file: string, shown: string): Promise<FileCheck> {
   // The video is already in place. A skipped check says nothing about whether it plays.
   try {
-    return probeVideo(file, shown);
+    return await probeVideo(file, shown);
   } catch (error) {
     if (error instanceof FfmpegMemoryError) return { playable: null, error: error.message };
     throw error;
   }
 }
 
-function probeVideo(file: string, shown: string): FileCheck {
-  const r = ffmpegSync('ffprobe', [
-    '-v',
-    'error',
-    '-show_entries',
-    'stream=codec_type,codec_name,r_frame_rate,nb_frames:format=duration,size',
-    '-of',
-    'json',
-    file,
-  ]);
-  if (r.status) return { playable: false, error: r.stderr.toString().trim() };
+async function probeVideo(file: string, shown: string): Promise<FileCheck> {
+  const probe = ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,r_frame_rate,nb_frames:format=duration,size', '-of', 'json', file];
+  const r = await ffmpegBeside('ffprobe', probe, { waitMs: 2000 });
+  if (r.status === null) return { playable: null, error: `ffprobe did not finish: ${r.error?.message ?? r.signal}` };
+  if (r.status) return { playable: false, error: r.stderr.trim() };
   const j = JSON.parse(r.stdout.toString()) as {
     streams?: { codec_type: string; codec_name: string; r_frame_rate?: string; nb_frames?: string }[];
     format?: { duration?: string; size?: string };
