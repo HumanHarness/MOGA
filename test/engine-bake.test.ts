@@ -154,6 +154,8 @@ test('baked frames are kept under their key only, within the budget, the one use
   usedBakedFrame(bakedFramePath(dir, name(0))!);
   const r = pruneBakedFrames(dir, 5000);
   assert.ok(r.bytes <= 4000, `${r.bytes}`);
+  // when the last of those let go had been used: longer ago than any that stayed
+  assert.ok(r.newest! < fs.statSync(bakedFramePath(dir, name(7))!).mtimeMs);
   const left = fs.readdirSync(path.join(dir, 'out', 'baked', 'engine')).sort();
   assert.deepEqual(left, [0, 7, 8, 9].map(name));
 });

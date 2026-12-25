@@ -43,8 +43,9 @@
 //! without sound, and playing exact, it is the display's. The frame is drawn at the view's size in pixels, the
 //! composition where `view` puts it, or fitted and centred, as moga-play draws it into its window.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -609,6 +610,8 @@ fn lay_out(drawn: &mut moga_gpu::scene::Frame, sizes: Sizes, placed: Option<Plac
 struct Baked {
     origin: String,
     timeout: Duration,
+    /// the server's word on what it let go of, in milliseconds since 1970 (`x-moga-let-go`); 0 for nothing yet
+    let_go: AtomicU64,
 }
 
 /// Where the frame cache keeps frames on disk: the server at `origin`.
@@ -616,6 +619,7 @@ fn baked_store(origin: &str) -> Arc<dyn Store> {
     Arc::new(Baked {
         origin: origin.to_owned(),
         timeout: Duration::from_secs(5),
+        let_go: Default::default(),
     })
 }
 
@@ -646,12 +650,23 @@ impl Store for Baked {
             .build()
             .send(bytes)
         {
-            Ok(response) => response.status() == 204,
+            Ok(response) => {
+                let gone = response.headers().get("x-moga-let-go");
+                if let Some(ms) = gone.and_then(|v| v.to_str().ok()?.parse().ok()) {
+                    self.let_go.store(ms, Relaxed);
+                }
+                response.status() == 204
+            }
             Err(e) => {
                 log::debug!("stage: frame not kept on disk: {e}");
                 false
             }
         }
+    }
+
+    fn let_go(&self) -> Option<std::time::SystemTime> {
+        let ms = self.let_go.load(Relaxed);
+        (ms > 0).then(|| std::time::SystemTime::UNIX_EPOCH + Duration::from_millis(ms))
     }
 }
 
@@ -1094,8 +1109,9 @@ pub struct Stage {
     paused_read: PausedRead,
     /// fills that kept nothing since the preview began to rest: past [`FILL_TRIES`] it stops filling
     fill_failures: u32,
-    /// the places whose frames the GPU refused as they were filled since then: the fill passes over them
-    unfillable: std::collections::HashSet<u128>,
+    /// the places the fill is done with since then, held or not: their frames are on disk, were filled, or were
+    /// refused by the GPU
+    filled: HashSet<u128>,
     /// it stopped because the cache was full: it goes on once the budget grows ([`Ticker::grown`])
     filled_up: bool,
     /// the composition whose seconds `heavy` counts
@@ -2609,7 +2625,7 @@ impl GpuRenderer for Stage {
         }
         if !resting {
             self.rested = None;
-            self.unfillable.clear();
+            self.filled.clear();
         }
         if !self.playback.playing() && shelf.frames.as_ref().is_some_and(FrameCache::reading_back) {
             // The reader wakes the view after posting its result.
@@ -2629,16 +2645,16 @@ impl GpuRenderer for Stage {
             // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back;
             // and once no clip is moving to another file, which wakes the draw through the same arrivals as a fill's
             let moving = (session.painter.media.as_ref()).is_some_and(|m| m.moving());
-            // a frame the cache has, or one the GPU refused as it was filled: neither is filled
-            let unfillable = &self.unfillable;
-            let settled = |c: &FrameCache, f: i64| {
-                held(c, f) || unfillable.contains(&c.place_key(place_of(f, sizes, placed, seen)))
+            let filled = &mut self.filled;
+            let settled = |c: &FrameCache, filled: &HashSet<u128>, f: i64| {
+                held(c, f) || filled.contains(&c.place_key(place_of(f, sizes, placed, seen)))
             };
             let mut page_fill = None;
             let due = rested + Duration::from_secs_f64(REST);
+            // a frame filled takes another's place once memory is full, so the last one is written first
+            let ready = !moving && held(cache, film) && !cache.write_put_off();
             if persistent
-                && !moving
-                && held(cache, film)
+                && ready
                 && let Some(pages) = &mut self.pages
                 && let Some(f) = pages.next(&self.page_plan, film, ends)
             {
@@ -2649,7 +2665,7 @@ impl GpuRenderer for Stage {
                 } else {
                     // One layout per turn; no queue of future captures in front of a live ask. A frame let go from
                     // memory is looked for on disk first: its pages would be drawn again for nothing.
-                    let there = if settled(cache, f) {
+                    let there = if settled(cache, filled, f) {
                         Some(true)
                     } else {
                         cache.on_disk(place_of(f, sizes, placed, seen), size)
@@ -2681,15 +2697,24 @@ impl GpuRenderer for Stage {
                 }
             }
             let next = page_fill.as_ref().map(|(f, _)| *f).or_else(|| {
-                (!moving && held(cache, film))
-                    .then(|| self.heavy.to_fill(film, fps, ends, |f| settled(cache, f)))
+                ready
+                    .then(|| (self.heavy).to_fill(film, fps, ends, |f| settled(cache, filled, f)))
                     .flatten()
             });
             if let Some(f) = next {
-                let due = rested + Duration::from_secs_f64(REST);
+                let place = place_of(f, sizes, placed, seen);
                 if begun < due {
                     if let Some(ticker) = &self.ticker {
                         ticker.at(due);
+                    }
+                } else if page_fill.is_none() && cache.on_disk(place, size) != Some(false) {
+                    // let go from memory, or drawn before the project was opened again: it is read when it is played.
+                    // While the reader looks, it wakes the view with its answer
+                    if cache.on_disk(place, size) == Some(true) {
+                        filled.insert(cache.place_key(place));
+                        if let Some(waker) = &self.waker {
+                            waker.wake();
+                        }
                     }
                 } else if let Ok(mut drawn) = session.frame_at(At {
                     frame: f,
@@ -2708,8 +2733,7 @@ impl GpuRenderer for Stage {
                             ))))
                     });
                     let eligible = prims.outside.is_empty() || outside.is_some();
-                    let kept = eligible
-                        && cache.fill(gpu, place_of(f, sizes, placed, seen), &prims, whole, size);
+                    let kept = eligible && cache.fill(gpu, place, &prims, whole, size);
                     if let Some(live) = outside {
                         gpu.outside = live;
                     }
@@ -2717,14 +2741,16 @@ impl GpuRenderer for Stage {
                         self.fill_failures += 1;
                     } else if kept {
                         self.fill_failures = 0;
+                        if cache.backed() {
+                            filled.insert(cache.place_key(place));
+                        }
                         if let Some(waker) = &self.waker {
                             waker.wake();
                         }
                     } else if gpu.refused_frame().is_some() {
                         // that frame alone is too much for the GPU: more memory would not help it, and the others
                         // are filled
-                        let place = place_of(f, sizes, placed, seen);
-                        self.unfillable.insert(cache.place_key(place));
+                        filled.insert(cache.place_key(place));
                         if let Some(waker) = &self.waker {
                             waker.wake();
                         }
@@ -3386,6 +3412,7 @@ mod tests {
         let store = Baked {
             origin: format!("http://{}", listener.local_addr().unwrap()),
             timeout: Duration::from_millis(100),
+            let_go: Default::default(),
         };
         // The listener queues connections but sends no response. Close it even on regression.
         let (tx, rx) = std::sync::mpsc::channel();
@@ -4201,6 +4228,8 @@ mod tests {
 #[cfg(test)]
 mod unload;
 
+#[cfg(test)]
+mod fill_disk;
 #[cfg(test)]
 mod give_back;
 

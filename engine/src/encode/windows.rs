@@ -126,7 +126,9 @@ impl MediaFoundation {
         let codec = match s.codec {
             Codec::H264 => MFVideoFormat_H264,
             Codec::Hevc => MFVideoFormat_HEVC,
-            Codec::ProRes => return Err("Media Foundation has no ProRes encoder".into()),
+            Codec::ProRes | Codec::Vp9 => {
+                return Err("Media Foundation has no ProRes or VP9 encoder".into());
+            }
         };
         let (primaries, transfer, matrix) = match s.colour {
             Output::Srgb => (
