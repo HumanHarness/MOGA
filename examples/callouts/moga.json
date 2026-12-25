@@ -1,7 +1,7 @@
 {
   "name": "Callouts",
   "lang": "en",
-  "format": "3.0",
+  "format": "4.0",
   "packages": {
     "@moga/callouts": {
       "name": "@moga/callouts",
