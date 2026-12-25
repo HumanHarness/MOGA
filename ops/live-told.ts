@@ -10,8 +10,10 @@ type Tell = (dir: string, file: string) => void;
 const EVERY = 1000;
 /** When each media file was last said, by project and file. */
 const files = new Map<string, number>();
-/** Each project's status as last seen, when it was last said, and the word owed for a change since. */
-const statuses = new Map<string, { seen: string; at: number; owed?: ReturnType<typeof setTimeout> }>();
+/** Each project's status as last seen. */
+const seen = new Map<string, string>();
+/** When each project's status was last said, and the word owed for a change since. */
+const said = new Map<string, { at: number; owed?: ReturnType<typeof setTimeout> }>();
 
 /** What of a status the Studio words: how many wait, not which, and not how far a media file has got (told apart). */
 const worded = (s: SyncStatus) =>
@@ -27,13 +29,12 @@ const worded = (s: SyncStatus) =>
   ]);
 
 /** Tells the Studio that a project's status changed: at once, then (a drag sends one change after another) at most once
- * in EVERY, always after the last change, so what the Studio last asked for is never older than what it was told. */
-function statusMoved(dir: string, s: SyncStatus, tell: Tell) {
-  const seen = worded(s);
-  const last = statuses.get(dir) ?? { seen: '', at: -Infinity };
-  if (last.seen === seen) return;
-  last.seen = seen;
-  statuses.set(dir, last);
+ * in EVERY, always after the last change, so what the Studio last asked for is never older than what it was told. Also
+ * for what a status says that live sync does not know: the browser's storage has the last change (web/src/serve.ts). */
+export function statusMoved(folder: string, tell: Tell) {
+  const dir = path.resolve(folder);
+  const last = said.get(dir) ?? { at: -Infinity };
+  said.set(dir, last);
   if (last.owed) return;
   const say = () => {
     last.owed = undefined;
@@ -57,5 +58,8 @@ export function tellStatus(folder: string, s: SyncStatus, tell: Tell) {
     files.set(key, now);
     tell(dir, file);
   }
-  statusMoved(dir, s, tell);
+  const words = worded(s);
+  if (seen.get(dir) === words) return;
+  seen.set(dir, words);
+  statusMoved(dir, tell);
 }

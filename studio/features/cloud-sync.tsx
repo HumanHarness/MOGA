@@ -85,26 +85,37 @@ const load = (w = here()) => {
 /** How long a change of this copy's waits on the room before the rail says so (ms). Each edit waits a moment (sent,
  * then answered) and a drag sends one after another, so 待上传 → 待确认 → 已同步 would flicker on every edit. Until
  * then the rail says only its plain name (cloud-panel.tsx word), never 已同步; the status itself (the panel,
- * sync_state, formal/sync/Status.tla) says the waiting at once. */
+ * sync_state, formal/sync/Status.tla) says the waiting at once. A change on its way to the browser's storage (the web
+ * version, 未保存到本机) waits a moment on every edit too, and is said the same way (#2856). */
 export const WAIT_SAY_MS = 1500;
-const waitLasted = scoped(false);
-const waitTimers = new WeakMap<Win, ReturnType<typeof setTimeout>>();
-/** Whether this window's status has said a change waits (pending or unconfirmed) for WAIT_SAY_MS without a break. */
-export const waitSaid = () => waitLasted();
-/** Times how long the status has said a change waits: from the first status that says so, across what it waits on
- * (pending, then unconfirmed), until one says nothing waits or there is none. */
+/** Times how long each window's status has said something waits: from the first status that says so until one says it
+ * does not, or there is none. `said`: whether it has for WAIT_SAY_MS without a break. */
+function lasting() {
+  const said = scoped(false);
+  const timers = new WeakMap<Win, ReturnType<typeof setTimeout>>();
+  const hear = (w: Win, waits: boolean) => {
+    if (waits && timers.has(w)) return;
+    clearTimeout(timers.get(w));
+    timers.delete(w);
+    w.run(() => said.set(false));
+    if (waits)
+      timers.set(
+        w,
+        setTimeout(() => !w.closed && w.run(() => said.set(true)), WAIT_SAY_MS),
+      );
+  };
+  return { said: () => said(), hear };
+}
+const roomWait = lasting();
+const storeWait = lasting();
+/** Whether a change has waited on the room (pending, then unconfirmed) long enough for the rail to say so. */
+export const waitSaid = roomWait.said;
+/** Whether a change has waited on the browser's storage long enough for the rail to say so. */
+export const storeWaitSaid = storeWait.said;
 function heard(w: Win, s: Status | null) {
   const l = s?.liveSync;
-  const waits = !!l && l.state !== 'off' && !!(l.pending?.length || l.unconfirmed?.length);
-  if (waits && waitTimers.has(w)) return;
-  clearTimeout(waitTimers.get(w));
-  waitTimers.delete(w);
-  w.run(() => waitLasted.set(false));
-  if (waits)
-    waitTimers.set(
-      w,
-      setTimeout(() => !w.closed && w.run(() => waitLasted.set(true)), WAIT_SAY_MS),
-    );
+  roomWait.hear(w, !!l && l.state !== 'off' && !!(l.pending?.length || l.unconfirmed?.length));
+  storeWait.hear(w, s?.local?.state === 'pending');
 }
 
 /** The room's kept values (sync.md#offline) this device already told of, by cloud project and id, with when: the room keeps them 30 days
