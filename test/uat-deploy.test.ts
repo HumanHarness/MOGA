@@ -343,7 +343,8 @@ test('deploy-uat.yml workflow follows feature/wgpu only, serialized, pinned to t
   assert.match(buildIf, /github\.ref == 'refs\/heads\/main'/);
   assert.match(buildIf, /github\.ref == 'refs\/heads\/feature\/wgpu'/);
   // Two runners to wait for, not one: what builds the site never shares a runner with the Cloudflare token
-  assert.deepEqual(Object.keys(doc.jobs), ['build-web', 'deploy']);
+  assert.deepEqual(Object.keys(doc.jobs), ['build-web', 'deploy', 'nothing-deployed']);
+  assert.doesNotMatch(JSON.stringify(doc.jobs['nothing-deployed']), /secrets\.|environment/);
   assert.equal(doc.jobs['build-web']?.environment, undefined, 'build-web must not load uat environment credentials');
   assert.ok(!JSON.stringify(doc.jobs['build-web']).includes('secrets.'), 'build-web must not read a secret');
   assert.equal(doc.jobs.deploy?.needs, 'build-web');
@@ -402,12 +403,14 @@ test('UAT verifies push CI and the live branch after building, before either Wor
   fs.writeFileSync(
     stub,
     `
-    const { head, run, failure } = JSON.parse(process.env.FIXTURE);
+    const { head, run, newest, failure } = JSON.parse(process.env.FIXTURE);
     const base = 'https://api.github.com/repos/test/moga/';
     global.fetch = async url => {
       if (url === base + 'git/ref/heads/feature/wgpu') return Response.json({ object: { sha: head } });
       if (url === base + 'compare/' + process.env.TARGET_SHA + '...' + head + '?per_page=1')
         return Response.json({ status: failure === 'diverged' ? 'diverged' : 'ahead', merge_base_commit: { sha: process.env.TARGET_SHA } });
+      if (url === base + 'actions/workflows/ci.yml/runs?branch=feature%2Fwgpu&event=push&per_page=1')
+        return Response.json({ workflow_runs: [{ head_sha: newest }] });
       if (url !== base + 'actions/workflows/ci.yml/runs?branch=feature%2Fwgpu&event=push&head_sha=' + process.env.TARGET_SHA + '&per_page=1')
         throw Error('Unexpected URL: ' + url);
       if (failure === 'api') return new Response(null, { status: 403 });
@@ -415,7 +418,8 @@ test('UAT verifies push CI and the live branch after building, before either Wor
     };
   `,
   );
-  function check(head: string, run: object | null, env = {}, failure = '') {
+  /** `newest`: the newest commit a push CI ran on; the branch's head, unless later commits changed documents alone. */
+  function check(head: string, run: object | null, env = {}, failure = '', newest = head) {
     fs.writeFileSync(output, '');
     const result = spawnSync(process.execPath, ['--unhandled-rejections=strict', script], {
       cwd: tmp,
@@ -426,7 +430,7 @@ test('UAT verifies push CI and the live branch after building, before either Wor
         GITHUB_OUTPUT: output,
         TARGET_SHA: SHA_A,
         TRIGGER: 'workflow_run',
-        FIXTURE: JSON.stringify({ head, run, failure }),
+        FIXTURE: JSON.stringify({ head, run, newest, failure }),
         ...env,
       },
     });
@@ -441,6 +445,10 @@ test('UAT verifies push CI and the live branch after building, before either Wor
   assert.equal(check(SHA_A, green, { TRIGGER: 'workflow_dispatch' }), 'decision=deploy');
   assert.equal(check(SHA_A, green), 'decision=deploy');
   assert.equal(check(SHA_B, green), 'decision=stale');
+  // the commits after it started no CI, so nothing else will deploy it
+  assert.equal(check(SHA_B, green, {}, '', SHA_A), 'decision=deploy');
+  assert.equal(check(SHA_B, { ...green, conclusion: 'failure' }, {}, '', SHA_A), 'decision=unverified');
+  assert.equal(check(SHA_B, green, {}, 'diverged', SHA_A), 'decision=unverified');
   for (const change of [{ status: 'in_progress' }, { conclusion: 'failure' }, { head_sha: SHA_B }, { event: 'pull_request' }, { head_repository: null }]) {
     assert.equal(check(SHA_A, { ...green, ...change }), 'decision=unverified');
   }
@@ -451,4 +459,41 @@ test('UAT verifies push CI and the live branch after building, before either Wor
   assert.equal(check(SHA_B, null, manual), 'decision=stale');
   assert.equal(check(SHA_B, null, { ...manual, INPUT_REF: SHA_A }), 'decision=rollback');
   assert.equal(check(SHA_A, null, { ...manual, INPUT_REF: SHA_A }), 'decision=unverified');
+});
+
+test('a run that deploys nothing warns so, with why; one that deploys, or a dry run, does not', (t) => {
+  const { deploy, 'nothing-deployed': job } = parseYaml(fs.readFileSync(path.join(REPO, '.github/workflows/deploy-uat.yml'), 'utf8')).jobs;
+  // a job of its own, there only when nothing was deployed; skipped when the deploy failed, which is red already
+  assert.equal(job.if, "needs.build-web.outputs.dry_run != 'true' && needs.deploy.outputs.decision != 'deploy' && needs.deploy.outputs.decision != 'rollback'");
+  assert.equal(deploy.outputs.decision, '${{ steps.gate.outputs.decision || steps.stale.outputs.decision }}');
+  const [step] = job.steps as { shell: string; run: string }[];
+  assert.equal(step!.shell, 'node --unhandled-rejections=strict {0}');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uat-warn-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(tmp, 'warn'), step!.run!);
+  fs.writeFileSync(
+    path.join(tmp, 'github.cjs'),
+    `global.fetch = async () => process.env.HEAD ? Response.json({ object: { sha: process.env.HEAD } }) : new Response(null, { status: 503 });`,
+  );
+  const warned = (env: Record<string, string>) => {
+    const summary = path.join(tmp, 'summary');
+    fs.writeFileSync(summary, '');
+    const r = spawnSync(process.execPath, [path.join(tmp, 'warn')], {
+      cwd: tmp,
+      encoding: 'utf8',
+      env: { NODE_OPTIONS: '--require ./github.cjs', GITHUB_REPOSITORY: 'test/moga', GITHUB_STEP_SUMMARY: summary, TARGET_SHA: SHA_A, ...env },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const said = /^::warning title=Nothing deployed to UAT::(.*)$/m.exec(r.stdout)?.[1];
+    assert.ok(said, r.stdout);
+    assert.equal(fs.readFileSync(summary, 'utf8'), `> [!WARNING]\n> ${said}\n\n`);
+    return said;
+  };
+  const end = `. ${SHA_A} was not deployed by this run.`;
+  assert.equal(warned({ DECISION: 'stale', HEAD: SHA_B }), `Nothing deployed: feature/wgpu is now at ${SHA_B}${end}`);
+  assert.equal(warned({ DECISION: 'stale' }), `Nothing deployed: feature/wgpu is now at another commit (GitHub returned 503)${end}`);
+  assert.equal(warned({ DECISION: 'skip-stale', LIVE_SHA: SHA_B }), `Nothing deployed: UAT already runs the newer ${SHA_B}${end}`);
+  assert.equal(warned({ DECISION: 'skip-duplicate' }), `Nothing deployed: UAT already runs this commit${end}`);
+  assert.equal(warned({ DECISION: 'unverified' }), `Nothing deployed: its push CI run, or its place on feature/wgpu, could not be verified${end}`);
+  assert.equal(warned({ DECISION: '' }), `Nothing deployed: the decision was missing${end}`);
 });
