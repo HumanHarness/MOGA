@@ -98,6 +98,8 @@ const ENGINE = [
   /^engine\//,
   /^core\/colour-interpretations\.json$/,
   /^core\/colour-luts\//,
+  // the video tokens, compiled in (engine/format/src/eval/own_tokens.rs)
+  /^tokens\/tokens\.json$/,
   /^runtime\/engine-(?:serve|worker|client|media|pages)\.ts$/,
   /^rust-toolchain\.toml$/,
   /^\.github\/workflows\/ci\.yml$/,

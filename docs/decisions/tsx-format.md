@@ -339,9 +339,15 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   files a composition names (`engine/format/src/summary.rs` `Named`), and `lint` and the answer to an edit check each is
   there (`ops/tsx-media.ts`): `media/missing`, or `media/unknown` for an id (`media:<id>`), with the path to write. Its
   hash and its record stay in `library/media.json` as today.
-- **Tokens** are strings in braces, checked against the project's tokens (`unknown-token`, with did-you-mean). Text a
-  person reads is drawn in the language asked: a `<Text>`'s words, and a `string` or `list` parameter that says
-  `translate: true` (`x-m3e-text` in 0.x). The compiler looks each up in `locales/<lang>.json` as the source writes it
+- **Tokens** are strings in braces, checked against the project's tokens (`unknown-token`, with did-you-mean). A size,
+  a spring or an ease is read with `token("size.title")`, in an expression or as the whole value. The project's own are
+  the DTCG file `moga.json` names (`tokens`, over M3 Expressive's and MOGA's); the compiler reads it with the source,
+  as it reads the translations, and writes each value where its name is (`engine/format/src/eval/own_tokens.rs`), a
+  colour with a dark value as `light-dark()`. So every place that keys a picture by its sources sees a changed token
+  (`sourceFiles`, `ops/engine-preview.ts`), and a token held at another value in the Studio is that file changed for
+  the preview alone. A film copied to another project or a bundle takes the own tokens it names with it
+  (`ops/token-carry.ts`). Text a person reads is drawn in the language asked: a `<Text>`'s words, and a `string` or
+  `list` parameter that says `translate: true` (`x-m3e-text` in 0.x). The compiler looks each up in `locales/<lang>.json` as the source writes it
   (`moga-gpu --lang en`, `lang` on an operation), before anything is measured, so layout follows the translation; words
   with none are drawn as written. An id, a name, a token or a path is never looked up. `translate` on another type is
   `bad-params`.

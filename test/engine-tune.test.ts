@@ -105,23 +105,34 @@ test('a step looked at shows its layer up to it and leaves every other layer out
   assert.ok('entry' in none && none.files[none.entry]!.includes('title-glow'));
 });
 
-test('the stage resolves held and saved project token values in the requested theme without changing the TSX file', () => {
+test("a token held or saved is in the preview's files as the project's, and nothing of the project changes", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'token-preview-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
   const rel = 'compositions/film.tsx';
   const original =
     'export default (<Composition id="film" width={640} height={360} duration={1}><Rect id="r" fill="{brand.red}" w={100} h={50} /></Composition>);';
   fs.writeFileSync(path.join(dir, rel), original);
-  const own = { 'brand.red': { value: '#123456', dark: '#abcdef' } };
-  const preview = (theme: string, token?: Record<string, unknown>) => {
-    const made = tsxPreview(dir, rel, parseTsx, token ? { $token: token } : null, undefined, own, theme);
+  const key = (f: string) => path.join(dir, f).split(path.sep).join('/');
+  const preview = (token?: Record<string, unknown>) => {
+    const made = tsxPreview(dir, rel, parseTsx, token ? { $token: token } : null);
     assert.ok('entry' in made);
-    return parseTsx(made.files[made.entry]!).root[0]!.children[0]!.attrs.fill;
+    const config = made.files[key('moga.json')];
+    const tokens = config && (JSON.parse(config) as { tokens?: string }).tokens;
+    const own = tokens && made.files[key(tokens)];
+    return own ? flattenTokens(JSON.parse(own))['brand.red'] : undefined;
   };
-  assert.equal(preview('light'), '"#123456"');
-  assert.equal(preview('dark', { ref: '{brand.red}', value: '#000000', dark: '#aa00ff' }), '"#aa00ff"');
-  assert.equal(preview('dark'), '"#abcdef"');
-  assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), original);
+  // held before the project has a token of its own
+  assert.equal(preview(), undefined);
+  assert.equal(preview({ ref: '{brand.red}', value: '#000000' })!.value, '#000000');
+  assert.ok(!fs.existsSync(path.join(dir, 'moga.json')));
+  // saved, in the file moga.json names, then held at another value
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'x', tokens: 'brand.json' }));
+  const saved = JSON.stringify({ brand: { red: { $type: 'color', $value: '#123456', $extensions: { dark: '#abcdef' } } } });
+  fs.writeFileSync(path.join(dir, 'brand.json'), saved);
+  assert.deepEqual([preview()!.value, preview()!.dark], ['#123456', '#abcdef']);
+  const held = preview({ ref: '{brand.red}', value: '#000000', dark: '#aa00ff' })!;
+  assert.deepEqual([held.value, held.dark], ['#000000', '#aa00ff']);
+  assert.deepEqual([fs.readFileSync(path.join(dir, rel), 'utf8'), fs.readFileSync(path.join(dir, 'brand.json'), 'utf8')], [original, saved]);
 });
 
 test('legacy previews derive from the original document and leave its source times and tokens intact', () => {
