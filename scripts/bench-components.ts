@@ -8,18 +8,17 @@
 //   seek p50/p95 ms to a random frame;
 // and with the renderer, cold (frame cache emptied): frames per second on 1 and 3 workers.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
+import { jsonProject } from '../test/helpers.ts';
 
 process.env.MOGA_JSON_STAGE ??= '1'; // it measures the JSON stage
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-components-'));
-fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+const dir = jsonProject();
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 

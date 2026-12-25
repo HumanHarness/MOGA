@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { nameChanges } from '../ops/history-names.ts';
@@ -17,7 +17,7 @@ const agent = (chat: string) => ({ kind: 'agent' as const, surface: 'mcp' as con
 
 /** A project with history started, and the other process half way through a change: lock held, file written, no commit. */
 function halfWay() {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const p = createContext(dir).project;
   history.checkpoint(p);
   fs.mkdirSync(path.join(dir, 'history', 'lock'));

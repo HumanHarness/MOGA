@@ -8,7 +8,7 @@ import { Library } from '../ops/library.ts';
 import { feedbackShape, idOfPath, ownClockStart, pathOf, targetPath } from '../core/feedback-targets.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 test('a record from before: its element, the elements picked and a region become targets; time follows the first', () => {
   const s = feedbackShape(
@@ -50,7 +50,7 @@ test('paths and clocks', () => {
   assert.equal(ownClockStart(4, undefined), 4);
 });
 
-const dir = tmpProject();
+const dir = jsonProject();
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
@@ -94,7 +94,7 @@ test('a record saved before targets existed is listed with them', async () => {
 });
 
 test('add_note about a node of a layer keeps it after the layer, follows the layer, and says when the node is gone', async () => {
-  const d = tmpProject();
+  const d = jsonProject();
   fs.copyFileSync(path.join(import.meta.dirname, '../engine/fixture/source/layers.tsx'), path.join(d, 'compositions/layers.tsx'));
   const c = createContext(d);
   const at = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, c);

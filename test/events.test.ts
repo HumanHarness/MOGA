@@ -11,10 +11,10 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { createHandler, failed, listen } from '../server/http.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 test('folders that come and go under the project do not crash the live-update stream', async (t) => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const srv = await listen(createHandler(ctx.project, { ctx }));
   const crashes: Error[] = [];
   const onCrash = (e: Error) => crashes.push(e);
@@ -67,7 +67,7 @@ test('folders that come and go under the project do not crash the live-update st
 });
 
 test('a clip replaced under its name from outside MOGA is told, a copy still being made is not', async (t) => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const srv = await listen(createHandler(ctx.project, { ctx }));
   const port = (srv.address() as { port: number }).port;
   const req = http.get(`http://127.0.0.1:${port}/api/events`);
@@ -94,7 +94,7 @@ test('a clip replaced under its name from outside MOGA is told, a copy still bei
 });
 
 test("a page's files written from outside MOGA are told, hidden ones are not", async (t) => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const srv = await listen(createHandler(ctx.project, { ctx }));
   const port = (srv.address() as { port: number }).port;
   const req = http.get(`http://127.0.0.1:${port}/api/events`);
@@ -154,7 +154,7 @@ test('a request that fails after its answer began is cut off, not answered twice
 });
 
 test('a TSX composition reported by another device reaches Studio even without native notifications', async (t) => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   t.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close() {} }));
   const srv = await listen(createHandler(ctx.project, { ctx }));
   const port = (srv.address() as { port: number }).port;
@@ -190,7 +190,7 @@ test('a TSX composition reported by another device reaches Studio even without n
 });
 
 test('a stream with nothing to tell is still heard from within a minute, whether its project is there or gone', async (t) => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const srv = await listen(createHandler(ctx.project, { ctx }));
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { port } = srv.address() as { port: number };

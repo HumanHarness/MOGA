@@ -7,7 +7,7 @@ import { placeFeedback, type ElementNow, type World } from '../core/feedback-pla
 import type { Target } from '../core/feedback-targets.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 const el = ({ keys = {}, ...o }: Partial<Omit<ElementNow, 'keys'>> & { keys?: Record<string, number[]> } = {}): ElementNow => ({
   kind: 'text',
@@ -86,7 +86,7 @@ test('past the home’s end, or outside the clip it follows, it is outside', () 
   assert.equal(placeFeedback(s, was, world({ hero: el() })).outside, undefined);
 });
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const listed = async (id: string) => (await run('list_notes', { composition: 'teaser' })).find((n: any) => n.id === id);
 

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { seedComponent, legacyComponent, jsonProject, REPO, tmpProject } from './helpers.ts';
+import { seedComponent, legacyComponent, REPO, jsonProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { MG } from '../ops/project.ts';
@@ -42,7 +42,7 @@ const ls = (dir: string, sub: string) => {
 };
 
 test('conversion reuses one native definition and isolates a project DOM component in an Html layer', async () => {
-  const dir = tmpProject('components');
+  const dir = jsonProject('components');
   const ctx = createContext(dir);
   seedComponent(dir, { ...legacyComponent, tag: 'local-caption' });
   const file = path.join(dir, 'compositions/reuse.json');
@@ -73,7 +73,7 @@ test('conversion reuses one native definition and isolates a project DOM compone
 
 for (const kind of ['bundle', 'package']) {
   test('conversion keeps edited source and schema from a ' + kind, async () => {
-    const original = createContext(tmpProject('components'));
+    const original = createContext(jsonProject('components'));
     const tag = 'stat-tile';
     const pack = { name: '@moga/components', version: '1.0.0', preview: false };
     const { file } = (
@@ -161,7 +161,7 @@ for (const kind of ['bundle', 'package']) {
 }
 
 test('a directly translated tag also uses the edited project definition', async () => {
-  const dir = tmpProject('tobs');
+  const dir = jsonProject('tobs');
   const ctx = createContext(dir);
   const tag = 'm3e-button';
   seedComponent(dir, { tag, ...legacyComponent, file: 'component.ts' });
@@ -171,7 +171,7 @@ test('a directly translated tag also uses the edited project definition', async 
 });
 
 test("in the tab, where only the hashes of MOGA's example components come with the build, the sample's m3e-shape is drawn natively, as it is here", async () => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   const ctx = createContext(dir);
   fs.writeFileSync(
     path.join(dir, 'compositions/shape.json'),
@@ -274,7 +274,7 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
 });
 
 test("a project's own colours, sizes and eases keep their names, the ones in TASTE.md now in its tokens file, and going back to before it puts both back", async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   fs.rmSync(path.join(dir, 'compositions'), { recursive: true, force: true });
   fs.mkdirSync(path.join(dir, 'compositions'));
   const put = (rel: string, v: unknown) => fs.writeFileSync(path.join(dir, rel), typeof v === 'string' ? v : JSON.stringify(v));
@@ -338,7 +338,7 @@ test("a project's own colours, sizes and eases keep their names, the ones in TAS
 });
 
 test('the JSON assets go aside with the compositions, and going back to before it from history puts them back', async () => {
-  const dir = tmpProject('tobs');
+  const dir = jsonProject('tobs');
   const ctx = createContext(dir);
   const assets = ls(dir, 'assets');
   assert.ok(assets.length);
@@ -369,7 +369,7 @@ test('a composition with a TSX file of its name stays in JSON; one that would no
   assert.ok(fs.existsSync(path.join(dir, 'compositions/showcase.json')));
 
   // a number parameter given words: its TSX would not compile
-  const bad = tmpProject('components');
+  const bad = jsonProject('components');
   const showcase = path.join(bad, 'compositions/showcase.json');
   fs.writeFileSync(showcase, fs.readFileSync(showcase, 'utf8').replace('"target": 12480', '"target": "many"'));
   const before = ls(bad, 'compositions');

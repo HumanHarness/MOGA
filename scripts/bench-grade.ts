@@ -9,12 +9,12 @@
 //   pass   ms the adjustment canvas takes to draw a frame (snapshot, shader, copy back; p50)
 // and with the renderer (cold, nothing cached): seconds for the whole composition. Writes out/bench/grade.json.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
+import { jsonProject } from '../test/helpers.ts';
 
 process.env.MOGA_JSON_STAGE ??= '1'; // it measures the JSON stage
 
@@ -26,8 +26,7 @@ const arg = (k: string) => {
 const channel = arg('--channel');
 const [W, H] = (arg('--size') ?? '1920x1080').split('x').map(Number);
 const shown = Number(arg('--fit') ?? W);
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-grade-'));
-fs.cpSync(path.join(REPO, 'examples/sample'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+const dir = jsonProject('sample');
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 

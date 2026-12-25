@@ -1,6 +1,6 @@
 # MOGA sample project (English)
 
-A 94-second promo film for MOGA, made with MOGA. The main composition is `compositions/moga-promo.json`.
+A 94-second promo film for MOGA, made with MOGA. The main composition is `compositions/moga-promo.tsx`.
 
 It is built only from motion-graphics pieces: the pain of describing a change in words and of repeating the same
 note ten times, four chapters (the agent does it, circle it, AI reviews too, for real), a note becoming a rule, and

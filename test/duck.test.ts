@@ -13,7 +13,7 @@ import { createContext } from '../ops/context.ts';
 import { idOf } from '../ops/media-ids.ts';
 import { registry } from '../ops/registry.ts';
 import { readTsx } from '../ops/tsx-nodes.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 const SHAPE = { by: -12, attack: 0.15, release: 0.4, hold: 0.3 };
 const DOWN = 10 ** (-12 / 20);
@@ -90,7 +90,7 @@ test('loud stretches join across short pauses and leave out clicks', () => {
 
 // duck_music on a composition: speech found from the voice's level or its transcript, the dip written into the music's
 // volume, again from where it started, and taken away
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 after(() => ctx.renderer.close());
 const dir = ctx.project.dir;
 const run = (name: string, input: object) => registry.run(name, input, ctx) as Promise<any>;

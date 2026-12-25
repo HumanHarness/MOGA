@@ -16,10 +16,12 @@ export function tmpProject(example = 'tobs') {
 
 /** A throwaway copy of an example as it was in JSON (MOGA 0.x): its components, with the compositions and moga.json kept
  * in test/fixtures/json-projects. For what reads or converts an old project. */
-export function jsonProject(example: string) {
+export function jsonProject(example = 'tobs') {
   const dir = tmpProject(example);
-  for (const f of ['compositions', 'packages', 'golden', 'moga.json']) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
-  fs.cpSync(path.join(REPO, 'test/fixtures/json-projects', example), dir, { recursive: true });
+  const kept = path.join(REPO, 'test/fixtures/json-projects', example);
+  if (!fs.existsSync(kept)) return dir; // an example still in JSON
+  for (const f of ['assets', 'compositions', 'packages', 'pages', 'golden', 'moga.json']) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+  fs.cpSync(kept, dir, { recursive: true });
   return dir;
 }
 

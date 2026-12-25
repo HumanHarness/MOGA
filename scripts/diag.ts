@@ -17,9 +17,9 @@
 //       playhead as the Studio does (MOGA.scrub: frames decoded in the page); stills, as a render does (renderFrame)
 // Spans and their names are in runtime/diag.ts. Results go to out/diag/<what>.json and print as a table.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { jsonProject } from '../test/helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const OUT = path.join(REPO, 'out/diag');
@@ -28,8 +28,7 @@ const arg = (k: string, d: string) => rest.find((a) => a.startsWith(`--${k}=`))?
 const list = (k: string, d: string) => arg(k, d).split(',').filter(Boolean);
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const fresh = () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-diag-'));
-  fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const dir = jsonProject();
   return dir;
 };
 

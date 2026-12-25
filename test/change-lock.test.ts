@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
@@ -15,7 +15,7 @@ import * as history from '../ops/history.ts';
 const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
 test('a change waits for a write under way in another process, and never reads its half-written file', async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   // an agent's turn: a change it makes reads the composition as it was first (to remind it of what the person decided)
   const ctx = { ...createContext(dir), surface: 'mcp' as const, by: { chat: 'c1', message: 'm1' } };
   const file = path.join(dir, 'compositions', 'teaser.json');
@@ -45,7 +45,7 @@ test("an agent's edit over MCP waits for a write under way in another process: i
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
   const { REPO } = await import('./helpers.ts');
-  const dir = tmpProject();
+  const dir = jsonProject();
   const file = path.join(dir, 'compositions', 'teaser.json');
   const whole = fs.readFileSync(file, 'utf8');
   const ctx = createContext(dir);
@@ -79,7 +79,7 @@ test("an agent's edit over MCP waits for a write under way in another process: i
 
 test("a stalled holder that is still running keeps the project's lock; a dead one's is broken; a release never removes another's", async () => {
   const { spawn } = await import('node:child_process');
-  const dir = tmpProject();
+  const dir = jsonProject();
   const lock = path.join(dir, 'history', 'lock');
   const was = { ...history.lockTiming };
   Object.assign(history.lockTiming, { beatMs: 20, staleMs: 100, hardMs: 600 });

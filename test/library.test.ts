@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { MG } from '../ops/project.ts';
 import { inlineCompositions } from '../core/labels.ts';
 import { patchJson } from './patch-json.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
 test('timeline groups layers into tracks by the asset they show', async () => {
@@ -30,7 +30,7 @@ test('timeline groups layers into tracks by the asset they show', async () => {
 test('the library opens the source of each composition definition once, including deep inline compositions', async () => {
   const leaf = { id: 'inner', type: 'composition', elements: [{ id: 'caption', type: 'text', props: { text: 'Hello' } }] };
   const outer = { id: 'outer', type: 'composition', elements: [leaf] };
-  const local = createContext(tmpProject());
+  const local = createContext(jsonProject());
   const doc = {
     version: 2,
     meta: { duration: 4 },
@@ -418,7 +418,7 @@ test('show_in_studio points the Studio at a moment without changing the project'
 });
 
 test('show_in_studio pins an ordered comparison without writing history, even with TSX alongside JSON', async () => {
-  const local = createContext(tmpProject());
+  const local = createContext(jsonProject());
   const show = (compare: unknown, other = {}) => registry.run('show_in_studio', { compare, ...other }, local);
   const history = () => registry.run('history', {}, local) as Promise<{ id: string }[]>;
   const notice = () => JSON.parse(fs.readFileSync(path.join(local.project.dir, 'out/show.json'), 'utf8'));
@@ -520,7 +520,7 @@ test('folder makes, fills and renames a folder in one tool', async () => {
 // a code element's declared params (add_code's params): each default set as a "param:<name>" prop a keyframe can
 // move, and the declaration kept on the element for the Studio's knobs
 test('declared params start at their defaults and stay on the element', async () => {
-  const c = createContext(tmpProject());
+  const c = createContext(jsonProject());
   const params = {
     speed: { type: 'number', label: 'Speed', min: 0, max: 4, step: 0.1, unit: 'x', default: 1.5 },
     mood: { type: 'choice', options: ['calm', 'wild'], default: 'calm' },
@@ -543,7 +543,7 @@ test('a sound under a composition can be judged as an example, like any element'
 });
 
 test('the library lists a composition written in TSX beside the project documents', async () => {
-  const local = createContext(tmpProject());
+  const local = createContext(jsonProject());
   fs.writeFileSync(
     path.join(local.project.dir, 'compositions', 'film.tsx'),
     'export default (<Composition id="film" width={640} height={360} fps={30} duration={1} />);\n',

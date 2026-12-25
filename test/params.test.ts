@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { seedComponent, tmpProject } from './helpers.ts';
+import { seedComponent, jsonProject } from './helpers.ts';
 import { keysOf, paramsOf, segmentsOf, splitBezier, splitStop, stopsOf, withStop, withoutStop, type Stop } from '../core/params.ts';
 import { bezier, keyedAt, mixValue } from '../core/core.ts';
 import type { CompiledSegment } from '../core/types.ts';
@@ -84,7 +84,7 @@ test("a component's params carry the part of the picture they change; those with
 });
 
 test('element_params answers each component param with its group', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   const code = 'export default class extends HTMLElement { renderAt(t, props) { this.textContent = props.title; } }';
   const properties = {
@@ -119,7 +119,7 @@ test('element_params answers each component param with its group', async () => {
 });
 
 test('an agent can read and key a flat inline composition on its own clock', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   const composition = 'film';
   const world = { composition, element: 'world' };
@@ -219,7 +219,7 @@ test('stops read back from the segments they write, and the moments they make', 
 });
 
 test('camera property order survives edits to a keyframe and its resting value', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const target = { composition: 'c', element: '@camera' };
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_composition', {
@@ -241,7 +241,7 @@ test('camera property order survives edits to a keyframe and its resting value',
 });
 
 test('element_params lists the values and their keyframes; set_param sets one where it rests or at a keyframe', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('new_composition', { name: 'c' });
   await run('add_code', { composition: 'c', id: 'cube', html: '<script>window.seek = () => {}</script>', params: PARAMS });
@@ -401,7 +401,7 @@ test('a keyframe added between two keeps the motion: a speed curve or linear cut
 });
 
 test('set_param split adds a keyframe at a moment with the motion unchanged', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('new_composition', { name: 'c' });
   await run('add_code', { composition: 'c', id: 'cube', html: '<script>window.seek = () => {}</script>', params: PARAMS });
@@ -425,7 +425,7 @@ test('set_param split adds a keyframe at a moment with the motion unchanged', as
 });
 
 test('element_params says which adjustment elements grade an element: after it in its group, or after a group it is in', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_composition', {
     name: 'c',
@@ -451,7 +451,7 @@ test('element_params says which adjustment elements grade an element: after it i
 });
 
 test('set_param takes a colour look by its media id, as edit_elements and the document name it', async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('new_composition', { name: 'c' });
   await run('add_adjustment', { composition: 'c', id: 'grade', saturation: 0.4 });
@@ -480,7 +480,7 @@ test('set_param takes a colour look by its media id, as edit_elements and the do
 });
 
 test("an adjustment element's grade is its values: tuned where it rests and keyframed like any other", async () => {
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('new_composition', { name: 'c' });
   await run('add_adjustment', { composition: 'c', id: 'grade', saturation: 0.4 });

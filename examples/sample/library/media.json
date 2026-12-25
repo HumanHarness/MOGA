@@ -1,8 +1,38 @@
 {
+  "app": {
+    "path": "media/app.webm",
+    "bytes": 214230,
+    "hash": "21a8cb1df4d6063e"
+  },
+  "coffee": {
+    "path": "media/coffee.webp",
+    "bytes": 78340,
+    "hash": "39f456b26f326340"
+  },
+  "desk": {
+    "path": "media/desk.webp",
+    "bytes": 54182,
+    "hash": "b9a0dd3194d5f964"
+  },
   "launch-sequence": {
     "path": "media/launch-sequence.mp3",
     "bytes": 2241122,
     "hash": "e5f8c7047c7fd3b3"
+  },
+  "music": {
+    "path": "media/music.mp3",
+    "bytes": 912042,
+    "hash": "a4d19d23b044be53"
+  },
+  "postcard": {
+    "path": "media/postcard.webp",
+    "bytes": 34276,
+    "hash": "285c8ae5958c168d"
+  },
+  "street": {
+    "path": "media/street.webp",
+    "bytes": 44310,
+    "hash": "52a905bc057a39df"
   },
   "studio-take": {
     "path": "media/studio-take.webm",
