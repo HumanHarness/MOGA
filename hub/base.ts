@@ -103,11 +103,17 @@ export type Env = {
   /** the Team seat products (per seat, the price snapshot multiplies it by the seats): organizations (org-life.ts) */
   WAFFO_TEST_PRODUCT_TEAM_MONTHLY?: string;
   WAFFO_TEST_PRODUCT_TEAM_YEARLY?: string;
+  /** the same again: a change of seats moves the order to the product it does not have (billing-pay.ts otherTeam) */
+  WAFFO_TEST_PRODUCT_TEAM_MONTHLY_2?: string;
+  WAFFO_TEST_PRODUCT_TEAM_YEARLY_2?: string;
   /** one-time products for prepaid periods (priced per month; Team per seat): the way to pay with WeChat Pay */
   WAFFO_TEST_PRODUCT_ONETIME_PLUS?: string;
   WAFFO_TEST_PRODUCT_ONETIME_PRO?: string;
   WAFFO_TEST_PRODUCT_ONETIME_STUDIO?: string;
   WAFFO_TEST_PRODUCT_ONETIME_TEAM?: string;
+  /** an organization's checkouts open only when "on" (or "1", "true"): new ones, its next period and its seats. Webhooks,
+   * cancelling and the portal work whatever it says, so what was sold keeps working once it is off */
+  WAFFO_ORG_CHECKOUT?: string;
   /** Optional comma-separated list of Hub user ids permitted to use Test Mode billing. */
   WAFFO_TEST_ALLOW_USERS?: string;
   /** the public key trymoga.app signs invite passes with (base64url, raw Ed25519; GET /api/beta/key): who is a

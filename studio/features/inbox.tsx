@@ -2,7 +2,7 @@
 // each such version with its accept and reject. The preview header counts what the checks found.
 import { Chip } from '../ui/chip';
 import { server } from '../api';
-import { composition, lint } from '../store';
+import { lint, shownComposition } from '../store';
 import { beforeProject } from '../before-project';
 import { loadPending } from './review';
 import { locked } from './beta';
@@ -29,7 +29,7 @@ export function CheckCount() {
     return { n: 0, hint: tr('preview.checks_pass'), tone: 'good' as const, icon: 'shield-check' as const };
   };
   return (
-    <If when={composition() && checks()}>
+    <If when={shownComposition() && checks()}>
       <Chip label={String(checks()!.n)} icon={checks()!.icon} tone={checks()!.tone} hint={checks()!.hint} testID="lint-status" />
     </If>
   );

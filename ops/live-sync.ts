@@ -373,7 +373,7 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
     ...(view ? { share: view.token } : {}),
     connect: (lifetime) => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room)), lifetime),
     media: host.media ? hubMedia(room, say, host.media === 'lazy', view?.token, dir) : undefined,
-    lock: (fn) => history.exclusiveAfter(dir, fn),
+    lock: (fn, reads) => history.exclusiveAfter(dir, fn, reads),
     holds: (rel) => held(rel) || !!looks?.watch.pending(rel),
     stamps: looks?.watch.stamps,
     device: thisDevice(),

@@ -13,6 +13,7 @@ import { livePaths } from './live-files.ts';
 import { syncKind } from './sync-kinds.ts';
 import type { CopyKeep } from './live-keep.ts';
 import type { LiveSyncOptions, Run } from './live-options.ts';
+import { TURN_BEAT_MS, TurnStream } from './live-turn.ts';
 
 /** A chat message as live sync shows it before the home device's turn is in the conversation. */
 export type Shown = { id: string; role: 'user' | 'agent'; text: string; at: string; status?: 'running' | 'error'; later?: 'queued'; [k: string]: unknown };
@@ -70,6 +71,11 @@ const CHECK_REUSE = 8;
 /** How long a tool waits for the room's answer, offline or not, before it is refused as unreached (ms): a check that
  * waits is sent again each time this copy joins the room again. */
 export const CHECK_WAIT_MS = 30_000;
+/** A turn running on another copy, not heard again this long (it is said every TURN_BEAT_MS): no longer shown (ms). */
+export const TURN_SILENT_MS = 3 * TURN_BEAT_MS;
+/** The same once the room said that copy left: time for a copy whose network dropped to be back, so a short drop
+ * changes nothing on the screen (ms). */
+export const TURN_BACK_MS = TURN_BEAT_MS + 5_000;
 
 export class LiveAsks {
   private o: LiveSyncOptions;
@@ -91,8 +97,10 @@ export class LiveAsks {
   private taking?: string;
   /** A replay can need another done, never another run on this copy. */
   private finished = new Set<string>();
-  /** Each chat's turn as it grows on the copy running it, heard from the room. */
-  private streams = new Map<string, unknown>();
+  /** The turns running here, said to the other copies. */
+  private turns = new TurnStream();
+  /** Each chat's turn as it grows on the copy running it (by), heard from the room, until it is not heard of again. */
+  private streams = new Map<string, { by: string; messages: unknown[]; until: number; timer: ReturnType<typeof setTimeout> }>();
   /** Tool checks waiting on the room's answer: the lease they ask about, and what hears the answer. */
   private checks = new Map<string, { epoch: number; done: (why: Refusal | null) => void }>();
   /** Asks a person gave up on while their holder was silent with nothing done under them: cancelled once the room has
@@ -175,7 +183,7 @@ export class LiveAsks {
     const doubtful = all.filter(this.uncertain);
     const waiting = all.filter((x) => !this.uncertain(x));
     // the turn running on another copy, what of it is not in the conversation yet: the person's message, the reply
-    const live = ((this.streams.get(c.id) as Shown[] | undefined) ?? []).filter((m) => !c.messages.some((x) => x.id === m.id));
+    const live = ((this.streams.get(c.id)?.messages as Shown[] | undefined) ?? []).filter((m) => !c.messages.some((x) => x.id === m.id));
     const replying = live.some((m) => m.role === 'agent');
     const unknown = [...this.awaiting.values()].filter((a) => a.chat === c.id && !this.asks.has(a.id));
     if (!waiting.length && !live.length && !unknown.length && !doubtful.length) return c;
@@ -306,18 +314,56 @@ export class LiveAsks {
       if (this.running?.ask.id === m.id && !this.running.complete) this.lose(m.why ?? 'gone');
       const chat = ask?.chat;
       this.asks.delete(m.id);
-      if (chat && ![...this.asks.values()].some((x) => x.ask.chat === chat)) this.streams.delete(chat);
+      if (chat && ![...this.asks.values()].some((x) => x.ask.chat === chat)) this.unstream(chat);
       if (chat) this.o.onChat?.(chat);
       return;
     }
     if (m.t === 'turn') {
       if (Array.isArray(m.messages)) {
-        this.streams.set(m.chat, m.messages);
+        this.stream(m.chat, m.by, m.messages, TURN_SILENT_MS);
         for (const x of this.asks.values()) if (x.ask.chat === m.chat) x.online = true;
       }
       this.o.onChat?.(m.chat);
       return;
     }
+  }
+
+  private stream(chat: string, by: string, messages: unknown[], ms: number) {
+    clearTimeout(this.streams.get(chat)?.timer);
+    const timer = setTimeout(() => {
+      this.unstream(chat);
+      this.o.onChat?.(chat);
+    }, ms);
+    (timer as { unref?: () => void }).unref?.();
+    this.streams.set(chat, { by, messages, until: Date.now() + ms, timer });
+  }
+  private unstream(chat: string) {
+    clearTimeout(this.streams.get(chat)?.timer);
+    this.streams.delete(chat);
+  }
+
+  /** A copy left the room (closed, its network gone, let go of the project): the turns it runs are shown until it had
+   * time to come back and say them again, never longer than without this word. */
+  private left(by: string) {
+    for (const [chat, s] of this.streams) if (s.by === by) this.stream(chat, by, s.messages, Math.min(TURN_BACK_MS, Math.max(0, s.until - Date.now())));
+  }
+
+  /** A file was written here: a conversation whose turn runs here is said to the others. Nothing goes out while this
+   * copy is not joined (the room refuses one that has not said hello); joined, the turn is said again. */
+  wrote(rel: string, abs: string) {
+    const held = () => !!this.o.holds?.(rel);
+    this.turns.note(rel, abs, held, (chat, messages) => void (this.link.live() && this.link.send({ t: 'turn', chat, messages })));
+  }
+
+  /** A copy's presence, or the room's own word that it left: an empty list that names no device. */
+  present(m: Extract<FromRoom, { t: 'presence' }>) {
+    if (!m.list.length && m.device === undefined) this.left(m.by);
+  }
+
+  /** This copy stopped. */
+  stop() {
+    this.turns.stop();
+    for (const chat of this.streams.keys()) this.unstream(chat);
   }
 
   /** The room did not apply a change made under this lease: the run lost it. */
@@ -398,9 +444,11 @@ export class LiveAsks {
     // Once sent, a request may already have had side effects even if its echo was lost.
     const chats = new Set([...this.asks.values()].map((x) => x.ask.chat));
     for (const id of this.asks.keys()) if (!this.outbox.has(id)) this.asks.delete(id);
-    this.streams.clear();
+    // this copy was away: the others say the turns still running within TURN_BEAT_MS
+    for (const [chat, s] of this.streams) this.stream(chat, s.by, s.messages, TURN_SILENT_MS);
     this.taking = undefined;
     this.flush();
+    this.turns.again();
     // a tool's check that waited while this copy was away (or whose answer the dropped socket lost) is asked again
     if (this.link.live()) for (const [id, c] of this.checks) this.link.send({ t: 'check', id, epoch: c.epoch });
     for (const chat of chats) this.o.onChat?.(chat);
