@@ -453,6 +453,11 @@ pub trait Decoder {
     fn backend(&self) -> Option<&'static str> {
         None
     }
+    /// Whether it decodes on the computer's video engine beside others, one frame after another ([`Turns`]). Not said on
+    /// macOS, where it was not measured.
+    fn on_engine(&self) -> bool {
+        false
+    }
     /// Whether a frame the playhead jumped away from is given up mid-decode. So for a decoder on the CPU, where it holds
     /// up the frame jumped to for hundreds of milliseconds. Hardware finishes it soon, and a jump back into the same
     /// group of pictures goes on from there: giving it up made such a jump slower (BEAR-PC, two 4K H.264 clips).

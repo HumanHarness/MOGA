@@ -144,24 +144,32 @@ unsafe impl Sync for Gpu {}
 
 static GPU: OnceLock<Option<Gpu>> = OnceLock::new();
 
-/// Frees what closed clips held on the decoders' device. D3D11 puts off destroying what was let go of until its context
-/// is next flushed, which decoding does; a preview at rest decodes nothing, and kept hundreds of megabytes of a closed
-/// 4K clip's frames. The driver then keeps memory of its own for the next clip, until the device is trimmed: 350 MB
-/// private and 180 MB of video memory after one 4K clip on BEAR-PC (#2402).
+/// Frees what closed clips held on the decoders' device, on a thread of its own. D3D11 puts off destroying what was let
+/// go of until its context is next flushed, which decoding does; a preview at rest decodes nothing, and kept hundreds of
+/// megabytes of a closed 4K clip's frames. The driver then keeps memory of its own for the next clip, until the device
+/// is trimmed: 350 MB private and 180 MB of video memory after one 4K clip on BEAR-PC (#2402). That takes 17 to 40 ms
+/// there, which the drawing thread, that calls this, does not wait for.
 pub fn free_closed() {
-    if let Some(Some(gpu)) = GPU.get()
-        && let Ok(context) = unsafe { gpu.device.GetImmediateContext() }
-        && let Ok(device) = gpu.device.cast::<IDXGIDevice3>()
-        && let Ok(_held) = Held::new(&gpu.device)
-    {
-        // SAFETY: this thread holds the device, so no decoder is between two calls on the context; a trim asks for its
-        // state to be cleared first, and each frame split sets all it uses (`Split::run`)
-        unsafe {
-            context.ClearState();
-            context.Flush();
-            device.Trim();
+    let Some(Some(gpu)) = GPU.get() else { return };
+    let free = || {
+        let Ok(context) = (unsafe { gpu.device.GetImmediateContext() }) else {
+            return;
+        };
+        if let Ok(_held) = Held::new(&gpu.device) {
+            // SAFETY: this thread holds the device, so no decoder is between two calls on the context. A trim asks for
+            // its state to be cleared first; each frame split sets all it uses (`Split::run`)
+            unsafe {
+                context.ClearState();
+                context.Flush();
+            }
         }
-    }
+        if let Ok(device) = gpu.device.cast::<IDXGIDevice3>() {
+            // SAFETY: the device is free-threaded, and lives as long as the process
+            unsafe { device.Trim() };
+        }
+    };
+    // with no thread to be had, it is freed with the next clip that closes
+    let _ = crate::parallel::spawn("moga-trim".into(), free);
 }
 
 /// The process's GPU, set up on first use; None with no hardware device (a remote session, a VM without one) or with
@@ -1679,6 +1687,10 @@ impl Decoder for Clip {
 
     fn backend(&self) -> Option<&'static str> {
         self.seat.as_ref().map(|_| "mediafoundation-hw")
+    }
+
+    fn on_engine(&self) -> bool {
+        self.seat.is_some()
     }
 
     fn gives_up_on_jumps(&self) -> bool {

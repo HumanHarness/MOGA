@@ -247,24 +247,41 @@ pub(super) enum Due {
 /// what the playhead waits on goes first, then what clips on screen show next, then coming cuts. A reader waits with
 /// what it wants now, not with what it wanted when it began to wait: a clip the playhead jumps to while it waits for a
 /// coming cut's frame goes first from then on, and one that is closed waits no more
-/// (`formal/frame-supply/DecodeTurns.tla`). One set is shared by
+/// (`formal/frame-supply/DecodeTurns.tla`).
+///
+/// On the video engine ([`super::Decoder::on_engine`]) coming cuts decode one at a time. It decodes one frame after
+/// another whatever is asked of it, so eight 4K clips opened for a loop's start put eight frames before each one of the
+/// clip on screen, which came after 74 to 132 ms and not under 1 (BEAR-PC, #1542). One at a time, the clip on screen
+/// waits behind one of them at most. In software each has cores of its own.
+///
+/// One set is shared by
 /// every backend decoding on the computer's own hardware ([`Turns::shared`], [`super::Backend::turns`]).
 pub struct Turns {
-    state: Mutex<([usize; 3], usize)>,
+    state: Mutex<Taken>,
     free: Condvar,
     cap: usize,
 }
 
 static TURNS: std::sync::OnceLock<Arc<Turns>> = std::sync::OnceLock::new();
 
-/// A turn to decode a frame, given back when dropped.
-struct Turn<'a>(&'a Turns);
+#[derive(Default)]
+struct Taken {
+    /// the workers waiting for a turn, by when the frame each wants is due
+    waits: [usize; 3],
+    /// frames decoding now
+    turns: usize,
+    /// whether one of them is a coming cut's on the video engine
+    coming: bool,
+}
+
+/// A turn to decode a frame, given back when dropped; whether it is the video engine's one for a coming cut.
+struct Turn<'a>(&'a Turns, bool);
 
 impl Turns {
     /// Turns for `cap` frames decoding at once.
     pub fn new(cap: usize) -> Arc<Self> {
         Arc::new(Turns {
-            state: Mutex::new(([0; 3], 0)),
+            state: Mutex::default(),
             free: Condvar::new(),
             cap: cap.max(1),
         })
@@ -277,27 +294,33 @@ impl Turns {
             .clone()
     }
 
-    /// A turn for the frame `reader` wants most, by when that is due while it waits. None once it wants nothing.
-    fn take(&self, reader: &Wanted) -> Option<Turn<'_>> {
+    /// A turn for the frame `reader` wants most, by when that is due while it waits; `engine`: its decoder is the video
+    /// engine's. None once it wants nothing.
+    fn take(&self, reader: &Wanted, engine: bool) -> Option<Turn<'_>> {
         let mut s = self.state.lock().unwrap();
-        reader.joins(&mut s.0);
+        reader.joins(&mut s.waits);
         loop {
-            let (due, moved) = reader.rank(&mut s.0);
+            let (due, moved) = reader.rank(&mut s.waits);
             if moved {
                 // those behind it may go before it now
                 self.free.notify_all();
             }
             let Some(due) = due else {
-                reader.leaves(&mut s.0);
+                reader.leaves(&mut s.waits);
                 return None;
             };
-            if s.1 < self.cap && s.0[..due as usize].iter().all(|&n| n == 0) {
-                reader.leaves(&mut s.0);
-                s.1 += 1;
-                if s.1 < self.cap {
+            let coming = engine && due == Due::Coming;
+            if s.turns < self.cap
+                && !(coming && s.coming)
+                && s.waits[..due as usize].iter().all(|&n| n == 0)
+            {
+                reader.leaves(&mut s.waits);
+                s.turns += 1;
+                s.coming |= coming;
+                if s.turns < self.cap {
                     self.free.notify_all();
                 }
-                return Some(Turn(self));
+                return Some(Turn(self, coming));
             }
             s = self.free.wait(s).unwrap();
         }
@@ -305,7 +328,7 @@ impl Turns {
 
     /// Moves `reader`'s waiting workers to where what it wants now belongs. Called with its queue not locked.
     fn rank(&self, reader: &Wanted) {
-        if reader.rank(&mut self.state.lock().unwrap().0).1 {
+        if reader.rank(&mut self.state.lock().unwrap().waits).1 {
             self.free.notify_all();
         }
     }
@@ -313,7 +336,10 @@ impl Turns {
 
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
-        self.0.state.lock().unwrap().1 -= 1;
+        let mut s = self.0.state.lock().unwrap();
+        s.turns -= 1;
+        s.coming &= !self.1;
+        drop(s);
         self.0.free.notify_all();
     }
 }
@@ -325,7 +351,7 @@ type Read = (usize, Result<Picture, Error>, f64);
 fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, put: &Sender<Read>, alone: bool) {
     decoder.cancel_with(wanted.cancel.clone());
     while wanted.wait() {
-        let Some(turn) = wanted.turns.take(wanted) else {
+        let Some(turn) = wanted.turns.take(wanted, decoder.on_engine()) else {
             continue;
         };
         let Some((i, urgent)) = wanted.take(alone && decoder.gives_up_on_jumps()) else {
@@ -1081,7 +1107,7 @@ mod tests {
                     let tell = tell.clone();
                     std::thread::spawn(move || {
                         while wanted.wait() {
-                            let Some(_turn) = wanted.turns.take(&wanted) else {
+                            let Some(_turn) = wanted.turns.take(&wanted, false) else {
                                 continue;
                             };
                             let Some((i, urgent)) = wanted.take(true) else {
@@ -1124,7 +1150,7 @@ mod tests {
             let mut counts = [0; 3];
             due.for_each(|d| counts[d as usize] += 1);
             let deadline = Instant::now() + Duration::from_secs(20);
-            while self.turns.state.lock().unwrap().0 != counts {
+            while self.turns.state.lock().unwrap().waits != counts {
                 assert!(Instant::now() < deadline, "{counts:?} never waited");
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -1155,7 +1181,7 @@ mod tests {
             };
             let rig = Rig::new(5);
             let other = rig.other();
-            let busy = rig.turns.take(&other).unwrap();
+            let busy = rig.turns.take(&other, false).unwrap();
             let mut wants = [(0, Due::Coming); 5];
             for step in 0..30 {
                 let r = if step < 5 { step } else { random(5) };
@@ -1178,13 +1204,72 @@ mod tests {
         }
     }
 
+    /// #1542: with turns to spare, clips on the video engine decode for coming cuts one at a time, whatever the others do:
+    /// those on screen and those in software go on beside it. Every frame asked for is decoded.
+    #[test]
+    fn coming_cuts_take_the_video_engine_one_at_a_time() {
+        for seed in 1..=20u64 {
+            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut random = |n: u64| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x % n
+            };
+            let turns = Turns::new(4);
+            // frames of a coming cut on the engine now, the most at once, and the most frames at once
+            let seen = Arc::new(Mutex::new((0usize, 0usize, 0usize, 0usize)));
+            let clips: Vec<_> = (0..8)
+                .map(|_| {
+                    let ledger = Arc::new(Ledger::new(1 << 30));
+                    let wanted = Wanted::new(Arc::default(), turns.clone(), ledger);
+                    let (engine, shown) = (random(3) > 0, random(3) == 0);
+                    {
+                        let mut q = wanted.queue.lock().unwrap();
+                        q.frames = (0..6).collect();
+                        q.shown = shown;
+                    }
+                    let (wait, seen) = (random(3), seen.clone());
+                    std::thread::spawn(move || {
+                        for frame in 0..6 {
+                            let turn = wanted.turns.take(&wanted, engine).unwrap();
+                            assert_eq!(wanted.take(false), Some((frame, false)));
+                            let coming = usize::from(engine && !shown);
+                            {
+                                let mut s = seen.lock().unwrap();
+                                *s = (
+                                    s.0 + coming,
+                                    s.1.max(s.0 + coming),
+                                    s.2 + 1,
+                                    s.3.max(s.2 + 1),
+                                );
+                            }
+                            std::thread::sleep(Duration::from_millis(wait));
+                            {
+                                let mut s = seen.lock().unwrap();
+                                s.0 -= coming;
+                                s.2 -= 1;
+                            }
+                            drop(turn);
+                        }
+                        engine && !shown
+                    })
+                })
+                .collect();
+            let any = clips.into_iter().any(|c| c.join().unwrap());
+            let (_, coming, _, all) = *seen.lock().unwrap();
+            assert_eq!(coming, usize::from(any), "seed {seed}");
+            assert!(all <= 4, "seed {seed}: {all} at once");
+        }
+    }
+
     /// A clip closed while its decoder waits for a turn ends at once: the drawing thread joins it.
     #[test]
     fn a_closed_clip_does_not_wait_for_its_turn() {
         let rig = Rig::new(1);
         let turns = rig.turns.clone();
         let other = rig.other();
-        let busy = turns.take(&other).unwrap();
+        let busy = turns.take(&other, false).unwrap();
         rig.want(0, 0, Due::Coming);
         rig.settled([Due::Coming].into_iter());
         let (done, ended) = channel();

@@ -11,10 +11,13 @@
 (*           where nothing is wanted any more: "at once", by whoever       *)
 (*           changed it; "woken", by the decoder once it runs again;       *)
 (*           "never", with its next turn                                   *)
+(*  Engine   the clips that decode on the video engine, one frame after    *)
+(*           another whatever is asked of it                               *)
+(*  OneComing  there, coming cuts decode one at a time                     *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Clips, Cap, Reranks
+CONSTANTS Clips, Cap, Reranks, Engine, OneComing
 
 \* What a clip needs, most pressing first. Nothing waits below Coming.
 Now == 0
@@ -28,18 +31,19 @@ VARIABLES
   need,     \* what each clip needs
   waits,    \* what its decoder waits for a turn with; Nothing: it does not wait
   decoding, \* the clips whose decoder has a turn
+  coming,   \* those of them on the engine whose frame was a coming cut's when they took it
   gone      \* closed clips whose decoder has ended
 
-vars == <<need, waits, decoding, gone>>
+vars == <<need, waits, decoding, coming, gone>>
 
 TypeOK ==
   /\ need \in [Clips -> Needs] /\ waits \in [Clips -> 0..3]
-  /\ decoding \subseteq Clips /\ gone \subseteq Clips
+  /\ decoding \subseteq Clips /\ gone \subseteq Clips /\ coming \subseteq decoding \cap Engine
   /\ Cardinality(decoding) <= Cap
 
 Init ==
   /\ need = [c \in Clips |-> Nothing] /\ waits = [c \in Clips |-> Nothing]
-  /\ decoding = {} /\ gone = {}
+  /\ decoding = {} /\ coming = {} /\ gone = {}
 
 Place(n) == IF n = Closed THEN Nothing ELSE n
 
@@ -49,35 +53,37 @@ Want(c, n) ==
   /\ need[c] # Closed /\ (n < need[c] \/ n = Closed)
   /\ need' = [need EXCEPT ![c] = n]
   /\ waits' = IF Reranks = "at once" /\ waits[c] < Nothing THEN [waits EXCEPT ![c] = Place(n)] ELSE waits
-  /\ UNCHANGED <<decoding, gone>>
+  /\ UNCHANGED <<decoding, coming, gone>>
 
 Wait(c) ==
   /\ c \notin decoding /\ waits[c] = Nothing /\ need[c] < Nothing
   /\ waits' = [waits EXCEPT ![c] = need[c]]
-  /\ UNCHANGED <<need, decoding, gone>>
+  /\ UNCHANGED <<need, decoding, coming, gone>>
 
 Rerank(c) ==
   /\ Reranks = "woken" /\ waits[c] < Nothing /\ need[c] # waits[c]
   /\ waits' = [waits EXCEPT ![c] = Place(need[c])]
-  /\ UNCHANGED <<need, decoding, gone>>
+  /\ UNCHANGED <<need, decoding, coming, gone>>
 
 \* With its turn it decodes what the clip needs most by then.
 Take(c) ==
   /\ waits[c] < Nothing /\ Cardinality(decoding) < Cap
   /\ \A d \in Clips : waits[d] >= waits[c]
+  /\ ~(OneComing /\ c \in Engine /\ waits[c] = Coming /\ coming # {})
+  /\ coming' = IF c \in Engine /\ waits[c] = Coming THEN coming \cup {c} ELSE coming
   /\ waits' = [waits EXCEPT ![c] = Nothing]
   /\ decoding' = decoding \cup {c}
   /\ need' = [need EXCEPT ![c] = IF @ = Closed THEN Closed ELSE Nothing]
   /\ UNCHANGED gone
 
 Give(c) ==
-  /\ c \in decoding /\ decoding' = decoding \ {c}
+  /\ c \in decoding /\ decoding' = decoding \ {c} /\ coming' = coming \ {c}
   /\ UNCHANGED <<need, waits, gone>>
 
 End(c) ==
   /\ need[c] = Closed /\ c \notin decoding /\ waits[c] = Nothing /\ c \notin gone
   /\ gone' = gone \cup {c}
-  /\ UNCHANGED <<need, waits, decoding>>
+  /\ UNCHANGED <<need, waits, decoding, coming>>
 
 Next == \E c \in Clips :
   \/ \E n \in {Now, OnScreen, Coming, Closed} : Want(c, n)
@@ -89,6 +95,8 @@ Spec == Init /\ [][Next]_vars /\ \A c \in Clips :
 \* A turn goes to nobody while another decoder waits whose clip needs its frame sooner.
 SoonestFirst == [][\A c \in Clips : (c \in decoding' \ decoding) =>
   \A d \in Clips : waits[d] < Nothing => need[d] >= need[c]]_vars
+\* A frame for the screen finds one frame of a coming cut before it on the engine at most.
+OneAhead == Cardinality(coming) <= 1
 \* What the playhead waits on is decoded, however much is wanted on screen meanwhile.
 PlayheadServed == \A c \in Clips : (need[c] = Now) ~> (need[c] # Now)
 \* A closed clip's decoder ends, and does not wait for the others to have nothing to do.
