@@ -421,9 +421,10 @@ test('an edit conversation reads what footage says before it cuts, and marks wha
 });
 
 test('a params object is read as the literal it is; an expression in it is not read', async () => {
-  const { literalOf } = await import('../ops/tsx-components.ts');
+  const { literalOf } = await import('../core/literal.ts');
   assert.deepEqual(literalOf('{ a: \'x\', "b": -0.05, c: [1, "two"], d: { e: true }, }'), { a: 'x', b: -0.05, c: [1, 'two'], d: { e: true } });
   assert.equal(literalOf('{ a: 1 + 2 }'), undefined);
+  assert.deepEqual(literalOf(String.raw`['it\'s', "\u4e2d\n\\"]`), ["it's", '中\n\\']);
 });
 
 test('camera lint follows the edited camera, including when only the subject is named', () => {

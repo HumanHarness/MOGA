@@ -27,17 +27,21 @@
 //! --no-layer-batching keeps sibling passes separate for an observed reference draw.
 //!
 //! `--no-ground` leaves the composition's background out, so the PNGs `--out` writes are transparent there (a frame
-//! exported as a picture, ops/registry/export-frame.ts).
+//! exported as a picture, ops/registry/export-frame.ts), and a video with `--alpha`.
+//!
+//! `--solo <id>` draws that element of a source alone, with what it holds, inside the groups and cameras that place it.
 //!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
-//!   moga-gpu --source film.tsx --encode out.mp4 [--encoder auto|hardware|ffmpeg] [--codec h264|h265]
+//!   moga-gpu --source film.tsx --encode out.mp4 [--encoder auto|hardware|ffmpeg] [--codec h264|h265|prores|vp9]
 //!            [--crf 18 | --quality 0.65 | --bitrate 8000] [--keyframe 2] [--fps 30] [--size 960x540]
 //!            [--sound mix.wav] [--audio-bitrate 192]
 //!
 //! `--encode` exports the frames as a video with the platform's hardware encoder (engine/src/encode), nothing read
 //! back where the platform allows it; `--encoder ffmpeg` encodes the same planes with libx264/libx265/prores_ks instead.
 //! `--codec prores` writes ProRes 422 HQ (a .mov); `--10bit` HEVC Main 10 for SDR.
+//! `--codec vp9` writes a WebM. `--alpha` keeps the film's transparency, in VP9 or ProRes (4444 then); `--crop x,y,w,h`
+//! writes that part of the frame alone, each number even. Software encodes all three.
 //! `--prioritize-speed` asks Apple's HEVC encoder to favour speed at a possible cost in quality.
 //! `--threads <n>` runs a software encoder (libx264, libx265) on n threads, the export's share of the cores
 //! (ops/cores.ts); without it the encoder takes its own count.
@@ -320,6 +324,8 @@ fn run() -> Result<(), String> {
     let mut items = false;
     // the composition's background left out, so --out writes transparent PNGs there (an exported picture)
     let mut no_ground = false;
+    // the one element drawn, with what it holds, where it stands in the film
+    let mut solo: Option<String> = None;
     let mut observe = false;
     let mut no_layer_batching = false;
     let mut ax_layout = None;
@@ -361,6 +367,7 @@ fn run() -> Result<(), String> {
             "--summary" => summary = true,
             "--items" => items = true,
             "--no-ground" => no_ground = true,
+            "--solo" => solo = Some(args.next().ok_or("--solo <element id>")?),
             // a turned camera sees elements facing it, not as planes at an angle (camera.md A/B row 1)
             "--facing" => moga_gpu::format::FACING.with(|f| f.set(true)),
             "--faces" => faces = args.next(),
@@ -596,11 +603,12 @@ fn run() -> Result<(), String> {
 
     if let Some((comp, wanted)) = pending {
         let t = Instant::now();
+        let solo: Vec<&str> = solo.as_deref().into_iter().collect();
         list = wanted
             .into_iter()
             .map(|n| Line {
                 n,
-                frame: comp.frame_lay(comp.time_of(n as i64), &mut painter),
+                frame: comp.frame_shown_lay(comp.time_of(n as i64), &solo, &[], &mut painter),
             })
             .collect();
         sample_ms = Some(t.elapsed().as_secs_f64() * 1e3 / list.len().max(1) as f64);
@@ -609,9 +617,6 @@ fn run() -> Result<(), String> {
         return Err("no frames".into());
     }
     if no_ground {
-        if export.path.is_some() {
-            return Err("--no-ground is for --out: a video keeps no transparency".into());
-        }
         for line in &mut list {
             line.frame.ground = None;
         }
@@ -977,6 +982,8 @@ struct Export {
     ten_bit: bool,
     prioritize_speed: bool,
     threads: Option<u32>,
+    alpha: bool,
+    crop: Option<[u32; 4]>,
 }
 
 impl Export {
@@ -1008,6 +1015,13 @@ impl Export {
                         "--size {v}: <width>x<height>, each even and at least 2"
                     ))?;
                 self.size = Some(size);
+            }
+            "--alpha" => self.alpha = true,
+            "--crop" => {
+                let v = value(a)?;
+                let part: Option<Vec<u32>> = v.split(',').map(|n| n.parse().ok()).collect();
+                let part = part.and_then(|p| <[u32; 4]>::try_from(p).ok());
+                self.crop = Some(part.ok_or(format!("--crop {v}: <x>,<y>,<width>,<height>"))?);
             }
             "--10bit" => self.ten_bit = true,
             "--prioritize-speed" => self.prioritize_speed = true,
@@ -1047,6 +1061,8 @@ impl Export {
         s.ten_bit = self.ten_bit;
         s.prioritize_speed = self.prioritize_speed;
         s.threads = self.threads;
+        s.alpha = self.alpha;
+        s.crop = self.crop;
         s.frame_count = Some(frames.len());
         s.sound = self.sound.as_ref().map(Into::into);
         if let Some(k) = self.audio_kbps {

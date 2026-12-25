@@ -30,6 +30,7 @@ import { projectSchemas, stageComponents } from './components.ts';
 import { lookedIn, mediaIds, mediaTable, mediaTableFile, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Layer, Note, TokenTree } from '../core/types.ts';
 import { sortedKeys } from '../core/json-tables.ts';
+import { tsxFiles } from './tsx-files.ts';
 
 export { MG };
 export const REPO = path.resolve(import.meta.dirname, '..');
@@ -339,7 +340,9 @@ export class Project {
    * or a layer) instead. */
   private missing(kind: Kind, name: string): string {
     const what = kind === 'assets' ? 'asset' : 'composition';
-    const there = this.list(kind);
+    // the films in TSX too: a name that is neither is told what there is
+    const films = kind === 'compositions' ? tsxFiles(this.dir).map((f) => f.slice('compositions/'.length, -'.tsx'.length)) : [];
+    const there = [...new Set([...this.list(kind), ...films])].sort();
     const holder = kind === 'compositions' ? this.holderOf(name) : undefined;
     return `${what} "${name}" not found${holder ? `; "${name}" is an element of composition "${holder}" (pass composition "${holder}", element "${name}")` : ''}. ${there.length ? `The ${kind}: ${there.slice(0, 20).join(', ')}${there.length > 20 ? ', …' : ''}` : `The project has no ${kind}`}`;
   }

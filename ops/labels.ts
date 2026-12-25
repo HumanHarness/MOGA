@@ -9,9 +9,9 @@ import type { Project } from './project.ts';
 
 export type Labelled = { label?: Label; icon?: string };
 /** A composition's label and icon (or an inline one's), the defaults for none or one not on the list. */
-export const labelsOf = (o: { label?: unknown; icon?: unknown } | undefined, doc?: Pick<Doc, 'timeline'>): Required<Labelled> => ({
+export const labelsOf = (o: { label?: unknown; icon?: unknown } | undefined, tracks = false): Required<Labelled> => ({
   label: isLabel(o?.label) ? o.label : DEFAULT_LABEL,
-  icon: isCompositionIcon(o?.icon) ? o.icon : doc && isTrackComposition(doc) ? 'track-composition' : DEFAULT_ICON,
+  icon: isCompositionIcon(o?.icon) ? o.icon : tracks ? 'track-composition' : DEFAULT_ICON,
 });
 
 /** The compositions nested inline in a compiled one, with their windows, transitions, labels and icons (timeline). */
@@ -57,11 +57,11 @@ export function labelRows<R extends Row>(rows: R[], here: Project, others: Proje
   const schemasOf = (dir: string) => schemas.get(dir) ?? (schemas.set(dir, projectSchemas(dir)), schemas.get(dir)!);
   for (const r of rows) {
     if (r.kind === 'composition') {
-      // an inline layer, or a composition in TSX (a file, not a composition document), keeps the default look
+      // an inline layer keeps the default look; one in TSX came with its own (ops/registry/tsx.ts tsxRows)
       if (r.inline || r.tsx) continue;
       const p = r.project ? by.get(r.project.id) : here;
       const doc = p?.get('compositions', r.name) as Doc | undefined;
-      Object.assign(r, labelsOf(doc?.meta, doc));
+      Object.assign(r, labelsOf(doc?.meta, !!doc && isTrackComposition(doc)));
     } else if (r.kind === 'asset') {
       const l = KIND_LABEL[String((r.project ? by.get(r.project.id) : here)?.get('assets', r.name)?.type ?? '')];
       if (l) r.label = l;

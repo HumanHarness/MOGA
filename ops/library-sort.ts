@@ -20,6 +20,8 @@ type Sortable = {
   modified?: number;
   project?: unknown;
   inline?: { composition: string };
+  /** a composition written in TSX: its file, from the project */
+  tsx?: string;
 };
 
 /** The file or folder an item is kept in, if it has one in this project. */
@@ -31,7 +33,7 @@ function fileOf(dir: string, r: Sortable): string | undefined {
   };
   switch (r.kind) {
     case 'composition':
-      return at('compositions', (r.inline?.composition ?? r.name) + '.json');
+      return at(r.tsx ?? `compositions/${r.inline?.composition ?? r.name}.json`);
     case 'asset':
       return at('assets', r.name + '.json');
     case 'component':

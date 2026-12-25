@@ -5,6 +5,7 @@ import * as projects from '../projects.ts';
 import { labelsOf } from '../labels.ts';
 import { mediaLater } from '../media-later.ts';
 import { readOnlyWhy } from '../live-sync.ts';
+import { isTrackComposition } from '../../core/tracks.ts';
 import { tsxNames, tsxSummary } from '../tsx-list.ts';
 import * as history from '../history.ts';
 import { tsxOrigins } from './tsx-origin.ts';
@@ -31,7 +32,7 @@ export const projectInfo = rpcOperation('info', {
           return {
             name: n,
             title: c.meta.title || n,
-            ...labelsOf(c.meta, c.doc),
+            ...labelsOf(c.meta, isTrackComposition(c.doc)),
             duration: MG.duration(c),
             elements: MG.layersOf(c).length,
             nested: c.groups.length - 1,
