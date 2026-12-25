@@ -299,3 +299,9 @@ test('the library lists a TSX composition with its length, its times and its mar
   await registry.run('mark_example', { composition: 'teaser', scope: 'element', element: 'cta', verdict: 'good', note: 'calm', still: false }, film);
   assert.equal((await list({})).find((r) => r.name === 'teaser').good, 1);
 });
+
+test("a search for a token finds a TSX composition's own background too", async () => {
+  const film = createContext(filmProject());
+  const hits: any[] = (await registry.run('search', { kind: 'element', q: '/\\.surface}/' }, film)) as any;
+  assert.deepEqual(hits, [{ kind: 'element', composition: 'teaser', id: 'meta', path: '/teaser', matched: ['background: {md.sys.color.surface}'] }]);
+});
